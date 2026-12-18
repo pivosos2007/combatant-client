@@ -18,7 +18,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.block.SupportType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
@@ -101,8 +100,9 @@ public enum ScaffoldTargetFinder {
             Vec3 placementEyePos,
             BiPredicate<BlockPos, Direction> faceFilter
     ) {
-        if (player == null || player.level() == null || stack == null || stack.isEmpty()) return null;
-        if (isBlockSolid(player.level().getBlockState(targetPos), player, targetPos)) {
+        if (player == null || player.level() == null || targetPos == null || stack == null || stack.isEmpty()) return null;
+        var level = player.level();
+        if (!level.isInWorldBounds(targetPos) || isBlockSolid(level.getBlockState(targetPos), player, targetPos)) {
             return null;
         }
 
@@ -111,10 +111,12 @@ public enum ScaffoldTargetFinder {
                 ? placementEyePos
                 : player.position().add(0.0, player.getEyeHeight(player.getPose()), 0.0);
         boolean preferUpperHalf = ScaffoldBlockItemSelection.shouldPreferUpperHalf(stack);
+        InteractionHand hand = stack == player.getOffhandItem() ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
         List<BlockPos> investigationTargets = buildInvestigationTargets(targetPos, offsets, comparator);
 
         for (BlockPos placementPos : investigationTargets) {
-            BlockState stateToInvestigate = player.level().getBlockState(placementPos);
+            if (!level.isInWorldBounds(placementPos)) continue;
+            BlockState stateToInvestigate = level.getBlockState(placementPos);
             if (isBlockSolid(stateToInvestigate, player, placementPos)) {
                 continue;
             }
@@ -122,80 +124,45 @@ public enum ScaffoldTargetFinder {
             TargetMode targetMode = (stateToInvestigate.isAir() || !stateToInvestigate.getFluidState().isEmpty())
                     ? TargetMode.PLACE_AT_NEIGHBOR
                     : TargetMode.REPLACE_EXISTING_BLOCK;
-            if (targetMode == TargetMode.REPLACE_EXISTING_BLOCK
-                    && !canBeReplacedWith(player, placementPos, stack, stateToInvestigate)) {
-                continue;
-            }
-
-            TargetPlan targetPlan = findBestTargetPlan(
-                    player,
-                    placementPos,
-                    targetMode,
-                    eyePos,
-                    baseRotation,
-                    considerFacingAwayFaces,
-                    faceFilter
+            ScaffoldPlacementTarget target = findBestTargetPlan(
+                    player, hand, stack, placementPos, targetMode, eyePos, baseRotation,
+                    considerFacingAwayFaces, faceFilter, preferUpperHalf, facePositionFactory
             );
-            if (targetPlan == null) {
-                continue;
-            }
-
-            BlockState supportState = player.level().getBlockState(targetPlan.interactedPos);
-            var shape = supportState.getShape(
-                    player.level(),
-                    targetPlan.interactedPos,
-                    CollisionContext.of(player)
-            );
-            if (shape.isEmpty()) {
-                continue;
-            }
-
-            PointOnFace pointOnFace = findTargetPointOnFace(
-                    shape.toAabbs(),
-                    targetPlan.interactedPos,
-                    targetPlan.direction,
-                    preferUpperHalf,
-                    facePositionFactory
-            );
-            if (pointOnFace == null) {
-                continue;
-            }
-
-            Vec3 hitVec = pointOnFace.point;
-            Rotation rotation = Rotation.lookingAt(hitVec, eyePos).normalize();
-            return new ScaffoldPlacementTarget(
-                    targetPlan.interactedPos.immutable(),
-                    placementPos.immutable(),
-                    targetPlan.direction,
-                    hitVec,
-                    pointOnFace.face.minY(),
-                    rotation
-            );
+            if (target != null) return target;
         }
 
         return null;
     }
 
-    private static TargetPlan findBestTargetPlan(
+    /**
+     * Ranks viable support faces by their center rotation. Empty shapes, unusable hit points
+     * and vanilla contexts resolving to a different cell cannot suppress another valid face.
+     * The predicted eye remains a planning input; reach is checked against the real eye at dispatch.
+     */
+    private static ScaffoldPlacementTarget findBestTargetPlan(
             LocalPlayer player,
+            InteractionHand hand,
+            ItemStack stack,
             BlockPos placementPos,
             TargetMode targetMode,
             Vec3 eyePos,
             Rotation baseRotation,
             boolean considerFacingAwayFaces,
-            BiPredicate<BlockPos, Direction> faceFilter
+            BiPredicate<BlockPos, Direction> faceFilter,
+            boolean preferUpperHalf,
+            ScaffoldFacePositionFactory facePositionFactory
     ) {
-        TargetPlan bestPlan = null;
+        ScaffoldPlacementTarget bestPlan = null;
         float bestAngle = Float.MAX_VALUE;
+        var world = player.level();
+        var collisionContext = CollisionContext.of(player);
 
         for (Direction direction : Direction.values()) {
-            var world = player.level();
-            if (world == null) continue;
-
             BlockPos interactedPos = switch (targetMode) {
                 case PLACE_AT_NEIGHBOR -> placementPos.relative(direction.getOpposite());
                 case REPLACE_EXISTING_BLOCK -> placementPos;
             };
+            if (!world.isInWorldBounds(interactedPos)) continue;
             BlockState supportState = world.getBlockState(interactedPos);
             if (targetMode == TargetMode.PLACE_AT_NEIGHBOR && supportState.canBeReplaced()) continue;
 
@@ -212,10 +179,22 @@ public enum ScaffoldTargetFinder {
 
             Rotation targetRotation = Rotation.lookingAt(targetPositionOnBlock, eyePos).normalize();
             float angle = baseRotation.angleTo(targetRotation);
-            if (angle < bestAngle) {
-                bestAngle = angle;
-                bestPlan = new TargetPlan(interactedPos, direction);
-            }
+            if (!(angle < bestAngle)) continue;
+
+            var shape = supportState.getShape(world, interactedPos, collisionContext);
+            if (shape.isEmpty()) continue;
+            PointOnFace pointOnFace = findTargetPointOnFace(
+                    shape.toAabbs(), interactedPos, direction, preferUpperHalf, facePositionFactory);
+            if (pointOnFace == null) continue;
+
+            Vec3 hitVec = pointOnFace.point;
+            var hit = new BlockHitResult(hitVec, direction, interactedPos, false);
+            if (!ScaffoldPlacementTarget.resolvesPlacementCell(player, hand, stack, hit, placementPos)) continue;
+
+            bestAngle = angle;
+            bestPlan = new ScaffoldPlacementTarget(
+                    interactedPos.immutable(), placementPos.immutable(), direction, hitVec,
+                    pointOnFace.face.minY(), Rotation.lookingAt(hitVec, eyePos).normalize());
         }
 
         return bestPlan;
@@ -342,6 +321,4 @@ public enum ScaffoldTargetFinder {
     private record PointOnFace(ScaffoldFacePositionFactory.Face face, Vec3 point) {
     }
 
-    private record TargetPlan(BlockPos interactedPos, Direction direction) {
-    }
 }

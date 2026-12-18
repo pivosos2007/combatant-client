@@ -33,3 +33,39 @@ resolve.prepare({ states: { selected: true } });
 prepared({ selected: 'yes' });
 // @ts-expect-error ancestors must be a fixed snapshot
 prepared({ ancestors: [] });
+
+const structural = styleCascade.define([
+  { when: { classes: ['option'], parent: { classes: ['list'] }, ancestor: { scope: 'dense' } }, style: { padding: 8 } },
+]);
+ui.modify(ui.panel(), structural({ classes: ['option'], ancestors: [{ classes: ['list'] }, { scopes: ['dense'] }] }));
+ui.modify(ui.panel(), structural.prepare({ classes: ['option'], ancestors: [{ classes: ['list'], scopes: ['dense'] }] })());
+// @ts-expect-error parent selectors are simple, not recursively nested
+styleCascade.define([{ when: { parent: { parent: {} } }, style: {} }]);
+// @ts-expect-error the parent state remains a Boolean observation
+styleCascade.define([{ when: { parent: { states: { selected: 'yes' } } }, style: {} }]);
+
+const typed = styleCascade.define([
+  { when: { type: 'panel', parent: { type: 'row' }, ancestor: { type: 'column' } }, style: { padding: 8 } },
+]);
+ui.modify(ui.panel(), typed({ type: 'panel', ancestors: [{ type: 'row' }, { type: 'column' }] }));
+ui.modify(ui.panel(), typed.prepare({ type: 'panel', ancestors: [{ type: 'row' }] })());
+// @ts-expect-error canonical native node type, not a JSX alias or arbitrary string
+styleCascade.define([{ when: { type: 'PANEL' }, style: {} }]);
+// @ts-expect-error ancestor type must be a canonical native node type
+styleCascade.define([{ when: { ancestor: { type: 'custom-element' } }, style: {} }]);
+// @ts-expect-error prepared type is part of the structural snapshot
+typed.prepare({ type: 'invalid' });
+
+const sized = styleCascade.define([
+  { when: { size: { minWidth: 100 }, parent: { size: { maxHeight: 200 } } }, style: { padding: 8 } },
+]);
+ui.modify(ui.panel(), sized({ size: { width: 120, height: 90 }, ancestors: [{ size: { width: 300, height: 150 } }] }));
+ui.modify(ui.panel(), sized.prepare({ ancestors: [{ size: { width: 300, height: 150 } }] })({}, { width: 120, height: 90 }));
+// @ts-expect-error a size predicate requires at least one bound
+styleCascade.define([{ when: { size: {} }, style: {} }]);
+// @ts-expect-error native dimensions are numbers
+styleCascade.define([{ when: { size: { minWidth: '100px' } }, style: {} }]);
+// @ts-expect-error an explicit size requires both dimensions
+sized({ size: { width: 100 } });
+// @ts-expect-error current-node size belongs to selection, not preparation
+sized.prepare({ size: { width: 100, height: 100 } });

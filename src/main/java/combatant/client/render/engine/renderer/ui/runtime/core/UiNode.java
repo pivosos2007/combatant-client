@@ -314,6 +314,10 @@ public final class UiNode {
         UiNode node = new UiNode(spec.key(), spec.type(),
                 previousComponentRoot == null ? List.of() : previousComponentRoot.componentIdentities);
         node.updateFromSpec(spec);
+        // The queue visits only identities on the new root. A retained outer component
+        // must keep its scoped output even when the inner semantic suffix is replaced.
+        if (previousComponentRoot != null && !node.componentIdentities.isEmpty())
+            UiComponentPublicationQueue.preserveScopedOutputs(node, previousComponentRoot.props);
         return node;
     }
 
@@ -666,14 +670,46 @@ public final class UiNode {
                     || appliedSnapshot.props().values().equals(spec.props().values()));
         appliedSnapshot = null;
         if (!keepRuntimeProps) {
+            var previous = this.props;
             this.props = spec.props();
             this.runtimePropsPrepared = false;
+            UiComponentPublicationQueue.preserveScopedOutputs(this, previous);
         }
         this.style = spec.style();
         this.styleClass = spec.styleClass();
         this.events = spec.events();
         this.metadata = spec.metadata();
         syncDisabledState();
+    }
+
+    /** Writes only into provisional storage, never the journaled live props. The reconciler
+     * compares the completed candidate's layout inputs and publishes invalidation on commit.
+     */
+    void stageScopedScalar(String property, float value) {
+        if (props.get(property) instanceof Float current
+                && Float.floatToIntBits(current) == Float.floatToIntBits(value)) return;
+        if (!runtimePropsPrepared) {
+            props = props.runtimeCopy(1);
+            runtimePropsPrepared = true;
+        }
+        props.updateRuntimeFloat(property, value);
+    }
+
+    /**
+     * Reconciler-only fallback write after a before-image has been recorded, including for
+     * skipped subtrees. Always copy on a changed value: the existing runtime-owned map
+     * may still be the journal's live storage and contain active compiled slots.
+     *
+     * @return true if candidate storage was replaced; layout invalidation belongs to the journal
+     */
+    public boolean stageRetiredScalarFallback(String property, float value) {
+        if (!Float.isFinite(value) || !(props.get(property) instanceof Float current))
+            throw new IllegalArgumentException("Invalid scalar fallback");
+        if (Float.floatToIntBits(current) == Float.floatToIntBits(value)) return false;
+        props = props.runtimeCopy(1);
+        runtimePropsPrepared = true;
+        props.updateRuntimeFloat(property, value);
+        return true;
     }
 
     private void syncDisabledState() {

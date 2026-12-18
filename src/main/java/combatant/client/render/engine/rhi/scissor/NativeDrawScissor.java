@@ -6,13 +6,28 @@
  */
 package combatant.client.render.engine.rhi.scissor;
 
-/** Immutable target-local pixel rectangle in top-left coordinates, independent of global scissor state. */
+/**
+ * Immutable half-open, target-local pixel rectangle with a top-left origin. Coordinates may
+ * extend beyond the target and are not scaled UI units. No global clip state is read or changed.
+ * @param x left edge in pixels, possibly negative
+ * @param y top edge in pixels, possibly negative
+ * @param width nonnegative horizontal extent in pixels
+ * @param height nonnegative vertical extent in pixels
+ */
 public record NativeDrawScissor(int x, int y, int width, int height) {
+    /** @throws IllegalArgumentException if either extent is negative */
     public NativeDrawScissor {
         if (width < 0 || height < 0) throw new IllegalArgumentException("Negative scissor extent");
     }
 
-    /** Intersects against the target using wide arithmetic; empty intersections stay empty. */
+    /**
+     * Clips both edges to the target bounds using long arithmetic for endpoint addition.
+     * Empty intersections retain a zero extent; an unchanged rectangle may be returned by identity.
+     * @param targetWidth nonnegative target width in pixels
+     * @param targetHeight nonnegative target height in pixels
+     * @return the intersection in the same top-left coordinate space
+     * @throws IllegalArgumentException if either target extent is negative
+     */
     public NativeDrawScissor intersectTarget(int targetWidth, int targetHeight) {
         if (targetWidth < 0 || targetHeight < 0) throw new IllegalArgumentException("Negative target extent");
         int left = clamp(x, targetWidth), top = clamp(y, targetHeight);
@@ -25,9 +40,15 @@ public record NativeDrawScissor(int x, int y, int width, int height) {
         return (int) Math.max(0L, Math.min(value, limit));
     }
 
+    /** @return whether either extent is zero, without considering a target */
     public boolean empty() { return width == 0 || height == 0; }
 
-    /** GL uses a bottom-left origin; call only on the intersection with this target. */
+    /**
+     * Converts the clipped top edge to the GL bottom-left scissor origin. Does not intersect or
+     * validate the rectangle; first clip against the same target to keep the result in bounds.
+     * @param targetHeight height of that target in pixels
+     * @return bottom edge measured upward from the target bottom
+     */
     public int glY(int targetHeight) {
         return targetHeight - y - height;
     }

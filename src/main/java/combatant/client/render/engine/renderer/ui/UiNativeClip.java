@@ -388,11 +388,11 @@ final class UiNativeClip {
                 batch.clipSnapshot, appliedScissor, batch.materialMode, null, null, primary, replays, null, null);
     }
 
-    /** Only ordinary screen/UI glyphs are admitted; glass/world passes retain their own contracts. */
+    /** Admits screen/UI glyphs only; world placement uses its own render contract. */
     static boolean appendText(CombatantRhi rhi, TextBatch batch, GpuTextureView color, GpuTextureView underlay,
                               GlobalScissorState.Snapshot appliedScissor,
                               List<RhiGraphicsCommand> primary, List<RhiGraphicsCommand> replays) {
-        if (batch.liquidGlass || batch.font == null || batch.placement == null || !batch.placement.screenLike()) return false;
+        if (batch.font == null || batch.placement == null || !batch.placement.screenLike()) return false;
         RenderPipeline pipeline = batch.pipeline;
         Family family;
         if (pipeline == UiTextPipelines.UI_TEXT_FAST || pipeline == UiTextPipelines.UI_TEXT) family = Family.BITMAP_TEXT;

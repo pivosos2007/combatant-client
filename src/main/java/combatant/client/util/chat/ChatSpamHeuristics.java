@@ -7,16 +7,15 @@
 
 package combatant.client.util.chat;
 
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import net.minecraft.network.chat.Component;
 
-import java.util.HashSet;
 import java.util.Objects;
-import java.util.Set;
 
 /**
- * Small, allocation-conscious chat heuristics shared by BetterChat storage/filtering.
- * The detector is conservative: it only suppresses strongly malformed/noisy
- * payloads and leaves ordinary player messages, links and server formatting alone.
+ * Visible-text comparison and noise heuristics shared by chat storage and filtering.
+ * Classification is based on character statistics, not sender identity or semantic content;
+ * legitimate text, including links or text in other scripts, can match the noise rules.
  */
 public enum ChatSpamHeuristics {
     ;
@@ -25,6 +24,12 @@ public enum ChatSpamHeuristics {
     private static final int LONG_TOKEN_LENGTH = 32;
     private static final int MAX_REPEAT_RUN = 8;
 
+    /**
+     * Compares components by identity, component equality, then case-sensitive visible text
+     * with whitespace collapsed. The text fallback disregards component styles and events.
+     *
+     * @return whether either comparison matches; two {@code null} references also match
+     */
     public static boolean sameMessage(Component first, Component second) {
         if (first == second) return true;
         if (first == null || second == null) return false;
@@ -32,10 +37,24 @@ public enum ChatSpamHeuristics {
         return normalizeVisible(first.getString()).equals(normalizeVisible(second.getString()));
     }
 
+    /**
+     * Classifies the component's flattened text, without inspecting its style or metadata.
+     *
+     * @return whether a noise rule matches; {@code false} for {@code null}
+     */
     public static boolean isLikelyGibberish(Component component) {
         return component != null && isLikelyGibberish(component.getString());
     }
 
+    /**
+     * Tests trimmed text for controls, repeated characters or prefixes, combining marks,
+     * symbol density, Latin/Cyrillic alternation and long low-vowel tokens.
+     * Character statistics use Unicode code points; the initial length gate and repeated-prefix
+     * check use UTF-16 offsets. The vowel set covers only selected Latin and Cyrillic letters.
+     *
+     * @param raw visible text, possibly {@code null}
+     * @return whether any noise heuristic matches, not a definitive spam classification
+     */
     public static boolean isLikelyGibberish(String raw) {
         if (raw == null) return false;
         String text = raw.strip();
@@ -56,7 +75,6 @@ public enum ChatSpamHeuristics {
         int cyrillic = 0;
         int scriptSwitches = 0;
         Character.UnicodeScript lastLetterScript = null;
-        Set<Integer> distinct = new HashSet<>();
 
         int longestToken = 0;
         int currentToken = 0;
@@ -64,7 +82,6 @@ public enum ChatSpamHeuristics {
             int cp = text.codePointAt(i);
             i += Character.charCount(cp);
             codePoints++;
-            distinct.add(Character.toLowerCase(cp));
 
             if (cp == previous) {
                 run++;
@@ -128,9 +145,9 @@ public enum ChatSpamHeuristics {
         // hashes, ordinary URLs and player names are not filtered.
         if (longestToken >= LONG_TOKEN_LENGTH && letters >= 20) {
             float vowelRatio = vowels / (float) letters;
-            float distinctRatio = distinct.size() / (float) visible;
             float alphaNumRatio = (letters + digits) / (float) visible;
-            if (alphaNumRatio >= 0.86f && vowelRatio <= 0.08f && distinctRatio >= 0.36f) {
+            if (alphaNumRatio >= 0.86f && vowelRatio <= 0.08f
+                    && distinctRatio(text, visible) >= 0.36f) {
                 return true;
             }
         }
@@ -138,6 +155,24 @@ public enum ChatSpamHeuristics {
         return hasRepeatedShortPattern(text);
     }
 
+    /**
+     * Counts distinct lower-cased code points only after the other long-token gates pass.
+     * Whitespace remains part of the numerator, as in the original heuristic.
+     */
+    private static float distinctRatio(String text, int visible) {
+        IntOpenHashSet distinct = new IntOpenHashSet();
+        for (int i = 0; i < text.length(); ) {
+            int cp = text.codePointAt(i);
+            i += Character.charCount(cp);
+            distinct.add(Character.toLowerCase(cp));
+        }
+        return distinct.size() / (float) visible;
+    }
+
+    /**
+     * Tests case-insensitive repetitions of a leading UTF-16 substring after removing ASCII
+     * spaces and tabs. A nonmatching suffix does not invalidate a sufficiently repeated prefix.
+     */
     private static boolean hasRepeatedShortPattern(String text) {
         String compact = text.replace(" ", "").replace("\t", "");
         if (compact.length() < 18) return false;
@@ -156,6 +191,7 @@ public enum ChatSpamHeuristics {
         return false;
     }
 
+    /** Tests the detector's fixed Latin/Cyrillic vowel set after simple Unicode lowercasing. */
     private static boolean isVowel(int cp) {
         return switch (Character.toLowerCase(cp)) {
             case 'a', 'e', 'i', 'o', 'u', 'y',
@@ -164,6 +200,7 @@ public enum ChatSpamHeuristics {
         };
     }
 
+    /** Collapses whitespace code points to single ASCII spaces and removes boundary whitespace. */
     private static String normalizeVisible(String text) {
         if (text == null || text.isEmpty()) return "";
         StringBuilder out = new StringBuilder(text.length());

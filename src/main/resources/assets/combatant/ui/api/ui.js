@@ -1003,6 +1003,15 @@ function compileStyleLayer(style) {
   return style === undefined ? EMPTY_STYLE_LAYER : Object.freeze(applyStyleLayer({}, style));
 }
 
+/**
+ * Compiles reusable sparse style layers and selection conditions without constructing nodes.
+ * The callable resolves a fresh style record starting with the recipe base. Its modifier
+ * method instead retains ordered operations against the supplied node's existing style.
+ * Neither method subscribes to native state or evaluates layout.
+ * @param {object} definition - Base, ordered variant axes, defaults and compound layers.
+ * @returns {function} Recipe resolver with an ordered modifier compiler.
+ * @throws {TypeError} If a style, axis, option or compound condition is invalid.
+ */
 function defineStyleRecipe(definition) {
   const { base, variants = {}, defaults = {}, compound = [] } = styleRecord(definition, "Style recipe");
   const baseLayer = compileStyleLayer(base);
@@ -1033,8 +1042,16 @@ function defineStyleRecipe(definition) {
   for (const axis of axes) if (axis.fallback !== undefined) checkValue(axis, axis.fallback);
 
   const compounds = [];
-  for (const entry of compound) {
-    const { when, style } = styleRecord(entry, "Compound variant");
+  const compoundCount = compound.length;
+  if (!Number.isSafeInteger(compoundCount) || compoundCount < 0) {
+    throw new TypeError("Invalid compound array length.");
+  }
+  for (let i = 0; i < compoundCount; i++) {
+    const descriptor = Object.getOwnPropertyDescriptor(compound, String(i));
+    if (!descriptor?.enumerable || !hasOwn(descriptor, "value")) {
+      throw new TypeError("Compound variants require dense data entries.");
+    }
+    const { when, style } = styleRecord(compound[i], "Compound variant");
     validateSelection(when, "Compound condition");
     const names = Object.keys(when);
     if (names.length === 0) throw new TypeError("Compound condition cannot be empty.");
@@ -1050,6 +1067,8 @@ function defineStyleRecipe(definition) {
     compounds.push({ indices, values, layer: compileStyleLayer(style) });
   }
 
+  // A null output selects layers without merging them into a synthetic style.
+  // Intermediate resets and guard checks must survive until actual node application.
   function applyVariants(out, selection, collected = null) {
     const selected = compounds.length ? new Array(axes.length) : null;
     for (let i = 0; i < axes.length; i++) {
@@ -1061,7 +1080,7 @@ function defineStyleRecipe(definition) {
       checkValue(axis, value);
       const layer = axis.options[value];
       if (collected) collected.push(layer);
-      overlayCompiledStyle(out, layer);
+      if (out !== null) overlayCompiledStyle(out, layer);
     }
     for (const entry of compounds) {
       let matches = true;
@@ -1070,7 +1089,7 @@ function defineStyleRecipe(definition) {
       }
       if (matches) {
         if (collected) collected.push(entry.layer);
-        overlayCompiledStyle(out, entry.layer);
+        if (out !== null) overlayCompiledStyle(out, entry.layer);
       }
     }
     return out;
@@ -1078,12 +1097,14 @@ function defineStyleRecipe(definition) {
 
   const defaultLayers = [];
   const defaultLayer = Object.freeze(applyVariants({}, EMPTY_STYLE_LAYER, defaultLayers));
-  // Conflict groups can discard earlier authored fields. Retain the ordered
-  // selected layers when flattening would lose that operation or field order.
+  // Conflict groups can discard earlier fields. Grid validation also depends on
+  // the preceding base/theme state: a later layer must not hide an invalid
+  // intermediate coordinate/span or template combination. Preserve their order.
   const orderedDefaults = defaultLayers.some(layer => layer.boxShadow !== undefined ||
     layer.fontSize !== undefined || layer.fontScale !== undefined ||
-    layer.ellipsis !== undefined || layer.textOverflow !== undefined) ? defaultLayers : null;
-  return function resolveStyle(selection = EMPTY_STYLE_LAYER, layers = EMPTY_STYLE_LAYER) {
+    layer.ellipsis !== undefined || layer.textOverflow !== undefined ||
+    Object.keys(layer).some(key => GRID_STYLE_KEYS.has(key))) ? defaultLayers : null;
+  function resolveStyle(selection = EMPTY_STYLE_LAYER, layers = EMPTY_STYLE_LAYER) {
     if (selection !== EMPTY_STYLE_LAYER) validateSelection(selection, "Variant selection");
     styleRecord(layers, "Style layers");
     const out = { ...baseLayer };
@@ -1097,11 +1118,47 @@ function defineStyleRecipe(definition) {
     const override = layers.override;
     if (override !== undefined) applyStyleLayer(out, override);
     return out;
+  }
+
+  /**
+   * Captures the selected operations in precedence order for repeated application.
+   * Apply to the original normalized node, not an earlier selection's result.
+   * Invalid individual layers or selection values fail here; combined constraints
+   * and component guards are evaluated against the actual node during application.
+   * @param {object} [selection] - Variant values; omitted axes use recipe defaults.
+   * @param {object} [layers] - Explicit theme and override style layers.
+   * @returns {function} Root-preserving modifier; a selection with no effective layers is an identity operation.
+   */
+  resolveStyle.modifier = (selection = EMPTY_STYLE_LAYER, layers = EMPTY_STYLE_LAYER) => {
+    if (selection !== EMPTY_STYLE_LAYER) validateSelection(selection, "Variant selection");
+    styleRecord(layers, "Style layers");
+    const ordered = [baseLayer, compileStyleLayer(layers.theme)];
+    if (selection === EMPTY_STYLE_LAYER) {
+      for (const layer of defaultLayers) ordered.push(layer);
+    } else applyVariants(null, selection, ordered);
+    ordered.push(compileStyleLayer(layers.override));
+    const modifiers = [];
+    for (const layer of ordered) {
+      if (Object.keys(layer).length !== 0) modifiers.push(defineCompiledStyleModifier(layer));
+    }
+    return modifiers.length === 0 ? node => node : node => ui.modify(node, ...modifiers);
   };
+  return resolveStyle;
 }
 
+/** Compiles a single sparse overlay using the same normalized layer ingress as recipes. */
 function defineStyleModifier(style) {
-  const layer = compileStyleLayer(style);
+  return defineCompiledStyleModifier(compileStyleLayer(style));
+}
+
+/**
+ * Creates a root-preserving modifier from an already canonical, top-level frozen style layer.
+ * Registered layers can be coalesced by the shared modifier pipeline, which still
+ * validates structural style guards after each layer. The caller must not mutate the layer.
+ * @param {object} layer - Compiled style layer, not a raw authoring record.
+ * @returns {function} Modifier that retains component provenance and leaves input styles intact.
+ */
+function defineCompiledStyleModifier(layer) {
   const empty = Object.keys(layer).length === 0;
   if (empty) return node => node;
   const modifier = node => {

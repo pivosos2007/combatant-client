@@ -10,17 +10,20 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * The prop portion of the {@code UiLayoutEngine} dependency graph.
- *
- * <p>The layout engine reads text and effective backend for TEXT nodes, and intrinsicWidth /
- * intrinsicHeight only for intrinsically-sized leaf nodes. All other props are
- * paint, hit-test, or animation data; changes to them must not invalidate layout.
- * Keep this classifier aligned with the reads in UiLayoutEngine.measure().</p>
+ * Classifies effective prop dependencies of native layout measurement. Text nodes depend on
+ * text and backend selectors; selected intrinsic leaf types depend on their requested extents.
+ * This does not classify style changes or apply invalidation to the node tree. Other props may
+ * require paint, input or other runtime work even when this classifier returns false.
+ * Keep the property set aligned with the measurement path when introducing new native props.
  */
-// TODO: Track dependencies of component properties, intrinsic measurements and modifiers so paint-only changes do not trigger document relayout.
 public final class UiPropLayoutDependency {
     private UiPropLayoutDependency() { }
 
+    /**
+     * Tests only keys present in a proposed prop patch, using value equality against current props.
+     * A missing key is not a removal; complete replacements use {@link #requiresLayoutForReplacement}.
+     * @return whether the patch contains a changed layout dependency for this node type
+     */
     public static boolean requiresLayout(UiNodeType type, UiProps before,
                                          Map<String, ?> patch) {
         if (type == UiNodeType.TEXT) {
@@ -31,13 +34,19 @@ public final class UiPropLayoutDependency {
                 || changed("intrinsicHeight", before, patch));
     }
 
+    /** @return whether this key can affect measurement for the given node type, regardless of its value */
     public static boolean affectsLayout(UiNodeType type, String property) {
         if (type == UiNodeType.TEXT) return "text".equals(property) || "textBackend".equals(property)
                 || "backend".equals(property);
         return intrinsic(type) && ("intrinsicWidth".equals(property) || "intrinsicHeight".equals(property));
     }
 
-    /** Compares complete effective props, including removals and runtime overrides. */
+    /**
+     * Compares complete effective props, including removals and runtime overrides. Only null,
+     * strings and supported immutable numeric wrappers can establish equality for a dependency;
+     * an arbitrary mutable value is conservatively treated as changed even with the same identity.
+     * @return whether the replacement requires layout according to this prop classifier
+     */
     public static boolean requiresLayoutForReplacement(UiNodeType type, UiProps before, UiProps after) {
         if (type == UiNodeType.TEXT) {
             return !sameLayoutValue(before.get("text"), after.get("text"))
@@ -48,7 +57,12 @@ public final class UiPropLayoutDependency {
                 || !sameLayoutValue(before.get("intrinsicHeight"), after.get("intrinsicHeight")));
     }
 
-    /** Mutable Number implementations can change their measured value without a property write. */
+    /**
+     * Determines whether the current measurement inputs belong to the immutable value whitelist.
+     * A false result prevents reuse based solely on unchanged prop identity, since mutable Java
+     * values can change between measurements without a property write. A true result does not
+     * establish validity of the complete layout cache (style, fonts and other inputs are separate).
+     */
     public static boolean cacheableInputs(UiNodeType type, UiProps props) {
         if (type == UiNodeType.TEXT) {
             Object text = props.get("text");

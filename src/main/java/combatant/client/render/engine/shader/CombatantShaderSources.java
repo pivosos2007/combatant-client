@@ -118,25 +118,6 @@ public enum CombatantShaderSources {
         return variantId.withPath(variantId.getPath().replace(UI_UNDERLAY_SUFFIX, ""));
     }
 
-    private static final String NATIVE_CLIP_STORAGE = "__native_clip_storage";
-    private static final String NATIVE_CLIP_SAMPLED = "__native_clip_sampled";
-
-    /** Native clip entry point for shaders declaring the shared native binding contract. */
-    public static Identifier nativeClipVariantId(Identifier base, boolean storage) {
-        String path = base.getPath();
-        int extension = shaderExtensionStart(path);
-        String suffix = storage ? NATIVE_CLIP_STORAGE : NATIVE_CLIP_SAMPLED;
-        if (nativeClipBaseId(base) != base || extension < 0)
-            throw new IllegalArgumentException("Expected an unspecialized shader with an extension");
-        return base.withPath(path.substring(0, extension) + suffix + path.substring(extension));
-    }
-
-    private static Identifier nativeClipBaseId(Identifier id) {
-        String path = id.getPath();
-        String base = path.replace(NATIVE_CLIP_STORAGE, "").replace(NATIVE_CLIP_SAMPLED, "");
-        return path.equals(base) ? id : id.withPath(base);
-    }
-
     /** Explicit single-color output contract for the independent surface-response permutation. */
     public enum SurfaceOutput {
         COLOR("color", "__surface_effect_color"),
@@ -263,7 +244,7 @@ public enum CombatantShaderSources {
     public static String load(ResourceManager resourceManager, Identifier id, ShaderType type) {
         boolean analyticClip = isAnalyticClipVariant(id);
         boolean uiUnderlay = isUiUnderlayVariant(id);
-        Identifier sourceId = nativeClipBaseId(surfaceEffectBaseId(uiUnderlayBaseId(analyticClipBaseId(id))));
+        Identifier sourceId = surfaceEffectBaseId(uiUnderlayBaseId(analyticClipBaseId(id)));
         var material = UiShaderMaterialContract.variant(sourceId);
         if (material != null) {
             if (type != ShaderType.FRAGMENT || analyticClip || uiUnderlay)
@@ -308,19 +289,6 @@ public enum CombatantShaderSources {
                         && device.getDeviceInfo().backendName().toLowerCase(java.util.Locale.ROOT).contains("vulkan")) {
                     raw = ensureVulkanMacro(raw);
                 }
-            }
-            boolean nativeStorage = requestedId.getPath().contains(NATIVE_CLIP_STORAGE);
-            boolean nativeSampled = requestedId.getPath().contains(NATIVE_CLIP_SAMPLED);
-            if (nativeStorage || nativeSampled) {
-                if (nativeStorage && nativeSampled || analyticClip || uiUnderlay
-                        || (surfaceOutput(requestedId) != null && surfaceOutput(requestedId) != SurfaceOutput.COLOR)
-                        || !raw.startsWith("#version 330 core")
-                        || !raw.contains("ui_glass_text_bindings.glsl")) {
-                    throw new IllegalArgumentException("Unsupported native clip permutation: " + requestedId);
-                }
-                raw = raw.replaceFirst("#version 330 core", nativeStorage ? "#version 430 core" : "#version 420 core");
-                raw = injectDefineAfterVersion(raw, "#define COMBATANT_GLASS_TEXT_NATIVE 1\n"
-                        + (nativeStorage ? "#define COMBATANT_READ_TABLE_SSBO 1\n" : ""));
             }
             if (analyticClip) raw = injectDefineAfterVersion(raw, ANALYTIC_CLIP_DEFINE);
             if (uiUnderlay) raw = injectDefineAfterVersion(raw, UI_UNDERLAY_DEFINE);

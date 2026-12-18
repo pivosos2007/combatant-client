@@ -7,9 +7,11 @@
 
 package combatant.client.render.engine.renderer.ui.primitive.impl;
 
+import combatant.client.render.engine.core.ViewportContext;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
 import combatant.client.render.engine.renderer.ui.draw.UiBlurQuality;
+import combatant.client.render.engine.renderer.ui.draw.UiBlurKernel;
 import combatant.client.render.engine.renderer.ui.primitive.UiBlurComponent.BlurComposite;
 import combatant.client.render.engine.renderer.ui.primitive.UiDrawOperation;
 import combatant.client.render.engine.ui.geometry.UiRect;
@@ -33,6 +35,32 @@ public final class UiBlurOperations {
                                  UiPaint mask) implements UiDrawOperation {
         @Override public void encode(UiDrawContext context) {
             context.blur().blurMaskedRect(bounds, radius, source, quality, offsetPx, brightness, alpha, mask);
+        }
+    }
+
+    /**
+     * Typed backdrop command before physical kernel selection. Geometry, mask and radius use
+     * the same logical render space. Encoding occurs under the recording viewport, before the
+     * batch freezes the resolved profile and physical sampling parameter for deferred replay.
+     * No capture or texture ownership is transferred by this record.
+     *
+     * @param bounds unpadded render bounds
+     * @param radius geometry corner radius in logical render units
+     * @param source admitted backdrop source
+     * @param renderRadius filter sigma in transformed logical units
+     * @param brightness display-RGB multiplier
+     * @param alpha combined filter and owner coverage
+     * @param mask optional inline alpha paint, relative to bounds
+     */
+    public record LogicalBackdropBlurRect(UiRect bounds, float radius, UiBackdropRequest.SceneSource source,
+                                          float renderRadius, float brightness, float alpha,
+                                          UiPaint mask) implements UiDrawOperation {
+        @Override public void encode(UiDrawContext context) {
+            ViewportContext viewport = ViewportContext.current();
+            var kernel = UiBlurKernel.resolve(renderRadius, viewport.width(), viewport.height(),
+                    viewport.framebufferWidth(), viewport.framebufferHeight());
+            if (kernel.enabled()) context.blur().blurMaskedRect(bounds, radius, source,
+                    kernel.quality(), kernel.offsetPx(), brightness, alpha, mask);
         }
     }
 

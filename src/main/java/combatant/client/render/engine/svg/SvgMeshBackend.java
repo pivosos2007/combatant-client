@@ -12,6 +12,7 @@ import com.mojang.renderpearl.api.textures.AddressMode;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import combatant.client.render.engine.Texture;
 import combatant.client.render.engine.core.ViewportContext;
+import combatant.client.render.engine.renderer.RenderWarpStack;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.renderer.ui.encoder.impl.UiSvgEncoder;
 import combatant.client.render.engine.renderer.ui.primitive.UiSvgQuad;
@@ -44,6 +45,7 @@ public enum SvgMeshBackend {
     private static final int MAX_CACHE = 96;
     private static final int MAX_TEXTURE_CACHE = 256;
     private static final int MAX_GEOMETRY_CACHE = 256;
+    private static final int MAX_VECTOR_CACHE = 32;
     private static final int MAX_TEXTURE_SIDE = 4096;
     private static final int MAX_TEXTURE_PIXELS = 4 * 1024 * 1024;
     private static final int SMALL_TEXTURE_QUANTUM = 8;
@@ -79,7 +81,18 @@ public enum SvgMeshBackend {
         }
     };
 
+    // CPU-only plans, confined to the render thread just like their mesh emission.
+    private static final Map<VectorKey, Optional<SvgVectorPlan>> VECTOR_CACHE = new LinkedHashMap<>(32, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<VectorKey, Optional<SvgVectorPlan>> eldest) {
+            return size() > MAX_VECTOR_CACHE;
+        }
+    };
+
     public static void clearCache() {
+        synchronized (VECTOR_CACHE) {
+            VECTOR_CACHE.clear();
+        }
         synchronized (CACHE) {
             CACHE.clear();
         }
@@ -107,7 +120,7 @@ public enum SvgMeshBackend {
     public static void draw(UiDrawContext context, Identifier svg, double x, double y, double w, double h, SvgRenderOptions options) {
         if (context == null || svg == null || w == 0.0 || h == 0.0) return;
         SvgRenderOptions resolved = options == null ? SvgRenderOptions.DEFAULT : options;
-        if (SvgMsdfRegistry.draw(context, svg, x, y, w, h, resolved)) return;
+        if (resolved.textureCache() && SvgMsdfRegistry.draw(context, svg, x, y, w, h, resolved)) return;
         SvgDoc doc = loadFromResource(svg);
         if (doc == null) return;
         render(context, doc, x, y, w, h, resolved);
@@ -350,6 +363,7 @@ public enum SvgMeshBackend {
                                SvgRenderOptions options) {
         if (doc.vw <= EPS || doc.vh <= EPS) return;
 
+        if (tryDrawVector(context, doc, x, y, width, height, options)) return;
         if (options.textureCache()) {
             CompiledTexture texture = getOrRasterize(doc, width, height, options);
             if (texture != null && texture.isReady()) {
@@ -368,6 +382,60 @@ public enum SvgMeshBackend {
 
         CompiledGeometry geometry = getOrCompile(doc, width, height, options);
         UiSvgEncoder.drawGeometry(context, geometry.quads, x, y);
+    }
+
+    /**
+     * Solid FROM_FILE layers can be drawn directly only when whole-document compositing
+     * is not required. In particular, applying opacity or a source response to every
+     * overlapping layer would not be equivalent to applying it once to the finished SVG.
+     */
+    private static boolean tryDrawVector(UiDrawContext context, SvgDoc doc, double x, double y,
+                                         double width, double height, SvgRenderOptions options) {
+        if (options.colorMode() != SvgColorMode.FROM_FILE || options.alpha() != 1f
+                || context.effectiveOpacity() != 1.0 || context.effects().snapshot().active()
+                || RenderWarpStack.active() || !(width > 0) || !(height > 0)
+                || !Double.isFinite(x) || !Double.isFinite(y)
+                || Math.max(Math.abs(x), Math.abs(x + width)) > 32768
+                || Math.max(Math.abs(y), Math.abs(y + height)) > 32768
+                || doc.shapes.size() > 64) return false;
+
+        PhysicalSize scale = physicalDrawSize(1.0, 1.0);
+        double flatness = Math.min(options.curveFlatness(), .2 / Math.max(scale.width, scale.height));
+        if (!(flatness > 0) || !Double.isFinite(flatness)) return false;
+        VectorKey key = new VectorKey(doc.cacheKey, width, height, flatness);
+        Optional<SvgVectorPlan> cached;
+        synchronized (VECTOR_CACHE) {
+            cached = VECTOR_CACHE.get(key);
+            if (cached == null) {
+                cached = Optional.ofNullable(compileVector(doc, width, height, flatness));
+                VECTOR_CACHE.put(key, cached);
+            }
+        }
+        return cached.isPresent() && cached.get().draw(context, x, y, width, height);
+    }
+
+    private static @Nullable SvgVectorPlan compileVector(SvgDoc doc, double width, double height, double flatness) {
+        AffineTransform view = new AffineTransform();
+        view.scale(width / doc.vw, height / doc.vh);
+        view.translate(-doc.vx, -doc.vy);
+        var layers = new ArrayList<SvgVectorPlan.Layer>();
+        for (SvgShape shape : doc.shapes) {
+            AffineTransform tx = new AffineTransform(view);
+            tx.concatenate(shape.transform);
+            int fill = SvgStyleUtil.resolvePaint(shape.style.fill, shape.style.fillOpacity,
+                    shape.style.groupOpacity, SvgRenderOptions.DEFAULT);
+            if ((fill >>> 24) != 0) {
+                layers.add(SvgVectorPlan.prepare(tx.createTransformedShape(shape.path), fill, flatness));
+                if (!SvgVectorPlan.withinBudget(layers)) return null;
+            }
+            int stroke = SvgStyleUtil.resolvePaint(shape.style.stroke, shape.style.strokeOpacity,
+                    shape.style.groupOpacity, SvgRenderOptions.DEFAULT);
+            if ((stroke >>> 24) != 0 && shape.style.strokeWidth > 0f) {
+                layers.add(SvgVectorPlan.prepare(strokeShape(shape, tx), stroke, flatness));
+                if (!SvgVectorPlan.withinBudget(layers)) return null;
+            }
+        }
+        return SvgVectorPlan.finish(layers, width, height);
     }
 
     private static @Nullable CompiledTexture getOrRasterize(SvgDoc doc,
@@ -528,12 +596,8 @@ public enum SvgMeshBackend {
                 : SvgStyleUtil.resolvePaint(shape.style.stroke, shape.style.strokeOpacity, shape.style.groupOpacity, options);
         if (((stroke >>> 24) & 0xFF) <= 0) return;
 
-        double scale = estimateScale(tx);
-        float strokeWidth = Math.max(0.0f, (float) (shape.style.strokeWidth * scale));
-        if (strokeWidth <= 0.0f) return;
-
-        BasicStroke bs = new BasicStroke(strokeWidth, shape.style.lineCap, shape.style.lineJoin, shape.style.miterLimit);
-        Shape stroked = bs.createStrokedShape(transformed);
+        if (!(shape.style.strokeWidth > 0.0f)) return;
+        Shape stroked = strokeShape(shape, tx);
         if (gradient) g.setPaint(linearGradientPaint(options, viewportW, viewportH, stroke));
         else g.setColor(new Color(stroke, true));
         g.fill(stroked);
@@ -761,12 +825,8 @@ public enum SvgMeshBackend {
         int stroke = SvgStyleUtil.resolvePaint(shape.style.stroke, shape.style.strokeOpacity, shape.style.groupOpacity, options);
         if (((stroke >>> 24) & 0xFF) <= 0) return;
 
-        double scale = estimateScale(tx);
-        float strokeWidth = Math.max(0.0f, (float) (shape.style.strokeWidth * scale));
-        if (strokeWidth <= 0.0f) return;
-
-        BasicStroke bs = new BasicStroke(strokeWidth, shape.style.lineCap, shape.style.lineJoin, shape.style.miterLimit);
-        Shape stroked = bs.createStrokedShape(transformed);
+        if (!(shape.style.strokeWidth > 0.0f)) return;
+        Shape stroked = strokeShape(shape, tx);
         if (options.colorMode() == SvgColorMode.GRADIENT_LINEAR) {
             fillShapeGradient(stroked, Path2D.WIND_NON_ZERO, stroke, options.curveFlatness(), viewportW, viewportH, options, sink);
         } else {
@@ -774,13 +834,11 @@ public enum SvgMeshBackend {
         }
     }
 
-    private static double estimateScale(AffineTransform tx) {
-        double sx = Math.hypot(tx.getScaleX(), tx.getShearX());
-        double sy = Math.hypot(tx.getScaleY(), tx.getShearY());
-        if (sx <= EPS && sy <= EPS) return 1.0;
-        if (sx <= EPS) return sy;
-        if (sy <= EPS) return sx;
-        return 0.5 * (sx + sy);
+    /** Expand stroke in SVG user space before the full affine map, including anisotropic scale. */
+    private static Shape strokeShape(SvgShape shape, AffineTransform tx) {
+        BasicStroke stroke = new BasicStroke(shape.style.strokeWidth, shape.style.lineCap,
+                shape.style.lineJoin, shape.style.miterLimit);
+        return tx.createTransformedShape(stroke.createStrokedShape(shape.path));
     }
 
     private static void fillShape(Shape shape, int winding, int argb, float flatness, QuadSink sink) {
@@ -956,6 +1014,8 @@ public enum SvgMeshBackend {
 
     private record PhysicalSize(double width, double height) {
     }
+
+    private record VectorKey(String cacheKey, double width, double height, double flatness) {}
 
     private record TextureKey(String cacheKey,
                               int widthPx,

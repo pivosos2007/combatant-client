@@ -10,13 +10,21 @@ import combatant.client.render.engine.renderer.ui.runtime.style.UiStyle;
 
 import java.util.Objects;
 
-/** Resolved style inputs read by UiLayoutEngine and UiTextRenderer measurement.
- * Layout reads overflow, not the independent clip/marquee flags.
- * Keep in sync with measure/assign and text layout when extending those engines.
+/**
+ * Classifies changes to resolved style inputs consumed by layout measurement and assignment.
+ * Overflow participates in layout; independent clip and marquee flags do not participate in this
+ * comparison. Text-specific style inputs are compared only for TEXT nodes. This classifier
+ * does not resolve style, inspect props, compare font generations or mutate invalidation flags.
  */
 public final class UiStyleLayoutDependency {
     private UiStyleLayoutDependency() { }
 
+    /**
+     * Compares non-null resolved styles for the same node type; identical references short-circuit.
+     * Float-valued fields use exact Float.compare semantics, not an epsilon. Keep this dependency
+     * set synchronized with layout and text measurement when extending resolved style.
+     * @return whether any classified layout input differs; false does not imply identical paint
+     */
     public static boolean requiresLayout(UiNodeType type, UiStyle a, UiStyle b) {
         if (a == b) return false;
         if (!Objects.equals(a.width(), b.width()) || !Objects.equals(a.height(), b.height())

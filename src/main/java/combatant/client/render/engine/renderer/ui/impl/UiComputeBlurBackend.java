@@ -82,25 +82,19 @@ public final class UiComputeBlurBackend implements AutoCloseable {
             GpuSampler currentSampler = sourceSampler;
             RhiStorageImage lastWritten = null;
 
-            RhiResourceBarrier.Stage sourceStage = producerStage != null
-                    ? producerStage
-                    : RhiResourceBarrier.Stage.GRAPHICS;
-            owner.advancedShaders().barrier(new RhiResourceBarrier(
-                    sourceStage,
-                    RhiResourceBarrier.Access.WRITE,
-                    RhiResourceBarrier.Stage.COMPUTE,
-                    RhiResourceBarrier.Access.READ,
-                    List.of(),
-                    List.of()
-            ));
+            String scratchDomain = domain == null ? "surface" : domain;
+            // Level zero is sampled by the graphics consumer and overwritten by the next chain.
+            // Its previous reads are independent of the producer of this chain's source image.
+            boolean reusesScratch = levels.containsKey(new ImageKey(scratchDomain, 0));
+            owner.advancedShaders().barrier(chainStartBarrier(producerStage, reusesScratch));
 
             for (int level = 0; level < iterations; level++) {
                 int width = Math.max(1, screenWidth >> (level + 1));
                 int height = Math.max(1, screenHeight >> (level + 1));
-                RhiStorageImage output = image(domain, level, width, height);
+                RhiStorageImage output = image(scratchDomain, level, width, height);
                 UiBlurRegion levelRegion = region.scaleTo(screenWidth, screenHeight, width, height);
                 dispatch(current, currentSampler, output, offsetPx, false, levelRegion);
-                computeReadBarrier(output);
+                owner.advancedShaders().barrier(levelReadyBarrier(output));
                 current = output.view();
                 currentSampler = linear;
                 lastWritten = output;
@@ -109,10 +103,10 @@ public final class UiComputeBlurBackend implements AutoCloseable {
             for (int level = iterations - 2; level >= 0; level--) {
                 int width = Math.max(1, screenWidth >> (level + 1));
                 int height = Math.max(1, screenHeight >> (level + 1));
-                RhiStorageImage output = image(domain, level, width, height);
+                RhiStorageImage output = image(scratchDomain, level, width, height);
                 UiBlurRegion levelRegion = region.scaleTo(screenWidth, screenHeight, width, height);
                 dispatch(current, currentSampler, output, offsetPx, true, levelRegion);
-                computeReadBarrier(output);
+                owner.advancedShaders().barrier(levelReadyBarrier(output));
                 current = output.view();
                 currentSampler = linear;
                 lastWritten = output;
@@ -169,19 +163,49 @@ public final class UiComputeBlurBackend implements AutoCloseable {
         ));
     }
 
-    private void computeReadBarrier(RhiStorageImage image) {
-        owner.advancedShaders().barrier(new RhiResourceBarrier(
+    /**
+     * Orders source production and any preceding use of the persistent scratch pyramid before
+     * the first dispatch. Reuse requires a dependency on preceding graphics reads as well as
+     * compute reads and writes, including when the new source was produced by a transfer.
+     * The barrier operates on commands submitted through the active backend encoder.
+     *
+     * @param producerStage source producer, or null for graphics
+     * @param reusesScratch whether this domain has an existing pyramid allocation
+     * @return the dependency for the first dispatch of the chain
+     */
+    static RhiResourceBarrier chainStartBarrier(@Nullable RhiResourceBarrier.Stage producerStage,
+                                                 boolean reusesScratch) {
+        var sourceStage = producerStage != null ? producerStage : RhiResourceBarrier.Stage.GRAPHICS;
+        return new RhiResourceBarrier(
+                reusesScratch ? RhiResourceBarrier.Stage.ALL : sourceStage,
+                reusesScratch ? RhiResourceBarrier.Access.READ_WRITE : RhiResourceBarrier.Access.WRITE,
+                RhiResourceBarrier.Stage.COMPUTE,
+                reusesScratch ? RhiResourceBarrier.Access.READ_WRITE : RhiResourceBarrier.Access.READ,
+                List.of(),
+                List.of()
+        );
+    }
+
+    /**
+     * Makes the completed level available to later compute reads and overwrites. The up path
+     * writes the same storage images that were populated by the down path.
+     *
+     * @param image the just-written pyramid level
+     * @return an image-scoped compute dependency
+     */
+    static RhiResourceBarrier levelReadyBarrier(RhiStorageImage image) {
+        return new RhiResourceBarrier(
                 RhiResourceBarrier.Stage.COMPUTE,
                 RhiResourceBarrier.Access.WRITE,
                 RhiResourceBarrier.Stage.COMPUTE,
-                RhiResourceBarrier.Access.READ,
+                RhiResourceBarrier.Access.READ_WRITE,
                 List.of(),
                 List.of(image)
-        ));
+        );
     }
 
     private RhiStorageImage image(String domain, int level, int width, int height) {
-        ImageKey key = new ImageKey(domain == null ? "surface" : domain, level);
+        ImageKey key = new ImageKey(domain, level);
         RhiStorageImage existing = levels.get(key);
         if (existing != null && existing.descriptor().width() == width && existing.descriptor().height() == height) {
             return existing;

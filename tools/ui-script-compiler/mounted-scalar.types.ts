@@ -161,3 +161,54 @@ selectRowWidth({});
 // @ts-expect-error Bootstrap/retirement must be considered.
 const guaranteedLabel: string = selectedLabel({});
 void [labelOrAbsent,rowWidthOrAbsent,guaranteedLabel];
+
+const conditional = mounted.program({name:'conditional'}, {opacity:{field:0,unit:'scalar'},
+  enabled:'boolean', reduced:'reducedMotion', preview:'preview', revision:'long'}, ({opacity}) => ({
+  fade:{destination:'runtimeOpacity',expression:opacity,fallback:1,when:{field:'enabled',equals:true}},
+  size:{destination:'intrinsicWidth',expression:s.literal(40,'px'),fallback:20,when:{field:'reduced',equals:false}},
+  height:{destination:'intrinsicHeight',expression:s.literal(30,'px'),fallback:10,when:{field:'preview',equals:true}},
+}));
+conditional.attributes({conditional:{enabled:true,reduced:false,preview:true}});
+conditional.prepare({key:'conditional'})({});
+// @ts-expect-error A gate must be a Boolean field of this program, not a scalar input.
+mounted.program({name:'bad'},{opacity:{field:0,unit:'scalar'}},({opacity})=>({fade:{destination:'runtimeOpacity',expression:opacity,fallback:1,when:{field:'opacity',equals:true}}}));
+// @ts-expect-error The Boolean field must exist in the source schema.
+mounted.program({name:'bad'},{enabled:'boolean'},()=>({fade:{destination:'runtimeOpacity',expression:s.literal(1),fallback:1,when:{field:'other',equals:true}}}));
+// @ts-expect-error Gate equality cannot use numeric coercion.
+mounted.program({name:'bad'},{enabled:'boolean'},()=>({fade:{destination:'runtimeOpacity',expression:s.literal(1),fallback:1,when:{field:'enabled',equals:1}}}));
+
+const compound = mounted.program({name:'compound'},{enabled:'boolean',reduced:'reducedMotion',revision:'long'},()=>({
+  fade:{destination:'runtimeOpacity',expression:s.literal(.5),fallback:1,
+    when:{all:[{field:'enabled',equals:true},{field:'reduced',equals:false}]}},
+  size:{destination:'intrinsicWidth',expression:s.literal(80,'px'),fallback:30,
+    when:{any:[{field:'enabled',equals:false}]}},
+}));
+compound.attributes({});
+// @ts-expect-error Compound terms must be Boolean fields of the same source.
+mounted.program({name:'bad'},{revision:'long'},()=>({fade:{destination:'runtimeOpacity',expression:s.literal(1),fallback:1,when:{all:[{field:'revision',equals:true}]}}}));
+// @ts-expect-error A group must be nonempty.
+mounted.program({name:'bad'},{enabled:'boolean'},()=>({fade:{destination:'runtimeOpacity',expression:s.literal(1),fallback:1,when:{any:[]}}}));
+// @ts-expect-error A condition cannot declare both group operators.
+mounted.program({name:'bad'},{enabled:'boolean'},()=>({fade:{destination:'runtimeOpacity',expression:s.literal(1),fallback:1,when:{all:[{field:'enabled',equals:true}],any:[{field:'enabled',equals:false}]}}}));
+// @ts-expect-error Groups cannot recursively contain other groups.
+mounted.program({name:'bad'},{enabled:'boolean'},()=>({fade:{destination:'runtimeOpacity',expression:s.literal(1),fallback:1,when:{all:[{any:[{field:'enabled',equals:true}]}]}}}));
+
+const narrowProjection = mounted.project({name:'narrow'},{index:'int',fraction:'float'});
+const narrowSelection = narrowProjection.select(['index','fraction'],(index,fraction): [number,number] => [index,fraction]);
+narrowSelection({narrow:{index:1,fraction:.5}});
+const narrowRowProjection = mounted.project({prefix:'row:'},{index:'int',fraction:'float'});
+narrowRowProjection.select(['fraction'],(value:number)=>value)({},'row-key');
+// @ts-expect-error I32 fields are numbers, not bigint.
+narrowProjection.readers.index({index:1n});
+// @ts-expect-error F32 fields are numbers, not strings.
+narrowProjection.readers.fraction({fraction:'1'});
+const narrowProgram = mounted.program({name:'narrow'}, {index:'int',fraction:'float',opacity:{field:2,unit:'scalar'}}, inputs=>{
+  // @ts-expect-error A projected int is not an indexed native scalar expression source.
+  inputs.index;
+  // @ts-expect-error A projected float is not an indexed native scalar expression source.
+  inputs.fraction;
+  return {fade:{destination:'runtimeOpacity',expression:inputs.opacity,fallback:1}};
+});
+narrowProgram.select(['index','fraction'],(index,fraction)=>index+fraction)({});
+// @ts-expect-error Numeric projection fields are not Boolean publication gates.
+mounted.program({name:'bad'},{fraction:'float'},()=>({fade:{destination:'runtimeOpacity',expression:s.literal(1),fallback:1,when:{field:'fraction',equals:true}}}));

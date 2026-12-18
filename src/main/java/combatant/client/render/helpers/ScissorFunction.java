@@ -42,29 +42,10 @@ public enum ScissorFunction {
     ) {
         if (mc == null || mc.getWindow() == null) return false;
 
-        float uiScale = ViewportContext.getUiScale();
-        if (uiScale != 1.0f) {
-            x *= uiScale;
-            y *= uiScale;
-            width *= uiScale;
-            height *= uiScale;
-        }
-
-        if (!(width > 0.0f) || !(height > 0.0f)) {
-            return false;
-        }
-
-        int fbw = mc.getWindow().getWidth();
-        int fbh = mc.getWindow().getHeight();
-        if (fbw <= 0 || fbh <= 0) return false;
-
-        int sx = fastRound(x);
-        int sy = fastRound(fbh - (y + height));
-        int sw = fastRound(width);
-        int sh = fastRound(height);
-
-        ScissorRect raw = new ScissorRect(sx, sy, sw, sh);
-        ScissorRect clipped = intersectParent(clampToFramebuffer(raw, fbw, fbh));
+        ScissorRect raw = framebufferRect(x, y, width, height, ViewportContext.getUiScale(),
+                mc.getWindow().getWidth(), mc.getWindow().getHeight());
+        if (raw.isEmpty()) return false;
+        ScissorRect clipped = intersectParent(raw);
 
         if (clipped.isEmpty()) {
             return false;
@@ -206,10 +187,6 @@ public enum ScissorFunction {
         applyTop();
     }
 
-    private static int fastRound(float v) {
-        return (int) (v + (v >= 0 ? 0.5f : -0.5f));
-    }
-
     private static void applyTop() {
         ScissorState next = STACK.peek();
         if (next != null && appliedScissor != null && next.rect.equals(appliedScissor.rect)) {
@@ -239,12 +216,28 @@ public enum ScissorFunction {
         return id;
     }
 
-    private static ScissorRect clampToFramebuffer(ScissorRect r, int fbw, int fbh) {
-        int x1 = Math.max(0, r.x);
-        int y1 = Math.max(0, r.y);
-        int x2 = Math.min(fbw, r.x + r.w);
-        int y2 = Math.min(fbh, r.y + r.h);
-        return new ScissorRect(x1, y1, x2 - x1, y2 - y1);
+    /**
+     * Converts a top-left logical rectangle into a bounded bottom-left framebuffer rectangle.
+     * Shared edges are rounded once, independently of rectangle width or height. Invalid or
+     * fully clipped input returns an empty rectangle without changing the scissor stack.
+     */
+    static ScissorRect framebufferRect(float x, float y, float width, float height,
+                                       float scale, int fbw, int fbh) {
+        if (fbw <= 0 || fbh <= 0 || !Float.isFinite(x) || !Float.isFinite(y)
+                || !Float.isFinite(width) || !Float.isFinite(height) || !Float.isFinite(scale)
+                || width <= 0f || height <= 0f || scale <= 0f) {
+            return new ScissorRect(0, 0, 0, 0);
+        }
+        // Scale and clamp endpoints before narrowing; large finite rectangles cannot overflow int.
+        int left = roundedEdge((double) x * scale, fbw);
+        int right = roundedEdge(((double) x + width) * scale, fbw);
+        int bottom = roundedEdge(fbh - ((double) y + height) * scale, fbh);
+        int top = roundedEdge(fbh - (double) y * scale, fbh);
+        return new ScissorRect(left, bottom, right - left, top - bottom);
+    }
+
+    private static int roundedEdge(double edge, int extent) {
+        return (int) Math.round(Math.max(0.0, Math.min(extent, edge)));
     }
 
     /** The candidate is already in framebuffer coordinates. Never widen an inherited replay scissor. */
@@ -259,9 +252,10 @@ public enum ScissorFunction {
     private static ScissorRect intersect(ScissorRect a, ScissorRect b) {
         int x1 = Math.max(a.x, b.x);
         int y1 = Math.max(a.y, b.y);
-        int x2 = Math.min(a.x + a.w, b.x + b.w);
-        int y2 = Math.min(a.y + a.h, b.y + b.h);
-        return new ScissorRect(x1, y1, x2 - x1, y2 - y1);
+        long x2 = Math.min((long) a.x + a.w, (long) b.x + b.w);
+        long y2 = Math.min((long) a.y + a.h, (long) b.y + b.h);
+        return new ScissorRect(x1, y1, (int) Math.max(0L, x2 - x1),
+                (int) Math.max(0L, y2 - y1));
     }
 
     private static IllegalStateException invalid(

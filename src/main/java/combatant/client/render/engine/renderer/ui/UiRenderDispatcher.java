@@ -14,9 +14,6 @@ import combatant.client.render.engine.command.UiStatsSnapshot;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.text.GlyphFont;
 import combatant.client.render.engine.text.backend.TextPlacementMode;
-import combatant.client.render.engine.ui.geometry.UiRect;
-import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
-import combatant.client.render.engine.renderer.ui.blend.UiBackdropBlendSpec;
 import combatant.client.render.engine.uniform.MeshBuilder;
 
 /** Routes UI work through the rendering subsystem. */
@@ -61,30 +58,7 @@ public final class UiRenderDispatcher {
             RenderPipeline pipeline,
             TextPlacementMode placement) {
         return CombatantRenderSystem.ui().batcher().appendTextMesh(
-                label, font, sourceMesh, pipeline, placement, null, null, null);
-    }
-
-    public static boolean enqueueLiquidGlassTextMesh(
-            String label,
-            GlyphFont font,
-            MeshBuilder sourceMesh,
-            RenderPipeline pipeline,
-            TextPlacementMode placement,
-            UiRect bounds) {
-        return enqueueLiquidGlassTextMesh(label, font, sourceMesh, pipeline, placement, bounds, null, null);
-    }
-
-    public static boolean enqueueLiquidGlassTextMesh(
-            String label,
-            GlyphFont font,
-            MeshBuilder sourceMesh,
-            RenderPipeline pipeline,
-            TextPlacementMode placement,
-            UiRect bounds,
-            UiBackdropBlendSpec backdropBlend,
-            UiBackdropRequest backdropRequest) {
-        return bounds != null && CombatantRenderSystem.ui().batcher().appendTextMesh(
-                label, font, sourceMesh, pipeline, placement, bounds, backdropBlend, backdropRequest);
+                label, font, sourceMesh, pipeline, placement);
     }
 
     public static boolean beginAutoBatch() {

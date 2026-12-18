@@ -17,6 +17,11 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+/**
+ * Ranks hypothetical obsidian support cells for one target and one client-thread scan.
+ * The result is a damage estimate and interaction hint, not an accepted placement.
+ * Counters describe the most recent invocation; instances are not thread-safe.
+ */
 public final class AutoCrystalBasePlanner {
     private int lastScanned;
     private int lastCandidates;
@@ -24,14 +29,24 @@ public final class AutoCrystalBasePlanner {
     private int lastWorthCandidates;
     private int lastDeltaCandidates;
 
+    /**
+     * Visits the union of inclusive block-coordinate cubes centered on the supplied positions.
+     * Each cell is counted once; geometry, evaluation, safety, worth and damage delta
+     * are tested in that order. No world mutation or item interaction is performed here.
+     * @param context caller-supplied evaluation and policy for the active observation
+     * @param target entity for which damage is estimated
+     * @param centers search origins in world coordinates; null elements are skipped
+     * @param range nonnegative cube half-width in blocks
+     * @param minDamageDelta required improvement passed to the context, in health points
+     * @return selected support snapshot, or null when no candidate qualifies
+     */
     public BaseData findBest(Context context, LivingEntity target, List<Vec3> centers, int range, float minDamageDelta) {
-        if (context == null || target == null || centers == null || centers.isEmpty()) return null;
-
         lastScanned = 0;
         lastCandidates = 0;
         lastSafeCandidates = 0;
         lastWorthCandidates = 0;
         lastDeltaCandidates = 0;
+        if (context == null || target == null || centers == null || centers.isEmpty() || range < 0) return null;
 
         List<BaseData> candidates = new ArrayList<>();
         Set<BlockPos> visited = new HashSet<>();
@@ -100,6 +115,10 @@ public final class AutoCrystalBasePlanner {
         return lastDeltaCandidates;
     }
 
+    /**
+     * Prefers a lower self-damage candidate within one health point of the current target damage;
+     * otherwise a strictly higher target-damage candidate wins. The scan order breaks remaining ties.
+     */
     private boolean isBetter(BaseData candidate, BaseData current, float currentDamage) {
         if (candidate == null) return false;
         if (current != null
@@ -110,6 +129,7 @@ public final class AutoCrystalBasePlanner {
         return candidate.damage() > currentDamage;
     }
 
+    /** Evaluation and thresholds for a single scan; callers must preserve a coherent target and world. */
     public interface Context {
         boolean canEvaluateBaseAt(BlockPos pos);
 
@@ -126,6 +146,14 @@ public final class AutoCrystalBasePlanner {
         boolean isEnoughBaseDamageDelta(float damage, float minDamageDelta);
     }
 
+    /**
+     * Snapshot of a possible support placement and the predicted explosion damage if used.
+     * @param position intended obsidian cell in world coordinates
+     * @param hitResult proposed block interaction, which may become invalid before execution
+     * @param damage estimated target damage in health points
+     * @param selfDamage estimated local-player damage in health points
+     * @param overrideDamage whether the owning damage policy grants a self-damage-limit override
+     */
     public record BaseData(
             BlockPos position,
             BlockHitResult hitResult,

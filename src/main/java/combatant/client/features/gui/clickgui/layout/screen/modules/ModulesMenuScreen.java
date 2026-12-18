@@ -28,7 +28,6 @@ import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.renderer.RenderWarpStack;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
-import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
 import combatant.client.render.engine.renderer.ui.draw.UiBlurQuality;
 import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
 import combatant.client.render.engine.renderer.ui.primitive.UiGeometryComponent;
@@ -1199,22 +1198,11 @@ public final class ModulesMenuScreen {
                 + (1.0f - motionProgress) * 5.5f * scale;
         y = Math.max(areaY + 2.0f * scale, y);
 
-        int glassColor = withAlpha(0xFFFFFFFF, Math.min(1.0f, alpha * 0.94f));
-        float glassBoundsX = x - 3.0f * scale;
-        float glassBoundsY = y - 3.0f * scale;
-        float glassBoundsW = viewW + 6.0f * scale;
-        float glassBoundsH = textH + 6.0f * scale;
-        UiRect glassBounds = UiRect.of(glassBoundsX, glassBoundsY, glassBoundsW, glassBoundsH);
-        UiBackdropRequest backdrop = UiBackdropRequest.currentTargetGlass(
-                glassBounds,
-                UiBlurQuality.LIQUID_GLASS,
-                UiBlurQuality.GLASS_OFFSET_PX
-        );
+        int textColor = withAlpha(0xFFFFFFFF, Math.min(1.0f, alpha * 0.94f));
 
         if (!marquee) {
-            renderHoverDescriptionGlassText(
-                    text, x, y, fontSize, glassColor,
-                    glassBoundsX, glassBoundsY, glassBoundsW, glassBoundsH, backdrop,
+            renderHoverDescriptionText(
+                    text, x, y, fontSize, textColor,
                     Float.NEGATIVE_INFINITY, Float.POSITIVE_INFINITY, 0.0f
             );
             return;
@@ -1239,15 +1227,13 @@ public final class ModulesMenuScreen {
 
         boolean clipped = ScissorFunction.pushRaw(clipLeft, y, viewW, textH);
         try {
-            renderHoverDescriptionGlassText(
-                    text, x + offset, y, fontSize, glassColor,
-                    glassBoundsX, glassBoundsY, glassBoundsW, glassBoundsH, backdrop,
+            renderHoverDescriptionText(
+                    text, x + offset, y, fontSize, textColor,
                     clipLeft, clipRight, fade
             );
             if (cycleDistance > viewW * 0.5f) {
-                renderHoverDescriptionGlassText(
-                        text, x + offset + cycleDistance, y, fontSize, glassColor,
-                        glassBoundsX, glassBoundsY, glassBoundsW, glassBoundsH, backdrop,
+                renderHoverDescriptionText(
+                        text, x + offset + cycleDistance, y, fontSize, textColor,
                         clipLeft, clipRight, fade
                 );
             }
@@ -1256,24 +1242,19 @@ public final class ModulesMenuScreen {
         }
     }
 
-    private void renderHoverDescriptionGlassText(
+    private void renderHoverDescriptionText(
             String text,
             float x,
             float y,
             float fontSize,
             int color,
-            float glassBoundsX,
-            float glassBoundsY,
-            float glassBoundsW,
-            float glassBoundsH,
-            UiBackdropRequest backdrop,
             float clipLeft,
             float clipRight,
             float fadeWidth
     ) {
         comfortaa.beginSize(fontSize, false, false);
         try {
-            comfortaa.renderLiquidGlassQuadGradient(
+            comfortaa.renderQuadGradient(
                     text,
                     x,
                     y,
@@ -1293,12 +1274,7 @@ public final class ModulesMenuScreen {
                         out[2] = rightColor;
                         out[3] = rightColor;
                     },
-                    glassBoundsX,
-                    glassBoundsY,
-                    glassBoundsW,
-                    glassBoundsH,
-                    null,
-                    backdrop
+                    false
             );
         } finally {
             comfortaa.end();

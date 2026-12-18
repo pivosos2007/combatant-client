@@ -11,7 +11,6 @@ import combatant.client.render.engine.renderer.ui.runtime.core.UiRuntime;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiFlexBasis;
 import org.junit.jupiter.api.Test;
 
-import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -20,14 +19,9 @@ class UiScriptFlexBasisAuthoringTest {
     @Test
     void authoringReachesNativeLayoutThroughJavetPacket() throws Exception {
         var entry = UiScriptModuleId.of("combatant:test/flex-basis.js");
-        var layoutId = UiScriptModuleId.of("combatant:api/layout.js");
-        String layout;
-        try (var stream = getClass().getResourceAsStream("/assets/combatant/ui/api/layout.js")) {
-            assertNotNull(stream);
-            layout = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
-        }
         var sources = new UiScriptModuleLoader.SourceSet(Map.of(
-                layoutId, layout,
+                UiScriptModuleId.of("combatant:api/layout.js"), UiScriptTestModules.apiSource("layout.js"),
+                UiScriptModuleId.of("combatant:api/layout-size.js"), UiScriptTestModules.apiSource("layout-size.js"),
                 entry, """
                         import { ui } from '../api/ui.js';
                         import { layout } from '../api/layout.js';

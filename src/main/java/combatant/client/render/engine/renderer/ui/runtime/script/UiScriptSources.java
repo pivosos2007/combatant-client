@@ -165,7 +165,11 @@ public final class UiScriptSources implements ClientServiceProvider {
         private void retire() {
             while (subscriptions != null) subscriptions.detach();
             store.close();
+            var retiredBinding = mountedBinding;
             store = null; owner = null; registry = null; refresh = null; mountedBinding = null;
+            // Revoke the source before closing its detached writer receipts. The component
+            // may outlive this registration (for example during a client service reset).
+            if (retiredBinding != null) retiredBinding.closeDetachedScalars();
         }
     }
 
@@ -188,11 +192,13 @@ public final class UiScriptSources implements ClientServiceProvider {
             return source.available() ? source.store.snapshot() : null;
         }
 
-        /** Validates an already sampled publication without invoking its refresh callback again. */
+        /** Validates an already sampled publication without invoking its refresh callback again.
+         * Native component state and environment must still match the revisions projected into it.
+         */
         boolean isPublished(UiScriptDataStore.Snapshot observed) {
             source.checkThread();
             return observed != null && source.available() && source.store != null
-                    && source.store.snapshot() == observed;
+                    && projectionCurrent() && source.store.snapshot() == observed;
         }
 
         /** Mounted projections must not publish work for retired identities or obsolete read fields. */
@@ -201,7 +207,28 @@ public final class UiScriptSources implements ClientServiceProvider {
             source.checkThread();
             if (!source.mounted) return true;
             if (observed == null) return false;
-            UiScriptDataStore.Snapshot current = snapshot();
+            return matchesMountedReadSet(observed, snapshot(), dependencies);
+        }
+
+        /** Revalidate a sampled mounted source inside reconciliation without calling its refresh hook.
+         * Pending native writer admission uses exact snapshots; settled publications use JS reads.
+         */
+        boolean acceptsPublishedMountedPublication(UiScriptDataStore.Snapshot observed,
+                List<UiScriptDependencies.Dependency> dependencies, boolean exact) {
+            source.checkThread();
+            if (!source.mounted) return true;
+            if (observed == null || !source.available() || source.store == null || !projectionCurrent()) return false;
+            var current = source.store.snapshot();
+            return exact ? observed == current : matchesMountedReadSet(observed, current, dependencies);
+        }
+
+        private boolean projectionCurrent() {
+            var binding = source.mountedBinding;
+            return binding == null || binding.projectionCurrent();
+        }
+
+        private static boolean matchesMountedReadSet(UiScriptDataStore.Snapshot observed,
+                UiScriptDataStore.Snapshot current, List<UiScriptDependencies.Dependency> dependencies) {
             return current == observed || current != null && UiScriptDependencies.fieldReadSet(observed.schema(), dependencies)
                     .unchanged(observed, current);
         }

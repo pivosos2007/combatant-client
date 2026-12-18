@@ -7,7 +7,14 @@ package combatant.client.render.engine.scene.spatial;
 
 import net.minecraft.world.phys.AABB;
 
-/** Immutable world-space sphere used by projected-size/LOD policies. */
+/**
+ * Immutable world-space sphere used by projected-size and LOD policies.
+ *
+ * @param x finite world-space center X in world units
+ * @param y finite world-space center Y in world units
+ * @param z finite world-space center Z in world units
+ * @param radius finite nonnegative radius in world units
+ */
 public record SceneBoundingSphere(double x, double y, double z, double radius) {
     public SceneBoundingSphere {
         if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)
@@ -16,6 +23,16 @@ public record SceneBoundingSphere(double x, double y, double z, double radius) {
         }
     }
 
+    /**
+     * Computes a sphere from the box midpoint and half-diagonal.
+     * For a finite, non-inverted box, the sphere encloses its corners, subject to
+     * floating-point rounding. This method clamps negative extents to zero rather
+     * than validating box ordering.
+     *
+     * @param bounds world-space box; null yields a zero-radius sphere at the origin
+     * @return bounding sphere
+     * @throws IllegalArgumentException if the computed center or radius is non-finite
+     */
     public static SceneBoundingSphere from(AABB bounds) {
         if (bounds == null) return new SceneBoundingSphere(0.0, 0.0, 0.0, 0.0);
         double x = (bounds.minX + bounds.maxX) * 0.5;

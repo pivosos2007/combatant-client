@@ -7,6 +7,9 @@
 
 package combatant.client.render.engine.renderer.ui;
 
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.textures.GpuTexture;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.render.engine.rhi.CombatantRhi;
 import combatant.client.render.engine.rhi.GpuMeshHandle;
 import combatant.client.render.engine.rhi.RhiGraphicsCommand;
@@ -65,6 +68,67 @@ final class UiCaptureDrawStreamTest {
             stream.flushMixed(recordingBackend(submitted, false));
             assertEquals(1, submitted.size());
         }
+    }
+
+    @Test
+    void captureReuseRequiresExactViewOwnerRevisionAndLiveStorage() {
+        try (var first = new UiCaptureDrawStream(0); var second = new UiCaptureDrawStream(0)) {
+            var sourceTexture = texture(GpuFormat.RGBA8_UNORM);
+            var source = view(sourceTexture, 0, 320, 180, false);
+            var alias = view(sourceTexture, 0, 320, 180, false);
+            var snapshotTexture = texture(GpuFormat.RGBA8_UNORM);
+            var snapshot = view(snapshotTexture, 0, 320, 180, false);
+            var capture = new UiSceneResources.Capture(first, source, snapshot, 9);
+            assertTrue(capture.matches(first, source, snapshot, 9));
+            assertFalse(capture.matches(second, source, snapshot, 9));
+            assertFalse(capture.matches(first, alias, snapshot, 9));
+            assertFalse(capture.matches(first, source, snapshot, 10));
+            assertTrue(capture.touches(alias));
+            assertTrue(capture.touches(view(snapshotTexture, 0, 320, 180, false)));
+            assertFalse(capture.touches(view(texture(GpuFormat.RGBA8_UNORM), 0, 320, 180, false)));
+            var closed = view(snapshotTexture, 0, 320, 180, true);
+            assertFalse(new UiSceneResources.Capture(first, source, closed, 9).matches(first, source, closed, 9));
+        }
+    }
+
+    @Test
+    void captureDescriptorUsesAttachmentExtentAndDistinctLogicalSlots() {
+        var source = view(texture(GpuFormat.RGBA8_UNORM), 0, 320, 180, false);
+        var primary = UiSceneResources.captureDescriptor(UiSceneResources.CaptureSlot.PRIMARY, source);
+        var auxiliary = UiSceneResources.captureDescriptor(UiSceneResources.CaptureSlot.AUXILIARY, source);
+        assertNotNull(primary);
+        assertNotNull(auxiliary);
+        assertEquals(320, primary.width());
+        assertEquals(180, primary.height());
+        assertEquals(primary.compatibilityKey(), auxiliary.compatibilityKey());
+        assertNotEquals(primary.logicalKey(), auxiliary.logicalKey());
+        assertNull(UiSceneResources.captureDescriptor(UiSceneResources.CaptureSlot.PRIMARY,
+                view(source.texture(), 1, 160, 90, false)));
+        assertNull(UiSceneResources.captureDescriptor(UiSceneResources.CaptureSlot.PRIMARY,
+                view(source.texture(), 0, 320, 180, true)));
+        assertNull(UiSceneResources.captureDescriptor(UiSceneResources.CaptureSlot.PRIMARY,
+                view(source.texture(), 0, 0, 180, false)));
+    }
+
+    private static GpuTexture texture(GpuFormat format) {
+        return (GpuTexture) Proxy.newProxyInstance(GpuTexture.class.getClassLoader(),
+                new Class<?>[]{GpuTexture.class}, (proxy, method, args) -> switch (method.getName()) {
+                    case "getFormat" -> format;
+                    case "isClosed" -> false;
+                    default -> throw new UnsupportedOperationException(method.getName());
+                });
+    }
+
+    private static GpuTextureView view(GpuTexture texture, int mip, int width, int height, boolean closed) {
+        return (GpuTextureView) Proxy.newProxyInstance(GpuTextureView.class.getClassLoader(),
+                new Class<?>[]{GpuTextureView.class}, (proxy, method, args) -> switch (method.getName()) {
+                    case "texture" -> texture;
+                    case "isClosed" -> closed;
+                    case "baseMipLevel" -> mip;
+                    case "getWidth" -> width;
+                    case "getHeight" -> height;
+                    default -> throw new UnsupportedOperationException(method.getName());
+                });
     }
 
     private static CombatantRhi recordingBackend(List<List<?>> submitted, boolean fail) {

@@ -17,7 +17,14 @@ import java.util.Objects;
 import java.lang.ref.Cleaner;
 import java.lang.ref.Reference;
 
-/** Owner-thread capability for a group of native scalar property leases. */
+/**
+ * Owner-thread capability for a group of native scalar property leases sharing one playback.
+ * The document motion scope advances the clock and publishes outputs; this capability does not
+ * own the clock. Retirement releases the leases and drops the playback and target references.
+ * A detached terminal receipt can outlive that playback, including budgeted undrained markers.
+ * Receipt consumption is exclusive: when registered with a control session, direct native
+ * polling and marker consumption are rejected until that session releases control.
+ */
 public final class UiFloatTimeline {
     /** Target order corresponds to the compiled timeline's local output indices. */
     public record Target(UiNode node, String property) {
@@ -64,13 +71,20 @@ public final class UiFloatTimeline {
         }
     }
 
-    /** False after terminal delivery, lease loss detected by publication, or cancellation. */
+    /**
+     * @return whether the capability remains attached to its motion scope; this does not poll
+     *         the store or proactively detect a revoked property lease
+     */
     public boolean isActive() { requireThread(); return scope != null; }
 
-    /** The terminal receipt remains inspectable after the store handle is released. */
+    /** @return terminal reason, or null until retirement; inspection does not consume it */
     public Completion completion() { requireThread(); return completion; }
 
-    /** Consumes the terminal notification once; null before termination or after delivery. */
+    /**
+     * Consumes the terminal notification once, independently of marker consumption.
+     * @return terminal reason, or null before retirement or after prior delivery
+     * @throws IllegalStateException outside the owner thread or while a session owns the receipts
+     */
     public Completion pollCompletion() { return pollCompletion(null); }
 
     Completion pollCompletion(Object owner) {
@@ -80,9 +94,18 @@ public final class UiFloatTimeline {
         return completion;
     }
 
+    /** @return retained store failure detail when available, otherwise null; does not consume it */
     public ScalarAnimationStore.TimelineFailure failure() { requireThread(); return failure; }
 
-    /** Replaces the caller buffer with admitted occurrences. Insufficient capacity leaves both batches intact. */
+    /**
+     * Replaces the caller buffer with admitted occurrences, consuming the source batch on success.
+     * Insufficient capacity leaves both batches intact. A revoked active group is retired instead
+     * of returning stale occurrences. A detached batch releases its remaining budget on drain.
+     *
+     * @param destination caller-owned marker buffer
+     * @return number of occurrences delivered; zero clears the destination when no batch exists
+     * @throws IllegalStateException outside the owner thread or while a session owns the receipts
+     */
     public int drainMarkers(TimelineMarkerBuffer destination) { return drainMarkers(null, destination); }
 
     int drainMarkers(Object owner, TimelineMarkerBuffer destination) {
@@ -98,7 +121,11 @@ public final class UiFloatTimeline {
 
     void retainMarkers(TimelineMarkerBuffer markers) { terminalMarkers = markers; }
 
-    /** Explicitly abandons detached marker receipts when the native consumer no longer needs them. */
+    /**
+     * Discards detached markers and releases their remaining reservation without consuming the
+     * completion reason. Explicit discard or drain avoids relying on eventual Cleaner execution.
+     * @throws IllegalStateException if playback is active, a session owns receipts, or the thread differs
+     */
     public void discardTerminalMarkers() {
         requireControlOwner(null);
         if (scope != null) throw new IllegalStateException("Timeline is still active");
@@ -150,7 +177,16 @@ public final class UiFloatTimeline {
         }
     }
 
-    /** Freeze current outputs or restore all admission bases; never write through a revoked lease. */
+    /**
+     * Advances to the supplied boundary before cancelling; playback may finish or be revoked
+     * during that advance. A live group keeps its last accepted outputs or restores all admission
+     * bases, then releases every writer. Cancellation does not retain pending marker receipts.
+     *
+     * @param restoreBase whether to restore admission values instead of freezing outputs
+     * @param nowNanos timestamp in the motion scope's source clock, in nanoseconds
+     * @return whether a still-current group was cancelled
+     * @throws IllegalStateException outside the owner thread or when active playback is inside paint
+     */
     public boolean cancel(boolean restoreBase, long nowNanos) {
         requireThread();
         return scope != null && scope.cancelTimeline(this, restoreBase, nowNanos);
@@ -161,7 +197,13 @@ public final class UiFloatTimeline {
         return true;
     }
 
-    /** Validate the entire batch before any write. No user callbacks are invoked. */
+    /**
+     * Checks every writer and rejects infinite outputs before the first property write. NaN
+     * represents a non-contributing output and restores that target's admission value.
+     * This is preflight, not rollback of earlier writes if a later mutation unexpectedly throws.
+     * No user callbacks are invoked by this publication path.
+     * @return false on a stale writer, otherwise true after publishing all outputs
+     */
     boolean publish() {
         if (!isCurrent()) return false;
         for (float value : output) {
@@ -173,6 +215,11 @@ public final class UiFloatTimeline {
         return true;
     }
 
+    /**
+     * Detaches a terminal capability after the scope has handled the store activation. Releases
+     * the full budget unless a marker batch has been retained, in which case only its reservation
+     * survives until drain, discard or Cleaner fallback. The caller owns retirement ordering.
+     */
     void retire(Completion reason, ScalarAnimationStore.TimelineFailure failure) {
         for (var target : targets) if (target != null) target.release(this);
         completion = reason;

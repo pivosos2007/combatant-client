@@ -113,6 +113,64 @@ class UiScriptModuleGraphTest {
     }
 
     @Test
+    void sharedIsolateResetRevokesPendingAndAcknowledgedNativePublicationLeases() throws Exception {
+        var module = counter(COUNTER);
+        var runtime = new combatant.client.render.engine.renderer.ui.runtime.core.UiRuntime();
+        try (var engine = new JavetUiEngine(); var instance = engine.openInstance(); var neighbor = engine.openInstance()) {
+            var first = instance.renderForOwner(module, CONTEXT, true);
+            assertEquals("1", text(first));
+            assertTrue(instance.ownsPublication(first.publication()));
+            var p = first.publication();
+            assertFalse(instance.ownsPublication(new UiScriptRenderResult.Publication(
+                    p.generation(), p.instance(), p.baseRevision(), p.revision())));
+            assertTrue(instance.completeOwnerRender(first, true));
+            runtime.setTree(first.root());
+            var old = runtime.root();
+            long revision = runtime.treeRevision();
+
+            var rejected = instance.renderForOwner(module, CONTEXT, true);
+            assertTrue(instance.ownsPublication(first.publication()));
+            assertTrue(instance.ownsPublication(rejected.publication()));
+            assertFalse(instance.completeOwnerRender(rejected, false));
+            assertFalse(instance.ownsPublication(rejected.publication()));
+            assertTrue(instance.ownsPublication(first.publication()));
+
+            var candidate = instance.renderForOwner(module, CONTEXT, true);
+            assertEquals("3", text(candidate));
+            var adjacent = neighbor.renderForOwner(module, CONTEXT, true);
+            assertTrue(neighbor.completeOwnerRender(adjacent, true));
+            assertTrue(neighbor.ownsPublication(adjacent.publication()));
+            assertFalse(instance.ownsPublication(adjacent.publication()));
+            // Exercise the real lane cleanup path used on shared isolate failure.
+            var reset = JavetUiEngine.class.getDeclaredMethod("closeRuntime");
+            reset.setAccessible(true);
+            reset.invoke(engine);
+            assertFalse(instance.ownsPublication(candidate.publication()));
+            assertFalse(instance.ownsPublication(first.publication()));
+            assertFalse(neighbor.ownsPublication(adjacent.publication()));
+            assertEquals(first.publication().revision(), instance.acknowledgedOwnerRevision());
+            assertFalse(runtime.trySetTree(candidate.root(), () -> instance.ownsPublication(candidate.publication())));
+            assertSame(old, runtime.root());
+            assertEquals(revision, runtime.treeRevision());
+            assertEquals("1", old.props().string("text", ""));
+            assertFalse(instance.completeOwnerRender(candidate, true));
+
+            var recovered = instance.renderForOwner(module, CONTEXT, true);
+            assertEquals("1", text(recovered));
+            assertEquals(0, recovered.publication().baseRevision());
+            assertTrue(instance.ownsPublication(recovered.publication()));
+            assertTrue(instance.completeOwnerRender(recovered, true));
+            assertTrue(instance.ownsPublication(recovered.publication()));
+            var next = instance.renderForOwner(module, CONTEXT, true);
+            assertTrue(instance.completeOwnerRender(next, true));
+            assertFalse(instance.ownsPublication(recovered.publication()));
+            assertTrue(instance.ownsPublication(next.publication()));
+            instance.close();
+            assertFalse(instance.ownsPublication(next.publication()));
+        } finally { runtime.releaseDocument(); }
+    }
+
+    @Test
     void compilerArtifactsAreContentAddressedAndRejectWrongOrDamagedPayloads() throws Exception {
         String context = UiScriptCompilerProgram.contextKey("api", "tracker");
         String id = "combatant:test/entry.ts";

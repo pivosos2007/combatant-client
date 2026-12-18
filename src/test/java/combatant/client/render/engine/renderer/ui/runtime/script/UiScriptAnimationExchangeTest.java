@@ -96,7 +96,17 @@ class UiScriptAnimationExchangeTest {
                 var endpoint = session.endpoint();
                 assertThrows(IllegalStateException.class, () -> instance.exchangeAnimations(module, result.publication(), endpoint));
                 assertTrue(instance.completeOwnerRender(result, true));
-                instance.exchangeAnimations(module, result.publication(), endpoint);
+                var unrelated = UiScriptModuleId.of("combatant:test/unrelated_animation.js");
+                var fresh = UiScriptModuleLoader.load(new UiScriptModuleLoader.SourceSet(Map.of(
+                        id, module.source(), unrelated, "export const value = 2;")), id);
+                assertTrue(module.refreshIfUnchanged(fresh));
+                var linked = result.publication();
+                assertNotEquals(linked.generation(), module.sources().generation());
+                var wrong = new UiScriptRenderResult.Publication(module.sources().generation(),
+                        linked.instance(), linked.baseRevision(), linked.revision());
+                assertThrows(IllegalStateException.class, () -> instance.exchangeAnimations(module, wrong, endpoint));
+                assertThrows(IllegalStateException.class, () -> instance.exchangeAnimations(fresh, linked, endpoint));
+                instance.exchangeAnimations(module, linked, endpoint);
                 instance.exchangeAnimations(module, result.publication(), endpoint); // pending: no JS call
                 assertEquals(1, session.pump(10));
                 instance.exchangeAnimations(module, result.publication(), endpoint);

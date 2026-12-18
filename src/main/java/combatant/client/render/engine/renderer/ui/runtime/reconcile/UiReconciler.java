@@ -17,6 +17,7 @@ import combatant.client.render.engine.renderer.ui.runtime.core.UiNodeSpec;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiPropLayoutDependency;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiStyleLayoutDependency;
 
+import combatant.client.runtime.error.FailureBoundary;
 import combatant.client.util.logging.DebugLog;
 
 import java.util.ArrayList;
@@ -82,6 +83,7 @@ public final class UiReconciler {
         private ArrayList<ComponentChange> provisionalComponents;
         private ArrayList<UiNode> layoutDirtyNodes;
         private UiNode root;
+        private boolean scalarFallbackChanged;
         private boolean finished;
 
         private Transaction(UiReconcileContext context) {
@@ -93,6 +95,55 @@ public final class UiReconciler {
         public boolean topologyChanged() { return stats.topologyChanged(); }
         public boolean layoutChanged() { return stats.layoutChanged(); }
         public boolean renderProgramChanged() { return stats.renderProgramChanged(); }
+        public boolean scalarFallbackChanged() { return scalarFallbackChanged; }
+
+        /** Proves transfer of the exact scalar owner through the active reconciliation journal.
+         * A retained outer component may survive a changed semantic suffix; its retired inner
+         * neighbours may not borrow that permission. A retired ancestor cannot transfer children. */
+        public boolean retainsScalarTarget(UiNode predecessor, UiNode candidate, long ownerId) {
+            if (finished || active != this || predecessor == null || candidate == null) return false;
+            var identities = predecessor.componentIdentities();
+            int count = UiComponentIdentity.sharedPrefix(identities, candidate.componentIdentities());
+            boolean ownerRetained = false;
+            for (int i = 0; i < count; i++) {
+                var identity = identities.get(i);
+                if (identity.instanceId() == ownerId && identity.isMounted()) {
+                    ownerRetained = true;
+                    break;
+                }
+            }
+            if (!ownerRetained) return false;
+            if (predecessor == candidate) return true;
+            if (retiredComponents == null || provisionalComponents == null) return false;
+            boolean retired = false;
+            for (var change : retiredComponents) {
+                if (change.node() == predecessor && change.retained() == count) {
+                    retired = true;
+                    break;
+                }
+            }
+            if (!retired) return false;
+            for (var change : provisionalComponents) {
+                if (change.node() == candidate && change.newRoot() && change.retained() == count) return true;
+            }
+            return false;
+        }
+
+        /** Journal a retained target even if normal reconciliation skipped its snapshot.
+         * Rollback restores the exact prop storage; successful commit invalidates layout
+         * only for a destination actually consumed by measurement.
+         */
+        public void stageScalarFallback(UiNode node, String property, float value) {
+            if (finished || active != this) throw new IllegalStateException("UI reconciliation transaction is closed");
+            // Caller verified target membership and the typed destination.
+            journal.add(node.captureReconcileState());
+            if (!node.stageRetiredScalarFallback(property, value)) return;
+            scalarFallbackChanged = true;
+            if (UiPropLayoutDependency.affectsLayout(node.type(), property)) {
+                stats.noteLayoutInputsChanged();
+                invalidateLayoutOnCommit(node);
+            }
+        }
 
         private void event(EventKind kind, UiNode node) {
             if (events != null) events.add(new LifecycleEvent(kind, node));
@@ -136,11 +187,30 @@ public final class UiReconciler {
             }
             int environmentEffects = root != null && topologyChanged()
                     ? root.refreshEnvironmentTree(documentEnvironment, true) : 0;
+            // The new identities and environment must be visible before any retirement
+            // callback. A recoverable motion cleanup failure cannot abort this commit.
+            retireMotionAfterCommit();
             if (retiredComponents != null) {
                 for (ComponentChange change : retiredComponents) change.node().disposeComponentIdentities(change.retained());
                 retiredComponents.clear();
             }
             return environmentEffects;
+        }
+
+        private void retireMotionAfterCommit() {
+            if (retiredMotionNodes == null) return;
+            try {
+                for (UiNode node : retiredMotionNodes) {
+                    try {
+                        node.state().retireMotion();
+                    } catch (RuntimeException failure) {
+                        FailureBoundary.requireRecoverable(failure);
+                        DebugLog.error("UI motion disposal failed: " + node.runtimeId(), failure);
+                    }
+                }
+            } finally {
+                retiredMotionNodes.clear();
+            }
         }
 
         private void invalidateLayoutOnCommit(UiNode node) {
@@ -167,10 +237,6 @@ public final class UiReconciler {
                 retiredRoots.clear();
             }
             try {
-                if (retiredMotionNodes != null) {
-                    for (UiNode node : retiredMotionNodes) node.state().retireMotion();
-                    retiredMotionNodes.clear();
-                }
                 int environmentEffects = publishComponents(documentEnvironment);
                 if (events != null) {
                     for (LifecycleEvent event : events) {
@@ -181,6 +247,7 @@ public final class UiReconciler {
                                 case UNMOUNT -> context.lifecycle().onUnmount(event.node());
                             }
                         } catch (RuntimeException failure) {
+                            FailureBoundary.requireRecoverable(failure);
                             DebugLog.error("UI lifecycle callback failed: " + event.kind(), failure);
                         }
                     }

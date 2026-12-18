@@ -232,14 +232,19 @@ public abstract class ClientPacketListenerMixin {
         WorldTweaks.setServerTimeOfDay(packet.gameTime());
     }
 
+    /**
+     * Reads server-reported metrics after vanilla's thread check and tab overlay update.
+     * The receiving listener, not a later lookup of the current listener, identifies
+     * the source of the packet for admission by {@link NetworkStatsUtil}.
+     */
     @Inject(method = "handleTabListCustomisation", at = @At("TAIL"))
     private void combatant$onTab(ClientboundTabListPacket packet, CallbackInfo ci) {
         if (combatant$activeClientThread() == null || packet == null) return;
-        parse(packet.header());
+        combatant$parseTabMetrics((ClientPacketListener) (Object) this, packet.header());
     }
 
     @Unique
-    private void parse(Component text) {
+    private void combatant$parseTabMetrics(ClientPacketListener source, Component text) {
         if (text == null) return;
 
         String raw = text.getString();
@@ -248,7 +253,7 @@ public abstract class ClientPacketListenerMixin {
         Matcher tps = TPS_PATTERN.matcher(raw);
         if (tps.find()) {
             try {
-                NetworkStatsUtil.updateTabTps(Float.parseFloat(tps.group(1)));
+                NetworkStatsUtil.updateTabTps(source, Float.parseFloat(tps.group(1)));
             } catch (NumberFormatException ignored) {
             }
         }
@@ -256,7 +261,7 @@ public abstract class ClientPacketListenerMixin {
         Matcher ping = PING_PATTERN.matcher(raw);
         if (ping.find()) {
             try {
-                NetworkStatsUtil.updateTabPing(Integer.parseInt(ping.group(1)));
+                NetworkStatsUtil.updateTabPing(source, Integer.parseInt(ping.group(1)));
             } catch (NumberFormatException ignored) {
             }
         }

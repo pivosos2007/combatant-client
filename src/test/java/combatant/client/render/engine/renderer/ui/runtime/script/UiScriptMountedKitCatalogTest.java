@@ -207,11 +207,13 @@ class UiScriptMountedKitCatalogTest {
                         Map.of("application", otherApp.view()));
                 var first = await(() -> {
                     var next = bake(cached, handle, "kit-first", text);
-                    return member(next, 0, 0) != null && member(next, 1, 2) != null ? next : null;
+                    return member(next, 0, 0) != null && member(next, 1, 2) != null
+                            && catalog.stateView("flag") != null && catalog.stateView("options") != null ? next : null;
                 });
                 var second = await(() -> {
                     var next = bake(cached, handle, "kit-second", text);
-                    return member(next, 0, 0) != null && member(next, 1, 2) != null ? next : null;
+                    return member(next, 0, 0) != null && member(next, 1, 2) != null
+                            && otherCatalog.stateView("flag") != null && otherCatalog.stateView("options") != null ? next : null;
                 });
                 assertNotSame(first, second);
                 var oldFlagNode = member(first, 0, 0);
@@ -276,7 +278,8 @@ class UiScriptMountedKitCatalogTest {
                 }
                 await(() -> {
                     var next = bake(cached, handle, "kit-first", text);
-                    return member(next, 0, 0) != null && next.root().children().size() == 2 ? next : null;
+                    return member(next, 0, 0) != null && next.root().children().size() == 2
+                            && catalog.stateView("flag") != null ? next : null;
                 });
                 var replacement = member(first, 0, 0);
                 assertNotSame(oldFlagNode, replacement);

@@ -66,7 +66,7 @@ final class UiPreparedGlyphs implements FeatureGlyphSink, AutoCloseable {
                 ? CombatantRenderPipelines.analyticClipTextPipeline(pipeline) : pipeline;
         if (resolved == null) throw new IllegalArgumentException("Prepared glyph pipeline lacks an analytic clip variant");
         if (effects.active()) UiSurfaceEffectPipelines.requireSupported(resolved);
-        buffer.append(order, label, font, mesh, pipeline, placement, null, null, null, scissor, clip, effects);
+        buffer.append(order, label, font, mesh, pipeline, placement, scissor, clip, effects);
     }
 
     /** Owns the detached run after successful admission. Do not approximate analytic coverage. */
@@ -126,7 +126,7 @@ final class UiPreparedGlyphs implements FeatureGlyphSink, AutoCloseable {
             for (Object entry : order) {
                 if (entry instanceof VanillaFeatureGlyphRun feature) {
                     // Earlier mesh draws and their replays must finish before the feature pass.
-                    stream.flush();
+                    stream.externalBarrier();
                     UiPassExecutor.invalidateCapturedWrite(color);
                     feature.drawTo(color, depth);
                     logicalDraws++;

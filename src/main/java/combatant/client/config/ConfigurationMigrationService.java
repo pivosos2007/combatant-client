@@ -19,7 +19,27 @@ import java.util.*;
 
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 
+/**
+ * Recovers a scheduled configuration-root transfer during storage startup.
+ *
+ * <p>Copies the source into a sibling staging directory and compares manifests of
+ * relative paths, file lengths and content digests before activating the destination.
+ * The source tree is not deleted. Interrupted copies are abandoned rather than reused;
+ * a committing transfer can resume from staging or from the already renamed destination.
+ * The caller must hold the source and bootstrap leases and prevent concurrent config writes.
+ * These leases and repeated checks do not provide a filesystem snapshot against external writers.
+ */
 public final class ConfigurationMigrationService {
+    /**
+     * Checks a proposed destination without creating or reserving it.
+     *
+     * @param source the existing source root
+     * @param destination the proposed root, whose parent must already be a writable directory
+     * @return the target resolved under the real path of its parent
+     * @throws FileAlreadyExistsException if the destination already exists
+     * @throws AccessDeniedException if the destination parent is not writable
+     * @throws IOException if path resolution fails, the parent is missing or the roots overlap
+     */
     public static Path preflight(Path source, Path destination) throws IOException {
         Path from = StorageFiles.checked(source).toRealPath();
         Path target = StorageFiles.checked(destination);
@@ -33,6 +53,14 @@ public final class ConfigurationMigrationService {
         return target;
     }
 
+    /**
+     * Resumes a commit or starts a fresh staged copy for a preparing, copying or verifying journal.
+     * Journal transitions are persisted before the corresponding copy, verification or commit phase.
+     * Failure may leave staging directories, manifests or a renamed destination for recovery.
+     *
+     * @param manager the unpublished startup manager holding the bootstrap and source leases
+     * @throws IOException if recovery state, paths, space, contents or filesystem operations fail
+     */
     void recover(ConfigurationRootManager manager) throws IOException {
         Properties metadata = manager.metadata();
         Path source = manager.absoluteMetadataPath("source");
@@ -85,6 +113,12 @@ public final class ConfigurationMigrationService {
         finishCommit(manager, source, destination);
     }
 
+    /**
+     * Verifies the source and staged or already published destination against the saved manifest.
+     * Moves staging without replacement when it exists, then locks and verifies the destination
+     * before updating the active-root journal. The directory move does not request ATOMIC_MOVE;
+     * a failure is not a rollback of earlier filesystem operations.
+     */
     private void finishCommit(ConfigurationRootManager manager, Path source, Path destination) throws IOException {
         Path staging = manager.absoluteMetadataPath("staging");
         Path manifestFile = manager.absoluteMetadataPath("manifest");
@@ -108,10 +142,21 @@ public final class ConfigurationMigrationService {
         manager.activate(destination);
     }
 
+    /** Rejects a tree whose current manifest differs from the expected path and content inventory. */
     private static void verify(Path root, Properties expected) throws IOException {
         if (!snapshot(root).equals(expected)) throw new IOException("Configuration snapshot verification failed: " + root);
     }
 
+    /**
+     * Enumerates a root and hashes each regular file, excluding the root-local lease file.
+     * Directory entries use {@code D}; file entries use decimal byte length, a colon,
+     * and a hexadecimal SHA-256 digest. Keys use root-relative filesystem path strings.
+     * The root itself is omitted. Timestamps, permissions and other file metadata are not recorded.
+     *
+     * @param root the existing directory to enumerate
+     * @return a mutable manifest of the entries observed during traversal, not an atomic filesystem snapshot
+     * @throws IOException if traversal, path checks or file reads fail, or an unsupported entry is encountered
+     */
     static Properties snapshot(Path root) throws IOException {
         StorageFiles.checked(root);
         if (!Files.isDirectory(root, NOFOLLOW_LINKS)) throw new IOException("Missing snapshot root: " + root);

@@ -233,9 +233,10 @@ final class JavetUiEngine implements UiScriptEngine {
     private final class InstanceImpl implements Instance {
         private final long instanceId = ++nextInstanceId;
         private long requestRevision, editRevision;
-        private long editOwnerRevision;
         private Prepared prepared;
         private PendingOwner pendingOwner;
+        // Only detached identities cross the lane boundary; Prepared remains lane-confined.
+        private volatile UiScriptRenderResult.Publication pendingPublication, liveAcknowledgement;
         private long acknowledgedOwnerRevision;
         private UiScriptAnimationExchange animationExchange;
         private boolean released;
@@ -257,34 +258,71 @@ final class JavetUiEngine implements UiScriptEngine {
             return acknowledgedOwnerRevision;
         }
 
+        @Override public boolean prepareOwnerRender(UiScriptRenderResult result) {
+            checkOwner();
+            PendingOwner pending = pendingOwner;
+            if (pending == null) return false;
+            if (pending.result != result) throw new IllegalStateException("UI owner result identity mismatch");
+            return !released && !closed && session != null && session.isUsable()
+                    && result.success() && result.publication() != null
+                    && result.publication() == pendingPublication;
+        }
+
         @Override public boolean completeOwnerRender(UiScriptRenderResult result, boolean applied) {
             checkOwner();
             PendingOwner pending = pendingOwner;
             if (pending == null) return false;
             if (pending.result != result) throw new IllegalStateException("UI owner result identity mismatch");
+            if (session == null || !session.isUsable()) {
+                closeRuntime();
+                return false;
+            }
+            boolean admitted = applied && prepareOwnerRender(result);
             pendingOwner = null;
             try {
-                if (applied) {
-                    if (pending.candidate) publish(pending.active);
-                    acknowledgedOwnerRevision = result.publication().revision();
-                    editOwnerRevision = acknowledgedOwnerRevision;
-                } else if (pending.candidate) {
-                    pending.active.close();
-                } else {
-                    // The decoder has already committed. Reject its base and force the next
-                    // packet to reset both codec dictionaries; detached owner data remains valid.
-                    pending.active.templates.clear();
-                    pending.active.inputBase.clear();
+                try {
+                    if (admitted) {
+                        liveAcknowledgement = null;
+                        if (pending.candidate) publish(pending.active);
+                    } else if (pending.candidate) {
+                        pending.active.close();
+                    } else {
+                        // The decoder has already committed. Reject its base and force the next
+                        // packet to reset both codec dictionaries; detached owner data remains valid.
+                        pending.active.templates.clear();
+                        pending.active.inputBase.clear();
+                    }
+                } finally {
+                    pruneCores();
                 }
-                return applied;
+                if (admitted) {
+                    acknowledgedOwnerRevision = result.publication().revision();
+                    liveAcknowledgement = result.publication();
+                }
+                return admitted;
+            } catch (RuntimeException | Error failure) {
+                liveAcknowledgement = null;
+                throw failure;
             } finally {
-                pruneCores();
+                pendingPublication = null;
             }
+        }
+
+        @Override public boolean ownsPublication(UiScriptRenderResult.Publication publication) {
+            return publication != null && (publication == pendingPublication || publication == liveAcknowledgement);
+        }
+
+        @Override public boolean ownsAcknowledgedPublication(UiScriptRenderResult.Publication publication) {
+            return publication != null && publication == liveAcknowledgement;
+        }
+
+        private void revokePublications() {
+            pendingPublication = null;
+            liveAcknowledgement = null;
         }
 
         private void publish(Prepared candidate) {
             Prepared previous = prepared;
-            editOwnerRevision = 0L;
             animationExchange = null;
             prepared = candidate;
             warmCore = candidate.core;
@@ -301,11 +339,12 @@ final class JavetUiEngine implements UiScriptEngine {
                                                   UiScriptAnimationSession.Endpoint endpoint) {
             checkOwner();
             if (endpoint.isClosed()) { animationExchange = null; return; }
+            // A SourceSet refresh can advance the catalog generation without changing this
+            // module's linked graph. The exact publication must match the linked generation,
+            // not the latest catalog. recordImports/refreshIfUnchanged enforce graph identity.
             if (released || closed || pendingOwner != null || prepared == null || prepared.module != module
-                    || publication.instance() != instanceId || publication.generation() != prepared.sourceGeneration
-                    || publication.revision() != acknowledgedOwnerRevision || publication.revision() != editOwnerRevision
+                    || !ownsAcknowledgedPublication(publication)
                     || session == null || !session.isUsable()
-                    || prepared.sourceGeneration != module.sources().generation()
                     || prepared.animationExchange == null) {
                 throw new IllegalStateException("Animation requires the acknowledged script instance and export");
             }
@@ -336,10 +375,13 @@ final class JavetUiEngine implements UiScriptEngine {
                                                                  UiScriptRenderContext context,
                                                                  long expectedOwnerRevision) {
             checkOwner();
+            // An unchanged module retains its linked generation across unrelated catalog reloads.
+            // The exact instance-local owner revision still gates the callback and packet encoding.
+            var acknowledged = liveAcknowledgement;
             if (released || closed || pendingOwner != null || prepared == null || prepared.module != module
-                    || expectedOwnerRevision <= 0 || expectedOwnerRevision != editOwnerRevision
-                    || session == null || !session.isUsable()
-                    || prepared.sourceGeneration != module.sources().generation()) {
+                    || acknowledged == null || expectedOwnerRevision <= 0
+                    || expectedOwnerRevision != acknowledged.revision()
+                    || session == null || !session.isUsable()) {
                 throw new IllegalStateException("Setting edit requires the acknowledged live script instance");
             }
             Prepared active = prepared;
@@ -372,7 +414,7 @@ final class JavetUiEngine implements UiScriptEngine {
             if (released || closed) throw new IllegalStateException("UI instance is closed");
             if (pendingOwner != null) throw new IllegalStateException("UI result is awaiting owner decision");
             if (module == null) return UiScriptRenderResult.failed(new UiScriptRuntimeError(null, "load", "Script module is null", null));
-            if (!deferOwner) editOwnerRevision = 0L;
+            if (!deferOwner) liveAcknowledgement = null;
             String phase = "prepare";
             long linkedGeneration = -1L;
             try {
@@ -410,6 +452,7 @@ final class JavetUiEngine implements UiScriptEngine {
                         result = result.withPublication(new UiScriptRenderResult.Publication(
                                 linkedGeneration, instanceId, baseRevision, requestRevision));
                         pendingOwner = new PendingOwner(active, candidate != null, result);
+                        pendingPublication = result.success() ? result.publication() : null;
                         candidate = null;
                     } else if (candidate != null) {
                         phase = "publish";
@@ -442,11 +485,11 @@ final class JavetUiEngine implements UiScriptEngine {
             checkOwner();
             if (released) return;
             released = true;
+            revokePublications();
             discardPendingOnClose();
             if (prepared != null) prepared.close();
             prepared = null;
             animationExchange = null;
-            editOwnerRevision = 0L;
             instances.remove(this);
             pruneCores();
         }
@@ -473,12 +516,13 @@ final class JavetUiEngine implements UiScriptEngine {
     }
 
     private void closeRuntime() {
+        // Revoke every detached lease before any native cleanup, including neighboring instances.
+        for (InstanceImpl instance : instances) instance.revokePublications();
         for (InstanceImpl instance : instances) {
             instance.discardPendingOnClose();
             if (instance.prepared != null) instance.prepared.close();
             instance.prepared = null;
             instance.animationExchange = null;
-            instance.editOwnerRevision = 0L;
         }
         for (Core core : cores) core.close();
         cores.clear();

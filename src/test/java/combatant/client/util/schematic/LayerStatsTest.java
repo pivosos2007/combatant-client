@@ -64,6 +64,42 @@ class LayerStatsTest {
         assertEquals(1, count(total, Items.OAK_DOOR.asItem()));
     }
 
+    /** Mutating a whole-schematic snapshot must not affect future material counts. */
+    @Test
+    void paletteTotalsAreIndependentSnapshots() {
+        LayerStats stats = LayerStats.compute(twoLayerSchematic());
+        int[] totals = stats.paletteTotals();
+        totals[0] = 100;
+        totals[1] = -1;
+        assertArrayEquals(new int[]{0, 3}, stats.paletteTotals());
+        assertEquals(2, stats.maxLayerBlocks());
+        assertEquals(1, stats.blocksInLayer(1));
+    }
+
+    /** Exercises both the initial histogram computation and subsequent cache hits. */
+    @Test
+    void layerHistogramsAreIndependentSnapshots() {
+        LayerStats stats = LayerStats.compute(twoLayerSchematic());
+        int[] first = stats.layerHistogram(0);
+        assertArrayEquals(new int[]{0, 2}, first);
+        first[1] = 0;
+        int[] cached = stats.layerHistogram(0);
+        assertArrayEquals(new int[]{0, 2}, cached);
+        cached[0] = 7;
+        cached[1] = 42;
+        assertArrayEquals(new int[]{0, 2}, stats.layerHistogram(0));
+        assertArrayEquals(new int[]{0, 1}, stats.layerHistogram(1));
+        assertArrayEquals(new int[]{0, 3}, stats.paletteTotals());
+        assertArrayEquals(new int[]{0, 0}, stats.layerHistogram(-1));
+        assertArrayEquals(new int[]{0, 0}, stats.layerHistogram(2));
+    }
+
+    private static Schematic twoLayerSchematic() {
+        return new Schematic("t", "t", "", "", 2, 2, 1,
+                new BlockState[]{Blocks.AIR.defaultBlockState(), Blocks.STONE.defaultBlockState()},
+                new String[]{"air", "stone"}, new short[]{1, 1, 1, 0}, 3, 1, List.of());
+    }
+
     @Test
     void classifiesWorldStatesAgainstTheExpectedState() {
         BlockState stone = Blocks.STONE.defaultBlockState();

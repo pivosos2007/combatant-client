@@ -50,7 +50,6 @@ import combatant.client.util.aiming.features.processors.anglesmooth.impl.LinearA
 import combatant.client.util.aiming.features.processors.anglesmooth.impl.SigmoidAngleSmooth;
 import combatant.client.util.block.interaction.BlockInteractionPipeline;
 import combatant.client.util.block.scaffold.*;
-import combatant.client.util.entity.EagleUtil;
 import combatant.client.util.player.MovementUtil;
 import combatant.client.util.player.inventory.InventorySwap;
 import combatant.client.util.screen.ClientScreen;
@@ -71,6 +70,7 @@ import net.minecraft.world.entity.player.Input;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
@@ -139,8 +139,6 @@ public class Scaffold extends Module implements WorldRenderContributions.Contrib
             new BooleanValue("down", false);
     private final BooleanValue eagle =
             new BooleanValue("eagle", false);
-    private final BooleanValue eagleOnlyOnGround =
-            new BooleanValue("eagle_only_on_ground", true);
     private final NumberValue<Double> placementSpeed =
             new NumberValue<>("placement_speed", 20.0, 1.0, 20.0);
     private final NumberValue<Integer> delay =
@@ -149,12 +147,8 @@ public class Scaffold extends Module implements WorldRenderContributions.Contrib
             new NumberValue<>("auto_block_slot_reset_delay", 5, 0, 40);
     private final NumberValue<Integer> autoBlockDoNotUseBelowCount =
             new NumberValue<>("auto_block_do_not_use_below_count", 1, 0, 64);
-    private final NumberValue<Integer> blocksToEagle =
-            new NumberValue<>("blocks_to_eagle", 0, 0, 10);
     private final NumberValue<Integer> expandLength =
             new NumberValue<>("expand_length", 4, 1, 10);
-    private final NumberValue<Double> eagleEdgeDistance =
-            new NumberValue<>("eagle_edge_distance", 0.01, 0.01, 1.3);
     private final NumberValue<Double> minDist =
             new NumberValue<>("min_dist", 0.0, 0.0, 0.25);
     private final BooleanValue acceleration =
@@ -349,14 +343,10 @@ public class Scaffold extends Module implements WorldRenderContributions.Contrib
     private long visualTargetLastSeen;
     private long debugAttemptCounter;
     private BlockPos debugLastTargetPos;
-    private BlockPos debugPendingPlacedPos;
-    private int debugPendingPlacedTicks;
-    private long debugPendingPlacedAttempt;
-    private boolean debugPendingPlacedSeenSolid;
+    private final ScaffoldPlacementHistory placementHistory = new ScaffoldPlacementHistory();
+    private LocalPlayer historyPlayer;
+    private Level historyLevel;
     private ScaffoldLine currentOptimalLine;
-    // The movement input is intentionally zeroed while a NORMAL placement is pending
-    // near the last supporting edge. Geometry prediction must use that same input.
-    private boolean normalEdgeBrake;
 
     {
         declareSettings();
@@ -508,9 +498,6 @@ public class Scaffold extends Module implements WorldRenderContributions.Contrib
         defs.add(SettingDef.number(delay));
         defs.add(SettingDef.bool(down));
         defs.add(SettingDef.bool(eagle));
-        defs.add(SettingDef.number(blocksToEagle).visibleWhen(eagle::get));
-        defs.add(SettingDef.number(eagleEdgeDistance).visibleWhen(eagle::get));
-        defs.add(SettingDef.bool(eagleOnlyOnGround).visibleWhen(eagle::get));
         defs.add(SettingDef.number(expandLength).visibleWhen(() -> technique.get() == Technique.EXPAND));
         defs.add(SettingDef.bool(acceleration));
         defs.add(SettingDef.number(accelerationMultiplier).visibleWhen(acceleration::get));
@@ -547,20 +534,7 @@ public class Scaffold extends Module implements WorldRenderContributions.Contrib
 
     @Override
     public void onEnable() {
-        LocalPlayer player = player();
-        if (player == null) return;
-        placementY = player.getBlockY() - 1;
-        delayLeft = 0;
-        placementGate.reset();
-        wasPlaced = false;
-        currentTarget = null;
-        towerAirTicks = 0;
-        towerJumpBaseY = Double.NaN;
-        strafeMoveTicks = 0;
-        ticksUntilTellyJump = 0;
-        tellyJumpTicks = randomTellyJumpTicks();
-        currentOptimalLine = null;
-        normalEdgeBrake = false;
+        resetPlacementContext(player());
         indicatorStack = ItemStack.EMPTY;
         indicatorVisible = false;
         indicatorCountText = "";
@@ -571,28 +545,12 @@ public class Scaffold extends Module implements WorldRenderContributions.Contrib
         visualCandidate = null;
         visualCandidateTicks = 0;
         visualTargetLastSeen = 0L;
-        debugPendingPlacedPos = null;
-        debugPendingPlacedTicks = 0;
-        debugPendingPlacedAttempt = 0L;
-        debugPendingPlacedSeenSolid = false;
-        movementPlanner.reset();
-        movementPrediction.reset();
     }
 
     @Override
     public void onDisable() {
         InventorySwap.INSTANCE.releaseHotbar(this);
-        currentTarget = null;
-        wasPlaced = false;
-        delayLeft = 0;
-        placementGate.reset();
-        towerAirTicks = 0;
-        towerJumpBaseY = Double.NaN;
-        strafeMoveTicks = 0;
-        ticksUntilTellyJump = 0;
-        tellyJumpTicks = 0;
-        currentOptimalLine = null;
-        normalEdgeBrake = false;
+        resetPlacementContext(null);
         indicatorStack = ItemStack.EMPTY;
         indicatorVisible = false;
         indicatorCountText = "";
@@ -603,13 +561,60 @@ public class Scaffold extends Module implements WorldRenderContributions.Contrib
         visualCandidate = null;
         visualCandidateTicks = 0;
         visualTargetLastSeen = 0L;
-        debugPendingPlacedPos = null;
-        debugPendingPlacedTicks = 0;
-        debugPendingPlacedAttempt = 0L;
-        debugPendingPlacedSeenSolid = false;
+        RotationManager.INSTANCE.release(this);
+    }
+
+    /**
+     * Clears placement, movement and cadence state owned by the previous local player and level.
+     * The monotonic client-tick counter itself is retained.
+     */
+    private void resetPlacementContext(LocalPlayer player) {
+        historyPlayer = player;
+        historyLevel = player == null ? null : player.level();
+        placementY = player == null ? 0 : player.getBlockY() - 1;
+        currentTarget = null;
+        currentOptimalLine = null;
+        debugLastTargetPos = null;
+        delayLeft = 0;
+        wasPlaced = false;
+        placementGate.reset();
+        towerAirTicks = 0;
+        towerJumpBaseY = Double.NaN;
+        rawForward = rawBackward = rawLeft = rawRight = false;
+        rawInputBaseYaw = Float.NaN;
+        strafeMoveTicks = 0;
+        ticksUntilTellyJump = 0;
+        tellyJumpTicks = player == null ? 0 : randomTellyJumpTicks();
+        placementHistory.clear();
         movementPlanner.reset();
         movementPrediction.reset();
-        RotationManager.INSTANCE.release(this);
+    }
+
+    /**
+     * Invalidates learned geometry when a recent predicted placement no longer matches the world.
+     * This is a conservative observation, not an authoritative server acknowledgement.
+     * A rollback does not refund the consumed interaction cadence.
+     */
+    private void reconcilePlacementHistory(LocalPlayer player) {
+        if (historyPlayer != player || historyLevel != player.level()) {
+            resetPlacementContext(player);
+            return;
+        }
+        BlockPos invalid = placementHistory.firstInvalid(historyLevel::getBlockState);
+        if (invalid == null) return;
+        debugLog("placement-history-invalidated pos=%s", invalid);
+        placementHistory.clear();
+        movementPlanner.reset();
+        movementPrediction.reset();
+        currentTarget = null;
+        currentOptimalLine = null;
+        debugLastTargetPos = null;
+        wasPlaced = false;
+    }
+
+    @EventHandler
+    private void onWorldChange(WorldChangeEvent event) {
+        resetPlacementContext(null);
     }
 
     public boolean shouldSuppressOmniDirectionalSprint() {
@@ -629,52 +634,15 @@ public class Scaffold extends Module implements WorldRenderContributions.Contrib
     @EventHandler
     private void onGameTick(GameTickEvent event) {
         LocalPlayer player = player();
-        if (player == null) return;
+        if (player == null) {
+            if (historyPlayer != null) resetPlacementContext(null);
+            return;
+        }
+        reconcilePlacementHistory(player);
         if (renderPlacement.get()) {
             updateVisualTarget(player);
             placementPreview.setConfirmationDuration(renderPlaceAnimTime.get());
             placementPreview.tick(Minecraft.getInstance().level, visualTargets(), previewBlockState(player), renderLineColor.getArgb());
-        }
-
-        if (debugPendingPlacedPos != null) {
-            BlockState state = player.level().getBlockState(debugPendingPlacedPos);
-            boolean solid = !state.isAir();
-            if (solid) {
-                debugPendingPlacedSeenSolid = true;
-            } else if (debugPendingPlacedSeenSolid) {
-                debugLog(
-                        "post-place-rollback attempt#%d pos=%s playerPos=%s vel=%s current=%s server=%s",
-                        debugPendingPlacedAttempt,
-                        debugPendingPlacedPos,
-                        formatVec(player.position()),
-                        formatVec(player.getDeltaMovement()),
-                        describeRotation(RotationManager.INSTANCE.getCurrentRotation()),
-                        describeRotation(RotationManager.INSTANCE.getServerRotation())
-                );
-                debugPendingPlacedPos = null;
-                debugPendingPlacedTicks = 0;
-                debugPendingPlacedAttempt = 0L;
-                debugPendingPlacedSeenSolid = false;
-            } else if (debugPendingPlacedTicks == 2) {
-                debugLog(
-                        "post-place-missing attempt#%d pos=%s playerPos=%s vel=%s current=%s server=%s",
-                        debugPendingPlacedAttempt,
-                        debugPendingPlacedPos,
-                        formatVec(player.position()),
-                        formatVec(player.getDeltaMovement()),
-                        describeRotation(RotationManager.INSTANCE.getCurrentRotation()),
-                        describeRotation(RotationManager.INSTANCE.getServerRotation())
-                );
-            }
-
-            if (debugPendingPlacedPos != null) {
-                debugPendingPlacedTicks--;
-                if (debugPendingPlacedTicks <= 0) {
-                    debugPendingPlacedPos = null;
-                    debugPendingPlacedAttempt = 0L;
-                    debugPendingPlacedSeenSolid = false;
-                }
-            }
         }
 
         clientTick++;
@@ -852,6 +820,7 @@ public class Scaffold extends Module implements WorldRenderContributions.Contrib
         }
 
         LocalPlayer player = player();
+        if (player != null) reconcilePlacementHistory(player);
         boolean hasTarget = refreshCurrentTarget(player);
         boolean onTick = rotationTiming.get() == RotationTiming.ON_TICK;
         // Legacy on-tick placement rotates with extra look packets around the click (see executeOnTickPlacement).
@@ -934,6 +903,7 @@ public class Scaffold extends Module implements WorldRenderContributions.Contrib
     private void onMovementInput(MovementInputEvent event) {
         LocalPlayer player = player();
         if (!canOperate(player)) return;
+        reconcilePlacementHistory(player);
 
         // The event already carries the silent movement correction (KeyboardInput applies it when the input is
         // read), expressed relative to the SENT yaw. Reading it as if it were relative to the player's yaw turned a
@@ -964,9 +934,9 @@ public class Scaffold extends Module implements WorldRenderContributions.Contrib
                 : null;
 
         refreshCurrentTarget(player);
-        normalEdgeBrake = false;
 
         if (handleNormalOnTickPlacement(player, event)) {
+            applyEdgeInputPolicy(player, event);
             return;
         }
 
@@ -975,43 +945,36 @@ public class Scaffold extends Module implements WorldRenderContributions.Contrib
             event.setBackward(false);
             event.setLeft(false);
             event.setRight(false);
+            applyEdgeInputPolicy(player, event);
             return;
         }
 
         handleStabilizeMovement(player, event);
-        handleTelly(player, event);
 
+        if (shouldGoDown(player)) {
+            applyEdgeInputPolicy(player, event);
+            return;
+        }
+
+        handleTelly(player, event);
+        handleNormalStrictMoonwalkInput(player, event);
+
+        applyEdgeInputPolicy(player, event);
+    }
+
+    /**
+     * Applies the same descent/edge policy on normal and early-return input paths.
+     * Down releases Shift even with Eagle disabled; otherwise Eagle requests vanilla
+     * edge back-off independently of placement cadence. Jumping is handled by the guard.
+     */
+    private void applyEdgeInputPolicy(LocalPlayer player, MovementInputEvent event) {
         if (shouldGoDown(player)) {
             event.setSneak(false);
             return;
         }
-
-        handleNormalStrictMoonwalkInput(player, event);
-
-        if (eagle.get()) {
-            EagleUtil.EdgeCheck edge = EagleUtil.checkEdge(player, event, eagleEdgeDistance.get());
-            // Eagle is a single Sneak pulse. A continuous edge guard must not bypass
-            // blocks_to_eagle: it kept Sneak held as long as there was air ahead.
-            boolean pulse = placementGate.consumeEaglePulse(
-                    true,
-                    edge.closeToEdge(),
-                    eagleOnlyOnGround.get(),
-                    player.onGround(),
-                    player.getAbilities().flying,
-                    shouldGoDown(player)
-            );
-            if (pulse && !event.isSneak()) {
-                event.setSneak(true);
-            }
-
-            // At a low placement rate a new block may not be available before the player
-            // reaches the edge. Brake through actual movement input (not client-only
-            // SafeWalk and not permanent Sneak) just before losing support. This is
-            // deliberately restricted to NORMAL; ON_TICK retains its own input flow.
-            normalEdgeBrake = shouldBrakeForPendingPlacement(player, event);
-            if (normalEdgeBrake) {
-                stopHorizontalInput(event);
-            }
+        if (eagle.get() && ScaffoldEdgeGuard.shouldSneak(player, event)) {
+            event.setSneak(true);
+            event.setSprint(false);
         }
     }
 
@@ -1056,47 +1019,6 @@ public class Scaffold extends Module implements WorldRenderContributions.Contrib
         return player.level().getBlockState(targetPos).canBeReplaced();
     }
 
-    /**
-     * Prevent crossing the last supporting edge while the next placement is still pending.
-     * The lookahead includes ground acceleration and the subsequent coast after input is
-     * released. It uses collision of the actual feet box rather than the broad Eagle
-     * distance, which would stop the player much too early for strict face geometry.
-     */
-    private boolean shouldBrakeForPendingPlacement(LocalPlayer player, MovementInputEvent event) {
-        if (rotationTiming.get() != RotationTiming.NORMAL || technique.get() != Technique.NORMAL
-                || !player.onGround() || player.getAbilities().flying || shouldGoDown(player)
-                || blockCount(player) == 0 || event.isJump()) {
-            return false;
-        }
-
-        Vec3 input = EagleUtil.movementInputToWorld(player, event);
-        if (input.horizontalDistanceSqr() < 1.0E-6) return false;
-
-        // If the player is already supported by the next block there is nothing to
-        // wait for, regardless of what the rotation/placement cadence is doing.
-        if (currentTarget != null) {
-            if (!player.level().getBlockState(currentTarget.getPlacedBlockPos()).canBeReplaced()) return false;
-        } else {
-            BlockPos predictedBlock = getTargetedPosition(player);
-            if (predictedBlock == null || !player.level().isInWorldBounds(predictedBlock)
-                    || !player.level().getBlockState(predictedBlock).canBeReplaced()) return false;
-        }
-
-        Vec3 velocity = player.getDeltaMovement();
-        Vec3 horizontalVelocity = new Vec3(velocity.x, 0.0, velocity.z);
-        Vec3 direction = input.normalize();
-        if (direction.dot(horizontalVelocity) < -0.01) return false;
-
-        // One accelerated step plus the distance remaining while the keys are
-        // released. This stops only when that predicted path actually runs out of
-        // supporting collision, rather than whenever a distant edge is visible.
-        double acceleration = player.getSpeed() * 0.98;
-        Vec3 step = horizontalVelocity.add(direction.scale(acceleration));
-        if (step.dot(direction) <= 0.0) return false;
-        Vec3 projected = player.position().add(step.scale(1.75));
-        return EagleUtil.wouldBeCloseToFallOff(player, projected);
-    }
-
     private void stopHorizontalInput(MovementInputEvent event) {
         if (event == null) return;
         event.setForward(false);
@@ -1108,7 +1030,8 @@ public class Scaffold extends Module implements WorldRenderContributions.Contrib
 
     private boolean executeOnTickPlacement(LocalPlayer player) {
         if (!canOperate(player) || currentTarget == null || !isPlacementCadenceReady()) return false;
-        if (isTargetStaleForPlayer(player, currentTarget)) {
+        ScaffoldPlacementTarget target = currentTarget;
+        if (isTargetStaleForPlayer(player, target)) {
             debugLog(
                     "target-cleared reason=stale-window target=%s playerPos=%s vel=%s onGround=%s",
                     describeTarget(currentTarget),
@@ -1137,7 +1060,7 @@ public class Scaffold extends Module implements WorldRenderContributions.Contrib
                 formatVec(player.getDeltaMovement())
         );
 
-        Rotation currentRotation = currentTarget.getRotation();
+        Rotation currentRotation = target.getRotation();
         if (currentRotation == null) {
             return false;
         }
@@ -1153,18 +1076,15 @@ public class Scaffold extends Module implements WorldRenderContributions.Contrib
             sendLookPacket(player, currentRotation);
         }
 
-        BlockHitResult hitResult = resolvePlacementHit(player, currentTarget, currentRotation);
-        if (!currentTarget.matches(hitResult) || !isValidCrosshairTarget(player, hitResult)) {
-            return false;
+        try {
+            BlockHitResult hitResult = resolvePlacementHit(player, target, currentRotation);
+            if (!target.matches(hitResult) || !isValidCrosshairTarget(player, hitResult)) {
+                return false;
+            }
+            return tryPlace(player, target, hand, hitResult);
+        } finally {
+            restoreOnTickPlayerRotation(player);
         }
-
-        boolean placed = tryPlace(player, hand, hitResult);
-        if (!placed) {
-            return false;
-        }
-
-        restoreOnTickPlayerRotation(player);
-        return true;
     }
 
     private void restoreOnTickPlayerRotation(LocalPlayer player) {
@@ -1191,7 +1111,7 @@ public class Scaffold extends Module implements WorldRenderContributions.Contrib
             InteractionHand hand
     ) {
         LocalPlayer player = player();
-        if (!isEnabled() || player == null || target == null || hand == null
+        if (!isEnabled() || !canOperate(player) || target == null || hand == null
                 || !isPlacementCadenceReady()) {
             return;
         }
@@ -1199,6 +1119,7 @@ public class Scaffold extends Module implements WorldRenderContributions.Contrib
         // target, but only when a ray from the already-sent server rotation really
         // reaches its support block; never reuse the old callback's hit vector.
         if (!RotationManager.INSTANCE.ownsActiveRotation(this)) return;
+        reconcilePlacementHistory(player);
         ScaffoldPlacementTarget placementTarget = currentTarget;
         if (placementTarget == null) return;
         if (isTargetStaleForPlayer(player, placementTarget)) {
@@ -1235,7 +1156,7 @@ public class Scaffold extends Module implements WorldRenderContributions.Contrib
                 formatVec(player.getDeltaMovement())
         );
 
-        if (tryPlace(player, hand, serverHit)) {
+        if (tryPlace(player, placementTarget, hand, serverHit)) {
             // Complete this real client tick with the normal vanilla movement packet.
             // Otherwise a placement performed while stationary may not be followed by
             // any flying packet until the periodic 20-tick position reminder (Grim Post).
@@ -1339,11 +1260,32 @@ public class Scaffold extends Module implements WorldRenderContributions.Contrib
         }
     }
 
-    private boolean tryPlace(LocalPlayer player, InteractionHand hand, BlockHitResult hitResult) {
-        if (player == null || currentTarget == null || hitResult == null || !isPlacementCadenceReady()) return false;
+    /**
+     * Attempts the current target and records placement history only after observing the expected
+     * block-item state change in the client world. A consumed interaction alone is not placement
+     * evidence; it still advances the interaction cadence. Server rollback remains possible.
+     */
+    private boolean tryPlace(LocalPlayer player, ScaffoldPlacementTarget target,
+                             InteractionHand hand, BlockHitResult hitResult) {
+        if (!isEnabled() || !canOperate(player) || player != historyPlayer || player.level() != historyLevel
+                || hand == null || target == null || currentTarget != target
+                || !isPlacementCadenceReady()) return false;
+        if (hand == InteractionHand.MAIN_HAND && !canUseMainHand()) return false;
 
-        Vec3 previousFallOffPos = currentOptimalLine != null
-                ? movementPrediction.getFallOffPositionOnLine(player, currentOptimalLine)
+        ItemStack stack = player.getItemInHand(hand);
+        if (!ScaffoldBlockItemSelection.isValidBlock(stack)) return false;
+        if (isTargetStaleForPlayer(player, target) || !target.canPlaceAt(player, hand, stack, hitResult)) {
+            debugLog("target-cleared reason=invalid-placement-context target=%s", describeTarget(target));
+            if (currentTarget == target) currentTarget = null;
+            return false;
+        }
+        BlockItem item = (BlockItem) stack.getItem();
+        BlockPos placedPos = target.getPlacedBlockPos();
+        var level = player.level();
+        BlockState before = level.getBlockState(placedPos);
+        ScaffoldLine line = currentOptimalLine;
+        Vec3 previousFallOffPos = line != null
+                ? movementPrediction.getFallOffPositionOnLine(player, line)
                 : null;
 
         InteractionResult result = BlockInteractionPipeline.INSTANCE.useOnBlock(
@@ -1355,13 +1297,21 @@ public class Scaffold extends Module implements WorldRenderContributions.Contrib
                 hitResult,
                 true
         );
-        if (result == null || !result.consumesAction()) {
+        BlockState after = level.getBlockState(placedPos);
+        ScaffoldPlacementOutcome outcome = ScaffoldPlacementOutcome.observe(result, before, after, item);
+        if (outcome != ScaffoldPlacementOutcome.REJECTED) {
+            placementGate.recordConsumedInteraction(clientTick);
+            delayLeft = delay.get();
+            if (currentTarget == target) currentTarget = null;
+        }
+        if (outcome != ScaffoldPlacementOutcome.PLACED) {
             debugLog(
-                    "attempt#%d place-fail result=%s hit=%s target=%s playerPos=%s vel=%s onGround=%s current=%s server=%s",
+                    "attempt#%d place-fail outcome=%s result=%s hit=%s target=%s playerPos=%s vel=%s onGround=%s current=%s server=%s",
                     debugAttemptCounter,
+                    outcome,
                     result,
                     describeHit(hitResult),
-                    describeTarget(currentTarget),
+                    describeTarget(target),
                     formatVec(player.position()),
                     formatVec(player.getDeltaMovement()),
                     player.onGround(),
@@ -1375,19 +1325,12 @@ public class Scaffold extends Module implements WorldRenderContributions.Contrib
                 "attempt#%d place-ok hit=%s target=%s",
                 debugAttemptCounter,
                 describeHit(hitResult),
-                describeTarget(currentTarget)
+                describeTarget(target)
         );
         wasPlaced = true;
-        debugPendingPlacedPos = currentTarget.getPlacedBlockPos();
-        debugPendingPlacedTicks = 3;
-        debugPendingPlacedAttempt = debugAttemptCounter;
-        debugPendingPlacedSeenSolid = false;
-        movementPlanner.trackPlacedBlock(currentTarget.getPlacedBlockPos());
-        movementPrediction.onPlace(currentOptimalLine, previousFallOffPos, player.position());
-        normalEdgeBrake = false;
-        placementGate.recordSuccessfulPlacement(clientTick, blocksToEagle.get());
-        delayLeft = delay.get();
-        currentTarget = null;
+        placementHistory.record(placedPos, before, after);
+        movementPlanner.trackPlacedBlock(placedPos);
+        movementPrediction.onPlace(line, previousFallOffPos, player.position());
         return true;
     }
 
@@ -1535,9 +1478,20 @@ public class Scaffold extends Module implements WorldRenderContributions.Contrib
         player.setDeltaMovement(strafeVelocity.x, player.getDeltaMovement().y, strafeVelocity.z);
     }
 
+    /** A main-hand interaction must not use a hotbar lease held by another owner. */
+    private boolean canUseMainHand() {
+        InventorySwap inventory = InventorySwap.INSTANCE;
+        return !inventory.isHotbarLeased() || inventory.isHotbarLeasedBy(this);
+    }
+
+    /**
+     * Resolves the execution hand; a deferred or refused hotbar lease is not ready to use.
+     */
     private InteractionHand preparePlacementHand(LocalPlayer player) {
         if (player == null) return null;
-        if (ScaffoldBlockItemSelection.isValidBlock(player.getMainHandItem())) return InteractionHand.MAIN_HAND;
+        if (canUseMainHand() && ScaffoldBlockItemSelection.isValidBlock(player.getMainHandItem())) {
+            return InteractionHand.MAIN_HAND;
+        }
         if (ScaffoldBlockItemSelection.isValidBlock(player.getOffhandItem())) return InteractionHand.OFF_HAND;
         if (!autoBlock.get()) return null;
 
@@ -1546,8 +1500,9 @@ public class Scaffold extends Module implements WorldRenderContributions.Contrib
                 autoBlockDoNotUseBelowCount.get(),
                 InventorySwap.INSTANCE.serverSelectedSlot()
         );
-        if (bestSlot < 0) return null;
-        InventorySwap.INSTANCE.leaseHotbar(this, bestSlot, autoBlockSlotResetDelay.get());
+        if (bestSlot < 0 || !InventorySwap.INSTANCE.leaseHotbar(this, bestSlot, autoBlockSlotResetDelay.get())) {
+            return null;
+        }
 
         return ScaffoldBlockItemSelection.isValidBlock(player.getMainHandItem()) ? InteractionHand.MAIN_HAND : null;
     }
@@ -1558,7 +1513,9 @@ public class Scaffold extends Module implements WorldRenderContributions.Contrib
 
     private ItemStack getPreferredPlacementStack(LocalPlayer player) {
         if (player == null) return ItemStack.EMPTY;
-        if (ScaffoldBlockItemSelection.isValidBlock(player.getMainHandItem())) return player.getMainHandItem();
+        if (canUseMainHand() && ScaffoldBlockItemSelection.isValidBlock(player.getMainHandItem())) {
+            return player.getMainHandItem();
+        }
         if (ScaffoldBlockItemSelection.isValidBlock(player.getOffhandItem())) return player.getOffhandItem();
         if (!autoBlock.get()) return ItemStack.EMPTY;
 
@@ -1569,11 +1526,10 @@ public class Scaffold extends Module implements WorldRenderContributions.Contrib
         );
         if (bestSlot < 0) return ItemStack.EMPTY;
 
-        if (autoBlockAlways.get()) {
-            InventorySwap.INSTANCE.leaseHotbar(this, bestSlot, autoBlockSlotResetDelay.get());
-            if (ScaffoldBlockItemSelection.isValidBlock(player.getMainHandItem())) {
-                return player.getMainHandItem();
-            }
+        if (autoBlockAlways.get()
+                && InventorySwap.INSTANCE.leaseHotbar(this, bestSlot, autoBlockSlotResetDelay.get())
+                && ScaffoldBlockItemSelection.isValidBlock(player.getMainHandItem())) {
+            return player.getMainHandItem();
         }
 
         return player.getInventory().getItem(bestSlot);
@@ -1681,26 +1637,7 @@ public class Scaffold extends Module implements WorldRenderContributions.Contrib
     }
 
     private BlockPos getTargetedPosition(LocalPlayer player) {
-        Vec3 predictedPos = getPlacementBasePosition(player);
-        BlockPos basePos = BlockPos.containing(predictedPos);
-        if (shouldGoDown(player)) {
-            return basePos.below(2);
-        }
-        if (canConstructCeiling(player)) {
-            return basePos.above(3);
-        }
-        if (Minecraft.getInstance().options.keyJump.isDown()
-                && (!isMoving(player) || player.horizontalCollision)) {
-            return basePos.below();
-        }
-
-        return switch (sameY.get()) {
-            case ON -> new BlockPos(basePos.getX(), placementY, basePos.getZ());
-            case FALLING -> player.getDeltaMovement().y < 0.2
-                    ? new BlockPos(basePos.getX(), placementY, basePos.getZ())
-                    : basePos.below();
-            case OFF -> basePos.below();
-        };
+        return getTargetedPositionFromBase(player, BlockPos.containing(getPlacementBasePosition(player)));
     }
 
     private ScaffoldPlacementTarget findPlacementTarget(LocalPlayer player, ItemStack stack) {
@@ -1942,7 +1879,7 @@ public class Scaffold extends Module implements WorldRenderContributions.Contrib
         double dx = velocity.x;
         double dz = velocity.z;
         boolean jumping = jumpsThisTick(player);
-        if (hasRawInput() && !(normalEdgeBrake && rotationTiming.get() == RotationTiming.NORMAL)) {
+        if (hasRawInput()) {
             double acceleration = (player.onGround() ? player.getSpeed() : (player.isSprinting() ? 0.026 : 0.02)) * 0.98;
             double yaw = Math.toRadians(getRawMovementDirectionYaw(player, player.getYRot()));
             if (jumping && player.isSprinting()) {
@@ -1951,18 +1888,19 @@ public class Scaffold extends Module implements WorldRenderContributions.Contrib
             dx -= Math.sin(yaw) * acceleration;
             dz += Math.cos(yaw) * acceleration;
         }
-        return new Vec3(dx, jumping ? JUMP_IMPULSE : (player.onGround() ? 0.0 : velocity.y), dz);
+        Vec3 step = new Vec3(dx, jumping ? JUMP_IMPULSE : (player.onGround() ? 0.0 : velocity.y), dz);
+        // Estimate the support clipping that vanilla applies when Eagle supplies Shift.
+        if (eagle.get() && !jumping && !shouldGoDown(player)
+                && player.onGround() && !player.getAbilities().flying && !player.isPassenger()) {
+            return ScaffoldEdgeGuard.previewSneakStep(player, step);
+        }
+        return step;
     }
 
-    /** Whether the player leaves the ground in the tick about to run: the jump key, or telly's own jump. */
+    /** Estimates a grounded jump from the physical jump key or the shared Telly admission rule. */
     private boolean jumpsThisTick(LocalPlayer player) {
-        if (!player.onGround()) return false;
-        if (Minecraft.getInstance().options.keyJump.isDown()) return true;
-        if (!telly.get() || technique.get() != Technique.NORMAL || !isMoving(player) || blockCount(player) <= 0) return false;
-        return switch (tellyResetMode.get()) {
-            case REVERSE -> true;
-            case RESET -> shouldTellyJumpNow(player);
-        };
+        if (!player.onGround() || player.getAbilities().flying || player.isPassenger()) return false;
+        return Minecraft.getInstance().options.keyJump.isDown() || shouldRequestTellyJump(player);
     }
 
     private List<BlockPos> movementAlignedNormalOffsets(LocalPlayer player, BlockPos targetedPos, List<BlockPos> offsets) {
@@ -2066,9 +2004,20 @@ public class Scaffold extends Module implements WorldRenderContributions.Contrib
         return getTargetedPositionFromBase(player, expanded);
     }
 
+    /**
+     * Resolves the vertical target for both techniques, preserving their distinct horizontal bases.
+     * Explicit descent takes precedence over active tower, Normal-only ceiling, stationary jump
+     * and finally the configured SameY policy. Active tower follows the current floor.
+     */
     private BlockPos getTargetedPositionFromBase(LocalPlayer player, BlockPos basePos) {
         if (shouldGoDown(player)) {
             return basePos.below(2);
+        }
+        if (isTowering(player)) {
+            return basePos.below();
+        }
+        if (canConstructCeiling(player)) {
+            return basePos.above(3);
         }
         if (Minecraft.getInstance().options.keyJump.isDown()
                 && (!isMoving(player) || player.horizontalCollision)) {
@@ -2179,7 +2128,8 @@ public class Scaffold extends Module implements WorldRenderContributions.Contrib
 
     private void handleHeadHitter(LocalPlayer player) {
         if (!headHitter.get() || technique.get() != Technique.NORMAL || player == null) return;
-        if (!player.onGround() || !isMoving(player)) return;
+        if (!player.onGround() || !isMoving(player) || player.getAbilities().flying || player.isPassenger()
+                || shouldGoDown(player) || isTowering(player)) return;
         BlockPos above = player.blockPosition().above(2);
         if (player.level().getBlockState(above).isAir()) return;
         player.jumpFromGround();
@@ -2253,17 +2203,22 @@ public class Scaffold extends Module implements WorldRenderContributions.Contrib
     }
 
     private void handleTelly(LocalPlayer player, MovementInputEvent event) {
-        if (!telly.get() || technique.get() != Technique.NORMAL || player == null) return;
-        if (!isMoving(player) || blockCount(player) <= 0 || !player.onGround()) return;
+        if (shouldRequestTellyJump(player)) event.setJump(true);
+    }
 
-        switch (tellyResetMode.get()) {
-            case REVERSE -> event.setJump(true);
-            case RESET -> {
-                if (shouldTellyJumpNow(player)) {
-                    event.setJump(true);
-                }
-            }
-        }
+    /**
+     * Shared automatic-jump admission for Telly input and geometry prediction.
+     * Both reset modes respect the tower opt-out and never initiate descent, flight or riding jumps.
+     */
+    private boolean shouldRequestTellyJump(LocalPlayer player) {
+        if (!telly.get() || technique.get() != Technique.NORMAL || player == null) return false;
+        if (!player.onGround() || player.getAbilities().flying || player.isPassenger()
+                || shouldGoDown(player) || !isMoving(player) || blockCount(player) <= 0) return false;
+        if (!tellyAimOnTower.get() && isTowering(player)) return false;
+        return switch (tellyResetMode.get()) {
+            case REVERSE -> true;
+            case RESET -> shouldTellyJumpNow();
+        };
     }
 
     private void handleStrafe(LocalPlayer player) {
@@ -2339,6 +2294,8 @@ public class Scaffold extends Module implements WorldRenderContributions.Contrib
         Minecraft mc = Minecraft.getInstance();
         return towerMode.get() != TowerMode.NONE
                 && player != null
+                && !player.getAbilities().flying
+                && !player.isPassenger()
                 && mc.options.keyJump.isDown()
                 && !shouldGoDown(player)
                 && blockCount(player) > 0
@@ -2439,9 +2396,8 @@ public class Scaffold extends Module implements WorldRenderContributions.Contrib
                 && !player.level().getBlockState(player.blockPosition().below()).isAir();
     }
 
-    private boolean shouldTellyJumpNow(LocalPlayer player) {
+    private boolean shouldTellyJumpNow() {
         if (ticksUntilTellyJump < tellyJumpTicks) return false;
-        if (isTowering(player) && !tellyAimOnTower.get()) return false;
         return RotationManager.INSTANCE.getCurrentRotation() == null || tellyStraightTicks.get() == 0;
     }
 
@@ -2454,9 +2410,6 @@ public class Scaffold extends Module implements WorldRenderContributions.Contrib
 
     private Vec3 getPlacementBasePosition(LocalPlayer player) {
         if (player == null) return Vec3.ZERO;
-        if (normalEdgeBrake && rotationTiming.get() == RotationTiming.NORMAL) {
-            return player.position();
-        }
         if (prediction.get()) {
             Vec3 predicted = movementPrediction.getPredictedPlacementPos(player, currentOptimalLine);
             if (predicted != null) {

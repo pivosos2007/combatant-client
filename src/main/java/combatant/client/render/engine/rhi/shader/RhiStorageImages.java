@@ -12,10 +12,25 @@ import com.mojang.renderpearl.api.textures.GpuTextureView;
 
 import java.util.Arrays;
 
-/** Creates storage-capable images through Mojang's active GpuDevice instead of a parallel texture owner. */
+/**
+ * Creates and owns storage-capable 2D images through the active Mojang device.
+ * The factory is shared by GL and Vulkan; backend entry points perform their own
+ * capability checks before delegation.
+ */
 public final class RhiStorageImages {
     private RhiStorageImages() {}
 
+    /**
+     * Allocates one texture and its primary view on the render thread. Storage and both
+     * copy usages are always requested; sampling and attachment usage follow the descriptor.
+     * Single-mip storage views are created lazily by the returned owner.
+     * If primary view creation or owner construction fails, cleanup is attempted before
+     * propagating the failure; a cleanup exception can currently interrupt that rollback.
+     *
+     * @param descriptor logical allocation specification
+     * @return owned image; the caller must close it when no longer needed
+     * @throws IllegalArgumentException if the descriptor is null
+     */
     public static RhiStorageImage create(StorageImageDescriptor descriptor) {
         if (descriptor == null) throw new IllegalArgumentException("descriptor");
         RenderSystem.assertOnRenderThread();
@@ -39,6 +54,7 @@ public final class RhiStorageImages {
         }
     }
 
+    /** Owns the primary view, lazily cached per-mip views and the underlying texture. */
     private static final class OwnedStorageImage implements RhiStorageImage {
         private final StorageImageDescriptor descriptor;
         private final GpuTexture texture;
@@ -46,6 +62,7 @@ public final class RhiStorageImages {
         private final GpuTextureView[] storageViews;
         private boolean closed;
 
+        /** Takes ownership of the supplied texture and primary view on successful construction. */
         private OwnedStorageImage(StorageImageDescriptor descriptor, GpuTexture texture, GpuTextureView view) {
             this.descriptor = descriptor;
             this.texture = texture;
@@ -55,12 +72,20 @@ public final class RhiStorageImages {
 
         @Override public StorageImageDescriptor descriptor() { return descriptor; }
 
+        /** @throws IllegalStateException if the owner has been closed */
         @Override
         public GpuTextureView view() {
             if (closed) throw new IllegalStateException("Storage image is closed: " + descriptor.label());
             return view;
         }
 
+        /**
+         * Returns the cached single-mip view, creating it on first access through the active
+         * device. The owner is not synchronized; access must stay on the owning render path.
+         *
+         * @throws IllegalStateException if the owner has been closed
+         * @throws IndexOutOfBoundsException if the level is outside the declared chain
+         */
         @Override
         public GpuTextureView storageView(int mipLevel) {
             if (closed) throw new IllegalStateException("Storage image is closed: " + descriptor.label());
@@ -76,6 +101,11 @@ public final class RhiStorageImages {
             return result;
         }
 
+        /**
+         * Marks the owner closed, then releases cached views, the primary view and the texture
+         * in that order. Repeated calls return immediately, including after a cleanup failure;
+         * remaining resources are not retried if an earlier close throws.
+         */
         @Override
         public void close() {
             if (closed) return;

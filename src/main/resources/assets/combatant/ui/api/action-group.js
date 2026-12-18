@@ -5,41 +5,39 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
-import { collectionActions } from './collection-actions.js';
+import { projectActionGroup } from './collection-actions.js';
 
-/** Controlled action projection. Reuse the collection selection policy rather
- * than maintaining a second set of selected keys. An actionless item can be
- * displayed (including selected) but cannot acquire activation. */
-function project(items, options = {}) {
-  if (!Array.isArray(items)) throw new TypeError('Action group items must be an array.');
-  const adapted = Array.from(items, item => {
-    if (!item || typeof item !== 'object' || Array.isArray(item)) throw new TypeError('Invalid action group item.');
-    return { id: item.id, disabled: item.disabled, readOnly: item.readOnly,
-      onSelect: item.onClick, item };
-  });
-  // Missing action references are explicitly non-activating. Validate supplied
-  // flags before replacing a missing action with read-only admission policy.
-  for (const entry of adapted) {
-    if (entry.readOnly !== undefined && typeof entry.readOnly !== 'boolean') {
-      throw new TypeError('Item readOnly must be boolean.');
-    }
-    if (entry.onSelect === undefined) entry.readOnly = true;
-  }
-  const rows = collectionActions.project(adapted, options);
-  return Object.freeze(rows.map(row => Object.freeze({ item: row.item.item, key: row.key,
-    selected: row.selected, disabled: row.disabled, readOnly: row.readOnly, blocked: row.blocked,
-    action: row.blocked ? null : row.item.onSelect })));
-}
-
+/**
+ * Converts a logical extent to native binary32 precision.
+ * @param {number} value - Logical UI units.
+ * @param {string} name - Diagnostic field name.
+ * @param {boolean} [zero=false] - Whether a zero extent is admissible.
+ * @returns {number} Finite rounded extent with signed zero normalized to positive zero.
+ * @throws {TypeError} If negative, nonfinite after rounding, or zero when a positive extent is required.
+ */
 function extent(value, name, zero = false) {
   const n = typeof value === 'number' ? Math.fround(value) : NaN;
   if (!Number.isFinite(n) || value < 0 || (!zero && n <= 0)) throw new TypeError('Invalid action group ' + name + '.');
   return n || 0;
 }
 
-/** Shared bounded legacy placement for existing raw-key groups. This is not
- * intrinsic measurement or a native flex-wrap implementation. Keep all action
- * roots siblings during reflow; native wrap must eventually replace this path. */
+/**
+ * Computes fixed-height rows in logical UI units for caller-positioned sibling action roots.
+ * This compatibility layout does not measure native content, create nodes or own scroll state.
+ * Vertical mode uses one full-width cell per row and gap between rows; justified horizontal
+ * mode uses equal widths based on the calculated capacity, including the final partial row.
+ *
+ * @param {readonly object[]} entries - Projected entries in display order; the caller must keep
+ * the array and entries stable during width callbacks.
+ * @param {object} layout - Positive width, height and minWidth; nonnegative gap/rowGap; optional
+ * boolean vertical and justified flags. Extents are validated in native float precision.
+ * @param {function(object):number} widthOf - Preferred positive logical width of each item;
+ * invoked only for non-vertical, non-justified placement.
+ * @returns {object} Frozen rows and cells retaining entry references, with row-relative x and
+ * group-relative y offsets. An empty group reserves one row height; no trailing gap is included.
+ * @throws {TypeError} If layout flags, inputs or extents are invalid.
+ * @throws {RangeError} If a finite positive cell cannot be allocated.
+ */
 function fixedRows(entries, { width, height, minWidth, gap = 0, rowGap = gap,
   vertical = false, justified = false }, widthOf) {
   if (!Array.isArray(entries) || typeof widthOf !== 'function' || typeof vertical !== 'boolean' ||
@@ -74,4 +72,5 @@ function fixedRows(entries, { width, height, minWidth, gap = 0, rowGap = gap,
     Object.freeze({ ...r, items: Object.freeze(r.items) }))) });
 }
 
-export const actionGroup = Object.freeze({ project, fixedRows });
+/** Controlled action-group projection and fixed-size compatibility placement. */
+export const actionGroup = Object.freeze({ project: projectActionGroup, fixedRows });

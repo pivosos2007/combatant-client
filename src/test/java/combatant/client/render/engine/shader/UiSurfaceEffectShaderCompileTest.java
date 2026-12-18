@@ -25,8 +25,6 @@ final class UiSurfaceEffectShaderCompileTest {
             "ui/text/text.frag",
             "ui/text/text_mask.frag",
             "ui/text/text_msdf.frag",
-            "ui/text/text_msdf_glass.frag",
-            "ui/text/text_msdf_glass_blend.frag",
             "ui/geometry/rounded_rect_batch.frag",
             "ui/effects/rounded_rect_glow_batch.frag",
             "ui/effects/ui_glow_batch.frag",

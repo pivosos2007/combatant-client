@@ -10,14 +10,29 @@ package combatant.client.render.engine.rhi.blit;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 
 /**
- * Attempts texture copies without a shader draw and reports whether the backend submitted them.
+ * Attempts texture transfers without a shader draw using the active rendering backend.
+ * Views are borrowed; the caller retains resource ownership and must keep the textures valid
+ * for the transfer. A successful return is not a GPU-completion signal.
  */
 public interface TextureBlitter {
-    /** Attempts the selected non-shader path and reports whether it was submitted. */
+    /**
+     * Attempts the requested transfer on the active rendering backend.
+     * Backend errors may propagate; a boolean result does not report asynchronous GPU completion.
+     * A failure does not guarantee that the destination contents were preserved.
+     *
+     * @param request the transfer description, with live views, valid regions and matching usage flags
+     * @return {@code true} if handled, including an accepted no-op; {@code false} if the backend
+     *         refuses the transfer or reports a detected copy error
+     */
     boolean copy(RhiCopyRequest request);
 
     /**
-     * Returns true if the copy was handled by a backend texture-copy command.
+     * Attempts a full-view transfer with nearest filtering and no material conversion.
+     * Differing extents may cause the backend to refuse the request.
+     *
+     * @param src the borrowed source view
+     * @param dst the borrowed destination view
+     * @return the handling result of {@link #copy(RhiCopyRequest)}, including accepted no-ops
      */
     default boolean copyFast(GpuTextureView src, GpuTextureView dst) {
         return copy(RhiCopyRequest.exact(src, dst));

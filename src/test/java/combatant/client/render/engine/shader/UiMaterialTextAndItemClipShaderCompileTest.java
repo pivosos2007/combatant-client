@@ -22,13 +22,10 @@ import static org.lwjgl.util.shaderc.Shaderc.*;
 
 final class UiMaterialTextAndItemClipShaderCompileTest {
     private static final String[] FRAGMENTS = {
-            "ui/text/text_msdf_glass.frag",
-            "ui/text/text_msdf_glass_blend.frag",
-            "ui/text/text_msdf_glass_negative.frag",
-            "ui/text/text_msdf_glass_monochrome.frag",
-            "ui/text/text_msdf_glass_mono_negative.frag",
-            "ui/text/text_msdf_glass_duotone.frag",
-            "ui/text/text_msdf_glass_solarize.frag",
+            "ui/text/text.frag",
+            "ui/text/text_mask.frag",
+            "ui/text/text_msdf.frag",
+            "ui/text/text_outline.frag",
             "ui/geometry/rounded_rect_batch.frag",
             "ui/effects/rounded_rect_glow_batch.frag",
             "common/geometry/pos_color.frag",

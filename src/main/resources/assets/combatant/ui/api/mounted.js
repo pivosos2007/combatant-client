@@ -23,23 +23,60 @@ function long(value) {
     : typeof value === 'bigint' && value >= MIN_LONG && value <= MAX_LONG;
 }
 
+// Match the values produced by I32 and F32 packet decoding without coercion.
+const int = value => Number.isInteger(value) && value >= -2147483648 && value <= 2147483647 && !Object.is(value, -0);
+const float = value => typeof value === 'number' && Object.is(Math.fround(value), value);
 const number = value => typeof value === 'number';
 const boolean = value => typeof value === 'boolean';
 const string = value => typeof value === 'string';
 const validators = Object.freeze({
-  long, double: number, boolean,
+  int, long, float, double: number, boolean,
   theme: string, locale: string, density: string, typography: string,
   reducedMotion: boolean, preview: boolean,
 });
+
+const ABSENT_FIELD = Symbol('absent mounted field');
+
+/**
+ * Reads one own enumerable data field without evaluating ordinary accessors.
+ * Existing fields are read through the tracked proxy, not the descriptor. For
+ * absent fields, observe the exact path without evaluating an inherited getter.
+ * @returns {*} Observed field value or ABSENT_FIELD when no own field exists.
+ * @throws {TypeError} For accessor, hidden or inconsistent scalar fields.
+ */
+function snapshotField(props, name) {
+  const descriptor = Object.getOwnPropertyDescriptor(props, name);
+  if (descriptor === undefined) {
+    const prototype = Object.getPrototypeOf(props);
+    // Native invalidation compares own-field presence for 'has' observations.
+    // Avoid executing inherited getters (including Object.prototype.__proto__).
+    if (prototype !== null && Reflect.has(prototype, name)) {
+      void (name in props);
+    } else {
+      void props[name];
+    }
+    return ABSENT_FIELD;
+  }
+  if (!descriptor.enumerable || !Object.hasOwn(descriptor, 'value')) {
+    throw new TypeError(`Mounted snapshot field '${name}' must be own enumerable data.`);
+  }
+  const value = props[name];
+  // The dependency tracker wraps object-valued reads; scalar observations must
+  // match the descriptor exactly, including NaN and signed zero.
+  if ((descriptor.value === null || typeof descriptor.value !== 'object' ||
+       value === null || typeof value !== 'object') && !Object.is(value, descriptor.value)) {
+    throw new TypeError(`Inconsistent mounted snapshot field '${name}'.`);
+  }
+  return value;
+}
 
 function reader(name, kind, validate) {
   return function read(props) {
     if (props === null || typeof props !== 'object' || Array.isArray(props)) {
       throw new TypeError('Mounted state requires snapshot props.');
     }
-    // Read through the original tracked props even when the value is absent.
-    const value = props[name];
-    if (!Object.hasOwn(props, name)) throw new TypeError(`Missing mounted field '${name}'.`);
+    const value = snapshotField(props, name);
+    if (value === ABSENT_FIELD) throw new TypeError(`Missing mounted field '${name}'.`);
     if (!validate(value)) throw new TypeError(`Mounted field '${name}' must be ${kind}.`);
     return value;
   };
@@ -48,8 +85,9 @@ function reader(name, kind, validate) {
 /**
  * Compile readers once per module for the names and kinds in a native
  * UiMountedState.Definition. Each call observes only its selected field of the
- * supplied snapshot. Missing fields are errors; bootstrap values must be supplied
- * by the host. A reader carries neither a mounted capability nor a snapshot.
+ * supplied snapshot. Missing, accessor and hidden fields are errors; bootstrap
+ * data values must be supplied by the host. A reader carries neither a mounted
+ * capability nor a snapshot.
  */
 function define(fields) {
   if (fields === null || typeof fields !== 'object' || Array.isArray(fields)) {
@@ -65,10 +103,11 @@ function define(fields) {
   }
   const result = Object.create(null);
   for (const name of names) {
-    if (typeof name !== 'string' || !Object.prototype.propertyIsEnumerable.call(fields, name)) {
-      throw new TypeError('Mounted field names must be enumerable strings.');
+    const field = Object.getOwnPropertyDescriptor(fields, name);
+    if (typeof name !== 'string' || !field || !field.enumerable || !Object.hasOwn(field, 'value')) {
+      throw new TypeError('Mounted field declarations must be own enumerable string data fields.');
     }
-    const kind = fields[name];
+    const kind = field.value;
     if (typeof kind !== 'string' || !Object.hasOwn(validators, kind)) {
       throw new TypeError(`Unknown mounted field kind for '${name}'.`);
     }
@@ -105,22 +144,25 @@ function readProjection(props, name) {
   if (props === null || typeof props !== 'object' || Array.isArray(props)) {
     throw new TypeError('Mounted projection requires snapshot props.');
   }
-  // Observe absence through the original tracked object so acknowledged bootstrap can re-evaluate.
-  const value = props[name];
-  if (!Object.hasOwn(props, name)) return null;
+  // Absence remains tracked so acknowledged bootstrap can re-evaluate.
+  const value = snapshotField(props, name);
+  if (value === ABSENT_FIELD) return null;
   if (!plainRecord(value)) throw new TypeError(`Invalid mounted projection '${name}'.`);
   return value;
 }
 
-/** Bind selected field readers once; the selector never retains a render snapshot. */
-function projectionSelector(read, readers, dependencies, compute) {
-  if (!Array.isArray(dependencies) || dependencies.length === 0 || dependencies.length > MAX_FIELDS ||
-      typeof compute !== 'function') {
+/** Compiles the selected field readers into an evaluator of one present source record. */
+function projectionSelector(readers, dependencies, compute) {
+  if (!Array.isArray(dependencies) || typeof compute !== 'function') {
     throw new TypeError('Mounted selector requires a nonempty field list and a compute function.');
+  }
+  const length = dependencies.length;
+  if (length === 0 || length > MAX_FIELDS || Reflect.ownKeys(dependencies).length !== length + 1) {
+    throw new TypeError('Mounted selector requires a bounded dense field list.');
   }
   const selected = [];
   const seen = new Set();
-  for (let i = 0; i < dependencies.length; i++) {
+  for (let i = 0; i < length; i++) {
     const entry = Object.getOwnPropertyDescriptor(dependencies, i);
     const name = entry?.value;
     if (!entry || !Object.hasOwn(entry, 'value') || !entry.enumerable || typeof name !== 'string' ||
@@ -140,9 +182,58 @@ function projectionSelector(read, readers, dependencies, compute) {
     case 4: evaluate = snapshot => compute(a(snapshot), b(snapshot), c(snapshot), d(snapshot)); break;
     default: evaluate = snapshot => compute(...selected.map(reader => reader(snapshot)));
   }
-  return (props, rowKey) => {
-    const snapshot = read(props, rowKey);
-    return snapshot === null ? undefined : evaluate(snapshot);
+  return evaluate;
+}
+
+// Bound composed selector work even when several branches reuse the same plan.
+const MAX_SELECTOR_DEPTH = 32;
+const MAX_SELECTOR_STEPS = 128;
+
+/**
+ * Creates cold selectors for one fixed or virtual projection. Each invocation
+ * reads the source envelope once, evaluates only the selected branch, and keeps
+ * no snapshot, value cache, subscription, or writable capability.
+ */
+function projectionSelectors(read, readers) {
+  const plans = new WeakMap();
+
+  function selector(evaluate, depth = 1, steps = 1) {
+    const select = (props, rowKey) => {
+      const snapshot = read(props, rowKey);
+      return snapshot === null ? undefined : evaluate(snapshot);
+    };
+    plans.set(select, {evaluate, depth, steps});
+    return select;
+  }
+
+  function plan(value) {
+    const compiled = plans.get(value);
+    if (compiled === undefined) throw new TypeError('Mounted branch requires selectors from the same projection.');
+    return compiled;
+  }
+
+  /**
+   * Builds a bounded conditional plan without evaluating user computations.
+   * The condition must return an actual Boolean when the source is present.
+   * An inactive branch is not read or validated during evaluation.
+   */
+  function branch(condition, whenTrue, whenFalse) {
+    const gate = plan(condition), yes = plan(whenTrue), no = plan(whenFalse);
+    const depth = 1 + Math.max(gate.depth, yes.depth, no.depth);
+    const steps = 1 + gate.steps + Math.max(yes.steps, no.steps);
+    if (depth > MAX_SELECTOR_DEPTH || steps > MAX_SELECTOR_STEPS) {
+      throw new RangeError('Mounted branch exceeds selector plan capacity.');
+    }
+    return selector(snapshot => {
+      const selected = gate.evaluate(snapshot);
+      if (typeof selected !== 'boolean') throw new TypeError('Mounted branch condition must return a Boolean.');
+      return (selected ? yes : no).evaluate(snapshot);
+    }, depth, steps);
+  }
+
+  return {
+    select: (dependencies, compute) => selector(projectionSelector(readers, dependencies, compute)),
+    branch,
   };
 }
 
@@ -162,9 +253,7 @@ function project(address, fields) {
     projectionName(completeRowKey);
     return readProjection(props, projectionName(name + completeRowKey));
   };
-  return Object.freeze({readers, read,
-    select: (dependencies, compute) => projectionSelector(read, readers, dependencies, compute),
-  });
+  return Object.freeze({readers, read, ...projectionSelectors(read, readers)});
 }
 
 function requireUnit(unit) {
@@ -189,26 +278,23 @@ function sameUnit(a, b) {
 }
 
 /** Field indices are supplied by the host schema contract, not inferred from JS key order. */
-function scalarSources(fields, sourceScope) {
-  if (!plainRecord(fields)) throw scalarError('source declaration must be a plain record');
-  const names = Reflect.ownKeys(fields);
+function scalarSources(fields, sourceScope = {}) {
+  const declarations = dataFields(fields, 'scalar source declaration');
+  const names = Object.keys(declarations);
   if (names.length === 0 || names.length > MAX_FIELDS) throw scalarError('invalid source count');
   const result = Object.create(null);
   const indices = new Set();
   for (const name of names) {
-    if (typeof name !== 'string' || !NATIVE_NONBLANK.test(name) || !Object.prototype.propertyIsEnumerable.call(fields, name)) {
-      throw scalarError('source names must be nonblank enumerable strings');
-    }
-    const spec = fields[name];
-    if (!plainRecord(spec) || Reflect.ownKeys(spec).length !== 2 || !Object.hasOwn(spec, 'field') || !Object.hasOwn(spec, 'unit')) {
+    const spec = dataFields(declarations[name].value, 'scalar input');
+    if (Object.keys(spec).length !== 2 || !Object.hasOwn(spec, 'field') || !Object.hasOwn(spec, 'unit')) {
       throw scalarError(`invalid source declaration '${name}'`);
     }
-    const field = spec.field;
+    const field = spec.field.value;
     if (!Number.isInteger(field) || field < 0 || field >= MAX_FIELDS || indices.has(field)) {
       throw scalarError(`invalid or duplicate field index for '${name}'`);
     }
     indices.add(field);
-    result[name] = expression(requireUnit(spec.unit), {opcode: opcode.input, field, sourceScope});
+    result[name] = expression(requireUnit(spec.unit.value), {opcode: opcode.input, field, sourceScope});
   }
   return Object.freeze(result);
 }
@@ -240,7 +326,7 @@ function scalarOperation(operation, ...operands) {
   return expression(unit, {opcode: operation, operands});
 }
 
-function scalarDescriptor(destination, root, sourceScope) {
+function scalarDescriptor(destination, root, source = {}) {
   if (typeof destination !== 'string' || !Object.hasOwn(destinations, destination)) {
     throw scalarError(`unsupported destination '${String(destination)}'`);
   }
@@ -259,8 +345,10 @@ function scalarDescriptor(destination, root, sourceScope) {
     const data = expressions.get(ref);
     let row;
     if (data.opcode === opcode.input) {
-      if (sourceScope !== undefined && data.sourceScope !== sourceScope) {
-        throw scalarError('expression references a different mounted program source');
+      // Field indices are source-local, even when two schemas have identical indices and units.
+      if (source.scope === undefined) source.scope = data.sourceScope;
+      else if (data.sourceScope !== source.scope) {
+        throw scalarError('expression references a different mounted source');
       }
       let slot = fields.get(data.field);
       if (slot === undefined) {
@@ -300,12 +388,16 @@ function scalarBindAll(bindings, sourceScope) {
   if (!Array.isArray(bindings) || bindings.length === 0 || bindings.length > MAX_DECLARATIONS) {
     throw scalarError('invalid declaration count');
   }
+  if (Reflect.ownKeys(bindings).length !== bindings.length + 1) {
+    throw scalarError('declarations must be a dense array of data fields');
+  }
+  const source = {scope: sourceScope};
   const ids = new Set();
   const claimed = new Set();
   const nativeScalars = [];
   for (let i = 0; i < bindings.length; i++) {
     const item = Object.getOwnPropertyDescriptor(bindings, i);
-    if (!item || !Object.hasOwn(item, 'value') || !plainRecord(item.value)) {
+    if (!item || !item.enumerable || !Object.hasOwn(item, 'value') || !plainRecord(item.value)) {
       throw scalarError(`invalid declaration at index ${i}`);
     }
     const fields = Object.getOwnPropertyDescriptors(item.value);
@@ -320,7 +412,7 @@ function scalarBindAll(bindings, sourceScope) {
     }
     if (ids.has(id)) throw scalarError(`duplicate declaration identity '${id}'`);
     if (claimed.has(destination)) throw scalarError(`duplicate destination '${destination}'`);
-    const declaration = scalarDescriptor(destination, fields.expression.value, sourceScope);
+    const declaration = scalarDescriptor(destination, fields.expression.value, source);
     ids.add(id);
     claimed.add(destination);
     nativeScalars.push(Object.freeze({id, declaration}));
@@ -382,7 +474,7 @@ function programNodeInit(base, metadata) {
 }
 
 /** Compile a single projected source and its writers together. Attribute snapshots share
- * the same fallback props; only source presence changes which metadata is published. */
+ * fallback props; source presence and optional Boolean fields select the published set. */
 function program(address, fields, build) {
   if (typeof build !== 'function') throw scalarError('program requires a declaration function');
   const kinds = Object.create(null);
@@ -409,11 +501,63 @@ function program(address, fields, build) {
   if (ids.length === 0 || ids.length > MAX_DECLARATIONS) throw scalarError('invalid program declaration count');
   const bindings = [];
   const fallback = {};
+  const conditions = [];
+  const gateIndices = new Map();
+  const gateReaders = [];
+  // At most eight terms per writer and three currently admitted destinations.
+  // The condition observation mask is independent of the writer publication mask.
+  function compileCondition(value, id) {
+    const gate = dataFields(value, 'program condition');
+    const keys = Object.keys(gate);
+    let terms = [value], any = false;
+    if (keys.length === 1 && (keys[0] === 'all' || keys[0] === 'any')) {
+      any = keys[0] === 'any';
+      const list = gate[keys[0]].value;
+      if (!Array.isArray(list) || list.length < 1 || list.length > 8 ||
+          Reflect.ownKeys(list).length !== list.length + 1) {
+        throw scalarError(`condition for '${id}' requires 1..8 dense Boolean terms`);
+      }
+      terms = new Array(list.length);
+      for (let i = 0; i < list.length; i++) {
+        const entry = Object.getOwnPropertyDescriptor(list, String(i));
+        if (!entry || !entry.enumerable || !Object.hasOwn(entry, 'value')) {
+          throw scalarError(`invalid condition term for '${id}' at index ${i}`);
+        }
+        terms[i] = entry.value;
+      }
+    }
+    let required = 0, expected = 0;
+    for (const term of terms) {
+      const fields = dataFields(term, 'program condition term');
+      if (Object.keys(fields).length !== 2 || !Object.hasOwn(fields, 'field') || !Object.hasOwn(fields, 'equals')) {
+        throw scalarError(`invalid condition for '${id}'`);
+      }
+      const field = fields.field.value;
+      const equal = fields.equals.value;
+      if (typeof field !== 'string' || !Object.hasOwn(kinds, field) ||
+          !['boolean', 'reducedMotion', 'preview'].includes(kinds[field]) || typeof equal !== 'boolean') {
+        throw scalarError(`condition for '${id}' requires a declared Boolean field and Boolean equality`);
+      }
+      if (!gateIndices.has(field)) {
+        if (gateReaders.length >= 24) throw scalarError('too many distinct program condition fields');
+        gateIndices.set(field, gateReaders.length);
+        gateReaders.push(projection.readers[field]);
+      }
+      const bit = 1 << gateIndices.get(field);
+      if (required & bit) throw scalarError(`duplicate condition field '${field}' for '${id}'`);
+      required |= bit;
+      if (equal) expected |= bit;
+    }
+    return {required, expected, any};
+  }
   for (const id of ids) {
     const item = dataFields(declarations[id].value, 'program binding');
-    if (Object.keys(item).length !== 3 || !['destination', 'expression', 'fallback'].every(key => Object.hasOwn(item, key))) {
+    if (!['destination', 'expression', 'fallback'].every(key => Object.hasOwn(item, key)) ||
+        Object.keys(item).some(key => !['destination', 'expression', 'fallback', 'when'].includes(key))) {
       throw scalarError(`invalid program binding '${id}'`);
     }
+    const condition = item.when?.value === undefined ? null : compileCondition(item.when.value, id);
+    conditions.push(condition);
     const destination = item.destination.value;
     const value = item.fallback.value;
     if (typeof destination !== 'string' || !Object.hasOwn(destinations, destination)) {
@@ -429,7 +573,36 @@ function program(address, fields, build) {
   const props = Object.freeze(fallback);
   const inactive = Object.freeze({props, meta: EMPTY_METADATA});
   const active = Object.freeze({props, meta});
-  const attributes = (snapshot, rowKey) => projection.read(snapshot, rowKey) === null ? inactive : active;
+  // Compile by active writer subset, not by possible Boolean assignments.
+  // Even 24 distinct observed fields require at most eight publication variants.
+  const variants = [inactive];
+  const allWriters = (1 << bindings.length) - 1;
+  for (let mask = 1; mask <= allWriters; mask++) {
+    variants.push(mask === allWriters ? active : Object.freeze({props,
+      meta: Object.freeze({nativeScalars: Object.freeze(meta.nativeScalars.filter((_, i) => mask & (1 << i)))})}));
+  }
+  function variantIndex(snapshot, rowKey) {
+    const source = projection.read(snapshot, rowKey);
+    if (source === null) return 0;
+    let observed = 0;
+    // Observe every declared dependency once, even when a group could short-circuit.
+    // Missing or malformed fields must never silently change native publication.
+    for (let i = 0; i < gateReaders.length; i++) {
+      if (gateReaders[i](source)) observed |= 1 << i;
+    }
+    let mask = 0;
+    for (let i = 0; i < conditions.length; i++) {
+      const gate = conditions[i];
+      if (gate === null) {
+        mask |= 1 << i;
+        continue;
+      }
+      const mismatch = (observed ^ gate.expected) & gate.required;
+      if (gate.any ? mismatch !== gate.required : mismatch === 0) mask |= 1 << i;
+    }
+    return mask;
+  }
+  const attributes = (snapshot, rowKey) => variants[variantIndex(snapshot, rowKey)];
   return Object.freeze({...projection, attributes,
     apply(snapshot, init, rowKey) {
       const base = programInit(init, props);
@@ -438,8 +611,8 @@ function program(address, fields, build) {
     prepare(init) {
       const base = programInit(init, props);
       const absent = programNodeInit(base, EMPTY_METADATA);
-      const present = programNodeInit(base, meta);
-      return (snapshot, rowKey) => attributes(snapshot, rowKey) === inactive ? absent : present;
+      const prepared = variants.map(variant => variant === inactive ? absent : programNodeInit(base, variant.meta));
+      return (snapshot, rowKey) => prepared[variantIndex(snapshot, rowKey)];
     },
   });
 }

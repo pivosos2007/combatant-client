@@ -6,8 +6,18 @@
  */
 
 import { motion } from '../../src/main/resources/assets/combatant/ui/api/motion.js';
-import type { MotionDefinition } from '../../src/main/resources/assets/combatant/ui/api/motion.js';
+import type { MotionAddress, MotionDefinition, MotionEasing } from '../../src/main/resources/assets/combatant/ui/api/motion.js';
 import type { AnimationAddress } from '../../src/main/resources/assets/combatant/ui/api/animation.js';
+
+const customBack: MotionEasing = {kind:'back',variant:'IN_OUT_BACK',overshoot:2};
+const customElastic: MotionEasing = {kind:'elastic',direction:'out',amplitude:1.5,period:0.3};
+motion.define({back:{kind:'tween',from:0,to:1,durationMs:100,easing:customBack},
+    elastic:{kind:'keyframes',durationMs:100,keys:[{atMs:0,value:0,easing:customElastic},{atMs:100,value:1}]}});
+// @ts-expect-error only native back variants are admitted
+const badBack: MotionEasing = {kind:'back',variant:'LINEAR',overshoot:2};
+// @ts-expect-error elastic requires a period
+const badElastic: MotionEasing = {kind:'elastic',direction:'out',amplitude:1};
+void badBack; void badElastic;
 
 declare const address: AnimationAddress;
 const catalog = motion.define({
@@ -59,6 +69,17 @@ void badTimeline;
 motion.exchange(catalog, ctx=>{
     if (!ctx.ready) return;
     const target=ctx.bind(address);
+    const projected: MotionAddress = {session:ctx.session, token:1, revision:1};
+    ctx.bind(projected);
+    ctx.playback([{name:'fade',address:projected}]);
+    ctx.control([{kind:'collect',address:{session:1,token:2n,revision:3}}]);
+    // @ts-expect-error native wire address is bigint-only
+    const wire: AnimationAddress = {session:1,token:2,revision:3};
+    void wire;
+    // @ts-expect-error strings are not exact native integers
+    ctx.bind({session:ctx.session,token:'1',revision:1});
+    // @ts-expect-error missing revision
+    ctx.bind({session:ctx.session,token:1});
     ctx.playback([{name:'fade',target}]);
     ctx.control([{kind:'collect',target}]);
     // @ts-expect-error exactly one destination
@@ -125,3 +146,38 @@ motion.exchange(physicalCatalog,ctx=>{
     // @ts-expect-error pair states preserve literal names
     physical.observe(target,'closed');
 });
+
+const common=motion.transitionGroup(catalog,{
+    opacity:motion.transition(catalog,{open:'fade',closed:'keys'}),
+    offset:motion.transition(catalog,{closed:'fade',open:'keys'}),
+});
+const channel:'opacity'|'offset'=common.channels[0]!;
+const state:'open'|'closed'=common.states[0]!;
+void channel;
+// @ts-expect-error a plan from an unrelated catalog is not assignable
+motion.transitionGroup(catalog,{opacity:physical});
+motion.exchange(catalog,ctx=>{
+    if (!ctx.ready) return;
+    const opacity=ctx.bind(address), offset=ctx.bind({...address,token:2n});
+    ctx.transition(common.observe({opacity,offset},state));
+    // @ts-expect-error all channels require an admitted target
+    common.observe({opacity},state);
+    // @ts-expect-error an undeclared channel cannot be supplied
+    common.observe({opacity,offset,scale:opacity},state);
+    // @ts-expect-error a raw native address is not a managed target
+    common.observe({opacity:address,offset},state);
+    // @ts-expect-error the group preserves literal state names
+    common.observe({opacity,offset},'hidden');
+});
+const orderedTargets:readonly ['opacity']=motion.timelineTargets(sequenceCatalog,'sequence');
+void orderedTargets;
+// @ts-expect-error only timeline definitions have a group target manifest
+motion.timelineTargets(sequenceCatalog,'fade');
+// @ts-expect-error unknown timeline name
+motion.timelineTargets(sequenceCatalog,'missing');
+const numeric=motion.define({
+    fade:{kind:'tween',from:0,to:1,durationMs:100},
+    12:{kind:'timeline',targets:['offset','opacity'],root:{kind:'track',name:'fade',target:'opacity'}},
+});
+const numericTargets:readonly ['offset','opacity']=motion.timelineTargets(numeric,'12');
+void numericTargets;

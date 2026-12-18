@@ -10,9 +10,18 @@ package combatant.client.render.engine.renderer.ui.blend;
 import net.minecraft.util.Mth;
 
 /**
- * Blend material parameters for text and glass UI surfaces.
- * {@code strength} interpolates between the source material and backdrop result.
- * {@code tone0Argb} and {@code tone1Argb} provide the duotone colors.
+ * Parameters of the existing optical backdrop material. A standard color mode uses the shared
+ * straight-RGB blend kernel with the resolved optical backdrop treated as opaque. This record
+ * does not acquire a framebuffer snapshot or change the pipeline's alpha-compositing operator.
+ *
+ * @param mode color operation; null normalizes to NORMAL
+ * @param strength interpolation from the unmodified optical source to the operation result,
+ *                 clamped to [0,1]; a non-finite value becomes zero
+ * @param tone0Argb low duotone color; the optical shader consumes only RGB
+ * @param tone1Argb high duotone color; the optical shader consumes only RGB
+ * @param pivot normalized optical threshold, clamped to [0,1]
+ * @param softness normalized optical transition half-width, clamped to [0.001,0.5];
+ *                 a non-finite value becomes 0.08
  */
 public record UiBackdropBlendSpec(
         UiBackdropBlendMode mode,

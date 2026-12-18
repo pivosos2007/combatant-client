@@ -8,11 +8,27 @@ package combatant.client.render.engine.rhi.shader;
 
 import com.mojang.renderpearl.api.GpuFormat;
 
-/** Backend-neutral descriptor/binding slot. Format is optional until shader reflection supplies it. */
+/**
+ * Declares one resource slot in the common native-shader binding namespace.
+ * The slot describes permitted access and an optional expected image format; it neither holds
+ * a resource nor verifies that a shader or active device supports the declaration.
+ *
+ * @param binding nonnegative binding number
+ * @param kind resource category
+ * @param access declared shader access; null defaults to READ_WRITE before validation
+ * @param format optional expected format for storage images, storage volumes or sampled volumes
+ */
 public record ShaderResourceSlot(int binding,
                                  ShaderResourceKind kind,
                                  StorageAccess access,
                                  GpuFormat format) {
+    /**
+     * Checks declaration-level constraints. Uniform buffers and sampled volumes require explicit
+     * read-only access; a null access is therefore invalid for those kinds.
+     *
+     * @throws IllegalArgumentException if the binding is negative, kind is null, format is supplied
+     *         for another kind, or a read-only kind is declared with broader access
+     */
     public ShaderResourceSlot {
         if (binding < 0) throw new IllegalArgumentException("binding");
         if (kind == null) throw new IllegalArgumentException("kind");
@@ -28,6 +44,7 @@ public record ShaderResourceSlot(int binding,
         }
     }
 
+    /** Creates a slot without an expected format, subject to the same access and binding constraints. */
     public ShaderResourceSlot(int binding, ShaderResourceKind kind, StorageAccess access) {
         this(binding, kind, access, null);
     }

@@ -23,10 +23,28 @@ public final class SceneFrustum {
     private final float[] planes = new float[PLANE_COUNT * 4];
     private final Vec3 cameraPosition;
 
+    /**
+     * Extracts and stores frustum planes from projection multiplied by view.
+     * The matrices are read during construction and are not retained.
+     *
+     * @param view camera-relative view matrix, without the world camera translation
+     * @param projection projection matrix for the intended view
+     * @param cameraPosition world-space camera origin; null uses zero
+     * @param zeroToOneDepth true for clip depth [0, w], false for [-w, w]
+     * @throws IllegalArgumentException if either matrix is null
+     */
     public SceneFrustum(Matrix4fc view, Matrix4fc projection, Vec3 cameraPosition, boolean zeroToOneDepth) {
         this(combine(view, projection), cameraPosition, zeroToOneDepth);
     }
 
+    /**
+     * Extracts planes from an already combined camera-relative clip transform.
+     * Reverse depth does not change the supplied clip interval.
+     *
+     * @param clip non-null projection-times-view matrix
+     * @param cameraPosition world-space camera origin; null uses zero
+     * @param zeroToOneDepth whether clip depth uses [0, w] instead of [-w, w]
+     */
     SceneFrustum(Matrix4fc clip, Vec3 cameraPosition, boolean zeroToOneDepth) {
         this.cameraPosition = cameraPosition == null ? Vec3.ZERO : cameraPosition;
 
@@ -66,6 +84,14 @@ public final class SceneFrustum {
         return new Matrix4f(projection).mul(view);
     }
 
+    /**
+     * Tests a world-space box against the stored half-spaces. The test rejects
+     * only if the complete box is outside an individual plane; a positive result
+     * does not establish exact intersection or occlusion visibility.
+     *
+     * @param box world-space bounds; null is admitted
+     * @return false if an individual plane excludes the box, true otherwise
+     */
     public boolean isVisible(AABB box) {
         if (box == null) return true;
         double cameraX = cameraPosition.x;
@@ -89,6 +115,16 @@ public final class SceneFrustum {
         return true;
     }
 
+    /**
+     * Tests a world-space sphere against the normalized plane equations.
+     * Tangency is admitted; this is a conservative plane test, not an occlusion query.
+     *
+     * @param worldX center x in world units
+     * @param worldY center y in world units
+     * @param worldZ center z in world units
+     * @param radius sphere radius in world units; negative values are treated as zero
+     * @return false if an individual plane excludes the sphere, true otherwise
+     */
     public boolean isSphereVisible(double worldX, double worldY, double worldZ, double radius) {
         double x = worldX - cameraPosition.x;
         double y = worldY - cameraPosition.y;
@@ -106,7 +142,7 @@ public final class SceneFrustum {
         float length = (float) Math.sqrt(a * a + b * b + c * c);
         int base = index * 4;
         if (!(length > 1.0e-8f) || !Float.isFinite(length)) {
-            // Degenerate plane is fail-open. This can happen only for a malformed/custom projection.
+            // Disable this plane when its normal cannot be normalized; other planes still cull.
             planes[base] = 0.0f;
             planes[base + 1] = 0.0f;
             planes[base + 2] = 0.0f;

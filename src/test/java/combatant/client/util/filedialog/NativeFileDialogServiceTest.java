@@ -11,6 +11,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -18,6 +21,23 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class NativeFileDialogServiceTest {
     @TempDir Path temporary;
+
+    @Test void filterNormalizesAndSnapshotsExtensionsInEncounterOrder() {
+        var source = new ArrayList<>(List.of(".PNG", "jpg", "png", "JPG", "A1", "\u212A"));
+        var filter = new NativeFileDialogService.Filter("Images", source);
+        source.clear();
+        assertEquals(List.of("png", "jpg", "a1", "k"), filter.extensions());
+        assertThrows(UnsupportedOperationException.class, () -> filter.extensions().add("gif"));
+    }
+
+    @Test void filterRejectsEmptyOrInvalidExtensions() {
+        for (String extension : List.of("", ".", "..png", "*.png", "tar.gz", " png", "png ", "a/b", "a;b", "é", "a\n")) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> new NativeFileDialogService.Filter("Files", List.of(extension)), extension);
+        }
+        assertThrows(IllegalArgumentException.class, () -> new NativeFileDialogService.Filter("Files", List.of()));
+        assertThrows(NullPointerException.class, () -> new NativeFileDialogService.Filter("Files", Arrays.asList("?", null)));
+    }
 
     @Test void overlappingRequestDoesNotReleaseTheFirstRequestsBusyState() throws Exception {
         BlockingQueue<Runnable> callbacks = new LinkedBlockingQueue<>();

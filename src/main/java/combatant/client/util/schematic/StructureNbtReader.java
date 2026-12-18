@@ -14,7 +14,11 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Reads vanilla structure-block {@code .nbt} files: a {@code size} list, a {@code palette} and a sparse {@code blocks} list. */
+/**
+ * Decodes the sparse block list of a vanilla structure-block NBT document into a dense schematic.
+ * Entries outside the box or palette are skipped with a warning. Air and structure void do not
+ * occupy cells; if several non-air entries refer to the same cell, the last one wins.
+ */
 public final class StructureNbtReader {
 
     private static final String STRUCTURE_VOID = "minecraft:structure_void";
@@ -22,6 +26,16 @@ public final class StructureNbtReader {
     private StructureNbtReader() {
     }
 
+    /**
+     * Resolves the palette and fills a box of at most {@link LitematicReader#MAX_VOLUME} cells.
+     * The block count is the number of occupied cells, not the number of input entries.
+     *
+     * @param root decoded NBT document containing dimensions, palette and block entries
+     * @param fallbackName schematic name used in the absence of a separate name
+     * @param resolver block state resolver used by the shared palette builder
+     * @return the decoded schematic, including warnings for skipped entries
+     * @throws IOException if the dimensions or palette are invalid or palette resolution fails
+     */
     public static Schematic parse(CompoundTag root, String fallbackName, LitematicReader.PaletteResolver resolver)
             throws IOException {
         ListTag size = root.getListOrEmpty("size");
@@ -29,8 +43,12 @@ public final class StructureNbtReader {
         int sizeY = size.getIntOr(1, 0);
         int sizeZ = size.getIntOr(2, 0);
         if (sizeX <= 0 || sizeY <= 0 || sizeZ <= 0) throw new IOException("Not a structure file: missing size");
-        long volume = (long) sizeX * sizeY * sizeZ;
-        if (volume > LitematicReader.MAX_VOLUME) throw new IOException("Schematic too large: " + sizeX + "x" + sizeY + "x" + sizeZ);
+        // The product of two positive int dimensions fits in long; three need not.
+        long area = (long) sizeX * sizeZ;
+        if (area > LitematicReader.MAX_VOLUME / sizeY) {
+            throw new IOException("Schematic too large: " + sizeX + "x" + sizeY + "x" + sizeZ);
+        }
+        int volume = (int) (area * sizeY);
 
         ListTag paletteList = root.getList("palette").orElseGet(() -> root.getListOrEmpty("palettes").getListOrEmpty(0));
         if (paletteList.isEmpty()) throw new IOException("Structure file has an empty palette");
@@ -43,7 +61,7 @@ public final class StructureNbtReader {
             globalIds[i] = STRUCTURE_VOID.equals(entry.getStringOr("Name", "")) ? 0 : palette.indexOf(entry);
         }
 
-        short[] blocks = new short[(int) volume];
+        short[] blocks = new short[volume];
         int total = 0;
         int skipped = 0;
         ListTag entries = root.getListOrEmpty("blocks");
@@ -60,8 +78,9 @@ public final class StructureNbtReader {
             }
             int global = globalIds[state];
             if (global != 0) {
-                blocks[(y * sizeZ + z) * sizeX + x] = (short) global;
-                total++;
+                int index = (y * sizeZ + z) * sizeX + x;
+                if (blocks[index] == 0) total++;
+                blocks[index] = (short) global;
             }
         }
         if (skipped > 0) LitematicReader.addWarning(warnings, skipped + " blocks outside the structure box or palette");

@@ -11,7 +11,6 @@ import combatant.client.render.engine.renderer.ui.runtime.core.UiRuntime;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiGridPlacement;
 import org.junit.jupiter.api.Test;
 
-import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -19,13 +18,10 @@ import static org.junit.jupiter.api.Assertions.*;
 class UiScriptGridAuthoringTest {
     @Test void gridFlowGridReusesNativeNodesAndResetsRows() throws Exception {
         var entry = UiScriptModuleId.of("combatant:test/grid-authoring.js");
-        var layoutId = UiScriptModuleId.of("combatant:api/layout.js");
-        String layout;
-        try (var stream = getClass().getResourceAsStream("/assets/combatant/ui/api/layout.js")) {
-            assertNotNull(stream);
-            layout = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
-        }
-        var sources = new UiScriptModuleLoader.SourceSet(Map.of(layoutId, layout, entry, """
+        var sources = new UiScriptModuleLoader.SourceSet(Map.of(
+                UiScriptModuleId.of("combatant:api/layout.js"), UiScriptTestModules.apiSource("layout.js"),
+                UiScriptModuleId.of("combatant:api/layout-size.js"), UiScriptTestModules.apiSource("layout-size.js"),
+                entry, """
                 import { ui } from '../api/ui.js';
                 import { layout } from '../api/layout.js';
                 const t = layout.track;

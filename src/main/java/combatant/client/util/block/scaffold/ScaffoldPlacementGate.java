@@ -8,67 +8,48 @@
 package combatant.client.util.block.scaffold;
 
 /**
- * Owns the two independent pieces of Scaffold timing state.
- * Placement cadence must never extend or re-arm an Eagle sneak pulse.
- *
- * <p>The cadence is counted in client ticks. Placements only ever happen on a tick, and the wall-clock interval
- * between two ticks wanders around 50 ms: a gate on elapsed nanoseconds turned a nominal one block per tick (20
- * blocks per second) into a coin flip between one and two ticks, which is exactly the pace a diagonal bridge needs.
+ * Tick-based block-interaction cadence, independent of edge safety and placement history.
+ * The caller records consumed interactions on the client thread; rejected attempts
+ * leave the cadence unchanged.
  */
 public final class ScaffoldPlacementGate {
     private static final double TICKS_PER_SECOND = 20.0;
 
-    private long lastSuccessfulPlacementTick;
-    private boolean hasPlaced;
-    private int placementsSinceEaglePulse;
-    private boolean eaglePulseArmed;
+    private long lastConsumedInteractionTick;
+    private boolean hasConsumedInteraction;
 
     public ScaffoldPlacementGate() {
         reset();
     }
 
+    /** Allows the first placement of a new session without a prior cadence delay. */
     public void reset() {
-        lastSuccessfulPlacementTick = 0L;
-        hasPlaced = false;
-        placementsSinceEaglePulse = 0;
-        eaglePulseArmed = true;
+        lastConsumedInteractionTick = 0L;
+        hasConsumedInteraction = false;
     }
 
+    /**
+     * Tests both the caller's extra delay and the time since the last consumed interaction.
+     * @param nowTick current client tick in the same counter domain as the recorded tick
+     * @param blocksPerSecond configured placement rate
+     * @param extraDelayTicksLeft caller-owned additional delay; positive values block placement
+     * @return whether the next attempt may proceed
+     */
     public boolean isPlacementReady(long nowTick, double blocksPerSecond, int extraDelayTicksLeft) {
         if (extraDelayTicksLeft > 0) return false;
-        if (!hasPlaced) return true;
+        if (!hasConsumedInteraction) return true;
 
-        return nowTick - lastSuccessfulPlacementTick >= placementIntervalTicks(blocksPerSecond);
+        return nowTick - lastConsumedInteractionTick >= placementIntervalTicks(blocksPerSecond);
     }
 
-    public void recordSuccessfulPlacement(long nowTick, int blocksToEagle) {
-        lastSuccessfulPlacementTick = nowTick;
-        hasPlaced = true;
-        placementsSinceEaglePulse++;
-
-        if (placementsSinceEaglePulse > Math.max(0, blocksToEagle)) {
-            placementsSinceEaglePulse = 0;
-            eaglePulseArmed = true;
-        }
-    }
-
-    public boolean consumeEaglePulse(
-            boolean eagleEnabled,
-            boolean closeToEdge,
-            boolean onlyOnGround,
-            boolean onGround,
-            boolean flying,
-            boolean goingDown
-    ) {
-        boolean eligible = eagleEnabled
-                && closeToEdge
-                && (!onlyOnGround || onGround)
-                && !flying
-                && !goingDown;
-        if (!eligible || !eaglePulseArmed) return false;
-
-        eaglePulseArmed = false;
-        return true;
+    /**
+     * Records a consumed interaction, including one that did not place a block.
+     * This prevents repeated interactions with the same support from bypassing the rate limit.
+     * @param nowTick current client tick
+     */
+    public void recordConsumedInteraction(long nowTick) {
+        lastConsumedInteractionTick = nowTick;
+        hasConsumedInteraction = true;
     }
 
     /** Fewest whole ticks between two placements that keeps the rate at or under {@code blocksPerSecond}. */

@@ -44,3 +44,47 @@ for (const [a,b,expected] of examples) {
   }
 }
 console.log(`style layer precedence: ${count} scenarios`);
+
+// Default resolution must validate each grid layer against base/theme, exactly
+// as explicit selection does. The final flattened style alone can be valid.
+const gridCases = [
+  { initial: { gridRow: 65535, rowSpan: 1 },
+    first: { rowSpan: 2 }, last: { gridRow: 0 },
+    validFirst: { gridRow: 0 }, validLast: { rowSpan: 2 } },
+  { initial: { gridColumn: 65535, columnSpan: 1 },
+    first: { columnSpan: 2 }, last: { gridColumn: 0 },
+    validFirst: { gridColumn: 0 }, validLast: { columnSpan: 2 } },
+  { initial: { gridTemplateColumns: 'none' },
+    first: { gridTemplateRows: '10' }, last: { gridTemplateColumns: '20' },
+    validFirst: { gridTemplateColumns: '20' }, validLast: { gridTemplateRows: '10' } },
+];
+for (const { initial, first, last, validFirst, validLast } of gridCases) {
+  for (const asTheme of [false, true]) {
+    const layers = asTheme ? { theme: initial } : undefined;
+    const make = (a, b) => ui.styleRecipe({
+      base: asTheme ? undefined : initial,
+      variants: { first: { yes: a }, last: { yes: b } },
+      defaults: { first: 'yes', last: 'yes' },
+    });
+    const invalid = make(first, last);
+    // The later layer restores a valid final style but cannot excuse the
+    // invalid intermediate merge; this applies even to default selection.
+    assert.throws(() => invalid(undefined, layers), TypeError);
+    assert.throws(() => invalid({}, layers), TypeError);
+    assert.throws(() => invalid({ first: 'yes', last: 'yes' }, layers), TypeError);
+    assert.throws(() => ui.modify(ui.panel(), invalid.modifier(undefined, layers)), TypeError);
+    const valid = make(validFirst, validLast);
+    const expected = ui.style(initial, validFirst, validLast);
+    assert.deepEqual(valid(undefined, layers), expected);
+    assert.deepEqual(valid({}, layers), expected);
+    assert.deepEqual(ui.modify(ui.panel(), valid.modifier(undefined, layers)).style, expected);
+  }
+  // Compound layers are evaluated after selected variants, even if the
+  // compound would repair the invalid combination in the preceding layer.
+  const compound = ui.styleRecipe({ base: initial,
+    variants: { state: { on: first } }, defaults: { state: 'on' },
+    compound: [{ when: { state: 'on' }, style: last }],
+  });
+  assert.throws(() => compound(), TypeError);
+  assert.throws(() => compound({}), TypeError);
+}

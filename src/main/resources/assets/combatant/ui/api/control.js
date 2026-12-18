@@ -22,6 +22,8 @@ const CHECKBOX_SIGNALS = [...TOGGLE_SIGNALS, 'indeterminate'];
 const ACTION_MOTIONS = ['hover', 'press', 'focus', 'focusVisible', ...ACTION_SIGNALS];
 const TOGGLE_MOTIONS = [...ACTION_MOTIONS, 'selected'];
 const CHECKBOX_MOTIONS = [...TOGGLE_MOTIONS, 'indeterminate'];
+// The same immutable state record is reused for every render of a given combination.
+// The index encodes disabled in bit 0, selected in bit 1, and mixed state in bit 2.
 const ACTION_STATES = [Object.freeze({ disabled: false }), Object.freeze({ disabled: true })];
 const TOGGLE_STATES = [
   Object.freeze({ disabled: false, selected: false }), Object.freeze({ disabled: true, selected: false }),
@@ -31,6 +33,7 @@ const CHECKBOX_STATES = [false, true].flatMap(indeterminate =>
   TOGGLE_STATES.map(state => Object.freeze({ ...state, indeterminate })));
 const own = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
 
+/** Returns the original plain record; neither copies nor freezes its fields. */
 function record(value, label) {
   if (value === null || typeof value !== 'object') throw new TypeError(`${label} must be a plain object.`);
   const prototype = Object.getPrototypeOf(value);
@@ -38,6 +41,7 @@ function record(value, label) {
   return value;
 }
 
+/** Rejects unexpected own enumerable string fields of a plain record. */
 function fields(value, allowed, label) {
   record(value, label);
   for (const key in value) {
@@ -51,6 +55,14 @@ function boolean(value, label) {
   return value;
 }
 
+/**
+ * Returns the authored action reference without resolving its native registration.
+ * @param value - Reference string, or undefined for an optional action.
+ * @param name - Field name for diagnostics.
+ * @param optional - Whether omission is permitted.
+ * @returns Unmodified reference or undefined for an omitted optional action.
+ * @throws {TypeError} If a required reference is missing or the value is not a nonblank string.
+ */
 function actionReference(value, name, optional = false) {
   if (optional && value === undefined) return value;
   if (typeof value !== 'string' || !value.trim()) {
@@ -59,19 +71,25 @@ function actionReference(value, name, optional = false) {
   return value;
 }
 
-// Native hit testing visits descendants even when their parent is passive.
+// Bound the recursive walk of non-leaf decoration; native hit testing can visit descendants
+// even when their parent has no activation target.
 const MAX_DECORATION_DEPTH = 256;
 const NORMALIZED_FIELDS = new Set(['type', 'key', 'class', 'style', 'props', 'events', 'meta', 'children']);
 
+/** Rejects enumerable shorthand fields that would bypass normalized props/event checks. */
 function normalizedFields(node) {
   for (const key of Object.keys(node)) {
     if (!NORMALIZED_FIELDS.has(key)) throw new TypeError('Control nodes must use normalized fields, not shorthand: ' + key);
   }
 }
 
-// Internal shared composition contract. Capture references and identity fields
-// separately from the normalized child array, so in-place mutations cannot
-// rewrite the expected keys or types. Only custom modifiers invoke validation.
+/**
+ * Captures the ordered references, keys and types of a composition's direct owned children.
+ * @internal
+ * @param children - Normalized direct children before modifiers.
+ * @returns Private flat triples; the caller must retain them unchanged for validation.
+ * Separate key/type values detect in-place identity changes even when a child reference survives.
+ */
 export function captureOwnedChildren(children) {
   const expected = new Array(children.length * 3);
   for (let i = 0, offset = 0; i < children.length; i++, offset += 3) {
@@ -83,6 +101,14 @@ export function captureOwnedChildren(children) {
   return expected;
 }
 
+/**
+ * Validates a composition shell after a custom modifier without revalidating its child subtrees.
+ * @internal
+ * @param node - Modified normalized shell.
+ * @param expected - Unchanged triples returned by captureOwnedChildren.
+ * @throws {TypeError} If the shell acquires input, a disabling state, events, or changes the
+ * ordered references or identities of its direct owned children.
+ */
 export function validateOwnedShell(node, expected) {
   normalizedFields(node);
   const { disabled, stateValues } = node.props;
@@ -103,13 +129,29 @@ export function validateOwnedShell(node, expected) {
 
 const unchanged = node => node;
 
-// Reuse existing component-specific guards rather than duplicating button or
-// control invariants in each composition. Call only for owned activation roots,
-// never for independent content panels or arbitrary application subtrees.
+/**
+ * Rechecks an owned activation root using its registered component guard.
+ * @internal
+ * @param node - Owned normalized root with a registered guard.
+ * @throws {TypeError} If its root or guard contract is violated.
+ * A root without a registered guard does not acquire one. Independent content panels are
+ * outside this check; their input belongs to their own components.
+ */
 export function revalidateOwnedComponent(node) {
   ui.modify(node, unchanged);
 }
 
+/**
+ * Makes every node in an allowed decorative subtree passive, or checks an already passive subtree.
+ * @param node - Normalized decoration root.
+ * @param ancestors - Current recursion path, not a global visited set.
+ * @param verifyOnly - Require existing passive flags rather than introducing them.
+ * @returns Original node when unchanged, otherwise a copy with
+ * copied props and only those child arrays that require replacement.
+ * @throws {TypeError} For non-decorative types, active input, actions, cycles or missing passive
+ * flags in verification mode.
+ * @throws {RangeError} If nested non-leaf decoration exceeds the recursion budget.
+ */
 function passive(node, ancestors, verifyOnly = false) {
   if (!node || !DECORATION_TYPES.has(node.type) || !Array.isArray(node.children)) {
     throw new TypeError('Control presentation must contain normalized decorative nodes.');
@@ -147,11 +189,21 @@ function passive(node, ancestors, verifyOnly = false) {
   return nextProps === props && children === node.children ? node : { ...node, props: nextProps, children };
 }
 
-// Shared verification for a passive value/label owned by a composite control.
+/**
+ * Requires a normalized passive decoration without changing it.
+ * @internal
+ * @param node - Value or label owned by a composition.
+ * @throws {TypeError|RangeError} If the subtree violates the decoration contract.
+ */
 export function validateOwnedDecoration(node) {
   passive(node, undefined, true);
 }
 
+/**
+ * Checks controlled state identity, action references and descendant passivity after custom modifiers.
+ * Root type and key are checked by the shared modifier pipeline. Layout and paint are not frozen
+ * by this guard; it does not register native actions or prove that their owner remains live.
+ */
 function validateButtonRoot(node, expected) {
   normalizedFields(node);
   const props = node.props;
@@ -174,7 +226,14 @@ function validateButtonRoot(node, expected) {
   for (const child of node.children) passive(child, undefined, true);
 }
 
-/** @internal Preserve raw-key button admission while a retained host migrates to semantic components. */
+/**
+ * Attaches button validation to a normalized raw-key button used by a retained host.
+ * @internal
+ * @param node - Existing activation root with passive children.
+ * @returns Shallow root/props copy with a frozen state-value record
+ * and a registered guard; child and motion references are retained.
+ * @throws {TypeError|RangeError} If the initial root violates the button contract.
+ */
 export function guardOwnedButton(node) {
   const state = Object.freeze({ ...node.props.stateValues });
   const guarded = { ...node, props: { ...node.props, stateValues: state } };
@@ -185,8 +244,43 @@ export function guardOwnedButton(node) {
 }
 
 /**
+ * Protects the invocation-local props and scope before invoking a presentation.
+ * The semantic component already owns the top-level props record. Copy the ordered modifier
+ * references first because the caller may still own the array and the component consumes it
+ * after the presentation returns. Nested custom props and child nodes are not deep-frozen.
+ * @param props - Private component invocation record after default resolution.
+ * @param scope - Private normalized key, children and slots envelope.
+ * @throws {TypeError} If modifiers is not a dense array of own data-function entries.
+ */
+function protectPresentationInputs(props, scope) {
+  const modifiers = props.modifiers;
+  if (modifiers != null) {
+    if (!Array.isArray(modifiers)) throw new TypeError('Modifiers must be an array.');
+    const captured = new Array(modifiers.length);
+    for (let i = 0; i < captured.length; i++) {
+      const entry = Object.getOwnPropertyDescriptor(modifiers, String(i));
+      if (!entry || !own(entry, 'value') || typeof entry.value !== 'function') {
+        throw new TypeError(`Invalid button modifier at index ${i}.`);
+      }
+      captured[i] = entry.value;
+    }
+    props.modifiers = Object.freeze(captured);
+  }
+  Object.freeze(props);
+  Object.freeze(scope);
+}
+
+/**
  * Defines a kit-specific presentation of a single native activation owner.
- * Selection and mixed state are controlled snapshots; click requests activation without changing them in JS.
+ * Selection and mixed state are host-controlled snapshots; clicks reference native actions rather
+ * than changing the JS value. The presentation runs synchronously with a shallow-frozen invocation
+ * and normalized scope. Its result supplies only style, class and decorative children.
+ * @param id - Semantic component identity; combined with the invocation's local key.
+ * @param kind - Supported state/motion contract.
+ * @param definition - Custom defaults, signal motions and presentation function.
+ * @returns Reusable component factory producing a guarded native button root.
+ * @throws {TypeError|RangeError} For invalid definitions, or at invocation for invalid state,
+ * actions, slots, modifiers, presentation or decoration. No native registration is acquired.
  */
 function defineButton(id, kind, definition) {
   if (!KINDS.has(kind)) throw new TypeError('Unknown button kind.');
@@ -218,6 +312,7 @@ function defineButton(id, kind, definition) {
     const index = (selected ? 2 : 0) + Number(disabled);
     const state = checkbox ? CHECKBOX_STATES[index + (indeterminate ? 4 : 0)]
       : selectable ? TOGGLE_STATES[index] : ACTION_STATES[index];
+    protectPresentationInputs(props, scope);
     const view = fields(present(props, scope), PRESENTATION_FIELDS, 'button presentation');
     const root = ui.button({ key: scope.key, class: view.class, style: view.style,
       disabled, interactive: true, onClick: action, onSecondaryClick: secondary,
@@ -230,7 +325,14 @@ function defineButton(id, kind, definition) {
   });
 }
 
+/** Shared semantic button and passive-decoration authoring for retained UI kits. */
 export const control = Object.freeze({
   defineButton,
+  /**
+   * Returns passive decoration with the same root identity through the shared modifier pipeline.
+   * @param node - Normalized decorative root, without owned actions.
+   * @returns The validated root or a copy with passive flags.
+   * @throws {TypeError|RangeError} If the subtree or its existing component guard rejects the change.
+   */
   decoration(node) { return ui.modify(node, passive); },
 });

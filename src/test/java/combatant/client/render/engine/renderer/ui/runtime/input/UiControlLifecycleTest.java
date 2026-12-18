@@ -47,6 +47,8 @@ class UiControlLifecycleTest {
         final List<UiControlEvent> events = new ArrayList<>();
         int cancels, pumps;
         boolean pending = true;
+        boolean failCancellation;
+        Runnable onCancel;
 
         Route(boolean drag, boolean keyboard) { this(drag, keyboard, false); }
         Route(boolean drag, boolean keyboard, boolean text) {
@@ -56,7 +58,11 @@ class UiControlLifecycleTest {
         @Override public boolean keyboardEnabled() { return keyboard; }
         @Override public boolean textEnabled() { return text; }
         @Override public boolean canBeginDrag() { return drag; }
-        @Override public void cancel() { cancels++; }
+        @Override public void cancel() {
+            cancels++;
+            if (onCancel != null) onCancel.run();
+            if (failCancellation) throw new IllegalStateException("injected cancellation failure");
+        }
         @Override public boolean pump() { pumps++; return pending; }
     }
 
@@ -143,6 +149,90 @@ class UiControlLifecycleTest {
             assertNull(input.state().pressedNode());
             assertNull(input.state().focusedNode());
             assertEquals(1, replacement.events.size()); // no synthetic dispatch to an ineligible node
+        } finally { runtime.releaseDocument(); }
+    }
+
+    @Test void failedCancellationCannotInterruptCommittedTreePublication() {
+        var runtime = new UiRuntime();
+        try {
+            runtime.setTree(control("@component:6:Editor:1:a:"));
+            var previous = runtime.root();
+            previous.setBounds(BOUNDS);
+            var route = new Route(true, false);
+            route.failCancellation = true;
+            attach(runtime, previous, route);
+            var input = runtime.input();
+            assertTrue(input.pointerDown(previous, LEFT));
+            var capture = input.state().pressedRegistration();
+            var scope = previous.componentIdentities().getFirst().owner();
+            long revision = runtime.treeRevision();
+
+            assertTrue(runtime.trySetTree(control("@component:6:Editor:1:b:"), () -> true));
+            var next = runtime.root();
+            assertNotSame(previous, next);
+            assertTrue(input.hasCommittedRoot(next));
+            assertEquals(revision + 1, runtime.treeRevision());
+            assertTrue(runtime.diagnostics().counters().lastError().isEmpty());
+            assertFalse(scope.isActive());
+            assertFalse(runtime.actions().isCurrent(capture));
+            assertNull(input.state().pressedNode());
+            assertNull(input.state().focusedNode());
+            assertEquals(1, route.cancels);
+            input.pumpControls();
+            input.pumpControls();
+            assertEquals(0, route.pumps);
+            assertEquals(1, route.cancels);
+        } finally { runtime.releaseDocument(); }
+    }
+
+    @Test void failedCancellationRevokesLiveRegistrationAndDoesNotPumpIt() {
+        var runtime = new UiRuntime();
+        try {
+            runtime.setTree(control("@component:6:Editor:1:a:"));
+            var node = runtime.root();
+            node.setBounds(BOUNDS);
+            var route = new Route(true, false);
+            route.failCancellation = true;
+            attach(runtime, node, route);
+            var input = runtime.input();
+            assertTrue(input.pointerDown(node, LEFT));
+            var capture = input.state().pressedRegistration();
+            input.focus(null);
+            assertEquals(1, route.cancels);
+            assertFalse(runtime.actions().isCurrent(capture));
+            assertNull(runtime.actions().capture(ACTION, node));
+            input.pumpControls();
+            assertEquals(0, route.pumps);
+            var replacement = new Route(true, false);
+            attach(runtime, node, replacement);
+            assertTrue(input.pointerDown(node, LEFT));
+            assertEquals(1, replacement.events.size());
+            assertEquals(1, route.events.size());
+        } finally { runtime.releaseDocument(); }
+    }
+
+    @Test void failedCancellationCannotRevokeSynchronousReplacement() {
+        var runtime = new UiRuntime();
+        try {
+            runtime.setTree(control("@component:6:Editor:1:a:"));
+            var node = runtime.root();
+            node.setBounds(BOUNDS);
+            var route = new Route(true, false);
+            var replacement = new Route(true, false);
+            route.failCancellation = true;
+            route.onCancel = () -> attach(runtime, node, replacement);
+            attach(runtime, node, route);
+            var input = runtime.input();
+            assertTrue(input.pointerDown(node, LEFT));
+            var capture = input.state().pressedRegistration();
+            input.focus(null);
+            assertFalse(runtime.actions().isCurrent(capture));
+            assertNotNull(runtime.actions().capture(ACTION, node));
+            input.pumpControls();
+            assertEquals(0, route.pumps);
+            assertTrue(input.pointerDown(node, LEFT));
+            assertEquals(1, replacement.events.size());
+            assertEquals(1, route.cancels);
         } finally { runtime.releaseDocument(); }
     }
 

@@ -26,3 +26,17 @@ recipe({ pressed: 'yes' });
 recipe({}, { override: { missing: {} } });
 // @ts-expect-error the region map is read-only
 styles.root = {};
+
+const modifiers = recipe.modifiers({ density: 'compact' }, { override: { root: { padding: 3 } } });
+ui.modify(ui.panel(), modifiers.root);
+ui.modify(ui.text('Example'), modifiers.label);
+// @ts-expect-error unknown region
+modifiers.missing;
+// @ts-expect-error unknown option
+recipe.modifiers({ density: 'large' });
+// @ts-expect-error read-only modifier map
+modifiers.root = modifiers.label;
+const ordinary = ui.styleRecipe({ variants: { density: { compact: { padding: 2 }, regular: {} } } });
+ui.modify(ui.panel(), ordinary.modifier({ density: 'compact' }));
+// @ts-expect-error unknown option
+ordinary.modifier({ density: 'large' });

@@ -6,6 +6,7 @@
  */
 import { assetImage } from '../../src/main/resources/assets/combatant/ui/api/asset-image.js';
 import { assets, type UiAssetMetadata } from '../../src/main/resources/assets/combatant/ui/api/assets.js';
+import { paint } from '../../src/main/resources/assets/combatant/ui/api/paint.js';
 import type { UiNode } from '../../src/main/resources/assets/combatant/ui/api/ui.js';
 
 declare const metadata: UiAssetMetadata | null;
@@ -22,3 +23,12 @@ assetImage.present(request, metadata, {sampling:'anisotropic'});
 // @ts-expect-error Alpha masking is boolean.
 assetImage.present(request, metadata, {alphaMask:1});
 void image; void fallback;
+
+const gradient = paint.linear('#ffffff','#000000',45);
+assetImage.present(request,metadata,{alphaMask:true,gradient});
+// @ts-expect-error Gradient requires the native alpha-mask path.
+assetImage.present(request,metadata,{gradient});
+// @ts-expect-error Solid tint and gradient are mutually exclusive.
+assetImage.present(request,metadata,{alphaMask:true,gradient,tint:'#ffffff'});
+// @ts-expect-error Solid paint is not a complete linear paint.
+assetImage.present(request,metadata,{alphaMask:true,gradient:paint.solid('#ffffff')});

@@ -25,78 +25,140 @@ import combatant.client.render.engine.rhi.shader.StorageBufferDescriptor;
 import combatant.client.render.engine.rhi.shader.StorageImageDescriptor;
 import combatant.client.render.engine.rhi.shader.StorageVolumeDescriptor;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /**
- * Materializes compiler-selected physical allocations through the active Combatant RHI.
- * The pool owns no backend objects outside the existing RHI/retirement lifecycle.
+ * Owns physical allocations for compiled frame graphs, partitioned by scope-token identity.
+ *
+ * <p>Persistent entries are reused by logical key, transient entries by allocation ID,
+ * subject to descriptor compatibility. Multiple logical keys may resolve to the same
+ * allocation. Logical content validity is separate from allocation existence and GPU
+ * completion. Removed allocations are transferred to the shared retirement queue.
+ *
+ * <p>Use from the owning render thread; synchronization of the maps does not grant
+ * cross-thread GPU access or protect handles after they are returned.
  */
 public final class FrameGraphPhysicalResourcePool implements AutoCloseable {
     private final FrameResourceRetirementQueue retirementQueue;
+    private final Runnable assertRenderThread;
     private final IdentityHashMap<Object, Scope> scopes = new IdentityHashMap<>();
 
     FrameGraphPhysicalResourcePool(FrameResourceRetirementQueue retirementQueue) {
-        this.retirementQueue = retirementQueue;
+        this(retirementQueue, RenderSystem::assertOnRenderThread);
     }
 
+    /** Supplies the thread check separately so allocation failure can be exercised without a GPU device. */
+    FrameGraphPhysicalResourcePool(FrameResourceRetirementQueue retirementQueue, Runnable assertRenderThread) {
+        this.retirementQueue = Objects.requireNonNull(retirementQueue, "retirementQueue");
+        this.assertRenderThread = Objects.requireNonNull(assertRenderThread, "assertRenderThread");
+    }
+
+    /**
+     * Installs the physical allocations and logical bindings for a compiled plan.
+     *
+     * <p>Stages compatible entries and newly created allocations before publishing
+     * the scope. If staging fails, the previous bindings and validity are unchanged;
+     * unpublished allocations are queued for retirement. A logical key retains its
+     * validity only if it still resolves to the same physical entry. The caller must
+     * release a scope on its owning backend before using another RHI identity.
+     *
+     * @param scopeToken non-null graph identity, compared by reference
+     * @param plan the non-null compiled physical plan
+     * @param rhi the non-null active backend
+     * @throws IllegalArgumentException if an argument is null, an allocation descriptor is
+     *         unsupported, or the plan contains duplicate allocation IDs or logical keys
+     * @throws IllegalStateException if the scope belongs to another RHI or allocation fails with that exception
+     */
     public synchronized void materialize(Object scopeToken, FrameGraphPhysicalPlan plan, CombatantRhi rhi) {
         if (scopeToken == null) throw new IllegalArgumentException("scopeToken");
         if (plan == null) throw new IllegalArgumentException("plan");
         if (rhi == null) throw new IllegalArgumentException("rhi");
-        RenderSystem.assertOnRenderThread();
-        Scope scope = scopes.computeIfAbsent(scopeToken, ignored -> new Scope());
-        if (scope.owner != null && scope.owner != rhi) {
-            retireAll(scope);
-            scope = new Scope();
-            scopes.put(scopeToken, scope);
+        assertRenderThread.run();
+        Scope previous = scopes.get(scopeToken);
+        if (previous != null && previous.owner != rhi) {
+            throw new IllegalStateException("Frame-graph scope belongs to another RHI");
         }
-        scope.owner = rhi;
-
-        HashMap<Integer, Entry> nextTransient = new HashMap<>();
-        HashMap<FrameGraphResourceKey, Entry> nextPersistent = new HashMap<>();
-        HashMap<FrameGraphResourceKey, Entry> nextLogical = new HashMap<>();
+        Scope next = new Scope();
+        next.owner = rhi;
+        next.plan = plan;
         HashSet<Entry> retained = new HashSet<>();
+        HashSet<Integer> allocationIds = new HashSet<>();
+        // Pre-size before creating resources so recording ownership does not grow the list.
+        ArrayList<Entry> created = new ArrayList<>(plan.physicalAllocations().size());
 
-        for (FrameGraphPhysicalPlan.PhysicalAllocationPlan allocation : plan.physicalAllocations()) {
-            Entry entry;
-            if (allocation.lifetime() == FrameGraphResourceLifetime.PERSISTENT) {
-                FrameGraphResourceKey logical = allocation.logicalResources().getFirst();
-                entry = scope.persistent.get(logical);
-                if (!compatible(entry, allocation.descriptor())) {
-                    entry = create(allocation, rhi);
-                    scope.valid.remove(logical);
+        try {
+            for (FrameGraphPhysicalPlan.PhysicalAllocationPlan allocation : plan.physicalAllocations()) {
+                if (!allocationIds.add(allocation.allocationId())) {
+                    throw new IllegalArgumentException("Duplicate physical allocation ID: " + allocation.allocationId());
                 }
-                nextPersistent.put(logical, entry);
-            } else {
-                entry = scope.transientAllocations.get(allocation.allocationId());
-                if (!compatible(entry, allocation.descriptor())) {
-                    entry = create(allocation, rhi);
-                    for (FrameGraphResourceKey logical : allocation.logicalResources()) scope.valid.remove(logical);
+                Entry entry;
+                if (allocation.lifetime() == FrameGraphResourceLifetime.PERSISTENT) {
+                    FrameGraphResourceKey logical = allocation.logicalResources().getFirst();
+                    entry = previous == null ? null : previous.persistent.get(logical);
+                    if (!compatible(entry, allocation.descriptor())) {
+                        entry = create(allocation, rhi);
+                        created.add(entry);
+                    }
+                    next.persistent.put(logical, entry);
+                } else {
+                    entry = previous == null ? null : previous.transientAllocations.get(allocation.allocationId());
+                    if (!compatible(entry, allocation.descriptor())) {
+                        entry = create(allocation, rhi);
+                        created.add(entry);
+                    }
+                    next.transientAllocations.put(allocation.allocationId(), entry);
                 }
-                nextTransient.put(allocation.allocationId(), entry);
+                retained.add(entry);
+                for (FrameGraphResourceKey logical : allocation.logicalResources()) {
+                    if (next.logical.putIfAbsent(logical, entry) != null) {
+                        throw new IllegalArgumentException("Duplicate logical resource binding: " + logical.name());
+                    }
+                    if (previous != null && previous.logical.get(logical) == entry && previous.valid.contains(logical)) {
+                        next.valid.add(logical);
+                    }
+                }
             }
-            retained.add(entry);
-            for (FrameGraphResourceKey logical : allocation.logicalResources()) nextLogical.put(logical, entry);
+        } catch (RuntimeException | Error failure) {
+            // Allocation may have recorded initialization work. Use the owning backend's
+            // retirement queue rather than assuming unpublished handles can be destroyed immediately.
+            for (Entry entry : created) retire(entry);
+            throw failure;
         }
 
-        retireMissing(scope.transientAllocations.values(), retained);
-        retireMissing(scope.persistent.values(), retained);
-        scope.transientAllocations = nextTransient;
-        scope.persistent = nextPersistent;
-        scope.logical = nextLogical;
-        scope.plan = plan;
-        scope.valid.retainAll(nextLogical.keySet());
+        scopes.put(scopeToken, next);
+        if (previous != null) {
+            retireMissing(previous.transientAllocations.values(), retained);
+            retireMissing(previous.persistent.values(), retained);
+        }
     }
 
-    /** True only while this logical graph currently has a materialized physical scope. */
+    /**
+     * Tests whether a successfully materialized scope is currently registered.
+     * A failed replacement leaves the previously installed scope registered.
+     *
+     * @param scopeToken graph identity, or {@code null}
+     * @return whether the token is present in the scope map
+     */
     public synchronized boolean hasScope(Object scopeToken) {
         return scopeToken != null && scopes.containsKey(scopeToken);
     }
 
+    /**
+     * Resolves a logical key against the installed physical bindings.
+     *
+     * <p>Does not test content validity. The returned allocation is borrowed and
+     * may alias other logical keys; do not retain it across scope release or plan replacement.
+     *
+     * @param scopeToken graph identity
+     * @param logical resource key
+     * @return the bound allocation, or {@code null} if either lookup fails
+     */
     public synchronized FrameGraphPhysicalResource resolve(Object scopeToken, FrameGraphResourceKey logical) {
         Scope scope = scopes.get(scopeToken);
         if (scope == null || logical == null) return null;
@@ -104,11 +166,26 @@ public final class FrameGraphPhysicalResourcePool implements AutoCloseable {
         return entry == null ? null : entry.resource;
     }
 
+    /**
+     * Tests the recorded production state of a logical key.
+     *
+     * @param scopeToken graph identity
+     * @param logical resource key
+     * @return whether the scope records the key as valid; not a GPU fence or alias hazard check
+     */
     public synchronized boolean valid(Object scopeToken, FrameGraphResourceKey logical) {
         Scope scope = scopes.get(scopeToken);
         return scope != null && scope.valid.contains(logical);
     }
 
+    /**
+     * Records a logical resource as produced without submitting work or waiting for it.
+     * An absent scope or null key is ignored. External keys need no physical binding.
+     *
+     * @param scopeToken graph identity
+     * @param logical resource produced by the caller
+     * @throws IllegalStateException if a non-external key has no physical binding in the scope
+     */
     public synchronized void markProduced(Object scopeToken, FrameGraphResourceKey logical) {
         Scope scope = scopes.get(scopeToken);
         if (scope == null || logical == null) return;
@@ -118,34 +195,61 @@ public final class FrameGraphPhysicalResourcePool implements AutoCloseable {
         scope.valid.add(logical);
     }
 
+    /**
+     * Clears the production flag of one logical key without retiring its allocation
+     * or clearing other keys that alias it. Missing scopes and null keys are ignored.
+     *
+     * @param scopeToken graph identity
+     * @param logical resource whose contents should no longer be considered valid
+     */
     public synchronized void invalidateLogical(Object scopeToken, FrameGraphResourceKey logical) {
         Scope scope = scopes.get(scopeToken);
         if (scope != null && logical != null) scope.valid.remove(logical);
     }
 
-    /** Frame-local transient contents become invalid; persistent/history contents remain valid. */
+    /** Clears transient production flags in all registered scopes without releasing allocations. */
     public synchronized void beginFrame() {
         for (Scope scope : scopes.values()) {
             scope.valid.removeIf(resource -> resource.lifetime() == FrameGraphResourceLifetime.TRANSIENT);
         }
     }
 
-    /** Resize/reload invalidates physical compatibility and history validity before the next plan is materialized. */
+    /**
+     * Removes all registered scopes and queues their distinct physical allocations
+     * for retirement. All logical bindings and recorded validity are discarded.
+     * Does not wait for GPU completion or close the retirement queue.
+     */
     public synchronized void invalidateAll() {
         for (Scope scope : scopes.values()) retireAll(scope);
         scopes.clear();
     }
 
+    /**
+     * Removes a graph scope and retires its allocations once per distinct entry.
+     *
+     * @param scopeToken graph identity; an unregistered token has no effect
+     */
     public synchronized void releaseScope(Object scopeToken) {
         Scope scope = scopes.remove(scopeToken);
         if (scope != null) retireAll(scope);
     }
 
+    /**
+     * Invalidates all scopes through the shared retirement queue.
+     * Does not mark this pool permanently closed or drain the queue.
+     */
     @Override
     public synchronized void close() {
         invalidateAll();
     }
 
+    /**
+     * Creates one owned allocation using the selected descriptor kind. Ordinary
+     * textures obtain a view from the current RenderSystem device; storage resources
+     * are created through the supplied RHI, preserving the buffer upload policy.
+     * Both must refer to the same backend.
+     * No initial logical content validity is established here.
+     */
     private Entry create(FrameGraphPhysicalPlan.PhysicalAllocationPlan allocation, CombatantRhi rhi) {
         String label = "combatant-framegraph-" + allocation.allocationId() + "-"
                 + allocation.logicalResources().getFirst().name().replace('.', '-');
@@ -155,8 +259,13 @@ public final class FrameGraphPhysicalResourcePool implements AutoCloseable {
                 RhiStorageImage image = rhi.advancedShaders().createStorageImage(new StorageImageDescriptor(
                         label, texture.width(), texture.height(), texture.format(), texture.storageAccess(),
                         texture.sampled(), texture.renderAttachment(), texture.mipLevels()));
-                return new Entry(new FrameGraphPhysicalResource(allocation.allocationId(), descriptor,
-                        image.view(), image, null, null, image));
+                try {
+                    return new Entry(new FrameGraphPhysicalResource(allocation.allocationId(), descriptor,
+                            image.view(), image, null, null, image));
+                } catch (RuntimeException | Error failure) {
+                    retirementQueue.retire(image);
+                    throw failure;
+                }
             }
             int nativeUsage = texture.usage() & ~RhiTextureUsage.STORAGE_IMAGE;
             GpuTexture gpuTexture = texture.samples() > 1
@@ -170,8 +279,8 @@ public final class FrameGraphPhysicalResourcePool implements AutoCloseable {
                 return new Entry(new FrameGraphPhysicalResource(allocation.allocationId(), descriptor,
                         view, null, null, null, owned));
             } catch (RuntimeException | Error t) {
-                if (view != null) view.close();
-                gpuTexture.close();
+                // Keep both handles owned until queued initialization work has completed.
+                retirementQueue.retire(new OwnedTexture(gpuTexture, view));
                 throw t;
             }
         }
@@ -187,17 +296,24 @@ public final class FrameGraphPhysicalResourcePool implements AutoCloseable {
             StorageBufferDescriptor buffer = bufferDescriptor.buffer();
             RhiStorageBuffer created = rhi.advancedShaders().createStorageBuffer(new StorageBufferDescriptor(
                     label, buffer.elementLayout(), buffer.elementCapacity(), buffer.access(),
-                    buffer.indirectSource(), buffer.gpuOwned()));
+                    buffer.indirectSource(), buffer.gpuOwned(), buffer.staticUpload(), buffer.appendOnly()));
             return new Entry(new FrameGraphPhysicalResource(allocation.allocationId(), descriptor,
                     null, null, created, null, created));
         }
         throw new IllegalArgumentException("Unsupported frame-graph physical descriptor: " + descriptor.getClass().getName());
     }
 
+    /**
+     * Tests reuse against the allocation's original descriptor and closed flag;
+     * this does not validate logical contents.
+     */
     private static boolean compatible(Entry entry, FrameGraphPhysicalResourceDescriptor descriptor) {
         return entry != null && !entry.resource.isClosed() && entry.resource.descriptor().aliasCompatible(descriptor);
     }
 
+    /**
+     * Queues previous entries that are absent from the retained set.
+     */
     private void retireMissing(Iterable<Entry> oldEntries, Set<Entry> retained) {
         for (Entry entry : oldEntries) if (entry != null && !retained.contains(entry)) retire(entry);
     }
@@ -206,6 +322,10 @@ public final class FrameGraphPhysicalResourcePool implements AutoCloseable {
         if (entry != null && !entry.resource.isClosed()) retirementQueue.retire(entry.resource);
     }
 
+    /**
+     * Deduplicates aliased entries before retirement and removes all bindings,
+     * validity flags, plan and owner from the scope.
+     */
     private void retireAll(Scope scope) {
         HashSet<Entry> unique = new HashSet<>();
         unique.addAll(scope.transientAllocations.values());
@@ -219,6 +339,9 @@ public final class FrameGraphPhysicalResourcePool implements AutoCloseable {
         scope.owner = null;
     }
 
+    /**
+     * Maps physical ownership and per-logical-key validity for one graph identity.
+     */
     private static final class Scope {
         CombatantRhi owner;
         FrameGraphPhysicalPlan plan = FrameGraphPhysicalPlan.EMPTY;
@@ -231,10 +354,29 @@ public final class FrameGraphPhysicalResourcePool implements AutoCloseable {
     private record Entry(FrameGraphPhysicalResource resource) {
     }
 
+    /**
+     * Owns an ordinary texture and its optional view. Attempts both closes in view-first
+     * order, preserving both distinct failures and giving an {@link Error} precedence.
+     */
     private record OwnedTexture(GpuTexture texture, GpuTextureView view) implements AutoCloseable {
         @Override
         public void close() {
-            view.close();
+            if (view != null) {
+                try {
+                    view.close();
+                } catch (RuntimeException | Error failure) {
+                    try {
+                        texture.close();
+                    } catch (RuntimeException | Error closeFailure) {
+                        if (closeFailure instanceof Error && !(failure instanceof Error)) {
+                            closeFailure.addSuppressed(failure);
+                            throw closeFailure;
+                        }
+                        if (failure != closeFailure) failure.addSuppressed(closeFailure);
+                    }
+                    throw failure;
+                }
+            }
             texture.close();
         }
     }

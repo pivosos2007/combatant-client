@@ -249,8 +249,17 @@ public final class UiPolygonMeshPayload {
     }
 
     public void append(MeshBuilder mesh, UiMeshPaint paint, double opacity) {
+        appendTranslated(mesh, paint, opacity, 0.0, 0.0);
+    }
+
+    /**
+     * Emits a prepared mesh at a translated origin, without repeating topology preparation.
+     * The caller must configure paint in the translated reference bounds and keep submitted
+     * positions representable as floats. A translation does not change AA distances.
+     */
+    public void appendTranslated(MeshBuilder mesh, UiMeshPaint paint, double opacity, double offsetX, double offsetY) {
         if (multiActive) {
-            multiContour.append(mesh, paint, opacity);
+            multiContour.append(mesh, paint, opacity, offsetX, offsetY);
             return;
         }
         if (indexCount == 0) throw new IllegalStateException("Polygon mesh is not prepared");
@@ -258,14 +267,14 @@ public final class UiPolygonMeshPayload {
         mesh.ensureCapacity(fringe ? Math.multiplyExact(count, 2) : count,
                 fringe ? Math.addExact(indexCount, Math.multiplyExact(count, 6)) : indexCount);
         for (int i = 0; i < count; i++) {
-            vertices[i] = paint.appendVertex(mesh, bounds.x() + local[i * 2], bounds.y() + local[i * 2 + 1],
+            vertices[i] = paint.appendVertex(mesh, offsetX + bounds.x() + local[i * 2], offsetY + bounds.y() + local[i * 2 + 1],
                     0, fringe ? FRINGE : 0);
         }
         for (int i = 0; i < indexCount; i += 3)
             mesh.triangle(vertices[triangles[i]], vertices[triangles[i + 1]], vertices[triangles[i + 2]]);
         if (!fringe) return;
         for (int i = 0; i < count; i++) {
-            outerVertices[i] = paint.appendVertex(mesh, bounds.x() + outer[i * 2], bounds.y() + outer[i * 2 + 1], FRINGE, FRINGE);
+            outerVertices[i] = paint.appendVertex(mesh, offsetX + bounds.x() + outer[i * 2], offsetY + bounds.y() + outer[i * 2 + 1], FRINGE, FRINGE);
         }
         for (int i = 0; i < count; i++) {
             int j = (i + 1) % count;

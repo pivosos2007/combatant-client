@@ -26,6 +26,12 @@ import java.util.Collections;
 import java.util.Map;
 import java.util.Locale;
 
+/**
+ * Runtime access to generated GLSL std140/std430 metadata and CPU-side writers.
+ * The metadata is loaded once during class initialization; a missing or invalid
+ * resource prevents initialization. Block keys distinguish the packing standard
+ * when the generator reports an ambiguous name.
+ */
 public final class ShaderUniformBindings {
     private static final String RESOURCE = "/combatant/uniform-bindings-v3.tsv";
     private static final Map<String, Block> BLOCKS = load();
@@ -33,6 +39,13 @@ public final class ShaderUniformBindings {
     private ShaderUniformBindings() {
     }
 
+    /**
+     * Returns the immutable descriptor for the exact generated lookup key.
+     *
+     * @param name generated block key, including any std430 suffix
+     * @return the shared descriptor
+     * @throws IllegalArgumentException if the key is absent
+     */
     public static Block block(String name) {
         Block block = BLOCKS.get(name);
         if (block == null) throw new IllegalArgumentException("Uniform block is absent from the manifest: " + name);
@@ -84,6 +97,14 @@ public final class ShaderUniformBindings {
         return Map.copyOf(blocks);
     }
 
+    /**
+     * A block descriptor with members in declaration order.
+     *
+     * @param name GLSL block name, not necessarily its metadata lookup key
+     * @param standard packing standard, either {@code std140} or {@code std430}
+     * @param size fixed byte extent or offset of the unsized final array
+     * @param members member descriptors, copied into an unmodifiable ordered map
+     */
     public record Block(String name, String standard, int size, Map<String, Member> members) {
         public Block {
             if (!"std140".equals(standard) && !"std430".equals(standard)) {
@@ -107,6 +128,15 @@ public final class ShaderUniformBindings {
             return members.values().stream().anyMatch(Member::runtimeArray);
         }
 
+        /**
+         * Computes the byte extent of the unsized tail without trailing struct padding.
+         *
+         * @param runtimeArrayLength nonnegative element count
+         * @return total byte extent including the fixed prefix
+         * @throws IllegalStateException if the block has no unsized member
+         * @throws IllegalArgumentException if the count is negative
+         * @throws ArithmeticException if the extent exceeds the signed int range
+         */
         public int size(int runtimeArrayLength) {
             if (runtimeArrayLength < 0) throw new IllegalArgumentException("runtimeArrayLength");
             Member tail = members.values().stream().filter(Member::runtimeArray).findFirst()
@@ -128,6 +158,16 @@ public final class ShaderUniformBindings {
         }
     }
 
+    /**
+     * A field descriptor relative to its immediate containing layout.
+     *
+     * @param name local field name
+     * @param type GLSL type name
+     * @param offset byte offset relative to the containing block or struct
+     * @param count element count; zero denotes an unsized array
+     * @param stride array element stride in bytes, or zero for a nonarray
+     * @param members nested fields, copied into an unmodifiable ordered map
+     */
     public record Member(String name, String type, int offset, int count, int stride, Map<String, Member> members) {
         public Member(String name, String type, int offset, int count, int stride) {
             this(name, type, offset, count, stride, Map.of());
@@ -181,6 +221,11 @@ public final class ShaderUniformBindings {
         return layout;
     }
 
+    /**
+     * Mutable native-order direct buffer for a fixed or explicitly sized block.
+     * Writes use absolute byte offsets and preserve bytes not explicitly overwritten.
+     * A writer and its reused read-only view are not thread-safe.
+     */
     public static final class Writer implements CombatantUniformAllocator.UniformWriter {
         private final Block block;
         private final ByteBuffer data;
@@ -198,6 +243,13 @@ public final class ShaderUniformBindings {
             return data.capacity();
         }
 
+        /**
+         * Returns the reused read-only view of the current bytes, reset to position zero
+         * and the full byte extent. Its cursor is shared with previous returned views;
+         * later writes are visible through those views. It is not a snapshot.
+         *
+         * @return borrowed native-order view of the writer buffer
+         */
         public ByteBuffer buffer() {
             return readView.position(0).limit(byteSize());
         }
@@ -255,6 +307,16 @@ public final class ShaderUniformBindings {
             target.position(position + byteSize());
         }
 
+        /**
+         * Writes a float scalar, vector or column-major matrix using the declared layout.
+         *
+         * @param path dot-separated member path
+         * @param values tightly packed components in column-major order for matrices
+         * @param indices one zero-based index per array along the path, outermost first
+         * @return this writer
+         * @throws IllegalArgumentException if the type, component count or index arity differs
+         * @throws IndexOutOfBoundsException if an array index is outside its length
+         */
         public Writer floats(String path, float[] values, int... indices) {
             Member member = block.member(path);
             String type = member.type();
@@ -306,6 +368,11 @@ public final class ShaderUniformBindings {
             return position(path, array ? new int[]{index} : new int[0]);
         }
 
+        /**
+         * Resolves the absolute byte position by adding each relative offset and
+         * array-index stride. Exactly one index is required per array on the path;
+         * nonarray components consume no index.
+         */
         private int position(String path, int... indices) {
             Map<String, Member> members = block.members();
             int position = 0, cursor = 0;
@@ -375,6 +442,10 @@ public final class ShaderUniformBindings {
             return block;
         }
 
+        /**
+         * Rebuilds the ordered member tree from flat metadata paths, retaining the
+         * relative offsets of nested fields.
+         */
         private Map<String, Member> children(String prefix) {
             Map<String, Member> result = new LinkedHashMap<>();
             for (Member member : members.values()) {

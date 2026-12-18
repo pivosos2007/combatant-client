@@ -9,13 +9,10 @@ package combatant.client.render.engine.text;
 
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import combatant.client.render.engine.renderer.ui.TextBatch;
-import combatant.client.render.engine.renderer.ui.blend.UiBackdropBlendSpec;
 import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
 import combatant.client.render.engine.renderer.ui.clip.UiScissorSnapshot;
-import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
 import combatant.client.render.engine.text.backend.TextPlacementMode;
 import combatant.client.render.engine.ui.effect.UiEffectChain;
-import combatant.client.render.engine.ui.geometry.UiRect;
 import combatant.client.render.engine.uniform.MeshBuilder;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import java.util.List;
@@ -43,40 +40,40 @@ public final class TextCommandBuffer {
     /**
      * Copies the already shaped vertices/indices before the producer can reuse its mesh.
      * Adjacent compatible glyph runs may share storage, never across a different ordered entry.
+     * The render-thread caller must supply the recorded scissor, analytic clip and effect chain.
+     *
+     * @param order painter-ordered entries owned by the recording queue
+     * @param label diagnostic draw label
+     * @param font glyph source whose atlas is retained by the batch
+     * @param source shaped mesh; its active build is ended before copying
+     * @param pipeline glyph pipeline compatible with the source vertex layout
+     * @param placement glyph coordinate-space contract
+     * @param scissor immutable recorded scissor state
+     * @param clip immutable recorded analytic clip state
+     * @param effects recorded effect chain; identity participates in batching
      */
     public void append(List<Object> order, String label, GlyphFont font, MeshBuilder source,
                        RenderPipeline pipeline, TextPlacementMode placement,
-                       UiRect bounds, UiBackdropBlendSpec blend, UiBackdropRequest backdrop,
-                       UiScissorSnapshot scissor, UiClipSnapshot clip, UiEffectChain effects) {
-        TextBatch batch = adjacent(order, font, pipeline, placement, bounds, blend, backdrop, scissor, clip, effects);
+                        UiScissorSnapshot scissor, UiClipSnapshot clip, UiEffectChain effects) {
+        TextBatch batch = adjacent(order, font, pipeline, placement, scissor, clip, effects);
         boolean fresh = batch == null;
         if (fresh) {
             batch = obtain();
-            if (bounds == null) {
-                batch.begin(label, font, pipeline, placement, scissor, clip);
-            } else {
-                batch.beginLiquidGlass(label, font, pipeline, placement, bounds, blend, backdrop, scissor, clip);
-            }
+            batch.begin(label, font, pipeline, placement, scissor, clip);
         }
         batch.append(source);
         batch.effectChain = effects;
         if (fresh) {
             order.add(batch);
-        } else if (bounds != null) {
-            batch.expandGlassBounds(bounds);
         }
     }
 
     static TextBatch adjacent(List<Object> order, GlyphFont font, RenderPipeline pipeline,
-                              TextPlacementMode placement, UiRect bounds,
-                              UiBackdropBlendSpec blend, UiBackdropRequest backdrop,
+                              TextPlacementMode placement,
                               UiScissorSnapshot scissor, UiClipSnapshot clip, UiEffectChain effects) {
         if (order.isEmpty() || !(order.get(order.size() - 1) instanceof TextBatch last)) return null;
         if (last.effectChain != effects) return null;
-        boolean compatible = bounds == null
-                ? last.canMerge(font, pipeline, placement, scissor, clip)
-                : last.canMergeLiquidGlass(font, pipeline, placement, blend, backdrop, scissor, clip);
-        return compatible ? last : null;
+        return last.canMerge(font, pipeline, placement, scissor, clip) ? last : null;
     }
 
     private TextBatch obtain() {

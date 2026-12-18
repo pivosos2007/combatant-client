@@ -16,14 +16,24 @@ import combatant.client.util.logging.DebugLog;
 import java.util.*;
 
 /**
- * Central framebuffer pool.
- * Persistent targets are replaced on extent changes. Borrowed targets remain owned until returned.
- * Physical destruction is deferred through the owning backend's retirement queue.
+ * Owns single-sample framebuffer targets for persistent, temporary-borrow and frame-scoped use.
+ *
+ * <p>Access is confined to the render thread. Returned targets are borrowed, not transferred to
+ * the caller; callers must not destroy their buffers. Persistent targets may be replaced on extent
+ * changes. Ordinary temporary borrows return directly to the compatible queue, whereas frame
+ * targets become reusable only after their sealed submission fence completes. Invalidation removes
+ * targets from reuse; physical destruction is delegated to the backend retirement queue.
  */
 public final class FramebufferPool implements AutoCloseable {
+    /**
+     * Maximum number of reusable frame targets retained after trimming; not a limit on live allocations.
+     */
     private static final int MAX_IDLE_TRANSIENT_TARGETS = Math.max(
             4, Integer.getInteger("combatant.rhi.transientTargets", 64)
     );
+    /**
+     * Estimated reusable frame-target payload budget in bytes, excluding pending retirement.
+     */
     private static final long MAX_IDLE_TRANSIENT_BYTES = Math.max(
             16L * 1024L * 1024L,
             Long.getLong("combatant.rhi.transientBytes", 256L * 1024L * 1024L)
@@ -36,6 +46,9 @@ public final class FramebufferPool implements AutoCloseable {
     private final ArrayDeque<TextureTarget> transientLru = new ArrayDeque<>();
     private final Map<TextureTarget, String> availableTransientKeys = new IdentityHashMap<>();
     private final FramebufferMemoryLedger<TextureTarget> memory = new FramebufferMemoryLedger<>();
+    /**
+     * Idle age threshold, in pool frame-sequence increments, for reusable HDR targets.
+     */
     private static final long MAX_IDLE_HDR_FRAMES = Math.max(8L,
             Long.getLong("combatant.rhi.transientHdrIdleFrames", 24L));
     private final Map<TextureTarget, Long> idleHdrSinceFrame = new IdentityHashMap<>();
@@ -63,10 +76,27 @@ public final class FramebufferPool implements AutoCloseable {
         this.retirement = retirement;
     }
 
+    /**
+     * Acquires a persistent RGBA8_UNORM target using the normalized descriptor defaults.
+     *
+     * @param name logical resource name
+     * @param width requested width in pixels
+     * @param height requested height in pixels
+     * @param depth whether to allocate a D32_FLOAT depth attachment
+     * @param owner logical owner used in the pool key
+     * @return pool-owned target, subject to replacement or invalidation
+     */
     public TextureTarget persistent(String name, int width, int height, boolean depth, String owner) {
         return persistent(FramebufferDescriptor.persistent(name, width, height, depth, owner));
     }
 
+    /**
+     * Returns the persistent target for the descriptor key, replacing it if its extent differs.
+     * The previous target is retired on replacement; the returned target is not cleared.
+     *
+     * @param descriptor desired identity and attachment properties
+     * @return borrowed persistent target, valid until replacement, invalidation or close
+     */
     public TextureTarget persistent(FramebufferDescriptor descriptor) {
         String key = descriptor.poolKey();
         TextureTarget fb = persistent.get(key);
@@ -90,10 +120,27 @@ public final class FramebufferPool implements AutoCloseable {
         return fb;
     }
 
+    /**
+     * Borrows a temporary RGBA8_UNORM target using the normalized descriptor defaults.
+     *
+     * @param name allocation label
+     * @param width requested width in pixels
+     * @param height requested height in pixels
+     * @param depth whether to allocate a D32_FLOAT depth attachment
+     * @param owner owner component of the compatibility key
+     * @return pool-owned target to return with {@link #releaseTemporary(TextureTarget, String)}
+     */
     public TextureTarget borrowTemporary(String name, int width, int height, boolean depth, String owner) {
         return borrowTemporary(FramebufferDescriptor.temporary(name, width, height, depth, owner));
     }
 
+    /**
+     * Borrows an available compatible target or allocates one if none is available.
+     * Contents are not initialized by the pool. Return each successful borrow exactly once.
+     *
+     * @param descriptor requested extent, format, depth and owner
+     * @return borrowed target, exclusively removed from the available temporary queue until returned
+     */
     public TextureTarget borrowTemporary(FramebufferDescriptor descriptor) {
         String key = descriptor.tempKey();
         TextureTarget fb = temporaryTargets.poll(key);
@@ -116,6 +163,15 @@ public final class FramebufferPool implements AutoCloseable {
         return fb;
     }
 
+    /**
+     * Returns a temporary borrow to its original compatibility queue, or retires it if invalidated.
+     * The return is immediate; this path does not wait on a GPU fence. The caller must finish
+     * recording uses of the borrow before returning it and must not use it afterwards.
+     *
+     * @param framebuffer borrowed target; null is ignored
+     * @param owner diagnostic owner label, not checked against the original owner
+     * @throws IllegalArgumentException if a non-null target is not currently borrowed from this pool
+     */
     public void releaseTemporary(TextureTarget framebuffer, String owner) {
         if (framebuffer == null) return;
         String fallbackKey = "unknown|" + framebuffer.width + "x" + framebuffer.height + "|" + (owner == null ? "unknown" : owner);
@@ -124,6 +180,10 @@ public final class FramebufferPool implements AutoCloseable {
         }
     }
 
+    /**
+     * Detaches any unsealed previous-frame targets, reclaims completed batches, and advances the idle-age clock.
+     * Resets frame-local acquisition, reuse, release and peak counters after reclamation.
+     */
     public void beginFrame() {
         // Recover safely if an exceptional presentation path skipped the normal frame tail.
         deferFrameTransients();
@@ -137,9 +197,14 @@ public final class FramebufferPool implements AutoCloseable {
     }
 
     /**
-     * Acquires a target whose contents are live through the current frame. Repeated acquisition
-     * of the same logical allocation is free. Physical allocations are matched only by their
-     * compatibility descriptor and can serve a different logical role in a later frame.
+     * Acquires a single-sample target for a logical allocation in the current frame.
+     * Repeated acquisition of the same logical key returns the existing compatible target.
+     * New logical allocations may reuse completed targets; contents are not cleared here.
+     *
+     * @param descriptor frame-lifetime target requirements, including logical identity
+     * @return pool-owned target, valid for the current logical frame unless invalidated earlier
+     * @throws IllegalArgumentException if the descriptor is null, not FRAME, or not single-sample
+     * @throws IllegalStateException if the logical key already has incompatible live requirements
      */
     public TextureTarget acquireFrameTransient(TransientTargetDescriptor descriptor) {
         if (descriptor == null) throw new IllegalArgumentException("descriptor");
@@ -189,10 +254,16 @@ public final class FramebufferPool implements AutoCloseable {
         return target;
     }
 
+    /**
+     * Returns whether live frame targets or deferred targets still require a submission fence.
+     */
     boolean hasUnsealedFrameTargets() {
         return !frameTransient.isEmpty() || awaitingReuse.hasPending();
     }
 
+    /**
+     * Removes logical frame bindings and pins their physical targets pending a future seal.
+     */
     private void deferFrameTransients() {
         if (frameTransient.isEmpty()) return;
         for (FrameTransient allocation : frameTransient.values()) {
@@ -203,16 +274,28 @@ public final class FramebufferPool implements AutoCloseable {
         frameTransient.clear();
     }
 
+    /**
+     * Pins current frame targets and attaches all pending targets to a retained submission fence.
+     * The fence must cover their last recorded GPU use, including any skipped presentation.
+     *
+     * @param fence shared fence of the owning backend
+     */
     void sealFrameTargets(Blaze3dFrameFence fence) {
         deferFrameTransients();
         awaitingReuse.seal(fence);
     }
 
+    /**
+     * Publishes completed targets without waiting for unfinished fences, then trims the idle cache.
+     */
     void reclaimFrameTransients() {
         awaitingReuse.reclaim(this::makeAvailable);
         trimIdleTransients();
     }
 
+    /**
+     * Moves one completed frame allocation into the compatible idle queue and updates payload accounting.
+     */
     private void makeAvailable(FrameTransient allocation) {
         availableTransient.computeIfAbsent(
                 allocation.descriptor.compatibilityKey(), ignored -> new ArrayDeque<>()
@@ -226,7 +309,11 @@ public final class FramebufferPool implements AutoCloseable {
         }
     }
 
-    /** Release unused transient HDR attachments after their consumers stop submitting frames. */
+    /**
+     * Evicts reusable RGBA16_FLOAT targets whose idle age reaches the configured frame threshold.
+     * Age starts when the target becomes reusable, not when it was acquired; the scan runs every
+     * eighth frame sequence increment. Eviction schedules retirement rather than immediate deletion.
+     */
     private void trimUnusedHdrTargets() {
         for (Iterator<TextureTarget> it = transientLru.iterator(); it.hasNext(); ) {
             TextureTarget target = it.next();
@@ -238,6 +325,9 @@ public final class FramebufferPool implements AutoCloseable {
         }
     }
 
+    /**
+     * Evicts the oldest reusable entries until both idle count and estimated-byte limits are met.
+     */
     private void trimIdleTransients() {
         while (transientLru.size() > MAX_IDLE_TRANSIENT_TARGETS
                 || idleTransientBytes > MAX_IDLE_TRANSIENT_BYTES) {
@@ -247,6 +337,10 @@ public final class FramebufferPool implements AutoCloseable {
         }
     }
 
+    /**
+     * Removes an idle target from compatibility and accounting indexes and queues it for retirement.
+     * The caller must first remove the target from the idle-order deque.
+     */
     private void evictAvailableTransient(TextureTarget target) {
         String key = availableTransientKeys.remove(target);
         Queue<TextureTarget> queue = key != null ? availableTransient.get(key) : null;
@@ -261,33 +355,51 @@ public final class FramebufferPool implements AutoCloseable {
         transientEvictions++;
     }
 
+    /**
+     * Registers the estimated attachment payload and diagnostic identity of a newly allocated target.
+     */
     private void registerTarget(TextureTarget target, FramebufferDescriptor descriptor) {
         memory.register(target, FramebufferMemoryLedger.estimateBytes(descriptor.width(), descriptor.height(),
                 1, descriptor.colorFormat(), descriptor.depth()));
         leakTracker.register(target);
     }
 
+    /**
+     * Returns an on-demand estimate of all tracked attachment payload, including retired targets.
+     */
     FramebufferMemorySnapshot memorySnapshot() {
         return memory.snapshot();
     }
 
+    /**
+     * Invalidates persistent and temporary caches, including frame targets; outstanding borrows retire on return.
+     */
     public void invalidate() {
         invalidations++;
         closeTemporary();
         closePersistent();
     }
 
+    /**
+     * Invalidates all persistent and temporary caches; the current implementation does not filter by sizeDependent.
+     */
     public void invalidateSizeDependent() {
         invalidations++;
         closeTemporary();
         closePersistent();
     }
 
+    /**
+     * Retires available temporary and frame targets and marks outstanding ordinary borrows for retirement on return.
+     */
     public void closeTemporary() {
         temporaryTargets.closeAll(this::destroyTargetSafely);
         closeFrameTransients();
     }
 
+    /**
+     * Detaches live, pending, sealed and idle frame targets into the owning retirement path.
+     */
     private void closeFrameTransients() {
         try {
             for (FrameTransient allocation : frameTransient.values()) {
@@ -308,6 +420,9 @@ public final class FramebufferPool implements AutoCloseable {
         }
     }
 
+    /**
+     * Removes every persistent binding and queues its target for deferred destruction.
+     */
     public void closePersistent() {
         try {
             for (TextureTarget fb : persistent.values()) {
@@ -334,6 +449,10 @@ public final class FramebufferPool implements AutoCloseable {
         }
     }
 
+    /**
+     * Moves accounting to RETIRED before enqueueing destruction; the callback removes accounting
+     * and diagnostic identity even if buffer destruction fails.
+     */
     private void retireTarget(TextureTarget target) {
         memory.retire(target);
         retirement.retire(() -> {
@@ -346,7 +465,11 @@ public final class FramebufferPool implements AutoCloseable {
         });
     }
 
-    /** Detaches remaining physical targets. The resource manager drains retirement on teardown. */
+    /**
+     * Detaches all targets, including outstanding temporary borrows, and schedules retirement.
+     * No GPU wait occurs here. The owner must quiesce submissions before the terminal retirement
+     * drain and must not use outstanding references after this call.
+     */
     @Override
     public void close() {
         closeTemporary();
@@ -360,6 +483,9 @@ public final class FramebufferPool implements AutoCloseable {
         return persistent.size();
     }
 
+    /**
+     * Returns the number of ordinary borrowed/available and live, fenced or idle frame targets, excluding retired targets.
+     */
     public int temporaryCount() {
         int total = temporaryTargets.queuedCount();
         for (Queue<TextureTarget> queue : availableTransient.values()) total += queue.size();
@@ -367,30 +493,51 @@ public final class FramebufferPool implements AutoCloseable {
         return total;
     }
 
+    /**
+     * Returns the number of logical frame bindings still live, excluding pending or sealed allocations.
+     */
     public int activeFrameTransientCount() {
         return frameTransient.size();
     }
 
+    /**
+     * Returns new logical frame acquisitions since the last frame reset, excluding repeated lookups.
+     */
     public long transientAcquires() {
         return transientAcquires;
     }
 
+    /**
+     * Returns acquisitions from the completed idle frame-target cache since the last frame reset.
+     */
     public long transientReuses() {
         return transientReuses;
     }
 
+    /**
+     * Returns frame targets detached into pending reuse since the last frame reset; not a destruction count.
+     */
     public long transientReleases() {
         return transientReleases;
     }
 
+    /**
+     * Returns the maximum number of simultaneously live logical frame bindings since the last frame reset.
+     */
     public int peakFrameTransients() {
         return peakFrameTransients;
     }
 
+    /**
+     * Returns the cumulative number of reusable frame targets removed by idle trimming.
+     */
     public long transientEvictions() {
         return transientEvictions;
     }
 
+    /**
+     * Returns estimated bytes of reusable frame targets, excluding ordinary temporary targets and pending retirement.
+     */
     public long idleTransientBytes() {
         return idleTransientBytes;
     }
@@ -403,14 +550,23 @@ public final class FramebufferPool implements AutoCloseable {
         return releases;
     }
 
+    /**
+     * Returns the cumulative number of newly allocated targets, including replacements.
+     */
     public long creates() {
         return creates;
     }
 
+    /**
+     * Returns the cumulative number of extent-driven persistent or temporary replacements.
+     */
     public long resizes() {
         return resizes;
     }
 
+    /**
+     * Returns the cumulative number of explicit invalidation calls, not the number of retired targets.
+     */
     public long invalidations() {
         return invalidations;
     }

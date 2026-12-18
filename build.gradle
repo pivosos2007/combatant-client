@@ -376,6 +376,7 @@ tasks.register("verifyGeneratedUniformPacking", JavaExec) {
     dependsOn tasks.named("compileCodegenSmokeJava")
     classpath = files(sourceSets.codegenSmoke.runtimeClasspath, sourceSets.uniformCodegen.output.classesDirs)
     mainClass.set("CodegenSmoke")
+    javaLauncher.set(javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(targetJavaVersion) })
 }
 
 tasks.register("verifyUniformSourceBoundary") {

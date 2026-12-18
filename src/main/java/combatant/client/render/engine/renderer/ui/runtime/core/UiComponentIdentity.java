@@ -109,6 +109,22 @@ public final class UiComponentIdentity {
 
     public long revision() { requireMounted(); return revision; }
 
+    /**
+     * Tests the capacity for additional state subscriptions without acquiring a receipt.
+     * The count includes existing subscriptions of all component cells, including scoped
+     * expression cells. Capacity may change before admission; this check is not a reservation.
+     *
+     * @param additional number of new subscriptions required concurrently
+     * @return whether the mounted component currently has enough subscription capacity
+     * @throws IllegalArgumentException if the count is negative
+     * @throws IllegalStateException if called outside the mounted component's owner thread
+     */
+    public boolean hasStateSubscriptionCapacity(int additional) {
+        requireMounted();
+        if (additional < 0) throw new IllegalArgumentException("Negative UI subscription demand");
+        return additional <= MAX_STATE_SUBSCRIPTIONS - stateSubscriptionCount;
+    }
+
     /** State keys are stable declaration identities, shared by compatible component instances. */
     @SuppressWarnings("unchecked")
     public <C extends Cell> C state(StateKey<C> key) {
@@ -243,6 +259,51 @@ public final class UiComponentIdentity {
         private StateKey(Function<UiComponentIdentity, C> factory) { this.factory = factory; }
     }
 
+    /** Creates a signed 32-bit state declaration with its own native revision. */
+    public static StateKey<IntCell> intState(int initial) {
+        return new StateKey<>(instance -> new IntCell(instance, initial));
+    }
+
+    /** Selects one int branch using a stored boolean. The inactive branch is not observed. */
+    public static StateKey<SelectedIntCell> selectIntState(StateKey<BooleanCell> condition,
+            StateKey<? extends IntValueCell> whenTrue, StateKey<? extends IntValueCell> whenFalse) {
+        Objects.requireNonNull(condition, "condition");
+        Objects.requireNonNull(whenTrue, "whenTrue");
+        Objects.requireNonNull(whenFalse, "whenFalse");
+        return new StateKey<>(instance -> new SelectedIntCell(instance, instance.state(condition),
+                instance.state(whenTrue), instance.state(whenFalse)));
+    }
+
+    /** Selects one long branch using a stored boolean. The inactive branch is not observed. */
+    public static StateKey<SelectedLongCell> selectLongState(StateKey<BooleanCell> condition,
+            StateKey<? extends LongValueCell> whenTrue, StateKey<? extends LongValueCell> whenFalse) {
+        Objects.requireNonNull(condition, "condition");
+        Objects.requireNonNull(whenTrue, "whenTrue");
+        Objects.requireNonNull(whenFalse, "whenFalse");
+        return new StateKey<>(instance -> new SelectedLongCell(instance, instance.state(condition),
+                instance.state(whenTrue), instance.state(whenFalse)));
+    }
+
+    /** Selects one float branch using a stored boolean. The inactive branch is not observed. */
+    public static StateKey<SelectedFloatCell> selectFloatState(StateKey<BooleanCell> condition,
+            StateKey<? extends FloatValueCell> whenTrue, StateKey<? extends FloatValueCell> whenFalse) {
+        Objects.requireNonNull(condition, "condition");
+        Objects.requireNonNull(whenTrue, "whenTrue");
+        Objects.requireNonNull(whenFalse, "whenFalse");
+        return new StateKey<>(instance -> new SelectedFloatCell(instance, instance.state(condition),
+                instance.state(whenTrue), instance.state(whenFalse)));
+    }
+
+    /** Selects one boolean branch using a stored boolean. The inactive branch is not observed. */
+    public static StateKey<SelectedBooleanCell> selectBooleanState(StateKey<BooleanCell> condition,
+            StateKey<? extends BooleanValueCell> whenTrue, StateKey<? extends BooleanValueCell> whenFalse) {
+        Objects.requireNonNull(condition, "condition");
+        Objects.requireNonNull(whenTrue, "whenTrue");
+        Objects.requireNonNull(whenFalse, "whenFalse");
+        return new StateKey<>(instance -> new SelectedBooleanCell(instance, instance.state(condition),
+                instance.state(whenTrue), instance.state(whenFalse)));
+    }
+
     public static StateKey<LongCell> longState(long initial) {
         return new StateKey<>(instance -> new LongCell(instance, initial));
     }
@@ -286,6 +347,11 @@ public final class UiComponentIdentity {
                 throw new IllegalArgumentException("UI geometry input belongs to a different component");
             return new ReferencedGeometryCell(instance, reference, axis);
         });
+    }
+
+    /** Creates a binary32 state declaration without implicit conversion to binary64. */
+    public static StateKey<FloatCell> floatState(float initial) {
+        return new StateKey<>(instance -> new FloatCell(instance, initial));
     }
 
     public static StateKey<DoubleCell> doubleState(double initial) {
@@ -592,17 +658,18 @@ public final class UiComponentIdentity {
         }
     }
 
-    /** Owner-thread effect slot. Dependencies are compared by caller-supplied revision, not callback identity. */
+    /** Owner-thread effect slot with either a manual revision or a document-tracked activation. */
     public static final class EffectCell extends Cell {
         private final OwnerScope parent;
         private OwnerScope current;
         private long dependencyRevision;
         private boolean changing;
+        private UiComponentPublicationQueue.TrackedEffect tracked;
 
         private EffectCell(UiComponentIdentity instance) {
             super(instance);
             parent = instance.owner();
-            parent.own(this::closeCurrent);
+            parent.own(this::retire);
         }
 
         /**
@@ -615,7 +682,54 @@ public final class UiComponentIdentity {
             requireWritable();
             Objects.requireNonNull(setup, "setup");
             requireChange();
+            if (tracked != null) throw new IllegalStateException("Tracked UI effect cannot be manually updated");
             if (current != null && current.isActive() && dependencyRevision == revision) return false;
+            return replaceActivation(revision, setup);
+        }
+
+        /** Registers dependencies without running setup. Only UiRuntime admits this owner route. */
+        void track(UiComponentPublicationQueue queue, UiComponentIdentity component,
+                List<? extends StateKey<? extends Cell>> dependencies, Consumer<OwnerScope> setup) {
+            requireWritable();
+            requireChange();
+            Objects.requireNonNull(setup, "setup");
+            if (tracked != null || current != null) throw new IllegalStateException("Clear existing UI effect before binding");
+            if (dependencies.size() > 32) throw new IllegalArgumentException("UI effect dependency capacity");
+            var keys = List.copyOf(dependencies);
+            var inputs = new Cell[keys.size()];
+            var unique = new IdentityHashMap<Cell, Boolean>();
+            for (int i = 0; i < keys.size(); i++) {
+                var input = component.state(keys.get(i));
+                // Only owner-local stored data or pure computed values may be observed here.
+                // Traits include inactive conditional branches: they cannot hide a host callback or geometry read.
+                if (input.dependsOnGeometry() || input.dependsOnHostOperator()
+                        || !(input instanceof IntValueCell || input instanceof LongValueCell || input instanceof FloatValueCell
+                        || input instanceof DoubleValueCell || input instanceof DoublePairValueCell
+                        || input instanceof BooleanValueCell || input instanceof ReferenceCell<?>))
+                    throw new IllegalArgumentException("Tracked UI effect requires stored or pure computed state dependencies");
+                if (unique.put(input, Boolean.TRUE) != null)
+                    throw new IllegalArgumentException("Duplicate UI effect dependency");
+                inputs[i] = input;
+            }
+            var next = new UiComponentPublicationQueue.TrackedEffect(queue, component, this, inputs, setup);
+            tracked = next;
+            try { queue.registerEffect(next); }
+            catch (RuntimeException | Error failure) { tracked = null; throw failure; }
+        }
+
+        boolean ownsTracked(UiComponentPublicationQueue.TrackedEffect candidate) {
+            return tracked == candidate;
+        }
+
+        void runTracked(UiComponentPublicationQueue.TrackedEffect candidate, Consumer<OwnerScope> setup) {
+            requireWritable();
+            requireChange();
+            if (!ownsTracked(candidate)) throw new IllegalStateException("UI effect registration retired");
+            // Dirty work is coalesced by the document; manual revision equality is not used.
+            replaceActivation(0, setup);
+        }
+
+        private boolean replaceActivation(long revision, Consumer<OwnerScope> setup) {
             changing = true;
             try {
                 closeCurrent();
@@ -641,14 +755,14 @@ public final class UiComponentIdentity {
             } finally { changing = false; }
         }
 
-        /** Retire the active effect while retaining its declaration slot for later reuse. */
+        /** Retires the activation and any tracked registration, retaining the declaration slot. */
         public boolean clear() {
             requireWritable();
             requireChange();
-            if (current == null) return false;
+            if (current == null && tracked == null) return false;
             changing = true;
             try {
-                closeCurrent();
+                retire();
                 return true;
             } finally { changing = false; }
         }
@@ -656,6 +770,13 @@ public final class UiComponentIdentity {
         private void requireChange() {
             if (changing) throw new IllegalStateException("Reentrant UI component effect change");
             if (!parent.isActive()) throw new IllegalStateException("UI component effect owner inactive");
+        }
+
+        private void retire() {
+            var retired = tracked;
+            tracked = null;
+            if (retired != null) retired.queue.unregisterEffect(retired);
+            closeCurrent();
         }
 
         private void closeCurrent() {
@@ -725,6 +846,157 @@ public final class UiComponentIdentity {
         @Override void discard() {
             first = second = null;
             operator = null;
+        }
+    }
+
+    /** Shared primitive branch selection. The reader is an internal typed accessor, never an
+     * author operator. Bits retain i64 and f32 identity without a binary64 conversion.
+     */
+    private static final class PrimitiveSelection<C extends Cell> {
+        private final BooleanCell condition;
+        private final C whenTrue, whenFalse;
+        private final java.util.function.ToLongFunction<C> bits;
+        private long observedOwnerRevision, value;
+        private boolean initialized, evaluating;
+
+        private PrimitiveSelection(BooleanCell condition, C whenTrue, C whenFalse,
+                java.util.function.ToLongFunction<C> bits) {
+            this.condition = condition;
+            this.whenTrue = whenTrue;
+            this.whenFalse = whenFalse;
+            this.bits = bits;
+        }
+
+        private C selected() { return condition.get() ? whenTrue : whenFalse; }
+
+        void collectInputs(Cell target, IdentityHashMap<Cell, Boolean> visited, ArrayList<Cell> inputs) {
+            if (visited.put(target, Boolean.TRUE) != null) return;
+            condition.collectInputs(visited, inputs);
+            selected().collectInputs(visited, inputs);
+        }
+
+        long read(Cell target) {
+            if (evaluating) throw new IllegalStateException("Cyclic UI derived state evaluation");
+            long ownerRevision = target.ownerRevision();
+            if (initialized && observedOwnerRevision == ownerRevision) return value;
+            evaluating = true;
+            try {
+                long next = bits.applyAsLong(selected());
+                target.requireMounted();
+                if (initialized && value != next) target.derivedChanged();
+                value = next;
+                observedOwnerRevision = ownerRevision;
+                initialized = true;
+                return value;
+            } finally { evaluating = false; }
+        }
+    }
+
+    /** Read-only primitive contract shared by stored and selected int state. */
+    public abstract static class IntValueCell extends Cell {
+        private IntValueCell(UiComponentIdentity instance) { super(instance); }
+        public abstract int get();
+    }
+
+    /** Read-only primitive contract shared by stored and selected float state. */
+    public abstract static class FloatValueCell extends Cell {
+        private FloatValueCell(UiComponentIdentity instance) { super(instance); }
+        public abstract float get();
+    }
+
+    /** Read-only primitive contract shared by stored and selected boolean state. */
+    public abstract static class BooleanValueCell extends Cell {
+        private BooleanValueCell(UiComponentIdentity instance) { super(instance); }
+        public abstract boolean get();
+    }
+
+    /** Lazy int branch selection; only an effective value change advances its revision. */
+    public static final class SelectedIntCell extends IntValueCell {
+        private PrimitiveSelection<IntValueCell> selection;
+
+        private SelectedIntCell(UiComponentIdentity instance, BooleanCell condition,
+                IntValueCell whenTrue, IntValueCell whenFalse) {
+            super(instance);
+            inheritInputTraits(whenTrue, whenFalse);
+            selection = new PrimitiveSelection<>(condition, whenTrue, whenFalse, IntValueCell::get);
+        }
+
+        @Override public int get() { requireMounted(); return (int) selection.read(this); }
+        @Override void refresh() { selection.read(this); }
+        @Override void collectInputs(IdentityHashMap<Cell, Boolean> visited, ArrayList<Cell> inputs) {
+            selection.collectInputs(this, visited, inputs);
+        }
+        @Override void discard() { selection = null; }
+    }
+
+    /** Lazy long branch selection; only an effective value change advances its revision. */
+    public static final class SelectedLongCell extends LongValueCell {
+        private PrimitiveSelection<LongValueCell> selection;
+
+        private SelectedLongCell(UiComponentIdentity instance, BooleanCell condition,
+                LongValueCell whenTrue, LongValueCell whenFalse) {
+            super(instance);
+            inheritInputTraits(whenTrue, whenFalse);
+            selection = new PrimitiveSelection<>(condition, whenTrue, whenFalse, LongValueCell::get);
+        }
+
+        @Override public long get() { requireMounted(); return selection.read(this); }
+        @Override void refresh() { selection.read(this); }
+        @Override void collectInputs(IdentityHashMap<Cell, Boolean> visited, ArrayList<Cell> inputs) {
+            selection.collectInputs(this, visited, inputs);
+        }
+        @Override void discard() { selection = null; }
+    }
+
+    /** Lazy float branch selection; only an effective value change advances its revision. */
+    public static final class SelectedFloatCell extends FloatValueCell {
+        private PrimitiveSelection<FloatValueCell> selection;
+
+        private SelectedFloatCell(UiComponentIdentity instance, BooleanCell condition,
+                FloatValueCell whenTrue, FloatValueCell whenFalse) {
+            super(instance);
+            inheritInputTraits(whenTrue, whenFalse);
+            selection = new PrimitiveSelection<>(condition, whenTrue, whenFalse, cell -> Float.floatToRawIntBits(cell.get()));
+        }
+
+        @Override public float get() { requireMounted(); return Float.intBitsToFloat((int) selection.read(this)); }
+        @Override void refresh() { selection.read(this); }
+        @Override void collectInputs(IdentityHashMap<Cell, Boolean> visited, ArrayList<Cell> inputs) {
+            selection.collectInputs(this, visited, inputs);
+        }
+        @Override void discard() { selection = null; }
+    }
+
+    /** Lazy boolean branch selection; only an effective value change advances its revision. */
+    public static final class SelectedBooleanCell extends BooleanValueCell {
+        private PrimitiveSelection<BooleanValueCell> selection;
+
+        private SelectedBooleanCell(UiComponentIdentity instance, BooleanCell condition,
+                BooleanValueCell whenTrue, BooleanValueCell whenFalse) {
+            super(instance);
+            inheritInputTraits(whenTrue, whenFalse);
+            selection = new PrimitiveSelection<>(condition, whenTrue, whenFalse, cell -> cell.get() ? 1L : 0L);
+        }
+
+        @Override public boolean get() { requireMounted(); return selection.read(this) != 0L; }
+        @Override void refresh() { selection.read(this); }
+        @Override void collectInputs(IdentityHashMap<Cell, Boolean> visited, ArrayList<Cell> inputs) {
+            selection.collectInputs(this, visited, inputs);
+        }
+        @Override void discard() { selection = null; }
+    }
+
+    /** Stored signed 32-bit value. Equal writes do not advance the cell or owner revision. */
+    public static final class IntCell extends IntValueCell {
+        private int value;
+        private IntCell(UiComponentIdentity instance, int value) { super(instance); this.value = value; }
+        public int get() { requireMounted(); return value; }
+        public boolean set(int next) {
+            requireWritable();
+            if (value == next) return false;
+            value = next;
+            changed();
+            return true;
         }
     }
 
@@ -1067,6 +1339,20 @@ public final class UiComponentIdentity {
         @Override void discard() { condition = null; whenTrue = whenFalse = selected = null; }
     }
 
+    /** Stored binary32 value; equality follows the raw IEEE 754 representation, like DoubleCell. */
+    public static final class FloatCell extends FloatValueCell {
+        private float value;
+        private FloatCell(UiComponentIdentity instance, float value) { super(instance); this.value = value; }
+        public float get() { requireMounted(); return value; }
+        public boolean set(float next) {
+            requireWritable();
+            if (Float.floatToRawIntBits(value) == Float.floatToRawIntBits(next)) return false;
+            value = next;
+            changed();
+            return true;
+        }
+    }
+
     public static final class DoubleCell extends DoubleValueCell {
         private double value;
         private DoubleCell(UiComponentIdentity instance, double value, UiScalarExpression.Unit unit) {
@@ -1083,7 +1369,7 @@ public final class UiComponentIdentity {
         }
     }
 
-    public static final class BooleanCell extends Cell {
+    public static final class BooleanCell extends BooleanValueCell {
         private boolean value;
         private BooleanCell(UiComponentIdentity instance, boolean value) { super(instance); this.value = value; }
         public boolean get() { requireMounted(); return value; }
@@ -1275,6 +1561,36 @@ public final class UiComponentIdentity {
         return firstEnd == key.length() ? key : key.substring(0, firstEnd);
     }
 
+    /**
+     * Predicts whether replacement of a native root transfers the exact mounted instance.
+     * Like reconciliation, only an unbroken compatible prefix can survive. This read-only
+     * query allocates no component identities, state cells or resource scopes.
+     *
+     * @param key candidate semantic key
+     * @param previous committed component chain, outermost first
+     * @param instanceId exact mounted owner to test
+     * @return whether the owner belongs to the compatible prefix
+     */
+    public static boolean retainsInstance(String key, List<UiComponentIdentity> previous, long instanceId) {
+        if (!isSemanticKey(key)) return false;
+        int offset = 0;
+        for (var old : previous) {
+            if (offset >= key.length()) return false;
+            int typeStart = offset + PREFIX.length();
+            if (!key.startsWith(PREFIX, offset)) throw invalid();
+            int typeEnd = fieldEnd(key, typeStart, true);
+            int end = fieldEnd(key, typeEnd, false);
+            if (!old.matches(field(key, typeStart, typeEnd), field(key, typeEnd, end))) return false;
+            if (old.instanceId == instanceId) return true;
+            offset = end;
+        }
+        return false;
+    }
+
+    private boolean matches(String type, String local) {
+        return isMounted() && componentType.equals(type) && localKey.equals(local);
+    }
+
     static List<UiComponentIdentity> reconcile(String key, List<UiComponentIdentity> previous) {
         if (!isSemanticKey(key)) return List.of();
         ArrayList<UiComponentIdentity> next = new ArrayList<>();
@@ -1289,7 +1605,7 @@ public final class UiComponentIdentity {
             String local = field(key, typeEnd, end);
             int index = next.size();
             UiComponentIdentity old = index < previous.size() ? previous.get(index) : null;
-            compatible = compatible && old != null && old.isMounted() && old.componentType.equals(type) && old.localKey.equals(local);
+            compatible = compatible && old != null && old.matches(type, local);
             next.add(compatible ? old : new UiComponentIdentity(NEXT_ID.getAndIncrement(), type, local));
             offset = end;
         }

@@ -14,28 +14,50 @@ import combatant.client.render.engine.ui.effect.UiSurfaceResponse;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
-/** Each response header is followed by the same variable-length coverage records from C8. */
+/**
+ * Encodes immutable surface responses for both sampled and storage-table shader readers.
+ * Each step starts with four 32-bit words (opcode, field count, operation parameter, scalar).
+ * Duotone and Solarize append four parameter words before the coverage records. Other operations
+ * retain the original four-word header. All reserved words are zero; see ui_surface_effect.glsl.
+ * Ranges are little-endian and contain no GPU resource handles.
+ */
 public final class UiEffectRecords {
+    /** Common header size in 32-bit words, excluding optional operation parameters. */
     public static final int HEADER_WORDS = 4;
+    /** Additional words for the extended Duotone and Solarize headers. */
+    public static final int EXTENDED_WORDS = 4;
     public static final int COLOR_MIX = 1;
     public static final int OPACITY = 2;
     public static final int SATURATION = 3;
     public static final int BRIGHTNESS = 4;
     public static final int CONTRAST = 5;
     public static final int MASK = 6;
+    public static final int SOURCE_INVERT = 7;
+    public static final int DUOTONE = 8;
+    public static final int SOLARIZE = 9;
     private static final ReadOnlyTableArena.TableEncoder<UiEffectChain> ENCODER = UiEffectRecords::write;
 
     private UiEffectRecords() {}
 
+    /** Returns the exact byte count for all headers and their coverage programs. */
     public static int byteSize(UiEffectChain chain) {
         int bytes = 0;
         for (var step : chain.steps()) {
-            bytes = Math.addExact(bytes, Math.addExact(HEADER_WORDS * Integer.BYTES,
+            int words = HEADER_WORDS;
+            if (step.response() instanceof UiSurfaceResponse.Duotone
+                    || step.response() instanceof UiSurfaceResponse.Solarize) words += EXTENDED_WORDS;
+            bytes = Math.addExact(bytes, Math.addExact(words * Integer.BYTES,
                     UiCoverageRecords.byteSize(step.field())));
         }
         return bytes;
     }
 
+    /**
+     * Writes the exact response range starting at the destination's current position.
+     * @param chain nonempty resolved chain, in authoring order
+     * @param out writable little-endian buffer; position advances by {@link #byteSize} bytes
+     * @throws IllegalArgumentException if the range is empty or the buffer cannot contain it
+     */
     public static void write(UiEffectChain chain, ByteBuffer out) {
         int bytes = byteSize(chain);
         if (bytes <= 0 || out == null || out.isReadOnly() || out.order() != ByteOrder.LITTLE_ENDIAN
@@ -55,6 +77,14 @@ public final class UiEffectRecords {
                         .putInt(0).putFloat(brightness.factor());
                 case UiSurfaceResponse.Contrast contrast -> out.putInt(CONTRAST).putInt(count)
                         .putInt(0).putFloat(contrast.factor());
+                case UiSurfaceResponse.SourceInvert invert -> out.putInt(SOURCE_INVERT).putInt(count)
+                        .putInt(0).putFloat(invert.strength());
+                case UiSurfaceResponse.Duotone tone -> out.putInt(DUOTONE).putInt(count)
+                        .putInt(tone.shadowRgb()).putFloat(tone.strength())
+                        .putInt(tone.highlightRgb()).putInt(0).putInt(0).putInt(0);
+                case UiSurfaceResponse.Solarize solarize -> out.putInt(SOLARIZE).putInt(count)
+                        .putFloat(solarize.threshold()).putFloat(solarize.strength())
+                        .putFloat(solarize.softness()).putInt(0).putInt(0).putInt(0);
             }
             UiCoverageRecords.write(step.field(), out);
         }

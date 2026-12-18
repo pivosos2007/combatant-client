@@ -29,17 +29,18 @@ export type UiSpacingConstraints = Readonly<Pick<UiInlineStyle,
  */
 export type UiPositionProfile = Readonly<
   | ({ mode: 'absolute' } & Pick<UiInlineStyle, 'left' | 'top' | 'right' | 'bottom'>)
-  | { mode: 'flow'; left?: never; top?: never; right?: never; bottom?: never }
+  | { mode: Exclude<NonNullable<UiInlineStyle['position']>, 'absolute'>; left?: never; top?: never; right?: never; bottom?: never }
 >;
 
-/** Native overflow and clip policy. Scroll modes require an existing native scroll node. */
-export type UiViewportMode = 'visible' | 'hidden' | 'scroll-x' | 'scroll-y' | 'scroll';
+/** Native overflow and clip policy, including canonical style aliases.
+ * Scrolling modes (including their aliases) require an existing native scroll node. */
+export type UiViewportMode = NonNullable<UiInlineStyle['overflow']>;
 
 export type UiFlowProfile = Readonly<{
-  direction: 'row' | 'column';
+  direction: NonNullable<UiInlineStyle['flexDirection']>;
   gap?: number;
-  align?: 'start' | 'center' | 'end' | 'stretch';
-  justify?: 'start' | 'center' | 'end' | 'between';
+  align?: UiInlineStyle['alignItems'];
+  justify?: UiInlineStyle['justifyContent'];
 }>;
 
 /** Logical fixed extent or one or more native track tokens separated by whitespace. */
@@ -50,8 +51,8 @@ export type UiGridProfile = Readonly<{
   columns?: UiGridTemplate | null;
   rows?: UiGridTemplate | null;
   gap?: number;
-  align?: 'start' | 'center' | 'end' | 'stretch';
-  justify?: 'start' | 'center' | 'end' | 'between';
+  align?: UiInlineStyle['alignItems'];
+  justify?: UiInlineStyle['justifyContent'];
 }>;
 export type UiGridItem = Readonly<{
   row?: UiInlineStyle['gridRow'];
@@ -115,9 +116,11 @@ export declare const layout: Readonly<{
   /** Root-preserving modifier. Same-unit bounds compare in native binary32 precision;
    * authored values are preserved. Native measure/arrange remains authoritative for actual size. */
   frame(constraints: UiFrameConstraints): UiModifier;
-  /** Selects native row/column flow and clears any grid template on the existing container. */
+  /** Selects native row/column flow and clears any grid template on the existing container.
+   * Direction, alignment and justification use the same aliases as direct inline style. */
   flow(profile: UiFlowProfile): UiModifier;
-  /** Native grid template override; null inherits and 'none' clears. */
+  /** Native grid template override; null inherits and 'none' clears.
+   * Alignment and justification use the same aliases as direct inline style. */
   grid(profile: UiGridProfile): UiModifier;
   /** Sparse placement of this node in its parent grid; does not change its own container flow. */
   gridItem(profile: UiGridItem): UiModifier;
@@ -137,7 +140,8 @@ export declare const layout: Readonly<{
   position(profile: UiPositionProfile): UiModifier;
   /**
    * Sets overflow and its corresponding clip flag on an existing native container.
-   * Use visible/hidden on non-scroll containers, and scroll-x/scroll-y/scroll on scroll nodes.
+   * Use visible/hidden (or clip) on non-scroll containers, and scroll-x/scroll-y/scroll
+   * (or x/y/auto) on scroll nodes. Aliases are normalized before checking node compatibility.
    * Does not replace the node, reset scroll state, override ancestor clips or establish a portal.
    */
   viewport(mode: UiViewportMode): UiModifier;

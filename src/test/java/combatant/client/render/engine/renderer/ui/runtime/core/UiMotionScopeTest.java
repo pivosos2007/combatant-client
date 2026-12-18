@@ -10,6 +10,7 @@ package combatant.client.render.engine.renderer.ui.runtime.core;
 import combatant.client.render.engine.renderer.ui.runtime.animation.UiEasing;
 import combatant.client.render.engine.renderer.ui.runtime.reconcile.UiReconciler;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiStyle;
+import combatant.client.runtime.OwnerScope;
 import combatant.client.runtime.animation.easing.Easing;
 import org.junit.jupiter.api.Test;
 
@@ -129,6 +130,68 @@ class UiMotionScopeTest {
             first.releaseDocument();
             second.releaseDocument();
         }
+    }
+
+    @Test void rejectedTreeKeepsMotionAndCommitCompletesAfterRecoverableMotionDisposalFailure() throws Exception {
+        String a = "@component:4:Test:1:a:";
+        String b = "@component:4:Test:1:b:";
+        String c = "@component:4:Test:1:c:";
+        var runtime = new UiRuntime();
+        runtime.setErrorPolicy(combatant.client.render.engine.renderer.ui.runtime.error.UiErrorPolicy.THROW);
+        try {
+            runtime.setTree(node(a, node(b)));
+            var previous = runtime.root();
+            var previousIdentity = previous.componentIdentities().getFirst();
+            var childIdentity = previous.children().getFirst().componentIdentities().getFirst();
+            var previousOwner = previousIdentity.owner();
+            var childOwner = childIdentity.owner();
+            var disposed = new java.util.concurrent.atomic.AtomicInteger();
+            previousOwner.own(disposed::incrementAndGet);
+            childOwner.own(disposed::incrementAndGet);
+            assertEquals(0f, motion(previous.state(), 0f, 0));
+            assertEquals(0f, motion(previous.state(), 1f, 10));
+            var motionScope = previous.state().ensureMotionScope(10 * MS);
+            // Fault injection into the actual scope's cleanup, without a production test hook.
+            var ownerField = UiMotionScope.class.getDeclaredField("owner");
+            ownerField.setAccessible(true);
+            var motionOwner = (OwnerScope) ownerField.get(motionScope);
+            assertNotNull(motionOwner);
+            var cleanupCalls = new java.util.concurrent.atomic.AtomicInteger();
+            var publicationObserved = new java.util.concurrent.atomic.AtomicBoolean();
+            motionOwner.own(() -> {
+                cleanupCalls.incrementAndGet();
+                publicationObserved.set(!previousIdentity.isMounted() && !childIdentity.isMounted()
+                        && runtime.root() != previous
+                        && runtime.root().componentIdentities().getFirst().isMounted());
+                throw new IllegalStateException("injected motion cleanup failure");
+            });
+
+            var next = node(c);
+            assertFalse(runtime.trySetTree(next, () -> false));
+            assertSame(previous, runtime.root());
+            assertTrue(previousOwner.isActive());
+            assertTrue(childOwner.isActive());
+            assertEquals(0, disposed.get());
+            assertEquals(0, cleanupCalls.get());
+            assertEquals(0.5f, motion(previous.state(), 1f, 510));
+
+            assertTrue(runtime.trySetTree(next, () -> true));
+            assertEquals(c, runtime.root().key());
+            assertTrue(runtime.root().componentIdentities().getFirst().isMounted());
+            assertTrue(publicationObserved.get());
+            assertEquals(1, cleanupCalls.get());
+            assertEquals(2, disposed.get());
+            assertFalse(previousOwner.isActive());
+            assertFalse(childOwner.isActive());
+            assertTrue(motionScope.isClosed());
+            assertFalse(motionOwner.isActive());
+            assertTrue(runtime.diagnostics().counters().lastError().isBlank());
+
+            runtime.setTree(node(a));
+            assertEquals(a, runtime.root().key());
+            assertTrue(runtime.root().componentIdentities().getFirst().isMounted());
+            assertEquals(1, cleanupCalls.get());
+        } finally { runtime.releaseDocument(); }
     }
 
     @Test void staleTimestampAndOverflowingDurationDoNotRewindOrWrap() {

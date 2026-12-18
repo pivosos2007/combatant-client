@@ -12,6 +12,10 @@ import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.render.engine.rhi.RhiStats;
 
+/**
+ * Executes exact copies through the current RenderPearl device's command encoder.
+ * Scaling, format conversion and resolves are refused rather than emulated here.
+ */
 public final class Blaze3dTextureBlitter implements TextureBlitter {
     private final RhiStats stats;
 
@@ -19,6 +23,19 @@ public final class Blaze3dTextureBlitter implements TextureBlitter {
         this.stats = stats;
     }
 
+    /**
+     * {@inheritDoc}
+     *
+     * <p>A null request is refused; missing views or textures and same-texture transfers
+     * are accepted as no-ops. The source must have copy-source usage and the destination
+     * copy-destination usage. The encoder receives only the source view's base mip level;
+     * both RenderPearl 26.3 encoders use that level for both textures. Callers must supply
+     * matching base mip levels and in-bounds regions on the active device.
+     * The GL encoder disables scissor testing; the Vulkan encoder records the copy
+     * and a memory barrier without waiting for completion.
+     *
+     * @throws IllegalStateException if the GL encoder reports a copy error
+     */
     @Override
     public boolean copy(RhiCopyRequest request) {
         if (request == null) return false;

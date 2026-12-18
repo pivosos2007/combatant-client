@@ -7,42 +7,37 @@
 
 package combatant.client.util.schematic.walk;
 
-import java.util.Arrays;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+
 import java.util.function.LongPredicate;
 
-/** A set of packed cells without boxing, usable wherever the walker takes a {@link LongPredicate}. */
+/**
+ * Mutable set of packed cell coordinates with primitive storage, suitable for reuse as a
+ * {@link LongPredicate}. All {@code long} values are valid keys, including zero and
+ * {@link Long#MIN_VALUE}. Instances are not thread-safe.
+ */
 public final class CellSet implements LongPredicate {
 
-    private static final long FREE = Long.MIN_VALUE;
+    private final LongOpenHashSet keys = new LongOpenHashSet(32);
 
-    private long[] keys = new long[64];
-    private int count;
-
-    public CellSet() {
-        Arrays.fill(keys, FREE);
-    }
-
+    /**
+     * Adds a packed cell to this set.
+     *
+     * @param key packed coordinate
+     * @return whether the key was not already present
+     */
     public boolean add(long key) {
-        if ((count + 1) * 2 > keys.length) rehash();
-        int mask = keys.length - 1;
-        for (int i = slot(key, mask); ; i = (i + 1) & mask) {
-            long k = keys[i];
-            if (k == key) return false;
-            if (k == FREE) {
-                keys[i] = key;
-                count++;
-                return true;
-            }
-        }
+        return keys.add(key);
     }
 
+    /**
+     * Tests membership without modifying the set.
+     *
+     * @param key packed coordinate
+     * @return whether the key is present
+     */
     public boolean contains(long key) {
-        int mask = keys.length - 1;
-        for (int i = slot(key, mask); ; i = (i + 1) & mask) {
-            long k = keys[i];
-            if (k == key) return true;
-            if (k == FREE) return false;
-        }
+        return keys.contains(key);
     }
 
     @Override
@@ -51,29 +46,15 @@ public final class CellSet implements LongPredicate {
     }
 
     public int size() {
-        return count;
+        return keys.size();
     }
 
     public boolean isEmpty() {
-        return count == 0;
+        return keys.isEmpty();
     }
 
+    /** Removes all keys while retaining the allocated table for subsequent searches. */
     public void clear() {
-        if (count == 0) return;
-        Arrays.fill(keys, FREE);
-        count = 0;
-    }
-
-    private void rehash() {
-        long[] old = keys;
-        keys = new long[old.length * 2];
-        Arrays.fill(keys, FREE);
-        count = 0;
-        for (long key : old) if (key != FREE) add(key);
-    }
-
-    private static int slot(long key, int mask) {
-        long mixed = key * 0x9E3779B97F4A7C15L;
-        return (int) (mixed ^ mixed >>> 32) & mask;
+        keys.clear();
     }
 }

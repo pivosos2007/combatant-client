@@ -22,7 +22,9 @@ final class UiEffectTargets {
         CAPTURED_SCENE("combatant-ui-glass-source", "UI.glassSource"),
         CURRENT_TARGET_SNAPSHOT("combatant-ui-current-target-snapshot", "UI.currentTargetSnapshot"),
         UI_UNDERLAY("combatant-ui-underlay", "UI.uiUnderlay"),
-        GLASS_OVERLAY("combatant-ui-glass-overlay", "UI.glassOverlay");
+        GLASS_OVERLAY("combatant-ui-glass-overlay", "UI.glassOverlay"),
+        AUXILIARY_TARGET_SNAPSHOT("combatant-ui-auxiliary-target-snapshot", "UI.auxiliaryTargetSnapshot"),
+        COMPOSITE_SOURCE("combatant-ui-composite-source", "UI.compositeSource");
 
         private final String name;
         private final String owner;
@@ -43,12 +45,22 @@ final class UiEffectTargets {
 
         final String key;
         private final String[] levelNames = new String[UiBlurQuality.ULTRA.iterations];
+        private final String fineHorizontal;
+        private final String fineVertical;
 
         Domain(String key) {
             this.key = key;
+            fineHorizontal = "ui-blur-" + key + "-fine-horizontal";
+            fineVertical = "ui-blur-" + key + "-fine-vertical";
             for (int level = 0; level < levelNames.length; level++) {
                 levelNames[level] = "ui-blur-" + key + "-level-" + level;
             }
+        }
+
+        /** Distinct full-size scratch for the two separable passes; neither aliases a pyramid level. */
+        TransientTargetDescriptor fineDescriptor(int width, int height, boolean vertical) {
+            return TransientTargetDescriptor.frame(vertical ? fineVertical : fineHorizontal,
+                    width, height, false, "UiPassCompiler.blur");
         }
 
         TransientTargetDescriptor descriptor(int framebufferWidth, int framebufferHeight, int level) {

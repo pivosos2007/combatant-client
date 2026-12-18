@@ -27,16 +27,21 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Shared, client-session statistics source.
+ * Client-observed statistics accumulated from game ticks and damage packets.
  *
- * <p>Kill credit is based on the last server-confirmed damage source for a player, rather than proximity or a
- * local attack attempt. A play connection is counted when Minecraft obtains a new live client packet listener;
- * server-specific rounds are not guessed from scoreboards or chat text.</p>
+ * <p>Elapsed time includes disconnected time and begins at initialization or {@link #reset()}. A game counts
+ * a newly observed non-null connection by object identity, not a server-defined round. Kill attribution
+ * uses the last observed damage source and a subsequent death observation; it is not an authoritative
+ * server kill counter. Speed history contains up to 100 samples taken during ticks with a player and level.
+ *
+ * <p>Event handlers, snapshots and reset serialize access to tracker state on this instance's monitor.
+ * The monitor does not synchronize access to Minecraft's mutable entities or connection state.
  */
 public final class SessionStatisticsTracker {
     public static final SessionStatisticsTracker INSTANCE = new SessionStatisticsTracker();
 
     private static final int MAX_SPEED_SAMPLES = 100;
+    /** Maximum age of the last observed damage event when attributing a death, in milliseconds. */
     private static final long TARGET_RETENTION_MS = 30_000L;
 
     private final Minecraft mc = Minecraft.getInstance();
@@ -45,6 +50,7 @@ public final class SessionStatisticsTracker {
 
     private long sessionStartedNanos = System.nanoTime();
     private Object activeConnection;
+    /** Index of the oldest retained sample; the count distinguishes empty and full rings. */
     private int speedSampleStart;
     private int speedSampleCount;
     private int gamesPlayed;
@@ -64,8 +70,8 @@ public final class SessionStatisticsTracker {
     }
 
     /**
-     * Captures the server-confirmed last damage source for every tracked player. A later hit from somebody else or
-     * the environment clears our credit before the death transition is observed.
+     * Records the last damage event for any observed non-local player, replacing the entity reference by UUID.
+     * Damage from another source, or a source that cannot be resolved, removes local kill credit for that target.
      */
     @EventHandler
     private synchronized void onPacketReceive(PacketEvent.Receive event) {
@@ -92,6 +98,10 @@ public final class SessionStatisticsTracker {
         tracked.lastDamageAtMs = Util.getMillis();
     }
 
+    /**
+     * Observes connection identity and death transitions, then samples speed and resolves target credits.
+     * Missing player or level clears target references and the local death latch but retains accumulated counts.
+     */
     @EventHandler
     private synchronized void onGameTick(GameTickEvent event) {
         if (mc == null) return;
@@ -122,6 +132,10 @@ public final class SessionStatisticsTracker {
         updateKillCredits(Util.getMillis());
     }
 
+    /**
+     * Captures the current counters, elapsed time and chronological speed history under the tracker monitor.
+     * @return a detached snapshot whose speed list is unmodifiable; no samples yields a zero average
+     */
     public synchronized Snapshot snapshot() {
         List<Float> speeds = new ArrayList<>(speedSampleCount);
         float sum = 0.0f;
@@ -133,10 +147,13 @@ public final class SessionStatisticsTracker {
         float average = speedSampleCount > 0 ? sum / speedSampleCount : 0.0f;
         double kd = deaths == 0 ? kills : kills / (double) deaths;
         long elapsedMs = Math.max(0L, (System.nanoTime() - sessionStartedNanos) / 1_000_000L);
-        return new Snapshot(elapsedMs, gamesPlayed, kills, deaths, kd, average, List.copyOf(speeds));
+        return new Snapshot(elapsedMs, gamesPlayed, kills, deaths, kd, average, speeds);
     }
 
-    /** Resets accumulated values without pretending that the current connection is a newly joined game. */
+    /**
+     * Clears counters, speed history and target credits and restarts the elapsed clock.
+     * Retains the previously observed connection identity and initializes the death latch from the current player.
+     */
     public synchronized void reset() {
         sessionStartedNanos = System.nanoTime();
         speedSampleStart = 0;
@@ -149,6 +166,10 @@ public final class SessionStatisticsTracker {
         trackedTargets.clear();
     }
 
+    /**
+     * Removes candidates without recent damage and counts a dead target once if its last damage was local.
+     * The caller holds the tracker monitor. Both damage timestamps and {@code nowMs} use {@link Util#getMillis()}.
+     */
     private void updateKillCredits(long nowMs) {
         Iterator<Map.Entry<UUID, TrackedTarget>> iterator = trackedTargets.entrySet().iterator();
         while (iterator.hasNext()) {
@@ -167,6 +188,7 @@ public final class SessionStatisticsTracker {
         }
     }
 
+    /** Appends one speed sample, replacing non-finite or negative values with zero and evicting the oldest when full. */
     private void sampleSpeed(float bps) {
         float sample = Float.isFinite(bps) ? Math.max(0.0f, bps) : 0.0f;
         if (speedSampleCount < MAX_SPEED_SAMPLES) {
@@ -179,11 +201,24 @@ public final class SessionStatisticsTracker {
         speedSampleStart = (speedSampleStart + 1) % MAX_SPEED_SAMPLES;
     }
 
+    /** Reads a retained sample by zero-based chronological index; the caller checks the index and holds the monitor. */
     private float sampleAt(int chronologicalIndex) {
         int index = (speedSampleStart + chronologicalIndex) % MAX_SPEED_SAMPLES;
         return speedSamples[index];
     }
 
+    /**
+     * Detached statistics value returned by {@link SessionStatisticsTracker#snapshot()}.
+     * The speed history is structurally immutable, including when constructed directly.
+     *
+     * @param elapsedMs milliseconds since tracker initialization or reset, including disconnected time
+     * @param gamesPlayed observed connection transitions since reset
+     * @param kills deaths attributed to the last observed local damage source
+     * @param deaths observed transitions of the local player into the dead state
+     * @param kd kills divided by deaths, or the kill count when deaths is zero
+     * @param averageBps arithmetic mean of retained speed samples in blocks per second
+     * @param speedSamples chronological speed samples in blocks per second; copied to an unmodifiable list
+     */
     public record Snapshot(long elapsedMs,
                            int gamesPlayed,
                            int kills,
@@ -191,8 +226,18 @@ public final class SessionStatisticsTracker {
                            double kd,
                            float averageBps,
                            List<Float> speedSamples) {
+        /**
+         * Captures the supplied speed history without retaining a mutable list alias.
+         * The scalar statistics are retained as supplied.
+         *
+         * @throws NullPointerException if the speed list or any sample is null
+         */
+        public Snapshot {
+            speedSamples = List.copyOf(speedSamples);
+        }
     }
 
+    /** Latest observed entity reference and damage credit for a candidate UUID; owned by the tracker monitor. */
     private static final class TrackedTarget {
         private Player target;
         private boolean lastDamageBySelf;

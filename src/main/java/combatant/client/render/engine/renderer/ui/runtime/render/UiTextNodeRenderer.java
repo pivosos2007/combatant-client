@@ -10,6 +10,7 @@ package combatant.client.render.engine.renderer.ui.runtime.render;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiBounds;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiEnvironment;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiProps;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiColor;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiStyle;
 import combatant.client.render.engine.text.TextEffectSpec;
@@ -56,7 +57,7 @@ final class UiTextNodeRenderer {
                 ? prepared.layout() : textRenderer.layout(request);
         if (textLayout.lines().isEmpty()) return;
         if (textLayout.multiline()) {
-            renderMultiline(node, bounds, style, context, request, textLayout);
+            renderMultiline(node, bounds, style, context, request, textLayout, textMorph);
             return;
         }
         UiTextRenderer.TextLine line = textLayout.lines().getFirst();
@@ -83,19 +84,10 @@ final class UiTextNodeRenderer {
             textY += textRenderer.lineOffsetY(context.textRenderer(), style);
         } else {
             textX = textX(textLayout.width(), bounds, style);
-            String verticalAlign = node.props().string("verticalAlign", "top").trim().toLowerCase(java.util.Locale.ROOT);
-            float contentHeight = Math.max(0.0f, bounds.height() - style.paddingTop() - style.paddingBottom());
-            float glyphHeight = textLayout.lineHeight();
-            float verticalOffset = switch (verticalAlign) {
-                case "center", "middle" -> (contentHeight - glyphHeight) * 0.5f;
-                case "bottom", "end" -> contentHeight - glyphHeight;
-                default -> 0.0f;
-            };
-            textY = bounds.y() + style.paddingTop() + verticalOffset
+            textY = localTextY(bounds, style, textLayout.height(), node.props())
                     + textRenderer.lineOffsetY(context.textRenderer(), style);
         }
-        textY += node.props().number("textOffsetY", 0.0f)
-                + node.props().number("textMorphOffsetY", 0.0f) * textMorph;
+        textY += paintOffsetY(node.props(), textMorph);
         float textOffsetX = node.props().number("textOffsetX", 0.0f);
         boolean runtimeMarquee = node.props().bool("runtimeMarquee", false);
         // The layout's measured width is capped at the element width. A marquee
@@ -189,7 +181,8 @@ final class UiTextNodeRenderer {
                                  UiStyle style,
                                  UiRenderContext context,
                                  UiTextRenderer.LayoutRequest request,
-                                 UiTextRenderer.TextLayout layout) {
+                                 UiTextRenderer.TextLayout layout,
+                                 float textMorph) {
         float renderScale = context.transform().scale();
         UiVectorSpace vector = context.vectorSpace();
         String coordinateSpace = node.props().string("coordinateSpace", "viewBox").trim().toLowerCase();
@@ -213,11 +206,11 @@ final class UiTextNodeRenderer {
             availableWidth = layout.width();
         } else {
             blockX = bounds.x() + style.paddingLeft();
-            blockY = bounds.y() + style.paddingTop();
+            blockY = localTextY(bounds, style, layout.height(), node.props());
             availableWidth = Math.max(0.0f, bounds.width() - style.paddingX());
         }
         blockY += textRenderer.lineOffsetY(context.textRenderer(), style)
-                + node.props().number("textOffsetY", 0.0f);
+                + paintOffsetY(node.props(), textMorph);
         float textOffsetX = node.props().number("textOffsetX", 0.0f);
 
         int rawColor = UiReactiveVisual.color(
@@ -262,6 +255,27 @@ final class UiTextNodeRenderer {
                 );
             }
         }
+    }
+
+    /**
+     * Positions the entire line box in the padded local content area before glyph leading.
+     * Overflow remains aligned to the requested edge; the caller owns clipping.
+     */
+    static float localTextY(UiBounds bounds, UiStyle style, float textHeight, UiProps props) {
+        float contentHeight = Math.max(0.0f, bounds.height() - style.paddingTop() - style.paddingBottom());
+        String align = props.string("verticalAlign", "top").trim().toLowerCase(java.util.Locale.ROOT);
+        float free = contentHeight - textHeight;
+        float offset = switch (align) {
+            case "center", "middle" -> free * 0.5f;
+            case "bottom", "end" -> free;
+            default -> 0.0f;
+        };
+        return bounds.y() + style.paddingTop() + offset;
+    }
+
+    /** Paint-only translation in logical units, shared by local and vector text. */
+    static float paintOffsetY(UiProps props, float textMorph) {
+        return props.number("textOffsetY", 0.0f) + props.number("textMorphOffsetY", 0.0f) * textMorph;
     }
 
     private static float alignedTextX(float x, float available, float textWidth, String align) {

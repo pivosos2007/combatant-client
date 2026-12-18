@@ -50,9 +50,15 @@ class UiScriptMotionAuthoringTest {
                 });
                 const visibility=motion.transition(catalog,{visible:'fade',hidden:'dim'});
                 const emphasis=motion.transition(catalog,{muted:'dim'});
-                export function render(ctx) { return {type:'text',key:'label',text:'stable'}; }
                 const check=(condition,message)=>{if(!condition)throw Error(message);};
-                let phase=0, target, second;
+                let phase=0, target, second, projected;
+                export function render(ctx) {
+                  // Capture detached host longs; the render transport yields safe numbers.
+                  const {firstToken, secondToken, revision}=ctx.props;
+                  check(typeof firstToken==='number'&&typeof secondToken==='number'&&typeof revision==='number','i64 projection');
+                  projected={firstToken,secondToken,revision};
+                  return {type:'text',key:'label',text:'stable'};
+                }
                 const observations=(state='visible')=>[visibility.observe(target,state),emphasis.observe(second,'muted')];
                 export const animationExchange = motion.exchange(catalog,ctx=>{
                   check(ctx.ready,'motion table not admitted: '+JSON.stringify(ctx.reply,(_,v)=>typeof v==='bigint'?String(v):v));
@@ -60,8 +66,8 @@ class UiScriptMotionAuthoringTest {
                     case 1:
                       check(ctx.transition([])===null,'empty observations consumed writer');
                       // The fixture registers and verifies this target before starting the exchange.
-                      target=ctx.bind({session:ctx.session,token:1n,revision:1n});
-                      second=ctx.bind({session:ctx.session,token:2n,revision:1n});
+                      target=ctx.bind({session:ctx.session,token:projected.firstToken,revision:projected.revision});
+                      second=ctx.bind({session:ctx.session,token:projected.secondToken,revision:projected.revision});
                       check(ctx.transition(observations())===1n,'play request'); break;
                     case 2: {
                       const [a,b]=ctx.reply.records;
@@ -86,7 +92,8 @@ class UiScriptMotionAuthoringTest {
                 });
                 """)), entry);
         var runtime = new UiRuntime();
-        var context = new UiScriptRenderContext(1, 0, 0, 100, 100, UiProps.EMPTY);
+        var context = new UiScriptRenderContext(1, 0, 0, 100, 100,
+                UiProps.fromDetachedSnapshot(Map.of("firstToken", 1L, "secondToken", 2L, "revision", 1L)));
         try (var engine = new JavetUiEngine(); var instance = engine.openInstance()) {
             var result = instance.renderForOwner(module, context, false);
             assertTrue(result.success(), () -> String.valueOf(result.error()));

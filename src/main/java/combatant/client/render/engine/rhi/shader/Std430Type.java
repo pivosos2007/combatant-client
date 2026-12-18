@@ -7,7 +7,11 @@
 
 package combatant.client.render.engine.rhi.shader;
 
-/** Base alignment and occupied byte size for the supported GLSL std430 value types. */
+/**
+ * Base alignment and occupied size, in bytes, of supported GLSL std430 types.
+ * Three-component vectors occupy 12 bytes outside arrays; matrices use column-major
+ * storage with each column aligned as an array element.
+ */
 public enum Std430Type {
     FLOAT(4, 4),
     INT(4, 4),
@@ -47,15 +51,26 @@ public enum Std430Type {
         return alignment;
     }
 
+    /** Returns the occupied byte size outside an enclosing array. */
     public int size() {
         return size;
     }
 
+    /** Returns the byte distance between consecutive array elements, including padding. */
     public int arrayStride() {
         return align(size, alignment);
     }
 
+    /**
+     * Rounds a nonnegative byte count up to a positive alignment.
+     *
+     * @param value nonnegative byte count
+     * @param alignment positive byte alignment
+     * @return the aligned byte count
+     * @throws ArithmeticException if the aligned result exceeds the signed int range
+     */
     static int align(int value, int alignment) {
-        return (value + alignment - 1) / alignment * alignment;
+        int remainder = value % alignment;
+        return remainder == 0 ? value : Math.addExact(value, alignment - remainder);
     }
 }

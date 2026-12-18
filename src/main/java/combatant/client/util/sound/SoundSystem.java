@@ -44,7 +44,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Format-independent OpenAL sound system sharing Minecraft's current audio context.
@@ -59,7 +59,7 @@ public final class SoundSystem {
     private final SoundAcoustics acoustics = new SoundAcoustics(this);
     private final Map<Long, Vec3> customPositions = new ConcurrentHashMap<>();
     private volatile long acousticGeneration;
-    private final AtomicBoolean reapQueued = new AtomicBoolean();
+    private final AtomicReference<Object> reapQueued = new AtomicReference<>();
     private volatile float masterGain = 1.0f;
 
     private final Map<BufferKey, Integer> buffers = new HashMap<>();
@@ -96,17 +96,28 @@ public final class SoundSystem {
         return play(SoundDefinition.direct(resource), options);
     }
 
+    /**
+     * Resolves playback parameters and dispatches the cancellable event on the calling thread.
+     * The accepted parameters are captured before acoustic lookup and audio submission, so
+     * subsequent edits to the event request do not change this playback.
+     * @param definition defaults, or null to refuse playback
+     * @param options per-play overrides, or null for default overrides
+     * @return the admitted playback handle, or a rejected handle if playback is refused
+     * @throws IllegalArgumentException if resolving the gain or pitch produces a non-finite float
+     */
     public SoundInstance play(SoundDefinition definition, SoundOptions options) {
         if (definition == null || !audio.isReady()) return SoundInstance.REJECTED;
         SoundRequest request = SoundRequest.create(definition, options);
         SoundPlayEvent playEvent = Events.BUS.post(new SoundPlayEvent(request));
         if (playEvent != null && playEvent.isCancelled()) return SoundInstance.REJECTED;
-        if (request.gain() <= 0.0f) return SoundInstance.REJECTED;
-        AcousticProfile profile = request.spatial() ? acoustics.initialCustomProfile(request.position()) : null;
-        return audio.call(() -> playOnAudio(definition, request, profile), SoundInstance.REJECTED);
+        SoundRequest.Snapshot accepted = request.snapshot();
+        if (accepted.gain() <= 0.0f) return SoundInstance.REJECTED;
+        AcousticProfile profile = accepted.spatial() ? acoustics.initialCustomProfile(accepted.position()) : null;
+        return audio.call(() -> playOnAudio(accepted, profile), SoundInstance.REJECTED);
     }
 
-    private SoundInstance playOnAudio(SoundDefinition definition, SoundRequest request, AcousticProfile profile) {
+    private SoundInstance playOnAudio(SoundRequest.Snapshot request, AcousticProfile profile) {
+        SoundDefinition definition = request.definition();
         int acquiredSource = 0;
         try {
             reapFinished();
@@ -179,11 +190,20 @@ public final class SoundSystem {
 
     public boolean isReady() { return audio.isReady(); }
 
+    /**
+     * Publishes the configured master gain immediately and schedules an update of active sources.
+     * The audio update uses the latest published value when it executes; it may be skipped if
+     * the audio context is unavailable. Products exceeding the finite float range saturate
+     * at {@link Float#MAX_VALUE} without changing the configured multipliers.
+     * @param gain linear gain multiplier, floored at zero after conversion to float
+     * @throws IllegalArgumentException if gain narrows to a non-finite float
+     */
     public void setMasterGain(double gain) {
-        masterGain = Math.max(0.0f, (float) gain);
+        masterGain = Math.max(0.0f, SoundParameters.finite(gain, "gain"));
         audio.execute(() -> {
+            float currentMasterGain = masterGain;
             for (ActiveSound sound : active.values())
-                AL10.alSourcef(sound.source, AL10.AL_GAIN, masterGain * sound.gain);
+                AL10.alSourcef(sound.source, AL10.AL_GAIN, SoundParameters.effectiveGain(currentMasterGain, sound.gain));
         }, e -> report(SoundErrorEvent.Operation.CONTROL, null, e));
     }
 
@@ -191,14 +211,19 @@ public final class SoundSystem {
 
     public void tick() {
         acoustics.updateCustom(customPositions);
-        if (!audio.isReady() || !reapQueued.compareAndSet(false, true)) return;
-        audio.execute(() -> {
-            try { reapFinished(); }
-            finally { reapQueued.set(false); }
-        }, e -> {
-            reapQueued.set(false);
-            report(SoundErrorEvent.Operation.CONTROL, null, e);
-        });
+        if (!audio.isReady()) return;
+        Object ticket = new Object();
+        if (!reapQueued.compareAndSet(null, ticket)) return;
+        Runnable release = () -> reapQueued.compareAndSet(ticket, null);
+        try {
+            audio.execute(() -> {
+                try { reapFinished(); }
+                finally { release.run(); }
+            }, e -> report(SoundErrorEvent.Operation.CONTROL, null, e), release);
+        } catch (RuntimeException | Error failure) {
+            release.run();
+            throw failure;
+        }
     }
 
     boolean isPlaying(long id) {
@@ -239,26 +264,29 @@ public final class SoundSystem {
     }
 
     boolean setGain(long id, double gain) {
+        float normalizedGain = Math.max(0.0f, SoundParameters.finite(gain, "gain"));
         return audio.call(() -> {
             ActiveSound sound = active.get(id);
             if (sound == null) return false;
-            sound.gain = Math.max(0.0f, (float) gain);
-            AL10.alSourcef(sound.source, AL10.AL_GAIN, masterGain * sound.gain);
+            AL10.alSourcef(sound.source, AL10.AL_GAIN, SoundParameters.effectiveGain(masterGain, normalizedGain));
+            sound.gain = normalizedGain;
             return true;
         }, false);
     }
 
     boolean setPitch(long id, double pitch) {
+        float normalizedPitch = Math.max(0.01f, SoundParameters.finite(pitch, "pitch"));
         return audio.call(() -> {
             ActiveSound sound = active.get(id);
             if (sound == null) return false;
-            AL10.alSourcef(sound.source, AL10.AL_PITCH, Math.max(0.01f, (float) pitch));
+            AL10.alSourcef(sound.source, AL10.AL_PITCH, normalizedPitch);
             return true;
         }, false);
     }
 
     boolean setPosition(long id, Vec3 position) {
         if (position == null) return false;
+        SoundParameters.vector(position, "position");
         AcousticProfile profile = acoustics.initialCustomProfile(position);
         return audio.call(() -> {
             ActiveSound sound = active.get(id);
@@ -366,7 +394,7 @@ public final class SoundSystem {
         sourceCount = 0;
         efxSupported = null;
         efxWarningLogged = false;
-        reapQueued.set(false);
+        reapQueued.set(null);
     }
 
     private int ensureBuffer(Identifier resource, boolean spatial) {
@@ -437,9 +465,9 @@ public final class SoundSystem {
         return reused;
     }
 
-    private EfxBinding configure(int source, int buffer, SoundRequest request) {
+    private EfxBinding configure(int source, int buffer, SoundRequest.Snapshot request) {
         AL10.alSourcei(source, AL10.AL_BUFFER, buffer);
-        AL10.alSourcef(source, AL10.AL_GAIN, masterGain * request.gain());
+        AL10.alSourcef(source, AL10.AL_GAIN, SoundParameters.effectiveGain(masterGain, request.gain()));
         AL10.alSourcef(source, AL10.AL_PITCH, request.pitch());
         AL10.alSourcei(source, AL10.AL_LOOPING, request.looping() ? AL10.AL_TRUE : AL10.AL_FALSE);
         AL10.alSourcei(source, AL10.AL_SOURCE_RELATIVE, request.spatial() ? AL10.AL_FALSE : AL10.AL_TRUE);

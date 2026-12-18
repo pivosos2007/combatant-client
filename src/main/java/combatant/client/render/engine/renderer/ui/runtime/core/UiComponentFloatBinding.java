@@ -36,6 +36,7 @@ public final class UiComponentFloatBinding implements AutoCloseable {
     private float lastPublishedOutput;
     private float lastPublishedSecondOutput;
     private UiComponentIdentity.DoublePairValueCell sizeSource;
+    private boolean scopedScalar;
     private boolean publishing;
     private UiComponentPublicationQueue publicationQueue;
     private boolean publicationPending;
@@ -91,13 +92,31 @@ public final class UiComponentFloatBinding implements AutoCloseable {
         }
     }
 
+    /**
+     * Validates the current output of a prospective scoped scalar without acquiring a
+     * destination, subscription or retained expression key. The owner must repeat validation
+     * at admission because input values can change between preparation and publication.
+     *
+     * @param component mounted component owning the input keys
+     * @param program compiled single-output expression
+     * @param inputs native double state keys in program input order
+     * @param destination typed destination whose unit the output must satisfy
+     * @throws IllegalArgumentException if the program or current output is invalid
+     * @throws IllegalStateException if the component cannot create a scoped expression
+     */
+    public static void validateInitialScalarOutput(UiComponentIdentity component, UiScalarExpression program,
+            List<UiComponentIdentity.StateKey<UiComponentIdentity.DoubleCell>> inputs, UiScalarProperty destination) {
+        var cell = component.scopedScalarExpression(program, inputs);
+        destination.requireSource(cell);
+        finiteFloat(cell.get());
+    }
+
     /** Replaceable pure scalar, scoped by a caller-owned child lifetime. No retained state key
      * or permanent owner-stack entry is created for the private expression cell.
      */
     static UiComponentFloatBinding createScopedScalar(UiRuntime runtime, UiComponentIdentity component,
             UiNode target, UiComponentIdentity.ProgramDoubleCell cell, UiScalarProperty contract,
             combatant.client.runtime.OwnerScope scope) {
-        requireFloat(target, contract.property(), contract);
         UiComponentPublicationQueue.requireAvailable(target, contract.property(), null, null);
         contract.requireSource(cell);
         // Validate the initial output before acquiring a writer or its subscription.
@@ -105,6 +124,7 @@ public final class UiComponentFloatBinding implements AutoCloseable {
         var receipt = cell.subscribe(scope);
         var binding = new UiComponentFloatBinding(runtime, component, target, cell, receipt,
                 contract.property(), contract, cell::get);
+        binding.scopedScalar = true;
         try { return scope.own(binding); }
         catch (RuntimeException | Error failure) {
             binding.close();
@@ -137,6 +157,7 @@ public final class UiComponentFloatBinding implements AutoCloseable {
         var subscription = cell.subscribe(scope);
         var successor = new UiComponentFloatBinding(runtime, component, target, cell, subscription,
                 property, contract, cell::get);
+        successor.scopedScalar = true;
         try {
             successor.predecessor = this;
             reservedSuccessor = successor;
@@ -149,33 +170,107 @@ public final class UiComponentFloatBinding implements AutoCloseable {
         }
     }
 
-    /** Validates a reserved destination and reserves pending publication work without retiring
-     * the predecessor. Call on the document owner thread, outside publication draining.
+    /** Validates a reserved destination, evaluates its current output and reserves pending
+     * publication work without retiring the predecessor. Call on the document owner thread,
+     * outside publication draining. The returned transfer is only valid for this owner turn.
+     *
+     * @return a prepared transfer for this exact reservation, state revision and prop storage
+     * @throws IllegalStateException if the reservation, owner or target is stale
+     * @throws IllegalArgumentException if the destination or current output is invalid
      */
-    public void prepareReservedReplacement(UiComponentFloatBinding successor) {
+    public PreparedTransfer prepareReservedReplacement(UiComponentFloatBinding successor) {
+        validateReservedReplacement(successor);
+        // A dormant successor may have received new inputs since reservation.
+        finiteFloat(successor.projection.getAsDouble());
+        // Reserve pending work before retiring the previous receipt. A drain may have
+        // skipped the dormant successor since it was registered.
+        publicationQueue.prepareActivation(successor);
+        return new PreparedTransfer(this, successor, component.revision(), successor.node.props());
+    }
+
+    private void validateReservedReplacement(UiComponentFloatBinding successor) {
         checkThread();
         if (successor == null || successor != reservedSuccessor || successor.predecessor != this
                 || !isActive() || publishing || publicationQueue == null
                 || successor.publicationQueue != publicationQueue || successor.receipt == null
                 || !successor.receipt.isActive())
             throw new IllegalStateException("Scalar replacement reservation stale");
-        var queue = publicationQueue;
-        queue.requireIdle();
-        requireUnchangedAdmission(runtime, component, successor.treeRevision);
-        if (runtime.componentStateRoot(component) != successor.node)
+        publicationQueue.requireIdle();
+        // Unlike registration or ordinary publication, an existing reservation may be
+        // validated at the terminal native journal boundary, before the tree revision advances.
+        if (!runtime.canTransferPreparedScalar() || runtime.treeRevision() != successor.treeRevision
+                || !component.acceptsInput())
+            throw new IllegalStateException("Scalar replacement changed during transfer");
+        if (!successor.node.componentIdentities().contains(component)
+                || !runtime.isScalarReservationTargetCurrent(successor.node, component.instanceId()))
             throw new IllegalStateException("Scalar replacement target changed");
-        // Native props can be replaced without changing the document tree revision.
         requireFloat(successor.node, successor.property, successor.contract);
-        // A dormant successor may have received new inputs since reservation.
-        finiteFloat(successor.projection.getAsDouble());
-        // Reserve pending work before retiring the previous receipt. A drain may have
-        // skipped the dormant successor since it was registered.
-        queue.prepareActivation(successor);
     }
 
-    /** Transfers after reservation validation; pending queue capacity is reserved before retirement. */
+    /** A prepared scalar transfer. The owner must prepare the complete batch before committing
+     * any transfer, without intervening state/tree mutations or publication drains. This token
+     * neither owns nor extends the reservation lifetime; close the successor to abort.
+     */
+    public static final class PreparedTransfer {
+        private UiComponentFloatBinding previous, next;
+        private UiProps storage;
+        private final long componentRevision;
+
+        private PreparedTransfer(UiComponentFloatBinding previous, UiComponentFloatBinding next,
+                                 long componentRevision, UiProps storage) {
+            this.previous = previous;
+            this.next = next;
+            this.componentRevision = componentRevision;
+            this.storage = storage;
+        }
+
+        /**
+         * Checks the exact prepared receipt, component revision and prop storage without
+         * consuming the token or transferring the destination. Batch owners use this after
+         * their final admission predicate and before committing any transfer. No expression
+         * evaluation or publication work is performed here.
+         *
+         * @throws IllegalStateException if already consumed or preparation has been invalidated
+         * @throws IllegalArgumentException if the destination is no longer a valid finite float
+         */
+        public void validateCurrent() {
+            var predecessor = previous;
+            var successor = next;
+            if (predecessor == null) throw new IllegalStateException("Scalar transfer already consumed");
+            predecessor.validateReservedReplacement(successor);
+            if (predecessor.component.revision() != componentRevision || successor.node.props() != storage
+                    || !successor.publicationPending())
+                throw new IllegalStateException("Scalar transfer preparation changed");
+        }
+
+        /** Transfers the prepared receipt without evaluating its expression again or allocating
+         * publication work. A stale token leaves the predecessor active.
+         *
+         * @throws IllegalStateException if already consumed or preparation has been invalidated
+         * @throws IllegalArgumentException if the destination is no longer a valid finite float
+         */
+        public void commit() {
+            var predecessor = previous;
+            var successor = next;
+            if (predecessor == null) throw new IllegalStateException("Scalar transfer already consumed");
+            predecessor.checkThread();
+            // Every owner-side attempt consumes the token, including rejection.
+            try {
+                validateCurrent();
+            } finally {
+                previous = next = null;
+                storage = null;
+            }
+            predecessor.transferReservedReplacement(successor);
+        }
+    }
+
+    /** Validates and transfers a single reservation in the same owner turn. */
     public void commitReservedReplacement(UiComponentFloatBinding successor) {
-        prepareReservedReplacement(successor);
+        prepareReservedReplacement(successor).commit();
+    }
+
+    private void transferReservedReplacement(UiComponentFloatBinding successor) {
         if (slot >= 0 && source instanceof UiComponentIdentity.ProgramDoubleCell && !source.dependsOnHostOperator()) {
             // Preserve the last accepted destination across transfer, without acknowledging the new input receipt.
             successor.node = node;
@@ -240,7 +335,9 @@ public final class UiComponentFloatBinding implements AutoCloseable {
         requireUnchangedAdmission(runtime, component, treeRevision);
         if (runtime.componentStateRoot(component) != node)
             throw new IllegalStateException("UI property binding target changed during admission");
-        requireFloat(node, property, contract);
+        // A scoped writer may reserve a destination introduced by the pending document.
+        // Immediate scoped bindings validate it on entry, staged ones at candidate commit.
+        if (!scopedScalar || predecessor != null) requireFloat(node, property, contract);
         if (sizeSource != null) {
             var height = UiScalarProperty.INTRINSIC_HEIGHT;
             requireFloat(node, height.property(), height);
@@ -285,6 +382,20 @@ public final class UiComponentFloatBinding implements AutoCloseable {
     public boolean isActive() {
         checkThread();
         return predecessor == null && receipt != null && receipt.isActive();
+    }
+
+    /** Reconciliation-only: bridge the effective value of a live scoped writer into fresh
+     * candidate storage. Do not evaluate the program or acknowledge an input revision. A dormant
+     * successor, retired writer or incompatible destination must not modify the candidate.
+     */
+    void preserveScopedOutput(UiNode target, UiProps previous) {
+        if (!scopedScalar || !isActive() || slot < 0) return;
+        if (contract != UiScalarProperty.RUNTIME_OPACITY
+                && !UiPropLayoutDependency.affectsLayout(target.type(), property)) return;
+        if (!(previous.get(property) instanceof Float effective) || !Float.isFinite(effective)
+                || !(target.props().get(property) instanceof Number authored)
+                || !Float.isFinite(authored.floatValue())) return;
+        target.stageScopedScalar(property, effective);
     }
 
     /** Publishes only on a pending revision or new native storage. Returns actual value change.

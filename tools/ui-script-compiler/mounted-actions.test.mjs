@@ -44,6 +44,6 @@ for (const options of [null, [], 1, '1', true, () => {}, new Date(), Object.crea
   reject(() => actions.mounted('open', options));
 }
 let reads = 0;
-eq(actions.mounted('open', { get hops() { reads++; return 3; }, get argument() { reads++; return 'id'; } }), '@mounted.3.open:id');
-eq(reads, 2);
+reject(() => actions.mounted('open', { get hops() { reads++; return 3; }, get argument() { reads++; return 'id'; } }));
+eq(reads, 0);
 console.log(`Mounted action reference assertions: ${assertions}`);

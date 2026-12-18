@@ -5,7 +5,12 @@
  */
 package combatant.client.render.engine.text;
 
-/** Append-only packing for lazy rasterized glyph IDs within one reserved atlas region. */
+/**
+ * Owner-local shelf allocator for lazy glyph rasters, with coordinates in atlas texels.
+ * Allocations are append-only and never relocate earlier glyphs; exhaustion requires a caller
+ * fallback rather than recycling individual rectangles. The allocator neither writes pixels
+ * nor owns the texture. Callers must serialize placement and dirty-region consumption.
+ */
 final class GlyphAtlasAllocator {
     private final int width;
     private final int height;
@@ -17,6 +22,12 @@ final class GlyphAtlasAllocator {
     private int dirtyRight;
     private int dirtyBottom;
 
+    /**
+     * @param width atlas width in texels
+     * @param height atlas height in texels
+     * @param firstRow start of the reserved dynamic region; placement starts one texel below it
+     * @throws IllegalArgumentException if either extent is below four or the row is outside the atlas
+     */
     GlyphAtlasAllocator(int width, int height, int firstRow) {
         if (width < 4 || height < 4 || firstRow < 0 || firstRow >= height)
             throw new IllegalArgumentException("Invalid glyph atlas dimensions");
@@ -25,6 +36,13 @@ final class GlyphAtlasAllocator {
         this.y = firstRow + 1;
     }
 
+    /**
+     * Reserves a positive raster extent, leaving two texels between adjacent reservations.
+     * Successful placement extends the dirty bounding rectangle immediately, before pixel writes.
+     * A rejected placement leaves the cursor and dirty bounds unchanged. Extent arithmetic assumes
+     * normal bounded atlas dimensions and raster sizes; it is not an arbitrary-int overflow guard.
+     * @return the reserved raster origin, or null when the dimensions do not fit
+     */
     Rect place(int glyphWidth, int glyphHeight) {
         if (glyphWidth <= 0 || glyphHeight <= 0 || glyphWidth + 2 > width || glyphHeight + 2 > height)
             return null;
@@ -47,6 +65,11 @@ final class GlyphAtlasAllocator {
         return new Rect(nextX, nextY);
     }
 
+    /**
+     * Consumes the union bounding rectangle of reservations since the last call, excluding
+     * padding outside that union. Returns null when no reservation is pending. Consumption
+     * resets the tracking immediately, independently of whether a subsequent upload succeeds.
+     */
     Region takeDirty() {
         if (dirtyLeft == Integer.MAX_VALUE) return null;
         Region result = new Region(dirtyLeft, dirtyTop,

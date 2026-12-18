@@ -46,8 +46,20 @@ public final class UiMaterialComponent {
                     + instance.definition().key().id());
     }
 
-    /** Document-owned ingress. Resolve metadata during encoding, before any batch is recorded.
-     * Keep the deferred instance in the document; an unavailable input emits no draw this frame. */
+    /**
+     * Creates a content draw operation bound to the current document for textured shader materials.
+     *
+     * <p>Each encoding resolves the original texture requests in that document. If the access
+     * changes registries or any request cannot be bound, no material draw is recorded.
+     * GPU texture leases are acquired later, during presentation.
+     * @param geometry the content coverage geometry
+     * @param paint the content paint
+     * @param instance the validated CPU material instance
+     * @param access the document's texture access
+     * @return the material draw operation
+     * @throws IllegalArgumentException if the instance requires an explicit backdrop
+     * @throws NullPointerException if a required argument or textured material registry is null
+     */
     public static UiDrawOperation material(UiShape geometry, UiPaint paint,
             UiMaterialContract.Instance<? extends UiMaterialSpec.Content> instance,
             UiAssetTextureAccess access) {
@@ -55,11 +67,12 @@ public final class UiMaterialComponent {
         requireContent(geometry, paint, instance);
         if (!(instance.value() instanceof UiShaderMaterialSpec shader) || shader.textures().isEmpty())
             return materialPrimitive(geometry, paint, instance.value());
+        var registry = java.util.Objects.requireNonNull(access.registry(), "texture registry");
         return context -> {
-            var bound = shader.bindTextures(access);
-            if (bound == null) {
+            var bound = access.registry() == registry ? shader.bindTextures(access) : null;
+            if (bound == null || access.registry() != registry) {
                 DebugLog.warnOnce("ui.material.texture.unavailable." + instance.definition().key().id(),
-                        "[UI] Material {} not drawn: unavailable document texture binding",
+                        "[UI] Material {} not drawn: unavailable or foreign document texture binding",
                         instance.definition().key().id());
                 return;
             }

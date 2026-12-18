@@ -125,10 +125,34 @@ public final class UiActionRegistry {
 
     /** Resolves optional input lifecycle only through the exact current mounted capture. */
     public UiControlLifecycle controlLifecycle(CapturedAction captured, UiNode origin) {
-        if (dispatchSuspended || captured == null || captured.registry != captureIdentity
+        return dispatchSuspended ? null : resolveControlLifecycle(captured, origin);
+    }
+
+    /** Identity-only check for an existing mounted gesture, including during committed-tree pruning.
+     * Does not expose a lifecycle or authorize dispatch while the registry is suspended.
+     */
+    public boolean isCurrentControl(CapturedAction captured, UiNode origin, UiControlLifecycle expected) {
+        return expected != null && expected == resolveControlLifecycle(captured, origin);
+    }
+
+    private UiControlLifecycle resolveControlLifecycle(CapturedAction captured, UiNode origin) {
+        if (captured == null || captured.registry != captureIdentity
                 || captured.mountedKey == null || origin == null) return null;
         Entry entry = resolve(captured.raw, captured.ref, origin);
         return entry != null && entry.id == captured.id && active(entry) ? entry.control : null;
+    }
+
+    /** Revokes the exact mounted registration whose control failed cancellation, even if its
+     * origin is no longer input-eligible. A synchronous replacement is never removed.
+     * Owner thread only; no action or lifecycle callback is invoked.
+     */
+    public void revokeFailedControl(CapturedAction captured, UiControlLifecycle expected) {
+        if (captured == null || captured.registry != captureIdentity || captured.mountedKey == null
+                || expected == null) return;
+        Entry entry = actions.get(captured.mountedKey);
+        if (entry == null || entry.id != captured.id || entry.control != expected) return;
+        entry.scope.checkThread();
+        actions.remove(captured.mountedKey);
     }
 
     public boolean dispatchCaptured(CapturedAction captured, UiActionContext baseContext) {

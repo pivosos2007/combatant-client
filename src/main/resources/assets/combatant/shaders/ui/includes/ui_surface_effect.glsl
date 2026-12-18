@@ -38,6 +38,11 @@ layout(std140) uniform UIEffectState {
 #define COMBATANT_RESPONSE_COVERAGE(word, terms, pos) combatantCoverageProgram(uEffectTable, (word), (terms), (pos))
 #endif
 
+// Operation parameters are packed 0xRRGGBB in display space, without alpha.
+vec3 combatantResponseRgb(uint rgb) {
+    return vec3(float((rgb >> 16u) & 255u), float((rgb >> 8u) & 255u), float(rgb & 255u)) / 255.0;
+}
+
 // The ordinary UI graphics path uses the same top-left mapping as analytic clipping.
 // The descriptor explicitly selects straight or premultiplied display-space color.
 vec4 combatantApplySurfaceEffect(vec4 source) {
@@ -55,9 +60,11 @@ vec4 combatantApplySurfaceEffect(vec4 source) {
         int terms = int(COMBATANT_RESPONSE_WORD(word, 1));
         uint rgb = COMBATANT_RESPONSE_WORD(word, 2);
         float value = uintBitsToFloat(COMBATANT_RESPONSE_WORD(word, 3));
-        float coverage = COMBATANT_RESPONSE_COVERAGE(word + 4, terms, logicalPosition);
+        // Duotone and Solarize have a second four-word parameter block, before the field.
+        int headerWords = (op == 8u || op == 9u) ? 8 : 4;
+        float coverage = COMBATANT_RESPONSE_COVERAGE(word + headerWords, terms, logicalPosition);
         if (op == 1u) {
-            vec3 target = vec3(float((rgb >> 16u) & 255u), float((rgb >> 8u) & 255u), float(rgb & 255u)) / 255.0;
+            vec3 target = combatantResponseRgb(rgb);
 #ifdef COMBATANT_SURFACE_EFFECT_PREMULTIPLIED
             // The target color is straight RGB; convert with the current source alpha.
             // No unpremultiply/division, including zero-alpha pixels and clipped edges.
@@ -87,8 +94,37 @@ vec4 combatantApplySurfaceEffect(vec4 source) {
                             : op == 5u ? 0.5 * limit : 0.0;
                 source.rgb = clamp(vec3(pivot) + (source.rgb - vec3(pivot)) * factor, vec3(0.0), vec3(limit));
             }
+        } else if (op >= 7u && op <= 9u) {
+            float strength = coverage * value;
+#ifdef COMBATANT_SURFACE_EFFECT_PREMULTIPLIED
+            float limit = source.a;
+#else
+            float limit = 1.0;
+#endif
+            // Work in the admitted display-RGB representation. A transparent premultiplied
+            // fragment cannot emit RGB; never divide by zero. No destination texture is read.
+            if (strength > 0.0 && limit > 0.0) {
+                vec3 inverted = vec3(limit) - source.rgb;
+                if (op == 7u) {
+                    source.rgb = mix(source.rgb, inverted, strength);
+                } else if (op == 8u) {
+                    float gray = clamp(dot(source.rgb / limit, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+                    vec3 shadow = combatantResponseRgb(rgb);
+                    vec3 highlight = combatantResponseRgb(COMBATANT_RESPONSE_WORD(word, 4));
+                    source.rgb = mix(source.rgb, mix(shadow, highlight, gray) * limit, strength);
+                } else {
+                    float threshold = uintBitsToFloat(rgb);
+                    float softness = uintBitsToFloat(COMBATANT_RESPONSE_WORD(word, 4));
+                    float low = threshold - softness;
+                    float high = threshold + softness;
+                    vec3 normalized = source.rgb / limit;
+                    vec3 gate = high <= low ? step(vec3(threshold), normalized)
+                            : smoothstep(vec3(low), vec3(high), normalized);
+                    source.rgb = mix(source.rgb, inverted, gate * strength);
+                }
+            }
         }
-        word += 4 + terms * COMBATANT_FIELD_RECORD_WORDS;
+        word += headerWords + terms * COMBATANT_FIELD_RECORD_WORDS;
     }
     return source;
 }

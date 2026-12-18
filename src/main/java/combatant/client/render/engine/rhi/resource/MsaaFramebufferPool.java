@@ -19,17 +19,24 @@ import java.util.Map;
 import java.util.Queue;
 
 /**
- * Physical pool for multisampled transient render targets.
+ * Owns multisampled frame-scoped targets separately from the single-sample {@link FramebufferPool}.
  *
- * <p>{@link FramebufferPool} owns single-sample {@code TextureTarget}s. Mojang's TextureTarget
- * cannot honestly represent Combatant's backend-created multisample color/S8 topology, so MSAA
- * stays a separate physical pool while sharing the same {@link TransientTargetDescriptor}
- * lifetime/compatibility contract.</p>
+ * <p>Access is confined to the render thread. Logical bindings last until frame sealing or
+ * invalidation. Physical targets are reused only after their submission fence completes and
+ * are retired through the owning backend. Callers borrow the targets and must not destroy them.
+ * Compatibility is keyed by the requested descriptor, while payload accounting uses the actual
+ * sample count reported by the allocated framebuffer.
  */
 public final class MsaaFramebufferPool implements AutoCloseable {
+    /**
+     * Maximum count of completed reusable targets retained after idle trimming.
+     */
     private static final int MAX_IDLE_TARGETS = Math.max(
             2, Integer.getInteger("combatant.rhi.transientMsaaTargets", 16)
     );
+    /**
+     * Estimated payload budget in bytes for reusable targets, not a bound on total allocations.
+     */
     private static final long MAX_IDLE_BYTES = Math.max(
             16L * 1024L * 1024L,
             Long.getLong("combatant.rhi.transientMsaaBytes", 256L * 1024L * 1024L)
@@ -57,6 +64,16 @@ public final class MsaaFramebufferPool implements AutoCloseable {
         this.retirement = retirement;
     }
 
+    /**
+     * Acquires the multisampled target for a logical allocation in the current frame.
+     * Existing compatible logical bindings are returned unchanged; otherwise a completed target
+     * is reused or a new target is created. The pool does not clear attachment contents.
+     *
+     * @param descriptor FRAME requirements with a requested sample count greater than one
+     * @return borrowed target, valid until frame sealing or invalidation
+     * @throws IllegalArgumentException for null, non-FRAME, single-sample or unsupported color requirements
+     * @throws IllegalStateException if a live logical binding has incompatible requirements
+     */
     public MsaaFramebuffer acquireFrameTransient(TransientTargetDescriptor descriptor) {
         if (descriptor == null) throw new IllegalArgumentException("descriptor");
         if (descriptor.lifetime() != TransientTargetDescriptor.Lifetime.FRAME) {
@@ -115,6 +132,9 @@ public final class MsaaFramebufferPool implements AutoCloseable {
         return target;
     }
 
+    /**
+     * Detaches any unsealed frame targets, reclaims completed batches and resets frame-local counters.
+     */
     public void beginFrame() {
         // Recover if an exceptional presentation path skipped the previous frame tail.
         deferFrameTransients();
@@ -125,10 +145,16 @@ public final class MsaaFramebufferPool implements AutoCloseable {
         peakFrameLive = frameLive.size();
     }
 
+    /**
+     * Returns whether live frame targets or deferred allocations still need a submission fence.
+     */
     boolean hasUnsealedFrameTargets() {
         return !frameLive.isEmpty() || awaitingReuse.hasPending();
     }
 
+    /**
+     * Ends live logical bindings and pins their targets until a covering submission fence is sealed.
+     */
     private void deferFrameTransients() {
         if (frameLive.isEmpty()) return;
         for (FrameTransient allocation : frameLive.values()) {
@@ -139,16 +165,27 @@ public final class MsaaFramebufferPool implements AutoCloseable {
         frameLive.clear();
     }
 
+    /**
+     * Transfers current and previously unsealed frame targets to a retained submission fence.
+     *
+     * @param fence owning backend fence covering their last submitted use
+     */
     void sealFrameTargets(Blaze3dFrameFence fence) {
         deferFrameTransients();
         awaitingReuse.seal(fence);
     }
 
+    /**
+     * Reclaims completed allocations in submission order without waiting, then trims the idle cache.
+     */
     void reclaimFrameTransients() {
         awaitingReuse.reclaim(this::makeAvailable);
         trimIdle();
     }
 
+    /**
+     * Publishes a completed target to the compatibility queue and moves its accounting to reusable.
+     */
     private void makeAvailable(FrameTransient allocation) {
         String key = allocation.descriptor.compatibilityKey();
         available.computeIfAbsent(key, ignored -> new ArrayDeque<>()).add(allocation.target);
@@ -158,6 +195,9 @@ public final class MsaaFramebufferPool implements AutoCloseable {
         idleBytes += memory.bytes(allocation.target);
     }
 
+    /**
+     * Retires oldest reusable targets until both idle count and estimated-byte budgets are satisfied.
+     */
     private void trimIdle() {
         while (lru.size() > MAX_IDLE_TARGETS || idleBytes > MAX_IDLE_BYTES) {
             MsaaFramebuffer target = lru.pollFirst();
@@ -175,10 +215,16 @@ public final class MsaaFramebufferPool implements AutoCloseable {
         }
     }
 
+    /**
+     * Detaches all frame bindings and reusable targets into deferred retirement without waiting for GPU completion.
+     */
     public void invalidate() {
         closeTargets();
     }
 
+    /**
+     * Transfers live, pending, sealed and idle targets to the retirement queue and clears their pool indexes.
+     */
     private void closeTargets() {
         for (FrameTransient allocation : frameLive.values()) {
             retireTarget(allocation.target);
@@ -197,6 +243,10 @@ public final class MsaaFramebufferPool implements AutoCloseable {
         idleBytes = 0L;
     }
 
+    /**
+     * Queues destruction after marking the target retired; accounting and leak tracking are removed
+     * when the callback executes, even if buffer destruction fails.
+     */
     private void retireTarget(MsaaFramebuffer target) {
         memory.retire(target);
         retirement.retire(() -> {
@@ -209,48 +259,81 @@ public final class MsaaFramebufferPool implements AutoCloseable {
         });
     }
 
+    /**
+     * Returns estimated attachment payload across active, pinned, reusable and retired targets.
+     */
     FramebufferMemorySnapshot memorySnapshot() {
         return memory.snapshot();
     }
 
+    /**
+     * Returns the number of live logical frame bindings, excluding pinned and reusable targets.
+     */
     public int activeFrameTransientCount() {
         return frameLive.size();
     }
 
+    /**
+     * Returns the number of live, pending, sealed and reusable targets, excluding retired ones.
+     */
     public int pooledCount() {
         int total = frameLive.size() + awaitingReuse.size();
         for (Queue<MsaaFramebuffer> queue : available.values()) total += queue.size();
         return total;
     }
 
+    /**
+     * Returns new logical acquisitions since the last frame reset, excluding repeated lookups.
+     */
     public long acquires() {
         return acquires;
     }
 
+    /**
+     * Returns acquisitions from the completed idle cache since the last frame reset.
+     */
     public long reuses() {
         return reuses;
     }
 
+    /**
+     * Returns frame targets detached into pending reuse since the last frame reset, not physical destructions.
+     */
     public long releases() {
         return releases;
     }
 
+    /**
+     * Returns cumulative allocations of new physical targets.
+     */
     public long creates() {
         return creates;
     }
 
+    /**
+     * Returns cumulative removals of reusable targets by idle trimming.
+     */
     public long evictions() {
         return evictions;
     }
 
+    /**
+     * Returns the maximum simultaneous live logical bindings since the last frame reset.
+     */
     public int peakFrameLive() {
         return peakFrameLive;
     }
 
+    /**
+     * Returns estimated bytes of completed reusable targets, excluding targets awaiting retirement.
+     */
     public long idleBytes() {
         return idleBytes;
     }
 
+    /**
+     * Detaches all pooled targets for deferred destruction; the caller must arrange terminal GPU quiescence.
+     */
     @Override
     public void close() {
         closeTargets();

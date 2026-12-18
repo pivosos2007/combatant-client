@@ -12,21 +12,53 @@ import org.slf4j.LoggerFactory;
 
 import java.util.Arrays;
 import java.util.IllegalFormatException;
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Objects;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
 
+/**
+ * Process-wide diagnostic logging with mode-based admission before dispatch to SLF4J.
+ *
+ * <p>Errors are admitted in every mode except {@link DebugMode#OFF}; warnings are also
+ * suppressed in {@link DebugMode#ERROR_ONLY}. General, configuration, render-thread and
+ * server messages require the corresponding mode or {@link DebugMode#ALL}. The render-thread
+ * branch categorizes messages; it neither checks thread identity nor transfers execution.
+ * The logging backend may independently filter admitted messages.</p>
+ *
+ * <p>One-shot keys and state histories occupy two separate, process-wide namespaces shared
+ * across branches and severities. Each retains at most 4096 entries in least-recently-used
+ * order, independent of mode changes. Eviction permits a key to be observed again as new.
+ * These are entry-count limits, not byte limits. A null key shares the literal {@code <null>} key.
+ * One-shot methods reserve a key only after passing mode admission, but before formatting
+ * or backend dispatch. A failed or backend-filtered dispatch still consumes the key while retained.
+ * State changes are detected by the result of {@link String#valueOf(Object)}, not object identity
+ * or equality. A non-null state must return non-null text from its {@code toString()} method.
+ * State history is updated even for suppressed calls; mode changes do not replay messages.
+ * Each logging operation captures its admission decision once, before history updates or
+ * formatting. An admitted operation may dispatch after a concurrent mode change; a suppressed
+ * operation does not become admitted retroactively. History updates are serialized within each
+ * namespace, but backend dispatch is outside the history lock and need not follow history order.</p>
+ *
+ * <p>Message methods accept SLF4J-style {@code {}} placeholders or a legacy printf pattern.
+ * An unescaped SLF4J placeholder takes precedence over legacy formatting. A null argument array
+ * is treated as empty; an admitted message must not be null. Formatting and dispatch occur
+ * on the calling thread.</p>
+ */
 public enum DebugLog {
     ;
 
     private static final Logger LOGGER = LoggerFactory.getLogger("Combatant");
     private static final String ROOT_PREFIX = "[Combatant][Debug] ";
-    private static final Set<String> ONCE_KEYS = ConcurrentHashMap.newKeySet();
-    private static final ConcurrentMap<String, String> LAST_STATES = new ConcurrentHashMap<>();
+    private static final int HISTORY_LIMIT = 4096;
+    private static final History<Boolean> ONCE_KEYS = new History<>(HISTORY_LIMIT);
+    private static final History<String> LAST_STATES = new History<>(HISTORY_LIMIT);
     private static volatile DebugMode mode = DebugMode.OFF;
 
+    /**
+     * Changes the diagnostic admission policy without resetting one-shot keys or state histories.
+     * Operations that already captured admission retain their decision.
+     * @param mode the new mode, or {@code null} to disable diagnostics
+     */
     public static void setMode(DebugMode mode) {
         DebugLog.mode = mode == null ? DebugMode.OFF : mode;
     }
@@ -35,130 +67,276 @@ public enum DebugLog {
         return mode;
     }
 
+    /**
+     * Returns whether at least error diagnostics are admitted by the current mode.
+     * @return {@code true} unless the mode is off; independent of backend log levels
+     */
     public static boolean isEnabled() {
         return mode != DebugMode.OFF;
     }
 
+    /** Returns whether the server-specific mode is selected, not whether server messages are enabled. */
     public static boolean serverOnly() {
         return mode == DebugMode.SERVERDEBUG;
     }
 
+    /** Returns whether the render-thread branch is admitted by the current mode. */
     public static boolean isRenderThreadDebugEnabled() {
-        return branchEnabled(Branch.RENDER_THREAD);
+        return branchEnabled(mode, Branch.RENDER_THREAD);
     }
 
+    /** Returns whether the configuration branch is admitted by the current mode. */
     public static boolean isConfigDebugEnabled() {
-        return branchEnabled(Branch.CONFIG);
+        return branchEnabled(mode, Branch.CONFIG);
     }
 
     /**
-     * General debug-level message using SLF4J-style <code>{}</code> placeholders.
-     * Legacy printf-style placeholders remain accepted for existing call sites.
+     * Submits a general message at the backend DEBUG level.
+     * @param message the diagnostic pattern
+     * @param args the formatting arguments, optionally ending in a throwable
+     * @throws NullPointerException if the message is null and admitted
      */
     public static void debug(String message, Object... args) {
         logInfo(LogLevel.DEBUG, Branch.GENERAL, "", message, args);
     }
 
     /**
-     * General info-level message using SLF4J-style <code>{}</code> placeholders.
-     * Legacy printf-style placeholders remain accepted for existing call sites.
+     * Submits a general message at the backend INFO level.
+     * @param message the diagnostic pattern
+     * @param args the formatting arguments, optionally ending in a throwable
+     * @throws NullPointerException if the message is null and admitted
      */
     public static void info(String message, Object... args) {
         logInfo(LogLevel.INFO, Branch.GENERAL, "", message, args);
     }
 
+    /**
+     * Submits a configuration diagnostic at INFO.
+     * @param message the diagnostic pattern
+     * @param args the formatting arguments, optionally ending in a throwable
+     * @throws NullPointerException if the message is null and admitted
+     */
     public static void config(String message, Object... args) {
         logInfo(LogLevel.INFO, Branch.CONFIG, "[CONFIG] ", message, args);
     }
 
+    /**
+     * Submits a render-category diagnostic at INFO, on the calling thread.
+     * @param message the diagnostic pattern
+     * @param args the formatting arguments, optionally ending in a throwable
+     * @throws NullPointerException if the message is null and admitted
+     */
     public static void renderThread(String message, Object... args) {
         logInfo(LogLevel.INFO, Branch.RENDER_THREAD, "[RENDER] ", message, args);
     }
 
+    /**
+     * Submits a server-category diagnostic at INFO.
+     * @param message the diagnostic pattern
+     * @param args the formatting arguments, optionally ending in a throwable
+     * @throws NullPointerException if the message is null and admitted
+     */
     public static void server(String message, Object... args) {
         logInfo(LogLevel.INFO, Branch.SERVER, "[SERVER] ", message, args);
     }
 
+    /**
+     * Submits a warning unless warnings are disabled by the mode.
+     * @param message the diagnostic pattern
+     * @param args the formatting arguments, optionally ending in a throwable
+     * @throws NullPointerException if the message is null and admitted
+     */
     public static void warn(String message, Object... args) {
-        if (!warnEnabled()) return;
+        if (!admitted(LogLevel.WARN, Branch.GENERAL)) return;
         log(LogLevel.WARN, "[WARN] ", message, args);
     }
 
     /**
-     * Error-level message using ordinary SLF4J argument semantics. A trailing
-     * {@link Throwable} is emitted as the exception, e.g.
-     * <code>error("Failed to load {}", id, throwable)</code>.
+     * Submits an error unless diagnostics are off.
+     * @param message the diagnostic pattern
+     * @param args the formatting arguments, optionally ending in a throwable
+     * @throws NullPointerException if the message is null and admitted
      */
     public static void error(String message, Object... args) {
+        if (!admitted(LogLevel.ERROR, Branch.GENERAL)) return;
         log(LogLevel.ERROR, "[ERROR] ", message, args);
     }
 
-    /** Throwable-first formatting overload. */
+    /**
+     * Submits an error, appending the supplied throwable to the formatting arguments when non-null.
+     * @param message the diagnostic pattern
+     * @param throwable the exception to report, or null to leave the arguments unchanged
+     * @param args the formatting arguments
+     * @throws NullPointerException if the message is null and admitted
+     */
     public static void error(String message, Throwable throwable, Object... args) {
+        if (!admitted(LogLevel.ERROR, Branch.GENERAL)) return;
         Object[] withThrowable = appendThrowable(args, throwable);
         log(LogLevel.ERROR, "[ERROR] ", message, withThrowable);
     }
 
+    /**
+     * Submits the first general DEBUG message for a key while its mode is admitted.
+     * @param key the shared one-shot identity
+     * @param message the diagnostic pattern
+     * @param args the formatting arguments, optionally ending in a throwable
+     * @throws NullPointerException if the first message is null and admitted
+     */
     public static void debugOnce(String key, String message, Object... args) {
-        if (once(key)) debug(message, args);
+        logOnce(LogLevel.DEBUG, Branch.GENERAL, "", key, message, args);
     }
 
+    /**
+     * Submits the first general INFO message for a key while its mode is admitted.
+     * @param key the shared one-shot identity
+     * @param message the diagnostic pattern
+     * @param args the formatting arguments, optionally ending in a throwable
+     * @throws NullPointerException if the first message is null and admitted
+     */
     public static void infoOnce(String key, String message, Object... args) {
-        if (once(key)) info(message, args);
+        logOnce(LogLevel.INFO, Branch.GENERAL, "", key, message, args);
     }
 
+    /**
+     * Submits the first configuration message for a key while its mode is admitted.
+     * @param key the shared one-shot identity
+     * @param message the diagnostic pattern
+     * @param args the formatting arguments, optionally ending in a throwable
+     * @throws NullPointerException if the first message is null and admitted
+     */
     public static void configOnce(String key, String message, Object... args) {
-        if (once(key)) config(message, args);
+        logOnce(LogLevel.INFO, Branch.CONFIG, "[CONFIG] ", key, message, args);
     }
 
+    /**
+     * Submits the first render-category message for a key while its mode is admitted.
+     * @param key the shared one-shot identity
+     * @param message the diagnostic pattern
+     * @param args the formatting arguments, optionally ending in a throwable
+     * @throws NullPointerException if the first message is null and admitted
+     */
     public static void renderThreadOnce(String key, String message, Object... args) {
-        if (once(key)) renderThread(message, args);
+        logOnce(LogLevel.INFO, Branch.RENDER_THREAD, "[RENDER] ", key, message, args);
     }
 
+    /**
+     * Submits the first warning for a key while warnings are admitted.
+     * A suppressed warning does not reserve the key.
+     * @param key the shared one-shot identity
+     * @param message the diagnostic pattern
+     * @param args the formatting arguments, optionally ending in a throwable
+     * @throws NullPointerException if the first message is null and admitted
+     */
     public static void warnOnce(String key, String message, Object... args) {
-        // A disabled warning must not consume its one-shot key before diagnostics are enabled.
-        if (warnEnabled() && once(key)) warn(message, args);
+        logOnce(LogLevel.WARN, Branch.GENERAL, "[WARN] ", key, message, args);
     }
 
+    /**
+     * Submits the first error for a key while its mode is admitted.
+     * @param key the shared one-shot identity
+     * @param message the diagnostic pattern
+     * @param args the formatting arguments, optionally ending in a throwable
+     * @throws NullPointerException if the first message is null and admitted
+     */
     public static void errorOnce(String key, String message, Object... args) {
-        if (once(key)) error(message, args);
+        logOnce(LogLevel.ERROR, Branch.GENERAL, "[ERROR] ", key, message, args);
     }
 
+    /**
+     * Submits a general DEBUG message on the first observation or a change in state text.
+     * The history is updated even when the current mode suppresses dispatch.
+     * @param key the shared state-history identity
+     * @param state the observed value, converted to text; null is represented by the string {@code "null"}
+     * @param message the diagnostic pattern
+     * @param args the formatting arguments, optionally ending in a throwable
+     * @throws NullPointerException if a changed message is null and admitted
+     */
     public static void debugOnChange(String key, Object state, String message, Object... args) {
-        if (changed(key, state)) debug(message, args);
+        logOnChange(LogLevel.DEBUG, Branch.GENERAL, "", key, state, message, args);
     }
 
+    /**
+     * Submits a general INFO message on the first observation or a change in state text.
+     * The history is updated even when the current mode suppresses dispatch.
+     * @param key the shared state-history identity
+     * @param state the observed value, converted to text; null is represented by the string {@code "null"}
+     * @param message the diagnostic pattern
+     * @param args the formatting arguments, optionally ending in a throwable
+     * @throws NullPointerException if a changed message is null and admitted
+     */
     public static void infoOnChange(String key, Object state, String message, Object... args) {
-        if (changed(key, state)) info(message, args);
+        logOnChange(LogLevel.INFO, Branch.GENERAL, "", key, state, message, args);
     }
 
+    /**
+     * Submits a configuration message on the first observation or a change in state text.
+     * The history is updated even when the current mode suppresses dispatch.
+     * @param key the shared state-history identity
+     * @param state the observed value, converted to text; null is represented by the string {@code "null"}
+     * @param message the diagnostic pattern
+     * @param args the formatting arguments, optionally ending in a throwable
+     * @throws NullPointerException if a changed message is null and admitted
+     */
     public static void configOnChange(String key, Object state, String message, Object... args) {
-        if (changed(key, state)) config(message, args);
+        logOnChange(LogLevel.INFO, Branch.CONFIG, "[CONFIG] ", key, state, message, args);
     }
 
+    /**
+     * Submits a render-category message on the first observation or a change in state text.
+     * The history is updated even when the current mode suppresses dispatch.
+     * @param key the shared state-history identity
+     * @param state the observed value, converted to text; null is represented by the string {@code "null"}
+     * @param message the diagnostic pattern
+     * @param args the formatting arguments, optionally ending in a throwable
+     * @throws NullPointerException if a changed message is null and admitted
+     */
     public static void renderThreadOnChange(String key, Object state, String message, Object... args) {
-        if (changed(key, state)) renderThread(message, args);
+        logOnChange(LogLevel.INFO, Branch.RENDER_THREAD, "[RENDER] ", key, state, message, args);
     }
 
+    /**
+     * Submits a warning on the first observation or a change in state text.
+     * The history is updated even when the current mode suppresses dispatch.
+     * @param key the shared state-history identity
+     * @param state the observed value, converted to text; null is represented by the string {@code "null"}
+     * @param message the diagnostic pattern
+     * @param args the formatting arguments, optionally ending in a throwable
+     * @throws NullPointerException if a changed message is null and admitted
+     */
     public static void warnOnChange(String key, Object state, String message, Object... args) {
-        if (changed(key, state)) warn(message, args);
+        logOnChange(LogLevel.WARN, Branch.GENERAL, "[WARN] ", key, state, message, args);
     }
 
+    /**
+     * Submits an error on the first observation or a change in state text.
+     * The history is updated even when the current mode suppresses dispatch.
+     * @param key the shared state-history identity
+     * @param state the observed value, converted to text; null is represented by the string {@code "null"}
+     * @param message the diagnostic pattern
+     * @param args the formatting arguments, optionally ending in a throwable
+     * @throws NullPointerException if a changed message is null and admitted
+     */
     public static void errorOnChange(String key, Object state, String message, Object... args) {
-        if (changed(key, state)) error(message, args);
+        logOnChange(LogLevel.ERROR, Branch.GENERAL, "[ERROR] ", key, state, message, args);
     }
 
     private static void logInfo(LogLevel level, Branch branch, String prefix, String message, Object... args) {
-        if (!branchEnabled(branch)) return;
+        if (!admitted(level, branch)) return;
         log(level, prefix, message, args);
     }
 
-    private static boolean warnEnabled() {
-        return mode != DebugMode.OFF && mode != DebugMode.ERROR_ONLY;
+    /** Captures the mode once for a complete logging operation. */
+    private static boolean admitted(LogLevel level, Branch branch) {
+        DebugMode current = mode;
+        return switch (level) {
+            case ERROR -> current != DebugMode.OFF;
+            case WARN -> current != DebugMode.OFF && current != DebugMode.ERROR_ONLY;
+            case DEBUG, INFO -> branchEnabled(current, branch);
+        };
     }
 
-    private static boolean branchEnabled(Branch branch) {
-        return switch (mode) {
+    private static boolean branchEnabled(DebugMode current, Branch branch) {
+        return switch (current) {
             case OFF, ERROR_ONLY, ERROR_AND_WARNINGS -> false;
             case INFO -> branch == Branch.GENERAL;
             case CONFIG -> branch == Branch.CONFIG;
@@ -168,20 +346,23 @@ public enum DebugLog {
         };
     }
 
-    private static boolean once(String key) {
-        String safeKey = key == null ? "<null>" : key;
-        return ONCE_KEYS.add(safeKey);
+    private static void logOnce(LogLevel level, Branch branch, String prefix, String key,
+                                String message, Object... args) {
+        if (admitted(level, branch) && ONCE_KEYS.remember(key, Boolean.TRUE) == null) {
+            log(level, prefix, message, args);
+        }
     }
 
-    private static boolean changed(String key, Object state) {
-        String safeKey = key == null ? "<null>" : key;
+    private static void logOnChange(LogLevel level, Branch branch, String prefix, String key,
+                                    Object state, String message, Object... args) {
+        boolean allowed = admitted(level, branch);
         String next = String.valueOf(state);
-        String previous = LAST_STATES.put(safeKey, next);
-        return !next.equals(previous);
+        String previous = LAST_STATES.remember(key, next);
+        if (allowed && !next.equals(previous)) log(level, prefix, message, args);
     }
 
+    /** Formats and dispatches an already admitted message without rechecking the mode. */
     private static void log(LogLevel level, String prefix, String message, Object... args) {
-        if (!isEnabled()) return;
         Objects.requireNonNull(message, "message");
 
         String pattern = ROOT_PREFIX + prefix + message;
@@ -218,14 +399,16 @@ public enum DebugLog {
         }
     }
 
+    /**
+     * Formats with the root locale after separating a trailing throwable.
+     * Invalid format specifications retain the original pattern and a textual argument list.
+     */
     private static LegacyMessage formatLegacy(String pattern, Object[] args) {
         Throwable throwable = trailingThrowable(args);
         Object[] formatArgs = throwable == null ? args : Arrays.copyOf(args, args.length - 1);
         try {
             return new LegacyMessage(String.format(Locale.ROOT, pattern, formatArgs), throwable);
         } catch (IllegalFormatException ignored) {
-            // A malformed legacy pattern should not make debug logging break the caller.
-            // Fall back to SLF4J handling so the original message and arguments remain visible.
             return new LegacyMessage(pattern + " [args=" + Arrays.toString(formatArgs) + "]", throwable);
         }
     }
@@ -236,6 +419,7 @@ public enum DebugLog {
         return last instanceof Throwable throwable ? throwable : null;
     }
 
+    /** Returns the normalized input array or a new array with a non-null throwable appended. */
     private static Object[] appendThrowable(Object[] args, Throwable throwable) {
         Object[] safeArgs = args == null ? new Object[0] : args;
         if (throwable == null) return safeArgs;
@@ -244,6 +428,7 @@ public enum DebugLog {
         return result;
     }
 
+    /** Detects braces preceded by an even number of consecutive backslashes. */
     private static boolean containsSlf4jPlaceholder(String message) {
         for (int i = 0; i + 1 < message.length(); i++) {
             if (message.charAt(i) == '{' && message.charAt(i + 1) == '}') {
@@ -255,6 +440,7 @@ public enum DebugLog {
         return false;
     }
 
+    /** Heuristically recognizes printf conversions; syntax validation is deferred to the formatter. */
     private static boolean containsPrintfPlaceholder(String message) {
         for (int i = 0; i < message.length(); i++) {
             if (message.charAt(i) != '%') continue;
@@ -277,6 +463,35 @@ public enum DebugLog {
             if (j < message.length() && Character.isLetter(message.charAt(j))) return true;
         }
         return false;
+    }
+
+    /** Bounded history; values and keys are retained only until least-recently-used eviction. */
+    static final class History<V> {
+        private final int limit;
+        private final LinkedHashMap<String, V> entries = new LinkedHashMap<>(16, 0.75f, true);
+
+        /**
+         * Creates an empty history with a positive entry-count bound.
+         * @param limit maximum retained entries
+         * @throws IllegalArgumentException if the limit is not positive
+         */
+        History(int limit) {
+            if (limit <= 0) throw new IllegalArgumentException("History limit must be positive");
+            this.limit = limit;
+        }
+
+        /**
+         * Records a non-null value, refreshing recency, and evicts the eldest entry if necessary.
+         * @param key history identity; null shares the literal {@code <null>} key
+         * @param value value to remember, not null
+         * @return the previous value, or null if absent or evicted
+         * @throws NullPointerException if value is null
+         */
+        synchronized V remember(String key, V value) {
+            V previous = entries.put(key == null ? "<null>" : key, Objects.requireNonNull(value, "value"));
+            if (entries.size() > limit) entries.pollFirstEntry();
+            return previous;
+        }
     }
 
     private record LegacyMessage(String message, Throwable throwable) {

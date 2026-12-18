@@ -11,11 +11,25 @@ import combatant.client.render.engine.rhi.RhiCapabilities;
 
 import java.util.Locale;
 
-/** Pure copy/resolve policy. It selects a path; it never performs API calls. */
+/**
+ * Selects a texture transfer path from request metadata and the copy-image policy.
+ * The result is a classification, not a validation of bounds, resource usage or backend support.
+ */
 public final class RhiCopyPlanner {
     private RhiCopyPlanner() {
     }
 
+    /**
+     * Classifies the request without submitting GPU work.
+     * Missing or identical views, including distinct views of the same texture, take precedence
+     * over conversion. Format or material conversion takes precedence over sample-count handling;
+     * a multisample-to-single-sample transfer is classified as a resolve even if its regions differ.
+     *
+     * @param request the transfer intent; {@code null} is classified as {@link RhiCopyPath#NO_OP}
+     * @param capabilities the capability snapshot used for raw image-copy admission, or {@code null}
+     *                     to disable that path
+     * @return the selected path, which may still be refused by the executing backend
+     */
     public static RhiCopyPath plan(RhiCopyRequest request, RhiCapabilities capabilities) {
         if (request == null || request.source() == null || request.destination() == null
                 || request.source() == request.destination()
@@ -41,10 +55,10 @@ public final class RhiCopyPlanner {
     }
 
     /**
-     * AUTO selects raw image copy for exact desktop texture copies when the active Mojang GL
-     * context supports ARB_copy_image. Known problematic mobile/software renderer families retain
-     * Mojang's framebuffer blit. FORCE bypasses the renderer safety policy but never the capability
-     * check; OFF always uses the baseline.
+     * Reads the {@code combatant.rhi.copy.glCopyImage} system property for each candidate.
+     * The values {@code off}, {@code false} and {@code baseline} disable raw copies;
+     * {@code force}, {@code on} and {@code true} bypass the automatic renderer policy.
+     * All other values use the automatic policy. The caller must still check copy-image support.
      */
     private static boolean copyImageRequested(RhiCapabilities capabilities) {
         String mode = System.getProperty("combatant.rhi.copy.glCopyImage", "auto")

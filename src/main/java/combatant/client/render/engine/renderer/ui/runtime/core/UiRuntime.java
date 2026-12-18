@@ -82,13 +82,15 @@ public final class UiRuntime {
     private float lastLayoutHeight;
     private boolean hasLayout;
     private boolean propPatchRequiresLayout;
-    private long treeRevision;
+    // Only the revision and terminal liveness flags are observed by the script lane.
+    private volatile long treeRevision;
     private long layoutRevision;
     private long renderProgramRevision;
     private final Thread ownerThread = Thread.currentThread();
     private boolean updatingTree;
-    private boolean releaseRequested;
-    private boolean released;
+    private UiReconciler.Transaction preparedScalarTransaction;
+    private volatile boolean releaseRequested;
+    private volatile boolean released;
     private UiEnvironment documentEnvironment = UiEnvironment.EMPTY;
     private long environmentPaintRevision;
     private long environmentBehaviorRevision;
@@ -187,10 +189,19 @@ public final class UiRuntime {
             UiScalarExpression program,
             java.util.List<UiComponentIdentity.StateKey<UiComponentIdentity.DoubleCell>> inputs,
             UiScalarProperty destination, combatant.client.runtime.OwnerScope scope) {
+        validateComponentScalarTarget(component, destination);
+        return reserveScopedComponentScalar(component, program, inputs, destination, scope);
+    }
+
+    /** Reserves a claim before reconciliation can introduce the destination slot.
+     * The owner must validate the candidate slot or close the scope before publication drains. */
+    public UiComponentFloatBinding reserveScopedComponentScalar(UiComponentIdentity component,
+            UiScalarExpression program,
+            java.util.List<UiComponentIdentity.StateKey<UiComponentIdentity.DoubleCell>> inputs,
+            UiScalarProperty destination, combatant.client.runtime.OwnerScope scope) {
         var target = requireComponentStateRoot(component);
         java.util.Objects.requireNonNull(destination, "destination");
         java.util.Objects.requireNonNull(scope, "scope").requireOpen();
-        UiComponentFloatBinding.requireFloat(target, destination.property(), destination);
         var cell = component.scopedScalarExpression(program, inputs);
         return registerComponentBinding(component,
                 UiComponentFloatBinding.createScopedScalar(this, component, target, cell, destination, scope));
@@ -231,6 +242,24 @@ public final class UiRuntime {
         if (!Float.isFinite(whenTrue) || !Float.isFinite(whenFalse))
             throw new IllegalArgumentException("Non-finite UI boolean projection");
         return bindComponentValue(component, source, property, null, cell -> () -> cell.get() ? whenTrue : whenFalse);
+    }
+
+    /** Registers one native effect for a stable mounted declaration. Setup runs on the next
+     * ordinary owner publication boundary, not during admission or reconciliation. Up to 32
+     * distinct stored or pure computed state dependencies are admitted; an empty set runs once
+     * per registration. Computed dependencies restart only on an effective revision change.
+     * Clear the returned slot before rebinding. Geometry and host operators are not admitted.
+     * Setup and cleanup must be owner-local; no callback crosses the script transport.
+     */
+    public UiComponentIdentity.EffectCell bindComponentEffect(UiComponentIdentity component,
+            UiComponentIdentity.StateKey<UiComponentIdentity.EffectCell> effect,
+            java.util.List<? extends UiComponentIdentity.StateKey<? extends UiComponentIdentity.Cell>> dependencies,
+            java.util.function.Consumer<combatant.client.runtime.OwnerScope> setup) {
+        requireComponentStateRoot(component);
+        var slot = component.state(effect);
+        if (componentPublications == null) componentPublications = new UiComponentPublicationQueue();
+        slot.track(componentPublications, component, dependencies, setup);
+        return slot;
     }
 
     private <C extends UiComponentIdentity.Cell> UiComponentFloatBinding bindComponentValue(
@@ -330,7 +359,111 @@ public final class UiRuntime {
     }
 
     public void setTree(UiNodeSpec spec) {
-        setTree(spec, null, null, 0.0f);
+        setTree(spec, null, null, 0.0f, null);
+    }
+
+    /** Owner-side publication with a final admission check while reconciliation is reversible.
+     * The check must not mutate the runtime, expose provisional nodes or run script/refresh callbacks.
+     * A false result rolls back the candidate without changing the committed tree or its revisions.
+     * Returns false on denial or a recoverable reconciliation failure (reported in diagnostics).
+     */
+    public boolean trySetTree(UiNodeSpec spec, java.util.function.BooleanSupplier admission) {
+        java.util.Objects.requireNonNull(admission);
+        return trySetTreeCandidate(spec, ignored -> admission.getAsBoolean());
+    }
+
+    /**
+     * Runs a trusted native admission check against the actual reconciled candidate, after
+     * render-program preparation and before any topology or lifecycle publication. Unlike
+     * {@link #root()}, the argument is the candidate root even when the document root changes.
+     * The argument is borrowed only for this call: never mutate or retain it, publish state,
+     * refresh a source, run author callbacks, or invoke script from the predicate.
+     *
+     * @param spec authored root, or null to remove the document tree
+     * @param admission read-only owner-side predicate, called with the nullable candidate root
+     * @return true only if the candidate is published; false restores the reconciliation journal
+     */
+    public boolean trySetTreeCandidate(UiNodeSpec spec, java.util.function.Predicate<UiNode> admission) {
+        return setTree(spec, null, null, 0.0f, java.util.Objects.requireNonNull(admission));
+    }
+
+    /**
+     * Same-turn scalar receipt commit on a retained logical root. Reserve all writers before
+     * calling this method. After render-program preparation and the read-only admission,
+     * the terminal transfer may validate and commit existing reservations against the
+     * provisional storage. A false result must leave predecessor receipts untouched.
+     * Neither callback may render, lay out, refresh sources, write state, register new
+     * writers, request teardown or invoke author code. The transfer is the final veto:
+     * there is no further external admission callback after a successful transfer.
+     * A document-root replacement must retain a semantic prefix. The terminal transfer
+     * verifies the exact retained owner for each receipt and its candidate destination.
+     * The old root remains authoritative for reservations until publication.
+     *
+     * @param spec authored candidate root
+     * @param admission read-only lease check
+     * @param transfer terminal same-turn receipt transaction, true on success
+     * @return true if receipts and native candidate pass admission and the tree is published
+     */
+    public boolean trySetTreeWithPreparedScalars(UiNodeSpec spec, java.util.function.Predicate<UiNode> admission,
+            java.util.function.Predicate<UiNode> transfer) {
+        return setTree(spec, null, null, 0.0f, java.util.Objects.requireNonNull(admission),
+                java.util.Objects.requireNonNull(transfer));
+    }
+
+    /** Checks the exact journal candidate and predecessor revision inside the terminal transfer. */
+    public boolean isPreparedScalarCommitCurrent(UiNode candidate, long revision) {
+        requireOwnerThread();
+        return preparedScalarTransaction != null && candidate != null
+                && candidate == preparedScalarTransaction.root() && isTreePublicationCurrent(revision);
+    }
+
+    /** Owner-thread receipt validation. During a terminal scalar transaction the candidate
+     * is authoritative for membership, but a predecessor root proven by that exact journal
+     * may still own reservations. Outside the transaction detached roots are never admitted.
+     * This does not authorize registration, publication or access from a script lane.
+     */
+    public boolean isScalarReservationTargetCurrent(UiNode target, long ownerId) {
+        requireOwnerThread();
+        if (target == null || releaseRequested || released) return false;
+        UiComponentIdentity owner = null;
+        for (var identity : target.componentIdentities()) {
+            if (identity.instanceId() == ownerId && identity.isMounted()) {
+                owner = identity;
+                break;
+            }
+        }
+        if (owner == null) return false;
+        var transaction = preparedScalarTransaction;
+        if (transaction == null) return belongsToTree(target, root);
+        // Retained native targets need only the ordinary parent-chain membership check.
+        if (belongsToTree(target, transaction.root())) return true;
+        var candidate = findComponentRoot(transaction.root(), owner);
+        return candidate != null && belongsToTree(candidate, transaction.root())
+                && transaction.retainsScalarTarget(target, candidate, ownerId);
+    }
+
+    /** Only an already reserved scalar transfer may use this exception to the tree-update fence. */
+    boolean canTransferPreparedScalar() {
+        requireOwnerThread();
+        return canPublishComponentState() || preparedScalarTransaction != null && !releaseRequested && !released;
+    }
+
+    /**
+     * Restores a retiring scalar's authored fallback in the active journal, without
+     * mutating predecessor prop storage or retiring its writer. All targets must have
+     * been validated against the retained candidate before staging any fallback.
+     * Call only from the terminal prepared-scalar transaction before transfer preparation.
+     *
+     * @throws IllegalStateException outside that transaction or for a foreign target
+     */
+    public void stagePreparedScalarFallback(UiNode target, UiScalarProperty destination, float value) {
+        requireOwnerThread();
+        var transaction = preparedScalarTransaction;
+        if (transaction == null || !isTreePublicationCurrent(treeRevision) || target == null
+                || !belongsToTree(target, transaction.root()))
+            throw new IllegalStateException("Scalar fallback outside retained native transaction");
+        UiComponentFloatBinding.requireFloat(target, destination.property(), destination);
+        transaction.stageScalarFallback(target, destination.property(), value);
     }
 
     /**
@@ -341,10 +474,52 @@ public final class UiRuntime {
     public void setVirtualTree(UiNode owner, UiVirtualViewport.Window ticket, UiNodeSpec spec, float overscan) {
         requireOwnerThread();
         if (liveVirtualViewport(owner) == null || ticket == null) throw new IllegalArgumentException("Invalid virtual owner or ticket");
-        setTree(spec, owner, ticket, overscan);
+        setTree(spec, owner, ticket, overscan, null);
     }
 
-    private void setTree(UiNodeSpec spec, UiNode virtualOwner, UiVirtualViewport.Window ticket, float overscan) {
+    /** Same admission boundary as trySetTree, including the provisional virtual index. */
+    public boolean trySetVirtualTree(UiNode owner, UiVirtualViewport.Window ticket, UiNodeSpec spec, float overscan,
+                                     java.util.function.BooleanSupplier admission) {
+        java.util.Objects.requireNonNull(admission);
+        return trySetVirtualTreeCandidate(owner, ticket, spec, overscan, ignored -> admission.getAsBoolean());
+    }
+
+    /**
+     * Candidate-aware admission for an indexed window, with the same borrowed-root contract
+     * as {@link #trySetTreeCandidate}. Denial also preserves the committed virtual index.
+     */
+    public boolean trySetVirtualTreeCandidate(UiNode owner, UiVirtualViewport.Window ticket, UiNodeSpec spec,
+            float overscan, java.util.function.Predicate<UiNode> admission) {
+        requireOwnerThread();
+        if (liveVirtualViewport(owner) == null || ticket == null) throw new IllegalArgumentException("Invalid virtual owner or ticket");
+        return setTree(spec, owner, ticket, overscan, java.util.Objects.requireNonNull(admission));
+    }
+
+    /**
+     * Indexed-window variant of {@link #trySetTreeWithPreparedScalars}. The retained scroll
+     * owner and actual rows are validated and the replacement index is prepared before the
+     * terminal scalar transfer. Denial leaves the committed index, tree and receipts intact.
+     * The index is published in the same owner turn, before component disposal callbacks.
+     *
+     * @return true only after the prepared receipts and the indexed tree are admitted
+     */
+    public boolean trySetVirtualTreeWithPreparedScalars(UiNode owner, UiVirtualViewport.Window ticket,
+            UiNodeSpec spec, float overscan, java.util.function.Predicate<UiNode> admission,
+            java.util.function.Predicate<UiNode> transfer) {
+        requireOwnerThread();
+        if (liveVirtualViewport(owner) == null || ticket == null) throw new IllegalArgumentException("Invalid virtual owner or ticket");
+        return setTree(spec, owner, ticket, overscan, java.util.Objects.requireNonNull(admission),
+                java.util.Objects.requireNonNull(transfer));
+    }
+
+    private boolean setTree(UiNodeSpec spec, UiNode virtualOwner, UiVirtualViewport.Window ticket, float overscan,
+                            java.util.function.Predicate<UiNode> admission) {
+        return setTree(spec, virtualOwner, ticket, overscan, admission, null);
+    }
+
+    private boolean setTree(UiNodeSpec spec, UiNode virtualOwner, UiVirtualViewport.Window ticket, float overscan,
+                            java.util.function.Predicate<UiNode> admission,
+                            java.util.function.Predicate<UiNode> transfer) {
         requireOwnerThread();
         if (released || releaseRequested) throw new IllegalStateException("UI document is released");
         if (updatingTree) throw new IllegalStateException("UI tree update is already active");
@@ -385,12 +560,26 @@ public final class UiRuntime {
                     indexNode(next, nextIndex);
                     nodeCount = countNodes(next);
                 }
-                // The old tape references live nodes and remains valid for paint/layout-only changes.
-                // compile publishes its tape only after construction succeeds.
-                if (transaction.renderProgramChanged()) {
-                    renderer.compile(next);
-                    renderProgramRevision++;
+                // Finish building the tape before checking the final owner lease. The old tape
+                // references live nodes and must survive any veto or preparation failure.
+                boolean renderChanged = transaction.renderProgramChanged();
+                java.util.function.BooleanSupplier finalAdmission = () -> {
+                    if (releaseRequested || admission != null && !admission.test(next) || releaseRequested) return false;
+                    if (transfer == null) return true;
+                    if (next == null || root == null || (next != root
+                            && UiComponentIdentity.sharedPrefix(root.componentIdentities(), next.componentIdentities()) == 0))
+                        return false;
+                    preparedScalarTransaction = transaction;
+                    try { return transfer.test(next); }
+                    finally { preparedScalarTransaction = null; }
+                };
+                boolean admitted = renderChanged ? renderer.tryCompile(next, finalAdmission)
+                        : finalAdmission.getAsBoolean();
+                if (!admitted) {
+                    diagnostics.counters().setLastError("");
+                    return false;
                 }
+                if (renderChanged) renderProgramRevision++;
                 if (nextIndex != null) {
                     nodesByKey = nextIndex;
                     diagnostics.counters().setNodeCount(nodeCount);
@@ -400,8 +589,8 @@ public final class UiRuntime {
                 if (virtualCommit != null) virtualCommit.publish();
                 boolean layoutChanged = transaction.layoutChanged() || virtualCommit != null;
                 if (layoutChanged) layoutRevision++;
-                // Dynamic prop slots still rebind after authored changes, even with stable topology.
-                if (!unchanged) treeRevision++;
+                // Scalar removal can replace storage even when the authored snapshot was skipped.
+                if (!unchanged || transaction.scalarFallbackChanged()) treeRevision++;
                 root = next;
                 applyEnvironmentEffects(transaction.commit(documentEnvironment), layoutChanged);
             }
@@ -425,10 +614,16 @@ public final class UiRuntime {
                 if (releaseRequested) releaseDocument();
             } finally {
                 inputDispatcher.endTreeUpdate();
-                if (portalLayer != null) portalLayer.prune();
-                if (published) completeVirtualFocus(focusRequest, virtualOwner, ticket);
+                // Publication-driven portal and focus updates are commit effects, not rollback
+                // effects. An independently stale opening is checked by the next normal
+                // layout/paint/input boundary; a denied candidate must not retire its lease.
+                if (published) {
+                    if (portalLayer != null) portalLayer.prune();
+                    completeVirtualFocus(focusRequest, virtualOwner, ticket);
+                }
             }
         }
+        return published;
     }
 
     /**
@@ -927,6 +1122,17 @@ public final class UiRuntime {
 
     /** Monotonically increasing revision of the retained UI tree after reconciliation. */
     public long treeRevision() { return treeRevision; }
+
+    /**
+     * Tests a committed tree revision against the current document lifetime without entering
+     * the owner thread. Safe on a script lane; this observation does not authorize access to
+     * nodes or guarantee that the revision remains current after the call.
+     * @param revision the native revision captured by the document owner
+     * @return true if the revision still matches and teardown has not been requested
+     */
+    public boolean isTreePublicationCurrent(long revision) {
+        return treeRevision == revision && !releaseRequested && !released;
+    }
     public long layoutRevision() { return layoutRevision; }
     public long renderProgramRevision() { return renderProgramRevision; }
 

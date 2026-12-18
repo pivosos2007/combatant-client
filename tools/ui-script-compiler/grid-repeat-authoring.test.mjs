@@ -69,4 +69,51 @@ assert.throws(() => layout.grid({columns:[]}), TypeError);
 assert.throws(() => layout.grid({columns:new Array(2)}), TypeError);
 assert.throws(() => layout.grid({columns:new Array(65537).fill('auto')}), TypeError);
 assert.equal(layout.grid({columns:[maximum]})(node).style.gridTemplateColumns, maximum);
-console.log('grid repeat authoring fixtures');
+// Every layout entry point accepts the same supported style vocabulary as JSX.
+const flowAliases = {direction:'horizontal', align:'fill', justify:'space-between'};
+const flowStyle = {flexDirection:'row', alignItems:'stretch', justifyContent:'between'};
+for (const modifier of [
+  layout.flow(flowAliases),
+  layout.profile({flow:flowAliases}),
+  layout.responsiveFlow({direction:'column'},[{minWidth:100,flow:flowAliases}])(100),
+  layout.responsive({},[{minWidth:100,layout:{flow:flowAliases}}])(100),
+  layout.adaptive({},[{minHeight:50,layout:{flow:flowAliases}}])(100,50),
+]) {
+  const result = ui.modify(node, modifier);
+  for (const [key,value] of Object.entries(flowStyle)) assert.equal(result.style[key], value);
+  assert.equal(result.key,node.key);
+  assert.equal(result.style.paddingLeft,4);
+}
+const gridAliases = {columns:[10],align:'middle',justify:'space-between'};
+for (const modifier of [
+  layout.grid(gridAliases), layout.profile({grid:gridAliases}),
+  layout.responsive({},[{minWidth:100,layout:{grid:gridAliases}}])(100),
+  layout.adaptive({},[{minHeight:50,layout:{grid:gridAliases}}])(100,50),
+]) {
+  const result = modifier(node);
+  assert.equal(result.style.alignItems,'center');
+  assert.equal(result.style.justifyContent,'between');
+  assert.equal(result.style.gridTemplateColumns,'10');
+}
+for (const [alias,canonical] of [['clip','hidden'],['x','scroll-x'],['y','scroll-y'],['auto','scroll']]) {
+  const target = canonical === 'hidden' ? node : ui.scroll({key:'scroll'});
+  for (const modifier of [layout.viewport(alias),layout.profile({viewport:alias})]) {
+    const result = modifier(target);
+    assert.equal(result.style.overflow,canonical);
+    assert.equal(result.style.clip,true);
+    assert.equal(result.key,target.key);
+  }
+  assert.throws(() => layout.viewport(alias)(canonical === 'hidden' ? ui.scroll() : node),TypeError);
+}
+for (const mode of ['flow','relative','static']) {
+  assert.equal(layout.position({mode})(node).style.position,'relative');
+  assert.throws(() => layout.position({mode,left:1}),TypeError);
+}
+// No new native modes are implied by accepting the existing alias vocabulary.
+for (const [field,value] of [['direction','row-reverse'],['align','baseline'],['justify','space-around']]) {
+  assert.throws(() => layout.flow({direction:'row',[field]:value}),TypeError);
+}
+assert.throws(() => layout.grid({columns:[10],align:'baseline'}),TypeError);
+assert.throws(() => layout.viewport('overlay'),TypeError);
+assert.throws(() => layout.position({mode:'sticky'}),TypeError);
+console.log('grid repeat and canonical layout vocabulary fixtures');

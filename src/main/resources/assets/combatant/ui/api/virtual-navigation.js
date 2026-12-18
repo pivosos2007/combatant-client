@@ -10,8 +10,11 @@ if (!Array.isArray(nodeTypes)) throw new Error('Missing generated UI node types 
 const types = new Set(nodeTypes);
 const MAX_FOCUS_DEPTH = 32;
 const MIN_I64 = -(1n << 63n), MAX_I64 = (1n << 63n) - 1n;
+// Full indexed keys are admitted by UiVirtualViewport.Index (Java String.isBlank),
+// not by the raw data-key grammar in UiCollectionKeys (ECMAScript trim).
+const NATIVE_NONBLANK = /[^\u0009-\u000D\u001C-\u0020\u1680\u2000-\u2006\u2008-\u200A\u2028\u2029\u205F\u3000]/u;
 
-function record(value, keys, label) {
+function record(value, keys, label, observe = false) {
   if (value === null || typeof value !== 'object') throw new TypeError(`${label} must be a plain record.`);
   const proto = Object.getPrototypeOf(value);
   if (proto !== Object.prototype && proto !== null) throw new TypeError(`${label} must be a plain record.`);
@@ -21,7 +24,12 @@ function record(value, keys, label) {
     if (!Object.hasOwn(descriptors, key)) throw new TypeError(`Missing ${label} field: ${key}`);
     const d = descriptors[key];
     if (!d.enumerable || !Object.hasOwn(d, 'value')) throw new TypeError(`Invalid ${label} field: ${key}`);
-    return d.value;
+    if (!observe) return d.value;
+    // Selection snapshots may be tracked host props. Record the scalar read,
+    // while still refusing authored getters and inconsistent proxy values.
+    const observed = Reflect.get(value, key);
+    if (!Object.is(observed, d.value)) throw new TypeError(`Inconsistent ${label} field: ${key}`);
+    return observed;
   });
 }
 
@@ -55,9 +63,9 @@ function i64(value) {
 
 /** A detached display projection, never the owner-local Selection receipt. */
 function selectionView(value) {
-  const [generation, revision, key] = record(value, ['generation', 'revision', 'key'], 'virtual selection view');
+  const [generation, revision, key] = record(value, ['generation', 'revision', 'key'], 'virtual selection view', true);
   if (!i64(generation) || generation === 0 || generation === 0n || !i64(revision)
-      || (key !== null && (typeof key !== 'string' || key.trim() === ''))) {
+      || (key !== null && (typeof key !== 'string' || !NATIVE_NONBLANK.test(key)))) {
     throw new TypeError('Invalid virtual selection view.');
   }
   return Object.freeze({ generation, revision, key });

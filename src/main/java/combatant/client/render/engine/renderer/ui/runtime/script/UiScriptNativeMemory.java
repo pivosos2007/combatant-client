@@ -30,8 +30,13 @@ final class UiScriptNativeMemory {
     private long reserved, peakReserved, shared, peakShared, pagePrefix;
     private long allocations, releases, growthCopied, compactionCopied;
 
+    /** Creates an empty confined arena charged to this accounting category as segments are allocated. */
     Allocation open(Kind kind) { return new Allocation(kind); }
 
+    /**
+     * Owns all segments allocated through this arena on its creating lane. Consumers borrow segment
+     * views and must stop using them before closure; sharing accounting does not extend their lifetime.
+     */
     final class Allocation implements AutoCloseable {
         private final Kind kind;
         private final Arena arena;
@@ -43,6 +48,15 @@ final class UiScriptNativeMemory {
             arena = Arena.ofConfined();
         }
 
+        /**
+         * Reserves requested bytes before native allocation, cancelling the reservation if allocation
+         * throws. A returned segment remains owned by this arena; a subsequent caller failure must
+         * close the owner rather than cancelling an already confirmed charge.
+         *
+         * @param size requested segment size in bytes
+         * @param alignment byte alignment passed to the FFM arena
+         * @return borrowed segment valid while the arena is live, on its owner thread
+         */
         MemorySegment allocate(long size, long alignment) {
             if (closed) throw new IllegalStateException("UI native allocation is closed");
             admission.reserve(size);
@@ -66,6 +80,10 @@ final class UiScriptNativeMemory {
             return segment;
         }
 
+        /**
+         * Closes the arena before releasing its charge. A failed arena close does not update the
+         * ledger; a successful close is idempotent and invalidates every segment it owns.
+         */
         @Override public void close() {
             if (closed) return;
             arena.close();
@@ -77,11 +95,15 @@ final class UiScriptNativeMemory {
         }
     }
 
-    // Count unique shared pages, not bank references or historical borrowed capacity.
+    /**
+     * Records the transition of one physical page into shared use, not each bank reference.
+     * This is a subset of reserved storage and does not reserve additional bytes.
+     */
     void share(long bytes) {
         shared += bytes;
         peakShared = Math.max(peakShared, shared);
     }
+    /** Removes the corresponding shared-page accounting entry, without freeing the page. */
     void unshare(long bytes) { shared -= bytes; }
     void writePagePrefix(long bytes) { pagePrefix += bytes; }
     void releasePagePrefix(long bytes) { pagePrefix -= bytes; }

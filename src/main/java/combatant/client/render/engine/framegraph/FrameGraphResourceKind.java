@@ -7,6 +7,10 @@
 
 package combatant.client.render.engine.framegraph;
 
+/**
+ * Logical allocation category. Owned keys require a matching descriptor kind;
+ * EXTERNAL intentionally does not encode the underlying native resource type.
+ */
 public enum FrameGraphResourceKind {
     TEXTURE,
     VOLUME,

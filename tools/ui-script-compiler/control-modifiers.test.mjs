@@ -16,6 +16,47 @@ const { interaction } = await import(new URL('interaction.js', api));
 const eq = assert.equal;
 const bad = fn => assert.throws(fn, error => error instanceof TypeError || error instanceof RangeError);
 
+// A presentation runs before ui.component applies the caller's modifier sequence. Mutating
+// the shared caller array or invocation props must not replace that sequence or root identity.
+{
+  const originalModifiers = [ui.styleModifier({width:81}), ui.styleModifier({height:22})];
+  let calls = 0;
+  const Guarded = control.defineButton('presentation-inputs', 'toggle', {
+    present: (props, scope) => {
+      calls++;
+      assert(Object.isFrozen(props) && Object.isFrozen(scope));
+      assert(Object.isFrozen(props.modifiers));
+      assert.notStrictEqual(props.modifiers, originalModifiers);
+      for (const mutate of [() => { props.onClick = 'injected'; },
+        () => { props.disabled = true; }, () => { props.selected = false; },
+        () => { props.modifiers = []; }, () => { props.modifiers.length = 0; },
+        () => { props.modifiers[0] = n => n; }, () => { scope.key = 'injected'; },
+        () => { scope.children = []; }, () => { scope.slots = {}; }]) bad(mutate);
+      // A caller-owned alias is not frozen, but can no longer change this invocation.
+      originalModifiers.length = 0;
+      return {style:{width:10}, children:scope.slots.label};
+    },
+  });
+  const input = {key:'owner', onClick:'activate', selected:true,
+    slots:{label:ui.text('label')}, modifiers:originalModifiers};
+  const root = Guarded(input);
+  eq(calls,1);
+  eq(root.style.width,81); eq(root.style.height,22);
+  eq(root.events.click,'activate'); eq(root.props.disabled,false);
+  eq(root.props.stateValues.selected,true);
+  eq(root.children[0].props.text,'label');
+  eq(Object.isFrozen(input),false); eq(Object.isFrozen(originalModifiers),false);
+  eq(originalModifiers.length,0);
+  // Invalid modifier entries are rejected before calling presentation, not through an accessor.
+  let reads = 0;
+  const getter = [];
+  Object.defineProperty(getter,'0',{enumerable:true,get(){reads++;return n=>n;}});
+  for (const modifiers of [getter, new Array(1), [null], {}]) {
+    bad(()=>Guarded({...input,modifiers}));
+  }
+  eq(reads,0); eq(calls,1);
+}
+
 for (const kind of ['action', 'icon', 'toggle', 'checkbox', 'radio']) {
   const Button = control.defineButton('test:' + kind, kind, {
     motions: { hover: 60 }, present: () => ({ style: { width: 50 }, children: ui.text('label') }),

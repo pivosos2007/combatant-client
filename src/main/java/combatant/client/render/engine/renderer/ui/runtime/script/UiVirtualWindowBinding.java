@@ -115,6 +115,26 @@ final class UiVirtualWindowBinding {
         runtime.setVirtualTree(owner, ticket, root, overscan);
     }
 
+    /** The lease check runs inside the existing native transaction before its index is published. */
+    boolean tryPublish(UiVirtualViewport.Window ticket, UiNodeSpec root, java.util.function.BooleanSupplier admission) {
+        if (!accepts(ticket, root)) throw new IllegalArgumentException("Virtual result does not match the live requested window");
+        return runtime.trySetVirtualTree(owner, ticket, root, overscan, admission);
+    }
+
+    /** Checks the reconciled row roots before publishing the replacement index. */
+    boolean tryPublishCandidate(UiVirtualViewport.Window ticket, UiNodeSpec root,
+            java.util.function.Predicate<UiNode> admission) {
+        if (!accepts(ticket, root)) throw new IllegalArgumentException("Virtual result does not match the live requested window");
+        return runtime.trySetVirtualTreeCandidate(owner, ticket, root, overscan, admission);
+    }
+
+    /** Same owner-side ticket validation, with the reserved scalar batch as the terminal veto. */
+    boolean tryPublishPreparedScalars(UiVirtualViewport.Window ticket, UiNodeSpec root,
+            java.util.function.Predicate<UiNode> admission, java.util.function.Predicate<UiNode> transfer) {
+        if (!accepts(ticket, root)) throw new IllegalArgumentException("Virtual result does not match the live requested window");
+        return runtime.trySetVirtualTreeWithPreparedScalars(owner, ticket, root, overscan, admission, transfer);
+    }
+
     /** Deterministically rejected current source candidates can be released without touching the live index. */
     boolean reject(UiVirtualViewport.Window ticket) {
         return ticket != null && owns(owner) && viewport.cancelReplacement(ticket);

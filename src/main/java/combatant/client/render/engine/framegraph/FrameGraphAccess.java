@@ -7,6 +7,11 @@
 
 package combatant.client.render.engine.framegraph;
 
+/**
+ * Declared access to a complete logical resource during a pass. These directions
+ * drive dependency compilation, not native binding permissions or synchronization by themselves.
+ * READ_WRITE requires existing contents: it cannot be the first use of a transient resource.
+ */
 public enum FrameGraphAccess {
     READ(true, false),
     WRITE(false, true),

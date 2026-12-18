@@ -12,6 +12,14 @@ import net.fabricmc.loader.api.FabricLoader;
 import java.nio.file.Path;
 import java.util.Locale;
 
+/**
+ * Resolves configuration paths under the active storage root.
+ *
+ * <p>The root manager is initialized on first use and processes pending migrations
+ * before publishing the root. Paths are derived without creating their target files.
+ * Failure to open the configured storage prevents initialization rather than selecting
+ * a fallback root.
+ */
 public enum ConfigPaths {
     ;
 
@@ -29,10 +37,18 @@ public enum ConfigPaths {
         }
     }
 
+    /**
+     * Returns the process-owned root manager, opening storage on first use.
+     * Callers must not close this shared manager while configuration I/O is active.
+     * @return the shared root manager
+     * @throws ExceptionInInitializerError if opening storage throws an exception during first access
+     * @throws NoClassDefFoundError if the storage holder previously failed to initialize
+     */
     public static ConfigurationRootManager manager() {
         return Storage.MANAGER;
     }
 
+    /** Returns the active root selected by the bootstrap metadata, not necessarily the default root. */
     public static Path root() {
         return manager().root();
     }
@@ -45,7 +61,14 @@ public enum ConfigPaths {
         return root().resolve("subsystems");
     }
 
-    /** Resolves a slash-separated subsystem path below config/combatant/subsystems. */
+    /**
+     * Resolves a subsystem path below the active subsystem root. Both slash styles
+     * are separators; empty segments are skipped and dot segments become {@code config}.
+     * Segments are lowercased and unsupported characters become underscores. Distinct
+     * inputs can resolve to the same path. No filesystem link check is performed here.
+     * @param relativePath the logical subsystem path; null, blank or separator-only input selects {@code config}
+     * @return the derived path, without creating it
+     */
     public static Path subsystem(String relativePath) {
         Path out = subsystemsRoot();
         if (relativePath == null || relativePath.isBlank()) return out.resolve("config");
@@ -58,6 +81,13 @@ public enum ConfigPaths {
         return out.equals(subsystemsRoot()) ? out.resolve("config") : out;
     }
 
+    /**
+     * Appends a normalized extension to the last component of the subsystem path.
+     * An existing suffix is not removed or deduplicated.
+     * @param relativePath the logical subsystem path
+     * @param extension the suffix, with or without a leading dot; null or blank adds nothing
+     * @return the derived file path
+     */
     public static Path subsystemFile(String relativePath, String extension) {
         String ext = normalizeExtension(extension);
         Path path = subsystem(relativePath);
@@ -70,6 +100,10 @@ public enum ConfigPaths {
         return new String(new char[]{'c', 'o', 'm', 'b', 'a', 't', 'a', 'n', 't'});
     }
 
+    /**
+     * Maps a segment to lowercase ASCII letters, digits, underscores, hyphens and dots.
+     * Empty and traversal segments map to {@code config}; the mapping is not injective.
+     */
     private static String sanitizeSegment(String value) {
         String source = value == null ? "" : value.trim().toLowerCase(Locale.ROOT);
         if (source.isEmpty() || source.equals(".") || source.equals("..")) return "config";
@@ -88,6 +122,7 @@ public enum ConfigPaths {
         return result.isEmpty() || result.equals(".") || result.equals("..") ? "config" : result;
     }
 
+    /** Returns an empty suffix or a lowercased, sanitized suffix beginning with a dot. */
     private static String normalizeExtension(String extension) {
         if (extension == null || extension.isBlank()) return "";
         String ext = extension.trim().toLowerCase(Locale.ROOT);

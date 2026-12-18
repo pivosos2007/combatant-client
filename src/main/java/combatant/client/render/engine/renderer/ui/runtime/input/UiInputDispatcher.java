@@ -16,6 +16,8 @@ import combatant.client.render.engine.renderer.ui.runtime.layout.UiScrollRuntime
 import combatant.client.render.engine.renderer.ui.runtime.debug.UiPerfCounters;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiRenderTransform;
 import combatant.client.runtime.OwnerScope;
+import combatant.client.runtime.error.FailureBoundary;
+import combatant.client.util.logging.DebugLog;
 import combatant.client.input.InputKeys;
 import combatant.client.input.InputModifierMask;
 
@@ -168,7 +170,7 @@ public final class UiInputDispatcher {
         final UiActionRegistry.CapturedAction capture;
         final UiControlLifecycle route;
         final int button;
-        boolean pointer, cancelled;
+        boolean pointer, cancelled, cancellationFailed;
         float lastX, lastY;
         UiBounds lastBounds;
         UiPointerGesture gesture;
@@ -491,7 +493,7 @@ public final class UiInputDispatcher {
                 && actions.isCurrent(session.capture, session.origin)
                 && (session.gesture == null || session.gestureFocusEpoch == focusEpoch
                     && session.gestureOwnershipEpoch == controlOwnershipEpoch
-                    && session.route == actions.controlLifecycle(session.capture, session.origin)
+                    && actions.isCurrentControl(session.capture, session.origin, session.route)
                     && !session.cancelled && session.gestureFocusEpoch == focusEpoch
                     && session.gestureOwnershipEpoch == controlOwnershipEpoch
                     && state.focusedNode() == session.origin);
@@ -516,7 +518,16 @@ public final class UiInputDispatcher {
         session.gesture = null;
         session.gestureRoot = null;
         // Do not dispatch a synthetic action: eligibility/registration may already be gone.
-        session.route.cancel();
+        try {
+            session.route.cancel();
+        } catch (RuntimeException failure) {
+            session.cancellationFailed = true;
+            FailureBoundary.requireRecoverable(failure);
+            // Revocation cannot be retried through a route whose cancellation did not finish.
+            // Keep a synchronous replacement, but remove the failed registration before returning.
+            actions.revokeFailedControl(session.capture, session.route);
+            DebugLog.error("UI control cancellation failed: " + session.origin.runtimeId(), failure);
+        }
     }
 
     /** Stop only the exact live gesture when its native route loses a secondary capability
@@ -676,7 +687,7 @@ public final class UiInputDispatcher {
             if (controls == null || controls.isEmpty()) return;
             for (int i = controls.size() - 1; i >= 0; i--) {
                 ControlSession session = controls.get(i);
-                if (!session.route.pump()) {
+                if (session.cancellationFailed || !session.route.pump()) {
                     // A pending/held recognizer owns the physical press even with no queued work.
                     if (drag == session && session.gesture != null) continue;
                     if (drag == session) cancelControl(session);

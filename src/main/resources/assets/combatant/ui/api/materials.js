@@ -5,9 +5,17 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
+// BEGIN GENERATED UI CONTRACT
+// Generated from tools/ui-script-compiler/ui.schema.json; run generateUiApiContract to update.
+const materialUnits = Object.freeze({"float":["SCALAR","FRACTION","LOGICAL_PX","DEGREES","NANOMETRES"],"argb":["ARGB"],"bool":["VALUE"]});
+const lightingSources = Object.freeze(["NONE","CAPTURED_SCENE","CURRENT_TARGET"]);
+// END GENERATED UI CONTRACT
+
 const MAX_PARAMETERS = 256;
+const BOX_TYPES = new Set(['panel', 'row', 'column', 'stack']);
 const NONBLANK = /[^\u0009-\u000D\u001C-\u0020\u1680\u2000-\u2006\u2008-\u200A\u2028\u2029\u205F\u3000]/u;
 const own = (value, key) => Object.hasOwn(value, key);
+const object = value => value !== null && typeof value === 'object';
 
 function nonblank(value, label) {
   if (typeof value !== 'string' || !NONBLANK.test(value)) throw new TypeError(`${label} must be a nonblank string.`);
@@ -27,8 +35,13 @@ function data(value, key, label) {
   if (descriptor === undefined || !descriptor.enumerable || !own(descriptor, 'value')) {
     throw new TypeError(`${label}.${key} must be an own enumerable data field.`);
   }
-  // Read through the tracked snapshot, not its descriptor.
-  return value[key];
+  // Read through the tracked snapshot, not its descriptor. Nested objects can
+  // be wrapped by dependency tracking; scalar observations must agree exactly.
+  const observed = value[key];
+  if ((!object(descriptor.value) || !object(observed)) && !Object.is(observed, descriptor.value)) {
+    throw new TypeError(`${label}.${key} is an inconsistent detached data field.`);
+  }
+  return observed;
 }
 
 function fields(value, names, label) {
@@ -38,6 +51,23 @@ function fields(value, names, label) {
     throw new TypeError(`Unexpected fields in ${label}.`);
   }
   return Object.fromEntries(names.map(name => [name, data(value, name, label)]));
+}
+
+/** Reads a bounded dense native-list projection, rejecting extra own fields
+ * rather than silently dropping them from the detached snapshot. */
+function denseList(value, min, max, label) {
+  if (!Array.isArray(value)) throw new TypeError(`${label} must be an array.`);
+  const length = value.length;
+  if (!Number.isSafeInteger(length) || length < min || length > max) {
+    throw new RangeError(`${label} length is outside [${min}, ${max}].`);
+  }
+  if (Object.getOwnPropertyDescriptor(value, 'length')?.value !== length ||
+      Reflect.ownKeys(value).length !== length + 1) {
+    throw new TypeError(`${label} must contain only dense indexed data fields.`);
+  }
+  const result = [];
+  for (let i = 0; i < length; i++) result.push(data(value, String(i), label));
+  return result;
 }
 
 function nativeFloat(value, label) {
@@ -83,19 +113,19 @@ function decode(parameter, value, metadata = false) {
 function parameterSnapshot(value) {
   const p = fields(value, ['name', 'unit', 'kind', 'defaultValue', 'range'], 'Material parameter');
   nonblank(p.name, 'Parameter name');
-  nonblank(p.unit, 'Parameter unit');
+  if (typeof p.kind !== 'string' || !own(materialUnits, p.kind) || !materialUnits[p.kind].includes(p.unit)) {
+    throw new TypeError(`Invalid material parameter kind or unit: ${p.name}`);
+  }
   if (p.kind === 'float') {
-    if (p.unit === 'ARGB' || p.unit === 'VALUE') throw new TypeError('Invalid float parameter unit.');
     if (p.range !== null) {
-      if (!Array.isArray(p.range) || p.range.length !== 2) throw new TypeError('Invalid material parameter range.');
-      const min = exactFloat(data(p.range, '0', 'Range'), 'Range minimum');
-      const max = exactFloat(data(p.range, '1', 'Range'), 'Range maximum');
+      const range = denseList(p.range, 2, 2, 'Material parameter range');
+      const min = exactFloat(range[0], 'Range minimum');
+      const max = exactFloat(range[1], 'Range maximum');
       if (min > max) throw new RangeError('Reversed material parameter range.');
       p.range = Object.freeze([min, max]);
     }
-  } else if (p.range !== null || (p.kind === 'argb' && p.unit !== 'ARGB') ||
-      (p.kind === 'bool' && p.unit !== 'VALUE')) {
-    throw new TypeError('Invalid material parameter unit or range.');
+  } else if (p.range !== null) {
+    throw new TypeError('Invalid material parameter range.');
   }
   p.defaultValue = decode(p, p.defaultValue, true);
   return Object.freeze(p);
@@ -107,19 +137,16 @@ function parameterSnapshot(value) {
 function define(value) {
   const m = fields(value, ['id', 'parameters', 'defaultInputs'], 'Material metadata');
   nonblank(m.id, 'Material ID');
-  if (!Array.isArray(m.parameters) || m.parameters.length > MAX_PARAMETERS) {
-    throw new RangeError('Material parameter count exceeds the authoring limit.');
-  }
   const byName = new Map(), parameters = [];
-  for (let i = 0; i < m.parameters.length; i++) {
-    const p = parameterSnapshot(data(m.parameters, String(i), 'Parameters'));
+  for (const entry of denseList(m.parameters, 0, MAX_PARAMETERS, 'Material parameters')) {
+    const p = parameterSnapshot(entry);
     if (byName.has(p.name)) throw new TypeError(`Duplicate material parameter: ${p.name}`);
     byName.set(p.name, p);
     parameters.push(p);
   }
   const defaultInputs = fields(m.defaultInputs, ['lighting', 'explicitBackdrop', 'materialTexture'], 'Material inputs');
-  nonblank(defaultInputs.lighting, 'Material lighting');
-  if (typeof defaultInputs.explicitBackdrop !== 'boolean' || typeof defaultInputs.materialTexture !== 'boolean') {
+  if (!lightingSources.includes(defaultInputs.lighting) || typeof defaultInputs.explicitBackdrop !== 'boolean' ||
+      typeof defaultInputs.materialTexture !== 'boolean') {
     throw new TypeError('Invalid material input metadata.');
   }
   const metadata = Object.freeze({ id: m.id, parameters: Object.freeze(parameters), defaultInputs: Object.freeze(defaultInputs) });
@@ -137,7 +164,51 @@ function define(value) {
     }
     return Object.freeze(Object.fromEntries(entries));
   }
-  return Object.freeze({ metadata, overrides });
+  /**
+   * Compiles the sparse values once into a root-preserving material modifier.
+   * Apply through ui.modify (or the component modifiers pipeline) to a normalized
+   * node returned by an owner-bound background or keyed shape presentation. The modifier adds
+   * only the detached override record, not a native material or a family ID.
+   * @param {object} [values] - Writable parameter values in this metadata's units.
+   * @returns {function(object):object} Modifier capturing immutable decoded values.
+   * @throws {TypeError} For invalid values, an incompatible root envelope, an
+   * existing override declaration, or authored native material slots.
+   * @throws {RangeError} For a value outside native float precision or its range.
+   */
+  function materialModifier(values, forShape) {
+    const resolved = overrides(values);
+    return node => {
+      const root = fields(node, ['type', 'key', 'class', 'style', 'props', 'events', 'meta', 'children'],
+        'Material root');
+      if (forShape ? root.type !== 'shape' : !BOX_TYPES.has(root.type)) {
+        throw new TypeError('Shape and background materials require their corresponding node routes.');
+      }
+      const props = record(root.props, 'Root props');
+      const meta = record(root.meta, 'Root metadata');
+      if (own(props, 'backgroundMaterial') || own(props, 'backgroundPaint') ||
+          (forShape && own(props, 'material'))) {
+        throw new TypeError('Script cannot supply native material or background paint slots.');
+      }
+      if (own(meta, 'overrides')) throw new TypeError('Root already declares material overrides.');
+      if (own(meta, 'gradientPaint')) {
+        const slots = record(data(meta, 'gradientPaint', 'Root metadata'), 'Gradient paint slots');
+        if (own(slots, forShape ? 'fill' : 'background')) {
+          throw new TypeError('Material and variable-stop fill require combined native paint admission.');
+        }
+      }
+      const entries = [];
+      for (const key of Reflect.ownKeys(meta)) {
+        if (typeof key !== 'string') throw new TypeError('Root metadata requires string data fields.');
+        entries.push([key, data(meta, key, 'Root metadata')]);
+      }
+      entries.push(['overrides', resolved]);
+      root.meta = Object.fromEntries(entries);
+      return root;
+    };
+  }
+  return Object.freeze({ metadata, overrides,
+    background: values => materialModifier(values, false),
+    shape: values => materialModifier(values, true) });
 }
 
 export const materials = Object.freeze({ define });

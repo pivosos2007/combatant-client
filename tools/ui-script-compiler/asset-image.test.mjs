@@ -13,6 +13,7 @@ globalThis.__combatant_ui_contract = JSON.parse(await readFile(new URL('ui.contr
 globalThis.__combatant_ui_validation = process.argv.includes('--strict');
 const { assets } = await import(new URL('assets.js', api));
 const { assetImage } = await import(new URL('asset-image.js', api));
+const { paint } = await import(new URL('paint.js', api));
 const request = assets.request('custom-media', 'original', 20, 30);
 const view = Object.freeze({kind:'texture', id:'resolved', availability:'ready', generation:2n,
   revision:9007199254740993n, intrinsicWidth:24, intrinsicHeight:32, sampling:'linear', colorEncoding:'unspecified'});
@@ -24,7 +25,7 @@ test('original request and admitted native props, never resolved id or lease', (
   assert.equal(node.props.asset, 'original');
   assert.equal(node.props.assetType, 'custom-media');
   assert.equal(node.props.intrinsicWidth, 20);
-  assert.equal(node.props.filterMode, 'linear');
+  assert.equal(Object.hasOwn(node.props,'filterMode'), false);
   assert.equal(node.props.tint, '#70123456');
   assert.equal(node.props.alphaMask, true);
   assert.equal(node.props.interactive, false);
@@ -65,6 +66,33 @@ test('sampling restrictions match actual native branches', () => {
   assert.throws(()=>assetImage.present(request,{...view,colorEncoding:'srgb'}),TypeError);
 });
 
+test('versioned default defers sampling to the current native provider', () => {
+  for (const kind of ['texture','media-artwork']) {
+    for (const [generation, revision] of [[2n,0],[0,2n],[2,3],[2n,3n]]) {
+      for (const sampling of ['default','nearest','linear']) {
+        const metadata = {...view,kind,generation,revision,sampling};
+        for (const options of [{}, {sampling:'default'}, {sampling:'default',alphaMask:true},
+          {alphaMask:true,gradient:paint.linear('#ffffff','#000000')}]) {
+          const node = assetImage.present(request,metadata,options);
+          assert.equal(node.type,'image');
+          assert.equal(Object.hasOwn(node.props,'filterMode'),false);
+          assert.equal(node.props.asset,'original');
+        }
+        if (sampling !== 'default') {
+          assert.equal(assetImage.present(request,metadata,{sampling}).props.filterMode,sampling);
+          const other = sampling === 'linear' ? 'nearest' : 'linear';
+          assert.throws(()=>assetImage.present(request,metadata,{sampling:other}),/conflicts/);
+        }
+      }
+    }
+  }
+  const legacy = {...view,generation:0n,revision:0,sampling:'linear'};
+  assert.equal(assetImage.present(request,legacy).props.filterMode,'linear');
+  assert.equal(assetImage.present(request,legacy,{sampling:'default'}).props.filterMode,'linear');
+  assert.throws(()=>assetImage.present(request,legacy,{alphaMask:true}),/unsupported/);
+  assert.throws(()=>assetImage.present(request,{...legacy,sampling:'nearest'}),/unsupported/);
+});
+
 test('invalid options and malformed snapshots are rejected without reading accessors', () => {
   for (const options of [{sampling:'magic'},{alphaMask:1},{tint:'invalid'},{asset:'foreign'},{key:3}]) {
     assert.throws(()=>assetImage.present(request,view,options));
@@ -77,4 +105,53 @@ test('invalid options and malformed snapshots are rejected without reading acces
   Object.defineProperty(metadata,'revision',{enumerable:true,get(){calls++;return 1;}});
   assert.throws(()=>assetImage.present(request,metadata),TypeError);
   assert.equal(calls,0);
+});
+
+
+test('shared linear paint lowers only to native alpha-mask gradient props', () => {
+  const gradient = paint.linear('#00123456', '#abcdef', 37.2);
+  const options = {key:'art', alphaMask:true, gradient};
+  for (const metadata of [view, {...view,kind:'media-artwork'},
+    {...view,generation:0,revision:0n,sampling:'default'}]) {
+    const node = assetImage.present(request,metadata,options);
+    assert.equal(node.type,'image');
+    assert.equal(node.props.asset,'original');
+    assert.equal(node.props.alphaMask,true);
+    assert.equal(node.props.gradientEnabled,true);
+    assert.equal(node.props.gradientStartColor,'#00123456');
+    assert.equal(node.props.gradientEndColor,'#FFABCDEF');
+    assert.equal(node.props.gradientAngle,Math.fround(37.2));
+    assert.equal(Object.hasOwn(node.props,'tint'),false);
+    assert.equal(Object.hasOwn(node.props,'gradient'),false);
+    assert.equal(Object.hasOwn(node.props,'gradientOffset'),false);
+  }
+  const pending = assetImage.present(request,{...view,availability:'pending'},options);
+  assert.equal(pending.type,'spacer');
+  assert.equal(pending.key,'art');
+  assert.equal(pending.style.width,24);
+  assert.equal(Object.hasOwn(pending.props ?? {},'gradientEnabled'),false);
+  const solid = assetImage.present(request,view,{alphaMask:true,tint:'#fffabc'});
+  assert.equal(Object.hasOwn(solid.props,'gradientEnabled'),false);
+});
+
+test('gradient rejects unsupported or ambiguous paint even before asset readiness', () => {
+  const gradient = paint.linear('#ffffff','#000000');
+  for (const options of [{gradient}, {alphaMask:false,gradient},
+    {alphaMask:true,gradient,tint:'#ffffff'},
+    {alphaMask:true,gradient:paint.linear('#ffffff','#000000',90,1)},
+    {alphaMask:true,gradient:paint.solid('#ffffff')},
+    {alphaMask:true,gradient:{...gradient,angle:NaN}},
+    {alphaMask:true,gradient:{...gradient,angle:undefined}},
+    {alphaMask:true,gradient:{...gradient,offset:'0'}},
+    {alphaMask:true,gradient:{...gradient,extra:true}}]) {
+    assert.throws(()=>assetImage.present(request,null,options));
+    assert.throws(()=>assetImage.present(request,view,options));
+  }
+  let calls = 0;
+  const accessor = {...gradient};
+  Object.defineProperty(accessor,'angle',{enumerable:true,get(){calls++;return 90;}});
+  assert.throws(()=>assetImage.present(request,view,{alphaMask:true,gradient:accessor}),TypeError);
+  assert.equal(calls,0);
+  assert.throws(()=>assetImage.present(request,{...view,generation:0,revision:0n},
+    {alphaMask:true,gradient,sampling:'linear'}),TypeError);
 });

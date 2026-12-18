@@ -192,39 +192,6 @@ public final class UiBlurResources {
         return glassOverlay;
     }
 
-    /**
-     * Frame-local scratch snapshot of the color accumulated in the active UI target.
-     *
-     * <p>Unlike {@link #glassSource}, this is captured at the ordered glass boundary. It is used
-     * by large UI-native glass surfaces (for example the Map browser) that must refract everything
-     * already drawn in the current screen, without depending on replay into the UI-underlay target.</p>
-     */
-    public static @Nullable GpuTextureView captureCurrentTarget(
-            Minecraft minecraft,
-            RenderTarget source) {
-        return captureCurrentTarget(
-                minecraft, source != null ? source.getColorTextureView() : null);
-    }
-
-    /**
-     * Snapshots the actual color attachment currently receiving UI draws, preserving ordered
-     * CURRENT_TARGET capture even when the source differs from mainRenderTarget.
-     */
-    public static @Nullable GpuTextureView captureCurrentTarget(
-            Minecraft minecraft,
-            @Nullable GpuTextureView sourceView) {
-        return captureCurrentTarget(minecraft, sourceView, true);
-    }
-
-    /** A stack-only snapshot is never a blur input; it need not flush the scene-blur cache. */
-    public static @Nullable GpuTextureView captureCurrentTarget(
-            Minecraft minecraft,
-            @Nullable GpuTextureView sourceView, boolean invalidatesSurfaceBlur) {
-        advanceBlurRevision(UiEffectTargets.Domain.CURRENT_TARGET);
-        if (invalidatesSurfaceBlur) invalidateSurfaceBlur();
-        return UiSceneResources.captureCurrentTarget(minecraft, sourceView);
-    }
-
     static void invalidateSurfaceBlur() {
         advanceBlurRevision(UiEffectTargets.Domain.SURFACE);
     }
@@ -423,13 +390,16 @@ public final class UiBlurResources {
     static UiBlurRegion blurRegion(@Nullable UiRect bounds,
                                    int framebufferWidth,
                                    int framebufferHeight,
-                                   int iterations,
+                                   UiBlurQuality quality,
                                    float offsetPx) {
         ViewportContext viewport = ViewportContext.current();
         float logicalWidth = viewport != null ? viewport.width() : framebufferWidth;
         float logicalHeight = viewport != null ? viewport.height() : framebufferHeight;
+        // The separable kernel reads up to ceil(3*sigma) pixels on either axis.
+        // Reuse the one-level footprint calculation, including its bilinear/AA guard.
+        float footprintOffset = quality == UiBlurQuality.FINE ? 3f * offsetPx : offsetPx;
         return UiBlurRegion.fromLogicalBounds(bounds, framebufferWidth, framebufferHeight,
-                logicalWidth, logicalHeight, iterations, offsetPx);
+                logicalWidth, logicalHeight, Math.max(1, quality.iterations), footprintOffset);
     }
 
     public static long currentFrameId() {
@@ -540,6 +510,12 @@ public final class UiBlurResources {
         // live for frame-cache consumers.
         return CombatantRenderSystem.resources().frameTransient(sourceDomain.descriptor(
                 minecraft.getWindow().getWidth(), minecraft.getWindow().getHeight(), level));
+    }
+
+    /** Obtains the full-resolution pass target in the same revision domain as its source. */
+    static TextureTarget ensureFineBlur(int width, int height, GpuTextureView sourceView, boolean vertical) {
+        return CombatantRenderSystem.resources().frameTransient(sourceDomain(sourceView)
+                .fineDescriptor(width, height, vertical));
     }
 
     private static RenderPhase cachePhaseForSource(RenderPhase phase, @Nullable GpuTextureView sourceView) {

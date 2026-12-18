@@ -294,9 +294,37 @@ class UiScriptSettingControlsTest {
             try {
                 Supplier<UiRuntime> bake = () -> cached.bakeSettingControls(handle, handle.module(), "catalog",
                         100, 100, text, 0, 0, 100, 100, null, null);
+                // Holding the lane before readiness must block both native publication and catalog admission.
+                long initialSettingRevision = size.revision();
+                bake.get();
+                var decoded = await(() -> {
+                    var progress = cached.ownerProgress("catalog");
+                    return progress == null ? null : progress.decoded();
+                });
+                var entered = new java.util.concurrent.CountDownLatch(1);
+                var release = new java.util.concurrent.CountDownLatch(1);
+                assertTrue(UiScriptWorkerPool.submit(UiScriptWorkerPool.interactiveLane(), () -> {
+                    entered.countDown();
+                    try { release.await(10, TimeUnit.SECONDS); }
+                    catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
+                }));
+                try {
+                    assertTrue(entered.await(5, TimeUnit.SECONDS));
+                    var provisional = bake.get();
+                    assertNull(provisional);
+                    var progress = cached.ownerProgress("catalog");
+                    assertSame(decoded, progress.decoded());
+                    assertNull(progress.ready());
+                    assertNull(progress.applied());
+                    assertNull(progress.acknowledged());
+                    assertNull(catalog.stateView(KEY));
+                    assertNull(catalog.renderSource().snapshot().get(KEY));
+                    assertEquals(initialSettingRevision, size.revision());
+                } finally { release.countDown(); }
                 UiRuntime runtime = await(() -> {
                     var next = bake.get();
-                    if (next == null || !"3".equals(next.root().children().getFirst().props().string("text", ""))
+                    if (next == null || catalog.stateView(KEY) == null
+                            || !"3".equals(next.root().children().getFirst().props().string("text", ""))
                             || !Long.toString(original).equals(next.root().children().get(1).props().string("text", ""))
                             || !Long.toString(original).equals(next.root().children().getLast().props().string("text", ""))) return null;
                     return next;
@@ -309,7 +337,8 @@ class UiScriptSettingControlsTest {
                 size.set(7);
                 await(() -> {
                     var next = bake.get();
-                    return next != null && "7".equals(next.root().children().getFirst().props().string("text", "")) ? next : null;
+                    return next != null && catalog.stateView(KEY) == view
+                            && "7".equals(next.root().children().getFirst().props().string("text", "")) ? next : null;
                 });
                 assertSame(node, runtime.root().children().getFirst());
                 assertSame(view, catalog.stateView(KEY));
@@ -318,7 +347,7 @@ class UiScriptSettingControlsTest {
                 try (var update = app.begin(app.view().snapshot().revision())) { update.setLong(0, original + 1L); update.commit(); }
                 await(() -> {
                     var next = bake.get();
-                    return next != null && Long.toString(original + 1L).equals(
+                    return next != null && catalog.stateView(KEY) == view && Long.toString(original + 1L).equals(
                             next.root().children().get(1).props().string("text", "")) ? next : null;
                 });
                 assertSame(view, catalog.stateView(KEY));

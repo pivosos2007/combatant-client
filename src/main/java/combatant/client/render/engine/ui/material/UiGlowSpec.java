@@ -10,20 +10,28 @@ package combatant.client.render.engine.ui.material;
 import java.util.Locale;
 
 /**
- * Analytic exterior glow in logical UI units. The core extends outward from the silhouette;
+ * Analytic inner or outer glow in logical UI units. The core extends from the silhouette;
  * the halo extends a further {@code haloRadius} beyond the core. The core has unit coverage
  * before source-edge antialiasing; the selected falloff controls the halo. Softness adds to the
  * antialiasing width at the source edge. Intensity multiplies straight color alpha in [0, 1].
  * The current parent clip and alpha-weighted additive UI blend apply to the whole effect.
  */
-public record UiGlowSpec(float softness, float coreWidth, float haloRadius, float intensity, Falloff falloff) {
+public record UiGlowSpec(float softness, float coreWidth, float haloRadius, float intensity, Falloff falloff, Side side) {
     public UiGlowSpec {
         softness = nonnegative(softness);
         coreWidth = nonnegative(coreWidth);
         haloRadius = nonnegative(haloRadius);
         intensity = Math.min(1.0f, nonnegative(intensity));
         if (falloff == null) falloff = Falloff.LINEAR;
+        if (side == null) side = Side.OUTER;
     }
+
+    public UiGlowSpec(float softness, float coreWidth, float haloRadius, float intensity, Falloff falloff) {
+        this(softness, coreWidth, haloRadius, intensity, falloff, Side.OUTER);
+    }
+
+    /** Selects which side of the silhouette receives emission. */
+    public enum Side { OUTER, INNER }
 
     public static UiGlowSpec linear(float softness, float haloRadius) {
         return new UiGlowSpec(softness, 0.0f, haloRadius, 1.0f, Falloff.LINEAR);

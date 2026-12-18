@@ -9,10 +9,16 @@ import type { UiCollectionKey, UiVirtualCollectionProps } from './collection.js'
 import type { UiButtonActions, UiButtonDefinition, UiButtonSignal } from './control.js';
 import type { UiInlineStyle, UiSemanticComponent, UiNode } from './ui.js';
 import type { UiMotionDeclaration } from './interaction.js';
-import type { UiVirtualNavigationDeclaration } from './virtual-navigation.js';
+import type { UiVirtualNavigationDeclaration, UiVirtualSelectionView } from './virtual-navigation.js';
 
 export type UiChoiceMode = 'single' | 'multiple';
-export type UiChoiceItem = Readonly<UiButtonActions & { id: UiCollectionKey; disabled?: boolean }>;
+/** Controlled option. Action references remain required even when activation is blocked. */
+export type UiChoiceItem = Readonly<UiButtonActions & {
+  id: UiCollectionKey;
+  disabled?: boolean;
+  /** Item-level host policy; combines with group readOnly without changing selection. */
+  readOnly?: boolean;
+}>;
 export type UiChoiceProps<M extends UiChoiceMode, T extends UiChoiceItem> = {
   items: readonly T[];
   /** Authoritative selection; omitted items may remain selected. */
@@ -27,11 +33,20 @@ export type UiChoiceProps<M extends UiChoiceMode, T extends UiChoiceItem> = {
 };
 export type UiChoiceDefinition<T extends UiChoiceItem> = {
   motions?: Readonly<Partial<Record<UiButtonSignal<'radio'>, UiMotionDeclaration>>>;
+  /** readOnly is the effective group-or-item policy; disabled is the effective native block. */
   present: UiButtonDefinition<'radio', { item: Readonly<T>; readOnly: boolean }>['present'];
 };
-/** Native window only; selection may include keys outside the window. */
+type UiVirtualChoiceSelection<M extends UiChoiceMode, T extends UiChoiceItem> = M extends 'single'
+  ? Readonly<{ selected: T['id'] | null; selectionView?: never } |
+      { selected?: never; selectionView: UiVirtualSelectionView | null }>
+  : Readonly<{ selected: readonly T['id'][]; selectionView?: never }>;
+/** Native window only; selection may include keys outside the window. For single choice,
+ * supply either the model's typed key or a detached selection view from the same native
+ * viewport. Null view means no published selection. The view is display-only, and the
+ * host still owns generation validation, focus, selection writes and activation. */
 export type UiVirtualChoiceProps<M extends UiChoiceMode, T extends UiChoiceItem> =
-  Omit<UiVirtualCollectionProps<T>, 'context'> & Pick<UiChoiceProps<M, T>, 'selected' | 'disabled' | 'readOnly' | 'reducedMotion'>;
+  Omit<UiVirtualCollectionProps<T>, 'context'> & Pick<UiChoiceProps<M, T>, 'disabled' | 'readOnly' | 'reducedMotion'> &
+  UiVirtualChoiceSelection<M, T>;
 export type UiVirtualChoice<M extends UiChoiceMode, T extends UiChoiceItem> =
   ((props: UiVirtualChoiceProps<M, T>) => UiNode) & Readonly<{
     /** Static host handoff; reading it does not enable keyboard navigation. */

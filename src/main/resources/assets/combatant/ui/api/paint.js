@@ -128,25 +128,31 @@ function strokeAdmission(colors) {
   return result;
 }
 
-/** Lower an existing fill fragment into the independent native stroke channel. */
-function stroke(fill) {
+/** Read a complete detached fill through the tracked value path after validating its shape. */
+function readFill(fill, label) {
   if (fill === null || typeof fill !== 'object' ||
       (Object.getPrototypeOf(fill) !== Object.prototype && Object.getPrototypeOf(fill) !== null)) {
-    throw new TypeError('Stroke requires a complete fill paint record.');
+    throw new TypeError(`${label} requires a complete fill paint record.`);
   }
   const descriptors = Object.getOwnPropertyDescriptors(fill);
   const keys = Reflect.ownKeys(descriptors);
   const fields = [SOLID_FIELDS, LINEAR_FIELDS, CORNER_FIELDS].find(candidate =>
     candidate.length === keys.length && candidate.every(key => Object.hasOwn(descriptors, key)));
   if (!fields || fields.some(key => !descriptors[key].enumerable || !Object.hasOwn(descriptors[key], 'value'))) {
-    throw new TypeError('Stroke requires one complete fill paint with enumerable data fields.');
+    throw new TypeError(`${label} requires one complete fill paint with enumerable data fields.`);
   }
   const values = fields.map(key => {
     // Observe tracked props without accepting values different from the validated record.
     const value = Reflect.get(fill, key);
-    if (!Object.is(value, descriptors[key].value)) throw new TypeError('Inconsistent stroke paint field: ' + key);
+    if (!Object.is(value, descriptors[key].value)) throw new TypeError(`Inconsistent ${label.toLowerCase()} paint field: ${key}`);
     return value;
   });
+  return { fields, values };
+}
+
+/** Lower an existing fill fragment into the independent native stroke channel. */
+function stroke(fill) {
+  const { fields, values } = readFill(fill, 'Stroke');
   if (fields === LINEAR_FIELDS) {
     const [start, end] = values.slice(0, 2).map(value => normalize(value));
     return Object.freeze({ stroke: strokeAdmission([start, end]), strokeStartColor: start, strokeEndColor: end,
@@ -159,9 +165,25 @@ function stroke(fill) {
     strokeBottomRightColor: br, strokeBottomLeftColor: bl });
 }
 
-/** Complete paint fragments for the existing native flexible box/primitive/compound path. */
+/** Lower solid or two-color fill to the text renderer's existing per-line paint. */
+function text(fill) {
+  const { fields, values } = readFill(fill, 'Text');
+  if (fields === SOLID_FIELDS) {
+    return Object.freeze({ color: normalize(values[0]), textGradient: false });
+  }
+  if (fields !== LINEAR_FIELDS) throw new TypeError('Text paint does not support corner fills.');
+  // UiTextNodeRenderer has no gradient offset slot. Reject even an unrounded
+  // nonzero input rather than silently dropping an authored coordinate.
+  if (values[3] !== 0) throw new TypeError('Text gradient offset must be zero.');
+  const start = normalize(values[0], 'Start color');
+  const end = normalize(values[1], 'End color');
+  return Object.freeze({ color: start, textGradient: true,
+    gradientStartColor: start, gradientEndColor: end, gradientAngle: nativeFloat(values[2], 'Text gradient angle') });
+}
+
+/** Complete paint fragments lowered to the supported native fill, stroke and text channels. */
 export const paint = Object.freeze({
-  stroke,
+  stroke, text,
   solid(value) {
     return Object.freeze({ fill: normalize(value) });
   },

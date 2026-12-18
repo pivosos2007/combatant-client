@@ -77,6 +77,92 @@ class UiPointerGestureDispatchTest {
         } finally { runtime.releaseDocument(); }
     }
 
+    @Test void pendingCaptureSurvivesVetoAndCommittedUpdateOfSameRegistration() {
+        var runtime = new UiRuntime();
+        try {
+            var route = new Route(TAP_DRAG);
+            var node = mount(runtime, route);
+            var input = runtime.input();
+            var identity = node.componentIdentities().getFirst();
+            var scope = identity.owner();
+            assertTrue(input.pointerDown(node, LEFT));
+            var capture = input.state().pressedRegistration();
+            assertNotNull(capture);
+
+            var replacement = new UiNodeSpec("replacement", UiNodeType.PANEL, UiProps.EMPTY,
+                    UiStyle.DEFAULT, "", Map.of(), Map.of(), List.of());
+            assertFalse(runtime.trySetTree(replacement, () -> false));
+            assertSame(node, runtime.root());
+            assertSame(capture, input.state().pressedRegistration());
+            assertTrue(scope.isActive());
+            assertEquals(0, route.cancels);
+
+            var update = new UiNodeSpec(node.key(), UiNodeType.BUTTON, UiProps.EMPTY,
+                    UiStyle.DEFAULT, "", Map.of("click", ACTION), Map.of("testRevision", 1), List.of());
+            assertTrue(runtime.trySetTree(update, () -> true));
+            assertSame(node, runtime.root());
+            assertEquals(1, node.metadata().get("testRevision"));
+            assertSame(identity, node.componentIdentities().getFirst());
+            assertSame(node, input.state().pressedNode());
+            assertSame(capture, input.state().pressedRegistration());
+            assertSame(node, input.state().focusedNode());
+            assertEquals(0, route.cancels);
+            assertTrue(route.events.isEmpty());
+            assertTrue(input.pointerUp(node, LEFT));
+            assertEquals(List.of(LEFT), route.events);
+            input.pumpControls();
+            assertEquals(0, route.cancels);
+        } finally { runtime.releaseDocument(); }
+    }
+
+    @Test void committedRetirementRevokesGestureAndConsumesOriginalRelease() {
+        var runtime = new UiRuntime();
+        try {
+            var route = new Route(TAP_DRAG);
+            var node = mount(runtime, route);
+            var input = runtime.input();
+            var scope = node.componentIdentities().getFirst().owner();
+            assertTrue(input.pointerDown(node, LEFT));
+            var capture = input.state().pressedRegistration();
+            var replacement = new UiNodeSpec("replacement", UiNodeType.PANEL, UiProps.EMPTY,
+                    UiStyle.DEFAULT, "", Map.of(), Map.of(), List.of());
+            assertTrue(runtime.trySetTree(replacement, () -> true));
+            assertFalse(scope.isActive());
+            assertFalse(runtime.actions().isCurrentControl(capture, node, route));
+            assertNull(input.state().pressedNode());
+            assertEquals(1, route.cancels);
+            assertTrue(input.pointerUp(runtime.root(), LEFT));
+            assertFalse(input.pointerUp(runtime.root(), LEFT));
+            assertTrue(route.events.isEmpty());
+        } finally { runtime.releaseDocument(); }
+    }
+
+    @Test void identityCheckDoesNotGrantLifecycleOrDispatchWhileSuspended() {
+        var runtime = new UiRuntime();
+        try {
+            var route = new Route(TAP_DRAG);
+            var node = mount(runtime, route);
+            var actions = runtime.actions();
+            var capture = actions.capture(ACTION, node);
+            assertNotNull(capture);
+            assertSame(route, actions.controlLifecycle(capture, node));
+            actions.setDispatchSuspended(true);
+            try {
+                assertTrue(actions.isCurrentControl(capture, node, route));
+                assertNull(actions.controlLifecycle(capture, node));
+                assertNull(actions.capture(ACTION, node));
+                assertFalse(actions.dispatchCaptured(capture,
+                        new combatant.client.render.engine.renderer.ui.runtime.action.UiActionContext(node, null, LEFT)));
+                assertTrue(route.events.isEmpty());
+            } finally { actions.setDispatchSuspended(false); }
+            var replacement = new Route(TAP_DRAG);
+            attach(runtime, node, replacement);
+            assertFalse(actions.isCurrentControl(capture, node, route));
+            assertFalse(actions.isCurrentControl(capture, node, replacement));
+            assertTrue(actions.isCurrentControl(actions.capture(ACTION, node), node, replacement));
+        } finally { runtime.releaseDocument(); }
+    }
+
     @Test void dragUsesOriginalPressAndActualReleaseOutsideAndRejectsOtherButton() {
         var runtime = new UiRuntime();
         try {

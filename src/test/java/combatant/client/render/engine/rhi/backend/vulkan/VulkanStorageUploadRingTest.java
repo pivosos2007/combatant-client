@@ -81,6 +81,120 @@ class VulkanStorageUploadRingTest {
         assertEquals(List.of(128), storage.growth);
     }
 
+    @Test
+    void invalidInitialSubmissionDoesNotClaimSlotOrAdvanceCursor() {
+        VulkanStorageUploadRing ring = new VulkanStorageUploadRing(3, 2);
+        IntConsumer noGrowth = capacity -> fail("Unexpected growth");
+        assertThrows(IllegalArgumentException.class,
+                () -> ring.beginSnapshot(Long.MIN_VALUE, Long.MIN_VALUE, noGrowth));
+        assertThrows(IllegalArgumentException.class, () -> ring.beginSnapshot(-1, -2, noGrowth));
+        assertThrows(IllegalArgumentException.class, () -> ring.beginSnapshot(2, 3, noGrowth));
+        assertFalse(ring.hasSnapshot());
+        assertEquals(4, ring.beginSnapshot(2, 0, noGrowth));
+        assertEquals(5, ring.beginSnapshot(2, 0, noGrowth));
+    }
+
+    @Test
+    void rejectsRegressedSubmissionEvenWhenItsSlotWasNeverUsed() {
+        VulkanStorageUploadRing ring = new VulkanStorageUploadRing(3, 2);
+        IntConsumer noGrowth = capacity -> fail("Unexpected growth");
+        assertEquals(4, ring.beginSnapshot(5, 2, noGrowth));
+        assertThrows(IllegalStateException.class, () -> ring.beginSnapshot(4, 2, noGrowth));
+        assertEquals(5, ring.beginSnapshot(5, 2, noGrowth));
+        // Submission 7 shares the unused slot that the rejected submission 4 would have claimed.
+        assertEquals(2, ring.beginSnapshot(7, 3, noGrowth));
+    }
+
+    @Test
+    void completedCurrentSubmissionCannotTriggerGrowth() {
+        VulkanStorageUploadRing ring = new VulkanStorageUploadRing(3, 1);
+        IntConsumer noGrowth = capacity -> fail("Unexpected growth");
+        assertEquals(2, ring.beginSnapshot(2, 0, noGrowth));
+        assertThrows(IllegalArgumentException.class, () -> ring.beginSnapshot(2, 2, noGrowth));
+        assertEquals(0, ring.beginSnapshot(3, 2, noGrowth));
+    }
+
+    @Test
+    void partialUploadRequiresExistingSnapshotWithoutReservingAnotherSlot() {
+        VulkanStorageUploadRing ring = new VulkanStorageUploadRing(3, 2);
+        IntConsumer noGrowth = capacity -> fail("Unexpected growth");
+        assertThrows(IllegalStateException.class, () -> ring.requireCurrentSnapshot(2, 0));
+        assertFalse(ring.hasSnapshot());
+        assertEquals(4, ring.beginSnapshot(2, 0, noGrowth));
+        ring.requireCurrentSnapshot(2, 0);
+        ring.requireCurrentSnapshot(2, 0);
+        assertEquals(5, ring.beginSnapshot(2, 0, noGrowth));
+    }
+
+    @Test
+    void partialUploadCannotMutatePreviousSubmissionEvenAfterCompletion() {
+        VulkanStorageUploadRing ring = new VulkanStorageUploadRing(3, 2);
+        IntConsumer noGrowth = capacity -> fail("Unexpected growth");
+        assertEquals(4, ring.beginSnapshot(2, 0, noGrowth));
+        assertThrows(IllegalStateException.class, () -> ring.requireCurrentSnapshot(3, 1));
+        assertThrows(IllegalStateException.class, () -> ring.requireCurrentSnapshot(3, 2));
+        // Rejected continuations must not claim submission 3 or advance its cursor.
+        assertEquals(0, ring.beginSnapshot(3, 2, noGrowth));
+        ring.requireCurrentSnapshot(3, 2);
+        assertEquals(1, ring.beginSnapshot(3, 2, noGrowth));
+    }
+
+    @Test
+    void partialUploadRejectsInvalidOrRegressedGeneration() {
+        VulkanStorageUploadRing ring = new VulkanStorageUploadRing(3, 2);
+        IntConsumer noGrowth = capacity -> fail("Unexpected growth");
+        assertEquals(4, ring.beginSnapshot(5, 2, noGrowth));
+        assertThrows(IllegalArgumentException.class, () -> ring.requireCurrentSnapshot(5, 5));
+        assertThrows(IllegalArgumentException.class, () -> ring.requireCurrentSnapshot(-1, -2));
+        assertThrows(IllegalStateException.class, () -> ring.requireCurrentSnapshot(4, 2));
+        ring.requireCurrentSnapshot(5, 2);
+        assertEquals(5, ring.beginSnapshot(5, 2, noGrowth));
+    }
+
+    @Test
+    void gpuOwnedSelectionIsStableAndDoesNotReserveSnapshots() {
+        VulkanStorageUploadRing ring = new VulkanStorageUploadRing(3, 1);
+        assertEquals(2, ring.selectSubmissionSlot(2, 0));
+        assertEquals(2, ring.selectSubmissionSlot(2, 1));
+        assertFalse(ring.hasSnapshot());
+        assertThrows(IllegalStateException.class, () -> ring.requireCurrentSnapshot(2, 1));
+        assertEquals(0, ring.selectSubmissionSlot(3, 1));
+        assertEquals(1, ring.selectSubmissionSlot(4, 1));
+        assertThrows(IllegalStateException.class, () -> ring.selectSubmissionSlot(5, 1));
+        assertEquals(1, ring.selectSubmissionSlot(4, 1));
+        assertEquals(2, ring.selectSubmissionSlot(5, 2));
+        assertFalse(ring.hasSnapshot());
+    }
+
+    @Test
+    void gpuOwnedSelectionRejectsInvalidAndRegressedGenerations() {
+        VulkanStorageUploadRing ring = new VulkanStorageUploadRing(3, 1);
+        assertThrows(IllegalArgumentException.class, () -> ring.selectSubmissionSlot(-1, -2));
+        assertThrows(IllegalArgumentException.class, () -> ring.selectSubmissionSlot(2, 2));
+        assertEquals(2, ring.selectSubmissionSlot(5, 2));
+        assertThrows(IllegalStateException.class, () -> ring.selectSubmissionSlot(4, 2));
+        assertThrows(IllegalArgumentException.class, () -> ring.selectSubmissionSlot(5, 5));
+        assertEquals(2, ring.selectSubmissionSlot(5, 3));
+        assertEquals(1, ring.selectSubmissionSlot(7, 4));
+    }
+
+    @Test
+    void selectingSlotDoesNotResetExistingSnapshotCursor() {
+        VulkanStorageUploadRing ring = new VulkanStorageUploadRing(3, 2);
+        IntConsumer noGrowth = capacity -> fail("Unexpected growth");
+        assertEquals(2, ring.selectSubmissionSlot(2, 0));
+        assertFalse(ring.hasSnapshot());
+        assertEquals(4, ring.beginSnapshot(2, 0, noGrowth));
+        assertEquals(2, ring.selectSubmissionSlot(2, 0));
+        assertTrue(ring.hasSnapshot());
+        ring.requireCurrentSnapshot(2, 0);
+        assertEquals(5, ring.beginSnapshot(2, 0, noGrowth));
+        assertEquals(0, ring.selectSubmissionSlot(3, 2));
+        assertFalse(ring.hasSnapshot());
+        assertThrows(IllegalStateException.class, () -> ring.requireCurrentSnapshot(3, 2));
+        assertEquals(0, ring.beginSnapshot(3, 2, noGrowth));
+    }
+
     private static final class Storage implements IntConsumer {
         private long[] current = new long[3 * 64];
         private final List<Integer> growth = new ArrayList<>();

@@ -7,19 +7,18 @@
 
 package combatant.client.util.schematic;
 
+import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 
 import java.util.ArrayList;
-import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
- * States the builder cannot create exactly, with the reason: shown in the menu instead of being skipped
- * silently. Static entries come from the schematic alone (fluids, water, iron doors opened by hand); the
- * builder adds positional ones as it meets them (no reachable look for a piston, a block that would fire).
+ * Describes schematic states that require attention during construction. Static entries aggregate
+ * cells by block-state identity without inspecting the world. Positional entries may represent
+ * individual failures or approximations reported by the builder.
  */
 public final class SchematicAttention {
 
@@ -51,20 +50,42 @@ public final class SchematicAttention {
     private SchematicAttention() {
     }
 
-    /** What the schematic asks for that no builder click can make, one entry per palette state. */
+    /**
+     * Aggregates static construction issues by block-state identity. Multiple palette slots
+     * referencing the same state contribute to a single count. Slot zero is reserved for air;
+     * slots beyond either input's length are ignored. The histogram must contain non-negative
+     * counts from the supplied schematic.
+     *
+     * @param schematic source of palette states
+     * @param paletteHistogram cell counts indexed by palette slot
+     * @return a mutable list of issues in descending count order; ties have no specified order
+     */
     public static List<Entry> staticIssues(Schematic schematic, int[] paletteHistogram) {
-        Map<BlockState, Entry> out = new IdentityHashMap<>();
-        for (int i = 1; i < paletteHistogram.length && i < schematic.paletteSize(); i++) {
-            if (paletteHistogram[i] == 0) continue;
+        Reference2IntOpenHashMap<BlockState> totals = new Reference2IntOpenHashMap<>();
+        int limit = Math.min(paletteHistogram.length, schematic.paletteSize());
+        for (int i = 1; i < limit; i++) {
+            int count = paletteHistogram[i];
+            if (count == 0) continue;
             BlockState state = schematic.paletteState(i);
-            Reason reason = staticReason(state);
-            if (reason != null) out.put(state, new Entry(null, state, reason, paletteHistogram[i]));
+            if (staticReason(state) != null) totals.addTo(state, count);
         }
-        List<Entry> list = new ArrayList<>(out.values());
+        List<Entry> list = new ArrayList<>(totals.size());
+        var entries = totals.reference2IntEntrySet().fastIterator();
+        while (entries.hasNext()) {
+            var entry = entries.next();
+            BlockState state = entry.getKey();
+            list.add(new Entry(null, state, staticReason(state), entry.getIntValue()));
+        }
         list.sort((a, b) -> Integer.compare(b.count(), a.count()));
         return list;
     }
 
+    /**
+     * Classifies a state using only its block and properties, not the current world.
+     *
+     * @param state non-null schematic state
+     * @return the static issue, or {@code null} if none is recognized
+     */
     static Reason staticReason(BlockState state) {
         if (StateComparison.derived(state)) {
             return state.getFluidState().isEmpty() ? null : Reason.FLUID;

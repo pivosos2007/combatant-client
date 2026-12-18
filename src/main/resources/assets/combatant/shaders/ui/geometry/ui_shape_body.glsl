@@ -36,6 +36,7 @@ const float KIND_ARC = 6.0;
 const float KIND_SHADOW = 7.0;
 const float KIND_SOFT_SHADOW = 8.0;
 const float KIND_COVERAGE_RECT = 9.0;
+const float KIND_PROFILED_SHADOW = 10.0;
 
 vec2 warpedLocal(vec4 local) {
     float invW = abs(local.z) > 0.000001 ? local.z : 1.0;
@@ -224,6 +225,48 @@ float softShadowCoverage(vec2 p, vec2 halfSize, vec2 logicalScale) {
     return mix(solid, profile, smoothstep(0.0, aa, blur));
 }
 
+// Bounded signed-distance approximation to the Gaussian convolution of a half-plane.
+// This is not a two-dimensional convolution at corners or on thin shapes.
+float shadowGaussianCoverage(float d, float support, float aa) {
+    if (support <= 0.0) return coverage(d, aa);
+    float sigma = support / 3.0;
+    float effectiveSigma = length(vec2(sigma, aa * 0.28867513));
+    float z = min(abs(d) / max(effectiveSigma * 1.41421356, 0.0001), 8.0);
+    float t = 1.0 / (1.0 + 0.3275911 * z);
+    float tail = (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t
+            - 0.284496736) * t + 0.254829592) * t * exp(-z * z);
+    float halfCoverage = 0.5 * clamp(tail, 0.0, 1.0);
+    halfCoverage *= 1.0 - smoothstep(support * (5.0 / 6.0), support + aa * 0.5, abs(d));
+    float result = d < 0.0 ? 1.0 - halfCoverage : halfCoverage;
+    return mix(coverage(d, aa), result, smoothstep(0.0, aa, support));
+}
+
+float profiledShadowDistance(vec2 p, vec2 halfSize, float spread) {
+    if (v_Params.y < 0.0)
+        return max(squircleSdf(p, halfSize, -v_Params.y), roundedBoxSdf(p, halfSize, 0.0));
+    float radius = v_Params.y > 0.0 ? max(0.0, v_Params.y + spread) : 0.0;
+    return roundedBoxSdf(p, halfSize, min(radius, min(halfSize.x, halfSize.y)));
+}
+
+float profiledShadowCoverage(vec2 p, vec2 halfSize, vec2 logicalScale) {
+    bool inner = v_Params2.w > 0.5;
+    float spread = inner ? -v_Params2.z : v_Params2.z;
+    float dBase = profiledShadowDistance(p, halfSize, 0.0);
+    float baseMask = coverage(dBase, analyticAa(dBase, logicalScale));
+    vec2 maskSize = halfSize + vec2(spread);
+    float mask = 0.0;
+    float support = max(v_Params.z, 0.0);
+    if (min(maskSize.x, maskSize.y) > 0.0) {
+        float d = profiledShadowDistance(p - v_Params2.xy, maskSize, spread);
+        mask = shadowGaussianCoverage(d, support, analyticAa(d, logicalScale));
+    }
+    // With no blur, subtract coverages so an unchanged silhouette never makes an AA halo.
+    float result = support == 0.0
+            ? max(inner ? baseMask - mask : mask - baseMask, 0.0)
+            : (inner ? baseMask * (1.0 - mask) : (1.0 - baseMask) * mask);
+    return clamp(v_Params.w, 0.0, 1.0) * result;
+}
+
 void emitShapeColor(vec4 value, vec2 logicalScale) {
 #ifdef COMBATANT_ANALYTIC_CLIP
     float clipDistance = combatantClipDistance(combatantLogicalFragCoord());
@@ -257,6 +300,10 @@ void main() {
     }
     if (abs(kind - KIND_SHADOW) < 0.25) {
         emitShapeColor(vec4(v_Color.rgb, v_Color.a * bottomShadowCoverage(p, halfSize, logicalScale)), logicalScale);
+        return;
+    }
+    if (abs(kind - KIND_PROFILED_SHADOW) < 0.25) {
+        emitShapeColor(vec4(v_Color.rgb, v_Color.a * profiledShadowCoverage(p, halfSize, logicalScale)), logicalScale);
         return;
     }
     if (abs(kind - KIND_SOFT_SHADOW) < 0.25) {

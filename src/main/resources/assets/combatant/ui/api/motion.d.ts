@@ -5,9 +5,17 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
-import type { AnimationAddress, AnimationBatchCapacity, ControlCommand, Easing, Reply } from './animation.js';
+import type { AnimationBatchCapacity, ControlCommand, Easing, Reply } from './animation.js';
+import type { UiInt64 } from './ui.js';
 
+/** Native easing of normalized progress; output may overshoot [0, 1].
+ * Custom coefficients are converted to binary32 when the catalog is compiled. */
 export type MotionEasing = keyof typeof Easing
+    /** Overshoot coefficient must be finite, non-negative and representable as binary32. */
+    | Readonly<{kind:'back'; variant:'IN_BACK'|'OUT_BACK'|'IN_OUT_BACK'; overshoot:number}>
+    /** Amplitude is in [1, Float.MAX_VALUE / 2]; period is in [0.0001, 10000],
+     * measured in normalized progress of one segment (half the interval for in-out). */
+    | Readonly<{kind:'elastic'; direction:'in'|'out'|'in-out'; amplitude:number; period:number}>
     | Readonly<{kind:'bezier'; x1:number; y1:number; x2:number; y2:number}>
     | Readonly<{kind:'steps'; count:number; position:'jump-start'|'jump-end'|'jump-none'|'jump-both'}>
     | Readonly<{kind:'sampled'; samples:readonly number[]}>;
@@ -74,8 +82,12 @@ export interface MotionCatalog<Name extends string, D extends MotionDefinitions 
 declare const targetBrand: unique symbol;
 /** Exchange-local reference to an explicitly owner-admitted native target. */
 export interface MotionTarget {readonly [targetBrand]: never}
+/** Host-projected native address. Safe integer numbers and bigint are accepted;
+ * every field must be an exact positive signed i64. Numbers are normalized before
+ * token comparison and transport; the low-level AnimationAddress remains bigint-only. */
+export type MotionAddress = Readonly<{session:UiInt64; token:UiInt64; revision:UiInt64}>;
 export type MotionDestination = Readonly<
-    {target:MotionTarget; address?:never} | {address:AnimationAddress; target?:never}>;
+    {target:MotionTarget; address?:never} | {address:MotionAddress; target?:never}>;
 export type MotionPlayback<Name extends string> = MotionDestination & Readonly<{name:Name}>;
 export type MotionControl = MotionDestination & Readonly<{kind:ControlCommand['kind']}>;
 declare const transitionBrand: unique symbol;
@@ -95,6 +107,23 @@ export interface MotionTransition<Name extends string, State extends string> {
     /** Capture one typed observation; target/session admission is checked at submission. */
     observe(target:MotionTarget,state:State):MotionObservation<Name>;
 }
+/** Common-state scalar channels, not a native timeline group or an atomic transaction. */
+export interface MotionTransitionGroup<Name extends string, Channel extends string, State extends string> {
+    readonly channels: readonly Channel[];
+    readonly states: readonly State[];
+    /** Require one distinct managed target per channel. The exchange admits the
+     * returned observations independently, in channel order, subject to mailbox
+     * capacity and authoritative receipts. Reobserve current state until settled. */
+    observe(targets:Readonly<Record<Channel,MotionTarget>>,state:State):readonly MotionObservation<Name>[];
+}
+type MotionGroupState<C> = C extends MotionTransition<string,infer State> ? State : never;
+type TimelineNames<D extends MotionDefinitions> = NamesOfKind<D,'timeline'>;
+type TimelineTargets<D extends MotionDefinitions,N extends string> = {
+    [K in keyof D]: N extends `${Extract<K,string|number>}`
+        ? D[K] extends {readonly targets:infer T extends readonly string[]} ? Readonly<T> : readonly string[]
+        : never
+}[keyof D];
+
 declare const observationBrand: unique symbol;
 /** Detached authoring request. Not a playback command or a native capability. */
 export interface MotionObservation<Name extends string> {readonly [observationBrand]: Name}
@@ -105,14 +134,18 @@ export type MotionContext<Name extends string> = Readonly<
        capacity:AnimationBatchCapacity;
        /** Bind a host-projected address once. Successful play ACKs advance its private revision;
         * stale ACKs, successful forget, session changes and rejected packets retire the handle.
-        * This is not native target admission. Only one managed command per target per batch. */
-       bind(address:AnimationAddress):MotionTarget;
+        * This is not native target admission. */
+       bind(address:MotionAddress):MotionTarget;
        /** One batch per callback; play, retarget or play-timeline follows the named definition.
         * Once bound, a target must be addressed through its handle. A successful
         * timeline play consumes the native group; its handle then supports control
         * only. A new timeline requires a new owner-admitted group.
-        * Explicit batches exceeding the wire-space capacity are rejected before sending. */
+        * Each native token may occur only once, whether addressed directly or by a handle;
+        * a different revision of the same token is not another target. Invalid or oversized
+        * batches are rejected before sending. Use a later callback and the native receipt
+        * for a subsequent operation on that target. */
        playback(commands:readonly MotionPlayback<Name>[]):bigint;
+       /** Same single-token and wire-capacity rules as playback. */
        control(commands:readonly MotionControl[]):bigint;
        /** Submit observations from any plans compiled against this catalog in one native batch.
         * An empty observation array is a no-op. Each target occurs at most once, even when unchanged.
@@ -142,6 +175,14 @@ export declare const motion: Readonly<{
     define<const D extends MotionDefinitions>(definitions:D):MotionCatalog<`${Extract<keyof D,string|number>}`, D>;
     /** Map state names to existing definitions at module scope. No state ownership is acquired. */
     transition<Name extends string,D extends MotionDefinitions,const S extends Readonly<Record<string,MotionTransitionSelection<NoInfer<Name>,NoInfer<D>>>>>(catalog:MotionCatalog<Name,D>, states:S):MotionTransition<Name,`${Extract<keyof S,string|number>}`>;
+    /** Compile 1..256 named scalar channels once. All plans must belong to this
+     * exact catalog and declare identical state sets (runtime checked). */
+    transitionGroup<Name extends string,D extends MotionDefinitions,const C extends Readonly<Record<string,MotionTransition<NoInfer<Name>,string>>>>(
+        catalog:MotionCatalog<Name,D>,channels:C):MotionTransitionGroup<Name,`${Extract<keyof C,string|number>}`,MotionGroupState<C[keyof C]>>;
+    /** Immutable target order for host admission of a named timeline, not a
+     * native address or resource grant. Scalar names are rejected. */
+    timelineTargets<Name extends string,D extends MotionDefinitions,N extends Name & TimelineNames<NoInfer<D>>>(
+        catalog:MotionCatalog<Name,D>,name:N):TimelineTargets<D,N>;
     /** Install on the first callback of each session; invoke handler on subsequent callbacks.
      * A rejected/replaced table yields ready:false; no automatic retry. The native owner
      * remains responsible for admitting targets and their lifecycle. */

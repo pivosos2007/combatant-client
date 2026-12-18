@@ -8,6 +8,7 @@
 package combatant.client.render.engine.rhi.upload;
 
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.commands.CommandEncoder;
 import com.mojang.renderpearl.api.device.GpuDevice;
 
 import java.util.Objects;
@@ -28,21 +29,33 @@ public final class RhiTeardownBarrier {
     private GpuDevice owner;
     private boolean prepared;
 
+    /** Captures the current render device, if available, for terminal synchronization on the render thread. */
     public RhiTeardownBarrier() {
         this(RenderSystem::tryGetDevice, RhiTeardownBarrier::awaitPriorWork);
     }
 
+    /**
+     * Creates a barrier with an injectable device lookup and synchronization operation.
+     * @param currentDevice the non-null supplier of the active device, which may return null
+     * @param waitForSubmissions the non-null operation that must complete prior ordered GPU work
+     * @throws NullPointerException if either callback is null
+     */
     RhiTeardownBarrier(Supplier<GpuDevice> currentDevice, Consumer<GpuDevice> waitForSubmissions) {
         this.currentDevice = Objects.requireNonNull(currentDevice);
         this.waitForSubmissions = Objects.requireNonNull(waitForSubmissions);
         owner = currentDevice.get();
     }
 
-    /** Handles RHI initialization before Minecraft publishes a real GPU device. */
+    /** Binds an unprepared, unbound barrier to the current device if one has been published. */
     public void observeIfUnbound() {
         if (owner == null && !prepared) owner = currentDevice.get();
     }
 
+    /**
+     * Binds the first available device or verifies the identity of the already bound device.
+     * @throws IllegalStateException if terminal preparation has completed, no device is available,
+     *                               or the active device differs from the owner
+     */
     public void beginFrame() {
         if (prepared) throw new IllegalStateException("RHI backend has entered terminal teardown");
         GpuDevice current = currentDevice.get();
@@ -51,7 +64,14 @@ public final class RhiTeardownBarrier {
         owner = current;
     }
 
-    /** A failed or timed-out wait never authorizes destruction. A later call can retry. */
+    /**
+     * Enters terminal teardown after waiting for prior ordered GPU work on the owning device.
+     * An unbound barrier with no current device is marked prepared without a wait. Once bound,
+     * device identity is checked even on repeated calls. A failed wait leaves preparation incomplete
+     * and may be retried while the same device remains current.
+     * @throws IllegalStateException if the owner has changed or disappeared, a render pass is active,
+     *                               submission fails, or the default fence wait times out
+     */
     public void prepare() {
         GpuDevice current = currentDevice.get();
         requireOwner(current);
@@ -61,6 +81,7 @@ public final class RhiTeardownBarrier {
         prepared = true;
     }
 
+    /** Rejects a different or absent device once ownership has been established by identity. */
     private void requireOwner(GpuDevice current) {
         if (owner != null && owner != current) {
             throw new IllegalStateException("RHI device changed or disappeared before teardown; "
@@ -68,17 +89,33 @@ public final class RhiTeardownBarrier {
         }
     }
 
+    /**
+     * Flushes pending mesh writes and submits the current encoder batch on the owning device
+     * before waiting for its fence. This is a terminal submission, not a presentation.
+     * The fence wait requests five seconds; the encoder submission can itself wait for older work.
+     * @param device the device that owns the backend being torn down
+     * @throws IllegalStateException if a render pass is active, submission fails, or the fence
+     *                               reports incomplete work after the wait
+     */
     private static void awaitPriorWork(GpuDevice device) {
         RenderSystem.assertOnRenderThread();
         DynamicMeshWrites.flushPending();
         // Use the owning frontend's encoder, not a newly looked-up device or a raw GL/VK wait.
-        var fence = device.createCommandEncoder().createFence();
-        try {
+        submitAndAwait(device.createCommandEncoder());
+    }
+
+    /**
+     * Captures the current submission index before submitting it. RenderPearl GL and Vulkan
+     * reject a blocking wait for an unsubmitted current index. The fence is released on every
+     * exit, including submission failure and timeout; an unsuccessful wait never permits teardown.
+     * @param encoder the owning device encoder, with no active render pass
+     */
+    static void submitAndAwait(CommandEncoder encoder) {
+        try (var fence = encoder.createFence()) {
+            encoder.submit();
             if (!fence.awaitCompletion(WAIT_NANOS)) {
                 throw new IllegalStateException("Timed out waiting for the RHI teardown fence");
             }
-        } finally {
-            fence.close();
         }
     }
 }

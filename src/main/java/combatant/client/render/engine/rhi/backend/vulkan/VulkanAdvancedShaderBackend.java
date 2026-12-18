@@ -40,7 +40,6 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Set;
 import java.util.Map;
 
 import static org.lwjgl.util.shaderc.Shaderc.*;
@@ -182,9 +181,7 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
             throw new UnsupportedOperationException("Native Vulkan 3D image load/store is unavailable");
         }
         RhiVolumeCapabilities capabilities = queryStorageVolumeCapabilities(descriptor);
-        if (!capabilities.supportsDescriptor(descriptor)) {
-            throw new UnsupportedOperationException(volumeCapabilityFailure(capabilities, descriptor));
-        }
+        capabilities.requireDescriptor(descriptor);
         return new VulkanStorageVolume(backend, descriptor, stats);
     }
 
@@ -246,7 +243,7 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
         if (!clear.supported()) {
             throw new UnsupportedOperationException("Vulkan 3D volume clear is unavailable: " + clear.reason());
         }
-        validateClearKind(volume.descriptor().format(), command.value());
+        command.value().validateKind(volume.descriptor().format());
         VkCommandBuffer commandBuffer = commandBuffer(currentEncoder());
         volume.ensureGeneralLayout(commandBuffer);
         try (MemoryStack stack = MemoryStack.stackPush()) {
@@ -501,7 +498,7 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
         if (!(command.pipeline() instanceof VulkanComputePipeline pipeline) || pipeline.closed) {
             throw new IllegalArgumentException("Compute pipeline does not belong to the active Vulkan backend");
         }
-        validateBindings(pipeline.resources(), command.storageBindings(), command.sampledTextures(), command.storageImages(), command.storageVolumes(), command.sampledVolumes(), List.of());
+        pipeline.resources().validateBindings(command.storageBindings(), command.sampledTextures(), command.storageImages(), command.storageVolumes(), command.sampledVolumes(), List.of());
 
         VulkanCommandEncoder encoder = currentEncoder();
         VkCommandBuffer commandBuffer = commandBuffer(encoder);
@@ -642,7 +639,7 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
         PatchDrawCommand.ResolvedTables tables = command.resolveTables(this);
         List<StorageBinding> storage = tables == null ? command.storageBindings() : tables.storage();
         List<SampledTextureBinding> sampled = tables == null ? command.sampledTextures() : tables.sampled();
-        validateBindings(pipeline.resources(), storage, sampled, command.storageImages(), List.of(),
+        pipeline.resources().validateBindings(storage, sampled, command.storageImages(), List.of(),
                 command.sampledVolumes(), command.uniformBindings());
         validateUniformRanges(command.uniformBindings());
         if (depth == null && colors.size() == 1 && command.indirectCommands() == null) {
@@ -1109,104 +1106,6 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
         }
     }
 
-    private static void validateBindings(ShaderResourceLayout layout,
-                                         List<StorageBinding> buffers,
-                                         List<SampledTextureBinding> sampled,
-                                         List<StorageImageBinding> images,
-                                         List<StorageVolumeBinding> volumes,
-                                         List<SampledVolumeBinding> sampledVolumes,
-                                         List<NativeUniformBinding> uniforms) {
-        validateUniqueBindings(buffers, sampled, images, volumes, sampledVolumes, uniforms);
-        for (NativeUniformBinding binding : uniforms) {
-            ShaderResourceSlot slot = layout.slot(binding.binding());
-            if (slot == null || slot.kind() != ShaderResourceKind.UNIFORM_BUFFER)
-                throw new IllegalArgumentException("No UNIFORM_BUFFER slot declared at binding " + binding.binding());
-        }
-        for (StorageBinding binding : buffers) {
-            ShaderResourceSlot slot = layout.slot(binding.binding());
-            if (slot == null || slot.kind() != ShaderResourceKind.STORAGE_BUFFER) {
-                throw new IllegalArgumentException("No STORAGE_BUFFER slot declared at binding " + binding.binding());
-            }
-            validateAccess(slot, binding.access(), binding.binding());
-        }
-        for (SampledTextureBinding binding : sampled) {
-            ShaderResourceSlot slot = layout.slot(binding.binding());
-            if (slot == null || slot.kind() != ShaderResourceKind.SAMPLED_TEXTURE) {
-                throw new IllegalArgumentException("No SAMPLED_TEXTURE slot declared at binding " + binding.binding());
-            }
-        }
-        for (SampledVolumeBinding binding : sampledVolumes) {
-            ShaderResourceSlot slot = layout.slot(binding.binding());
-            if (slot == null || slot.kind() != ShaderResourceKind.SAMPLED_VOLUME) {
-                throw new IllegalArgumentException("No SAMPLED_VOLUME slot declared at binding " + binding.binding());
-            }
-            binding.view().requireValid();
-            validateExpectedFormat(slot, binding.view().volume().descriptor().format(), binding.binding());
-        }
-        for (StorageImageBinding binding : images) {
-            ShaderResourceSlot slot = layout.slot(binding.binding());
-            if (slot == null || slot.kind() != ShaderResourceKind.STORAGE_IMAGE) {
-                throw new IllegalArgumentException("No STORAGE_IMAGE slot declared at binding " + binding.binding());
-            }
-            validateAccess(slot, binding.access(), binding.binding());
-            validateExpectedFormat(slot, binding.image().descriptor().format(), binding.binding());
-        }
-        for (StorageVolumeBinding binding : volumes) {
-            ShaderResourceSlot slot = layout.slot(binding.binding());
-            if (slot == null || slot.kind() != ShaderResourceKind.STORAGE_VOLUME) {
-                throw new IllegalArgumentException("No STORAGE_VOLUME slot declared at binding " + binding.binding());
-            }
-            validateAccess(slot, binding.access(), binding.binding());
-            validateExpectedFormat(slot, binding.volume().descriptor().format(), binding.binding());
-        }
-        for (ShaderResourceSlot slot : layout.slots()) {
-            boolean found = switch (slot.kind()) {
-                case STORAGE_BUFFER -> buffers.stream().anyMatch(b -> b.binding() == slot.binding());
-                case UNIFORM_BUFFER -> uniforms.stream().anyMatch(b -> b.binding() == slot.binding());
-                case SAMPLED_TEXTURE -> sampled.stream().anyMatch(b -> b.binding() == slot.binding());
-                case SAMPLED_VOLUME -> sampledVolumes.stream().anyMatch(b -> b.binding() == slot.binding());
-                case STORAGE_IMAGE -> images.stream().anyMatch(b -> b.binding() == slot.binding());
-                case STORAGE_VOLUME -> volumes.stream().anyMatch(b -> b.binding() == slot.binding());
-            };
-            if (!found) throw new IllegalArgumentException("Missing " + slot.kind() + " binding " + slot.binding());
-        }
-    }
-
-    private static void validateUniqueBindings(List<StorageBinding> buffers,
-                                               List<SampledTextureBinding> sampled,
-                                               List<StorageImageBinding> images,
-                                               List<StorageVolumeBinding> volumes,
-                                               List<SampledVolumeBinding> sampledVolumes,
-                                               List<NativeUniformBinding> uniforms) {
-        Set<Integer> seen = new java.util.HashSet<>();
-        for (NativeUniformBinding binding : uniforms) requireUniqueBinding(seen, binding.binding());
-        for (StorageBinding binding : buffers) requireUniqueBinding(seen, binding.binding());
-        for (SampledTextureBinding binding : sampled) requireUniqueBinding(seen, binding.binding());
-        for (StorageImageBinding binding : images) requireUniqueBinding(seen, binding.binding());
-        for (StorageVolumeBinding binding : volumes) requireUniqueBinding(seen, binding.binding());
-        for (SampledVolumeBinding binding : sampledVolumes) requireUniqueBinding(seen, binding.binding());
-    }
-
-    private static void requireUniqueBinding(Set<Integer> seen, int binding) {
-        if (!seen.add(binding)) {
-            throw new IllegalArgumentException("Duplicate shader resource binding " + binding);
-        }
-    }
-
-    private static void validateAccess(ShaderResourceSlot slot, StorageAccess actual, int binding) {
-        if (!slot.access().allows(actual)) {
-            throw new IllegalArgumentException("Binding " + binding + " access " + actual
-                    + " exceeds declared access " + slot.access());
-        }
-    }
-
-    private static void validateExpectedFormat(ShaderResourceSlot slot, com.mojang.renderpearl.api.GpuFormat actual, int binding) {
-        if (slot.format() != null && slot.format() != actual) {
-            throw new IllegalArgumentException("Binding " + binding + " format " + actual
-                    + " does not match declared shader image format " + slot.format());
-        }
-    }
-
     private static long storageBufferOffsetAlignment() {
         return Math.max(1L, requireBackend().combatant$minStorageBufferOffsetAlignment());
     }
@@ -1372,26 +1271,6 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
             case WRITE -> VK_ACCESS_SHADER_WRITE_BIT;
             case READ_WRITE -> VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
         };
-    }
-
-    private static void validateClearKind(GpuFormat format, VolumeClearValue value) {
-        VolumeClearValue.Kind expected = switch (format.componentType()) {
-            case UINT_8, UINT_16, UINT_32 -> VolumeClearValue.Kind.UNSIGNED_INT;
-            case SINT_8, SINT_16, SINT_32 -> VolumeClearValue.Kind.SIGNED_INT;
-            default -> VolumeClearValue.Kind.FLOAT;
-        };
-        if (value.kind() != expected) {
-            throw new IllegalArgumentException("Clear value kind " + value.kind() + " is incompatible with "
-                    + format + "; expected " + expected);
-        }
-    }
-
-    private static String volumeCapabilityFailure(RhiVolumeCapabilities caps, StorageVolumeDescriptor descriptor) {
-        if (!caps.allocation().supported()) return caps.allocation().reason();
-        if (descriptor.storage() && !caps.storageViews().supported()) return caps.storageViews().reason();
-        if (descriptor.sampled() && !caps.sampledViews().supported()) return caps.sampledViews().reason();
-        if ((descriptor.copySource() || descriptor.copyDestination()) && !caps.copy().supported()) return caps.copy().reason();
-        return "Vulkan 3D volume descriptor is unsupported";
     }
 
     private static void check(int result, String operation, String label) {

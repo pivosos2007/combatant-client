@@ -7,10 +7,15 @@
 
 package combatant.client.render.engine.renderer.ui.runtime.render;
 
+import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
+import combatant.client.render.engine.renderer.ui.draw.UiBlurSpec;
+import combatant.client.render.engine.renderer.ui.encoder.impl.UiGlassEncoder;
 import combatant.client.render.engine.renderer.ui.primitive.UiBlurComponent;
 import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
 import combatant.client.render.engine.renderer.ui.primitive.UiGlassComponent;
 import combatant.client.render.engine.renderer.ui.primitive.UiGlowComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiDrawOperation;
+import combatant.client.render.engine.renderer.ui.primitive.UiPaintComponent;
 import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
 import combatant.client.render.engine.renderer.ui.runtime.asset.UiAssetRegistry;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiBounds;
@@ -19,10 +24,13 @@ import combatant.client.render.engine.renderer.ui.runtime.style.UiColor;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiStyle;
 import combatant.client.render.engine.ui.geometry.UiRect;
 import combatant.client.render.engine.ui.geometry.UiShape;
+import combatant.client.render.engine.ui.geometry.UiStrokeAlignment;
 import combatant.client.render.engine.renderer.ui.effect.UiEffectStack;
 import combatant.client.render.engine.ui.effect.UiSurfaceRole;
 import combatant.client.render.engine.ui.material.LiquidGlassPreset;
+import combatant.client.render.engine.ui.material.UiGradient;
 import combatant.client.render.engine.ui.material.UiGradientDescriptor;
+import combatant.client.render.engine.ui.material.UiGradientStops;
 import combatant.client.render.engine.ui.material.UiPaint;
 import combatant.client.util.logging.DebugLog;
 
@@ -98,22 +106,37 @@ final class UiBoxRenderer {
         }
 
         try (var role = role(context, UiSurfaceRole.BACKDROP)) {
-            // Glass already prepares its own source/blur; do not issue a second blur pass.
-            if (style.blur() && !style.liquidGlass()) {
-                context.commands().submit(UiBlurComponent.blurRect(
-                        bounds.x(),
-                        bounds.y(),
-                        bounds.width(),
-                        bounds.height(),
-                        radius,
-                        style.blurQuality(),
-                        style.blurBrightness(),
-                        blurAlpha,
-                        0xFFFFFF
-                ));
+            // Glass prepares a different optical source; an ordinary blur mask cannot be applied to it.
+            Object blurMask = node.props().get("blurMask");
+            Object backdropBlur = node.props().get("backdropBlur");
+            if (!style.liquidGlass() && backdropBlur != null) {
+                try {
+                    UiDrawOperation operation = nativeBackdropBlurOperation(backdropBlur, blurMask,
+                            bounds, radius, context.transform().scale(), lifecycleAlpha);
+                    if (operation != null) context.commands().submit(operation);
+                } catch (IllegalArgumentException rejected) {
+                    DebugLog.warnOnce("ui.blur.spec.unsupported", "[UI] " + rejected.getMessage());
+                }
+            } else if (style.blur() && !style.liquidGlass()) {
+                if (blurMask == null) {
+                    context.commands().submit(UiBlurComponent.blurRect(
+                            bounds.x(), bounds.y(), bounds.width(), bounds.height(), radius,
+                            style.blurQuality(), style.blurBrightness(), blurAlpha, 0xFFFFFF));
+                } else {
+                    UiDrawOperation masked = null;
+                    try {
+                        masked = nativeBackdropBlurOperation(blurMask, bounds, radius,
+                                context.transform().scale(), style.blurQuality(), style.blurBrightness(), blurAlpha);
+                    } catch (IllegalArgumentException rejected) {
+                        DebugLog.warnOnce("ui.blur.mask.unsupported", "[UI] " + rejected.getMessage());
+                    }
+                    if (masked != null) context.commands().submit(masked);
+                }
             }
 
-            if (style.liquidGlass()) {
+            if (style.liquidGlass() && (blurMask != null || backdropBlur != null)) {
+                DebugLog.warnOnce("ui.blur.mask.glass", "[UI] Ordinary backdrop blur is not supported by liquid glass");
+            } else if (style.liquidGlass()) {
                 UiBackdropRuntime.drawLiquidGlass(context.commands(), node,
                         UiRect.of(bounds.x(), bounds.y(), bounds.width(), bounds.height()),
                         node.props(), () ->
@@ -161,7 +184,16 @@ final class UiBoxRenderer {
         }
 
         try (var role = role(context, UiSurfaceRole.BORDER)) {
-            if (style.strokeColor() != null && style.strokeWidth() > 0.0f) {
+            Object borderPaint = node.props().get("borderPaint");
+            if (borderPaint != null) {
+                if (!(borderPaint instanceof UiGradientDescriptor.Binding)) {
+                    DebugLog.warnOnce("ui.border.paint.unbound", "[UI] Border paint requires a native gradient binding");
+                } else {
+                    UiDrawOperation border = nativeBorderOperation(borderPaint, bounds, radius,
+                            context.renderLength(style.strokeWidth()), context.transform().scale(), lifecycleAlpha);
+                    if (border != null) context.commands().submit(border);
+                }
+            } else if (style.strokeColor() != null && style.strokeWidth() > 0.0f) {
                 context.commands().submit(UiBoxComponent.roundedRectStroke(
                         bounds.x(),
                         bounds.y(),
@@ -209,6 +241,117 @@ final class UiBoxRenderer {
             return null;
         }
         return paint.hasVisibleAlpha() ? paint : null;
+    }
+
+    /**
+     * Resolves the owner-admitted backdrop specification without interpreting legacy blur quality
+     * or alpha. The native slot takes precedence over legacy style, including when its radius is
+     * zero. Its optional mask uses the unpadded transformed reference box. Called on the
+     * document render thread because the mask binding caches its last resolved paint.
+     * @param slot the immutable native filter specification
+     * @param maskSlot optional owner-admitted gradient binding
+     * @param bounds transformed render bounds
+     * @param cornerRadius rounded-rectangle corner radius in render coordinates
+     * @param scale logical-to-render scale for filter radius and gradient stop lengths
+     * @param lifecycleAlpha inherited opacity before applying the filter's coverage
+     * @return null for an inactive filter or invalid/empty render bounds
+     * @throws IllegalArgumentException if the supplied specification or mask is unsupported
+     */
+    static UiDrawOperation nativeBackdropBlurOperation(Object slot, Object maskSlot, UiBounds bounds,
+                                                       float cornerRadius, float scale, float lifecycleAlpha) {
+        if (!(slot instanceof UiBlurSpec spec))
+            throw new IllegalArgumentException("Backdrop blur requires a native UiBlurSpec");
+        if (bounds == null || !Float.isFinite(bounds.x()) || !Float.isFinite(bounds.y())
+                || !Float.isFinite(bounds.width()) || !Float.isFinite(bounds.height())
+                || !Float.isFinite(bounds.right()) || !Float.isFinite(bounds.bottom())
+                || !(bounds.right() > bounds.x()) || !(bounds.bottom() > bounds.y())
+                || !Float.isFinite(scale) || !(scale > 0f) || !Float.isFinite(cornerRadius)
+                || !Float.isFinite(lifecycleAlpha) || !(lifecycleAlpha > .001f)
+                || spec.radiusPx() == 0f || spec.opacity() == 0f) return null;
+        UiRect rect = UiRect.of(bounds.x(), bounds.y(), bounds.width(), bounds.height());
+        UiPaint mask = null;
+        if (maskSlot != null) {
+            if (!(maskSlot instanceof UiGradientDescriptor.Binding binding))
+                throw new IllegalArgumentException("Backdrop blur mask requires a native gradient binding");
+            mask = lowerBackdropMask(binding.resolve(rect, scale, 1f), rect);
+        }
+        // The native command takes viewport-space lengths; its encoder applies pixel density.
+        float renderRadius = (float) Math.min(Float.MAX_VALUE, (double) spec.radiusPx() * scale);
+        return UiBlurComponent.backdropBlurRect(rect, Math.max(0f, cornerRadius),
+                UiBackdropRequest.SceneSource.CURRENT_TARGET, spec.withRadius(renderRadius),
+                Math.min(1f, lifecycleAlpha), mask);
+    }
+
+    /**
+     * Records the existing current-target blur with an independent paint-alpha mask. The
+     * unpadded box determines the gradient domain; lifecycle opacity is applied by the blur
+     * operation, not by the mask binding. Invalid/unsupported authored masks never fall back
+     * to an unmasked blur. Returns null when no pixels can be affected.
+     */
+    static UiDrawOperation nativeBackdropBlurOperation(Object slot, UiBounds bounds, float radius,
+                                                       float scale, float quality, float brightness, float alpha) {
+        if (!(slot instanceof UiGradientDescriptor.Binding binding))
+            throw new IllegalArgumentException("Backdrop blur mask requires a native gradient binding");
+        if (bounds == null || !Float.isFinite(bounds.x()) || !Float.isFinite(bounds.y())
+                || !Float.isFinite(bounds.width()) || !Float.isFinite(bounds.height())
+                || !Float.isFinite(bounds.right()) || !Float.isFinite(bounds.bottom())
+                || !(bounds.right() > bounds.x()) || !(bounds.bottom() > bounds.y())
+                || !Float.isFinite(scale) || !(scale > 0f) || !Float.isFinite(radius)
+                || !Float.isFinite(quality) || !Float.isFinite(brightness)
+                || !Float.isFinite(alpha) || !(alpha > .001f)) return null;
+        UiRect rect = UiRect.of(bounds.x(), bounds.y(), bounds.width(), bounds.height());
+        UiPaint resolved = binding.resolve(rect, scale, 1f);
+        UiPaint mask = lowerBackdropMask(resolved, rect);
+        if (!mask.hasVisibleAlpha()) return null;
+        return UiBlurComponent.blurMaskedRect(rect, Math.max(0f, radius),
+                UiBackdropRequest.SceneSource.CURRENT_TARGET,
+                UiGlassEncoder.legacyBlurQuality(quality), UiGlassEncoder.legacyKawaseOffset(quality),
+                brightness, alpha, mask);
+    }
+
+    /**
+     * The current blur vertex ABI carries four 8-bit corner opacities, bilinearly interpolated
+     * in the reference box. A two-stop, unshifted, full-domain linear ramp is affine and can be
+     * represented in that ABI (subject to corner quantization). Other gradients require a
+     * different lowering; never approximate hard stops, repeat, conic or radial fields.
+     */
+    private static UiPaint lowerBackdropMask(UiPaint paint, UiRect bounds) {
+        if (paint.gradient() == null) return paint;
+        UiGradient gradient = paint.gradient();
+        UiGradientStops stops = gradient.stops();
+        if (!(gradient.domain() instanceof UiGradient.Linear linear) || linear.offsetPx() != 0f
+                || stops.spread() != UiGradientStops.Spread.PAD || stops.count() != 2
+                || stops.position(0) != 0f || stops.position(1) != 1f)
+            throw new IllegalArgumentException("Backdrop blur mask supports solid or two-stop full-domain linear alpha only");
+        var domain = linear.resolve(bounds);
+        int from = stops.color(0) >>> 24, to = stops.color(1) >>> 24;
+        return UiPaint.corners(maskAlpha(from, to, domain.coordinate(0, 0)),
+                maskAlpha(from, to, domain.coordinate(bounds.width(), 0)),
+                maskAlpha(from, to, domain.coordinate(bounds.width(), bounds.height())),
+                maskAlpha(from, to, domain.coordinate(0, bounds.height())));
+    }
+
+    private static int maskAlpha(int from, int to, double coordinate) {
+        return (int) Math.round(from + (to - from) * Math.clamp(coordinate, 0.0, 1.0)) << 24;
+    }
+
+    /** Resolves a native border against the outer box, not the inner edge or raster support.
+     * A supplied border slot replaces the legacy color; invisible or invalid geometry emits no draw.
+     * Thickness and radius are already in render units. The border is an inside analytic outline.
+     */
+    static UiDrawOperation nativeBorderOperation(Object slot, UiBounds bounds, float radius,
+                                                 float thickness, float scale, float alpha) {
+        if (!(slot instanceof UiGradientDescriptor.Binding binding) || bounds == null
+                || !Float.isFinite(radius) || !Float.isFinite(thickness) || !(thickness > 0f)
+                || !Float.isFinite(scale) || !(scale > 0f) || !Float.isFinite(alpha) || !(alpha > 0f)
+                || !Float.isFinite(bounds.x()) || !Float.isFinite(bounds.y())
+                || !Float.isFinite(bounds.width()) || !Float.isFinite(bounds.height())
+                || !Float.isFinite(bounds.right()) || !Float.isFinite(bounds.bottom())
+                || !(bounds.right() > bounds.x()) || !(bounds.bottom() > bounds.y())) return null;
+        var geometry = UiShape.roundedRect(bounds.x(), bounds.y(), bounds.width(), bounds.height(), Math.max(0f, radius));
+        var paint = binding.resolve(geometry.bounds(), scale, alpha);
+        if (!paint.hasVisibleAlpha()) return null;
+        return UiPaintComponent.outline(geometry, thickness, UiStrokeAlignment.INSIDE, paint);
     }
 
     private static UiEffectStack.Scope role(UiRenderContext context, UiSurfaceRole role) {

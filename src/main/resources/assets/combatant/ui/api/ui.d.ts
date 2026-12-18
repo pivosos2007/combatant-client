@@ -436,16 +436,15 @@ export type UiPortalOptions = Readonly<{
 /** Detached metadata of a native-admitted material; not a definition handle or input permission. */
 export type UiMaterialParameterMetadata = Readonly<{
   name: string;
-  unit: string;
 } & (
-  | { kind: "float"; defaultValue: number; range: readonly [number, number] | null }
-  | { kind: "argb"; defaultValue: number; range: null }
-  | { kind: "bool"; defaultValue: boolean; range: null }
+  | { kind: "float"; unit: "SCALAR" | "FRACTION" | "LOGICAL_PX" | "DEGREES" | "NANOMETRES"; defaultValue: number; range: readonly [number, number] | null }
+  | { kind: "argb"; unit: "ARGB"; defaultValue: number; range: null }
+  | { kind: "bool"; unit: "VALUE"; defaultValue: boolean; range: null }
 )>;
 export type UiMaterialMetadata = Readonly<{
   id: string;
   parameters: readonly UiMaterialParameterMetadata[];
-  defaultInputs: Readonly<{ lighting: string; explicitBackdrop: boolean; materialTexture: boolean }>;
+  defaultInputs: Readonly<{ lighting: "NONE" | "CAPTURED_SCENE" | "CURRENT_TARGET"; explicitBackdrop: boolean; materialTexture: boolean }>;
 }>;
 // END GENERATED UI CONTRACT
 
@@ -1028,16 +1027,27 @@ export type UiStyleVariants = Readonly<Record<string, Readonly<Record<string, Ui
 export type UiStyleSelection<V extends UiStyleVariants> = {
   readonly [K in keyof V]?: Extract<keyof V[K], string>;
 };
+/** Ordered sparse recipe declaration. Missing axes inherit defaults; matching compounds apply in declaration order. */
 export type UiStyleRecipeDefinition<V extends UiStyleVariants> = {
   base?: UiInlineStyle;
   variants?: V;
   defaults?: UiStyleSelection<NoInfer<V>>;
+  /** Dense own data entries in index order; custom iterators are not consulted. */
   compound?: readonly { when: UiStyleSelection<NoInfer<V>>; style: UiInlineStyle }[];
 };
-export type UiStyleRecipe<V extends UiStyleVariants> = (
-  selection?: UiStyleSelection<V>,
-  layers?: { theme?: UiInlineStyle; override?: UiInlineStyle }
-) => UiInlineStyle;
+/** Reusable recipe over static layers; selection does not read native node state. */
+export type UiStyleRecipe<V extends UiStyleVariants> = {
+  /** Returns a fresh flattened style record starting at the recipe base, not an existing node. */
+  (selection?: UiStyleSelection<V>, layers?: { theme?: UiInlineStyle; override?: UiInlineStyle }): UiInlineStyle;
+  /**
+   * Compiles ordered base, theme, selected variants, compounds and override operations.
+   * Use on the original node when earlier style fields must be cleared or retained in sequence.
+   * The returned modifier is reusable; it compiles the selected layers when called. Nested style values follow the existing style compiler contract.
+   * @throws TypeError if selection or individual style layers are invalid. Combined style
+   * constraints and component guards may also reject the modifier when it is applied.
+   */
+  modifier(selection?: UiStyleSelection<V>, layers?: { theme?: UiInlineStyle; override?: UiInlineStyle }): UiModifier;
+};
 
 /** Returns a normalized node without changing its native type or identity or mutating the input. */
 export type UiModifier = (node: UiNode) => UiNode;

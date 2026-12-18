@@ -18,6 +18,10 @@ final class UiComponentPublicationQueue {
     private final IdentityHashMap<UiComponentFloatBinding, UiComponentIdentity.Cell[]> inputsByBinding = new IdentityHashMap<>();
     private ArrayList<UiComponentFloatBinding> pending = new ArrayList<>();
     private ArrayList<UiComponentFloatBinding> batch = new ArrayList<>();
+    private final IdentityHashMap<UiComponentIdentity, ArrayList<TrackedEffect>> registeredEffects = new IdentityHashMap<>();
+    private final IdentityHashMap<UiComponentIdentity.Cell, ArrayList<TrackedEffect>> effectsByInput = new IdentityHashMap<>();
+    private ArrayList<TrackedEffect> pendingEffects = new ArrayList<>();
+    private ArrayList<TrackedEffect> effectBatch = new ArrayList<>();
     private long observedTreeRevision = Long.MIN_VALUE;
     private boolean draining;
 
@@ -36,6 +40,18 @@ final class UiComponentPublicationQueue {
                 if (existing.claims(first)) throw conflict(first, identity);
                 if (second != null && existing.claims(second)) throw conflict(second, identity);
             }
+        }
+    }
+
+    /** Only identities retained on this candidate root may carry scoped scalar outputs forward. */
+    static void preserveScopedOutputs(UiNode target, UiProps previous) {
+        if (previous == null || previous == target.props()) return;
+        for (var identity : target.componentIdentities()) {
+            var queue = identity.publicationQueue();
+            if (queue == null) continue;
+            var bindings = queue.registered.get(identity);
+            if (bindings == null) continue;
+            for (int i = 0; i < bindings.size(); i++) bindings.get(i).preserveScopedOutput(target, previous);
         }
     }
 
@@ -100,7 +116,115 @@ final class UiComponentPublicationQueue {
             if (!bindings.isEmpty()) return;
             registered.remove(component);
         }
-        component.detachPublicationQueue(this);
+        if (!registeredEffects.containsKey(component)) component.detachPublicationQueue(this);
+    }
+
+    /** An effect registration is owned by its existing EffectCell; no per-rebind scope entry. */
+    static final class TrackedEffect {
+        final UiComponentPublicationQueue queue;
+        final UiComponentIdentity component;
+        final UiComponentIdentity.EffectCell slot;
+        final UiComponentIdentity.Cell[] dependencies;
+        UiComponentIdentity.Cell[] inputs;
+        final long[] acceptedRevisions, sampledRevisions;
+        final java.util.function.Consumer<combatant.client.runtime.OwnerScope> setup;
+        boolean pending, routeDirty, initialized;
+
+        TrackedEffect(UiComponentPublicationQueue queue, UiComponentIdentity component,
+                UiComponentIdentity.EffectCell slot, UiComponentIdentity.Cell[] inputs,
+                java.util.function.Consumer<combatant.client.runtime.OwnerScope> setup) {
+            this.queue = queue;
+            this.component = component;
+            this.slot = slot;
+            this.dependencies = inputs;
+            this.inputs = collectEffectInputs(inputs);
+            this.acceptedRevisions = new long[inputs.length];
+            this.sampledRevisions = new long[inputs.length];
+            this.setup = setup;
+        }
+
+        boolean active() { return slot.ownsTracked(this) && component.acceptsInput(); }
+
+        /** Refresh all declared outputs before replacing an activation. A failed evaluation
+         * leaves its previous scope and accepted revisions untouched.
+         */
+        boolean sampleChanged() {
+            boolean changed = !initialized;
+            for (int i = 0; i < dependencies.length; i++) {
+                sampledRevisions[i] = dependencies[i].revision();
+                changed |= sampledRevisions[i] != acceptedRevisions[i];
+            }
+            return changed;
+        }
+
+        void acceptSample() {
+            System.arraycopy(sampledRevisions, 0, acceptedRevisions, 0, sampledRevisions.length);
+            initialized = true;
+        }
+    }
+
+    /** The same active transitive graph used by property publication; shared leaves are indexed once. */
+    private static UiComponentIdentity.Cell[] collectEffectInputs(UiComponentIdentity.Cell[] dependencies) {
+        var visited = new IdentityHashMap<UiComponentIdentity.Cell, Boolean>();
+        var inputs = new ArrayList<UiComponentIdentity.Cell>();
+        for (var dependency : dependencies) dependency.collectInputs(visited, inputs);
+        return inputs.toArray(UiComponentIdentity.Cell[]::new);
+    }
+
+    private void refreshEffectInputs(TrackedEffect effect) {
+        if (!effect.routeDirty) return;
+        var next = collectEffectInputs(effect.dependencies);
+        for (var input : effect.inputs) {
+            if (contains(next, input)) continue;
+            var consumers = effectsByInput.get(input);
+            if (consumers != null) {
+                consumers.remove(effect);
+                if (consumers.isEmpty()) effectsByInput.remove(input);
+            }
+        }
+        for (var input : next) {
+            if (!contains(effect.inputs, input))
+                effectsByInput.computeIfAbsent(input, ignored -> new ArrayList<>(1)).add(effect);
+        }
+        effect.inputs = next;
+        effect.routeDirty = false;
+    }
+
+    void registerEffect(TrackedEffect effect) {
+        effect.component.attachPublicationQueue(this);
+        try {
+            registeredEffects.computeIfAbsent(effect.component, ignored -> new ArrayList<>(1)).add(effect);
+            for (var input : effect.inputs) effectsByInput.computeIfAbsent(input, ignored -> new ArrayList<>(1)).add(effect);
+            enqueueEffect(effect);
+        } catch (RuntimeException | Error failure) {
+            unregisterEffect(effect);
+            throw failure;
+        }
+    }
+
+    void unregisterEffect(TrackedEffect effect) {
+        pendingEffects.remove(effect);
+        effect.pending = false;
+        // Never remove from a captured batch: the slot identity fences stale entries.
+        for (var input : effect.inputs) {
+            var consumers = effectsByInput.get(input);
+            if (consumers == null) continue;
+            consumers.remove(effect);
+            if (consumers.isEmpty()) effectsByInput.remove(input);
+        }
+        var effects = registeredEffects.get(effect.component);
+        if (effects != null) {
+            effects.remove(effect);
+            if (!effects.isEmpty()) return;
+            registeredEffects.remove(effect.component);
+        }
+        if (!registered.containsKey(effect.component)) effect.component.detachPublicationQueue(this);
+    }
+
+    private void enqueueEffect(TrackedEffect effect) {
+        if (effect.pending) return;
+        effect.pending = true;
+        pendingEffects.add(effect);
     }
 
     private void removeInput(UiComponentIdentity.Cell input, UiComponentFloatBinding binding) {
@@ -150,6 +274,15 @@ final class UiComponentPublicationQueue {
     }
 
     void invalidate(UiComponentIdentity.Cell input) {
+        var effects = effectsByInput.get(input);
+        if (effects != null) {
+            for (int i = 0; i < effects.size(); i++) {
+                var effect = effects.get(i);
+                // A selector may change the active route even when its effective output is equal.
+                if (input instanceof UiComponentIdentity.BooleanCell) effect.routeDirty = true;
+                enqueueEffect(effect);
+            }
+        }
         var consumers = byInput.get(input);
         if (consumers == null) return;
         boolean selector = input instanceof UiComponentIdentity.BooleanCell;
@@ -163,12 +296,58 @@ final class UiComponentPublicationQueue {
 
     int drain(UiRuntime runtime) { return drain(runtime, false); }
 
+    /** Effects share the document publication boundary and run before scalar/layout work.
+     * Writes during setup/cleanup are coalesced for the next effect batch, never recursive.
+     */
+    private void drainEffects(UiRuntime runtime, long tree) {
+        if (pendingEffects.isEmpty()) return;
+        var oldBatch = effectBatch;
+        effectBatch = pendingEffects;
+        pendingEffects = oldBatch;
+        draining = true;
+        for (var effect : effectBatch) effect.pending = false;
+        int cursor = 0;
+        try {
+            while (cursor < effectBatch.size()) {
+                if (!runtime.canPublishComponentState() || runtime.treeRevision() != tree) break;
+                var effect = effectBatch.get(cursor++);
+                if (!effect.active() || effect.pending) continue;
+                try {
+                    // Update the active routes before evaluation, including when a newly selected
+                    // program throws. Its inputs must still be able to schedule recovery.
+                    refreshEffectInputs(effect);
+                    if (!effect.sampleChanged()) continue;
+                    // A failed setup may have closed the old activation. Do not retain its baseline.
+                    effect.initialized = false;
+                    effect.slot.runTracked(effect, effect.setup);
+                    // A callback may write dependencies. Acknowledge only the pre-setup sample;
+                    // the queued follow-up will observe the newer revisions.
+                    effect.acceptSample();
+                } catch (RuntimeException failure) {
+                    // Failed evaluation retains the old activation; failed setup retries on a new write or rebind.
+                    runtime.reportComponentPublicationFailure(failure);
+                }
+            }
+        } finally {
+            while (cursor < effectBatch.size()) {
+                var effect = effectBatch.get(cursor++);
+                if (effect.active()) enqueueEffect(effect);
+            }
+            effectBatch.clear();
+            draining = false;
+        }
+    }
+
     /** A second, restricted publication phase, not another layout or scheduler pass. */
     int drainGeometryPaint(UiRuntime runtime) { return drain(runtime, true); }
 
     private int drain(UiRuntime runtime, boolean geometryPaintOnly) {
         if (draining) return 0;
         long tree = runtime.treeRevision();
+        if (!geometryPaintOnly) {
+            drainEffects(runtime, tree);
+            if (!runtime.canPublishComponentState() || runtime.treeRevision() != tree) return 0;
+        }
         // A post-layout phase must not take ownership of an unpublished tree revision.
         if (geometryPaintOnly && observedTreeRevision != tree) return 0;
         if (observedTreeRevision != tree) {
