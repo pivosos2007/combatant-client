@@ -13,6 +13,8 @@ import combatant.client.anticheat.RecordedPacket;
 import combatant.client.anticheat.Violation;
 import combatant.client.util.network.TransferOrigin;
 import combatant.client.util.target.TargetingUtil;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.network.protocol.common.ClientboundKeepAlivePacket;
 import net.minecraft.network.protocol.common.ClientboundPingPacket;
 import net.minecraft.network.protocol.common.ServerboundKeepAlivePacket;
@@ -23,8 +25,10 @@ import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerInputPacket;
 import net.minecraft.network.protocol.game.ServerboundPunchPacket;
 import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
+import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayDeque;
@@ -502,6 +506,66 @@ public final class CommonChecks {
         public void reset() {
             attackedThisTick = false;
             swungThisTick = false;
+        }
+    }
+
+    public static final class FabricatedPlaceCheck implements AntiCheatCheck {
+        private static final double EPS = 1.0E-4;
+        private final String profile;
+        private final String name;
+
+        public FabricatedPlaceCheck(String profile, String name) {
+            this.profile = profile;
+            this.name = name;
+        }
+
+        @Override
+        public String name() {
+            return name;
+        }
+
+        @Override
+        public void onPacket(HeadlessSession session, RecordedPacket recorded, List<Violation> violations) {
+            if (recorded.origin() != TransferOrigin.OUTGOING
+                    || !(recorded.packet() instanceof ServerboundUseItemOnPacket useOn)) {
+                return;
+            }
+            BlockHitResult hit = useOn.hitResult();
+            if (hit == null || hit.getBlockPos() == null || hit.getDirection() == null || hit.getLocation() == null) {
+                violations.add(new Violation(profile, name, Violation.Severity.FLAG,
+                        recorded.tick(), recorded.timeMs(), "null block hit result"));
+                return;
+            }
+            BlockPos pos = hit.getBlockPos();
+            Direction face = hit.getDirection();
+            Vec3 loc = hit.getLocation();
+            if (!Double.isFinite(loc.x) || !Double.isFinite(loc.y) || !Double.isFinite(loc.z)) {
+                violations.add(new Violation(profile, name, Violation.Severity.KICK,
+                        recorded.tick(), recorded.timeMs(), "non-finite hit location"));
+                return;
+            }
+            double rx = loc.x - pos.getX();
+            double ry = loc.y - pos.getY();
+            double rz = loc.z - pos.getZ();
+            if (rx < -EPS || rx > 1.0 + EPS || ry < -EPS || ry > 1.0 + EPS || rz < -EPS || rz > 1.0 + EPS) {
+                violations.add(new Violation(profile, name, Violation.Severity.FLAG,
+                        recorded.tick(), recorded.timeMs(),
+                        String.format("out-of-bounds hit offset=(%.4f, %.4f, %.4f)", rx, ry, rz)));
+                return;
+            }
+            boolean onFace = switch (face) {
+                case DOWN -> Math.abs(ry) <= EPS;
+                case UP -> Math.abs(ry - 1.0) <= EPS;
+                case NORTH -> Math.abs(rz) <= EPS;
+                case SOUTH -> Math.abs(rz - 1.0) <= EPS;
+                case WEST -> Math.abs(rx) <= EPS;
+                case EAST -> Math.abs(rx - 1.0) <= EPS;
+            };
+            if (!onFace) {
+                violations.add(new Violation(profile, name, Violation.Severity.FLAG,
+                        recorded.tick(), recorded.timeMs(),
+                        String.format("hit offset not on face=%s offset=(%.4f, %.4f, %.4f)", face, rx, ry, rz)));
+            }
         }
     }
 }

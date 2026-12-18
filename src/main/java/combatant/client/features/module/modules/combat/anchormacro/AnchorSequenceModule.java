@@ -78,7 +78,6 @@ public abstract class AnchorSequenceModule extends Module {
     private final NumberValue<Integer> cooldown = visibleWhen(num("cooldown", 5, 0, 40), repeat::get);
 
     private AutomationTask task;
-    private String lastKeyCombo = "NONE";
     private boolean armed = true;
     private int ticks;
     private int nextStartTick;
@@ -87,42 +86,44 @@ public abstract class AnchorSequenceModule extends Module {
     protected abstract Action buildSequence(LocalPlayer player, ClientLevel level, BlockHitResult look,
                                             AnchorSteps steps, int delayTicks);
 
-    protected final String bindingName() {
-        return name() + ":" + key.getName();
-    }
-
     @Override
     public void onEnable() {
         task = null;
         armed = true;
         nextStartTick = 0;
-        lastKeyCombo = "NONE";
-        ensureBind();
     }
 
     @Override
     public void onDisable() {
-        CombatantInput.bindings().unbind(bindingName());
-        lastKeyCombo = "NONE";
         AutomationRuntime.INSTANCE.cancelOwner(this, "disabled");
         task = null;
+        armed = true;
+        nextStartTick = 0;
     }
 
     @Override
     public void onTick() {
         if (!isEnabled()) return;
         ticks++;
-        ensureBind();
 
         LocalPlayer player = mc.player;
         ClientLevel level = mc.level;
-        if (player == null || level == null || mc.gameMode == null) return;
+        if (player == null || level == null || mc.gameMode == null) {
+            if (task != null) {
+                AutomationRuntime.INSTANCE.cancelOwner(this, "world_change");
+                task = null;
+            }
+            armed = true;
+            nextStartTick = 0;
+            return;
+        }
         if (task != null && !task.isDone()) return;
 
         if (!triggerHeld()) {
             armed = true;
             return;
         }
+        if (player.isUsingItem()) return;
         if ((!armed && !repeat.get()) || ticks < nextStartTick) return;
         // Respawn anchors only explode outside the Nether.
         if (level.dimension() == Level.NETHER) return;
@@ -149,17 +150,7 @@ public abstract class AnchorSequenceModule extends Module {
     private boolean triggerHeld() {
         if (trigger.get() == Trigger.USE_KEY) return mc.options.keyUse.isDown();
         if (key.isNone()) return false;
-        return CombatantInput.bindings().isHeld(bindingName(), InputScope.GAME);
-    }
-
-    private void ensureBind() {
-        String combo = key.get();
-        if (combo == null) combo = "NONE";
-        if (combo.equalsIgnoreCase(lastKeyCombo)) return;
-        String id = bindingName();
-        CombatantInput.bindings().unbind(id);
-        if (!key.isNone()) CombatantInput.bindings().bind(id, combo);
-        lastKeyCombo = combo;
+        return key.isHeld();
     }
 
     protected final int chargesTarget() {

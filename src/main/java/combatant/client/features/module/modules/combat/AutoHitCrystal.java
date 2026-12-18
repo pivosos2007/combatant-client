@@ -239,9 +239,19 @@ public final class AutoHitCrystal extends Module {
                 crystal.getBoundingBox()) > reach * reach) {
             return; // Out of reach of the position the server last saw; wait.
         }
-        if (switchBack.get()) restoreSlot();
+        if (switchBack.get() && originalSlot >= 0 && originalSlot < 9
+                && InventorySwap.INSTANCE.clientSelectedSlot() != originalSlot) {
+            restoreSlot();
+            if (!InventorySwap.INSTANCE.attackSlotReady()) {
+                return;
+            }
+        }
+        if (!InventorySwap.INSTANCE.attackSlotReady()) {
+            return;
+        }
         mc.gameMode.attack(player, crystal);
         AttackUtil.swingMainHand(player);
+        originalSlot = -1;
         finishCycle(player);
     }
 

@@ -232,6 +232,32 @@ public final class AutoAnchorInteractionUtil {
         };
     }
 
+    /**
+     * Validates that a block-interact hit vector is finite, lies within {@code [0, 1]} relative to {@code pos},
+     * and sits on the declared {@code face} plane (GrimAC FabricatedPlace / Vulcan BadPackets 5).
+     */
+    public static boolean isValidHitVecOnFace(BlockPos pos, Direction face, Vec3 hitVec) {
+        if (pos == null || face == null || hitVec == null
+                || !Double.isFinite(hitVec.x) || !Double.isFinite(hitVec.y) || !Double.isFinite(hitVec.z)) {
+            return false;
+        }
+        double rx = hitVec.x - pos.getX();
+        double ry = hitVec.y - pos.getY();
+        double rz = hitVec.z - pos.getZ();
+        double eps = 1.0E-4;
+        if (rx < -eps || rx > 1.0 + eps || ry < -eps || ry > 1.0 + eps || rz < -eps || rz > 1.0 + eps) {
+            return false;
+        }
+        return switch (face) {
+            case DOWN -> Math.abs(ry) <= eps;
+            case UP -> Math.abs(ry - 1.0) <= eps;
+            case NORTH -> Math.abs(rz) <= eps;
+            case SOUTH -> Math.abs(rz - 1.0) <= eps;
+            case WEST -> Math.abs(rx) <= eps;
+            case EAST -> Math.abs(rx - 1.0) <= eps;
+        };
+    }
+
     private static boolean isVisibleOrWithinWallRange(Level level,
                                                       LocalPlayer player,
                                                       Vec3 eyes,

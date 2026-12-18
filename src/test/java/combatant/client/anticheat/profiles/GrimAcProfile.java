@@ -41,6 +41,7 @@ public final class GrimAcProfile implements AntiCheatProfile {
             new CommonChecks.TransactionOrderCheck(NAME, "TransactionOrder"),
             new CommonChecks.KeepAliveOrderCheck(NAME, "KeepAliveOrder"),
             new CommonChecks.NoSwingCheck(NAME, "PacketOrderB/NoSwing"),
+            new CommonChecks.FabricatedPlaceCheck(NAME, "FabricatedPlace"),
             new PostCheck(),
             new TimerBalanceCheck(),
             new SimulationCheck(),

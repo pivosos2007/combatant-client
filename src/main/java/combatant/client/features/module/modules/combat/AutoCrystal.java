@@ -305,6 +305,10 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
     @Override
     public void onDisable() {
         resetVisualState();
+        spawnedCrystalIds.clear();
+        crystalsRemoved = false;
+        crystalTracker.clear();
+        lastActionInterval = -1;
         RotationManager.INSTANCE.clear(this);
         InventorySwap.INSTANCE.releaseHotbar(this);
         TargetManager.clear(this);
@@ -1067,6 +1071,11 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
             return;
         }
 
+        if (!InventorySwap.INSTANCE.attackSlotReady()) {
+            debugLog("break-skip reason=slot-not-ready id=%d", crystal.getId());
+            return;
+        }
+
         debugLog("break-attempt id=%d pos=%.2f %.2f %.2f", crystal.getId(), crystal.getX(), crystal.getY(), crystal.getZ());
         markActed();
         mc.gameMode.attack(player, crystal);
@@ -1379,7 +1388,11 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
         bestBaseCandidate = null;
         target = null;
         crystalTracker.clear();
+        spawnedCrystalIds.clear();
+        crystalsRemoved = false;
+        lastActionInterval = -1;
         RotationManager.INSTANCE.clear(this);
+        InventorySwap.INSTANCE.releaseHotbar(this);
         lastPlaceCandidateCount = 0;
         lastPlaceSafeCount = 0;
         lastBreakCandidateCount = 0;

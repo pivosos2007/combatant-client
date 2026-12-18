@@ -36,6 +36,7 @@ public final class VulcanProfile implements AntiCheatProfile {
             new CommonChecks.InvalidMoveAndSlotCheck(NAME, "BadPackets", false),
             new CommonChecks.KeepAliveOrderCheck(NAME, "KeepAlive"),
             new CommonChecks.NoSwingCheck(NAME, "BadPackets/NoSwing"),
+            new CommonChecks.FabricatedPlaceCheck(NAME, "BadPackets5"),
             new SlotAfterAttackCheck(),
             new SprintABCheck(),
             new AimGcdCheck(),

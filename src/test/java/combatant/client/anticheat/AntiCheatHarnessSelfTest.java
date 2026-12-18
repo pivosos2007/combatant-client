@@ -357,5 +357,13 @@ class AntiCheatHarnessSelfTest {
         });
         assertTrue(kaOrder.hasViolation(GrimAcProfile.NAME, "KeepAliveOrder"), kaOrder.summary());
         assertTrue(kaOrder.hasViolation(VulcanProfile.NAME, "KeepAlive"), kaOrder.summary());
+
+        AuditReport fabricated = AntiCheatSuite.of(new GrimAcProfile(), new VulcanProfile()).run(session -> {
+            BlockPos pos = new BlockPos(0, 63, 2);
+            BlockHitResult badHit = new BlockHitResult(new Vec3(0.5, 65.5, 2.5), Direction.UP, pos, false);
+            session.sendPacket(new ServerboundUseItemOnPacket(InteractionHand.MAIN_HAND, badHit, 1));
+        });
+        assertTrue(fabricated.hasViolation(GrimAcProfile.NAME, "FabricatedPlace"), fabricated.summary());
+        assertTrue(fabricated.hasViolation(VulcanProfile.NAME, "BadPackets5"), fabricated.summary());
     }
 }

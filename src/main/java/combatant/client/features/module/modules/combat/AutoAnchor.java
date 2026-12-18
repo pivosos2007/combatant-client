@@ -172,6 +172,7 @@ public class AutoAnchor extends Module implements WorldRenderContributions.PostE
     public void onDisable() {
         resetState();
         RotationManager.INSTANCE.clear(this);
+        InventorySwap.INSTANCE.releaseHotbar(this);
         TargetManager.clear(this);
     }
 
@@ -205,18 +206,9 @@ public class AutoAnchor extends Module implements WorldRenderContributions.PostE
         TargetManager.publish(this, target, TargetManager.Source.MODULE, 750);
         updateCandidates();
 
-        if (timing.get() == Timing.NORMAL) {
+        if (timing.get() == Timing.NORMAL || timing.get() == Timing.SEQUENTIAL) {
             runCombatCycle();
         }
-    }
-
-    @EventHandler(priority = -24)
-    private void onRotationUpdatePost(RotationUpdateEvent event) {
-        if (event.getType() != RotationUpdateEvent.Type.POST) {
-            return;
-        }
-        if (!isEnabled() || timing.get() != Timing.SEQUENTIAL) return;
-        runCombatCycle();
     }
 
     @Override
@@ -656,10 +648,7 @@ public class AutoAnchor extends Module implements WorldRenderContributions.PostE
         if (mc.player == null || mc.level == null || mc.gameMode == null) return true;
         if (unsafeDimensionOnly.get() && mc.level.dimension() == Level.NETHER) return true;
         if (pauseMining.get() && mc.gameMode.isDestroying()) return true;
-        if (pauseEating.get()
-                && mc.player.isUsingItem()
-                && FoodUtil.isFood(mc.player.getUseItem())
-                && !RubberHandUseUtil.canBypassCurrentUse(mc)) return true;
+        if (mc.player.isUsingItem() && !RubberHandUseUtil.canBypassCurrentUse(mc)) return true;
         return mc.player.getHealth() + mc.player.getAbsorptionAmount() < pauseHealth.get();
     }
 
@@ -911,13 +900,15 @@ public class AutoAnchor extends Module implements WorldRenderContributions.PostE
     }
 
 
-    /** The place range, capped at the block interaction range the server measures clicks against. */
+    /** The place range, capped slightly inside the block interaction range the server measures clicks against. */
     private float effPlaceRange() {
-        return mc.player == null ? placeRange.get() : Math.min(placeRange.get(), (float) mc.player.blockInteractionRange());
+        if (mc.player == null) return placeRange.get();
+        float cap = Math.max(1.0f, (float) (mc.player.blockInteractionRange() - 0.15));
+        return Math.min(placeRange.get(), cap);
     }
 
     private float effWallRange() {
-        return wallRange.get();
+        return Math.min(wallRange.get(), effPlaceRange());
     }
 
     private boolean effAirPlace() {
@@ -937,6 +928,9 @@ public class AutoAnchor extends Module implements WorldRenderContributions.PostE
      */
     private boolean canInteractThisTick(BlockHitResult hit) {
         if (mc.player == null || hit == null) return false;
+        if (mc.player.tickCount < lastInteractionTick) {
+            lastInteractionTick = Integer.MIN_VALUE;
+        }
         if (lastInteractionTick == mc.player.tickCount) return false;
         if (!BlockInteractionPipeline.serverLookMeetsCube(mc.player, hit.getBlockPos(), effPlaceRange())) return false;
         return FaceVisibility.isVisible(mc.player, hit.getBlockPos(), hit.getDirection());
@@ -957,6 +951,7 @@ public class AutoAnchor extends Module implements WorldRenderContributions.PostE
         clearPendingAnchor();
         lastInteractionTick = Integer.MIN_VALUE;
         RotationManager.INSTANCE.clear(this);
+        InventorySwap.INSTANCE.releaseHotbar(this);
         lastScanned = 0;
         lastCandidates = 0;
         lastSafeCandidates = 0;
