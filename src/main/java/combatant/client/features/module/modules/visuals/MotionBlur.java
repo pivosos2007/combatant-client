@@ -18,7 +18,6 @@ import combatant.client.features.module.Modules;
 import combatant.client.mixininterface.IMsaaTexture;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.RenderPhase;
-import combatant.client.render.engine.depth.WorldSceneDepth;
 import combatant.client.render.engine.hdr.HdrScene;
 import combatant.client.render.engine.pipeline.postprocess.ScreenEffectPipelines;
 import combatant.client.render.engine.postprocess.PostProcessBackendResourceOwner;
@@ -30,8 +29,6 @@ import combatant.client.render.engine.postprocess.impl.TemporalMotionBlurBackend
 import combatant.client.render.engine.renderer.FullScreenRenderer;
 import combatant.client.render.engine.rhi.CombatantRhi;
 import combatant.client.render.engine.uniform.impl.MotionBlurUniforms;
-import combatant.client.render.iris.IrisRuntime;
-import combatant.client.render.iris.IrisSceneDepth;
 import combatant.client.util.logging.DebugLog;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.phys.Vec3;
@@ -112,16 +109,10 @@ public final class MotionBlur extends Module implements PostProcessPass, PostPro
             history.invalidate();
             return false;
         }
-        // The graph also supports raster effects that can use the live attachment. Motion
-        // reconstruction specifically needs the world-stage depth, not the hand-stage fallback.
-        GpuTextureView worldDepth = WorldSceneDepth.mainDepthView();
-        GpuTextureView irisDepth = IrisRuntime.isShaderpackRendererActive() ? IrisSceneDepth.mainDepthView() : null;
-        if (context.mainDepth() != worldDepth && context.mainDepth() != irisDepth) {
-            DebugLog.warnOnce("motion-blur-world-depth-unavailable",
-                    "MotionBlur skipped: graph depth is not a valid world-stage snapshot");
-            history.invalidate();
-            return false;
-        }
+        // The graph already resolves the world-stage depth for this phase (Iris capture, world
+        // capture, or the main framebuffer before hands). Re-deriving that view here and matching
+        // it by identity disabled the module whenever the selection differed or a view instance
+        // was not shared, so only availability is checked.
         int width = context.width();
         int height = context.height();
         if (!sampledExtent(execution.source(), width, height)
