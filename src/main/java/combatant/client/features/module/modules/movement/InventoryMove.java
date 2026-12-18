@@ -72,6 +72,7 @@ public class InventoryMove extends Module {
 
     private static final long STOP_TIMEOUT_MS = 100L;
     private static final long RESUME_DELAY_MS = 40L;
+    private static final int MAX_HELD_CLICKS = 32;
     private static final String TOGGLE_JUMP = "Jump";
     private static final String TOGGLE_SNEAK = "Sneak";
     private static final String TOGGLE_SPRINT = "Sprint";
@@ -96,6 +97,7 @@ public class InventoryMove extends Module {
     private boolean allowClosePacket = false;
     private boolean movementBlocked = false;
     private boolean closeOnMove = false;
+    private boolean suppressedServerClose = false;
 
     /**
      * Movement multiplier applied while a screen that allows movement is open (1.0 = untouched). Vanilla slows
@@ -163,7 +165,17 @@ public class InventoryMove extends Module {
             ScreenCatalog.registerSeen(ClientScreen.current());
         }
 
-        if (mc.player == null) return;
+        if (mc.player == null) {
+            // Nothing to replay into; a stale click flushed after a rejoin is rejected by the server
+            // after the client already applied it, so drop the session state instead of holding it.
+            heldPackets.clear();
+            resetGrimState();
+            return;
+        }
+
+        if (ClientScreen.current() == null) {
+            suppressedServerClose = false;
+        }
 
         if (mode.get() == Mode.NORMAL) {
             tickNormal();
@@ -258,6 +270,11 @@ public class InventoryMove extends Module {
         Packet<?> packet = event.getPacket();
         if (packet instanceof ClientboundContainerClosePacket close && close.getContainerId() == 0) {
             event.cancel();
+            // The server ended this session. Held clicks can never be replayed successfully, and
+            // dropping them leaves the already-applied client changes as ghost items, so send them
+            // now and stop buffering until the screen is opened again.
+            suppressedServerClose = true;
+            flushHeldPackets();
         }
     }
 
@@ -398,6 +415,9 @@ public class InventoryMove extends Module {
     }
 
     private boolean shouldBufferClickPacket(ServerboundContainerClickPacket packet) {
+        // Buffering is only safe while the server still owns this session and the replay stays
+        // bounded; otherwise the click is sent so the server can reject it and resync the client.
+        if (suppressedServerClose || heldPackets.size() >= MAX_HELD_CLICKS) return false;
         return shouldManageCurrentHandledScreen()
                 && packet.containerId() == syncId(ClientScreen.current())
                 && (!heldPackets.isEmpty() || hasGrimInventoryMovementRisk() || grimPhase == GrimPhase.STOPPING);
@@ -458,6 +478,9 @@ public class InventoryMove extends Module {
     }
 
     private void resetGrimState() {
+        // Clicks in the buffer were already applied client-side; dropping them silently leaves
+        // ghost items, so they are sent before the state is cleared.
+        flushHeldPackets();
         heldPackets.clear();
         grimPhase = GrimPhase.IDLE;
         phaseStartedAt = 0L;
@@ -466,6 +489,7 @@ public class InventoryMove extends Module {
         allowClosePacket = false;
         movementBlocked = false;
         closeOnMove = false;
+        suppressedServerClose = false;
     }
 
     private void applyMovementForCurrentScreen(boolean canMove) {
