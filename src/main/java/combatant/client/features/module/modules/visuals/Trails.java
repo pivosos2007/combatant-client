@@ -17,9 +17,12 @@ import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.features.module.Modules;
+import combatant.client.features.relations.CategoryService;
 import combatant.client.mixins.accessors.PersistentProjectileEntityAccessor;
 import combatant.client.render.effects.particle.ParticleSimulationProfile;
+import combatant.client.render.effects.shockwave.WorldGlassVapor;
 import combatant.client.render.effects.trail.TrailRibbonCurve;
+import combatant.client.render.effects.vapor.VaporMotion;
 import combatant.client.render.effects.trail.EnergyTrail;
 import combatant.client.render.effects.trail.ShardTrail;
 import combatant.client.render.helpers.PlayerPoseCapture;
@@ -64,7 +67,7 @@ import org.joml.Vector3f;
 
 @ModuleInfo(id = "trails", displayName = "Trails", category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.COSMETIC,
         description = "module.trails.description")
-public class Trails extends Module implements WorldRenderContributions.Contributor, WorldRenderContributions.PlayerPoseDemand {
+public class Trails extends Module implements WorldRenderContributions.Contributor, WorldRenderContributions.PlayerPoseDemand, WorldRenderContributions.PostEffects {
     private static final String SETTING_ONLY_SELF = "only_self";
     private static final String SETTING_HIDE_FIRST_PERSON = "hide_first_person";
     private static final String SETTING_DEPTH_TEST = "depth_test";
@@ -189,6 +192,66 @@ public class Trails extends Module implements WorldRenderContributions.Contribut
     private final NumberValue<Integer> particleLifeMs =
             visibleWhen(num("trailsParticleLifeMs", SETTING_PARTICLE_LIFE, 1600, 200, 5000), particlesEnabled::get);
 
+    /* -----------------------------
+     * GLASS VAPOR DROPLETS
+     * ----------------------------- */
+    private final BooleanValue vaporEnabled = bool("trailsVaporEnabled", "vapor_enabled", false);
+    private final BooleanGroupValue vaporTargets = visibleWhen(group("trailsVaporTargets", "vapor_targets",
+            List.of(BooleanGroupValue.Member.of("self", true), BooleanGroupValue.Member.of("others", true))),
+            vaporEnabled::get);
+    private final BooleanGroupValue vaporRelations = visibleWhen(group("trailsVaporRelations", "vapor_relations",
+            List.of(BooleanGroupValue.Member.of("friends", true), BooleanGroupValue.Member.of("enemies", true),
+                    BooleanGroupValue.Member.of("neutral", true), BooleanGroupValue.Member.of("staff", true))),
+            () -> vaporEnabled.get() && vaporTargets.get("others"));
+    private final BooleanValue vaporHideFirstPerson = visibleWhen(
+            bool("trailsVaporHideFirstPerson", "vapor_hide_first_person", false),
+            () -> vaporEnabled.get() && vaporTargets.get("self"));
+    private final NumberValue<Integer> vaporDistance =
+            visibleWhen(num("trailsVaporDistance", "vapor_distance", 48, 8, 96), vaporEnabled::get);
+    private final NumberValue<Integer> vaporPlayers =
+            visibleWhen(num("trailsVaporPlayers", "vapor_players", 8, 1, 8), vaporEnabled::get);
+    private final NumberValue<Integer> vaporBudget =
+            visibleWhen(num("trailsVaporBudget", "vapor_budget", 128, 16, WorldGlassVapor.MAX_DROPS), vaporEnabled::get);
+    private final NumberValue<Integer> vaporDensity =
+            visibleWhen(num("trailsVaporDensity", "vapor_density", 5, 1, 12), vaporEnabled::get);
+    private final NumberValue<Integer> vaporSpawnRate =
+            visibleWhen(num("trailsVaporSpawnRate", "vapor_spawn_rate", 14, 4, 30), vaporEnabled::get);
+    private final NumberValue<Float> vaporSize =
+            visibleWhen(num("trailsVaporSize", "vapor_size", 0.30f, 0.15f, 0.55f), vaporEnabled::get);
+    private final NumberValue<Float> vaporHeight =
+            visibleWhen(num("trailsVaporHeight", "vapor_rise_height", 1.6f, 0.6f, 3.0f), vaporEnabled::get);
+    private final NumberValue<Integer> vaporLifetime =
+            visibleWhen(num("trailsVaporLifetime", "vapor_lifetime", 1600, 900, 3000), vaporEnabled::get);
+    private final NumberValue<Float> vaporDrift =
+            visibleWhen(num("trailsVaporDrift", "vapor_drift", 1.0f, 0.0f, 2.0f), vaporEnabled::get);
+    private final BooleanValue vaporDepthTest =
+            visibleWhen(bool("trailsVaporDepthTest", "vapor_depth_test", true), vaporEnabled::get);
+    private final NumberValue<Float> vaporDistortion =
+            visibleWhen(num("trailsVaporDistortion", "vapor_distortion", 1.0f, 0.0f, 3.0f), vaporEnabled::get);
+    private final NumberValue<Float> vaporRipple =
+            visibleWhen(num("trailsVaporRipple", "vapor_ripple", 1.0f, 0.0f, 3.0f), vaporEnabled::get);
+    private final NumberValue<Float> vaporRim =
+            visibleWhen(num("trailsVaporRim", "vapor_rim", 0.7f, 0.0f, 1.5f), vaporEnabled::get);
+    private final NumberValue<Float> vaporChroma =
+            visibleWhen(num("trailsVaporChroma", "vapor_chroma", 0.35f, 0.0f, 1.0f), vaporEnabled::get);
+    private final NumberValue<Float> vaporReflection =
+            visibleWhen(num("trailsVaporReflection", "vapor_reflection", 0.0f, 0.0f, 1.0f), vaporEnabled::get);
+    private final NumberValue<Integer> vaporOpacity =
+            visibleWhen(num("trailsVaporOpacity", "vapor_opacity", 100, 0, 100), vaporEnabled::get);
+    private final NumberValue<Integer> vaporTint =
+            visibleWhen(num("trailsVaporTint", "vapor_tint", 45, 0, 100), vaporEnabled::get);
+    private final ModeValue vaporColorMode = visibleWhen(modeSetting("trailsVaporColorMode", "vapor_color_mode", "Theme",
+            "Theme", "Static", "Rainbow", "LightRainbow", "Sky", "Fade", "DoubleColor", "Analogous", "Relations"),
+            vaporEnabled::get);
+    private final RGBAColorValue vaporPrimary = visibleWhen(color("trailsVaporColor", "vapor_color", "#FFFFFFFF"),
+            () -> vaporEnabled.get() && !"Relations".equals(vaporColorMode.get()) && !"Theme".equals(vaporColorMode.get()));
+    private final RGBAColorValue vaporSecondary = visibleWhen(color("trailsVaporColor2", "vapor_color_2", "#FFFFFFFF"),
+            () -> vaporEnabled.get() && AnimatedRenderColors.usesSecondary(vaporAnimatedMode()));
+    private final NumberValue<Integer> vaporColorSpeed = visibleWhen(num("trailsVaporColorSpeed", "vapor_color_speed", 18, 2, 54),
+            () -> vaporEnabled.get() && AnimatedRenderColors.animated(vaporAnimatedMode()) && !"Relations".equals(vaporColorMode.get()));
+    private final NumberValue<Integer> vaporColorPhase = visibleWhen(num("trailsVaporColorPhase", "vapor_color_phase", 0, 0, 360),
+            () -> vaporEnabled.get() && AnimatedRenderColors.animated(vaporAnimatedMode()) && !"Relations".equals(vaporColorMode.get()));
+
     private static final int ENERGY_MAX_PLAYERS = 8;
     private static final int ENERGY_VERTEX_BUDGET = 250_000;
     private static final double ENERGY_RANGE_SQ = 64.0 * 64.0;
@@ -199,6 +262,14 @@ public class Trails extends Module implements WorldRenderContributions.Contribut
     private ClientLevel trailWorld;
     private final Map<UUID, ShardTrail> shardTrails = new HashMap<>();
     private final List<Player> shardPlayers = new ArrayList<>();
+
+    private final SplittableRandom vaporRandom = new SplittableRandom();
+    private final Map<UUID, VaporTrack> vaporTracks = new HashMap<>();
+    private final List<Player> vaporSelected = new ArrayList<>();
+    private final List<VaporDrop> vaporDrops = new ArrayList<>();
+    private final List<WorldGlassVapor.Blob> vaporVisible = new ArrayList<>();
+    private ClientLevel vaporLevel;
+    private int vaporSequence;
 
     private final Map<UUID, Boolean> groundState = new HashMap<>();
     private final Map<UUID, TrailHistory> histories = new HashMap<>();
@@ -274,6 +345,7 @@ public class Trails extends Module implements WorldRenderContributions.Contribut
         if (!isEnabled()) return;
         syncTrailWorld();
         syncEnergyMode();
+        tickVapor();
         if (!isShardMode()) clearShards();
         if (mc.level == null || mc.player == null) return;
 
@@ -368,18 +440,24 @@ public class Trails extends Module implements WorldRenderContributions.Contribut
     public void onEnable() {
         syncTrailWorld();
         syncEnergyMode();
+        resetVapor();
+        vaporLevel = mc.level;
     }
 
     @Override
     public void onDisable() {
         clearTrailState();
         trailWorld = null;
+        resetVapor();
+        vaporLevel = null;
     }
 
     @EventHandler
     private void onWorldChange(WorldChangeEvent event) {
         clearTrailState();
         trailWorld = null;
+        resetVapor();
+        vaporLevel = null;
     }
 
     @AssetLoad
@@ -424,6 +502,166 @@ public class Trails extends Module implements WorldRenderContributions.Contribut
         clearEnergy();
         energyModeActive = required;
     }
+
+    private void resetVapor() {
+        vaporTracks.clear();
+        vaporSelected.clear();
+        vaporDrops.clear();
+        vaporVisible.clear();
+        vaporSequence = 0;
+        WorldGlassVapor.clear();
+    }
+
+    private boolean syncVaporLevel() {
+        if (vaporLevel != mc.level) {
+            resetVapor();
+            vaporLevel = mc.level;
+        }
+        return vaporLevel != null && mc.player != null;
+    }
+
+    private boolean vaporAllows(Player player) {
+        if (player == mc.player) return vaporTargets.get("self");
+        if (!vaporTargets.get("others")) return false;
+        return switch (CategoryService.get(player)) {
+            case FRIEND, BEDWARS_SELF -> vaporRelations.get("friends");
+            case ENEMY, BEDWARS_ENEMY -> vaporRelations.get("enemies");
+            case STAFF -> vaporRelations.get("staff");
+            case DEFAULT -> vaporRelations.get("neutral");
+        };
+    }
+
+    private void tickVapor() {
+        if (!vaporEnabled.get() || !syncVaporLevel()) return;
+        double now = vaporNow();
+        vaporDrops.removeIf(d -> now >= d.start() + d.burst() + d.rise());
+        vaporSelected.clear();
+        double rangeSq = (double) vaporDistance.get() * vaporDistance.get();
+        Vec3 origin = mc.player.position();
+        for (Player player : vaporLevel.players()) {
+            if (player.isAlive() && vaporAllows(player) && player.position().distanceToSqr(origin) <= rangeSq) {
+                vaporSelected.add(player);
+            }
+        }
+        vaporSelected.sort(Comparator.comparingDouble(player -> player.position().distanceToSqr(origin)));
+        if (vaporSelected.size() > vaporPlayers.get()) {
+            vaporSelected.subList(vaporPlayers.get(), vaporSelected.size()).clear();
+        }
+        vaporTracks.values().forEach(track -> track.active = false);
+        for (Player player : vaporSelected) {
+            VaporTrack track = vaporTracks.computeIfAbsent(player.getUUID(), id -> new VaporTrack());
+            track.active = true;
+            track.player = player;
+            Vec3 position = player.position();
+            boolean grounded = player.onGround();
+            if (!vaporFinite(position) || track.last == null || !track.grounded || !grounded || now - track.time > 250
+                    || position.distanceToSqr(track.last) > 16) {
+                track.emitter.reset();
+            } else {
+                Vec3 from = track.last;
+                double dx = position.x - from.x, dz = position.z - from.z;
+                double length = Math.hypot(dx, dz);
+                track.emitter.advance(length, track.time, now, 1.5 / vaporDensity.get(), 1000.0 / vaporSpawnRate.get(),
+                        (fraction, time) -> spawnVapor(player.getUUID(), from.lerp(position, fraction), time));
+            }
+            track.last = vaporFinite(position) ? position : null;
+            track.time = now;
+            track.grounded = grounded;
+        }
+        vaporTracks.values().removeIf(track -> !track.active);
+        vaporDrops.removeIf(d -> !vaporTracks.containsKey(d.owner()));
+        while (vaporDrops.size() > vaporBudget.get()) vaporDrops.removeFirst();
+    }
+
+    private void spawnVapor(UUID owner, Vec3 position, double time) {
+        int count = 0;
+        int oldest = -1;
+        for (int i = 0; i < vaporDrops.size(); i++) {
+            if (vaporDrops.get(i).owner().equals(owner)) {
+                if (oldest < 0) oldest = i;
+                count++;
+            }
+        }
+        if (count >= 48) vaporDrops.remove(oldest);
+        while (vaporDrops.size() >= vaporBudget.get()) vaporDrops.removeFirst();
+        Vec3 center = position.add((vaporRandom.nextDouble() - 0.5) * 0.9, 0.02,
+                (vaporRandom.nextDouble() - 0.5) * 0.9);
+        vaporDrops.add(new VaporDrop(owner, center, time + 40 + vaporRandom.nextDouble() * 160,
+                320 * vaporVariation(0.8f, 0.4f), vaporLifetime.get() * vaporVariation(0.85f, 0.30f),
+                vaporSize.get() * vaporVariation(0.75f, 0.5f), vaporVariation(0.85f, 0.35f),
+                vaporVariation(0.10f, 0.12f), vaporVariation(1.6f, 1.8f),
+                (float) (vaporRandom.nextDouble() * Math.PI * 2), vaporSequence++ % 12 * 30));
+    }
+
+    @Override
+    public void prepareWorldEffects(float tickDelta) {
+        if (!isEnabled() || !vaporEnabled.get() || !syncVaporLevel() || vaporDrops.isEmpty()
+                || RenderState.cameraPos == null || vaporOpacity.get() == 0) return;
+        double now = vaporNow();
+        vaporVisible.clear();
+        float range = vaporDistance.get();
+        for (int i = vaporDrops.size() - 1; i >= 0 && vaporVisible.size() < vaporBudget.get(); i--) {
+            VaporDrop d = vaporDrops.get(i);
+            VaporTrack track = vaporTracks.get(d.owner());
+            if (track == null || !vaporAllows(track.player) || (track.player == mc.player && vaporHideFirstPerson.get()
+                    && mc.options.getCameraType().isFirstPerson())) continue;
+            double distSq = d.center().distanceToSqr(RenderState.cameraPos);
+            if (distSq > range * range) continue;
+            float age = (float) (now - d.start());
+            VaporMotion.Shape shape = VaporMotion.shape(age, d.burst(), d.rise(), d.radius(),
+                    vaporHeight.get() * d.riseMultiplier());
+            if (shape.envelope() <= 0.01f || shape.horizontal() <= 0.01f) continue;
+            float swing = d.wobble() * shape.drift() * vaporDrift.get();
+            double phase = age * 0.001 * d.frequency() + d.phase();
+            Vec3 center = d.center().add(Math.sin(phase) * swing, shape.lift(),
+                    Math.cos(phase * 0.83 + d.phase()) * swing);
+            float fade = 1 - VaporMotion.smooth(((float) Math.sqrt(distSq) / range - 0.8f) / 0.2f);
+            int argb = "Relations".equals(vaporColorMode.get()) ? CategoryService.getColor(track.player)
+                    : AnimatedRenderColors.resolve(vaporAnimatedMode(), vaporColorSpeed.get(),
+                    vaporColorPhase.get() + d.colorIndex(), vaporPrimary.getArgb(), vaporSecondary.getArgb(), true);
+            vaporVisible.add(new WorldGlassVapor.Blob(center, shape.horizontal() * 1.85f, shape.vertical() * 1.85f,
+                    shape.envelope() * fade, argb, d.phase()));
+        }
+        WorldGlassVapor.submit(vaporVisible, new WorldGlassVapor.Material(vaporDepthTest.get(), vaporDistortion.get(),
+                vaporRipple.get(), vaporRim.get(), vaporChroma.get(), vaporReflection.get(),
+                vaporOpacity.get() / 100.0f, vaporTint.get() / 100.0f));
+    }
+
+    private AnimatedRenderColors.Mode vaporAnimatedMode() {
+        return switch (vaporColorMode.get()) {
+            case "Theme" -> AnimatedRenderColors.Mode.THEME;
+            case "Rainbow" -> AnimatedRenderColors.Mode.RAINBOW;
+            case "LightRainbow" -> AnimatedRenderColors.Mode.LIGHT_RAINBOW;
+            case "Sky" -> AnimatedRenderColors.Mode.SKY;
+            case "Fade" -> AnimatedRenderColors.Mode.FADE;
+            case "DoubleColor" -> AnimatedRenderColors.Mode.DOUBLE_COLOR;
+            case "Analogous" -> AnimatedRenderColors.Mode.ANALOGOUS;
+            default -> AnimatedRenderColors.Mode.STATIC;
+        };
+    }
+
+    private float vaporVariation(float base, float span) {
+        return base + (float) vaporRandom.nextDouble() * span;
+    }
+
+    private static double vaporNow() {
+        return System.nanoTime() * 1e-6;
+    }
+
+    private static boolean vaporFinite(Vec3 pos) {
+        return Double.isFinite(pos.x) && Double.isFinite(pos.y) && Double.isFinite(pos.z);
+    }
+
+    private static final class VaporTrack {
+        private final VaporMotion.Emitter emitter = new VaporMotion.Emitter();
+        private Player player;
+        private Vec3 last;
+        private double time;
+        private boolean active, grounded;
+    }
+
+    private record VaporDrop(UUID owner, Vec3 center, double start, float burst, float rise, float radius,
+                             float riseMultiplier, float wobble, float frequency, float phase, int colorIndex) {}
 
     @Override
     public boolean requiresPlayerPose() {
