@@ -7,11 +7,13 @@
 package combatant.client.render.engine.renderer.ui.runtime.script;
 
 import combatant.client.render.engine.renderer.ui.runtime.asset.UiAssetRegistry;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNodeSpec;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNodeType;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiProps;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiRetainedMaterial;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiShapePaintAdmission;
+import combatant.client.render.engine.ui.material.UiGradientDescriptor;
 import combatant.client.render.engine.ui.material.UiMaterialContract;
 import combatant.client.render.engine.ui.material.UiMaterialSpec;
 
@@ -114,8 +116,11 @@ public final class UiScriptSurfaceTree {
      */
     public static UiNodeSpec project(UiAssetRegistry registry, UiNodeSpec root,
                                      Map<List<Segment>, Grant> grants) {
-        Objects.requireNonNull(registry, "document registry");
-        Objects.requireNonNull(root, "script root");
+        return prepare(registry, root, grants).root();
+    }
+
+    /** Snapshot trusted paths before a detached evaluation can be dispatched. */
+    static Map<List<Segment>, Grant> snapshotGrants(Map<List<Segment>, Grant> grants) {
         var snapshot = new HashMap<List<Segment>, Grant>();
         for (var entry : Objects.requireNonNull(grants, "surface grants").entrySet()) {
             var path = List.copyOf(entry.getKey());
@@ -129,17 +134,161 @@ public final class UiScriptSurfaceTree {
                 throw new IllegalArgumentException("Duplicate surface grant path");
             }
         }
-        Set<UiMaterialContract.Admission<?>> used = Collections.newSetFromMap(new IdentityHashMap<>());
-        var result = projectNode(registry, root, snapshot, new ArrayList<>(), true, used);
-        // A later sibling's admission policy may revoke an earlier material while
-        // preparing the same candidate. Never return that partially stale candidate.
-        for (var admission : used) admission.requireCurrent();
+        return Map.copyOf(snapshot);
+    }
+
+    /**
+     * Describes only the material families admitted at the given keyed paths. The
+     * detached record is informational, not a grant. It may be shared across all
+     * evaluations of this revision, including conditional and virtual children.
+     */
+    static Map<String, Object> describeMaterials(long revision, Map<List<Segment>, Grant> grants) {
+        var entries = new ArrayList<Map<String, Object>>();
+        var paths = new ArrayList<>(grants.keySet());
+        paths.sort((left, right) -> {
+            for (int i = 0; i < Math.min(left.size(), right.size()); i++) {
+                int order = left.get(i).key().compareTo(right.get(i).key());
+                if (order == 0) order = left.get(i).type().name().compareTo(right.get(i).type().name());
+                if (order != 0) return order;
+            }
+            return Integer.compare(left.size(), right.size());
+        });
+        var described = new IdentityHashMap<UiMaterialContract.Admission<?>, Map<String, Object>>();
+        for (var path : paths) {
+            var admission = grants.get(path).material();
+            if (admission == null) continue;
+            var metadata = described.computeIfAbsent(admission, UiScriptMaterialMetadata::describe);
+            var segments = path.stream().map(segment -> Map.of("key", segment.key(),
+                    "type", segment.type().name().toLowerCase(java.util.Locale.ROOT))).toList();
+            entries.add(Map.of("path", segments, "material", metadata));
+        }
+        // A later definition callback must not leave an earlier description stale.
+        for (var admission : described.keySet()) admission.requireCurrent();
+        var result = UiScriptSnapshot.capture(Map.of("revision", revision, "entries", entries));
+        new UiScriptPacket().measureDetachedField(result);
         return result;
     }
 
+    /**
+     * Captures each exact material's texture registrations once per owner surface grant revision.
+     * Conditional grants must also have their required providers registered, although their
+     * content may still be pending. No request metadata or GPU resource is resolved here.
+     */
+    static Map<UiMaterialContract.Admission<?>, UiRetainedMaterial.ResourceGrants> captureResources(
+            UiAssetRegistry registry, Map<List<Segment>, Grant> grants) {
+        var result = new IdentityHashMap<UiMaterialContract.Admission<?>, UiRetainedMaterial.ResourceGrants>();
+        for (var grant : grants.values()) {
+            var admission = grant.material();
+            if (admission != null && !result.containsKey(admission))
+                result.put(admission, UiRetainedMaterial.ResourceGrants.capture(registry, admission));
+        }
+        for (var grantsForMaterial : result.values()) {
+            if (!grantsForMaterial.isCurrent())
+                throw new IllegalArgumentException("Surface resource authority changed during capture");
+        }
+        return Collections.unmodifiableMap(result);
+    }
+
+    /** Owner-confined native projection, never a worker packet or a mounted resource lease. */
+    static Prepared prepare(UiAssetRegistry registry, UiNodeSpec root, Map<List<Segment>, Grant> grants) {
+        return prepare(registry, root, grants, null);
+    }
+
+    /**
+     * Projects the detached root under the original deferred grant revision. A non-null
+     * resource map is exact and complete; candidates cannot recapture replacement providers.
+     * Null retains the synchronous projection contract.
+     */
+    static Prepared prepare(UiAssetRegistry registry, UiNodeSpec root, Map<List<Segment>, Grant> grants,
+            Map<UiMaterialContract.Admission<?>, UiRetainedMaterial.ResourceGrants> resources) {
+        Objects.requireNonNull(registry, "document registry");
+        Objects.requireNonNull(root, "script root");
+        Set<UiMaterialContract.Admission<?>> used = Collections.newSetFromMap(new IdentityHashMap<>());
+        var result = projectNode(registry, root, snapshotGrants(grants), resources, new ArrayList<>(), true, used);
+        // A later sibling's admission policy may revoke an earlier material while
+        // preparing the same candidate. Never return that partially stale candidate.
+        for (var admission : used) admission.requireCurrent();
+        // Deferred evaluations can read metadata for a conditional grant even when
+        // its surface was not emitted. Validate every described family, not only
+        // the materials instantiated by this candidate.
+        if (resources != null) {
+            for (var grant : resources.values()) {
+                if (!grant.isCurrent())
+                    throw new IllegalArgumentException("Surface resource authority changed during projection");
+            }
+        }
+        return new Prepared(registry, root, result, List.copyOf(used), resources);
+    }
+
+    /**
+     * Owner-local projection of one exact detached root. The detached proof remains
+     * available for window and scalar admission; the native root is used only for
+     * reconciliation. Neither native properties nor this handle may enter the lane packet.
+     *
+     * @param registry exact document asset registry
+     * @param source original detached root, by identity
+     * @param root projected native root for that source
+     * @param used material admissions exercised by the projection
+     * @param resources exact deferred resource grants, or null for a synchronous projection
+     */
+    record Prepared(UiAssetRegistry registry, UiNodeSpec source, UiNodeSpec root,
+                    List<UiMaterialContract.Admission<?>> used,
+                    Map<UiMaterialContract.Admission<?>, UiRetainedMaterial.ResourceGrants> resources) {
+        /** Returns the native root only for its exact detached window proof. */
+        UiNodeSpec rootFor(UiNodeSpec detached) {
+            if (source != detached) throw new IllegalArgumentException("Foreign surface projection");
+            return root;
+        }
+
+        /** Revalidates resolved slots and owner policies against a borrowed candidate.
+         * Admission callbacks must not mutate native state.
+         */
+        boolean admits(UiNode candidate) {
+            if (!matches(root, candidate)) return false;
+            try {
+                if (resources == null) {
+                    for (var admission : used) admission.requireCurrent();
+                } else {
+                    for (var grant : resources.values()) if (!grant.isCurrent()) return false;
+                }
+                return true;
+            } catch (IllegalArgumentException rejected) {
+                return false;
+            }
+        }
+
+        private boolean matches(UiNodeSpec spec, UiNode node) {
+            if (node == null || !spec.key().equals(node.key()) || spec.type() != node.type()) return false;
+            // An unchanged detached subtree contains no projected native slots.
+            if (spec.isDetachedSnapshot()) return true;
+            for (String slot : NATIVE_SLOTS) {
+                if (spec.props().containsKey(slot) && spec.props().get(slot) != node.props().get(slot))
+                    return false;
+            }
+            if (spec.props().containsKey("backdropBlur") && node.style().liquidGlass()) return false;
+            if (spec.props().get("backgroundMaterial") instanceof UiRetainedMaterial<?> material
+                    && !material.admitsPublication(registry)) return false;
+            if (spec.type() == UiNodeType.SHAPE) {
+                if (spec.props().get("material") instanceof UiRetainedMaterial<?> material
+                        && (node.props().get("material") != material || !material.admitsPublication(registry)))
+                    return false;
+                for (String slot : List.of("fill", "stroke")) {
+                    if (spec.props().get(slot) instanceof UiGradientDescriptor.Binding gradient
+                            && node.props().get(slot) != gradient) return false;
+                }
+            }
+            if (node.children().size() != spec.children().size()) return false;
+            for (int i = 0; i < spec.children().size(); i++) {
+                if (!matches(spec.children().get(i), node.children().get(i))) return false;
+            }
+            return true;
+        }
+    }
+
     private static UiNodeSpec projectNode(UiAssetRegistry registry, UiNodeSpec node,
-            Map<List<Segment>, Grant> grants, ArrayList<Segment> path, boolean stable,
-            Set<UiMaterialContract.Admission<?>> used) {
+            Map<List<Segment>, Grant> grants,
+            Map<UiMaterialContract.Admission<?>, UiRetainedMaterial.ResourceGrants> resources,
+            ArrayList<Segment> path, boolean stable, Set<UiMaterialContract.Admission<?>> used) {
         requireDetachedNode(node, path.size());
         path.add(new Segment(node.key(), node.type()));
         try {
@@ -152,6 +301,9 @@ public final class UiScriptSurfaceTree {
                 if (grant == null || (material && grant.material() == null) || (blur && !grant.backdrop())) {
                     throw new IllegalArgumentException("Surface declaration lacks an exact owner grant at " + path);
                 }
+                var resourceGrants = material && resources != null ? resources.get(grant.material()) : null;
+                if (material && resources != null && resourceGrants == null)
+                    throw new IllegalArgumentException("Surface material lacks its captured resource authority at " + path);
                 if (material && gradient && node.metadata().get("gradientPaint") instanceof Map<?, ?> slots
                         && slots.containsKey(node.type() == UiNodeType.SHAPE ? "fill" : "background")) {
                     throw new IllegalArgumentException("Material and gradient fill require combined native paint admission at " + path);
@@ -162,11 +314,11 @@ public final class UiScriptSurfaceTree {
                         grant.borderPaint(), grant.shapeFill(), grant.shapeStroke()) : node;
                 if (node.type() == UiNodeType.SHAPE) {
                     if (blur) throw new IllegalArgumentException("Box backdrop is not admitted on SHAPE at " + path);
-                    projected = material ? projectShapeMaterial(registry, grant.material(), node, painted) : painted;
+                    projected = material ? projectShapeMaterial(registry, grant.material(), node, painted, resourceGrants) : painted;
                     if (material) used.add(grant.material());
                 } else {
                     if (material) {
-                        projected = UiScriptSurface.projectNode(registry, grant.material(), node);
+                        projected = UiScriptSurface.projectNode(registry, grant.material(), node, resourceGrants);
                         used.add(grant.material());
                     } else if (blur) {
                         projected = UiScriptBackdropBlur.projectNode(node);
@@ -204,7 +356,7 @@ public final class UiScriptSurfaceTree {
             for (int i = 0; i < children.size(); i++) {
                 var child = children.get(i);
                 boolean childStable = stable && !child.key().isBlank() && !duplicate.contains(child.key());
-                var next = projectNode(registry, child, grants, path, childStable, used);
+                var next = projectNode(registry, child, grants, resources, path, childStable, used);
                 if (next != child) {
                     if (changed == null) changed = new ArrayList<>(children);
                     changed.set(i, next);
@@ -222,10 +374,10 @@ public final class UiScriptSurfaceTree {
      * The detached source, not a projected shell, supplies the material overrides. */
     private static <T extends UiMaterialSpec.Content> UiNodeSpec projectShapeMaterial(
             UiAssetRegistry registry, UiMaterialContract.Admission<T> admission,
-            UiNodeSpec source, UiNodeSpec painted) {
+            UiNodeSpec source, UiNodeSpec painted, UiRetainedMaterial.ResourceGrants resourceGrants) {
         UiShapePaintAdmission.requireMaterial(painted.props());
         var instance = UiScriptMaterials.instantiate(admission, source.metadata().get("overrides"));
-        var binding = new UiRetainedMaterial<>(registry, admission, instance);
+        var binding = new UiRetainedMaterial<>(registry, admission, instance, resourceGrants);
         var props = new HashMap<>(painted.props().values());
         props.put("material", binding);
         return new UiNodeSpec(source.key(), source.type(), new UiProps(props), source.style(),

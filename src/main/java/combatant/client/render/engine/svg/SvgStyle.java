@@ -14,6 +14,8 @@ import java.awt.*;
 final class SvgStyle {
     @Nullable Integer fill;
     @Nullable Integer stroke;
+    @Nullable String fillGradient;
+    @Nullable String strokeGradient;
     float strokeWidth;
     float fillOpacity;
     float strokeOpacity;
@@ -46,6 +48,8 @@ final class SvgStyle {
         SvgStyle out = new SvgStyle();
         out.fill = fill;
         out.stroke = stroke;
+        out.fillGradient = fillGradient;
+        out.strokeGradient = strokeGradient;
         out.strokeWidth = strokeWidth;
         out.fillOpacity = fillOpacity;
         out.strokeOpacity = strokeOpacity;

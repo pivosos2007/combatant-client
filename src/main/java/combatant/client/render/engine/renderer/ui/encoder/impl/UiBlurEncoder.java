@@ -22,6 +22,7 @@ import combatant.client.render.engine.renderer.ui.draw.UiBlurQuality;
 import combatant.client.render.engine.renderer.ui.draw.impl.UiProjectedRaster;
 import combatant.client.render.engine.renderer.ui.primitive.UiBlurComponent;
 import combatant.client.render.engine.ui.geometry.UiRect;
+import combatant.client.render.engine.ui.effect.UiContentBlur;
 import combatant.client.render.engine.ui.geometry.UiSquircleProfile;
 import combatant.client.render.engine.ui.geometry.impl.UiBoxShape;
 import combatant.client.render.engine.ui.material.UiPaint;
@@ -114,6 +115,19 @@ public final class UiBlurEncoder {
 
     public void blurMaskedRect(UiRect bounds, float radius, UiBackdropRequest.SceneSource sceneSource,
                                UiBlurQuality quality, float offsetPx, float brightness, float alpha, UiPaint mask) {
+        blurMaskedRect(bounds, radius, sceneSource, quality, offsetPx, brightness, alpha, mask, null);
+    }
+
+    /** Records spatial filtering with the same geometry, mask, clip and ordered source as uniform blur. */
+    public void blurSpatialMaskedRect(UiRect bounds, float radius, UiBackdropRequest.SceneSource source,
+                                      UiContentBlur filter, float brightness, float alpha, UiPaint mask) {
+        if (!filter.active()) return;
+        blurMaskedRect(bounds, radius, source, UiBlurQuality.DEFAULT, 0f, brightness, alpha, mask, filter);
+    }
+
+    private void blurMaskedRect(UiRect bounds, float radius, UiBackdropRequest.SceneSource sceneSource,
+                                UiBlurQuality quality, float offsetPx, float brightness, float alpha, UiPaint mask,
+                                UiContentBlur spatial) {
         if (sceneSource != UiBackdropRequest.SceneSource.CAPTURED_SCENE
                 && sceneSource != UiBackdropRequest.SceneSource.CURRENT_TARGET) {
             throw new IllegalArgumentException("Blur mask requires a captured scene or current target source");
@@ -126,7 +140,8 @@ public final class UiBlurEncoder {
         UiRect raster = UiProjectedRaster.padded(bounds, 0f);
         if (!validBlurBounds(raster)) return;
         UiRect capture = UiProjectedRaster.projected(raster);
-        UiBackdropRequest backdrop = sceneSource == UiBackdropRequest.SceneSource.CAPTURED_SCENE
+        UiBackdropRequest backdrop = spatial != null ? UiBackdropRequest.spatialBlur(sceneSource, capture, spatial)
+                : sceneSource == UiBackdropRequest.SceneSource.CAPTURED_SCENE
                 ? UiBackdropRequest.capturedSceneBlur(capture, quality, offsetPx)
                 : UiBackdropRequest.currentTargetBlur(capture, quality, offsetPx);
         UiBackdropRequest.BlurParameters profile = backdrop.sceneBlur();

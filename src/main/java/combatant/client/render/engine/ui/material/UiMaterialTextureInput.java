@@ -103,11 +103,20 @@ public final class UiMaterialTextureInput {
 
     /** Resolves only within the registry selected by the enclosing material binding operation. */
     UiMaterialTextureInput bind(UiAssetTextureAccess access, UiAssetRegistry registry) {
+        return bind(access, registry, null);
+    }
+
+    /** Resolves a deferred request against an exact scoped registration on the owner thread.
+     * An already bound input cannot borrow this new publication authority; the strict route
+     * accepts only an original deferred input. No lease is taken. */
+    UiMaterialTextureInput bind(UiAssetTextureAccess access, UiAssetRegistry registry,
+                                UiAssetRegistry.Registration registration) {
         if (access.registry() != registry) return null;
         if (binding != null)
-            return binding.access() == access && binding.registry() == registry ? this : null;
-        var expected = new UiAssetResolver(registry).resolveReference(request);
-        if (!compatible(expected) || access.registry() != registry) return null;
+            return registration == null && binding.access() == access && binding.registry() == registry ? this : null;
+        var expected = new UiAssetResolver(registry).resolveReference(request, registration);
+        if (!compatible(expected) || access.registry() != registry
+                || registration != null && expected.generation() != registration.generation()) return null;
         return new UiMaterialTextureInput(request, new Binding(access, registry, expected));
     }
 

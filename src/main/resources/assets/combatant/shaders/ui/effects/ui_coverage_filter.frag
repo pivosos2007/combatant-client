@@ -12,7 +12,7 @@ layout(location = 0) in vec2 v_TexCoord;
 layout(location = 0) out vec4 color;
 uniform sampler2D u_CoverageInput;
 layout(std140) uniform UICoverageFilter {
-    vec4 uCoverageParams; // mode, vertical, physical support, reserved
+    vec4 uCoverageParams; // mode, vertical, support in input texels or resampling output extent, reserved
     vec4 uCoverageTint;   // straight display RGB and paint alpha
 };
 
@@ -45,9 +45,8 @@ float gaussian(ivec2 p, ivec2 extent, ivec2 axis, float radius) {
     // Center tap is exactly one; even a subpixel support cannot create a zero denominator.
     float sum = coverageAt(p, extent);
     float total = 1.0;
-    int outer = int(ceil(radius));
-    for (int i = 1; i <= UI_MAX_DIRECT_SUPPORT; ++i) {
-        if (i > outer) break;
+    int outer = uiGaussianOuter(radius);
+    for (int i = 1; i <= outer; ++i) {
         float weight = uiGaussianWeight(i, radius);
         sum += weight * (coverageAt(p - axis * i, extent) + coverageAt(p + axis * i, extent));
         total += 2.0 * weight;
@@ -63,7 +62,10 @@ void main() {
     float a = coverageAt(pixel, extent);
     if (mode == 1 || mode == 2) a = morphology(pixel, extent, axis, uCoverageParams.z, mode == 1);
     else if (mode == 3) a = gaussian(pixel, extent, axis, uCoverageParams.z);
-    else if (mode == 4) {
+    else if (mode == 5 || mode == 6) {
+        a = uiFilterResample(u_CoverageInput, v_TexCoord, uCoverageParams.y > 0.5,
+                int(uCoverageParams.z), mode == 5).a;
+    } else if (mode == 4) {
         a *= uCoverageTint.a;
         color = vec4(uCoverageTint.rgb * a, a);
         return;

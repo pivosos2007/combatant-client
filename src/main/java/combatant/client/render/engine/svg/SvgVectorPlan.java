@@ -7,6 +7,7 @@
 package combatant.client.render.engine.svg;
 
 import combatant.client.render.engine.command.UiCommandKind;
+import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.renderer.ui.batch.UiBatchDescriptors;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.renderer.ui.draw.impl.UiMeshPaint;
@@ -24,7 +25,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Bounded, origin-relative vector preparation for solid-color SVG layers. The shared UI
+ * Bounded, origin-relative vector preparation for admitted SVG color and gradient layers. The shared UI
  * tessellator and fragment coverage evaluate the fills; this plan owns no GPU resource.
  * It is render-thread confined, and reusable at different positions with the same size.
  * A rejected topology or unsafe AA fringe rejects the entire document before any draw.
@@ -36,15 +37,18 @@ final class SvgVectorPlan {
     // The shared mesh fringe is 0.85 logical px, with a maximum offset miter of four.
     private static final double CLIP_PADDING = 4.0;
 
-    record Layer(UiPolygonMeshPayload mesh, UiPaint paint, int points) {}
+    /** Mesh coverage and independent origin-relative paint reference. */
+    record Layer(UiPolygonMeshPayload mesh, UiPaint paint, UiRect reference, int points) {}
 
     private final List<Layer> layers;
     private final boolean needsClip;
+    private final boolean tablePaint;
     private final UiMeshPaint paint = new UiMeshPaint();
 
     private SvgVectorPlan(List<Layer> layers, boolean needsClip) {
         this.layers = List.copyOf(layers);
         this.needsClip = needsClip;
+        this.tablePaint = layers.stream().anyMatch(layer -> layer.paint().gradient() != null);
     }
 
     /**
@@ -55,6 +59,15 @@ final class SvgVectorPlan {
      * @return prepared layer, or null when the shared mesh path cannot preserve coverage
      */
     static Layer prepare(Shape shape, int argb, double flatness) {
+        return prepare(shape, UiPaint.solid(argb), null, flatness);
+    }
+
+    /**
+     * Prepares one shape with the shared immutable paint. The optional paint reference is
+     * independent of mesh coverage and is translated together with the vertex positions.
+     * Rejects unsupported/invalid paint before the plan emits any layers.
+     */
+    static Layer prepare(Shape shape, UiPaint sourcePaint, UiRect reference, double flatness) {
         if (!(flatness > 0) || !Double.isFinite(flatness)) return null;
         var iterator = shape.getPathIterator(null, flatness);
         UiFillRule rule = iterator.getWindingRule() == PathIterator.WIND_EVEN_ODD
@@ -98,7 +111,10 @@ final class SvgVectorPlan {
             var mesh = new UiPolygonMeshPayload();
             mesh.prepare(new UiMultiContour(contours, rule));
             if (!mesh.hasBoundaryFringe()) return null;
-            return new Layer(mesh, UiPaint.solid(argb), total);
+            UiRect paintBounds = reference == null ? mesh.bounds() : reference;
+            UiMeshPaint.requireColorPaint(sourcePaint);
+            if (sourcePaint.gradient() != null) sourcePaint.gradient().domain().resolve(paintBounds);
+            return new Layer(mesh, sourcePaint, paintBounds, total);
         } catch (IllegalArgumentException ex) {
             return null;
         }
@@ -141,14 +157,18 @@ final class SvgVectorPlan {
      */
     boolean draw(UiDrawContext context, double x, double y, double width, double height) {
         if (layers.isEmpty()) return true;
+        if (tablePaint && RenderState.rendering3D) return false;
         if (needsClip && !ClipFunction.pushRect(x, y, width, height)) return false;
         boolean auto = false;
         try {
             auto = context.beginAutoBatch();
             for (Layer layer : layers) {
-                UiRect b = layer.mesh().bounds();
+                UiRect b = layer.reference();
                 paint.set(UiRect.of(b.x() + x, b.y() + y, b.width(), b.height()), layer.paint());
-                var batch = context.batches().getOrCreate(UiBatchDescriptors.PRIMITIVE, null, null);
+                var stops = paint.gradientStops();
+                var batch = stops == null
+                        ? context.batches().getOrCreate(UiBatchDescriptors.PRIMITIVE, null, null)
+                        : context.batches().getOrCreateGradient(stops);
                 if (batch == null) continue;
                 context.record(UiCommandKind.PATH);
                 layer.mesh().appendTranslated(batch.mesh, paint, context.effectiveOpacity(), x, y);

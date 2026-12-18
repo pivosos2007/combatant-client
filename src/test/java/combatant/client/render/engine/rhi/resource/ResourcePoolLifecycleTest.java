@@ -127,8 +127,8 @@ final class ResourcePoolLifecycleTest {
         assertEquals(3, pool.backlog());
         assertEquals(3, leaks.liveCount());
 
-        // Teardown drain: hits throwing `bad` first, still must close the rest.
-        queue.drainAll();
+        // Teardown drain: hits throwing `bad` first, still must close the rest, then reports aggregated failure.
+        assertThrows(IllegalStateException.class, queue::drainAll);
         assertTrue(good1.isClosed());
         assertTrue(good2.isClosed());
         assertEquals(0, pool.backlog());

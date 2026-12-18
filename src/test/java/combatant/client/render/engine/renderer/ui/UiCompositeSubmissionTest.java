@@ -6,8 +6,12 @@
  */
 package combatant.client.render.engine.renderer.ui;
 
+import com.mojang.renderpearl.api.GpuFormat;
 import combatant.client.render.engine.ui.effect.UiBloom;
 import combatant.client.render.engine.ui.effect.UiCompositeSpec;
+import combatant.client.render.engine.ui.effect.UiContentBlur;
+import combatant.client.render.engine.ui.effect.UiCoverageField;
+import combatant.client.render.engine.ui.effect.UiCoverageProgram;
 import combatant.client.render.engine.ui.effect.UiCoverageFilter;
 import combatant.client.render.engine.ui.effect.UiSpatialEffect;
 import org.junit.jupiter.api.Test;
@@ -213,6 +217,108 @@ final class UiCompositeSubmissionTest {
         assertThrows(IllegalArgumentException.class, () -> new UiCompositeSubmission(spec,
                 (frame, rhi) -> fail("Unexpected resolution"), source -> fail("Unexpected recording"),
                 new UiCompositeSubmission.Coverage(new UiCoverageFilter(0f, 0f), -1), List.of(), null, true));
+    }
+
+    @Test
+    void inactiveContentBlurPreservesOrdinaryGroup() {
+        var spec = new UiCompositeSpec(new UiCompositeSpec.DestinationInvert(1f), 1f);
+        var submission = UiCompositeSubmission.contentBlur(spec,
+                (frame, rhi) -> fail("Unexpected resolution"), batcher -> fail("Unexpected recording"),
+                UiContentBlur.uniform(12f, 0f));
+        assertNull(submission.contentBlur());
+        assertFalse(submission.spec().identity());
+    }
+
+    @Test
+    void contentBlurIsAnOrderedOnDemandGroupAndElidesIdentity() {
+        var compiler = new UiPassCompiler();
+        var spec = new UiCompositeSpec(new UiCompositeSpec.DestinationInvert(1f), 1f);
+        var blur = UiContentBlur.uniform(12f, 1f);
+        var sentinel = new IllegalStateException("stop before GPU execution");
+        UiCompositeSubmission.contentBlur(spec, (frame, rhi) -> { throw sentinel; },
+                batcher -> fail("Unexpected recording"), blur).enqueue(compiler);
+        var pass = compiler.compile(null).passes().getFirst();
+        assertFalse(pass.canCoalesceDirect());
+        assertTrue(pass.transientTargets().isEmpty());
+        assertSame(sentinel, assertThrows(IllegalStateException.class, () -> pass.executeWork(null, null)));
+        UiCompositeSubmission.contentBlur(new UiCompositeSpec(spec.operation(), 0f),
+                (frame, rhi) -> fail("Identity group resolved"), batcher -> fail("Identity group recorded"), blur)
+                .enqueue(compiler);
+        assertFalse(compiler.hasPendingWork());
+    }
+
+    @Test
+    void contentBlurScratchDistinguishesRadiusAndStrengthVariation() {
+        var full = UiCoverageProgram.FULL;
+        var ramp = UiCoverageProgram.of(
+                UiCoverageField.linear(0f, 0f, 100f, 0f, 0f, 1f,
+                        UiCoverageField.Curve.LINEAR));
+        assertEquals(2, UiContentBlurPass.scratchCount(new UiContentBlur(12f, full, 1f, full)));
+        assertEquals(3, UiContentBlurPass.scratchCount(new UiContentBlur(12f, full, 1f, ramp)));
+        assertEquals(5, UiContentBlurPass.scratchCount(new UiContentBlur(12f, ramp, 1f, full)));
+        assertEquals(5, UiContentBlurPass.scratchCount(new UiContentBlur(12f, ramp, 1f, ramp)));
+        assertEquals(0, UiContentBlurPass.scratchCount(new UiContentBlur(12f, ramp, 0f, ramp)));
+    }
+
+    @Test
+    void contentBlurAdmitsSpatialAndTransportedLightAtOneOrderedBarrier() {
+        var spec = new UiCompositeSpec(new UiCompositeSpec.Blend(
+                combatant.client.render.engine.renderer.ui.blend.UiBackdropBlendMode.NORMAL, 1f), 1f);
+        var blur = UiContentBlur.uniform(12f, 1f);
+        var bloom = new UiBloom(.5f, .1f, 4f, 1f);
+        var glow = new UiSpatialEffect(UiSpatialEffect.Kind.GLOW, UiSpatialEffect.Placement.OUTER,
+                new UiCoverageFilter(4f, 0f), 0f, 0f, -1, 2f);
+        var sentinel = new IllegalStateException("stop before GPU execution");
+        var direct = UiCompositeSubmission.contentBlur(spec, (frame, rhi) -> { throw sentinel; },
+                source -> fail("Unexpected recording"), blur, List.of(glow), bloom);
+        var paired = UiCompositeSubmission.transported(spec, (frame, rhi) -> { throw sentinel; },
+                source -> fail("Unexpected recording"), List.of(glow), bloom, blur);
+        assertFalse(direct.transportSource());
+        assertTrue(paired.transportSource());
+        for (var submission : List.of(direct, paired)) {
+            assertSame(blur, submission.contentBlur());
+            assertSame(bloom, submission.bloom());
+            assertEquals(List.of(glow), submission.spatial());
+            var compiler = new UiPassCompiler();
+            submission.enqueue(compiler);
+            var pass = compiler.compile(null).passes().getFirst();
+            assertFalse(pass.canCoalesceDirect());
+            assertTrue(pass.transientTargets().isEmpty());
+            assertSame(sentinel, assertThrows(IllegalStateException.class, () -> pass.executeWork(null, null)));
+        }
+        assertThrows(IllegalArgumentException.class, () -> new UiCompositeSubmission(spec,
+                (frame, rhi) -> fail("Unexpected resolution"), source -> fail("Unexpected recording"),
+                new UiCompositeSubmission.Coverage(new UiCoverageFilter(1f, 0f), -1),
+                List.of(), null, false, blur));
+    }
+
+    @Test
+    void inactivePairedBlurPreservesTransportAndLocalBloom() {
+        var spec = new UiCompositeSpec(new UiCompositeSpec.Blend(
+                combatant.client.render.engine.renderer.ui.blend.UiBackdropBlendMode.NORMAL, 1f), 1f);
+        var bloom = new UiBloom(.5f, .1f, 4f, 1f);
+        var submission = UiCompositeSubmission.transported(spec,
+                (frame, rhi) -> fail("Unexpected resolution"), source -> fail("Unexpected recording"),
+                List.of(), bloom, UiContentBlur.uniform(0f, 1f));
+        assertTrue(submission.transportSource());
+        assertSame(bloom, submission.bloom());
+        assertNull(submission.contentBlur());
+        assertFalse(submission.spec().identity());
+    }
+
+    @Test
+    void blurScratchIdentityIsIndependentAcrossColorAndEnergy() {
+        for (int slot = 0; slot < 5; slot++) {
+            var color = UiContentBlurPass.descriptor(17, 13, slot, GpuFormat.RGBA8_UNORM);
+            var energy = UiContentBlurPass.descriptor(17, 13, slot, GpuFormat.RGBA16_FLOAT);
+            assertNotEquals(color.logicalKey(), energy.logicalKey());
+            assertNotEquals(color.compatibilityKey(), energy.compatibilityKey());
+            assertEquals(GpuFormat.RGBA16_FLOAT, energy.colorFormat());
+            assertEquals(color.width(), energy.width());
+            assertEquals(color.height(), energy.height());
+            assertEquals(1, energy.samples());
+            assertFalse(energy.depth());
+        }
     }
 
     @Test

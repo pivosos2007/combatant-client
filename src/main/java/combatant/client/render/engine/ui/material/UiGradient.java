@@ -17,7 +17,7 @@ public record UiGradient(Domain domain, UiGradientStops stops) {
         Objects.requireNonNull(stops, "stops");
     }
 
-    public sealed interface Domain permits Linear, Radial, Conic {
+    public sealed interface Domain permits Linear, AffineLinear, Radial, Conic {
         Parameters resolve(UiRect bounds);
     }
     /** Combatant angle convention: 0 points right, 90 down. Positive offset advances the color line. */
@@ -35,6 +35,27 @@ public record UiGradient(Domain domain, UiGradientStops stops) {
                     (float) ((offsetPx - min) / range), 0f, range);
         }
     }
+    /**
+     * Native affine linear coordinate evaluated relative to a reference rectangle. Unlike
+     * an angle-based gradient, this preserves an independently authored line after shear,
+     * reflection and nonuniform scaling. No new shader kind or table layout is required.
+     *
+     * @param u coefficient of local X divided by reference width
+     * @param v coefficient of local Y divided by reference height
+     * @param bias coordinate at the reference origin
+     */
+    public record AffineLinear(float u, float v, float bias) implements Domain {
+        public AffineLinear {
+            finite(u, v, bias);
+            if (u == 0f && v == 0f) throw new IllegalArgumentException("Degenerate affine linear gradient");
+        }
+        @Override public Parameters resolve(UiRect bounds) {
+            validateBounds(bounds);
+            double x = (double) u / bounds.width(), y = (double) v / bounds.height();
+            return new Parameters(0, (float) x, (float) y, bias, 0f, 1.0 / Math.hypot(x, y));
+        }
+    }
+
     /** Explicit ellipse: center and radii are fractions of reference width and height. */
     public record Radial(float centerX, float centerY, float radiusX, float radiusY) implements Domain {
         public Radial {

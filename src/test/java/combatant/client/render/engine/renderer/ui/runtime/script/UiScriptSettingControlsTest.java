@@ -421,6 +421,50 @@ class UiScriptSettingControlsTest {
         } finally { runtime.releaseDocument(); cached.reset(); }
     }
 
+    @Test void publishedCatalogChecksBorrowedRecordsWithoutRefreshingTheAggregate() throws Exception {
+        var cached = new CachedUiScriptRuntime();
+        try (var services = new OwnerScope(UiScriptSources.class, OwnerScope.Lifetime.CLIENT, () -> true);
+             var owner = owner();
+             var firstOwner = new OwnerScope(String.class, OwnerScope.Lifetime.DOCUMENT, () -> true);
+             var secondOwner = new OwnerScope(Long.class, OwnerScope.Lifetime.DOCUMENT, () -> true)) {
+            new UiScriptSources().start(services);
+            var schema = new UiScriptDataStore.Schema(new UiScriptDataStore.Field("id", UiScriptDataStore.Kind.LONG));
+            var first = UiScriptSources.register(firstOwner, schema);
+            var second = UiScriptSources.register(secondOwner, schema);
+            try (var update = first.begin(first.view().snapshot().revision())) { update.setLong(0, 7L); update.commit(); }
+            try (var update = second.begin(second.view().snapshot().revision())) { update.setLong(0, 8L); update.commit(); }
+            var catalog = UiScriptSettingControls.open(owner, cached, "catalog", handle(), Map.of(),
+                    Map.of("a", first.view(), "b", second.view()));
+            var view = catalog.renderSource();
+            var observed = view.snapshot();
+            var a = List.of(new UiScriptDependencies.Dependency("value", List.of("props", "a", "id")));
+            var b = List.of(new UiScriptDependencies.Dependency("value", List.of("props", "b", "id")));
+            assertTrue(catalog.acceptsPublishedRender(view, observed, a, false));
+            assertTrue(catalog.acceptsPublishedRender(view, observed, b, true));
+            assertFalse(catalog.acceptsPublishedRender(first.view(), observed, a, false));
+
+            try (var update = second.begin(second.view().snapshot().revision())) { update.setLong(0, 9L); update.commit(); }
+            // The aggregate itself has not refreshed, so its original exact receipt still matches.
+            assertTrue(view.acceptsPublishedMountedPublication(observed, b, true));
+            assertTrue(catalog.acceptsPublishedRender(view, observed, a, false));
+            assertFalse(catalog.acceptsPublishedRender(view, observed, b, false));
+            assertFalse(catalog.acceptsPublishedRender(view, observed, a, true));
+            assertTrue(view.acceptsPublishedMountedPublication(observed, b, true)); // no implicit refresh
+            var latest = view.snapshot();
+            assertTrue(catalog.acceptsPublishedRender(view, latest, b, true));
+
+            first.close();
+            assertTrue(view.acceptsPublishedMountedPublication(latest, a, true));
+            assertFalse(catalog.acceptsPublishedRender(view, latest, a, false));
+            assertTrue(catalog.acceptsPublishedRender(view, latest, b, false));
+            var redacted = view.snapshot();
+            assertNull(redacted.get("a"));
+            assertTrue(catalog.acceptsPublishedRender(view, redacted, a, true));
+            catalog.close();
+            assertFalse(catalog.acceptsPublishedRender(view, redacted, a, true));
+        } finally { cached.reset(); }
+    }
+
     @Test void laterRefreshCannotRepublishRetiredEarlierApplicationSource() throws Exception {
         var cached = new CachedUiScriptRuntime();
         try (var services = new OwnerScope(UiScriptSources.class, OwnerScope.Lifetime.CLIENT, () -> true);

@@ -16,15 +16,19 @@ import combatant.client.render.engine.rhi.FullscreenDrawCommand;
 import combatant.client.render.engine.rhi.RhiColorReplay;
 import combatant.client.render.engine.rhi.resource.TransientTargetDescriptor;
 import combatant.client.render.engine.ui.effect.UiBloom;
+import combatant.client.render.engine.ui.effect.UiCoverageFilter;
 import combatant.client.render.engine.ui.effect.UiCoverageFilter.PixelSupport;
 import combatant.client.render.engine.uniform.ShaderUniformBindings;
 import org.jetbrains.annotations.Nullable;
 
-/** Frame-local RGB16F bloom. No callback may run between scratch acquisition and final resolve. */
+/**
+ * Frame-local RGB16F bloom using full-size extraction/merge and direct or reduced-axis
+ * Gaussian filtering. No callback may run between scratch acquisition and final resolve.
+ */
 final class UiBloomPass {
     private static final ShaderUniformBindings.Block BLOCK = ShaderUniformBindings.block("UIBloom");
     private static final ShaderUniformBindings.Writer WRITER = BLOCK.writer();
-    private static final int EXTRACT = 0, FILTER = 1, MERGE = 2;
+    private static final int EXTRACT = 0, FILTER = 1, MERGE = 2, REDUCE = 3, EXPAND = 4;
 
     private UiBloomPass() {}
 
@@ -63,12 +67,12 @@ final class UiBloomPass {
         pass(EXTRACT, source, emission, first, sampler, bloom, 0f, false);
         GpuTextureView result = first;
         if (support.radiusX() > 0f) {
-            pass(FILTER, result, null, second, sampler, bloom, support.radiusX(), false);
+            filter(result, second, sampler, bloom, support.radiusX(), false);
             result = second;
         }
         if (support.radiusY() > 0f) {
             var next = result == first ? second : first;
-            pass(FILTER, result, null, next, sampler, bloom, support.radiusY(), true);
+            filter(result, next, sampler, bloom, support.radiusY(), true);
             result = next;
         }
         if (emission != null) {
@@ -77,6 +81,21 @@ final class UiBloomPass {
             result = next;
         }
         return result;
+    }
+
+    /** Filters linear RGB without changing alpha or resampling the orthogonal axis. */
+    private static void filter(GpuTextureView input, GpuTextureView output, GpuSampler sampler,
+                               UiBloom bloom, float radius, boolean vertical) {
+        if (radius <= UiCoverageFilter.MAX_DIRECT_SUPPORT) {
+            pass(FILTER, input, null, output, sampler, bloom, radius, vertical);
+            return;
+        }
+        UiMultiscaleFilter.render(input, output, radius, vertical, (operation, source, target, amount) ->
+                pass(switch (operation) {
+                    case REDUCE -> REDUCE;
+                    case GAUSSIAN -> FILTER;
+                    case EXPAND -> EXPAND;
+                }, source, null, target, sampler, bloom, amount, vertical));
     }
 
     private static void pass(int mode, GpuTextureView input, @Nullable GpuTextureView energy,

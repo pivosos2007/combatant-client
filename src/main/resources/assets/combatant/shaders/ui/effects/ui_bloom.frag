@@ -15,7 +15,7 @@ layout(location = 0) out vec4 color;
 uniform sampler2D u_BloomInput;
 uniform sampler2D u_BloomEnergy;
 layout(std140) uniform UIBloom {
-    vec4 uBloomParams; // mode, vertical, physical support, previous emission present
+    vec4 uBloomParams; // mode, vertical, support in input texels or resampling output extent, previous emission present
     vec4 uBloomExtract; // threshold, absolute knee, intensity, reserved
 };
 
@@ -40,9 +40,8 @@ vec3 brightPass(vec3 energy) {
 vec3 gaussian(ivec2 p, ivec2 extent, ivec2 axis, float radius) {
     vec3 sum = energyAt(p, extent);
     float total = 1.0;
-    int outer = int(ceil(radius));
-    for (int i = 1; i <= UI_MAX_DIRECT_SUPPORT; ++i) {
-        if (i > outer) break;
+    int outer = uiGaussianOuter(radius);
+    for (int i = 1; i <= outer; ++i) {
         float weight = uiGaussianWeight(i, radius);
         sum += weight * (energyAt(p - axis * i, extent) + energyAt(p + axis * i, extent));
         total += 2.0 * weight;
@@ -64,6 +63,9 @@ void main() {
     } else if (mode == 1) {
         ivec2 axis = uBloomParams.y > 0.5 ? ivec2(0, 1) : ivec2(1, 0);
         result = gaussian(p, extent, axis, uBloomParams.z);
+    } else if (mode == 3 || mode == 4) {
+        result = uiFilterResample(u_BloomInput, v_TexCoord, uBloomParams.y > 0.5,
+                int(uBloomParams.z), mode == 3).rgb;
     } else {
         result = energyAt(p, extent) + texelFetch(u_BloomEnergy, p, 0).rgb;
     }

@@ -43,6 +43,25 @@ final class SvgVectorPlanTest {
     }
 
     @Test
+    void gradientPaintReferenceDoesNotChangeMeshCoverageBounds() {
+        var gradient = new combatant.client.render.engine.ui.material.UiGradient(
+                new combatant.client.render.engine.ui.material.UiGradient.AffineLinear(1, .5f, -.2f),
+                combatant.client.render.engine.ui.material.UiGradientStops.of(new float[]{0, 1},
+                        new int[]{0xffff0000, 0xff0000ff},
+                        combatant.client.render.engine.ui.material.UiGradientStops.Spread.PAD,
+                        combatant.client.render.engine.ui.material.UiGradientStops.Interpolation.STRAIGHT_SRGB));
+        var reference = combatant.client.render.engine.ui.geometry.UiRect.of(0, 0, 100, 80);
+        var paint = combatant.client.render.engine.ui.material.UiPaint.gradient(gradient);
+        var layer = SvgVectorPlan.prepare(new Rectangle2D.Double(30, 20, 30, 30), paint, reference, .1);
+        assertNotNull(layer);
+        assertSame(paint, layer.paint());
+        assertEquals(reference, layer.reference());
+        assertEquals(30, layer.mesh().bounds().x());
+        assertEquals(20, layer.mesh().bounds().y());
+        assertNotNull(SvgVectorPlan.finish(List.of(layer), 100, 80));
+    }
+
+    @Test
     void unsupportedGeometryRejectsTheWholePlan() {
         var crossed = new Path2D.Double();
         crossed.moveTo(0, 0);

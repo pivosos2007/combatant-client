@@ -5,7 +5,12 @@
  */
 package combatant.client.render.engine.scene.visibility;
 
-/** Selects section-visibility and frustum-culling checks. */
+/**
+ * Requested rejection layers for scene visibility. Section-based traversal enumerates occupied
+ * cells plus the large-record collection, even when the view disables its section provider.
+ * Frustum rejection requires a stable frustum in the view. These flags do not enable GPU
+ * occlusion or grant backend capabilities.
+ */
 public enum SceneVisibilityMode {
     NONE(false, false),
     SECTION_ONLY(true, false),
@@ -20,6 +25,8 @@ public enum SceneVisibilityMode {
         this.frustum = frustum;
     }
 
+    /** Returns whether the mode requests the section-provider layer. */
     public boolean sectionVisibility() { return sectionVisibility; }
+    /** Returns whether the mode requests stable-frustum rejection. */
     public boolean frustum() { return frustum; }
 }

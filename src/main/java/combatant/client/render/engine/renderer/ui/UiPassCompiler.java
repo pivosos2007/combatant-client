@@ -530,6 +530,7 @@ public final class UiPassCompiler {
 
         transientPlan.begin(screenWidth, screenHeight);
         boolean needsEffectsTarget = false;
+        int spatialBackdropSlots = 0;
         boolean needsMaterialOutput = false;
         boolean needsCapturedScene = false;
         boolean needsCurrentTargetSnapshot = false;
@@ -537,7 +538,10 @@ public final class UiPassCompiler {
         boolean needsUiUnderlay = false;
         for (Object entry : batcher.order) {
             if (!(entry instanceof DrawBatch batch)) continue;
-            needsEffectsTarget |= batch.type.usesBlur();
+            var spatial = batch.backdropRequest.spatialBackdrop();
+            if (batch.type.usesBlur() && spatial != null)
+                spatialBackdropSlots = Math.max(spatialBackdropSlots, UiContentBlurPass.scratchCount(spatial));
+            needsEffectsTarget |= batch.type.usesBlur() && spatial == null;
             // Captured-world reads also reserve scratch for the possible replay-alias copy.
             needsCurrentTargetSnapshot |= batch.type.usesClimate() || batch.requiresShaderScene();
             needsCapturedScene |= batch.requiresShaderCapturedScene();
@@ -559,8 +563,8 @@ public final class UiPassCompiler {
                     && batch.backdropRequest.requiresIndependentUnderlayBlur();
             needsCurrentTargetSnapshot |= independentUnderlayBlur;
             needsUiUnderlay |= batch.backdropRequest.requiresUiUnderlayCapture();
-            if (batch.type.usesBlur()
-                    || batch.type.usesPreparedGlass() && batch.backdropRequest.sceneBlur().enabled()) {
+            if ((batch.type.usesBlur() && spatial == null)
+                    || (batch.type.usesPreparedGlass() && batch.backdropRequest.sceneBlur().enabled())) {
                 UiEffectTargets.Domain sceneDomain = independentUnderlayBlur
                         ? UiEffectTargets.Domain.CURRENT_TARGET
                         : batch.backdropRequest.usesUiUnderlayAsScene()
@@ -585,7 +589,13 @@ public final class UiPassCompiler {
         if (needsCurrentTargetSnapshot) transientPlan.require(UiEffectTargets.Attachment.CURRENT_TARGET_SNAPSHOT);
         if (needsAuxiliaryTargetSnapshot) transientPlan.require(UiEffectTargets.Attachment.AUXILIARY_TARGET_SNAPSHOT);
         if (needsUiUnderlay) transientPlan.require(UiEffectTargets.Attachment.UI_UNDERLAY);
-        return transientPlan.finish();
+        var planned = transientPlan.finish();
+        if (spatialBackdropSlots == 0) return planned;
+        var withSpatial = new ArrayList<TransientTargetDescriptor>(planned.size() + spatialBackdropSlots);
+        withSpatial.addAll(planned);
+        for (int i = 0; i < spatialBackdropSlots; i++)
+            withSpatial.add(UiSpatialBackdropPass.descriptor(screenWidth, screenHeight, i));
+        return List.copyOf(withSpatial);
     }
 
     private static String captureAwareReason(OrderedUiBatcher batcher) {

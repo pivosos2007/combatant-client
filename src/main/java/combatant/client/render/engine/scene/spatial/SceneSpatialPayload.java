@@ -5,6 +5,9 @@
  */
 package combatant.client.render.engine.scene.spatial;
 
-/** Marker implemented by model/grass/weather consumers registered in the shared scene index. */
+/**
+ * Caller-owned payload reference retained by a spatial registration. The marker imposes no
+ * resource disposal, geometry or visibility behavior; consumers interpret its concrete type.
+ */
 public interface SceneSpatialPayload {
 }

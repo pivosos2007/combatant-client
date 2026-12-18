@@ -32,6 +32,7 @@ import net.minecraft.world.phys.Vec3;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.PacketEvent;
 import combatant.client.events.impl.GameTickEvent;
+import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.events.impl.RotationUpdateEvent;
 import combatant.client.config.values.ActionBind;
 import combatant.client.notification.NotificationChannels;
@@ -213,8 +214,11 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
     private EndCrystal secondaryCrystal;
     private AutoCrystalPlaceData currentData;
     private AutoCrystalBasePlanner.BaseData bestBaseCandidate;
-    /** Client-thread revision of the current base action; never reset to an earlier value. */
-    private long baseActionRevision;
+    /** Client-thread identity of the player and level owning plans, queues and tracker state. */
+    private LocalPlayer combatPlayer;
+    private ClientLevel combatLevel;
+    /** Revision of submitted rotation actions; never reset to an earlier value. */
+    private long actionRevision;
     private BlockPos renderPos;
     private BlockPos prevRenderPos;
     private BlockPos bestPosition;
@@ -223,7 +227,8 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
     /** Client ticks seen so far; every packet between two movement packets belongs to one tick. */
     private int interval;
     private int lastActionInterval = -1;
-    private final List<Integer> spawnedCrystalIds = new ArrayList<>();
+    /** Observed entity identities, not reusable numeric entity IDs; drained on the client thread. */
+    private final List<EndCrystal> spawnedCrystals = new ArrayList<>();
     private boolean crystalsRemoved;
     private int renderStartTick;
     private long lastDamageUpdateMs;
@@ -307,7 +312,7 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
     @Override
     public void onDisable() {
         resetVisualState();
-        spawnedCrystalIds.clear();
+        spawnedCrystals.clear();
         crystalsRemoved = false;
         crystalTracker.clear();
         lastActionInterval = -1;
@@ -318,11 +323,11 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
 
     @Override
     public void onTick() {
-        if (!isEnabled()) return;
+        if (!syncCombatContext()) return;
         renderTick++;
         if (baseToggle.isPressedOnce()) {
             baseActive = !baseActive;
-            ++baseActionRevision;
+            ++actionRevision;
             bestBaseCandidate = null;
             lastBaseCalcMs = 0L;
             NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.state(AutoCrystal.class, NotificationMessage.Kind.STATE, "AutoCrystalBase", baseActive));
@@ -331,7 +336,7 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
         if (isBaseActive() && baseDisableNoObby.get() && mc.player != null && findObsidianHand(mc.player) == null) {
             NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(AutoCrystal.class, NotificationMessage.Severity.WARNING, "AutoCrystalBase: no obsidian"));
             baseActive = false;
-            ++baseActionRevision;
+            ++actionRevision;
             bestBaseCandidate = null;
             lastBaseCalcMs = 0L;
             return;
@@ -347,15 +352,76 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
     /** Start of the client tick, before this tick's movement packet: the one safe place for the instant actions. */
     @EventHandler
     private void onGameTick(GameTickEvent event) {
+        if (!mc.isSameThread()) return;
         interval++;
         flushInstantActions();
     }
 
+    /** Discards world-owned state before vanilla replaces or drops the level. */
+    @EventHandler
+    private void onWorldChange(WorldChangeEvent event) {
+        resetCombatContext();
+    }
+
+    /**
+     * Synchronizes world/player identity on the client thread, including same-level respawn.
+     * A new context never inherits queued events or plans from the previous context.
+     */
+    private boolean syncCombatContext() {
+        if (!isEnabled() || !mc.isSameThread()) return false;
+        LocalPlayer player = mc.player;
+        ClientLevel level = mc.level;
+        boolean valid = player != null && level != null && player.level() == level && mc.gameMode != null;
+        if (!valid) {
+            if (combatPlayer != null || combatLevel != null) resetCombatContext();
+            return false;
+        }
+        if (combatPlayer != player || combatLevel != level) {
+            resetCombatContext();
+            combatPlayer = player;
+            combatLevel = level;
+        }
+        return hasCombatContext();
+    }
+
+    private boolean hasCombatContext() {
+        return isEnabled() && mc.isSameThread() && combatPlayer != null && combatLevel != null
+                && combatPlayer == mc.player && combatLevel == mc.level
+                && combatPlayer.level() == combatLevel && mc.gameMode != null;
+    }
+
+    private boolean hasLiveTarget() {
+        return target != null && target.isAlive() && !target.isRemoved() && target.level() == combatLevel;
+    }
+
+    /** Invalidates combat state without changing the user-selected base toggle or tick cadence. */
+    private void resetCombatContext() {
+        boolean keepBase = baseActive;
+        resetVisualState();
+        baseActive = keepBase;
+        RotationManager.INSTANCE.clear(this);
+        TargetManager.clear(this);
+        InventorySwap.INSTANCE.releaseHotbar(this);
+    }
+
+    /**
+     * Captures the current plan generation and target for a deferred rotation callback.
+     * Replacing the plan, resetting the module or changing the world invalidates it.
+     */
+    private RestrictedSingleUseAction guardedCombatAction(Runnable action) {
+        long revision = actionRevision;
+        LivingEntity expectedTarget = target;
+        return new RestrictedSingleUseAction(() -> {
+            if (hasCombatContext() && revision == actionRevision
+                    && target == expectedTarget && hasLiveTarget()) {
+                action.run();
+            }
+        });
+    }
+
     @EventHandler
     private void onPacketReceivePost(PacketEvent.ReceivePost event) {
-        if (!isEnabled() || mc.level == null) {
-            return;
-        }
+        if (!syncCombatContext()) return;
 
         if (event.getPacket() instanceof ClientboundAddEntityPacket spawn) {
             if (spawn.getType() != net.minecraft.world.entity.EntityTypes.END_CRYSTAL) {
@@ -375,13 +441,8 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
             return;
         }
 
-        if (!isEnabled() || !mc.isSameThread()) return;
-        ++baseActionRevision;
-        if (mc.player == null || mc.level == null || mc.gameMode == null) {
-            clearPlacementState();
-            TargetManager.clear(this);
-            return;
-        }
+        if (!syncCombatContext()) return;
+        ++actionRevision;
 
         if (pausedWhileBusy()) {
             RotationManager.INSTANCE.clear(this);
@@ -390,6 +451,7 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
 
         LivingEntity selected = findCombatTarget();
         if (selected != target) {
+            secondaryCrystal = null;
             bestBaseCandidate = null;
             lastBaseCalcMs = 0L;
         }
@@ -453,7 +515,7 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
                 rotationResetThreshold.get(),
                 true,
                 movementCorrection.get(),
-                new RestrictedSingleUseAction(() -> tryPlaceCrystal(candidate.pos()))
+                guardedCombatAction(() -> tryPlaceCrystal(candidate.pos()))
         );
         RotationManager.INSTANCE.setRotationTarget(rotationTarget, ROTATION_PRIORITY, this);
     }
@@ -912,7 +974,7 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
                 rotationResetThreshold.get(),
                 true,
                 movementCorrection.get(),
-                new RestrictedSingleUseAction(() -> attackCrystal(crystal, true))
+                guardedCombatAction(() -> attackCrystal(crystal, true))
         );
         RotationManager.INSTANCE.setRotationTarget(rotationTarget, ROTATION_PRIORITY, this);
         return true;
@@ -948,10 +1010,6 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
             return true;
         }
 
-        long revision = baseActionRevision;
-        LocalPlayer expectedPlayer = mc.player;
-        ClientLevel expectedLevel = mc.level;
-        LivingEntity expectedTarget = target;
         RotationTarget rotationTarget = new RotationTarget(
                 Rotation.lookingAt(refreshed.hitResult().getLocation(), mc.player.getEyePosition()).normalize(),
                 target,
@@ -960,12 +1018,7 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
                 rotationResetThreshold.get(),
                 true,
                 movementCorrection.get(),
-                new RestrictedSingleUseAction(() -> {
-                    if (mc.isSameThread() && baseActionRevision == revision
-                            && mc.player == expectedPlayer && mc.level == expectedLevel && target == expectedTarget) {
-                        placeBase(refreshed);
-                    }
-                })
+                guardedCombatAction(() -> placeBase(refreshed))
         );
         RotationManager.INSTANCE.setRotationTarget(rotationTarget, ROTATION_PRIORITY, this);
         return true;
@@ -979,8 +1032,7 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
     private void placeBase(AutoCrystalBasePlanner.BaseData data) {
         LocalPlayer player = mc.player;
         ClientLevel level = mc.level;
-        if (!mc.isSameThread() || !isEnabled() || !isBaseActive() || !placeEnabled.get()
-                || player == null || level == null || mc.gameMode == null || data == null) {
+        if (!hasCombatContext() || !hasLiveTarget() || !isBaseActive() || !placeEnabled.get() || data == null) {
             return;
         }
         if (acted() || pausedWhileBusy() || belowPauseHealth()) {
@@ -1011,10 +1063,10 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
         }
 
         float damageDelta = refreshed.damage() - getCurrentCrystalDamage();
-        long revision = baseActionRevision;
+        long revision = actionRevision;
         markActed();
         boolean accepted = CombatBlockUseUtil.useOn(mc, hand.hand(), refreshed.hitResult());
-        if (baseActionRevision != revision || mc.player != player || mc.level != level || !isEnabled()) return;
+        if (actionRevision != revision || mc.player != player || mc.level != level || !isEnabled()) return;
         lastBasePlaceMs = System.currentTimeMillis();
         bestBaseCandidate = null;
         if (!accepted || !level.getBlockState(refreshed.position()).is(Blocks.OBSIDIAN)) return;
@@ -1028,14 +1080,19 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
         }
     }
 
+    /**
+     * Attempts ordinary placement after validating the current context and settings.
+     * Local non-FAIL block use records an awaiting position, not server acceptance.
+     * A submitted interaction occupies the existing cadence even when it fails.
+     */
     private void tryPlaceCrystal(BlockPos pos) {
         LocalPlayer player = mc.player;
-        if (player == null || mc.level == null || mc.gameMode == null || pos == null) {
+        if (!hasCombatContext() || !hasLiveTarget() || !placeEnabled.get() || pos == null) {
             debugLog("place-skip reason=invalid-state pos=%s", pos);
             return;
         }
 
-        if (acted() || usingItem()) {
+        if (acted() || pausedWhileBusy() || belowPauseHealth()) {
             debugLog("place-skip reason=busy pos=%s", pos);
             return;
         }
@@ -1067,16 +1124,21 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
             return;
         }
 
-        if (hand.hotbarSlot() >= 0) {
-            InventorySwap.INSTANCE.leaseHotbar(this, hand.hotbarSlot(), HOTBAR_RESET_TICKS);
+        long revision = actionRevision;
+        if (hand.hotbarSlot() >= 0
+                && !InventorySwap.INSTANCE.leaseHotbar(this, hand.hotbarSlot(), HOTBAR_RESET_TICKS)) {
+            return;
         }
+        if (!hasCombatContext() || revision != actionRevision) return;
 
         markActed();
-        CombatBlockUseUtil.useOn(mc, hand.hand(), hitResult);
-        debugLog("place-result pos=%s packet=sent", pos);
+        boolean accepted = CombatBlockUseUtil.useOn(mc, hand.hand(), hitResult);
+        if (!hasCombatContext() || revision != actionRevision) return;
         lastPlaceMs = System.currentTimeMillis();
-        crystalTracker.addAwaitingPosition(mc, mc.level, pos.immutable());
-
+        debugLog("place-result pos=%s accepted=%s", pos, accepted);
+        if (!accepted) return;
+        // A non-FAIL local interaction is an attempt, not a confirmed spawn.
+        crystalTracker.addAwaitingPosition(mc, combatLevel, pos.immutable());
         markPlaced(pos, placeData.damage(), placeData.selfDamage(), hitResult.getLocation());
     }
 
@@ -1086,12 +1148,14 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
      */
     private void attackCrystal(EndCrystal crystal, boolean callback) {
         LocalPlayer player = mc.player;
-        if (player == null || mc.level == null || crystal == null || mc.getConnection() == null) {
+        if (!hasCombatContext() || !hasLiveTarget() || !breakEnabled.get()
+                || crystal == null || crystal.level() != combatLevel
+                || combatLevel.getEntity(crystal.getId()) != crystal || mc.getConnection() == null) {
             debugLog("break-skip reason=invalid-state");
             return;
         }
 
-        if (acted() || usingItem()) {
+        if (acted() || pausedWhileBusy()) {
             debugLog("break-skip reason=busy id=%d", crystal.getId());
             return;
         }
@@ -1117,9 +1181,12 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
         }
 
         debugLog("break-attempt id=%d pos=%.2f %.2f %.2f", crystal.getId(), crystal.getX(), crystal.getY(), crystal.getZ());
+        long revision = actionRevision;
         markActed();
         mc.gameMode.attack(player, crystal);
+        if (!hasCombatContext() || revision != actionRevision) return;
         AttackUtil.swingMainHand(player);
+        if (!hasCombatContext() || revision != actionRevision) return;
         lastBreakMs = System.currentTimeMillis();
         crystalTracker.onCrystalAttack(mc, crystal);
         crystalTracker.markNearbyCrystalsDead(mc.level, crystal);
@@ -1130,37 +1197,44 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
      * packet batch and the next movement packet, which GrimAC's Post check flags, so the hit waits for the tick start.
      */
     public void onCrystalSpawned(EndCrystal crystal) {
-        if (!isEnabled() || mc.level == null || crystal == null) return;
+        if (!syncCombatContext() || crystal == null || crystal.level() != combatLevel
+                || combatLevel.getEntity(crystal.getId()) != crystal) return;
         crystalTracker.removeAwaitingPositionsNear(crystal);
-        if (breakEnabled.get() && instantBreak.get()) spawnedCrystalIds.add(crystal.getId());
+        if (breakEnabled.get() && instantBreak.get()) spawnedCrystals.add(crystal);
     }
 
     /** Main thread, right after the client removes a crystal: the spot is free again, place into it at the tick start. */
     public void onCrystalsRemoved() {
-        if (isEnabled() && placeEnabled.get() && instantPlace.get()) crystalsRemoved = true;
+        if (syncCombatContext() && placeEnabled.get() && instantPlace.get()) crystalsRemoved = true;
     }
 
-    /** Runs the actions queued by the two callbacks above. Must be called from the start-of-tick phase only. */
+    /**
+     * Drains the current observation batch on the client thread at tick start.
+     * Events are discarded when paused or no longer admissible; they are not retried.
+     * A removal observation (including a local optimizer removal) is not a server acknowledgement.
+     */
     public void flushInstantActions() {
+        if (!syncCombatContext()) return;
         boolean removed = crystalsRemoved;
         crystalsRemoved = false;
-        if (spawnedCrystalIds.isEmpty() && !removed) return;
-        List<Integer> spawned = new ArrayList<>(spawnedCrystalIds);
-        spawnedCrystalIds.clear();
-        if (!isEnabled() || mc.player == null || mc.level == null || mc.gameMode == null || pausedWhileBusy()) return;
+        if (spawnedCrystals.isEmpty() && !removed) return;
+        List<EndCrystal> spawned = new ArrayList<>(spawnedCrystals);
+        spawnedCrystals.clear();
+        if (!hasLiveTarget() || pausedWhileBusy()) return;
 
-        if (target != null) {
-            for (int id : spawned) {
-                if (mc.level.getEntity(id) instanceof EndCrystal crystal && !isDeadCrystal(id)) {
-                    // attackCrystal re-checks delay, reach, rotation, min damage and self damage.
+        long revision = actionRevision;
+        if (breakEnabled.get() && instantBreak.get()) {
+            for (EndCrystal crystal : spawned) {
+                if (!hasCombatContext() || revision != actionRevision || acted()) break;
+                if (combatLevel.getEntity(crystal.getId()) == crystal && !isDeadCrystal(crystal.getId())) {
                     attackCrystal(crystal, false);
                 }
             }
         }
 
         AutoCrystalPlaceData candidate = bestCandidate;
-        if (removed && candidate != null && target != null && findCrystalHand(mc.player) != null) {
-            // tryPlaceCrystal re-validates the spot and damage against the world as it is now.
+        if (hasCombatContext() && revision == actionRevision && removed && instantPlace.get()
+                && placeEnabled.get() && candidate != null && hasLiveTarget() && findCrystalHand(mc.player) != null) {
             tryPlaceCrystal(candidate.pos());
         }
     }
@@ -1422,35 +1496,17 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
         return PositionExtrapolation.getBestForEntity(entity).getPositionInTicks(ticks);
     }
 
-    private void clearPlacementState() {
-        ++baseActionRevision;
-        clearRenderCandidate();
-        bestCrystal = null;
-        bestBaseCandidate = null;
-        target = null;
-        crystalTracker.clear();
-        spawnedCrystalIds.clear();
-        crystalsRemoved = false;
-        lastActionInterval = -1;
-        RotationManager.INSTANCE.clear(this);
-        InventorySwap.INSTANCE.releaseHotbar(this);
-        lastPlaceCandidateCount = 0;
-        lastPlaceSafeCount = 0;
-        lastBreakCandidateCount = 0;
-        lastBreakSafeCount = 0;
-        lastPlaceSelfDamageRejectCount = 0;
-        lastBreakSelfDamageRejectCount = 0;
-        lastBaseCandidateCount = 0;
-        lastBaseScannedCount = 0;
-        lastBaseSafeCount = 0;
-        lastBaseWorthCount = 0;
-        lastBaseDeltaCount = 0;
-    }
-
+    /** Clears world-owned references and observations without resetting the action interval. */
     private void resetVisualState() {
-        ++baseActionRevision;
+        ++actionRevision;
+        combatPlayer = null;
+        combatLevel = null;
+        spawnedCrystals.clear();
+        crystalsRemoved = false;
         target = null;
         bestCandidate = null;
+        currentData = null;
+        secondaryCrystal = null;
         bestCrystal = null;
         bestBaseCandidate = null;
         renderPos = null;

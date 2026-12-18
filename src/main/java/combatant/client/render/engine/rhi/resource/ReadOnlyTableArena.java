@@ -38,12 +38,31 @@ import org.lwjgl.system.MemoryUtil;
  * Frame-scoped, immutable uint32 table ranges shared by graphics consumers. The native path
  * binds a byte range of a read-only SSBO; the fallback exposes the same words in RGBA8 texels.
  * Pages grow on demand and are never overwritten before their submission fence completes.
- * Render-thread only. Uploads must occur outside an active render pass. The arena owns all
- * GPU resources; slices and their extracted bindings must not survive frame presentation.
+ * Render-thread only. Uploads must occur outside an active render pass. The first
+ * direct upload binds the arena to one advanced shader backend identity and caches
+ * its limits. The sampled path uses the current RenderSystem device, which must be
+ * the device belonging to that backend. Pages own their buffers or texture/view
+ * pairs; the nearest/clamp sampler is borrowed from RenderSystem's sampler cache.
+ *
+ * <p>Slices and extracted bindings borrow the page for the current epoch. They do
+ * not retain the page independently and must not be used to record new work after
+ * sealing. The enclosing resource manager supplies the covering submission fence.
  */
 public final class ReadOnlyTableArena implements AutoCloseable {
-    public enum Preference { AUTO, SAMPLED_TEXTURE }
-    public enum Transport { STORAGE_BUFFER, SAMPLED_TEXTURE }
+    /** Transport selection policy supplied by the recording consumer. */
+    public enum Preference {
+        /** Prefer a cached/available storage range; allow sampled fallback when native storage is unavailable. */
+        AUTO,
+        /** Require a sampled texture, even if a storage range could be allocated. */
+        SAMPLED_TEXTURE
+    }
+    /** Actual representation of a table, which must match the consuming pipeline. */
+    public enum Transport {
+        /** Read-only uint32 words in a byte-addressed SSBO binding range. */
+        STORAGE_BUFFER,
+        /** One word per RGBA8_UNORM texel, addressed by a linear texel index. */
+        SAMPLED_TEXTURE
+    }
 
     private static final Std430StructLayout WORD_LAYOUT = Std430StructLayout.builder()
             .member("word", Std430Type.UINT).build();
@@ -68,17 +87,47 @@ public final class ReadOnlyTableArena implements AutoCloseable {
     private long storageUploadedBytes;
     private long sampledUploadedBytes;
 
+    /**
+     * Serializes an immutable source into a borrowed native little-endian word buffer.
+     * Every requested byte must be written, including padding within the logical table.
+     * The destination is reused across calls and is not guaranteed to be cleared.
+     * @param <T> immutable source type
+     */
     @FunctionalInterface
     public interface TableEncoder<T> {
+        /**
+         * Encodes the source, advancing the destination position to its original limit.
+         * Do not change the limit or byte order, retain the buffer, or reenter upload,
+         * seal or close operations. Position validation does not detect unwritten holes.
+         * @param source immutable table input
+         * @param destination borrowed direct buffer positioned at zero and limited to the requested byte size
+         */
         void encode(T source, ByteBuffer destination);
     }
 
     /**
      * Interns an immutable source by source and encoder identity for this frame, with at most one
      * range per actual transport. The byte size must be identical across transport requests.
-     * AUTO prefers storage and reuses a sampled range when storage is unavailable.
-     * The encoder must advance the destination by exactly {@code bytes} and may not retain it.
-     * A failed encoding or upload is never published. The returned slice is owned by this arena.
+     * AUTO prefers an existing storage range, or attempts storage if creation and the
+     * cached limits permit it. An existing sampled range can satisfy AUTO when storage
+     * is unavailable. An explicit sampled request never returns a storage slice.
+     * Alternate transports may encode the same immutable source separately.
+     *
+     * <p>The encoder must fill and advance the destination by exactly {@code bytes}
+     * without changing its limit or byte order. A failed encoding or upload is not
+     * cached as a successful slice; an upload may nevertheless reserve page capacity.
+     *
+     * @param <T> source type
+     * @param backend owner backend for the current arena generation
+     * @param preference requested transport policy
+     * @param source non-null immutable source; identity, not equality, is the cache key
+     * @param bytes positive multiple of four giving the encoded word stream size
+     * @param encoder non-null identity-keyed encoder
+     * @return borrowed frame slice in the actual transport
+     * @throws IllegalArgumentException if the input, size, byte order, backend identity
+     *         or transport capacity is invalid
+     * @throws IllegalStateException if the arena is closed, encoding is reentrant or
+     *         the encoder does not finish at the requested limit
      */
     public <T> Slice uploadImmutable(AdvancedShaderBackend backend, Preference preference,
                                      T source, int bytes, TableEncoder<T> encoder) {
@@ -155,6 +204,7 @@ public final class ReadOnlyTableArena implements AutoCloseable {
         return slice;
     }
 
+    /** Grows arena-owned CPU-native encoding storage; replacement frees the previous allocation. */
     private void ensureEncodingScratch(int bytes) {
         if (encodingScratch != null && encodingScratch.capacity() >= bytes) return;
         int capacity = Math.toIntExact(grow(bytes, 256, Integer.MAX_VALUE & ~3L));
@@ -179,11 +229,33 @@ public final class ReadOnlyTableArena implements AutoCloseable {
         }
     }
 
-    /** Source is a direct, native little-endian word stream; its position is not modified. */
+    /**
+     * Uploads a nonempty direct little-endian stream of uint32 words without changing the
+     * source position. The caller retains source ownership. On the first upload the
+     * arena captures the backend identity and its reported limits.
+     *
+     * <p>AUTO selects storage if its reported range admits the payload and storage
+     * creation has not been disabled. Unsupported storage creation latches sampled
+     * fallback for this arena; other failures propagate rather than silently changing
+     * transport. This method records the upload, not GPU completion.
+     *
+     * @param backend owner backend, identical to the initially bound backend on later calls
+     * @param preference requested transport policy
+     * @param source nonempty direct little-endian byte range; remaining bytes must be divisible by four
+     * @return borrowed slice valid through the current recording epoch
+     * @throws IllegalArgumentException for invalid input, backend identity, word representation
+     *         or transport capacity
+     * @throws IllegalStateException if closed, or called during an immutable encoding
+     */
     public Slice upload(AdvancedShaderBackend backend, Preference preference, ByteBuffer source) {
         return upload(backend, preference, source, null);
     }
 
+    /**
+     * Reserves page capacity before recording either upload. Failed writes leave the
+     * reservation occupied but do not increment completed payload counters or publish
+     * a new slice. A previously encoded sampled slice may satisfy an AUTO fallback.
+     */
     private Slice upload(AdvancedShaderBackend backend, Preference preference, ByteBuffer source, Slice sampledFallback) {
         if (closed) throw new IllegalStateException("Table arena is closed");
         if (encoding) throw new IllegalStateException("Upload during immutable table encoding");
@@ -262,6 +334,15 @@ public final class ReadOnlyTableArena implements AutoCloseable {
         return page;
     }
 
+    /**
+     * Finds or allocates sampled page space in whole rows. Texture dimensions are
+     * bounded by the reported texture limit and the linear int texel-index range.
+     * Each RGBA8_UNORM texel stores four source bytes; partial final rows leave the
+     * unused texels outside the table's valid logical word range.
+     *
+     * @param words positive number of uint32 words
+     * @return active page with sufficient remaining rows
+     */
     private Page acquireTexture(int words) {
         int max = limits.maxTextureDimension();
         if (max <= 0 || (long) words > (long) max * max)
@@ -326,6 +407,16 @@ public final class ReadOnlyTableArena implements AutoCloseable {
         return failure;
     }
 
+    /**
+     * Records contiguous full rows followed by the optional partial final row.
+     * Uploads the raw little-endian bytes without CPU color conversion. The view and
+     * sampler expose the RGBA8_UNORM representation; the shader must decode the words
+     * and respect the slice's word count.
+     * @param page sampled page borrowed for the upload
+     * @param row starting row in texels
+     * @param words logical word count
+     * @param source duplicate view of the word payload; its position and limit may be changed
+     */
     private static void uploadTexture(Page page, int row, int words, ByteBuffer source) {
         var encoder = RenderSystem.getDevice().createCommandEncoder();
         int fullRows = words / page.width;
@@ -346,6 +437,7 @@ public final class ReadOnlyTableArena implements AutoCloseable {
         peakReservedGpuBytes = Math.max(peakReservedGpuBytes, reservedGpuBytes);
     }
 
+    /** Returns a completed idle page to active use with reset reservation and payload counters. */
     private Page activateIdle(int index) {
         Page page = idle.remove(index);
         idleBytes -= page.capacityBytes;
@@ -355,6 +447,7 @@ public final class ReadOnlyTableArena implements AutoCloseable {
         return page;
     }
 
+    /** Returns whether unsealed pages remain, including reservations from failed uploads. */
     public boolean hasActivePages() { return !active.isEmpty(); }
 
     /**
@@ -435,7 +528,16 @@ public final class ReadOnlyTableArena implements AutoCloseable {
         public long occupiedBytes() { return activeOccupiedBytes + retiredOccupiedBytes; }
     }
 
-    /** Scratch is CPU-native memory; it must not be added to GPU page capacity by GPU consumers. */
+    /**
+     * Arena memory and upload accounting, excluding native driver overhead.
+     * Scratch is CPU-native memory, not GPU page capacity.
+     * @param storage accounting for SSBO pages
+     * @param sampled accounting for RGBA8 sampled pages
+     * @param encodingScratchBytes allocated CPU scratch capacity in bytes
+     * @param peakReservedGpuBytes lifetime high-water mark of logical GPU page capacity
+     * @param storageUploadedBytes cumulative successfully uploaded logical SSBO payload bytes
+     * @param sampledUploadedBytes cumulative successfully uploaded logical sampled payload bytes
+     */
     public record MemorySnapshot(TransportMemory storage, TransportMemory sampled, long encodingScratchBytes,
                                  long peakReservedGpuBytes, long storageUploadedBytes, long sampledUploadedBytes) {
         public long reservedGpuBytes() { return storage.reservedBytes() + sampled.reservedBytes(); }
@@ -514,6 +616,11 @@ public final class ReadOnlyTableArena implements AutoCloseable {
         return failure;
     }
 
+    /**
+     * Chooses capacity by doubling the initial size up to the configured upper bound.
+     * All three quantities use the same units (bytes or rows).
+     * @return capacity at least required and no greater than max
+     */
     static long grow(long required, long initial, long max) {
         if (required <= 0 || initial <= 0 || required > max)
             throw new IllegalArgumentException("Table capacity exceeds device limit");
@@ -530,6 +637,12 @@ public final class ReadOnlyTableArena implements AutoCloseable {
 
     private static int ceilDiv(int n, int d) { return 1 + (n - 1) / d; }
 
+    /**
+     * An independently owned storage buffer or sampled texture/view pair. Cursor units
+     * are bytes for storage and rows for sampled pages. Payload counts successful writes;
+     * occupied space includes alignment, row padding and abandoned reservations.
+     * A retired page holds one retained reference to its covering fence until reclamation.
+     */
     private static final class Page implements AutoCloseable {
         final RhiStorageBuffer storage;
         final GpuTexture texture;
@@ -620,7 +733,12 @@ public final class ReadOnlyTableArena implements AutoCloseable {
         }
     }
 
-    /** A frame lease. A recorded command must use the matching pipeline transport. */
+    /**
+     * Borrowed frame table range. Storage offsets are bytes; sampled offsets are
+     * linear texel indices. The epoch guards binding extraction, not commands or
+     * previously extracted bindings. A recorded command must use a pipeline matching
+     * the actual transport and must respect the logical word count.
+     */
     public static final class Slice {
         private final ReadOnlyTableArena owner;
         private final Page page;
@@ -647,26 +765,55 @@ public final class ReadOnlyTableArena implements AutoCloseable {
                 throw new IllegalArgumentException("Read-only table belongs to another RHI generation");
         }
 
+        /** Returns the actual transport; this metadata accessor does not check the epoch. */
         public Transport transport() { return page.storage != null ? Transport.STORAGE_BUFFER : Transport.SAMPLED_TEXTURE; }
+        /** Returns the logical uint32 count, excluding any padding; does not check the epoch. */
         public int wordCount() { return words; }
 
+        /**
+         * Extracts a borrowed read-only SSBO binding for the slice's exact logical byte range.
+         * @param binding shader storage binding index
+         * @return nonowning binding; it does not retain the page or check GPU completion
+         * @throws IllegalStateException if the epoch has expired or the transport is sampled
+         * @throws IllegalArgumentException if the binding index is negative
+         */
         public StorageBinding storageBinding(int binding) {
             requireLive();
             if (page.storage == null) throw new IllegalStateException("Table uses the sampled transport");
             return new StorageBinding(binding, page.storage, offset, (long) words * 4, StorageAccess.READ_ONLY);
         }
 
+        /**
+         * Returns the zero-based linear texel index of the first word in the sampled page.
+         * The consuming shader must derive 2D coordinates from the texture width.
+         * @throws IllegalStateException if the epoch has expired or the transport is storage
+         */
         public int firstTexel() {
             requireLive();
             if (page.texture == null) throw new IllegalStateException("Table uses the storage transport");
             return Math.toIntExact(offset);
         }
 
+        /**
+         * Extracts the borrowed texture view and cached nearest sampler for a native binding.
+         * The view covers the page, not just this table; supply firstTexel and wordCount
+         * separately to the consumer.
+         * @param binding native sampled-resource binding index
+         * @return nonowning sampled binding
+         * @throws IllegalStateException if the epoch has expired or the transport is storage
+         * @throws IllegalArgumentException if the binding index is negative
+         */
         public SampledTextureBinding sampledBinding(int binding) {
             firstTexel();
             return new SampledTextureBinding(binding, page.view, page.sampler);
         }
 
+        /**
+         * Extracts the same borrowed page view and sampler for a named RHI sampler slot.
+         * @param name consuming pipeline's sampler name
+         * @return nonowning binding; the caller must supply the table's logical range
+         * @throws IllegalStateException if the epoch has expired or the transport is storage
+         */
         public RhiSamplerBinding samplerBinding(String name) {
             firstTexel();
             return new RhiSamplerBinding(name, page.view, page.sampler);

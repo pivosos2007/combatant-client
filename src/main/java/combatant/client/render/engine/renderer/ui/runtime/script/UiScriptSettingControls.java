@@ -449,6 +449,33 @@ public final class UiScriptSettingControls implements AutoCloseable {
         return renderProjection != null && renderProjection.view() == source;
     }
 
+    /**
+     * Revalidates the sampled aggregate and borrowed application records at native admission.
+     * The aggregate's field revisions alone cannot prove that a producer has not published
+     * again since the refresh. Only JS-observed fields (or every field for pending writers)
+     * are relevant. Null fields grant no application record.
+     *
+     * <p>Do not refresh the aggregate or invoke model/setting callbacks here: reconciliation
+     * may be holding provisional component fields. Setting slots are synchronized separately
+     * after the terminal lane acknowledgement.</p>
+     */
+    boolean acceptsPublishedRender(UiScriptSources.ReadView source, UiScriptDataStore.Snapshot observed,
+            List<UiScriptDependencies.Dependency> dependencies, boolean exact) {
+        checkThread();
+        if (closed || !owner.isActive() || !ownsRenderSource(source) || observed == null) return false;
+        var keys = renderKeys;
+        var sources = renderApplicationSources;
+        if (!source.acceptsPublishedMountedPublication(observed, dependencies, exact)
+                || closed || !ownsRenderSource(source)) return false;
+        var fields = UiScriptDependencies.fieldReadSet(observed.schema(), exact ? null : dependencies).fields;
+        for (int field : fields) {
+            if (sources[field] == null || observed.isNull(field)) continue;
+            if (!(observed.get(keys[field]) instanceof UiScriptDataStore.Snapshot child)
+                    || !sources[field].isPublished(child)) return false;
+        }
+        return !closed && owner.isActive() && ownsRenderSource(source);
+    }
+
     private void refreshRenderSource(UiScriptSources.Registration source, UiScriptDataStore.Snapshot previous) {
         if (refreshing) throw new IllegalStateException("Recursive setting catalog projection");
         if (closed || source != renderProjection) return;

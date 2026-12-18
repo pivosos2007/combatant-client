@@ -21,11 +21,18 @@ import java.util.Queue;
 /**
  * Owns multisampled frame-scoped targets separately from the single-sample {@link FramebufferPool}.
  *
- * <p>Access is confined to the render thread. Logical bindings last until frame sealing or
- * invalidation. Physical targets are reused only after their submission fence completes and
- * are retired through the owning backend. Callers borrow the targets and must not destroy them.
- * Compatibility is keyed by the requested descriptor, while payload accounting uses the actual
- * sample count reported by the allocated framebuffer.
+ * <p>Access is confined to the render thread. Logical bindings last until frame sealing,
+ * the next frame begin or invalidation. Physical targets are reused only after their
+ * submission fence completes and are retired through the owning backend. Callers borrow
+ * the targets and must not resize or destroy them, retain their attachments beyond the
+ * logical frame, or record additional uses after invalidation.
+ * Compatibility is keyed by requested format, depth, pixel extent and sample count, not the
+ * actual sample count reported by the allocated framebuffer. Reuse can cross logical owners.
+ * The actual count controls pipeline/attachment compatibility and payload accounting.
+ *
+ * <p>Idle limits apply only to completed, reusable allocations; live, fence-pinned and
+ * retired targets may make total attachment payload exceed both limits. No resolve target
+ * or resolved contents are provided by this pool.
  */
 public final class MsaaFramebufferPool implements AutoCloseable {
     /**
@@ -68,11 +75,16 @@ public final class MsaaFramebufferPool implements AutoCloseable {
      * Acquires the multisampled target for a logical allocation in the current frame.
      * Existing compatible logical bindings are returned unchanged; otherwise a completed target
      * is reused or a new target is created. The pool does not clear attachment contents.
+     * Logical identity is the descriptor's unescaped owner/name key; callers must avoid
+     * key collisions. The accepted formats are RGBA8_UNORM and the scene HDR format;
+     * descriptor admission alone does not establish backend support.
      *
      * @param descriptor FRAME requirements with a requested sample count greater than one
-     * @return borrowed target, valid until frame sealing or invalidation
+     * @return borrowed target, valid until frame sealing, the next frame begin or invalidation;
+     *         inspect its actual sample count before selecting a pipeline
      * @throws IllegalArgumentException for null, non-FRAME, single-sample or unsupported color requirements
-     * @throws IllegalStateException if a live logical binding has incompatible requirements
+     * @throws IllegalStateException if a live logical binding has incompatible requirements or
+     *         the active device cannot construct a consistent multisampled target
      */
     public MsaaFramebuffer acquireFrameTransient(TransientTargetDescriptor descriptor) {
         if (descriptor == null) throw new IllegalArgumentException("descriptor");
@@ -134,6 +146,8 @@ public final class MsaaFramebufferPool implements AutoCloseable {
 
     /**
      * Detaches any unsealed frame targets, reclaims completed batches and resets frame-local counters.
+     * Targets from a skipped presentation remain pending until a subsequent covering fence;
+     * beginning a frame does not itself make them reusable.
      */
     public void beginFrame() {
         // Recover if an exceptional presentation path skipped the previous frame tail.
@@ -184,7 +198,8 @@ public final class MsaaFramebufferPool implements AutoCloseable {
     }
 
     /**
-     * Publishes a completed target to the compatibility queue and moves its accounting to reusable.
+     * Publishes a completed target to the queue for its original requested compatibility key
+     * and moves its accounting to reusable. A different logical owner can acquire it.
      */
     private void makeAvailable(FrameTransient allocation) {
         String key = allocation.descriptor.compatibilityKey();
@@ -216,7 +231,9 @@ public final class MsaaFramebufferPool implements AutoCloseable {
     }
 
     /**
-     * Detaches all frame bindings and reusable targets into deferred retirement without waiting for GPU completion.
+     * Detaches live, unsealed, sealed and reusable allocations into deferred retirement without
+     * waiting for GPU completion. The retirement queue must subsequently be sealed by the owning
+     * backend after their last ordered use, even when an allocation was previously sealed for reuse.
      */
     public void invalidate() {
         closeTargets();
@@ -245,7 +262,9 @@ public final class MsaaFramebufferPool implements AutoCloseable {
 
     /**
      * Queues destruction after marking the target retired; accounting and leak tracking are removed
-     * when the callback executes, even if buffer destruction fails.
+     * when the callback executes, even if buffer destruction fails. The retirement queue does
+     * not retry a failed cleanup callback; disappearance from accounting is not proof of
+     * successful native destruction.
      */
     private void retireTarget(MsaaFramebuffer target) {
         memory.retire(target);
@@ -339,6 +358,11 @@ public final class MsaaFramebufferPool implements AutoCloseable {
         closeTargets();
     }
 
+    /**
+     * A physical target and the requested descriptor retained through its fence-controlled reuse cycle.
+     * @param descriptor original request determining reuse compatibility
+     * @param target pool-owned allocation with its actual sample count
+     */
     private record FrameTransient(TransientTargetDescriptor descriptor, MsaaFramebuffer target) {
     }
 }

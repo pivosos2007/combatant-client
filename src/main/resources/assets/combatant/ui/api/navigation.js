@@ -6,7 +6,7 @@
  */
 
 import { ui, guardComponentRoot } from './ui.js';
-import { control, captureOwnedChildren, validateOwnedShell, revalidateOwnedComponent } from './control.js';
+import { control, captureOwnedChildren, validateOwnedShell, revalidateOwnedComponent, validateOwnedDecoration } from './control.js';
 import { choice } from './choice.js';
 import { collection } from './collection.js';
 import { actionGroup } from './action-group.js';
@@ -37,10 +37,7 @@ function requireLazyContent(scope) {
 // owner or mount different content. Content itself is an independent subtree.
 function guardNavigationShell(node, expected) {
   validateOwnedShell(node, expected);
-  // Header or Choice strip owns its activation. Choice in turn validates its
-  // options. The open content/panel keeps an independent input contract.
-  revalidateOwnedComponent(node.children[0]);
-  if (node.children.length === 2) revalidateOwnedComponent(node.children[1]);
+  for (const child of node.children) revalidateOwnedComponent(child);
 }
 
 function guardedNavigation(root, children) {
@@ -145,4 +142,135 @@ function projectExpansion(items, options = {}) {
   return Object.freeze(rows.map((row, i) => Object.freeze({ ...row, open: row.selected, progress: samples[i] })));
 }
 
-export const navigation = Object.freeze({ defineDisclosure, defineTabs, projectExpansion });
+/**
+ * Eager, controlled accordion. Each item retains its own disclosure identity.
+ * Closed branches are not mounted; header policy never locks open content.
+ */
+function defineAccordion(id, definition) {
+  const { mode = 'multiple', motions, presentHeader, presentContent } = definitionOf(id, definition,
+    ['mode', 'motions', 'presentHeader', 'presentContent']);
+  if (mode !== 'single' && mode !== 'multiple') throw new TypeError('Unknown accordion mode.');
+  if (typeof presentHeader !== 'function' || typeof presentContent !== 'function') {
+    throw new TypeError('Accordion requires header and content presentations.');
+  }
+  const Disclosure = defineDisclosure('@navigation:accordion:' + id, {
+    motions,
+    presentHeader: ({ disclosure }, scope) => presentHeader(disclosure.entry, scope),
+    presentContent: ({ entry }) => presentContent(entry),
+  });
+  const render = collection.keyed('@navigation:sections:' + id, row => row.entry.key,
+    ({ entry, onClick, onSecondaryClick, onAuxiliaryClick }, _key, reducedMotion) =>
+      Disclosure({ entry, open: entry.open, onToggle: onClick, onSecondaryClick, onAuxiliaryClick,
+        disabled: entry.disabled, readOnly: entry.readOnly, reducedMotion }));
+  return ui.component(id, { disabled: false, readOnly: false, reducedMotion: false }, (props, scope) => {
+    requireLazyContent(scope);
+    const reducedMotion = flag(props.reducedMotion, 'Accordion reducedMotion');
+    const entries = projectExpansion(props.items, { mode, disabled: props.disabled, readOnly: props.readOnly });
+    // Validate all action references before invoking a kit, including a closed or blocked item.
+    const rows = entries.map(entry => {
+      const { onClick, onSecondaryClick, onAuxiliaryClick } = entry.item;
+      requireAction(onClick, 'Accordion action');
+      if (onSecondaryClick !== undefined) requireAction(onSecondaryClick, 'Accordion secondary action');
+      if (onAuxiliaryClick !== undefined) requireAction(onAuxiliaryClick, 'Accordion auxiliary action');
+      return { entry, onClick, onSecondaryClick, onAuxiliaryClick };
+    });
+    const children = render(rows, reducedMotion);
+    return guardedNavigation(ui.column({ key: scope.key, class: props.class, style: props.style,
+      interactive: false, pointerEvents: 'none', children }), children);
+  });
+}
+
+function requireAction(value, name) {
+  if (typeof value !== 'string' || !value.trim()) throw new TypeError(name + ' requires an action reference.');
+}
+
+// A current destination is displayed but cannot request navigation to itself.
+// Capture the action/policy envelope before presentations run; custom payloads stay borrowed.
+function link(item, kind, current, boundary = false) {
+  if (!item || typeof item !== 'object' || Array.isArray(item)) throw new TypeError('Invalid navigation item.');
+  const { id, disabled, readOnly, onClick } = item;
+  return { id, kind, item, disabled, onClick,
+    readOnly: (readOnly === undefined ? false : flag(readOnly, 'Navigation item readOnly')) ||
+      current === id || boundary };
+}
+
+/** One native action root per actionable entry; missing references produce passive
+ * decoration, never a placeholder action. The existing group projector owns policy. */
+function defineStrip(id, definition, mode) {
+  const { motions, present } = definitionOf(id, definition, ['motions', 'present']);
+  if (typeof present !== 'function') throw new TypeError('Navigation strip requires a presentation.');
+  const Button = control.defineButton('@navigation:link:' + id, 'toggle', {
+    motions, present: ({ entry }) => present(entry),
+  });
+  const render = collection.keyed('@navigation:links:' + id, row => row.entry.key,
+    ({ entry, reference }, _key, reducedMotion) => {
+      if (reference !== undefined) {
+        return Button({ entry, selected: entry.selected, disabled: entry.blocked,
+          onClick: reference, reducedMotion });
+      }
+      const view = definitionOf(id, present(entry), ['style', 'class', 'children']);
+      const passive = control.decoration(ui.panel({ class: view.class, style: view.style, children: view.children }));
+      return guardComponentRoot(passive, validateOwnedDecoration, undefined);
+    });
+  return ui.component(id, { disabled: false, readOnly: false, reducedMotion: false, direction: 'row' }, (props, scope) => {
+    requireLazyContent(scope);
+    const reducedMotion = flag(props.reducedMotion, 'Navigation reducedMotion');
+    const direction = props.direction;
+    if (direction !== 'row' && direction !== 'column') throw new TypeError('Invalid navigation direction.');
+    const { items, current } = mode === 'pagination' ? pageLinks(props) : trailLinks(props, mode);
+    const rows = actionGroup.project(items, {
+      selectionMode: 'single', selectedKeys: current === null ? [] : [current],
+      disabled: props.disabled, readOnly: props.readOnly,
+    }).map(({ item: envelope, ...entry }) => ({
+      entry: Object.freeze({ ...entry, item: envelope.item, kind: envelope.kind }),
+      reference: envelope.onClick,
+    }));
+    const children = render(rows, reducedMotion);
+    return guardedNavigation(ui.node(direction, { key: scope.key, class: props.class, style: props.style,
+      interactive: false, pointerEvents: 'none', children }), children);
+  });
+}
+
+function trailLinks(props, mode) {
+  const { items } = props;
+  if (!Array.isArray(items)) throw new TypeError('Navigation items must be an array.');
+  const breadcrumb = mode === 'breadcrumbs';
+  const current = breadcrumb ? (items.length ? items[items.length - 1]?.id : null) : props.current;
+  if (current !== null && !collection.isKey(current)) throw new TypeError('Invalid current navigation key.');
+  const links = new Array(items.length);
+  for (let i = 0; i < links.length; i++) links[i] = link(items[i], 'item', current);
+  if (current !== null && !links.some(item => item.id === current)) {
+    throw new TypeError('Current navigation key is not in the supplied trail.');
+  }
+  return { items: links, current };
+}
+
+function pageLinks({ pages, current, pageCount, onPrevious, onNext }) {
+  if (!Number.isSafeInteger(pageCount) || pageCount < 0 ||
+      (pageCount === 0 ? current !== null : !Number.isSafeInteger(current) || current < 1 || current > pageCount)) {
+    throw new TypeError('Invalid pagination snapshot.');
+  }
+  if (!Array.isArray(pages)) throw new TypeError('Pagination pages must be an array.');
+  const previous = Object.freeze({ id: 'previous', onClick: onPrevious });
+  const next = Object.freeze({ id: 'next', onClick: onNext });
+  let last = 0, found = false;
+  const items = [link(previous, 'previous', current, current === null || current === 1)];
+  for (let i = 0; i < pages.length; i++) {
+    const row = link(pages[i], 'page', current);
+    if (!Number.isSafeInteger(row.id) || row.id <= last || row.id > pageCount) {
+      throw new TypeError('Page keys must be ascending one-based integers within the page count.');
+    }
+    last = row.id;
+    found ||= last === current;
+    items.push(row);
+  }
+  if (current !== null && !found) throw new TypeError('Current page must be in the supplied page window.');
+  items.push(link(next, 'next', current, current === null || current === pageCount));
+  return { items, current };
+}
+
+export const navigation = Object.freeze({ defineDisclosure, defineTabs, projectExpansion, defineAccordion,
+  defineBreadcrumbs: (id, definition) => defineStrip(id, definition, 'breadcrumbs'),
+  defineSteps: (id, definition) => defineStrip(id, definition, 'steps'),
+  definePagination: (id, definition) => defineStrip(id, definition, 'pagination'),
+});

@@ -75,6 +75,21 @@ final class UiSurfaceCompositorTest {
     }
 
     @Test
+    void multiscaleScratchSeparatesFormatsExtentsAndLiveReduction() {
+        var reduced = UiMultiscaleFilter.descriptor(160, 181, GpuFormat.RGBA8_UNORM, false);
+        var filtered = UiMultiscaleFilter.descriptor(160, 181, GpuFormat.RGBA8_UNORM, true);
+        var energy = UiMultiscaleFilter.descriptor(160, 181, GpuFormat.RGBA16_FLOAT, false);
+        var next = UiMultiscaleFilter.descriptor(80, 181, GpuFormat.RGBA8_UNORM, false);
+        assertEquals(4, java.util.Set.of(reduced.logicalKey(), filtered.logicalKey(),
+                energy.logicalKey(), next.logicalKey()).size());
+        assertEquals(reduced.compatibilityKey(), filtered.compatibilityKey());
+        assertNotEquals(reduced.compatibilityKey(), energy.compatibilityKey());
+        assertNotEquals(reduced.compatibilityKey(), next.compatibilityKey());
+        assertNotEquals(reduced.logicalKey(), UiCoverageMask.descriptor(160, 181, false).logicalKey());
+        assertNotEquals(energy.logicalKey(), UiBloomPass.descriptor(160, 181, 0).logicalKey());
+    }
+
+    @Test
     void spatialScratchCountSeparatesInnerAndOuterLiveResults() {
         var inner = new UiSpatialEffect(UiSpatialEffect.Kind.SHADOW, UiSpatialEffect.Placement.INNER,
                 new UiCoverageFilter(2f, 0f), 0f, 0f, -1, 1f).resolve(320, 180, 320f, 180f);

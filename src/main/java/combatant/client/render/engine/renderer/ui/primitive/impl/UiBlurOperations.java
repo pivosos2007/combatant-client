@@ -15,6 +15,8 @@ import combatant.client.render.engine.renderer.ui.draw.UiBlurKernel;
 import combatant.client.render.engine.renderer.ui.primitive.UiBlurComponent.BlurComposite;
 import combatant.client.render.engine.renderer.ui.primitive.UiDrawOperation;
 import combatant.client.render.engine.ui.geometry.UiRect;
+import combatant.client.render.engine.ui.effect.UiContentBlur;
+import org.jetbrains.annotations.Nullable;
 import combatant.client.render.engine.ui.geometry.UiSquircleProfile;
 import combatant.client.render.engine.ui.material.UiPaint;
 import java.util.List;
@@ -51,11 +53,22 @@ public final class UiBlurOperations {
      * @param brightness display-RGB multiplier
      * @param alpha combined filter and owner coverage
      * @param mask optional inline alpha paint, relative to bounds
+     * @param spatial optional immutable spatial filter in logical render space
      */
     public record LogicalBackdropBlurRect(UiRect bounds, float radius, UiBackdropRequest.SceneSource source,
                                           float renderRadius, float brightness, float alpha,
-                                          UiPaint mask) implements UiDrawOperation {
+                                          UiPaint mask, @Nullable UiContentBlur spatial) implements UiDrawOperation {
+        public LogicalBackdropBlurRect(UiRect bounds, float radius, UiBackdropRequest.SceneSource source,
+                                      float renderRadius, float brightness, float alpha, UiPaint mask) {
+            this(bounds, radius, source, renderRadius, brightness, alpha, mask, null);
+        }
+
         @Override public void encode(UiDrawContext context) {
+            if (spatial != null) {
+                if (spatial.active()) context.blur().blurSpatialMaskedRect(bounds, radius, source,
+                        spatial, brightness, alpha, mask);
+                return;
+            }
             ViewportContext viewport = ViewportContext.current();
             var kernel = UiBlurKernel.resolve(renderRadius, viewport.width(), viewport.height(),
                     viewport.framebufferWidth(), viewport.framebufferHeight());

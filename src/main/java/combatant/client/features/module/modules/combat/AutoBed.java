@@ -15,11 +15,13 @@ import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.config.values.*;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.RotationUpdateEvent;
+import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.features.module.modules.combat.autobed.*;
+import combatant.client.features.module.modules.combat.autobed.AutoBedTiming.Phase;
 import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.color.RenderColor;
 import combatant.client.render.engine.renderer.Renderer3D;
@@ -52,6 +54,7 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
@@ -63,6 +66,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
+
+import static combatant.client.features.module.modules.combat.autobed.AutoBedTiming.UNSET_MS;
+import static combatant.client.features.module.modules.combat.autobed.AutoBedTiming.elapsedMs;
+import static combatant.client.features.module.modules.combat.autobed.AutoBedTiming.nowMs;
+import static combatant.client.features.module.modules.combat.autobed.AutoBedTiming.remainingMs;
 
 @ModuleInfo(
         id = "autobed",
@@ -73,8 +82,6 @@ import java.util.concurrent.ConcurrentHashMap;
 public class AutoBed extends Module implements WorldRenderContributions.PostEffectOverlay {
     private static final int ROTATION_PRIORITY = 33;
     private static final long DAMAGE_RESET_MS = 1000L;
-    private static final long PENDING_BED_PLACE_CONFIRM_TIMEOUT_MS = 180L;
-    private static final long PENDING_BED_EXPLODE_CONFIRM_TIMEOUT_MS = 320L;
     private static final double TEXT_Y_OFFSET = 0.10;
     private static final double TEXT_WORLD_SCALE = 0.025;
     private static final double TEXT_SCALE = 1.0;
@@ -158,15 +165,22 @@ public class AutoBed extends Module implements WorldRenderContributions.PostEffe
     private BlockPos bestHeadPos;
     private int renderTick;
     private int renderStartTick;
-    private long lastPlaceMs;
-    private long lastExplodeMs;
-    private long lastDamageUpdateMs;
-    private long lastCalcMs;
+    /** Monotonic time of the last admitted use, independent of local consumption. */
+    private long lastPlaceAttemptMs = UNSET_MS;
+    private long lastExplodeAttemptMs = UNSET_MS;
+    private long lastDamageUpdateMs = UNSET_MS;
+    private long lastCalcMs = UNSET_MS;
+    /** Client-thread identity of the context owning plans and pending observations. */
+    private LocalPlayer combatPlayer;
+    private ClientLevel combatLevel;
+    /** Invalidates submitted actions on replacement, cancellation or context reset. */
+    private long actionRevision;
+    private boolean interactionInProgress;
     private AutoBedData pendingBedData;
-    private long pendingBedSinceMs;
-    private boolean pendingBedPlaceSent;
-    private boolean pendingBedExplodeSent;
-    private long pendingBedExplodeSentMs;
+    /** Only the placement observation phase permits adoption of an overlapping pair. */
+    private Phase pendingBedPhase = Phase.NONE;
+    /** Start of the current observation wait; unset in active phases. */
+    private long pendingBedPhaseSinceMs = UNSET_MS;
     private int lastInteractionTick = Integer.MIN_VALUE;
     private float renderDamage;
     private float renderSelfDamageValue;
@@ -199,11 +213,12 @@ public class AutoBed extends Module implements WorldRenderContributions.PostEffe
 
     @Override
     public void onTick() {
-        if (!isEnabled()) return;
+        if (!bindCombatContext()) return;
         renderTick++;
         InventorySwap.INSTANCE.tick();
+        if (!bindCombatContext()) return;
         purgeExpiredRenderPositions();
-        if (System.currentTimeMillis() - lastDamageUpdateMs > DAMAGE_RESET_MS && renderPositions.isEmpty()) {
+        if (elapsedMs(nowMs(), lastDamageUpdateMs) > DAMAGE_RESET_MS && renderPositions.isEmpty()) {
             renderDamage = 0.0f;
             renderSelfDamageValue = 0.0f;
         }
@@ -212,27 +227,26 @@ public class AutoBed extends Module implements WorldRenderContributions.PostEffe
     @EventHandler(priority = 23)
     private void onRotationUpdate(RotationUpdateEvent event) {
         if (event.getType() != RotationUpdateEvent.Type.PRE) return;
-        if (!isEnabled()) return;
+        if (!bindCombatContext()) return;
 
-        if (mc.player == null || mc.level == null || mc.gameMode == null) {
-            clearCombatState();
-            TargetManager.clear(this);
-            return;
+        LivingEntity selected = findCombatTarget();
+        if (selected != target) {
+            clearPendingBed();
+            cancelRotation();
+            bestPlace = null;
+            bestExplode = null;
+            lastCalcMs = UNSET_MS;
         }
-
-        if (!isExplosiveBedDimension(mc.level)) {
-            disabledReason = "Wrong dimension";
-            clearCombatState();
-            TargetManager.clear(this);
-            RotationManager.INSTANCE.clear(this);
-            return;
-        }
-        disabledReason = null;
-
-        target = findCombatTarget();
+        target = selected;
         TargetManager.publish(this, target, TargetManager.Source.MODULE, 700);
         updateCandidates();
 
+        // In SEQUENTIAL mode the previous POST request can execute after this PRE.
+        if (!hasLiveTarget() || shouldPause()) {
+            clearPendingBed();
+            cancelRotation();
+            return;
+        }
         if (timing.get() == Timing.NORMAL) {
             runCombatCycle();
         }
@@ -241,8 +255,63 @@ public class AutoBed extends Module implements WorldRenderContributions.PostEffe
     @EventHandler(priority = -23)
     private void onRotationUpdatePost(RotationUpdateEvent event) {
         if (event.getType() != RotationUpdateEvent.Type.POST) return;
-        if (!isEnabled() || timing.get() != Timing.SEQUENTIAL) return;
+        if (timing.get() != Timing.SEQUENTIAL || !bindCombatContext()) return;
         runCombatCycle();
+    }
+
+    /** Discards world-owned references before vanilla replaces or drops the current level. */
+    @EventHandler
+    private void onWorldChange(WorldChangeEvent event) {
+        resetCombatContext();
+    }
+
+    /**
+     * Binds a usable player/level pair on the client thread. Same-level respawn
+     * is a new context; no previous reservation or scan result survives it.
+     *
+     * @return whether the module can use the current game context
+     */
+    private boolean bindCombatContext() {
+        if (!isEnabled() || !mc.isSameThread()) return false;
+        LocalPlayer player = mc.player;
+        ClientLevel level = mc.level;
+        boolean valid = player != null && level != null && player.level() == level
+                && mc.gameMode != null && isExplosiveBedDimension(level);
+        if (!valid) {
+            if (combatPlayer != null || combatLevel != null) resetCombatContext();
+            disabledReason = level != null && !isExplosiveBedDimension(level) ? "Wrong dimension" : null;
+            return false;
+        }
+        if (combatPlayer != player || combatLevel != level) {
+            resetCombatContext();
+            combatPlayer = player;
+            combatLevel = level;
+        }
+        disabledReason = null;
+        return true;
+    }
+
+    private boolean hasCombatContext() {
+        return isEnabled() && mc.isSameThread() && combatPlayer != null && combatLevel != null
+                && combatPlayer == mc.player && combatLevel == mc.level
+                && combatPlayer.level() == combatLevel && mc.gameMode != null
+                && isExplosiveBedDimension(combatLevel);
+    }
+
+    private boolean hasLiveTarget() {
+        return target != null && target.isAlive() && !target.isRemoved() && target.level() == combatLevel;
+    }
+
+    /** Invalidates callbacks as well as clearing the shared rotation request. */
+    private void cancelRotation() {
+        ++actionRevision;
+        RotationManager.INSTANCE.clear(this);
+    }
+
+    private void resetCombatContext() {
+        resetState();
+        RotationManager.INSTANCE.clear(this);
+        TargetManager.clear(this);
     }
 
     @Override
@@ -257,13 +326,13 @@ public class AutoBed extends Module implements WorldRenderContributions.PostEffe
         if (target == null || shouldPause()) {
             bestPlace = null;
             bestExplode = null;
-            lastCalcMs = 0L;
+            lastCalcMs = UNSET_MS;
             return;
         }
 
-        long now = System.currentTimeMillis();
+        long now = nowMs();
         long delay = Math.max(0, calcDelay.get());
-        if (delay > 0L && now - lastCalcMs < delay) {
+        if (elapsedMs(now, lastCalcMs) < delay) {
             return;
         }
         lastCalcMs = now;
@@ -293,43 +362,56 @@ public class AutoBed extends Module implements WorldRenderContributions.PostEffe
     }
 
     private void runCombatCycle() {
-        if (mc.player == null || mc.level == null) {
+        if (!hasCombatContext() || interactionInProgress) return;
+        if (!hasLiveTarget() || shouldPause()) {
             clearPendingBed();
-            RotationManager.INSTANCE.clear(this);
-            return;
-        }
-        if (shouldPause()) {
-            RotationManager.INSTANCE.clear(this);
+            cancelRotation();
             return;
         }
 
-        if (continuePendingBedCycle()) {
+        if (continuePendingBedCycle()) return;
+
+        AutoBedData explode = bestExplode;
+        if (explodeEnabled.get() && explode != null && hasExplodeDelayElapsed()) {
+            executeWithRotation(explode, false, () -> explodeBed(explode));
             return;
         }
 
-        if (target == null) {
-            RotationManager.INSTANCE.clear(this);
+        AutoBedData place = bestPlace;
+        if (placeEnabled.get() && place != null && hasPlaceDelayElapsed()) {
+            executeWithRotation(place, true, () -> placeBed(place));
             return;
         }
 
-        if (explodeEnabled.get() && bestExplode != null && hasExplodeDelayElapsed()) {
-            executeWithRotation(bestExplode, false, () -> explodeBed(bestExplode));
-            return;
-        }
-
-        if (placeEnabled.get() && bestPlace != null && hasPlaceDelayElapsed()) {
-            executeWithRotation(bestPlace, true, () -> placeBed(bestPlace));
-            return;
-        }
-
-        RotationManager.INSTANCE.clear(this);
+        cancelRotation();
     }
 
+    /**
+     * Captures one action and its owner context, never a mutable candidate field.
+     * A later plan, phase cancellation, target change or context reset invalidates it.
+     * SEQUENTIAL requests remain eligible until the following rotation resolution.
+     */
     private void executeWithRotation(AutoBedData data, boolean placing, Runnable action) {
-        if (data == null || action == null || mc.player == null) return;
-        if (!usesRotationSettings()) {
+        if (data == null || action == null || !hasCombatContext() || !hasLiveTarget()) return;
+        long revision = ++actionRevision;
+        LivingEntity expectedTarget = target;
+        Timing expectedTiming = timing.get();
+        boolean expectedRotations = usesRotationSettings();
+        Runnable guarded = () -> {
+            if (!hasCombatContext() || !hasLiveTarget() || interactionInProgress
+                    || actionRevision != revision || target != expectedTarget
+                    || timing.get() != expectedTiming || usesRotationSettings() != expectedRotations
+                    || shouldPause() || (placing ? !placeEnabled.get() : !explodeEnabled.get())) return;
+            interactionInProgress = true;
+            try {
+                action.run();
+            } finally {
+                interactionInProgress = false;
+            }
+        };
+        if (!expectedRotations) {
             RotationManager.INSTANCE.clear(this);
-            action.run();
+            guarded.run();
             return;
         }
 
@@ -342,7 +424,7 @@ public class AutoBed extends Module implements WorldRenderContributions.PostEffe
                 rotationResetThreshold.get(),
                 true,
                 movementCorrection.get(),
-                new RestrictedSingleUseAction(action)
+                new RestrictedSingleUseAction(guarded)
         );
         RotationManager.INSTANCE.setRotationTarget(rotationTarget, ROTATION_PRIORITY, this);
     }
@@ -358,89 +440,90 @@ public class AutoBed extends Module implements WorldRenderContributions.PostEffe
     }
 
     private void placeBed(AutoBedData data) {
-        if (data == null || data.existingBed() || !hasPlaceDelayElapsed() || shouldPause()) return;
+        if (!hasCombatContext() || !hasLiveTarget() || !placeEnabled.get()
+                || data == null || data.existingBed() || !hasPlaceDelayElapsed() || shouldPause()) return;
         AutoBedData refreshed = planner.evaluate(plannerContext, data, target);
-        if (refreshed == null || refreshed.existingBed()) {
+        if (refreshed == null || refreshed.existingBed() || !sameBedPair(data, refreshed)) {
             clearPendingBedIfMatches(data);
             return;
         }
 
-        setPendingBed(refreshed, true);
-        if (strictInteractions.get()) {
-            if (mc.player != null && lastInteractionTick == mc.player.tickCount) return;
-            BlockHitResult hit = refreshed.placeHitResult();
-            if (hit != null) {
-                if (!BlockInteractionPipeline.serverLookMeetsCube(mc.player, hit.getBlockPos(), effPlaceRange())) return;
-                if (!FaceVisibility.isVisible(mc.player, hit.getBlockPos(), hit.getDirection())) return;
-            }
-        }
-        boolean placed = AutoBedActionUtil.placeBed(
+        if (!passesInteractionGate(refreshed.placeHitResult())) return;
+        long revision = actionRevision;
+        var gameMode = mc.gameMode;
+        var connection = mc.getConnection();
+        AutoBedActionUtil.Outcome outcome = AutoBedActionUtil.placeBed(
                 mc,
                 this,
                 refreshed.placeHitResult(),
                 swapScope.get(),
                 swapVisibility.get(),
-                restoreItem.get()
+                restoreItem.get(),
+                finalAdmission(refreshed, true)
         );
-        if (!placed) {
+        if (!hasCombatContext() || revision != actionRevision
+                || mc.gameMode != gameMode || mc.getConnection() != connection) return;
+        if (outcome != AutoBedActionUtil.Outcome.CONSUMED) {
             clearPendingBedIfMatches(refreshed);
             return;
         }
-        if (mc.player != null) lastInteractionTick = mc.player.tickCount;
-
-        lastPlaceMs = System.currentTimeMillis();
-        pendingBedSinceMs = lastPlaceMs;
+        setPendingBed(refreshed, Phase.WAITING_FOR_PLACEMENT);
         markPlaced(refreshed);
     }
 
     private void explodeBed(AutoBedData data) {
-        if (data == null || !hasExplodeDelayElapsed() || shouldPause()) return;
+        if (!hasCombatContext() || !hasLiveTarget() || !explodeEnabled.get()
+                || data == null || !hasExplodeDelayElapsed() || shouldPause()) return;
         AutoBedData refreshed = planner.evaluate(plannerContext, data, target);
-        if (refreshed == null || !refreshed.existingBed()) {
+        if (refreshed == null || !refreshed.existingBed() || !sameBedPair(data, refreshed)) {
             clearPendingBedIfMatches(data);
             return;
         }
 
-        if (strictInteractions.get()) {
-            if (mc.player != null && lastInteractionTick == mc.player.tickCount) return;
-            BlockHitResult hit = refreshed.explodeHitResult();
-            if (hit != null) {
-                if (!BlockInteractionPipeline.serverLookMeetsCube(mc.player, hit.getBlockPos(), effPlaceRange())) return;
-                if (!FaceVisibility.isVisible(mc.player, hit.getBlockPos(), hit.getDirection())) return;
-            }
-        }
-        setPendingBed(refreshed, false);
-        detonatePendingBed(refreshed);
+        if (!passesInteractionGate(refreshed.explodeHitResult())) return;
+        setPendingBed(refreshed, Phase.READY);
+        tryDetonate(refreshed);
     }
 
+    /**
+     * Advances one reservation using observations made on the client thread.
+     * Expired placement waits cannot adopt a late overlapping pair. A consumed
+     * detonation waits for disappearance or its retry deadline without repeating
+     * the damage evaluation until a new action can be considered.
+     *
+     * @return whether the reservation still owns this combat cycle
+     */
     private boolean continuePendingBedCycle() {
-        if (pendingBedData == null) {
-            return false;
-        }
+        if (pendingBedData == null) return false;
         if (mc.player == null || mc.level == null) {
             clearPendingBed();
             return false;
         }
 
-        long now = System.currentTimeMillis();
         BlockPos bedPos = findPendingBedInteractPos();
-        if (bedPos == null) {
-            if (pendingBedExplodeSent) {
-                clearPendingBed();
-                return false;
-            }
-            if (pendingBedPlaceSent && now - pendingBedSinceMs < PENDING_BED_PLACE_CONFIRM_TIMEOUT_MS) {
-                RotationManager.INSTANCE.clear(this);
-                return true;
-            }
+        Phase next = pendingBedPhase.advance(bedPos != null, elapsedMs(nowMs(), pendingBedPhaseSinceMs));
+        if (next == Phase.NONE) {
             clearPendingBed();
             return false;
         }
+        if (next != pendingBedPhase) {
+            pendingBedPhase = next;
+            pendingBedPhaseSinceMs = UNSET_MS;
+        }
+        if (bedPos == null || pendingBedPhase == Phase.WAITING_FOR_EXPLOSION) {
+            cancelRotation();
+            return true;
+        }
 
         AutoBedData pendingData = resolvePendingBedData(bedPos);
+        if (pendingBedPhase == Phase.WAITING_FOR_PLACEMENT
+                && pendingBedPhase.advance(true, elapsedMs(nowMs(), pendingBedPhaseSinceMs)) == Phase.NONE) {
+            clearPendingBed();
+            return false;
+        }
         if (pendingData == null) {
-            if (now - pendingBedSinceMs < PENDING_BED_PLACE_CONFIRM_TIMEOUT_MS) {
-                RotationManager.INSTANCE.clear(this);
+            if (pendingBedPhase == Phase.WAITING_FOR_PLACEMENT) {
+                cancelRotation();
                 return true;
             }
             clearPendingBed();
@@ -448,21 +531,10 @@ public class AutoBed extends Module implements WorldRenderContributions.PostEffe
         }
 
         pendingBedData = pendingData;
-        pendingBedSinceMs = now;
-
-        if (pendingBedExplodeSent) {
-            if (isPendingBedBlock(bedPos) && now - pendingBedExplodeSentMs < PENDING_BED_EXPLODE_CONFIRM_TIMEOUT_MS) {
-                RotationManager.INSTANCE.clear(this);
-                return true;
-            }
-            pendingBedExplodeSent = false;
-            pendingBedExplodeSentMs = 0L;
-            if (!isPendingBedBlock(bedPos)) {
-                clearPendingBed();
-                return false;
-            }
+        if (pendingBedPhase == Phase.WAITING_FOR_PLACEMENT) {
+            pendingBedPhase = pendingBedPhase.acceptObservation();
+            pendingBedPhaseSinceMs = UNSET_MS;
         }
-
         if (!explodeEnabled.get()) {
             clearPendingBed();
             return false;
@@ -473,78 +545,111 @@ public class AutoBed extends Module implements WorldRenderContributions.PostEffe
             return true;
         }
 
-        RotationManager.INSTANCE.clear(this);
+        cancelRotation();
         return true;
     }
 
+    /** Re-evaluates the exact observed pair before using a deferred detonation plan. */
     private void detonatePendingBed(AutoBedData data) {
-        if (data == null || data.explodeHitResult() == null || !hasPendingExplodeDelayElapsed() || shouldPause()) return;
-
-        if (strictInteractions.get()) {
-            if (mc.player != null && lastInteractionTick == mc.player.tickCount) return;
-            BlockHitResult hit = data.explodeHitResult();
-            if (hit != null) {
-                if (!BlockInteractionPipeline.serverLookMeetsCube(mc.player, hit.getBlockPos(), effPlaceRange())) return;
-                if (!FaceVisibility.isVisible(mc.player, hit.getBlockPos(), hit.getDirection())) return;
-            }
+        if (!hasCombatContext() || !hasLiveTarget() || !explodeEnabled.get()
+                || data == null || !sameBedPair(data, pendingBedData)
+                || !hasPendingExplodeDelayElapsed() || shouldPause()) return;
+        AutoBedData refreshed = planner.evaluate(plannerContext, data, target);
+        if (refreshed == null || !refreshed.existingBed() || !sameBedPair(data, refreshed)
+                || refreshed.explodeHitResult() == null) {
+            clearPendingBedIfMatches(data);
+            return;
         }
-        boolean exploded = AutoBedActionUtil.explodeBed(
+
+        if (!passesInteractionGate(refreshed.explodeHitResult())) return;
+        tryDetonate(refreshed);
+    }
+
+    /** Submits the already evaluated pair; final admission still evaluates it after selection. */
+    private void tryDetonate(AutoBedData refreshed) {
+        long revision = actionRevision;
+        var gameMode = mc.gameMode;
+        var connection = mc.getConnection();
+        AutoBedActionUtil.Outcome outcome = AutoBedActionUtil.explodeBed(
                 mc,
                 this,
-                data.explodeHitResult(),
+                refreshed.explodeHitResult(),
                 swapScope.get(),
                 swapVisibility.get(),
-                restoreItem.get()
+                restoreItem.get(),
+                finalAdmission(refreshed, false)
         );
-        if (!exploded) return;
-        if (mc.player != null) lastInteractionTick = mc.player.tickCount;
+        if (!hasCombatContext() || revision != actionRevision
+                || mc.gameMode != gameMode || mc.getConnection() != connection
+                || outcome != AutoBedActionUtil.Outcome.CONSUMED) return;
 
-        lastExplodeMs = System.currentTimeMillis();
-        pendingBedExplodeSent = true;
-        pendingBedExplodeSentMs = lastExplodeMs;
-        markPlaced(data);
+        pendingBedPhase = Phase.WAITING_FOR_EXPLOSION;
+        pendingBedPhaseSinceMs = nowMs();
+        markPlaced(refreshed);
+    }
+
+    /**
+     * Repeats caller-owned admission after inventory selection and item-use release.
+     * The hit passed to inventory cannot be substituted by a later evaluation.
+     * A granted admission occupies this tick and starts its configured cooldown
+     * even if vanilla returns PASS or FAIL. The local observation wait starts
+     * only on consumption; an admitted first detonation spends InstantExplode.
+     */
+    private Predicate<InteractionHand> finalAdmission(AutoBedData planned, boolean placing) {
+        long revision = actionRevision;
+        LivingEntity expectedTarget = target;
+        Timing expectedTiming = timing.get();
+        boolean expectedRotations = usesRotationSettings();
+        BlockHitResult hit = placing ? planned.placeHitResult() : planned.explodeHitResult();
+        return hand -> {
+            if (!hasCombatContext() || !hasLiveTarget() || !interactionInProgress
+                    || actionRevision != revision || target != expectedTarget
+                    || timing.get() != expectedTiming || usesRotationSettings() != expectedRotations
+                    || shouldPause() || !passesInteractionGate(hit)) return false;
+            if (placing) {
+                if (!placeEnabled.get() || !hasPlaceDelayElapsed()) return false;
+            } else if (!explodeEnabled.get() || !hasPendingExplodeDelayElapsed()
+                    || !sameBedPair(planned, pendingBedData)) {
+                return false;
+            }
+
+            AutoBedData current = planner.evaluate(plannerContext, planned, expectedTarget);
+            if (!sameBedPair(planned, current) || current.existingBed() != planned.existingBed()) return false;
+            BlockHitResult currentHit = placing ? current.placeHitResult() : current.explodeHitResult();
+            if (currentHit == null || !hit.getBlockPos().equals(currentHit.getBlockPos())
+                    || hit.getDirection() != currentHit.getDirection()
+                    || !hit.getLocation().equals(currentHit.getLocation())) return false;
+
+            if (placing && !AutoBedInteractionUtil.validPlacementContext(combatPlayer, hand, hit,
+                    planned.footPos(), planned.headPos(), planned.facing(), trackedPlacementFacing())) return false;
+
+            lastInteractionTick = combatPlayer.tickCount;
+            long admittedAt = nowMs();
+            if (placing) {
+                lastPlaceAttemptMs = admittedAt;
+            } else {
+                lastExplodeAttemptMs = admittedAt;
+                pendingBedPhase = pendingBedPhase.afterExplosionAdmission();
+            }
+            return true;
+        };
+    }
+
+    /** Checks strict cadence and visibility without reserving an interaction. */
+    private boolean passesInteractionGate(BlockHitResult hit) {
+        if (hit == null) return false;
+        return !strictInteractions.get() || (lastInteractionTick != combatPlayer.tickCount
+                && BlockInteractionPipeline.serverLookMeetsCube(combatPlayer, hit.getBlockPos(), effPlaceRange())
+                && FaceVisibility.isVisible(combatPlayer, hit.getBlockPos(), hit.getDirection()));
     }
 
     private AutoBedData resolvePendingBedData(BlockPos bedPos) {
-        if (pendingBedData == null || bedPos == null || mc.player == null || mc.level == null) {
-            return null;
-        }
-
-        BlockHitResult hit = findPendingBedInteractResult(bedPos);
-        if (hit == null) {
-            return null;
-        }
-
-        var state = mc.level.getBlockState(hit.getBlockPos());
-        if (!AutoBedInteractionUtil.isBedBlock(state)) {
-            return null;
-        }
-
-        BlockPos footPos = AutoBedInteractionUtil.resolveFootPos(state, hit.getBlockPos());
-        BlockPos headPos = AutoBedInteractionUtil.resolveHeadPos(state, hit.getBlockPos());
-        if (footPos == null || headPos == null) {
-            return null;
-        }
-
-        AutoBedData template = new AutoBedData(
-                footPos,
-                headPos,
-                AutoBedInteractionUtil.bedFacing(state),
-                hit.getBlockPos(),
-                pendingBedData.placeHitResult(),
-                hit,
-                AutoBedInteractionUtil.bedExplosionVec(hit.getBlockPos()),
-                pendingBedData.damage(),
-                pendingBedData.selfDamage(),
-                pendingBedData.overrideDamage(),
-                true
-        );
-        AutoBedData evaluated = target != null ? planner.evaluate(plannerContext, template, target) : null;
-        if (evaluated != null && evaluated.existingBed()) {
-            return evaluated;
-        }
-
-        return template;
+        if (pendingBedData == null || bedPos == null || !hasCombatContext()) return null;
+        AutoBedData evaluated = planner.evaluateExisting(plannerContext, bedPos, target);
+        if (evaluated == null) return null;
+        if (sameBedPair(pendingBedData, evaluated)) return evaluated;
+        return pendingBedPhase == Phase.WAITING_FOR_PLACEMENT
+                && overlapsPendingBed(evaluated.footPos(), evaluated.headPos()) ? evaluated : null;
     }
 
     private BlockPos findPendingBedInteractPos() {
@@ -560,34 +665,8 @@ public class AutoBed extends Module implements WorldRenderContributions.PostEffe
         return findBedTouchingPendingPlacement();
     }
 
-    private BlockHitResult findPendingBedInteractResult(BlockPos preferred) {
-        if (preferred != null && isPendingBedBlock(preferred)) {
-            BlockHitResult hit = getBedInteractResult(preferred);
-            if (hit != null) return hit;
-        }
-
-        BlockPos foot = pendingBedData.footPos();
-        if (foot != null && isPendingBedBlock(foot)) {
-            BlockHitResult hit = getBedInteractResult(foot);
-            if (hit != null) return hit;
-        }
-
-        BlockPos head = pendingBedData.headPos();
-        if (head != null && isPendingBedBlock(head)) {
-            BlockHitResult hit = getBedInteractResult(head);
-            if (hit != null) return hit;
-        }
-
-        BlockPos adopted = findBedTouchingPendingPlacement();
-        if (adopted != null) {
-            BlockHitResult hit = getBedInteractResult(adopted);
-            if (hit != null) return hit;
-        }
-        return null;
-    }
-
     private BlockPos findBedTouchingPendingPlacement() {
-        if (pendingBedData == null || mc.level == null) return null;
+        if (pendingBedData == null || mc.level == null || pendingBedPhase != Phase.WAITING_FOR_PLACEMENT) return null;
         BlockPos foot = pendingBedData.footPos();
         BlockPos head = pendingBedData.headPos();
 
@@ -609,24 +688,20 @@ public class AutoBed extends Module implements WorldRenderContributions.PostEffe
     }
 
     private boolean isPendingBedBlock(BlockPos pos) {
-        if (pos == null || mc.level == null || pendingBedData == null || !mc.level.isInWorldBounds(pos)) return false;
-        var state = mc.level.getBlockState(pos);
-        if (!AutoBedInteractionUtil.isBedBlock(state)) return false;
-        BlockPos footPos = AutoBedInteractionUtil.resolveFootPos(state, pos);
-        BlockPos headPos = AutoBedInteractionUtil.resolveHeadPos(state, pos);
-        if (positionsEqual(footPos, pendingBedData.footPos()) && positionsEqual(headPos, pendingBedData.headPos())) {
-            return true;
-        }
-        return pendingBedPlaceSent && overlapsPendingBed(footPos, headPos);
+        if (pendingBedData == null) return false;
+        var pair = AutoBedInteractionUtil.resolveBedPair(mc.level, pos);
+        if (pair == null) return false;
+        if (positionsEqual(pair.footPos(), pendingBedData.footPos())
+                && positionsEqual(pair.headPos(), pendingBedData.headPos())
+                && pair.facing() == pendingBedData.facing()) return true;
+        return pendingBedPhase == Phase.WAITING_FOR_PLACEMENT
+                && overlapsPendingBed(pair.footPos(), pair.headPos());
     }
 
     private boolean isAdoptablePendingBedBlock(BlockPos pos) {
-        if (pos == null || mc.level == null || pendingBedData == null || !mc.level.isInWorldBounds(pos)) return false;
-        var state = mc.level.getBlockState(pos);
-        if (!AutoBedInteractionUtil.isBedBlock(state)) return false;
-        BlockPos footPos = AutoBedInteractionUtil.resolveFootPos(state, pos);
-        BlockPos headPos = AutoBedInteractionUtil.resolveHeadPos(state, pos);
-        return overlapsPendingBed(footPos, headPos);
+        if (pendingBedData == null) return false;
+        var pair = AutoBedInteractionUtil.resolveBedPair(mc.level, pos);
+        return pair != null && overlapsPendingBed(pair.footPos(), pair.headPos());
     }
 
     private boolean overlapsPendingBed(BlockPos footPos, BlockPos headPos) {
@@ -641,37 +716,44 @@ public class AutoBed extends Module implements WorldRenderContributions.PostEffe
         return first != null && first.equals(second);
     }
 
-    private void setPendingBed(AutoBedData data, boolean placeSent) {
+    /** Tests the ordered foot/head pair and facing, independent of the selected hit. */
+    private static boolean sameBedPair(AutoBedData first, AutoBedData second) {
+        return first != null && second != null && first.footPos() != null && first.headPos() != null
+                && first.footPos().equals(second.footPos()) && first.headPos().equals(second.headPos())
+                && first.facing() == second.facing();
+    }
+
+    /** Establishes a new pair reservation, not an extension of a previous wait. */
+    private void setPendingBed(AutoBedData data, Phase phase) {
         if (data == null) {
             clearPendingBed();
             return;
         }
-        if (pendingBedData == null
-                || !positionsEqual(data.footPos(), pendingBedData.footPos())
-                || !positionsEqual(data.headPos(), pendingBedData.headPos())) {
-            pendingBedSinceMs = System.currentTimeMillis();
-            pendingBedExplodeSent = false;
-            pendingBedExplodeSentMs = 0L;
-        }
+        ++actionRevision;
         pendingBedData = data;
-        pendingBedPlaceSent = placeSent || !data.existingBed();
+        pendingBedPhase = phase;
+        pendingBedPhaseSinceMs = phase.isWaiting() ? nowMs() : UNSET_MS;
     }
 
     private void clearPendingBedIfMatches(AutoBedData data) {
         if (data == null || pendingBedData == null) return;
-        if (positionsEqual(data.footPos(), pendingBedData.footPos())
-                && positionsEqual(data.headPos(), pendingBedData.headPos())) {
+        if (sameBedPair(data, pendingBedData)) {
             clearPendingBed();
         }
     }
 
+    /** Cancels a reservation without refunding the current tick's interaction cadence. */
     private void clearPendingBed() {
+        AutoBedData previous = pendingBedData;
+        ++actionRevision;
         pendingBedData = null;
-        pendingBedSinceMs = 0L;
-        pendingBedPlaceSent = false;
-        pendingBedExplodeSent = false;
-        pendingBedExplodeSentMs = 0L;
-        lastInteractionTick = Integer.MIN_VALUE;
+        pendingBedPhase = Phase.NONE;
+        pendingBedPhaseSinceMs = UNSET_MS;
+        if (previous != null) {
+            if (sameBedPair(previous, bestPlace)) bestPlace = null;
+            if (sameBedPair(previous, bestExplode)) bestExplode = null;
+            lastCalcMs = UNSET_MS;
+        }
     }
 
     private boolean shouldPause() {
@@ -694,28 +776,27 @@ public class AutoBed extends Module implements WorldRenderContributions.PostEffe
     }
 
     private boolean hasPlaceDelayElapsed() {
-        return System.currentTimeMillis() - lastPlaceMs >= Math.max(0, lowDamageMode ? lowPlaceDelay.get() : placeDelay.get());
+        return getPlaceDelayRemainingMs() == 0L;
     }
 
     private boolean hasExplodeDelayElapsed() {
-        return System.currentTimeMillis() - lastExplodeMs >= Math.max(0, lowDamageMode ? lowExplodeDelay.get() : explodeDelay.get());
+        return getExplodeDelayRemainingMs() == 0L;
     }
 
     private boolean hasPendingExplodeDelayElapsed() {
-        return (pendingBedPlaceSent && effInstantExplode()) || hasExplodeDelayElapsed();
+        return pendingBedPhase.canExplode() && getPendingExplodeDelayRemainingMs() == 0L;
     }
 
     private long getPlaceDelayRemainingMs() {
-        return Math.max(0L, Math.max(0, lowDamageMode ? lowPlaceDelay.get() : placeDelay.get()) - (System.currentTimeMillis() - lastPlaceMs));
+        return remainingMs(nowMs(), lastPlaceAttemptMs, lowDamageMode ? lowPlaceDelay.get() : placeDelay.get());
     }
 
     private long getExplodeDelayRemainingMs() {
-        return Math.max(0L, Math.max(0, lowDamageMode ? lowExplodeDelay.get() : explodeDelay.get()) - (System.currentTimeMillis() - lastExplodeMs));
+        return remainingMs(nowMs(), lastExplodeAttemptMs, lowDamageMode ? lowExplodeDelay.get() : explodeDelay.get());
     }
 
     private long getPendingExplodeDelayRemainingMs() {
-        if (pendingBedPlaceSent && effInstantExplode()) return 0L;
-        return getExplodeDelayRemainingMs();
+        return pendingBedPhase.bypassesExplosionDelay(effInstantExplode()) ? 0L : getExplodeDelayRemainingMs();
     }
 
     private void setRenderCandidate(AutoBedData data) {
@@ -723,7 +804,7 @@ public class AutoBed extends Module implements WorldRenderContributions.PostEffe
         bestHeadPos = data.headPos();
         renderDamage = Math.max(0.0f, data.damage());
         renderSelfDamageValue = Math.max(0.0f, data.selfDamage());
-        lastDamageUpdateMs = System.currentTimeMillis();
+        lastDamageUpdateMs = nowMs();
     }
 
     private void markPlaced(AutoBedData data) {
@@ -736,8 +817,9 @@ public class AutoBed extends Module implements WorldRenderContributions.PostEffe
             renderHeadPos = data.headPos();
         }
         setRenderCandidate(data);
-        renderPositions.put(data.footPos(), System.currentTimeMillis());
-        renderPositions.put(data.headPos(), System.currentTimeMillis());
+        long now = nowMs();
+        renderPositions.put(data.footPos(), now);
+        renderPositions.put(data.headPos(), now);
     }
 
     private void renderPlacement(Renderer3D renderer, float tickDelta) {
@@ -777,13 +859,13 @@ public class AutoBed extends Module implements WorldRenderContributions.PostEffe
     }
 
     private void renderFade(Renderer3D renderer) {
-        long now = System.currentTimeMillis();
+        long now = nowMs();
         int lifetime = Math.max(1, fadeTime.get());
         List<Map.Entry<BlockPos, Long>> entries = new ArrayList<>(renderPositions.entrySet());
         for (Map.Entry<BlockPos, Long> entry : entries) {
-            long age = now - entry.getValue();
+            long age = elapsedMs(now, entry.getValue());
             if (age > lifetime) {
-                renderPositions.remove(entry.getKey());
+                renderPositions.remove(entry.getKey(), entry.getValue());
                 continue;
             }
             float alpha = 1.0f - (age / (float) lifetime);
@@ -876,9 +958,9 @@ public class AutoBed extends Module implements WorldRenderContributions.PostEffe
     }
 
     private void purgeExpiredRenderPositions() {
-        long now = System.currentTimeMillis();
+        long now = nowMs();
         long lifetime = Math.max(1, fadeTime.get());
-        renderPositions.entrySet().removeIf(entry -> now - entry.getValue() > lifetime);
+        renderPositions.entrySet().removeIf(entry -> elapsedMs(now, entry.getValue()) > lifetime);
     }
 
     @TargetHudStatus
@@ -892,8 +974,8 @@ public class AutoBed extends Module implements WorldRenderContributions.PostEffe
         if (!AutoBedActionUtil.hasBed(mc, swapScope.get())) return "No beds";
 
         if (pendingBedData != null) {
-            if (pendingBedExplodeSent) return "Confirming bed";
-            if (findPendingBedInteractPos() != null) {
+            if (pendingBedPhase == Phase.WAITING_FOR_EXPLOSION) return "Confirming bed";
+            if (pendingBedPhase.canExplode() && findPendingBedInteractPos() != null) {
                 long wait = getPendingExplodeDelayRemainingMs();
                 if (wait > 0L) return "Bed in " + wait + "ms";
                 return usesRotationSettings() ? "Rotate -> bed" : "Exploding bed";
@@ -1000,6 +1082,13 @@ public class AutoBed extends Module implements WorldRenderContributions.PostEffe
         return effUsesRotations();
     }
 
+    /** Direction inferred from the last tracked server rotation, not camera yaw or an ACK. */
+    private Direction trackedPlacementFacing() {
+        Rotation rotation = RotationManager.INSTANCE.getServerRotation();
+        return rotation == null || rotation == Rotation.ZERO || !Float.isFinite(rotation.yaw())
+                ? null : Direction.fromYRot(rotation.yaw());
+    }
+
 
     private String buildDamageText() {
         String main = ExplosionRenderUtil.formatDamage(renderDamage);
@@ -1008,21 +1097,10 @@ public class AutoBed extends Module implements WorldRenderContributions.PostEffe
         return main + " / " + ExplosionRenderUtil.formatDamage(renderSelfDamageValue);
     }
 
-    private void clearCombatState() {
-        target = null;
-        bestPlace = null;
-        bestExplode = null;
-        bestFootPos = null;
-        bestHeadPos = null;
-        clearPendingBed();
-        RotationManager.INSTANCE.clear(this);
-        lastScanned = 0;
-        lastCandidates = 0;
-        lastSafeCandidates = 0;
-        lastSelfDamageRejects = 0;
-    }
-
     private void resetState() {
+        combatPlayer = null;
+        combatLevel = null;
+        lastInteractionTick = Integer.MIN_VALUE;
         target = null;
         bestPlace = null;
         bestExplode = null;
@@ -1034,10 +1112,10 @@ public class AutoBed extends Module implements WorldRenderContributions.PostEffe
         bestHeadPos = null;
         renderTick = 0;
         renderStartTick = 0;
-        lastPlaceMs = 0L;
-        lastExplodeMs = 0L;
-        lastDamageUpdateMs = 0L;
-        lastCalcMs = 0L;
+        lastPlaceAttemptMs = UNSET_MS;
+        lastExplodeAttemptMs = UNSET_MS;
+        lastDamageUpdateMs = UNSET_MS;
+        lastCalcMs = UNSET_MS;
         clearPendingBed();
         renderDamage = 0.0f;
         renderSelfDamageValue = 0.0f;
@@ -1079,6 +1157,11 @@ public class AutoBed extends Module implements WorldRenderContributions.PostEffe
         @Override
         public BlockHitResult getBedInteractResult(BlockPos pos) {
             return AutoBed.this.getBedInteractResult(pos);
+        }
+
+        @Override
+        public boolean canPlanFacing(Direction facing) {
+            return usesRotationSettings() || facing == trackedPlacementFacing();
         }
 
         @Override

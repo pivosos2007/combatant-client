@@ -34,18 +34,35 @@ import org.lwjgl.vulkan.VkImageFormatProperties;
 
 import static org.lwjgl.vulkan.VK10.*;
 
-/** Native allocation admission and mip generation for standalone sampled color images. */
+/**
+ * Admission and native mip-generation helpers for standalone, single-layer sampled color images.
+ * The selected plan is a capability decision, not an allocation or proof of initialized data.
+ * Native work belongs to the current render device and must not interleave with another render
+ * pass or callback. The caller retains resources through recording and GPU completion.
+ */
 final class RhiNativeMipmaps {
+    /** Native generation mechanism; NONE also covers a prepared or single-level image. */
     enum Path { NONE, GL_DSA, GL_BOUND, VULKAN_BLIT }
 
+    /**
+     * Planned storage and initialization contract after the caller has successfully copied/generated data.
+     * @param path generation mechanism, or NONE if no generation is required or permitted
+     * @param levels number of levels to allocate, including level zero
+     * @param chain resulting initialization classification, conditional on successful recording
+     */
     record Plan(Path path, int levels, SamplerCache.MipChain chain) {}
 
     private RhiNativeMipmaps() {}
 
+    /** Includes attachment usage because the GL copy path can use a color framebuffer. */
     static final int RESIDENT_USAGE = GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_COPY_SRC
             | GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_RENDER_ATTACHMENT;
 
-    /** Formats with common floating-point sampler semantics and core desktop GL color renderability. */
+    /**
+     * Tests the portable numeric-format whitelist, not current device support.
+     * @param format non-null candidate format
+     * @return whether this format is eligible for resident-image admission
+     */
     static boolean residentFormat(GpuFormat format) {
         return switch (format) {
             case R8_UNORM, RG8_UNORM, RGBA8_UNORM, R16_UNORM, RG16_UNORM, RGBA16_UNORM,
@@ -55,6 +72,21 @@ final class RhiNativeMipmaps {
         };
     }
 
+    /**
+     * Queries the active backend for the resident usage and available generation path. GL uses
+     * internal-format queries where available; Vulkan checks optimal-tiling features and image
+     * limits for the requested usage. No GPU image is allocated and no driver failure is retried.
+     * @param device active render device with the required backend accessor
+     * @param format resident color format
+     * @param width positive base width in texels
+     * @param height positive base height in texels
+     * @param preparedLevels number of supplied levels; one for generation
+     * @param generate whether to generate a full pyramid from level zero
+     * @param policy permitted loss of native mip generation
+     * @return planned allocation and generation path
+     * @throws UnsupportedOperationException if resident usage or the required mip path is unsupported
+     * @throws IllegalStateException if backend access or a native capability query fails
+     */
     static Plan prepare(GpuDevice device, GpuFormat format, int width, int height, int preparedLevels,
                         boolean generate, RhiSamplerFallback.Policy policy) {
         if (!residentFormat(format)) throw new IllegalArgumentException("Unsupported resident color format: " + format);
@@ -109,6 +141,18 @@ final class RhiNativeMipmaps {
         return selectResident(width, height, preparedLevels, generate, path, maxLevels, policy);
     }
 
+    /**
+     * Selects supplied levels or generation subject to the backend mip limit.
+     * The caller validates that supplied regions form a legal destination pyramid.
+     * @param width positive base width in texels
+     * @param height positive base height in texels
+     * @param preparedLevels number of supplied levels
+     * @param generate whether only level zero is supplied and generation is requested
+     * @param path queried native generation mechanism
+     * @param maxLevels positive device mip limit
+     * @param policy permitted generation loss
+     * @return selected plan; prepared data is not discarded to satisfy device limits
+     */
     static Plan selectResident(int width, int height, int preparedLevels, boolean generate,
                                Path path, int maxLevels, RhiSamplerFallback.Policy policy) {
         if (maxLevels < 1 || preparedLevels < 1 || width < 1 || height < 1)
@@ -123,15 +167,26 @@ final class RhiNativeMipmaps {
         return select(width, height, fullLevels <= maxLevels ? path : Path.NONE, policy);
     }
 
+    /** Accepts full or caveated GL internal-format operation support. */
     static boolean glOperationSupported(int support) {
         return support == GL43C.GL_FULL_SUPPORT || support == GL43C.GL_CAVEAT_SUPPORT;
     }
 
+    /** Tests required optimal-tiling sampled-image and color-attachment feature bits. */
     static boolean supportsVulkanResidency(int features) {
         int required = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT;
         return (features & required) == required;
     }
 
+    /**
+     * Chooses the full destination pyramid or, only when authorized, a level-zero-only allocation.
+     * A 1x1 extent requires no generation and is complete without fallback.
+     * @param width positive base width in texels
+     * @param height positive base height in texels
+     * @param supported selected generation mechanism, or NONE
+     * @param policy permitted generation loss
+     * @return selected plan
+     */
     static Plan select(int width, int height, Path supported,
                        RhiSamplerFallback.Policy policy) {
         if (width < 1 || height < 1) throw new IllegalArgumentException("Invalid mip extent");
@@ -145,13 +200,23 @@ final class RhiNativeMipmaps {
         return new Plan(Path.NONE, 1, SamplerCache.MipChain.BASE_LEVEL_ONLY);
     }
 
+    /** Tests the blit source/destination and linear-filter features required for mip generation. */
     static boolean supportsVulkanBlit(int features) {
         int required = VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT
                 | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
         return (features & required) == required;
     }
 
-    /** The caller owns a fresh standalone image, has populated level zero, and cannot publish it yet. */
+    /**
+     * Records native mip generation into an admitted, unpublished texture outside a render pass.
+     * The caller has initialized level zero and retains the texture on failure because some work
+     * may already have been recorded. NONE returns without texture validation. No GPU wait occurs.
+     * Native filtering operates on stored components, not authored color or alpha semantics.
+     * @param device owning current render device
+     * @param texture destination texture allocated for the plan
+     * @param plan previously selected generation and mip allocation plan
+     * @throws IllegalStateException if the texture or encoder fails the generation checks
+     */
     static void generate(GpuDevice device, GpuTexture texture, Plan plan) {
         RenderSystem.assertOnRenderThread();
         if (plan.path() == Path.NONE) return;
@@ -177,6 +242,10 @@ final class RhiNativeMipmaps {
         }
     }
 
+    /**
+     * Generates through DSA or temporarily binds the texture on the active unit.
+     * The bound path restores the actual binding in finally; renderer callbacks must not interleave.
+     */
     private static void generateGl(GlTexture texture, Path path) {
         checkGlError("before mip generation");
         if (path == Path.GL_DSA) {
@@ -195,12 +264,18 @@ final class RhiNativeMipmaps {
         checkGlError("after mip generation");
     }
 
+    /** Consumes one GL error and rejects the operation if it is nonzero. */
     private static void checkGlError(String operation) {
         int error = GL11C.glGetError();
         if (error != GL11C.GL_NO_ERROR)
             throw new IllegalStateException("OpenGL error " + error + " " + operation);
     }
 
+    /**
+     * Records consecutive linear blits within the same GENERAL-layout image. The encoder barrier
+     * precedes the first blit and follows each level write before another level can read it.
+     * This relies on the current RenderPearl layout and barrier contract, not arbitrary external queues.
+     */
     private static void generateVulkan(VulkanGpuTexture texture, IVulkanCommandEncoderAccess access, int levels) {
         var commands = access.combatant$commandBuffer();
         try (MemoryStack stack = MemoryStack.stackPush()) {

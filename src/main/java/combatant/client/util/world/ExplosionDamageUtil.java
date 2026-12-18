@@ -72,7 +72,7 @@ public enum ExplosionDamageUtil {
                                                  Vec3 explosionPos,
                                                  int predictedTicks,
                                                  boolean ignoreTerrain) {
-        return calculateExplosionDamage(entity, explosionPos, CRYSTAL_POWER, predictedTicks, ignoreTerrain, null, null);
+        return calculateExplosionDamage(entity, explosionPos, CRYSTAL_POWER, predictedTicks, ignoreTerrain, null, null, null);
     }
 
     public static DamageDebug debugCrystalDamage(LivingEntity entity,
@@ -80,7 +80,7 @@ public enum ExplosionDamageUtil {
                                                  int predictedTicks,
                                                  boolean ignoreTerrain,
                                                  BlockPos ghostObsidianPos) {
-        return calculateExplosionDamage(entity, explosionPos, CRYSTAL_POWER, predictedTicks, ignoreTerrain, ghostObsidianPos, null);
+        return calculateExplosionDamage(entity, explosionPos, CRYSTAL_POWER, predictedTicks, ignoreTerrain, ghostObsidianPos, null, null);
     }
 
     public static float getExplosionDamage(LivingEntity entity,
@@ -88,7 +88,7 @@ public enum ExplosionDamageUtil {
                                            float power,
                                            int predictedTicks,
                                            boolean ignoreTerrain) {
-        return calculateExplosionDamage(entity, explosionPos, power, predictedTicks, ignoreTerrain, null, null).finalDamage();
+        return calculateExplosionDamage(entity, explosionPos, power, predictedTicks, ignoreTerrain, null, null, null).finalDamage();
     }
 
     public static float getExplosionDamage(LivingEntity entity,
@@ -97,7 +97,7 @@ public enum ExplosionDamageUtil {
                                            int predictedTicks,
                                            boolean ignoreTerrain,
                                            BlockPos ghostObsidianPos) {
-        return calculateExplosionDamage(entity, explosionPos, power, predictedTicks, ignoreTerrain, ghostObsidianPos, null).finalDamage();
+        return calculateExplosionDamage(entity, explosionPos, power, predictedTicks, ignoreTerrain, ghostObsidianPos, null, null).finalDamage();
     }
 
     /** Client-thread batch for one observation; do not retain across ticks or entity mutations. */
@@ -120,7 +120,7 @@ public enum ExplosionDamageUtil {
             if (mc.level == null || entity.level() != mc.level || entity.isInvulnerable()
                     || explosionPos == null || !isFiniteVec3(explosionPos)) return 0.0f;
             return calculatePreparedDamage(entity, explosionPos, CRYSTAL_POWER, box,
-                    distanceOrigin.distanceToSqr(explosionPos), ignoreTerrain, null, null, minimumDamage, false).finalDamage();
+                    distanceOrigin.distanceToSqr(explosionPos), ignoreTerrain, null, null, null, minimumDamage, false).finalDamage();
         }
     }
 
@@ -134,7 +134,7 @@ public enum ExplosionDamageUtil {
                                                         int predictedTicks,
                                                         boolean ignoreTerrain,
                                                         BlockPos ghostObsidianPos,
-                                                        BlockPos clearedCell) {
+                                                        BlockPos clearedFirst, BlockPos clearedSecond) {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.level == null || entity == null || explosionPos == null)
             return emptyDebug("null", null, 0.0);
@@ -146,13 +146,13 @@ public enum ExplosionDamageUtil {
         AABB box = getPredictedBox(entity, predictedTicks);
         return calculatePreparedDamage(entity, explosionPos, power, box,
                 getExposureDistanceSq(entity, box, explosionPos, predictedTicks), ignoreTerrain,
-                ghostObsidianPos, clearedCell, 0.0, true);
+                ghostObsidianPos, clearedFirst, clearedSecond, 0.0, true);
     }
 
     private static DamageDebug calculatePreparedDamage(LivingEntity entity, Vec3 explosionPos,
                                                         float power, AABB box, double distanceToExplosionSq,
                                                         boolean ignoreTerrain, BlockPos ghostObsidianPos,
-                                                        BlockPos clearedCell,
+                                                        BlockPos clearedFirst, BlockPos clearedSecond,
                                                         double minimumDamage, boolean debug) {
         if (!Float.isFinite(power) || power <= 0.0f
                 || !isFiniteVec3(explosionPos) || !isFiniteBox(box)
@@ -181,7 +181,7 @@ public enum ExplosionDamageUtil {
                 return emptyDebug("below_threshold", box, distanceToExplosionSq);
             }
         }
-        ExposureDebug exposureDebug = getExposure(entity, explosionPos, box, ignoreTerrain, ghostObsidianPos, clearedCell, debug);
+        ExposureDebug exposureDebug = getExposure(entity, explosionPos, box, ignoreTerrain, ghostObsidianPos, clearedFirst, clearedSecond, debug);
         float exposure = exposureDebug.exposure();
         double impact = exposure * distanceDecay;
         if (!Double.isFinite(impact) || impact <= 0.0) {
@@ -305,11 +305,16 @@ public enum ExplosionDamageUtil {
         return new DamageDebug(reason, 0.0f, 0.0, 0.0, 0.0f, 0.0f, 0.0f, 0.0f, distanceSq, box, 0, 0, null, null, null, false, false);
     }
 
-    private static ExposureDebug getExposure(LivingEntity entity, Vec3 source, AABB box, boolean ignoreTerrain, BlockPos ghostObsidianPos, BlockPos clearedCell, boolean debug) {
-        return getExposureToExplosion(entity, source, box, ignoreTerrain ? 600.0f : null, ghostObsidianPos, clearedCell, debug);
+    private static ExposureDebug getExposure(LivingEntity entity, Vec3 source, AABB box,
+                                             boolean ignoreTerrain, BlockPos ghostObsidianPos,
+                                             BlockPos clearedFirst, BlockPos clearedSecond, boolean debug) {
+        return getExposureToExplosion(entity, source, box, ignoreTerrain ? 600.0f : null,
+                ghostObsidianPos, clearedFirst, clearedSecond, debug);
     }
 
-    private static ExposureDebug getExposureToExplosion(LivingEntity entity, Vec3 source, AABB box, Float maxBlastResistance, BlockPos ghostObsidianPos, BlockPos clearedCell, boolean debug) {
+    private static ExposureDebug getExposureToExplosion(LivingEntity entity, Vec3 source, AABB box,
+                                                        Float maxBlastResistance, BlockPos ghostObsidianPos,
+                                                        BlockPos clearedFirst, BlockPos clearedSecond, boolean debug) {
         if (!isFiniteVec3(source) || !isFiniteBox(box)) {
             return new ExposureDebug(0.0f, 0, 0, null, null, null, false, false);
         }
@@ -346,7 +351,7 @@ public enum ExplosionDamageUtil {
                     sampleCountY,
                     sampleCountZ,
                     estimatedTotalSamples,
-                    ghostObsidianPos, clearedCell, debug
+                    ghostObsidianPos, clearedFirst, clearedSecond, debug
             );
         }
 
@@ -372,7 +377,7 @@ public enum ExplosionDamageUtil {
                             ClipContext.Block.COLLIDER,
                             ClipContext.Fluid.NONE,
                             shapeContext
-                    ), maxBlastResistance, ghostObsidianPos, clearedCell);
+                    ), maxBlastResistance, ghostObsidianPos, clearedFirst, clearedSecond);
                     if (hitResult.getType() == HitResult.Type.MISS) {
                         hits++;
                     } else if (debug && firstBlockedPos == null) {
@@ -407,7 +412,9 @@ public enum ExplosionDamageUtil {
                                                               int baseCountY,
                                                               int baseCountZ,
                                                               long estimatedTotalSamples,
-                                                              BlockPos ghostObsidianPos, BlockPos clearedCell, boolean debug) {
+                                                              BlockPos ghostObsidianPos,
+                                                              BlockPos clearedFirst, BlockPos clearedSecond,
+                                                              boolean debug) {
         int sampleCountX = baseCountX;
         int sampleCountY = baseCountY;
         int sampleCountZ = baseCountZ;
@@ -459,7 +466,7 @@ public enum ExplosionDamageUtil {
                             ClipContext.Block.COLLIDER,
                             ClipContext.Fluid.NONE,
                             shapeContext
-                    ), maxBlastResistance, ghostObsidianPos, clearedCell);
+                    ), maxBlastResistance, ghostObsidianPos, clearedFirst, clearedSecond);
                     if (hitResult.getType() == HitResult.Type.MISS) {
                         hits++;
                     } else if (debug && firstBlockedPos == null) {
@@ -536,18 +543,43 @@ public enum ExplosionDamageUtil {
     }
 
     /**
-     * Explosion damage as if the block at {@code clearedCell} were already gone (a respawn anchor removes itself
-     * before it explodes, so it never shields anyone from its own blast).
+     * Models an explosion after removal of one cell, without mutating the local world.
+     * @param entity damage recipient
+     * @param explosionPos blast origin
+     * @param power explosion power
+     * @param predictedTicks prediction horizon in client ticks
+     * @param cleared cell treated as empty for exposure rays, or null
+     * @return modeled damage
      */
     public static float getExplosionDamageThroughClearedCell(LivingEntity entity,
                                                              Vec3 explosionPos,
                                                              float power,
                                                              int predictedTicks,
                                                              BlockPos cleared) {
-        return calculateExplosionDamage(entity, explosionPos, power, predictedTicks, false, null, cleared).finalDamage();
+        return getExplosionDamageThroughClearedCells(entity, explosionPos, power, predictedTicks, cleared, null);
     }
 
-    private static BlockHitResult raycast(ClipContext context, Float maxBlastResistance, BlockPos ghostObsidianPos, BlockPos clearedCell) {
+    /**
+     * Models exposure after up to two cells have been removed, as for both
+     * halves of an exploding bed. The exclusions belong to this calculation;
+     * callers do not mutate a shared raycast override or the world.
+     * @param entity damage recipient
+     * @param explosionPos blast origin
+     * @param power explosion power
+     * @param predictedTicks prediction horizon in client ticks
+     * @param clearedFirst first empty cell, or null
+     * @param clearedSecond second empty cell, or null
+     * @return modeled damage with excluded block/fluid shapes
+     */
+    public static float getExplosionDamageThroughClearedCells(LivingEntity entity, Vec3 explosionPos,
+                                                              float power, int predictedTicks,
+                                                              BlockPos clearedFirst, BlockPos clearedSecond) {
+        return calculateExplosionDamage(entity, explosionPos, power, predictedTicks, false,
+                null, clearedFirst, clearedSecond).finalDamage();
+    }
+
+    private static BlockHitResult raycast(ClipContext context, Float maxBlastResistance,
+                                          BlockPos ghostObsidianPos, BlockPos clearedFirst, BlockPos clearedSecond) {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.level == null) {
             return BlockHitResult.miss(context.getTo(), Direction.getApproximateNearest(0.0, 0.0, 1.0), BlockPos.containing(context.getTo()));
@@ -555,7 +587,8 @@ public enum ExplosionDamageUtil {
 
         return BlockGetter.traverseBlocks(context.getFrom(), context.getTo(), context, (innerContext, blockPos) -> {
             boolean ghostBlock = ghostObsidianPos != null && blockPos.equals(ghostObsidianPos);
-            boolean cleared = clearedCell != null && blockPos.equals(clearedCell);
+            boolean cleared = (clearedFirst != null && blockPos.equals(clearedFirst))
+                    || (clearedSecond != null && blockPos.equals(clearedSecond));
             var state = ghostBlock
                     ? net.minecraft.world.level.block.Blocks.OBSIDIAN.defaultBlockState()
                     : cleared ? net.minecraft.world.level.block.Blocks.AIR.defaultBlockState()

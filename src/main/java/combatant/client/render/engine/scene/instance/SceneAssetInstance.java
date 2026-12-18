@@ -18,11 +18,12 @@ import org.joml.Matrix4fc;
 import java.util.Objects;
 
 /**
- * One live world instance of immutable asset data.
+ * Registry-owned world instance referencing an asset without taking ownership of its resources.
+ * Mutable transforms, derived bounds and visibility history belong to the instance. Use on the
+ * owning render thread; neither mutation nor reads are synchronized. Closing detaches spatial
+ * membership but does not close the asset. Transform getters return independent matrix copies.
  *
- * <p>The instance owns only mutable world state: current/previous transform, spatial membership and
- * per-view visibility/LOD state. Immutable mesh/texture residency remains asset-owned and can be
- * shared by any number of instances.</p>
+ * @param <T> asset data type
  */
 public final class SceneAssetInstance<T> implements SceneSpatialPayload, AutoCloseable {
     private final SceneInstanceRegistry owner;
@@ -68,18 +69,29 @@ public final class SceneAssetInstance<T> implements SceneSpatialPayload, AutoClo
         for (int i = 0; i < viewStates.length; i++) viewStates[i] = new MutableViewState();
     }
 
+    /**
+     * Registers the derived world bounds with the owner's spatial registry.
+     *
+     * @param spatial spatial registry associated with the instance owner
+     * @throws IllegalStateException if closed or already attached
+     */
     void attach(SceneSpatialRegistry spatial) {
         ensureOpen();
         if (spatialHandle != 0L) throw new IllegalStateException("Scene instance is already spatially attached");
         spatialHandle = spatial.register(this, drawClass, worldBounds);
     }
 
+    /**
+     * Advances frame history for a new frame identifier and consumes pending spawn and
+     * motion-cut flags. Visibility is reset but prior LOD and measured diameters are retained.
+     *
+     * @param nextFrameId frame identifier; repeating the current identifier is a no-op
+     */
     void beginFrame(long nextFrameId) {
         ensureOpen();
         if (frameId == nextFrameId) return;
-        // previousWorld is the transform actually used by the preceding rendered frame.
-        // renderedWorld is updated both for pre-frame producer changes and changes made after
-        // beginFrame, so motion does not depend on update ordering relative to frame opening.
+        // History tracks frame-open transforms, not confirmation of a draw submission.
+        // Changes between frames leave renderedWorld intact except for spawn or discontinuity.
         previousWorld.set(renderedWorld);
         renderedWorld.set(currentWorld);
         frameId = nextFrameId;
@@ -90,12 +102,29 @@ public final class SceneAssetInstance<T> implements SceneSpatialPayload, AutoClo
         for (MutableViewState state : viewStates) state.beginFrame(nextFrameId);
     }
 
+    /**
+     * Clears active spawn and motion-cut flags for the matching frame without consuming pending flags.
+     *
+     * @param completedFrameId identifier of the frame being ended
+     */
     void endFrame(long completedFrameId) {
         if (frameId != completedFrameId) return;
         spawned = false;
         motionCut = false;
     }
 
+    /**
+     * Updates the local-to-world matrix, derived bounds and spatial membership for a changed matrix.
+     * A discontinuity resets history even if the matrix is unchanged. For changed matrices,
+     * bounds and spatial admission precede publication of the instance matrix and history.
+     * This ordering is not a rollback guarantee for failures during index allocation.
+     *
+     * @param transform finite source matrix, copied; null selects identity
+     * @param discontinuity whether to reset history and request a motion cut
+     * @return whether matrix components changed; false may still indicate a history reset
+     * @throws IllegalStateException if closed or a changed transform has no owned spatial registration
+     * @throws IllegalArgumentException if matrix values or computed bounds are invalid
+     */
     boolean setWorldTransform(Matrix4fc transform, boolean discontinuity) {
         ensureOpen();
         Matrix4f next = new Matrix4f();
@@ -108,6 +137,8 @@ public final class SceneAssetInstance<T> implements SceneSpatialPayload, AutoClo
             }
             return false;
         }
+        AABB nextBounds = transformBounds(localBounds, next);
+        owner.updateSpatialBounds(this, nextBounds, discontinuity);
         currentWorld.set(next);
         mirroredTransform = determinant3x3(currentWorld) < 0.0;
         if (owner.frameOpen()) renderedWorld.set(currentWorld);
@@ -116,11 +147,17 @@ public final class SceneAssetInstance<T> implements SceneSpatialPayload, AutoClo
             renderedWorld.set(currentWorld);
             if (discontinuity) markMotionCut();
         }
-        worldBounds = transformBounds(localBounds, currentWorld);
-        owner.onTransformChanged(this, discontinuity);
+        worldBounds = nextBounds;
         return true;
     }
 
+    /**
+     * Records a visit for the logical view; absent selection leaves the previous LOD measurements intact.
+     *
+     * @param type non-null view category
+     * @param frameId frame identifier associated with the visit
+     * @param selection resolved LOD, or null to retain the previous measurements
+     */
     void markVisible(SceneViewType type, long frameId, SceneLodSelection selection) {
         MutableViewState state = viewStates[type.ordinal()];
         state.frameId = frameId;
@@ -132,16 +169,32 @@ public final class SceneAssetInstance<T> implements SceneSpatialPayload, AutoClo
         }
     }
 
+    /**
+     * Returns the retained LOD for this view category, including across invisible frames.
+     *
+     * @param type non-null view category
+     * @return level index, or -1 before the first selection
+     */
     int previousLod(SceneViewType type) {
         return viewStates[type.ordinal()].lodLevel;
     }
 
+    /**
+     * Removes the stored handle from the owner's spatial registry and clears the handle.
+     *
+     * @param spatial the registry used to attach this instance
+     */
     void detachSpatial(SceneSpatialRegistry spatial) {
         if (spatialHandle == 0L) return;
         spatial.unregister(spatialHandle);
         spatialHandle = 0L;
     }
 
+    /**
+     * Detaches membership and invalidates the instance without re-entering the instance registry.
+     *
+     * @param spatial the registry used to attach this instance
+     */
     void disposeWithoutOwnerCallback(SceneSpatialRegistry spatial) {
         if (closed) return;
         detachSpatial(spatial);
@@ -149,42 +202,109 @@ public final class SceneAssetInstance<T> implements SceneSpatialPayload, AutoClo
     }
 
     public long instanceId() { return instanceId; }
+    /**
+     * Returns the original asset reference; ownership is not transferred.
+     */
     public T asset() { return asset; }
+    /**
+     * Returns the asset-local bounds supplied at registration, in model units.
+     */
     public AABB localBounds() { return localBounds; }
+    /**
+     * Returns the last successfully published world-space bounds.
+     */
     public AABB worldBounds() { return worldBounds; }
     public SceneDrawClass drawClass() { return drawClass; }
     public SceneLodProfile lodProfile() { return lodProfile; }
+    /**
+     * Returns the spatial registry handle, or zero when detached.
+     */
     public long spatialHandle() { return spatialHandle; }
+    /**
+     * Returns the last frame identifier opened for this instance, or {@link Long#MIN_VALUE} initially.
+     */
     public long frameId() { return frameId; }
+    /**
+     * Returns whether the pending spawn flag was consumed for the currently open frame.
+     */
     public boolean spawned() { return spawned; }
+    /**
+     * Returns the active motion-cut flag; cuts requested between frames become active at the next frame opening.
+     */
     public boolean motionCut() { return motionCut; }
+    /**
+     * Returns whether the determinant of the upper-left 3-by-3 matrix is negative.
+     */
     public boolean mirroredTransform() { return mirroredTransform; }
     public boolean isClosed() { return closed; }
     public float lodBiasStops() { return lodBiasStops; }
 
+    /**
+     * Sets the bias used by subsequent LOD selections.
+     *
+     * @param lodBiasStops positive values favor coarser LOD; finite values are clamped to
+     *                     [-16, 16], nonfinite values select zero
+     * @throws IllegalStateException if closed
+     */
     public void setLodBiasStops(float lodBiasStops) {
         ensureOpen();
         this.lodBiasStops = Float.isFinite(lodBiasStops)
                 ? Math.max(-16.0f, Math.min(16.0f, lodBiasStops)) : 0.0f;
     }
 
+    /**
+     * Returns an independent copy of the current local-to-world matrix.
+     */
     public Matrix4f currentWorldTransform() { return new Matrix4f(currentWorld); }
+    /**
+     * Returns a copy of the previous frame-history matrix, reset to current on spawn or discontinuity.
+     */
     public Matrix4f previousWorldTransform() { return new Matrix4f(previousWorld); }
 
+    /**
+     * Updates the transform without requesting an explicit motion cut. Derived bounds are
+     * recomputed only for a changed matrix. Rejected bounds or a missing spatial registration
+     * leave the instance transform, history and bounds unchanged.
+     *
+     * @param transform finite local-to-world matrix, or null for identity
+     * @return whether matrix components changed
+     * @throws IllegalStateException if closed or a changed transform has no owned spatial registration
+     * @throws IllegalArgumentException if the transform or derived bounds are invalid
+     */
     public boolean setWorldTransform(Matrix4fc transform) {
         return setWorldTransform(transform, false);
     }
 
-    /** Updates transform and explicitly suppresses temporal motion across the discontinuity. */
+    /**
+     * Updates the transform and requests a motion cut even when the matrix is unchanged.
+     * A cut is active in the matching open frame, or pending until the next frame. The
+     * update has the same bounds-failure limitations as {@link #setWorldTransform(Matrix4fc)}.
+     *
+     * @param transform finite local-to-world matrix, or null for identity
+     * @return whether matrix components changed, not whether a cut was requested
+     * @throws IllegalStateException if closed or a changed transform has no owned spatial registration
+     * @throws IllegalArgumentException if the transform or derived bounds are invalid
+     */
     public boolean teleport(Matrix4fc transform) {
         return setWorldTransform(transform, true);
     }
 
+    /**
+     * Returns an immutable snapshot for one logical view category, not a fresh visibility query.
+     *
+     * @param type non-null view category
+     * @return current visibility flag and retained LOD measurements
+     * @throws NullPointerException if type is null
+     */
     public SceneInstanceViewState viewState(SceneViewType type) {
         Objects.requireNonNull(type, "type");
         return viewStates[type.ordinal()].snapshot();
     }
 
+    /**
+     * Unregisters this instance and its spatial membership. Repeated calls after closing
+     * are no-ops; the referenced asset and its resources are not released.
+     */
     @Override
     public void close() {
         if (closed) return;
@@ -195,11 +315,18 @@ public final class SceneAssetInstance<T> implements SceneSpatialPayload, AutoClo
         if (closed) throw new IllegalStateException("Scene asset instance is closed");
     }
 
+    /**
+     * Marks a cut immediately for the matching open frame, otherwise defers it.
+     */
     private void markMotionCut() {
         if (owner.frameOpen() && frameId == owner.frameId()) motionCut = true;
         else pendingMotionCut = true;
     }
 
+    /**
+     * Copies the source (or identity) into the target before checking all components for
+     * finiteness. On rejection the target may already contain the copied values.
+     */
     private static void setMatrix(Matrix4f target, Matrix4fc source) {
         if (source == null) target.identity();
         else target.set(source);
@@ -237,7 +364,17 @@ public final class SceneAssetInstance<T> implements SceneSpatialPayload, AutoClo
         return bounds;
     }
 
-    /** Allocation-free 8-corner affine AABB transform. */
+    /**
+     * Computes world-space axis-aligned bounds from the eight transformed local corners.
+     * For affine matrices these enclose the transformed box, subject to rounding. The
+     * implementation also divides corner coordinates by homogeneous w when w is neither
+     * zero nor one; arbitrary projective transforms are not guaranteed conservative.
+     *
+     * @param box finite local-space bounds
+     * @param m local-to-world matrix
+     * @return new finite world-space box
+     * @throws IllegalArgumentException if the resulting bounds are invalid
+     */
     private static AABB transformBounds(AABB box, Matrix4fc m) {
         double minX = Double.POSITIVE_INFINITY, minY = Double.POSITIVE_INFINITY, minZ = Double.POSITIVE_INFINITY;
         double maxX = Double.NEGATIVE_INFINITY, maxY = Double.NEGATIVE_INFINITY, maxZ = Double.NEGATIVE_INFINITY;
@@ -258,6 +395,9 @@ public final class SceneAssetInstance<T> implements SceneSpatialPayload, AutoClo
         return requireBounds(new AABB(minX, minY, minZ, maxX, maxY, maxZ), "worldBounds");
     }
 
+    /**
+     * Frame-local visibility with LOD measurements retained across frame openings.
+     */
     private static final class MutableViewState {
         long frameId = Long.MIN_VALUE;
         boolean visible;

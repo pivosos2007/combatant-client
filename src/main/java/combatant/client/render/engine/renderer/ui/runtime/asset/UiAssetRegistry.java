@@ -152,10 +152,34 @@ public final class UiAssetRegistry {
 
     /** Null permits built-in fallback. Scoped results, including unavailable results, never delegate. */
     public UiAssetRef resolve(UiProps props, String type, String id, float width, float height) {
+        return resolve(null, props, type, id, width, height);
+    }
+
+    /**
+     * Resolves metadata only from the exact scoped registration selected by the document owner.
+     * A retired or foreign registration cannot invoke a replacement or a legacy provider.
+     * The owner thread must use the original request properties and type.
+     *
+     * @param expected borrowed registration from this registry
+     * @param props original detached provider request
+     * @param type original request type
+     * @param id original requested asset ID
+     * @param width intrinsic width hint in logical units
+     * @param height intrinsic height hint in logical units
+     * @return scoped metadata, including unavailable metadata, or null if the registration differs;
+     *         null must not be interpreted as permission for built-in fallback
+     */
+    public UiAssetRef resolveScoped(Registration expected, UiProps props, String type, String id,
+                                    float width, float height) {
+        return resolve(Objects.requireNonNull(expected, "registration"), props, type, id, width, height);
+    }
+
+    private UiAssetRef resolve(Registration expected, UiProps props, String type, String id,
+                               float width, float height) {
         checkThread();
         if (type == null || type.isBlank()) return null;
         Slot slot = providers.get(normalize(type));
-        if (slot == null) return null;
+        if (slot == null || expected != null && slot.registration != expected) return null;
         if (slot.kind == null) return slot.provider.resolve(props, type, id, width, height);
         if (id == null || id.isBlank()) return null;
         width = validDimension(width) ? width : 16.0f;
@@ -183,6 +207,26 @@ public final class UiAssetRegistry {
             owner.reportFailure("ui.asset.resolve", failure);
             return unavailable(slot.kind, id, width, height, generation, UiAssetRef.Availability.FAILED);
         }
+    }
+
+    /**
+     * Captures the active registration, without resolving an asset or acquiring a pin.
+     * Its identity is local to this registry and cannot designate a subsequent registration
+     * of the same name. The owner activation check may refuse the registration.
+     *
+     * @param type original request type, normalized by the registry
+     * @param capability required native provider capability
+     * @return borrowed active registration, or null for a missing, legacy, retired or incompatible provider
+     * @throws IllegalStateException off the registry owner thread
+     */
+    public Registration scopedRegistration(String type, Class<? extends UiAssetProvider> capability) {
+        checkThread();
+        Objects.requireNonNull(capability, "capability");
+        if (type == null || type.isBlank()) return null;
+        Slot slot = providers.get(normalize(type));
+        if (slot == null || slot.registration == null || !capability.isInstance(slot.provider)) return null;
+        Registration registration = slot.registration;
+        return current(slot, registration, slot.owner) ? registration : null;
     }
 
     /**
@@ -250,16 +294,19 @@ public final class UiAssetRegistry {
         private UiAssetRegistry registry;
         private Slot slot;
         private final long generation;
+        private final UiAssetKind kind;
         private Runnable onRetired;
 
         private Registration(UiAssetRegistry registry, Slot slot, long generation, Runnable onRetired) {
             this.registry = registry;
             this.slot = slot;
             this.generation = generation;
+            this.kind = slot.kind;
             this.onRetired = onRetired;
         }
 
         public long generation() { return generation; }
+        public UiAssetKind kind() { return kind; }
 
         /** Whether this registration still owns its slot; does not evaluate owner activation. */
         boolean isRegistered() {

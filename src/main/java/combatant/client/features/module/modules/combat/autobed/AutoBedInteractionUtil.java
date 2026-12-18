@@ -16,6 +16,7 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.BedBlock;
@@ -26,12 +27,14 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
+/** Bed-specific local block validation and click geometry. No method confirms server placement. */
 public final class AutoBedInteractionUtil {
     private AutoBedInteractionUtil() {
     }
 
-    public static Vec3 bedExplosionVec(BlockPos bedBlockPos) {
-        return Vec3.atCenterOf(bedBlockPos);
+    /** Returns the vanilla detonation origin, independent of which half is clicked. */
+    public static Vec3 bedExplosionVec(BlockPos headPos) {
+        return Vec3.atCenterOf(headPos);
     }
 
     public static Vec3 bedPairCenter(BlockPos footPos, BlockPos headPos) {
@@ -39,12 +42,97 @@ public final class AutoBedInteractionUtil {
     }
 
     public static boolean isBedBlock(BlockState state) {
-        return state != null && state.is(BlockTags.BEDS);
+        return state != null && state.is(BlockTags.BEDS) && state.getBlock() instanceof BedBlock
+                && state.hasProperty(BedBlock.PART) && state.hasProperty(HorizontalDirectionalBlock.FACING);
+    }
+
+    /** A locally validated ordered pair, not evidence of its placement provenance. */
+    public record BedPair(BlockPos footPos, BlockPos headPos, Direction facing) {
+    }
+
+    /** Checks world bounds, border and loaded chunk before reading a block state. */
+    static boolean usableCell(Level level, BlockPos pos) {
+        return level != null && pos != null && level.isInWorldBounds(pos)
+                && level.hasChunkAt(pos) && level.getWorldBorder().isWithinBounds(pos);
+    }
+
+    /**
+     * Resolves either half to a complete same-block, opposite-part, identically
+     * facing pair. A partial chunk observation or inconsistent pair grants no
+     * detonation permission.
+     * @param level current local world
+     * @param pos either bed half
+     * @return the ordered pair, or null if either half cannot be validated
+     */
+    public static BedPair resolveBedPair(Level level, BlockPos pos) {
+        if (!usableCell(level, pos)) return null;
+        BlockState state = level.getBlockState(pos);
+        if (!isBedBlock(state)) return null;
+        Direction facing = bedFacing(state);
+        BedPart part = bedPart(state);
+        if (facing == null || !facing.getAxis().isHorizontal() || part == null) return null;
+        BlockPos foot = part == BedPart.FOOT ? pos.immutable() : pos.relative(facing.getOpposite());
+        BlockPos head = foot.relative(facing);
+        BlockPos other = part == BedPart.FOOT ? head : foot;
+        if (!usableCell(level, other)) return null;
+        BlockState otherState = level.getBlockState(other);
+        if (!isBedBlock(otherState) || otherState.getBlock() != state.getBlock()
+                || bedFacing(otherState) != facing
+                || bedPart(otherState) != (part == BedPart.FOOT ? BedPart.HEAD : BedPart.FOOT)) return null;
+        return new BedPair(foot, head, facing);
+    }
+
+    /** Tests a finite hit addressed to the specified unit cell. */
+    static boolean validHit(BlockHitResult hit, BlockPos pos) {
+        if (hit == null || pos == null || hit.getType() != HitResult.Type.BLOCK
+                || hit.isWorldBorderHit() || hit.getDirection() == null || !pos.equals(hit.getBlockPos())) return false;
+        Vec3 point = hit.getLocation();
+        if (!finite(point)) return false;
+        double epsilon = 1.0e-6;
+        return point.x >= pos.getX() - epsilon && point.x <= pos.getX() + 1.0 + epsilon
+                && point.y >= pos.getY() - epsilon && point.y <= pos.getY() + 1.0 + epsilon
+                && point.z >= pos.getZ() - epsilon && point.z <= pos.getZ() + 1.0 + epsilon;
+    }
+
+    static boolean finite(Vec3 point) {
+        return point != null && Double.isFinite(point.x) && Double.isFinite(point.y) && Double.isFinite(point.z);
+    }
+
+    /** A placement click must address a loaded support with its face pointing to the foot. */
+    static boolean validPlaceHit(Level level, BlockHitResult hit, BlockPos foot) {
+        return hit != null && validHit(hit, hit.getBlockPos())
+                && isSolidSupport(level, hit.getBlockPos())
+                && hit.getBlockPos().relative(hit.getDirection()).equals(foot);
+    }
+
+    /**
+     * Rechecks the actual selected bed item and local vanilla placement context.
+     * The server-facing direction is supplied separately because silent rotation
+     * need not change the local player's camera direction.
+     * @param player current local player
+     * @param hand selected bed hand
+     * @param hit previously evaluated placement hit
+     * @param foot ordered foot position
+     * @param head ordered head position
+     * @param facing planned bed direction
+     * @param serverFacing direction derived from the tracked server rotation
+     * @return whether the selected item, hit and pair still satisfy this local placement contract
+     */
+    public static boolean validPlacementContext(LocalPlayer player, InteractionHand hand, BlockHitResult hit,
+                                                BlockPos foot, BlockPos head, Direction facing,
+                                                Direction serverFacing) {
+        if (player == null || hand == null || facing == null || !facing.getAxis().isHorizontal()
+                || facing != serverFacing || !canPlaceBedAt(player.level(), foot, head)
+                || !foot.relative(facing).equals(head) || !validPlaceHit(player.level(), hit, foot)) return false;
+        ItemStack stack = player.getItemInHand(hand);
+        if (!isBed(stack)) return false;
+        BlockPlaceContext placement = new BlockPlaceContext(player, hand, stack, hit);
+        return foot.equals(placement.getClickedPos()) && placement.canPlace()
+                && player.level().getBlockState(head).canBeReplaced(placement);
     }
 
     public static boolean canPlaceBedAt(Level level, BlockPos footPos, BlockPos headPos) {
-        if (level == null || footPos == null || headPos == null) return false;
-        if (!level.isInWorldBounds(footPos) || !level.isInWorldBounds(headPos)) return false;
+        if (!usableCell(level, footPos) || !usableCell(level, headPos)) return false;
         if (!level.getBlockState(footPos).canBeReplaced()) return false;
         if (!level.getBlockState(headPos).canBeReplaced()) return false;
         // Vanilla BedBlock placement only requires the second half to be replaceable/border-valid.
@@ -68,7 +156,7 @@ public final class AutoBedInteractionUtil {
     }
 
     private static boolean isSolidSupport(Level level, BlockPos support) {
-        if (level == null || support == null || !level.isInWorldBounds(support)) return false;
+        if (!usableCell(level, support)) return false;
         BlockState state = level.getBlockState(support);
         return !state.isAir() && !state.canBeReplaced() && !state.getCollisionShape(level, support).isEmpty();
     }
@@ -78,6 +166,7 @@ public final class AutoBedInteractionUtil {
         Direction facing = bedFacing(state);
         if (facing == null) return null;
         BedPart part = bedPart(state);
+        if (part == null) return null;
         if (part == BedPart.HEAD) {
             return pos.relative(facing.getOpposite());
         }
@@ -89,7 +178,7 @@ public final class AutoBedInteractionUtil {
         Direction facing = bedFacing(state);
         if (facing == null) return null;
         BedPart part = bedPart(state);
-        return part == BedPart.HEAD ? pos.relative(facing.getOpposite()) : pos;
+        return part == null ? null : part == BedPart.HEAD ? pos.relative(facing.getOpposite()) : pos;
     }
 
     public static BlockPos resolveHeadPos(BlockState state, BlockPos pos) {
@@ -97,18 +186,16 @@ public final class AutoBedInteractionUtil {
         Direction facing = bedFacing(state);
         if (facing == null) return null;
         BedPart part = bedPart(state);
-        return part == BedPart.HEAD ? pos : pos.relative(facing);
+        return part == null ? null : part == BedPart.HEAD ? pos : pos.relative(facing);
     }
 
     public static Direction bedFacing(BlockState state) {
-        if (state == null) return Direction.NORTH;
-        if (state.hasProperty(HorizontalDirectionalBlock.FACING)) return state.getValue(HorizontalDirectionalBlock.FACING);
-        return Direction.NORTH;
+        return state != null && state.hasProperty(HorizontalDirectionalBlock.FACING)
+                ? state.getValue(HorizontalDirectionalBlock.FACING) : null;
     }
 
     public static BedPart bedPart(BlockState state) {
-        if (state != null && state.hasProperty(BedBlock.PART)) return state.getValue(BedBlock.PART);
-        return BedPart.FOOT;
+        return state != null && state.hasProperty(BedBlock.PART) ? state.getValue(BedBlock.PART) : null;
     }
 
     public static BlockHitResult getBedInteractResult(Level level,
@@ -117,6 +204,8 @@ public final class AutoBedInteractionUtil {
                                                       AutoBedPlacementMode mode,
                                                       float range,
                                                       float wallRange) {
+        if (!usableCell(level, pos) || player == null || player.level() != level || mode == null
+                || !Float.isFinite(range) || range < 0 || !Float.isFinite(wallRange) || wallRange < 0) return null;
         if (mode == AutoBedPlacementMode.STRICT) {
             return getStrictBlockInteract(level, player, pos, range, wallRange);
         }
@@ -133,7 +222,9 @@ public final class AutoBedInteractionUtil {
                                                          AutoBedPlacementMode mode,
                                                          float range,
                                                          float wallRange) {
-        if (level == null || player == null || footPos == null || headPos == null) return null;
+        if (!usableCell(level, footPos) || !usableCell(level, headPos) || player == null
+                || player.level() != level || mode == null || !Float.isFinite(range) || range < 0
+                || !Float.isFinite(wallRange) || wallRange < 0) return null;
 
         // BedItem derives the bed FOOT from BlockPlaceContext#getClickedPos().
         // Clicking any solid neighbour face that points into footPos is valid, so beds can be placed from

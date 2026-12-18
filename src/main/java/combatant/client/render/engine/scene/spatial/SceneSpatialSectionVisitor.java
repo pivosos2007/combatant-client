@@ -5,8 +5,14 @@
  */
 package combatant.client.render.engine.scene.spatial;
 
+/** Synchronous callback over borrowed occupied cells of a spatial registry. */
 @FunctionalInterface
 public interface SceneSpatialSectionVisitor {
-    /** @return false to stop traversal early. */
+    /**
+     * Receives a live section; structural registry mutation during traversal is unsupported.
+     *
+     * @param section borrowed occupied cell, not a detached snapshot
+     * @return true to continue, false to stop traversal early
+     */
     boolean visit(SceneSpatialSection section);
 }

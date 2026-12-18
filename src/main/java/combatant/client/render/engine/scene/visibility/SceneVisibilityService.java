@@ -15,16 +15,14 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 /**
  * View-aware traversal over the shared spatial registry.
  *
- * <p>The service has two independent rejection layers:</p>
- * <ul>
- *     <li>section visibility: cheap/coarse, no FOV/projection dependency;</li>
- *     <li>stable frustum: camera/FOV/projection-aware fine rejection.</li>
- * </ul>
+ * <p>Section visibility rejects occupied cells (or the bounds of large records) using the
+ * supplied view's provider; stable frustum rejection tests individual record bounds. Either
+ * layer can be disabled. These are conservative candidate tests, not proof of GPU visibility.
  *
- * <p>It is synchronous by design for this CUT. The reusable primitive dedup set avoids per-query
- * object allocation after warm-up. If profiling later justifies asynchronous broad-phase work, the
- * correct extension is an immutable/double-buffered spatial snapshot, not querying Sodium from a
- * worker thread.</p>
+ * <p>The service borrows the render-thread-owned registry and uses mutable traversal scratch.
+ * Calls must be serialized on that thread; visitors must not reenter traversal or mutate the
+ * registry during enumeration. Counters accumulate across traversals sharing a frame identifier,
+ * rather than representing unique records across all views.
  */
 public final class SceneVisibilityService {
     private final SceneSpatialRegistry registry;
@@ -39,11 +37,23 @@ public final class SceneVisibilityService {
     private long frustumRejected;
     private long recordsVisible;
 
+    /**
+     * Creates a traversal service over an existing live registry; ownership is not transferred.
+     *
+     * @param registry non-null spatial index to query
+     * @throws IllegalArgumentException if the registry is null
+     */
     public SceneVisibilityService(SceneSpatialRegistry registry) {
         if (registry == null) throw new IllegalArgumentException("spatial registry is required");
         this.registry = registry;
     }
 
+    /**
+     * Resets all counters and traversal scratch when the supplied frame identifier differs
+     * from the current identifier. Repeated calls for the same identifier preserve counters.
+     *
+     * @param frameId identifier shared by queries belonging to the same frame
+     */
     public void beginFrame(long frameId) {
         if (this.frameId == frameId) return;
         this.frameId = frameId;
@@ -58,7 +68,17 @@ public final class SceneVisibilityService {
     }
 
     /**
-     * Traverses visible records. Returning false from the visitor stops traversal immediately.
+     * Traverses candidate records synchronously using the selected rejection layers.
+     * Section-based modes enumerate occupied cells and then large records, suppressing duplicate
+     * handles within this traversal. Other modes enumerate the registry directly. Enumeration
+     * order is not a draw order. Section rejection is bypassed if the view has no active provider.
+     * An early stop or exception leaves counters for the work already performed.
+     *
+     * @param view visibility and frame context, or null to skip traversal
+     * @param mode requested policy, or null for section and frustum checks
+     * @param visitor callback receiving borrowed records; false stops traversal immediately;
+     *                null skips traversal
+     * @return true if enumeration completed or was skipped, false if the visitor stopped it
      */
     public boolean visitVisible(SceneViewContext view, SceneVisibilityMode mode, SceneSpatialVisitor visitor) {
         if (view == null || visitor == null) return true;
@@ -102,6 +122,16 @@ public final class SceneVisibilityService {
         });
     }
 
+    /**
+     * Tests one record without changing traversal counters or consulting section membership.
+     * If enabled, the section provider receives the record's own bounds, so this test need not
+     * agree with enumeration through occupied cells. A missing stable frustum is fail-open.
+     *
+     * @param view visibility context, or null to admit the record
+     * @param mode requested policy, or null for section and frustum checks
+     * @param record candidate record, or null to return true
+     * @return false if an enabled test rejects the record; true otherwise
+     */
     public boolean isVisible(SceneViewContext view, SceneVisibilityMode mode, SceneSpatialRecord record) {
         if (view == null || record == null) return true;
         SceneVisibilityMode effectiveMode = mode == null ? SceneVisibilityMode.SECTION_AND_FRUSTUM : mode;
@@ -115,13 +145,26 @@ public final class SceneVisibilityService {
         return !effectiveMode.frustum() || view.isInStableFrustum(record.bounds());
     }
 
-    /** Projection/FOV-aware helper for CUT 4 LOD and optional tiny-object policies. */
+    /**
+     * Estimates the projected bounding-sphere diameter through the supplied view, using the
+     * projection scale at the sphere center rather than exact projected silhouette bounds.
+     *
+     * @param view projection and viewport context
+     * @param record record supplying its world-space bounding sphere
+     * @return estimated diameter in framebuffer pixels, zero if either argument is null;
+     *         positive infinity if the view has no stable projection or unusable clip W
+     */
     public float projectedDiameterPixels(SceneViewContext view, SceneSpatialRecord record) {
         if (view == null || record == null) return 0.0f;
         SceneBoundingSphere sphere = record.sphere();
         return view.projectedSphereDiameterPixels(sphere.x(), sphere.y(), sphere.z(), sphere.radius());
     }
 
+    /**
+     * Captures the counters accumulated since the last frame-identifier change.
+     *
+     * @return detached snapshot; includes partially completed and repeated traversals
+     */
     public SceneVisibilityStatsSnapshot statsSnapshot() {
         return new SceneVisibilityStatsSnapshot(
                 sectionsTested,
@@ -134,6 +177,7 @@ public final class SceneVisibilityService {
         );
     }
 
+    /** Counts a candidate, applies optional frustum rejection and forwards admitted records. */
     private boolean visitFine(SceneSpatialRecord record,
                               SceneViewContext view,
                               boolean useFrustum,

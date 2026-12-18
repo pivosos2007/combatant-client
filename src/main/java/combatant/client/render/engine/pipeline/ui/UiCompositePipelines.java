@@ -109,6 +109,62 @@ public final class UiCompositePipelines {
             .withColorTarget(0, GpuFormat.RGBA16_FLOAT)
             .withCull(false)
             .build();
+    /** Filters isolated premultiplied display RGBA8 or resolves constant strength. */
+    @PipelineRegister
+    public static final RenderPipeline CONTENT_BLUR = contentBlur(GpuFormat.RGBA8_UNORM, false);
+    /** Resolves independent composed radius and strength fields for display RGBA8. */
+    @PipelineRegister
+    public static final RenderPipeline CONTENT_BLUR_RESOLVE = contentBlurResolve(GpuFormat.RGBA8_UNORM, false);
+    /** Filters independent linear RGB16F energy with zero alpha, without a display clamp. */
+    @PipelineRegister
+    public static final RenderPipeline CONTENT_BLUR_EMISSION = contentBlur(GpuFormat.RGBA16_FLOAT, true);
+    /** Resolves the same fields for independent linear RGB16F energy. */
+    @PipelineRegister
+    public static final RenderPipeline CONTENT_BLUR_EMISSION_RESOLVE = contentBlurResolve(GpuFormat.RGBA16_FLOAT, true);
+
+    /** Same shader and binding ABI for each attachment format; no HDR scene state is needed. */
+    private static RenderPipeline contentBlur(GpuFormat format, boolean emission) {
+        return new ExtendedRenderPipelineBuilder(CombatantRenderPipelines.meshUniforms())
+                .withLocation(Identifier.fromNamespaceAndPath("combatant", emission
+                        ? "pipeline/ui_content_blur_emission" : "pipeline/ui_content_blur"))
+                .withDomain(PipelineDomain.FULLSCREEN)
+                .withVertexFormat(CombatantVertexFormats.POS2, PrimitiveTopology.TRIANGLES)
+                .withVertexShader(Identifier.fromNamespaceAndPath("combatant", "shaders/common/fullscreen/fullscreen.vert"))
+                .withFragmentShader(Identifier.fromNamespaceAndPath("combatant", "shaders/ui/effects/ui_content_blur.frag"))
+                .withSampler("u_ContentBlurInput")
+                .withSampler("u_ContentBlurLevel1")
+                .withUniform("UIContentBlur", UniformType.UNIFORM_BUFFER)
+                .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                .withDepthWrite(false)
+                .withoutBlend()
+                .withColorTarget(0, format)
+                .withCull(false)
+                .build();
+    }
+
+    /** Field resolve has identical sampled table layout for both formats. */
+    private static RenderPipeline contentBlurResolve(GpuFormat format, boolean emission) {
+        return new ExtendedRenderPipelineBuilder(CombatantRenderPipelines.meshUniforms())
+                .withLocation(Identifier.fromNamespaceAndPath("combatant", emission
+                        ? "pipeline/ui_content_blur_emission_resolve" : "pipeline/ui_content_blur_resolve"))
+                .withDomain(PipelineDomain.FULLSCREEN)
+                .withVertexFormat(CombatantVertexFormats.POS2, PrimitiveTopology.TRIANGLES)
+                .withVertexShader(Identifier.fromNamespaceAndPath("combatant", "shaders/common/fullscreen/fullscreen.vert"))
+                .withFragmentShader(Identifier.fromNamespaceAndPath("combatant", "shaders/ui/effects/ui_content_blur_resolve.frag"))
+                .withSampler("u_ContentBlurInput")
+                .withSampler("u_ContentBlurLevel1")
+                .withSampler("u_ContentBlurLevel2")
+                .withSampler("u_ContentBlurLevel3")
+                .withSampler("u_ContentBlurRadiusTable")
+                .withSampler("u_ContentBlurStrengthTable")
+                .withUniform("UIContentBlurResolve", UniformType.UNIFORM_BUFFER)
+                .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                .withDepthWrite(false)
+                .withoutBlend()
+                .withColorTarget(0, format)
+                .withCull(false)
+                .build();
+    }
     /** Carries RGB energy independently of display color and alpha coverage. */
     @PipelineRegister
     public static final RenderPipeline EMISSION_TRANSPORT = new ExtendedRenderPipelineBuilder(CombatantRenderPipelines.meshUniforms())

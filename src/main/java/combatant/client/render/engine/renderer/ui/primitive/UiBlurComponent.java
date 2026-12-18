@@ -108,8 +108,10 @@ public final class UiBlurComponent {
         if (bounds.empty() || !(bounds.x() + bounds.width() > bounds.x())
                 || !(bounds.y() + bounds.height() > bounds.y()) || !(alpha > .001f) || spec.radiusPx() == 0f
                 || (mask != null && !mask.hasVisibleAlpha())) return null;
+        var spatial = spec.spatialFilter();
+        if (spatial != null && !spatial.active()) return null;
         return new UiBlurOperations.LogicalBackdropBlurRect(bounds, cornerRadius, source,
-                spec.radiusPx(), spec.brightness(), alpha, mask);
+                spec.radiusPx(), spec.brightness(), alpha, mask, spatial);
     }
 
     public static UiDrawOperation blurRects(List<UiRect> regions, float quality, float brightness, float alpha) {

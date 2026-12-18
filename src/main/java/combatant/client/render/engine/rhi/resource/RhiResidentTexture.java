@@ -20,13 +20,27 @@ import combatant.client.util.logging.DebugLog;
 
 import java.util.Objects;
 
-/** Independent immutable sampled residency, retired only after its owner and all pins release it. */
+/**
+ * Owner of one sampling binding over immutable standalone image storage. Multiple owners may
+ * share the image but have separate samplers. All lifecycle operations are render-thread confined.
+ * Logical retirement rejects new borrows immediately; outstanding pins keep the underlying handles
+ * alive until their release, followed by deferred retirement through the owning resource manager.
+ * Neither publication nor close waits for GPU completion.
+ */
 public final class RhiResidentTexture implements AutoCloseable {
-    /** The source owner prevents mutation or destruction until this independent pin closes. */
+    /**
+     * Independent pin whose source owner prevents mutation or destruction until release.
+     * The copy operation may transfer the pin to the frame retirement queue; callers must not
+     * close it after handing it to a copy factory.
+     */
     public interface SourceBorrow extends AutoCloseable {
+        /** @return source resource manager identifying the recording owner */
         RenderResourceManager resources();
+        /** @return borrowed texture view; the pin does not transfer view ownership */
         GpuTextureView view();
+        /** @return whether this source revision is currently eligible for a new copy */
         boolean isCurrent();
+        /** Releases the pin; callers transfer it or release it, not both. */
         @Override void close();
     }
 
@@ -35,6 +49,7 @@ public final class RhiResidentTexture implements AutoCloseable {
     private int borrows;
     private boolean retired;
 
+    /** Associates an owned sampler with a shared image; the factory establishes its reference. */
     private RhiResidentTexture(SharedImage image, SamplerCache.OwnedSampler sampler) {
         this.image = image;
         this.sampler = sampler;
@@ -48,6 +63,7 @@ public final class RhiResidentTexture implements AutoCloseable {
         final SamplerCache.MipChain chain;
         private int references = 1;
 
+        /** Takes ownership of the image and view with one reference for the initial sampling owner. */
         SharedImage(RenderResourceManager resources, GpuTexture texture, GpuTextureView view,
                     SamplerCache.MipChain chain) {
             this.resources = resources;
@@ -56,11 +72,21 @@ public final class RhiResidentTexture implements AutoCloseable {
             this.chain = chain;
         }
 
+        /**
+         * Adds a sampling owner; a refused acquisition leaves the reference count unchanged.
+         * @throws IllegalStateException if the image has no references
+         * @throws ArithmeticException if the count would overflow
+         */
         void retain() {
             if (references == 0) throw new IllegalStateException("Retired resident image");
             references = Math.incrementExact(references);
         }
 
+        /**
+         * Returns one sampling-owner reference after its retirement callback. The final reference
+         * attempts destruction; failure leaves the count at zero, with no retry through this method.
+         * @throws IllegalStateException if no reference remains
+         */
         void release() {
             if (references == 0) throw new IllegalStateException("Resident image already released");
             if (--references == 0) destroy(texture, view, null);
@@ -71,9 +97,16 @@ public final class RhiResidentTexture implements AutoCloseable {
      * Copies an already prepared region pyramid into standalone storage, outside an open render
      * pass. The source pin is consumed on every exit. The caller guarantees that each supplied
      * source level (relative to the borrowed view) contains only this region's initialized mip
-     * data; copying cannot remove bleed already baked into an atlas mip. All supplied levels are retained independently of the
-     * initial sampler; use {@link RhiTextureCopyPlan#baseOnly} when only level zero should be stored. Publish once per
-     * source revision, not per draw.
+     * data; copying cannot remove bleed already baked into an atlas mip. All supplied levels
+     * are retained independently of the initial sampler. Use {@link RhiTextureCopyPlan#baseOnly}
+     * when only level zero should be stored. Publish once per source revision, not per draw.
+     * Requires the recording render thread and current resource manager.
+     * @param label non-null diagnostic allocation label
+     * @param source non-null source pin, transferred or released on every exit
+     * @param plan prepared source-view-relative mip regions in texels
+     * @param spec requested sampler state
+     * @param policy allowed sampler fallbacks
+     * @return owned sampling binding, ready for ordered use, not a GPU completion token
      */
     public static RhiResidentTexture copy(String label, SourceBorrow source, RhiTextureCopyPlan plan,
                                           RhiSamplerSpec spec, RhiSamplerFallback.Policy policy) {
@@ -86,13 +119,33 @@ public final class RhiResidentTexture implements AutoCloseable {
      * Hardware generation filters channels as stored: it does not perform custom sRGB,
      * alpha-premultiplied or normal-map reduction. Use prepared levels for those semantics.
      * A permitted UNINITIALIZED_MIPS fallback allocates only level zero; no empty levels are exposed.
-     * The source pin is consumed on every exit, as in copy().
+     * The source pin is consumed on every exit, as in {@link #copy}. Requires the recording
+     * render thread, current resource manager and no open render pass.
+     * @param label non-null diagnostic allocation label
+     * @param source non-null source pin, transferred or released on every exit
+     * @param plan exactly one source-view-relative region in texels
+     * @param spec requested sampler state, independent of the requested generation
+     * @param policy allowed sampler and native generation fallbacks
+     * @return owned sampling binding with admitted mip levels after recording
      */
     public static RhiResidentTexture copyGenerated(String label, SourceBorrow source, RhiTextureCopyPlan plan,
                                                    RhiSamplerSpec spec, RhiSamplerFallback.Policy policy) {
         return copy(label, source, plan, spec, policy, true);
     }
 
+    /**
+     * Admits source, owner, format and allocation bounds before recording. Transfers the source
+     * pin before the first copy, then retires failed destinations if commands may have been recorded;
+     * failures before recording attempt immediate cleanup. A returned binding is eligible for
+     * subsequent ordered sampling, not evidence that the GPU has completed the copy.
+     * @param label diagnostic allocation label
+     * @param source non-null pin consumed by this operation
+     * @param plan source-view-relative regions
+     * @param spec requested sampler state
+     * @param policy allowed sampler and generation fallbacks
+     * @param generateMipmaps whether to generate a standalone pyramid from one source level
+     * @return independently owned resident sampling binding
+     */
     private static RhiResidentTexture copy(String label, SourceBorrow source, RhiTextureCopyPlan plan,
                                            RhiSamplerSpec spec, RhiSamplerFallback.Policy policy,
                                            boolean generateMipmaps) {
@@ -202,6 +255,10 @@ public final class RhiResidentTexture implements AutoCloseable {
      * The caller closes the returned binding independently; retiring either binding does not
      * revoke the other. Only already initialized levels are available to the new sampler.
      * No image allocation, copy, or mip generation is performed.
+     * @param spec new requested sampler state
+     * @param policy allowed sampler fallbacks
+     * @return a separate owner of a new sampler and one reference to the shared image
+     * @throws IllegalStateException if the original binding or recording owner is no longer current
      */
     public RhiResidentTexture shareWithSampling(RhiSamplerSpec spec, RhiSamplerFallback.Policy policy) {
         RenderSystem.assertOnRenderThread();
@@ -226,7 +283,9 @@ public final class RhiResidentTexture implements AutoCloseable {
 
     /** The source numeric format is retained without an implicit color conversion. */
     public GpuFormat format() { return image.texture.getFormat(); }
+    /** @return resource manager owning the shared image and retirement callbacks */
     public RenderResourceManager resources() { return image.resources; }
+    /** @return effective sampler specification after negotiation */
     public RhiSamplerSpec sampling() { return sampler.spec(); }
 
     /** Number of initialized levels in the shared image, including level zero. */
@@ -235,12 +294,22 @@ public final class RhiResidentTexture implements AutoCloseable {
     /** BASE_LEVEL_ONLY denotes a permitted loss of requested native generation, not an empty mip range. */
     public SamplerCache.MipChain mipChain() { return image.chain; }
 
+    /** @return requested/effective state and permitted fallback reasons */
     public RhiSamplerFallback.Resolution samplingResolution() { return sampler.resolution(); }
+    /**
+     * Checks logical retirement and handle liveness, not GPU completion or active-device identity.
+     * @return whether this binding is logically current
+     */
     public boolean isCurrent() {
         return !retired && !image.view.isClosed() && !image.texture.isClosed() && !sampler.sampler().isClosed();
     }
 
-    /** The consumer transfers this pin to its recording/fence or closes it on rejection. */
+    /**
+     * Acquires one pin on the render thread for recording use. The recipient transfers it to
+     * frame retirement or closes it on rejection; acquiring it does not itself record a fence.
+     * @return an independent pin, or null if retired, closed or associated with another manager
+     * @throws ArithmeticException if the borrow count would overflow
+     */
     public Borrow borrow() {
         RenderSystem.assertOnRenderThread();
         if (!isCurrent() || image.resources != CombatantRenderSystem.resources()) return null;
@@ -249,6 +318,10 @@ public final class RhiResidentTexture implements AutoCloseable {
         return result;
     }
 
+    /**
+     * Logically retires this sampling owner. Existing pins remain responsible for their release;
+     * no new pins can be admitted. Repeated calls do not retry failed retirement scheduling.
+     */
     @Override public void close() {
         RenderSystem.assertOnRenderThread();
         if (retired) return;
@@ -256,6 +329,11 @@ public final class RhiResidentTexture implements AutoCloseable {
         if (borrows == 0) retireHandles();
     }
 
+    /**
+     * Transfers sampler disposal and the shared-image reference release to the manager.
+     * The image release is attempted even if sampler closure fails; a later exception can mask
+     * the earlier failure. No callback is retried by this owner.
+     */
     private void retireHandles() {
         image.resources.retire(() -> {
             try { sampler.close(); }
@@ -263,6 +341,10 @@ public final class RhiResidentTexture implements AutoCloseable {
         });
     }
 
+    /**
+     * Attempts sampler, view and texture disposal in that order. Nested finally blocks ensure
+     * later attempts but do not aggregate simultaneous failures. The caller provides safe timing.
+     */
     private static void destroy(GpuTexture texture, GpuTextureView view, SamplerCache.OwnedSampler sampler) {
         try {
             if (sampler != null) sampler.close();
@@ -273,21 +355,37 @@ public final class RhiResidentTexture implements AutoCloseable {
         }
     }
 
+    /**
+     * One independent pin tied to this sampling owner. A retired owner makes the pin noncurrent,
+     * but its open accessors remain usable for already authorized recording until release.
+     * The pin does not own the texture, view or sampler individually.
+     */
     public final class Borrow implements SourceBorrow {
         private boolean closed;
 
+        /** Created only by borrow(), which increments the outer borrow count before returning it. */
         private Borrow() {}
 
+        /** @return owning manager, even after this pin closes */
         @Override public RenderResourceManager resources() { return image.resources; }
+        /** @return borrowed view; rejects a closed pin */
         @Override public GpuTextureView view() { requireOpen(); return image.view; }
+        /** @return borrowed native sampler; rejects a closed pin */
         public GpuSampler sampler() { requireOpen(); return sampler.sampler(); }
+        /** @return effective sampler specification; rejects a closed pin */
         public RhiSamplerSpec sampling() { requireOpen(); return sampler.spec(); }
+        /** @return whether the pin is open and its owner is current */
         @Override public boolean isCurrent() { return !closed && RhiResidentTexture.this.isCurrent(); }
 
+        /** Checks the pin itself, not the currentness of its owner or device. */
         private void requireOpen() {
             if (closed) throw new IllegalStateException("Closed texture pin");
         }
 
+        /**
+         * Returns this pin once on the render thread. The final pin of a retired owner schedules
+         * handle retirement; repeat closure does not retry failed scheduling.
+         */
         @Override public void close() {
             RenderSystem.assertOnRenderThread();
             if (closed) return;

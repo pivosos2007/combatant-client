@@ -11,6 +11,9 @@ import combatant.client.render.engine.text.Fonts;
 import combatant.client.render.engine.renderer.ui.runtime.action.UiActionRegistry;
 import combatant.client.render.engine.renderer.ui.runtime.action.UiSettingBinding;
 import combatant.client.render.engine.renderer.ui.runtime.action.UiSettingEditCommand;
+import combatant.client.render.engine.renderer.ui.runtime.asset.UiAssetRegistry;
+import combatant.client.render.engine.renderer.ui.runtime.render.UiRetainedMaterial;
+import combatant.client.render.engine.ui.material.UiMaterialContract;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiBounds;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiDynamicPatchBuffer;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
@@ -242,7 +245,10 @@ public final class CachedUiScriptRuntime {
     void attachSettingControls(String key, UiScriptSettingControls catalog) {
         if (!ownerActive()) throw new IllegalStateException("UI document owner inactive");
         State state = state(key);
+        state.surfaceSetup = false;
         if (state.settingControls != null) throw new IllegalStateException("Setting catalog already attached");
+        if (state.surfaceGrants != null && state.nextTrackedSerial != 0)
+            throw new IllegalStateException("Attach the surface catalog before the first tracked dispatch; otherwise reset");
         state.settingControls = catalog;
     }
 
@@ -435,6 +441,7 @@ public final class CachedUiScriptRuntime {
         }
 
         State state = state(key);
+        state.surfaceSetup = false;
         resetPatchCounters(state);
         TreeUpdate treeUpdate = ensureTree(
                 state, handle, module, key, treeSignature, scriptWidth, scriptHeight, propsFactory
@@ -454,6 +461,87 @@ public final class CachedUiScriptRuntime {
         applyBoundsPatches(state, handle, key, boundsPatchFactory);
         reporter.reportRenderState(handle, state.runtime, scriptWidth, scriptHeight);
         return state.runtime;
+    }
+
+    /**
+     * Returns the exact cached document asset registry for owner-side provider registration.
+     * Reserve it before the first surface grant binding, or use the same registry to replace
+     * an existing provider before advancing the grant revision. No separate asset registry or
+     * ownership is created. Reset revokes its registrations through the native document lifecycle.
+     *
+     * @param key cached document key
+     * @return borrowed registry on the document owner thread
+     * @throws IllegalStateException for an inactive/unscoped owner or an already started non-surface document
+     */
+    public UiAssetRegistry surfaceAssets(String key) {
+        requireDocumentThread();
+        if (ownerScope == null || !ownerActive())
+            throw new IllegalStateException("Surface assets require an active document owner");
+        var existing = states.get(key != null && !key.isEmpty() ? key : "default");
+        if (existing != null && existing.surfaceGrants == null && !existing.surfaceSetup)
+            throw new IllegalStateException("Reserve surface assets before the first document bake");
+        State state = state(key);
+        if (state.surfaceGrants == null) state.surfaceSetup = true;
+        return state.runtime.assets();
+    }
+
+    /**
+     * Installs an immutable owner-local surface grant revision before the first tracked bake,
+     * or advance it for the same document. Use the same admissions to describe material
+     * metadata to the script. Neither grants nor native projected values enter the lane packet.
+     * Admission suppliers and input policies must be read-only on the document owner thread.
+     * Register native texture providers via {@link #surfaceAssets} first. Each revision
+     * captures the exact scoped registrations for its material defaults. Content readiness
+     * and updates within a registration resolve during recording; replacement needs a new revision.
+     *
+     * <p>Tracked source and virtual-window routes may share these grants with scalar
+     * declarations that can settle in the reversible native transaction. Bind grants before
+     * opening a setting catalog; its exact combined source is admitted through
+     * {@link #bakeSettingControls}, with new controls mounted only after terminal ACK.
+     * Structural-first scalar fallback and runtime prop/bounds patches are not admitted
+     * on this route. Reset to leave it. A new revision cancels only speculative work;
+     * the accepted document remains authoritative.</p>
+     *
+     * @param key cached document key
+     * @param module exact linked module authorized for this revision
+     * @param revision positive, strictly increasing grant revision (identical rebind is a no-op)
+     * @param grants exact owner-selected keyed surface grants
+     */
+    public void bindSurfaceGrants(String key, UiScriptModule module, long revision,
+            Map<java.util.List<UiScriptSurfaceTree.Segment>, UiScriptSurfaceTree.Grant> grants) {
+        requireDocumentThread();
+        if (ownerScope == null || !ownerActive())
+            throw new IllegalStateException("Surface grants require an active document owner");
+        java.util.Objects.requireNonNull(module, "surface module");
+        if (revision <= 0) throw new IllegalArgumentException("Invalid surface grant revision");
+        var snapshot = UiScriptSurfaceTree.snapshotGrants(grants);
+        var existing = states.get(key != null && !key.isEmpty() ? key : "default");
+        if (existing != null && existing.surfaceGrants == null && !existing.surfaceSetup)
+            throw new IllegalStateException("Bind surface grants before the first document bake");
+        State state = state(key);
+        var previous = state.surfaceGrants;
+        if (previous != null && revision <= previous.revision()) {
+            if (revision == previous.revision() && module == previous.module()
+                    && snapshot.equals(previous.grants())) return;
+            throw new IllegalArgumentException("Stale or changed surface grant revision");
+        }
+        if (previous == null) state.surfaceSetup = true;
+        var metadata = UiScriptSurfaceTree.describeMaterials(revision, snapshot);
+        var resources = UiScriptSurfaceTree.captureResources(state.runtime.assets(), snapshot);
+        if (!ownerActive() || state.disposed || state.surfaceGrants != previous
+                || previous == null && !state.surfaceSetup)
+            throw new IllegalStateException("Surface setup changed during resource admission");
+        state.surfaceGrants = new SurfaceGrants(module, revision, snapshot, resources, metadata);
+        state.surfaceSetup = false;
+        // Keep the accepted tree, ACK and animation lease. An old completed context
+        // cannot borrow these new grants, even if its detached props compare equal.
+        state.mailbox.set(null);
+        state.requestedModule = null;
+        state.trackedRequestedContext = null;
+        state.requestedScalarCapture = null;
+        state.trackedFailedContext = null;
+        state.failedModule = null;
+        state.failedSignature = Long.MIN_VALUE;
     }
 
     /**
@@ -629,6 +717,7 @@ public final class CachedUiScriptRuntime {
         var declared = java.util.List.copyOf(definitions);
         var rowRules = java.util.List.copyOf(rows);
         State state = state(key);
+        state.surfaceSetup = false;
         if (!rowRules.isEmpty() && state.virtualBinding != null && !state.virtualBinding.owns(virtualOwner))
             throw new IllegalArgumentException("Reset before replacing the declared virtual owner");
         if (collection != null && state.virtualSource != null && !state.virtualSource.matches(collection))
@@ -749,6 +838,13 @@ public final class CachedUiScriptRuntime {
                 || source == null && propsFactory == null && projection == null && virtualSource == null
                 && scalarSources.isEmpty()) return null;
         State state = state(key);
+        state.surfaceSetup = false;
+        if (state.surfaceGrants != null) {
+            var catalog = state.settingControls;
+            if (state.surfaceGrants.module() != module || patchFactory != null || boundsPatchFactory != null
+                    || catalog != null && (!catalog.matches(handle, module) || !catalog.ownsRenderSource(source)))
+                throw new IllegalArgumentException("Surface document requires its bound module, exact catalog source (if attached) and no runtime patches");
+        }
         if (state.scalarCollectionSource != null && state.scalarCollectionSource != virtualSource)
             throw new IllegalArgumentException("Reset before changing the declared virtual collection");
         state.bindScalarSources(scalarSources);
@@ -883,7 +979,8 @@ public final class CachedUiScriptRuntime {
             double delta = lastFrameMs > 0 ? Math.max(0.0, (now - lastFrameMs) / 1000.0) : 0.0;
             lastFrameMs = now;
             UiScriptDependencies.Inputs current = new UiScriptDependencies.Inputs(
-                    frame++, now / 1000.0, delta, scriptWidth, scriptHeight, live);
+                    frame++, now / 1000.0, delta, scriptWidth, scriptHeight, live,
+                    state.surfaceGrants == null ? null : state.surfaceGrants.metadata());
             UiScriptDependencies.Inputs baseline = state.trackedCommittedContext == null ? null
                     : UiScriptDependencies.Inputs.from(state.trackedCommittedContext);
             FRAME_STATS.trackedComparisons++;
@@ -893,6 +990,7 @@ public final class CachedUiScriptRuntime {
                     && state.appliedPublication.equals(state.sourceAcknowledgedPublication)
                     && !state.sourceSubscription.isDirty() && state.trackedDependencies != null;
             boolean sameTree = state.treeReady && state.treeModule == module
+                    && (state.surfaceGrants == null || state.surfaceGrants.revision() == state.appliedSurfaceRevision)
                     && state.committedWindow == state.virtualWindow
                     && UiScriptDependencies.equivalent(cleanSource ? state.sourceReadSet.context
                             : state.trackedDependencies, baseline, current);
@@ -943,7 +1041,8 @@ public final class CachedUiScriptRuntime {
             FRAME_STATS.snapshotNanos += System.nanoTime() - started;
             long serial = ++state.nextTrackedSerial;
             UiScriptRenderContext ctx = new UiScriptRenderContext(current.frame(), current.time(),
-                    current.delta(), scriptWidth, scriptHeight, UiProps.fromDetachedSnapshot(captured));
+                    current.delta(), scriptWidth, scriptHeight, UiProps.fromDetachedSnapshot(captured),
+                    current.surfaceMaterials());
             RenderRequest request = new RenderRequest(generation, state.bindingEpoch, module, serial, ctx, System.nanoTime(), true, state.virtualWindow);
             state.requestedWindow = state.virtualWindow;
             state.trackedRequestedContext = ctx;
@@ -1078,6 +1177,7 @@ public final class CachedUiScriptRuntime {
         }
 
         State state = state(key);
+        state.surfaceSetup = false;
         resetPatchCounters(state);
         boolean treeNeedsRebuild = !state.treeReady || state.treeSignature != treeSignature;
         if (treeNeedsRebuild) FRAME_STATS.bakeCalls++;
@@ -1146,7 +1246,7 @@ public final class CachedUiScriptRuntime {
                 if (!state.treeReady || state.blocked || state.treeModule != module
                         || !catalog.matches(handle, module)) {
                     catalog.sync(null);
-                } else if (state.awaitingOwner || state.scalarAdmissionFence != null) {
+                } else if (state.awaitingOwner || state.pendingNativeCommit != null || state.scalarAdmissionFence != null) {
                     // Preserve existing slots; new topology must not acquire model bindings
                     // until the exact lane ACK and native scalar admission have settled.
                     state.catalogSyncDeferred = true;
@@ -1203,6 +1303,10 @@ public final class CachedUiScriptRuntime {
                     FRAME_STATS.asyncResults++;
                 }
                 UiScriptRenderResult result = completed.result;
+                var surfaceGrants = state.surfaceGrants;
+                if (surfaceGrants != null && (!completed.tracked || surfaceGrants.module() != module
+                        || completed.context != state.trackedRequestedContext
+                        || completed.context.surfaceMaterials() != surfaceGrants.metadata())) return TreeUpdate.UNCHANGED;
                 UiScriptScalarMount.SourceCapture scalarCapture = null;
                 if (!state.scalarSources.isEmpty() || state.hasDeclaredSources()) {
                     // The owner retains only the latest capture. An older coalesced result
@@ -1218,6 +1322,14 @@ public final class CachedUiScriptRuntime {
                         return TreeUpdate.UNCHANGED;
                     }
                 }
+                // Retain the exact catalog authority across readiness. A replacement or
+                // detached aggregate cannot lend its source to an already decoded candidate.
+                var attachedCatalog = state.settingControls;
+                var catalogSource = attachedCatalog != null && attachedCatalog.ownsRenderSource(state.source)
+                        ? attachedCatalog : null;
+                if (staged != null && staged.catalog != catalogSource
+                        || surfaceGrants != null && attachedCatalog != null && catalogSource == null)
+                    return TreeUpdate.UNCHANGED;
                 if (state.source != null) {
                     var observed = completed.context.props().values() instanceof UiScriptDataStore.Snapshot snapshot ? snapshot : null;
                     if (!state.source.acceptsMountedPublication(observed, result.success() ? result.dependencies() : null)) {
@@ -1288,6 +1400,17 @@ public final class CachedUiScriptRuntime {
                             }
                             scalars = scalar == null ? java.util.List.of() : java.util.List.of(scalar);
                         }
+                        if (surfaceGrants != null && result.publication() == null)
+                            throw new IllegalArgumentException("Surface projection requires an exact lane publication");
+                        var surface = surfaceGrants == null ? null : staged == null
+                                ? new SurfaceCandidate(surfaceGrants, result.publication(),
+                                        UiScriptSurfaceTree.prepare(state.runtime.assets(), result.root(), surfaceGrants.grants(),
+                                                surfaceGrants.resources()))
+                                : staged.surface;
+                        if (surfaceGrants != null && (surface == null || surface.grants() != surfaceGrants
+                                || surface.publication() != result.publication())) return TreeUpdate.UNCHANGED;
+                        var projection = surface == null ? null : surface.projection();
+                        var nativeRoot = projection == null ? result.root() : projection.rootFor(result.root());
                         if (state.virtualSource != null
                                 && !state.virtualSource.acceptsScalarPublication(completed.window)) {
                             state.requestedModule = null;
@@ -1309,17 +1432,25 @@ public final class CachedUiScriptRuntime {
                                 && completed.module == state.requestedModule && handle.module() == module
                                 && !handle.isRuntimeBlocked() && completed.window == state.virtualWindow
                                 && (capture == null || capture.snapshotsStillPublished())
-                                && (state.source == null || state.source.acceptsPublishedMountedPublication(
-                                        observed, result.dependencies(), pendingWriters))
+                                && (catalogSource == null
+                                    ? state.source == null || state.source.acceptsPublishedMountedPublication(
+                                            observed, result.dependencies(), pendingWriters)
+                                    : state.settingControls == catalogSource && catalogSource.matches(handle, module)
+                                        && catalogSource.acceptsPublishedRender(state.source, observed,
+                                                result.dependencies(), pendingWriters))
                                 && (state.virtualSource == null || state.virtualSource.acceptsScalarPublication(completed.window))
+                                && (surface == null || ownerActive() && state.surfaceGrants == surface.grants())
                                 && lanePublicationLive(state, result.publication())
                                 && (staged == null || state.runtime.isTreePublicationCurrent(staged.treeRevision)
                                     && result.publication() == state.readyPublication);
                         // Validate the actual candidate storage and identities, not the old root or
                         // the authored spec alone. Check the asynchronous authority last.
+                        java.util.function.Predicate<UiNode> surfaceAdmission = candidate ->
+                                surface == null || state.surfaceGrants == surface.grants()
+                                        && ownerActive() && projection.admits(candidate);
                         java.util.function.Predicate<UiNode> candidateAdmission = candidate ->
                                 UiScriptScalarMount.candidateTargetsCurrent(state.runtime, candidate, scalars)
-                                        && admission.getAsBoolean();
+                                        && surfaceAdmission.test(candidate) && admission.getAsBoolean();
                         // First admission and retained-root changes can reserve and transfer
                         // their writers in the terminal native journal after lane readiness. No reservation
                         // survives the asynchronous gap. Do not silently downgrade a staged
@@ -1331,6 +1462,11 @@ public final class CachedUiScriptRuntime {
                             throw new IllegalArgumentException("Semantic scalar replacement requires a retained-owner transaction");
                         boolean deferReceipts = preparedScalars || UiScriptScalarMount.canDeferDocumentReceipts(
                                 state.runtime, result.root(), state.scalarMounts, scalars);
+                        // A surface must never force an ACK-first flag onto writers that
+                        // require structural-first mounting: a subsequent scalar denial
+                        // would otherwise leave its material/tree already published.
+                        if (surface != null && !deferReceipts)
+                            throw new IllegalArgumentException("Surface scalar publication requires a reversible receipt transaction");
                         if (!deferReceipts && scalars.stream().anyMatch(UiScriptScalarMount::changesSemanticAddress))
                             throw new IllegalArgumentException("Semantic scalar replacement requires ACK-first publication");
                         if (staged != null && (!deferReceipts || staged.preparedScalars != preparedScalars))
@@ -1343,8 +1479,8 @@ public final class CachedUiScriptRuntime {
                                 return false;
                             };
                             if (completed.window != null)
-                                state.virtualBinding.tryPublishCandidate(completed.window, result.root(), preflight);
-                            else state.runtime.trySetTreeCandidate(result.root(), preflight);
+                                state.virtualBinding.tryPublishCandidate(completed.window, result.root(), projection, preflight, null);
+                            else state.runtime.trySetTreeCandidate(nativeRoot, preflight);
                             if (state.disposed) return TreeUpdate.FAILED;
                             String error = state.runtime.diagnostics().counters().lastError();
                             if (error != null && !error.isBlank()) throw new IllegalStateException(error);
@@ -1355,7 +1491,7 @@ public final class CachedUiScriptRuntime {
                                 return TreeUpdate.UNCHANGED;
                             }
                             state.pendingNativeCommit = new PendingNativeCommit(completed, predecessor, scalarCapture,
-                                    preparedScalars);
+                                    preparedScalars, surface, catalogSource);
                             applied = true; // Request readiness; the final owner decision follows native commit.
                             return TreeUpdate.PENDING;
                         }
@@ -1371,18 +1507,24 @@ public final class CachedUiScriptRuntime {
                                 // Reservations now own destination claims. The terminal batch
                                 // validates them against candidate storage; the earlier read-only
                                 // candidate check was intentionally performed before reservation.
+                                // The original target check cannot run against reserved
+                                // slots. PreparedDocument validates those slots itself.
+                                // Recheck resolved surface authority both before transfer
+                                // and at its final reversible lease check.
+                                java.util.function.Predicate<UiNode> beforeTransfer = candidate ->
+                                        surfaceAdmission.test(candidate) && admission.getAsBoolean();
                                 java.util.function.Predicate<UiNode> transfer = candidate ->
-                                        prepared.commitCandidate(candidate, admission);
+                                        prepared.commitCandidate(candidate, () -> beforeTransfer.test(candidate));
                                 published = completed.window != null
-                                        ? state.virtualBinding.tryPublishPreparedScalars(completed.window, result.root(),
-                                                candidate -> admission.getAsBoolean(), transfer)
-                                        : state.runtime.trySetTreeWithPreparedScalars(result.root(),
-                                                candidate -> admission.getAsBoolean(), transfer);
+                                        ? state.virtualBinding.tryPublishCandidate(completed.window, result.root(), projection,
+                                                beforeTransfer, transfer)
+                                        : state.runtime.trySetTreeWithPreparedScalars(nativeRoot, beforeTransfer, transfer);
                             }
                         } else {
                             published = completed.window != null
-                                    ? state.virtualBinding.tryPublishCandidate(completed.window, result.root(), candidateAdmission)
-                                    : state.runtime.trySetTreeCandidate(result.root(), candidateAdmission);
+                                    ? state.virtualBinding.tryPublishCandidate(completed.window, result.root(), projection,
+                                            candidateAdmission, null)
+                                    : state.runtime.trySetTreeCandidate(nativeRoot, candidateAdmission);
                         }
                         if (state.disposed) return TreeUpdate.FAILED;
                         String reconcileError = state.runtime.diagnostics().counters().lastError();
@@ -1428,6 +1570,7 @@ public final class CachedUiScriptRuntime {
                                 ? result.publication() : null;
                         state.appliedScalarCapture = state.scalarAdmissionFence == null ? null : scalarCapture;
                         if (state.scalarAdmissionFence == null) state.clearScalarRetry();
+                        state.appliedSurfaceRevision = surfaceGrants == null ? 0L : surfaceGrants.revision();
                         state.appliedTreeRevision = state.runtime.treeRevision();
                         state.appliedPublication = result.publication();
                         applied = true;
@@ -1534,6 +1677,8 @@ public final class CachedUiScriptRuntime {
                                   PropsFactory propsFactory) {
         if (state.scalarCollectionSource != null)
             throw new IllegalArgumentException("Reset before leaving the declared virtual collection");
+        if (state.surfaceGrants != null)
+            throw new IllegalArgumentException("Surface document requires a tracked bake");
         state.blocked = false;
         state.bindScalarSources(java.util.List.of());
         state.bindVirtual(null, 0.0f);
@@ -2130,6 +2275,8 @@ public final class CachedUiScriptRuntime {
         for (State state : retired) {
             state.disposed = true;
             state.treeReady = false;
+            state.surfaceGrants = null;
+            state.appliedSurfaceRevision = 0L;
             state.scalarMounts = java.util.List.of();
             state.scalarSources = java.util.List.of();
             state.scalarDefinitions = java.util.List.of();
@@ -2343,7 +2490,16 @@ public final class CachedUiScriptRuntime {
      */
     private record PendingNativeCommit(Completed completed, long treeRevision,
                                        UiScriptScalarMount.SourceCapture sourceCapture,
-                                       boolean preparedScalars) { }
+                                       boolean preparedScalars, SurfaceCandidate surface,
+                                       UiScriptSettingControls catalog) { }
+
+    private record SurfaceGrants(UiScriptModule module, long revision,
+            Map<java.util.List<UiScriptSurfaceTree.Segment>, UiScriptSurfaceTree.Grant> grants,
+            Map<UiMaterialContract.Admission<?>, UiRetainedMaterial.ResourceGrants> resources,
+            Map<String, Object> metadata) { }
+
+    private record SurfaceCandidate(SurfaceGrants grants, UiScriptRenderResult.Publication publication,
+                                    UiScriptSurfaceTree.Prepared projection) { }
 
     private record OwnerDecision(long generation, long bindingEpoch, long treeRevision,
                                   UiScriptRenderResult result, boolean applied, boolean prepareOnly) { }
@@ -2376,6 +2532,10 @@ public final class CachedUiScriptRuntime {
         private volatile UiScriptRenderResult.Publication decodedPublication;
         private volatile LaneAcknowledgement acknowledgedPublication;
         private UiScriptRenderResult.Publication appliedPublication;
+        private SurfaceGrants surfaceGrants;
+        // An asset-only reservation precedes any catalog, bake or initial grant publication.
+        private boolean surfaceSetup;
+        private long appliedSurfaceRevision;
         // A rejected captured-source lease can have zero scalar receipts to mark rejected.
         private boolean sourceAdmissionRejected;
         private long appliedTreeRevision = Long.MIN_VALUE;

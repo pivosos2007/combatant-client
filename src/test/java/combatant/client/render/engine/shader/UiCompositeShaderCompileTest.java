@@ -43,7 +43,7 @@ final class UiCompositeShaderCompileTest {
                         vulkan ? shaderc_target_env_vulkan : shaderc_target_env_opengl,
                         vulkan ? shaderc_env_version_vulkan_1_2 : shaderc_env_version_opengl_4_5);
                 for (String name : new String[]{"ui/effects/ui_surface_composite.frag", "ui/effects/ui_coverage_filter.frag",
-                        "ui/effects/ui_spatial_layer.frag", "ui/effects/ui_light_emission.frag", "ui/effects/ui_bloom.frag", "ui/effects/ui_emission_transport.frag", "common/fullscreen/fullscreen.vert"}) {
+                        "ui/effects/ui_spatial_layer.frag", "ui/effects/ui_light_emission.frag", "ui/effects/ui_bloom.frag", "ui/effects/ui_emission_transport.frag", "ui/effects/ui_content_blur.frag", "ui/effects/ui_content_blur_resolve.frag", "common/fullscreen/fullscreen.vert"}) {
                     Identifier id = Identifier.fromNamespaceAndPath("combatant", "shaders/" + name);
                     String source = CombatantShaderSources.load(resources, id);
                     assertFalse(source.contains("#include"));

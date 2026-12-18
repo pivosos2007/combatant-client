@@ -21,6 +21,8 @@ import combatant.client.render.engine.renderer.ui.runtime.core.UiProps;
  * @param width available width in logical UI units, not framebuffer pixels
  * @param height available height in the same logical units as node dimensions and padding
  * @param props input properties; null is normalized to {@link UiProps#EMPTY}
+ * @param surfaceMaterials detached owner metadata for the exact surface grant revision,
+ *                         or null for a context without a surface grant
  */
 public record UiScriptRenderContext(
         long frame,
@@ -28,8 +30,13 @@ public record UiScriptRenderContext(
         double delta,
         float width,
         float height,
-        UiProps props
+        UiProps props,
+        java.util.Map<String, Object> surfaceMaterials
 ) {
+    public UiScriptRenderContext(long frame, double time, double delta, float width, float height, UiProps props) {
+        this(frame, time, delta, width, height, props, null);
+    }
+
     public UiScriptRenderContext {
         props = props != null ? props : UiProps.EMPTY;
     }

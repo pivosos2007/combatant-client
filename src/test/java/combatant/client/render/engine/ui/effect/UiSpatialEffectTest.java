@@ -58,7 +58,7 @@ final class UiSpatialEffectTest {
         assertThrows(IllegalArgumentException.class,
                 () -> new UiSpatialEffect(SHADOW, OUTER, filter, 101f, 0f, -1, 1f).resolve(200, 200, 100f, 100f));
         assertThrows(IllegalArgumentException.class,
-                () -> new UiSpatialEffect(GLOW, INNER, new UiCoverageFilter(17f, 0f),
+                () -> new UiSpatialEffect(GLOW, INNER, new UiCoverageFilter(513f, 0f),
                         0f, 0f, -1, 1f).resolve(200, 200, 100f, 100f));
     }
 }

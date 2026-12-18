@@ -17,6 +17,8 @@ import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.renderer.ui.encoder.impl.UiSvgEncoder;
 import combatant.client.render.engine.renderer.ui.primitive.UiSvgQuad;
 import combatant.client.render.engine.renderer.ui.primitive.UiTexturedQuadComponent;
+import combatant.client.render.engine.ui.geometry.UiRect;
+import combatant.client.render.engine.ui.material.UiPaint;
 import combatant.client.util.logging.DebugLog;
 import java.awt.*;
 import java.awt.geom.*;
@@ -46,6 +48,7 @@ public enum SvgMeshBackend {
     private static final int MAX_TEXTURE_CACHE = 256;
     private static final int MAX_GEOMETRY_CACHE = 256;
     private static final int MAX_VECTOR_CACHE = 32;
+    private static final int MAX_GRADIENT_SCAN_QUADS = 262144;
     private static final int MAX_TEXTURE_SIDE = 4096;
     private static final int MAX_TEXTURE_PIXELS = 4 * 1024 * 1024;
     private static final int SMALL_TEXTURE_QUANTUM = 8;
@@ -199,7 +202,7 @@ public enum SvgMeshBackend {
             SvgStyle rootStyle = SvgStyle.root();
             ArrayList<SvgShape> shapes = new ArrayList<>();
             walk(root, new AffineTransform(), rootStyle, shapes);
-            return new SvgDoc(cacheKey, vb[0], vb[1], vb[2], vb[3], shapes);
+            return new SvgDoc(cacheKey, vb[0], vb[1], vb[2], vb[3], shapes, SvgGradients.parse(root));
         } catch (Exception e) {
             DebugLog.warn("[Combatant][SVG] Parse failed: %s", e.getMessage());
             return null;
@@ -260,7 +263,9 @@ public enum SvgMeshBackend {
                 if (path == null) return;
                 int winding = "evenodd".equalsIgnoreCase(style.fillRule) ? Path2D.WIND_EVEN_ODD : Path2D.WIND_NON_ZERO;
                 path.setWindingRule(winding);
-                out.add(new SvgShape(path, transform, style.copy(), winding));
+                var paintBounds = style.fillGradient != null || style.strokeGradient != null
+                        ? SvgGradients.objectBounds(path) : null;
+                out.add(new SvgShape(path, transform, style.copy(), winding, paintBounds));
             }
         }
     }
@@ -385,7 +390,7 @@ public enum SvgMeshBackend {
     }
 
     /**
-     * Solid FROM_FILE layers can be drawn directly only when whole-document compositing
+     * Admitted FROM_FILE layers can be drawn directly only when whole-document compositing
      * is not required. In particular, applying opacity or a source response to every
      * overlapping layer would not be equivalent to applying it once to the finished SVG.
      */
@@ -422,20 +427,71 @@ public enum SvgMeshBackend {
         for (SvgShape shape : doc.shapes) {
             AffineTransform tx = new AffineTransform(view);
             tx.concatenate(shape.transform);
-            int fill = SvgStyleUtil.resolvePaint(shape.style.fill, shape.style.fillOpacity,
-                    shape.style.groupOpacity, SvgRenderOptions.DEFAULT);
-            if ((fill >>> 24) != 0) {
-                layers.add(SvgVectorPlan.prepare(tx.createTransformedShape(shape.path), fill, flatness));
+            var fill = authoredPaint(doc, shape, false, tx, width, height, 1f);
+            if (fill.visible()) {
+                UiPaint paint = fill.nativePaint();
+                if (paint == null) return null;
+                layers.add(SvgVectorPlan.prepare(tx.createTransformedShape(shape.path), paint,
+                        paint.gradient() == null ? null : UiRect.of(0, 0, width, height), flatness));
                 if (!SvgVectorPlan.withinBudget(layers)) return null;
             }
-            int stroke = SvgStyleUtil.resolvePaint(shape.style.stroke, shape.style.strokeOpacity,
-                    shape.style.groupOpacity, SvgRenderOptions.DEFAULT);
-            if ((stroke >>> 24) != 0 && shape.style.strokeWidth > 0f) {
-                layers.add(SvgVectorPlan.prepare(strokeShape(shape, tx), stroke, flatness));
-                if (!SvgVectorPlan.withinBudget(layers)) return null;
+            if (shape.style.strokeWidth > 0f) {
+                var stroke = authoredPaint(doc, shape, true, tx, width, height, 1f);
+                if (stroke.visible()) {
+                    UiPaint paint = stroke.nativePaint();
+                    if (paint == null) return null;
+                    layers.add(SvgVectorPlan.prepare(strokeShape(shape, tx), paint,
+                            paint.gradient() == null ? null : UiRect.of(0, 0, width, height), flatness));
+                    if (!SvgVectorPlan.withinBudget(layers)) return null;
+                }
             }
         }
         return SvgVectorPlan.finish(layers, width, height);
+    }
+
+    /**
+     * Resolves the shape's source paint in origin-relative viewport coordinates. Unsupported
+     * gradient servers use an explicitly authored solid fallback (or no paint), never a
+     * guessed color. Fill and stroke share the original path's object bounding box.
+     */
+    private static SvgGradients.Bound authoredPaint(SvgDoc doc, SvgShape shape, boolean stroke,
+                                                   AffineTransform tx, double width, double height, float alpha) {
+        SvgStyle style = shape.style;
+        Integer color = stroke ? style.stroke : style.fill;
+        String id = stroke ? style.strokeGradient : style.fillGradient;
+        float channel = stroke ? style.strokeOpacity : style.fillOpacity;
+        float opacity = clamp01(channel * style.groupOpacity * alpha);
+        if (id != null && opacity > 0f) {
+            var definition = doc.gradients.get(id);
+            if (definition != null) {
+                try {
+                    return definition.bind(new Rectangle2D.Double(doc.vx, doc.vy, doc.vw, doc.vh),
+                            shape.paintBounds, tx, width, height, opacity);
+                } catch (IllegalArgumentException ex) {
+                    DebugLog.warnOnce("svg.gradient.bind." + doc.cacheKey + ":" + id,
+                            "[SVG] Unsupported gradient binding; using authored fallback: " + ex.getMessage());
+                }
+            } else {
+                DebugLog.warnOnce("svg.gradient.reference." + doc.cacheKey + ":" + id,
+                        "[SVG] Unresolved or unsupported local gradient; using authored fallback");
+            }
+        }
+        return SvgGradients.Bound.solid(color == null ? 0 : SvgGradients.scaleAlpha(color, opacity));
+    }
+
+    /** Applies existing override/gradient-mask semantics to the source alpha of a referenced paint. */
+    private static SvgGradients.Bound referencedPaint(SvgDoc doc, SvgShape shape, boolean stroke,
+                                                      AffineTransform tx, double width, double height,
+                                                      SvgRenderOptions options, boolean overrideMask) {
+        var source = authoredPaint(doc, shape, stroke, tx, width, height, options.alpha());
+        if (!source.visible() || options.colorMode() == SvgColorMode.FROM_FILE) return source;
+        if (options.colorMode() == SvgColorMode.OVERRIDE) {
+            int replacement = overrideMask ? 0xFFFFFFFF : options.overrideArgb();
+            return new SvgGradients.Bound(null, (x, y) -> SvgGradients.scaleAlpha(replacement,
+                    (source.sampler().argb(x, y) >>> 24) / 255f), true);
+        }
+        return new SvgGradients.Bound(null, (x, y) -> gradientColor(options,
+                source.sampler().argb(x, y), x, y, width, height), true);
     }
 
     private static @Nullable CompiledTexture getOrRasterize(SvgDoc doc,
@@ -554,7 +610,7 @@ public enum SvgMeshBackend {
                 for (SvgShape shape : doc.shapes) {
                     AffineTransform tx = new AffineTransform(view);
                     tx.concatenate(shape.transform);
-                    paintShape(g, shape, tx, rasterOptions, overrideMask, texW, texH);
+                    paintShape(g, doc, shape, tx, rasterOptions, overrideMask, texW, texH);
                 }
             } finally {
                 g.dispose();
@@ -574,7 +630,7 @@ public enum SvgMeshBackend {
     }
 
     private static void paintShape(Graphics2D g,
-                                   SvgShape shape,
+                                   SvgDoc doc, SvgShape shape,
                                    AffineTransform tx,
                                    SvgRenderOptions options,
                                    boolean overrideMask,
@@ -582,25 +638,40 @@ public enum SvgMeshBackend {
                                    int viewportH) {
         Shape transformed = tx.createTransformedShape(shape.path);
         boolean gradient = options.colorMode() == SvgColorMode.GRADIENT_LINEAR;
-        int fill = overrideMask || gradient
-                ? resolveMaskPaint(shape.style.fill, shape.style.fillOpacity, shape.style.groupOpacity, options.alpha())
-                : SvgStyleUtil.resolvePaint(shape.style.fill, shape.style.fillOpacity, shape.style.groupOpacity, options);
-        if (((fill >>> 24) & 0xFF) > 0) {
-            if (gradient) g.setPaint(linearGradientPaint(options, viewportW, viewportH, fill));
-            else g.setColor(new Color(fill, true));
-            g.fill(transformed);
+        if (shape.style.fillGradient != null) {
+            var paint = referencedPaint(doc, shape, false, tx, viewportW, viewportH, options, overrideMask);
+            if (paint.visible()) {
+                g.setPaint(SvgGradients.awtPaint(paint.sampler()));
+                g.fill(transformed);
+            }
+        } else {
+            int fill = overrideMask || gradient
+                    ? resolveMaskPaint(shape.style.fill, shape.style.fillOpacity, shape.style.groupOpacity, options.alpha())
+                    : SvgStyleUtil.resolvePaint(shape.style.fill, shape.style.fillOpacity, shape.style.groupOpacity, options);
+            if ((fill >>> 24) != 0) {
+                if (gradient) g.setPaint(linearGradientPaint(options, viewportW, viewportH, fill));
+                else g.setColor(new Color(fill, true));
+                g.fill(transformed);
+            }
         }
 
-        int stroke = overrideMask || gradient
-                ? resolveMaskPaint(shape.style.stroke, shape.style.strokeOpacity, shape.style.groupOpacity, options.alpha())
-                : SvgStyleUtil.resolvePaint(shape.style.stroke, shape.style.strokeOpacity, shape.style.groupOpacity, options);
-        if (((stroke >>> 24) & 0xFF) <= 0) return;
-
         if (!(shape.style.strokeWidth > 0.0f)) return;
-        Shape stroked = strokeShape(shape, tx);
-        if (gradient) g.setPaint(linearGradientPaint(options, viewportW, viewportH, stroke));
-        else g.setColor(new Color(stroke, true));
-        g.fill(stroked);
+        if (shape.style.strokeGradient != null) {
+            var paint = referencedPaint(doc, shape, true, tx, viewportW, viewportH, options, overrideMask);
+            if (paint.visible()) {
+                g.setPaint(SvgGradients.awtPaint(paint.sampler()));
+                g.fill(strokeShape(shape, tx));
+            }
+        } else {
+            int stroke = overrideMask || gradient
+                    ? resolveMaskPaint(shape.style.stroke, shape.style.strokeOpacity, shape.style.groupOpacity, options.alpha())
+                    : SvgStyleUtil.resolvePaint(shape.style.stroke, shape.style.strokeOpacity, shape.style.groupOpacity, options);
+            if ((stroke >>> 24) != 0) {
+                if (gradient) g.setPaint(linearGradientPaint(options, viewportW, viewportH, stroke));
+                else g.setColor(new Color(stroke, true));
+                g.fill(strokeShape(shape, tx));
+            }
+        }
     }
 
     private static int resolveMaskPaint(Integer paint, float channelOpacity, float groupOpacity, float alpha) {
@@ -796,43 +867,96 @@ public enum SvgMeshBackend {
                                                     double height,
                                                     SvgRenderOptions options) {
         ArrayList<UiSvgQuad> quads = new ArrayList<>(512);
-        QuadSink sink = (x, y, w, h, argb) -> quads.add(new UiSvgQuad(x, y, w, h, argb));
+        boolean referenced = doc.shapes.stream().anyMatch(shape -> shape.style.fillGradient != null
+                || shape.style.strokeGradient != null);
+        QuadSink sink = (x, y, w, h, argb) -> {
+            if (referenced && quads.size() >= MAX_GRADIENT_SCAN_QUADS) throw new GradientScanBudget();
+            quads.add(new UiSvgQuad(x, y, w, h, argb));
+        };
 
         AffineTransform view = new AffineTransform();
         view.scale(width / doc.vw, height / doc.vh);
         view.translate(-doc.vx, -doc.vy);
 
-        for (SvgShape shape : doc.shapes) {
-            AffineTransform tx = new AffineTransform(view);
-            tx.concatenate(shape.transform);
-            drawShape(shape, tx, width, height, options, sink);
+        try {
+            for (SvgShape shape : doc.shapes) {
+                AffineTransform tx = new AffineTransform(view);
+                tx.concatenate(shape.transform);
+                drawShape(doc, shape, tx, width, height, options, sink);
+            }
+        } catch (GradientScanBudget ex) {
+            DebugLog.warnOnce("svg.gradient.scan." + doc.cacheKey,
+                    "[SVG] No-texture gradient fallback exceeded its quad budget; rejecting complete draw");
+            return new CompiledGeometry(List.of());
         }
-
         return new CompiledGeometry(quads);
     }
 
-    private static void drawShape(SvgShape shape, AffineTransform tx, double viewportW, double viewportH, SvgRenderOptions options, QuadSink sink) {
+    private static void drawShape(SvgDoc doc, SvgShape shape, AffineTransform tx, double viewportW, double viewportH, SvgRenderOptions options, QuadSink sink) {
         Shape transformed = tx.createTransformedShape(shape.path);
-        int fill = SvgStyleUtil.resolvePaint(shape.style.fill, shape.style.fillOpacity, shape.style.groupOpacity, options);
-        if (((fill >>> 24) & 0xFF) > 0) {
-            if (options.colorMode() == SvgColorMode.GRADIENT_LINEAR) {
-                fillShapeGradient(transformed, shape.windingRule, fill, options.curveFlatness(), viewportW, viewportH, options, sink);
-            } else {
-                fillShape(transformed, shape.windingRule, fill, options.curveFlatness(), sink);
+        if (shape.style.fillGradient != null) {
+            fillReferenced(transformed, referencedPaint(doc, shape, false, tx, viewportW, viewportH, options, false),
+                    viewportW, viewportH, options.curveFlatness(), sink);
+        } else {
+            int fill = SvgStyleUtil.resolvePaint(shape.style.fill, shape.style.fillOpacity, shape.style.groupOpacity, options);
+            if ((fill >>> 24) != 0) {
+                if (options.colorMode() == SvgColorMode.GRADIENT_LINEAR) {
+                    fillShapeGradient(transformed, shape.windingRule, fill, options.curveFlatness(), viewportW, viewportH, options, sink);
+                } else {
+                    fillShape(transformed, shape.windingRule, fill, options.curveFlatness(), sink);
+                }
             }
         }
 
-        int stroke = SvgStyleUtil.resolvePaint(shape.style.stroke, shape.style.strokeOpacity, shape.style.groupOpacity, options);
-        if (((stroke >>> 24) & 0xFF) <= 0) return;
-
         if (!(shape.style.strokeWidth > 0.0f)) return;
-        Shape stroked = strokeShape(shape, tx);
-        if (options.colorMode() == SvgColorMode.GRADIENT_LINEAR) {
-            fillShapeGradient(stroked, Path2D.WIND_NON_ZERO, stroke, options.curveFlatness(), viewportW, viewportH, options, sink);
+        if (shape.style.strokeGradient != null) {
+            fillReferenced(strokeShape(shape, tx),
+                    referencedPaint(doc, shape, true, tx, viewportW, viewportH, options, false),
+                    viewportW, viewportH, options.curveFlatness(), sink);
         } else {
-            fillShape(stroked, Path2D.WIND_NON_ZERO, stroke, options.curveFlatness(), sink);
+            int stroke = SvgStyleUtil.resolvePaint(shape.style.stroke, shape.style.strokeOpacity, shape.style.groupOpacity, options);
+            if ((stroke >>> 24) == 0) return;
+            Shape stroked = strokeShape(shape, tx);
+            if (options.colorMode() == SvgColorMode.GRADIENT_LINEAR) {
+                fillShapeGradient(stroked, Path2D.WIND_NON_ZERO, stroke, options.curveFlatness(), viewportW, viewportH, options, sink);
+            } else {
+                fillShape(stroked, Path2D.WIND_NON_ZERO, stroke, options.curveFlatness(), sink);
+            }
         }
     }
+
+    /**
+     * Legacy no-texture scan fallback for referenced paint. Clip to the document and sample
+     * each at-most-one-logical-pixel span rather than coloring a whole row at its midpoint.
+     * Budget failures discard the complete compiled geometry, never just remaining layers.
+     */
+    private static void fillReferenced(Shape shape, SvgGradients.Bound paint, double width, double height,
+                                       float flatness, QuadSink sink) {
+        if (!paint.visible()) return;
+        if (!Double.isFinite(width) || !Double.isFinite(height)
+                || Math.abs(width) > 32768 || Math.abs(height) > 32768
+                || Math.abs(width * height) > MAX_GRADIENT_SCAN_QUADS) throw new GradientScanBudget();
+        var area = new Area(shape);
+        area.intersect(new Area(new Rectangle2D.Double(Math.min(0, width), Math.min(0, height),
+                Math.abs(width), Math.abs(height))));
+        var nativePaint = paint.nativePaint();
+        if (nativePaint != null && nativePaint.isSolid()) {
+            fillShape(area, Path2D.WIND_NON_ZERO, nativePaint.solidColor(), flatness, sink);
+            return;
+        }
+        fillShape(area, Path2D.WIND_NON_ZERO, -1, flatness, (x, y, w, h, ignored) -> {
+            double end = x + w;
+            for (double left = x; left < end; ) {
+                double right = Math.min(end, Math.floor(left) + 1);
+                int color = paint.sampler().argb((left + right) * .5, y + h * .5);
+                // Transparent spans still count against the same bounded scan budget.
+                sink.quad(left, y, right - left, h, color);
+                left = right;
+            }
+        });
+    }
+
+    private static final class GradientScanBudget extends RuntimeException {}
 
     /** Expand stroke in SVG user space before the full affine map, including anisotropic scale. */
     private static Shape strokeShape(SvgShape shape, AffineTransform tx) {
@@ -997,10 +1121,12 @@ public enum SvgMeshBackend {
         void quad(double x, double y, double w, double h, int argb);
     }
 
-    private record SvgDoc(String cacheKey, double vx, double vy, double vw, double vh, List<SvgShape> shapes) {
+    private record SvgDoc(String cacheKey, double vx, double vy, double vw, double vh, List<SvgShape> shapes,
+                          Map<String, SvgGradients.Definition> gradients) {
     }
 
-    private record SvgShape(Path2D.Double path, AffineTransform transform, SvgStyle style, int windingRule) {
+    private record SvgShape(Path2D.Double path, AffineTransform transform, SvgStyle style, int windingRule,
+                            @Nullable Rectangle2D paintBounds) {
     }
 
     private record Edge(double x1, double y1, double x2, double y2, int wind) {

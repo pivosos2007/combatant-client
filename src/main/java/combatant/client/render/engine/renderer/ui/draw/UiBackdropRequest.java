@@ -7,6 +7,8 @@
 
 package combatant.client.render.engine.renderer.ui.draw;
 import combatant.client.render.engine.ui.geometry.UiRect;
+import combatant.client.render.engine.ui.effect.UiContentBlur;
+import java.util.Objects;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -22,7 +24,14 @@ public record UiBackdropRequest(SceneSource sceneSource,
                                 BlurParameters uiBlur,
                                 float sceneMix,
                                 float uiMix,
-                                @Nullable UiRect captureBounds) {
+                                @Nullable UiRect captureBounds,
+                                @Nullable UiContentBlur spatialBackdrop) {
+    /** Creates a request using the existing scalar blur profile. */
+    public UiBackdropRequest(SceneSource sceneSource, UiUnderlayMode uiUnderlayMode,
+                             BlurParameters sceneBlur, BlurParameters uiBlur,
+                             float sceneMix, float uiMix, @Nullable UiRect captureBounds) {
+        this(sceneSource, uiUnderlayMode, sceneBlur, uiBlur, sceneMix, uiMix, captureBounds, null);
+    }
     public static final UiBackdropRequest NONE = new UiBackdropRequest(
             SceneSource.NONE,
             UiUnderlayMode.NONE,
@@ -41,6 +50,10 @@ public record UiBackdropRequest(SceneSource sceneSource,
         sceneMix = clamp01(sceneMix);
         uiMix = clamp01(uiMix);
         if (captureBounds != null && captureBounds.empty()) captureBounds = null;
+        if (spatialBackdrop != null && (!spatialBackdrop.active()
+                || (sceneSource != SceneSource.CURRENT_TARGET && sceneSource != SceneSource.CAPTURED_SCENE)
+                || uiUnderlayMode != UiUnderlayMode.NONE || sceneBlur.enabled() || uiBlur.enabled()))
+            throw new IllegalArgumentException("Spatial backdrop requires one active scene-only filter");
 
         if (sceneSource == SceneSource.NONE) {
             sceneBlur = BlurParameters.NONE;
@@ -55,6 +68,15 @@ public record UiBackdropRequest(SceneSource sceneSource,
         } else if (!uiBlur.enabled()) {
             uiBlur = sceneBlur.enabled() ? sceneBlur : BlurParameters.defaults();
         }
+    }
+
+    /**
+     * Creates a scene-only spatial request. Full-frame sampling is independent of the final shape
+     * bounds and must not be included in the scalar blur pyramid demand.
+     */
+    public static UiBackdropRequest spatialBlur(SceneSource source, @Nullable UiRect bounds, UiContentBlur filter) {
+        return new UiBackdropRequest(source, UiUnderlayMode.NONE, BlurParameters.NONE,
+                BlurParameters.NONE, 1f, 0f, bounds, Objects.requireNonNull(filter));
     }
 
     /** Blurs the accumulated color at the ordered draw boundary, including earlier UI. */
@@ -154,7 +176,7 @@ public record UiBackdropRequest(SceneSource sceneSource,
                 blur,
                 sceneMix,
                 mix,
-                captureBounds
+                captureBounds, spatialBackdrop
         );
     }
 
@@ -166,7 +188,7 @@ public record UiBackdropRequest(SceneSource sceneSource,
                 uiBlur,
                 sceneMix,
                 uiMix,
-                bounds
+                bounds, spatialBackdrop
         );
     }
 
@@ -199,7 +221,8 @@ public record UiBackdropRequest(SceneSource sceneSource,
                 && sceneSource == other.sceneSource
                 && uiUnderlayMode == other.uiUnderlayMode
                 && sceneBlur.equals(other.sceneBlur)
-                && uiBlur.equals(other.uiBlur);
+                && uiBlur.equals(other.uiBlur)
+                && Objects.equals(spatialBackdrop, other.spatialBackdrop);
     }
 
     public enum SceneSource {

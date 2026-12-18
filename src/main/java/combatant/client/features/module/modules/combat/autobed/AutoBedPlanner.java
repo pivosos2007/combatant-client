@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.combat.autobed;
 
+import combatant.client.features.module.modules.combat.autobed.AutoBedInteractionUtil.BedPair;
 import combatant.client.util.combat.CombatBlockSearch;
 import combatant.client.util.combat.ExplosionDamageRules;
 import combatant.client.util.world.ExplosionDamageUtil;
@@ -15,50 +16,66 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
+import static combatant.client.features.module.modules.combat.autobed.AutoBedInteractionUtil.finite;
+
+/**
+ * Client-thread bed candidate planner. The blast always originates at the head,
+ * while either half may supply the interaction hit. Scan diagnostics belong to
+ * a single scan; evaluating one deferred candidate does not change them.
+ */
 public final class AutoBedPlanner {
     private static final float BED_POWER = 5.0f;
     private static final double TARGET_MAX_DISTANCE_SQ = 144.0;
-    private static final float MIN_RAW_DAMAGE = 1.5f;
+    private static final float MIN_MODELED_DAMAGE = 1.5f;
     private static final int MAX_PLACE_DAMAGE_EVALUATIONS = 64;
     private static final int MAX_EXISTING_DAMAGE_EVALUATIONS = 32;
     private static final double RANGE_MARGIN = 0.95;
     private static final Direction[] HORIZONTAL = {Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST};
 
-    private int lastScanned;
-    private int lastCandidates;
-    private int lastSafeCandidates;
-    private int lastSelfDamageRejects;
-
+    /**
+     * Scans local loaded cells and ranks a bounded shortlist of candidate pairs.
+     * @param context current module-owned planning context
+     * @param target captured target in the same level
+     * @param center finite search center in world coordinates
+     * @param range horizontal search radius in blocks
+     * @return best candidates and diagnostics for this scan only
+     */
     public ScanResult scan(Context context, LivingEntity target, Vec3 center, int range) {
-        lastScanned = 0;
-        lastCandidates = 0;
-        lastSafeCandidates = 0;
-        lastSelfDamageRejects = 0;
-
-        if (context == null || context.player() == null || context.level() == null || target == null || center == null) {
+        if (!validContext(context, target) || !finite(center)) {
             return new ScanResult(null, null, 0, 0, 0, 0);
         }
 
         Vec3 predictedTarget = context.resolvePredictedPosition(target, context.predictTicks());
         Vec3 eyes = context.player().getEyePosition();
+        if (!finite(predictedTarget) || !finite(eyes)) return new ScanResult(null, null, 0, 0, 0, 0);
         int horizontalRange = Math.max(1, range);
         int verticalRange = Math.min(horizontalRange, 3);
 
+        ScanStats stats = new ScanStats();
         List<CandidateShell> placeShells = new ArrayList<>();
         List<CandidateShell> existingShells = new ArrayList<>();
+        Set<BlockPos> seenHeads = new HashSet<>();
         CombatBlockSearch.forEachSphere(center, horizontalRange, verticalRange, (x, y, z) -> {
             BlockPos pos = new BlockPos(x, y, z);
-            lastScanned++;
-            collectExistingShell(context, pos, predictedTarget, eyes, existingShells);
-            collectPlaceShells(context, pos, predictedTarget, eyes, placeShells);
+            stats.scanned++;
+            BedPair pair = AutoBedInteractionUtil.resolveBedPair(context.level(), pos);
+            if (pair != null && seenHeads.add(pair.headPos())) {
+                CandidateShell shell = collectShell(context, pair, predictedTarget, eyes, true);
+                if (shell != null) existingShells.add(shell);
+            }
+            for (Direction facing : HORIZONTAL) {
+                CandidateShell shell = collectPlaceShell(context, pos, facing, predictedTarget, eyes);
+                if (shell != null) placeShells.add(shell);
+            }
         });
 
         Comparator<CandidateShell> byPotential = Comparator
@@ -69,243 +86,166 @@ public final class AutoBedPlanner {
         placeShells.sort(byPotential);
         existingShells.sort(byPotential);
 
-        List<AutoBedData> place = evaluateShells(context, target, placeShells, MAX_PLACE_DAMAGE_EVALUATIONS);
-        List<AutoBedData> explode = evaluateShells(context, target, existingShells, MAX_EXISTING_DAMAGE_EVALUATIONS);
-
-        AutoBedData bestPlace = ExplosionDamageRules.selectBest(
-                place,
-                target,
-                context.minDamage(),
-                context.faceplaceHealth()
-        );
-        AutoBedData bestExplode = ExplosionDamageRules.selectBest(
-                explode,
-                target,
-                context.minDamage(),
-                context.faceplaceHealth()
-        );
-        return new ScanResult(bestPlace, bestExplode, lastScanned, lastCandidates, lastSafeCandidates, lastSelfDamageRejects);
+        List<AutoBedData> place = evaluateShells(context, target, placeShells, MAX_PLACE_DAMAGE_EVALUATIONS, stats);
+        List<AutoBedData> explode = evaluateShells(context, target, existingShells, MAX_EXISTING_DAMAGE_EVALUATIONS, stats);
+        AutoBedData bestPlace = ExplosionDamageRules.selectBest(place, target, context.minDamage(), context.faceplaceHealth());
+        AutoBedData bestExplode = ExplosionDamageRules.selectBest(explode, target, context.minDamage(), context.faceplaceHealth());
+        return new ScanResult(bestPlace, bestExplode, stats.scanned, stats.candidates,
+                stats.safeCandidates, stats.selfDamageRejects);
     }
 
+    /**
+     * Re-evaluates the same ordered pair using current geometry and damage.
+     * @param context current module-owned context
+     * @param previous candidate, not an authorization to use cached values
+     * @param target captured current target
+     * @return a fresh candidate of the same kind or null
+     */
     public AutoBedData evaluate(Context context, AutoBedData previous, LivingEntity target) {
-        if (previous == null) return null;
+        if (previous == null || previous.footPos() == null || previous.headPos() == null
+                || previous.facing() == null || !validContext(context, target)) return null;
         if (previous.existingBed()) {
-            CandidateShell existing = collectExistingShell(context, previous.interactPos(), target);
-            return evaluateShell(context, target, existing);
+            AutoBedData current = evaluateExisting(context, previous.headPos(), target);
+            return current != null && previous.footPos().equals(current.footPos())
+                    && previous.headPos().equals(current.headPos()) && previous.facing() == current.facing()
+                    ? current : null;
         }
-        CandidateShell place = collectPlaceShell(context, previous.footPos(), previous.facing(), target);
-        return evaluateShell(context, target, place);
+        CandidateShell place = collectPlaceShell(context, previous.footPos(), previous.facing(),
+                context.resolvePredictedPosition(target, context.predictTicks()), context.player().getEyePosition());
+        return place != null && place.pair().headPos().equals(previous.headPos())
+                ? evaluateShell(context, target, place, null) : null;
     }
 
-    private CandidateShell collectExistingShell(Context context, BlockPos pos, LivingEntity target) {
-        if (context == null || context.player() == null || context.level() == null || target == null || pos == null) return null;
-        Vec3 predictedTarget = context.resolvePredictedPosition(target, context.predictTicks());
-        return collectExistingShell(context, pos, predictedTarget, context.player().getEyePosition());
+    /**
+     * Evaluates a complete existing bed from either half; its hit may be on the other half.
+     * @param context current planning context
+     * @param pos one locally observed bed cell
+     * @param target captured current target
+     * @return a fresh candidate, or null if pair, reach or damage admission fails
+     */
+    public AutoBedData evaluateExisting(Context context, BlockPos pos, LivingEntity target) {
+        if (!validContext(context, target)) return null;
+        BedPair pair = AutoBedInteractionUtil.resolveBedPair(context.level(), pos);
+        if (pair == null) return null;
+        CandidateShell shell = collectShell(context, pair,
+                context.resolvePredictedPosition(target, context.predictTicks()), context.player().getEyePosition(), true);
+        return evaluateShell(context, target, shell, null);
     }
 
-    private CandidateShell collectPlaceShell(Context context, BlockPos footPos, Direction facing, LivingEntity target) {
-        if (context == null || context.player() == null || context.level() == null || target == null || footPos == null || facing == null) return null;
-        Vec3 predictedTarget = context.resolvePredictedPosition(target, context.predictTicks());
-        return collectPlaceShell(context, footPos, facing, predictedTarget, context.player().getEyePosition());
+    private static boolean validContext(Context context, LivingEntity target) {
+        if (context == null || context.player() == null || context.level() == null || target == null
+                || target != context.target() || !target.isAlive() || target.isRemoved()
+                || target.level() != context.level() || context.player().level() != context.level()) return false;
+        return Float.isFinite(context.placeRange()) && context.placeRange() >= 0
+                && Float.isFinite(context.minDamage()) && Float.isFinite(context.faceplaceHealth())
+                && Float.isFinite(context.maxSelfDamage())
+                && Float.isFinite(ExplosionDamageRules.health(target))
+                && Float.isFinite(ExplosionDamageRules.health(context.player()))
+                && finite(context.resolvePredictedPosition(context.player(), context.selfPredictTicks()));
     }
 
-    private void collectExistingShell(Context context,
-                                      BlockPos pos,
-                                      Vec3 predictedTarget,
-                                      Vec3 eyes,
-                                      List<CandidateShell> out) {
-        CandidateShell shell = collectExistingShell(context, pos, predictedTarget, eyes);
-        if (shell != null) out.add(shell);
-    }
-
-    private CandidateShell collectExistingShell(Context context,
-                                                BlockPos pos,
-                                                Vec3 predictedTarget,
-                                                Vec3 eyes) {
-        LocalPlayer player = context.player();
-        ClientLevel level = context.level();
-        if (player == null || level == null || pos == null || predictedTarget == null || eyes == null) return null;
-        if (!level.isInWorldBounds(pos)) return null;
-
-        BlockState state = level.getBlockState(pos);
-        if (!AutoBedInteractionUtil.isBedBlock(state)) return null;
-
-        BlockPos footPos = AutoBedInteractionUtil.resolveFootPos(state, pos);
-        BlockPos headPos = AutoBedInteractionUtil.resolveHeadPos(state, pos);
-        Direction facing = AutoBedInteractionUtil.bedFacing(state);
-        if (footPos == null || headPos == null || facing == null) return null;
-
-        Vec3 explosionVec = AutoBedInteractionUtil.bedExplosionVec(pos);
-        return collectShell(context, footPos, headPos, facing, pos, explosionVec, predictedTarget, eyes, true);
-    }
-
-    private void collectPlaceShells(Context context,
-                                    BlockPos footPos,
-                                    Vec3 predictedTarget,
-                                    Vec3 eyes,
-                                    List<CandidateShell> out) {
-        for (Direction facing : HORIZONTAL) {
-            CandidateShell shell = collectPlaceShell(context, footPos, facing, predictedTarget, eyes);
-            if (shell != null) out.add(shell);
-        }
-    }
-
-    private CandidateShell collectPlaceShell(Context context,
-                                             BlockPos footPos,
-                                             Direction facing,
-                                             Vec3 predictedTarget,
-                                             Vec3 eyes) {
-        if (context == null || context.level() == null || footPos == null || facing == null) return null;
+    private CandidateShell collectPlaceShell(Context context, BlockPos footPos, Direction facing,
+                                             Vec3 predictedTarget, Vec3 eyes) {
+        if (footPos == null || facing == null || !facing.getAxis().isHorizontal()
+                || !context.canPlanFacing(facing)) return null;
         BlockPos headPos = footPos.relative(facing);
-        if (!AutoBedInteractionUtil.canPlaceBedAt(context.level(), footPos, headPos)) {
-            return null;
-        }
-
-        Vec3 footExplosion = AutoBedInteractionUtil.bedExplosionVec(footPos);
-        Vec3 headExplosion = AutoBedInteractionUtil.bedExplosionVec(headPos);
-        float footEstimate = estimateMaxPreArmorDamage(predictedTarget, footExplosion);
-        float headEstimate = estimateMaxPreArmorDamage(predictedTarget, headExplosion);
-        BlockPos interactPos = footEstimate >= headEstimate ? footPos : headPos;
-        Vec3 explosionVec = footEstimate >= headEstimate ? footExplosion : headExplosion;
-        return collectShell(context, footPos, headPos, facing, interactPos, explosionVec, predictedTarget, eyes, false);
+        if (!AutoBedInteractionUtil.canPlaceBedAt(context.level(), footPos, headPos)) return null;
+        return collectShell(context, new BedPair(footPos, headPos, facing), predictedTarget, eyes, false);
     }
 
-    private CandidateShell collectShell(Context context,
-                                        BlockPos footPos,
-                                        BlockPos headPos,
-                                        Direction facing,
-                                        BlockPos interactPos,
-                                        Vec3 explosionVec,
-                                        Vec3 predictedTarget,
-                                        Vec3 eyes,
+    private CandidateShell collectShell(Context context, BedPair pair, Vec3 predictedTarget, Vec3 eyes,
                                         boolean existingBed) {
-        if (context == null || context.player() == null || context.level() == null || footPos == null || headPos == null
-                || facing == null || interactPos == null || explosionVec == null || predictedTarget == null || eyes == null) {
-            return null;
-        }
-        ClientLevel level = context.level();
-        if (!level.isInWorldBounds(footPos) || !level.isInWorldBounds(headPos) || !level.isInWorldBounds(interactPos)) {
-            return null;
-        }
-
+        if (pair == null || !finite(predictedTarget) || !finite(eyes)) return null;
+        Vec3 explosionVec = AutoBedInteractionUtil.bedExplosionVec(pair.headPos());
         double targetDistanceSq = predictedTarget.distanceToSqr(explosionVec);
-        if (targetDistanceSq > TARGET_MAX_DISTANCE_SQ) {
-            return null;
-        }
+        if (!Double.isFinite(targetDistanceSq) || targetDistanceSq > TARGET_MAX_DISTANCE_SQ) return null;
 
-        double quickRange = Math.max(0.0f, context.placeRange()) + RANGE_MARGIN;
-        double eyeDistanceSq = eyes.distanceToSqr(existingBed ? explosionVec : AutoBedInteractionUtil.bedPairCenter(footPos, headPos));
-        if (eyeDistanceSq > quickRange * quickRange) {
-            return null;
-        }
+        double quickRange = context.placeRange() + RANGE_MARGIN;
+        // The clicked half need not be the explosion origin. Exact point and support
+        // reach are checked by the interaction helpers after shortlist ranking.
+        double eyeDistanceSq = Math.min(eyes.distanceToSqr(Vec3.atCenterOf(pair.footPos())),
+                eyes.distanceToSqr(explosionVec));
+        if (!Double.isFinite(eyeDistanceSq) || eyeDistanceSq > quickRange * quickRange) return null;
 
-        float estimatedDamage = estimateMaxPreArmorDamage(predictedTarget, explosionVec);
-        if (estimatedDamage < MIN_RAW_DAMAGE) {
-            return null;
-        }
-        if (!(ExplosionDamageRules.shouldOverrideMinDamage(context.target(), estimatedDamage, context.faceplaceHealth())
-                || estimatedDamage > context.minDamage())) {
-            return null;
-        }
-
-        return new CandidateShell(footPos, headPos, facing, interactPos, explosionVec, existingBed, targetDistanceSq, eyeDistanceSq, estimatedDamage);
+        // This estimate is a ranking hint, not a proven upper bound in the damage model.
+        // In particular difficulty can increase the actual damage.
+        float estimatedDamage = estimateDamageForRanking(predictedTarget, explosionVec);
+        return new CandidateShell(pair, explosionVec, existingBed, targetDistanceSq, eyeDistanceSq, estimatedDamage);
     }
 
-    private List<AutoBedData> evaluateShells(Context context,
-                                             LivingEntity target,
-                                             List<CandidateShell> shells,
-                                             int maxDamageEvaluations) {
+    private List<AutoBedData> evaluateShells(Context context, LivingEntity target, List<CandidateShell> shells,
+                                             int maxDamageEvaluations, ScanStats stats) {
         List<AutoBedData> out = new ArrayList<>();
-        if (shells == null || shells.isEmpty()) return out;
-
-        int evaluated = 0;
-        int limit = Math.max(1, maxDamageEvaluations);
-        for (CandidateShell shell : shells) {
-            if (shell == null) continue;
-            if (evaluated++ >= limit) break;
-            AutoBedData data = evaluateShell(context, target, shell);
-            if (data == null) continue;
-            out.add(data);
+        int count = Math.min(shells.size(), maxDamageEvaluations);
+        for (int i = 0; i < count; i++) {
+            AutoBedData data = evaluateShell(context, target, shells.get(i), stats);
+            if (data != null) out.add(data);
         }
         return out;
     }
 
-    private AutoBedData evaluateShell(Context context, LivingEntity target, CandidateShell shell) {
-        if (context == null || target == null || shell == null) return null;
+    private AutoBedData evaluateShell(Context context, LivingEntity target, CandidateShell shell, ScanStats stats) {
+        if (shell == null) return null;
         LocalPlayer player = context.player();
-        if (player == null) return null;
-
-        float damage = ExplosionDamageUtil.getExplosionDamage(
-                target,
-                shell.explosionVec(),
-                BED_POWER,
-                context.predictTicks(),
-                false
-        );
-        if (damage < MIN_RAW_DAMAGE) return null;
+        BedPair pair = shell.pair();
+        float damage = ExplosionDamageUtil.getExplosionDamageThroughClearedCells(target, shell.explosionVec(),
+                BED_POWER, context.predictTicks(), pair.footPos(), pair.headPos());
+        if (!validDamage(damage) || damage < MIN_MODELED_DAMAGE) return null;
         if (!(ExplosionDamageRules.shouldOverrideMinDamage(target, damage, context.faceplaceHealth())
-                || damage > context.minDamage())) {
-            return null;
-        }
-        lastCandidates++;
+                || damage > context.minDamage())) return null;
+        if (stats != null) stats.candidates++;
 
-        float selfDamage = ExplosionDamageUtil.getExplosionDamage(
-                player,
-                shell.explosionVec(),
-                BED_POWER,
-                context.selfPredictTicks(),
-                false
-        );
+        float selfDamage = ExplosionDamageUtil.getExplosionDamageThroughClearedCells(player, shell.explosionVec(),
+                BED_POWER, context.selfPredictTicks(), pair.footPos(), pair.headPos());
+        if (!validDamage(selfDamage)) return null;
         boolean overrideDamage = context.shouldOverrideMaxSelfDamage(damage, selfDamage);
         if (selfDamage > context.maxSelfDamage() && !overrideDamage) {
-            lastSelfDamageRejects++;
+            if (stats != null) stats.selfDamageRejects++;
             return null;
         }
-        if (!context.isSafe(damage, selfDamage, overrideDamage)) {
-            return null;
-        }
-
-        if (!shell.existingBed() && context.isBlockedByEntity(shell.footPos(), shell.headPos())) {
-            return null;
-        }
+        if (!context.isSafe(damage, selfDamage, overrideDamage)) return null;
 
         BlockHitResult placeInteract = null;
         if (!shell.existingBed()) {
-            placeInteract = context.getPlaceInteractResult(shell.footPos(), shell.headPos());
-            if (placeInteract == null) return null;
+            if (context.isBlockedByEntity(pair.footPos(), pair.headPos())) return null;
+            placeInteract = context.getPlaceInteractResult(pair.footPos(), pair.headPos());
+            if (!AutoBedInteractionUtil.validPlaceHit(context.level(), placeInteract, pair.footPos())) return null;
         }
 
-        BlockHitResult explodeInteract = context.getBedInteractResult(shell.interactPos());
-        if (explodeInteract == null) {
-            return null;
-        }
+        BlockHitResult explodeInteract = selectBedHit(player.getEyePosition(), pair.footPos(), pair.headPos(),
+                context.getBedInteractResult(pair.footPos()), context.getBedInteractResult(pair.headPos()));
+        if (explodeInteract == null) return null;
 
-        lastSafeCandidates++;
-        return new AutoBedData(
-                shell.footPos(),
-                shell.headPos(),
-                shell.facing(),
-                shell.interactPos(),
-                placeInteract,
-                explodeInteract,
-                shell.explosionVec(),
-                damage,
-                selfDamage,
-                overrideDamage,
-                shell.existingBed()
-        );
+        if (stats != null) stats.safeCandidates++;
+        return new AutoBedData(pair.footPos(), pair.headPos(), pair.facing(), explodeInteract.getBlockPos(),
+                placeInteract, explodeInteract, shell.explosionVec(), damage, selfDamage, overrideDamage, shell.existingBed());
     }
 
-    private static float estimateMaxPreArmorDamage(Vec3 entityPos, Vec3 explosionVec) {
-        if (entityPos == null || explosionVec == null) return 0.0f;
+    /** Chooses the nearer valid click, preferring the head on a tie; never changes the blast origin. */
+    static BlockHitResult selectBedHit(Vec3 eyes, BlockPos foot, BlockPos head,
+                                      BlockHitResult footHit, BlockHitResult headHit) {
+        if (!finite(eyes)) return null;
+        boolean footValid = AutoBedInteractionUtil.validHit(footHit, foot);
+        boolean headValid = AutoBedInteractionUtil.validHit(headHit, head);
+        if (!footValid) return headValid ? headHit : null;
+        if (!headValid) return footHit;
+        return eyes.distanceToSqr(footHit.getLocation()) < eyes.distanceToSqr(headHit.getLocation())
+                ? footHit : headHit;
+    }
+
+    static boolean validDamage(float damage) {
+        return Float.isFinite(damage) && damage >= 0.0f;
+    }
+
+    private static float estimateDamageForRanking(Vec3 entityPos, Vec3 explosionVec) {
         double explosionDiameter = BED_POWER * 2.0f;
         double distance = Math.sqrt(entityPos.distanceToSqr(explosionVec));
         if (distance > explosionDiameter) return 0.0f;
-        double distanceDecay = 1.0 - distance / explosionDiameter;
-        double impact = Math.max(0.0, distanceDecay);
+        double impact = Math.max(0.0, 1.0 - distance / explosionDiameter);
         return (float) (((impact * impact + impact) / 2.0) * 7.0 * explosionDiameter + 1.0);
     }
 
+    /** Supplies live module-owned geometry, target, prediction and damage policy on the client thread. */
     public interface Context {
         LocalPlayer player();
         ClientLevel level();
@@ -313,6 +253,8 @@ public final class AutoBedPlanner {
         Vec3 resolvePredictedPosition(LivingEntity entity, int ticks);
         BlockHitResult getPlaceInteractResult(BlockPos footPos, BlockPos headPos);
         BlockHitResult getBedInteractResult(BlockPos pos);
+        /** Whether the current rotation policy can plan this placement orientation. */
+        boolean canPlanFacing(Direction facing);
         boolean isBlockedByEntity(BlockPos footPos, BlockPos headPos);
         boolean shouldOverrideMaxSelfDamage(float damage, float selfDamage);
         boolean isSafe(float damage, float selfDamage, boolean overrideDamage);
@@ -324,26 +266,19 @@ public final class AutoBedPlanner {
         float placeRange();
     }
 
-    private record CandidateShell(
-            BlockPos footPos,
-            BlockPos headPos,
-            Direction facing,
-            BlockPos interactPos,
-            Vec3 explosionVec,
-            boolean existingBed,
-            double targetDistanceSq,
-            double eyeDistanceSq,
-            float estimatedDamage
-    ) {
+    private record CandidateShell(BedPair pair, Vec3 explosionVec, boolean existingBed,
+                                  double targetDistanceSq, double eyeDistanceSq, float estimatedDamage) {
     }
 
-    public record ScanResult(
-            AutoBedData bestPlace,
-            AutoBedData bestExplode,
-            int scanned,
-            int candidates,
-            int safeCandidates,
-            int selfDamageRejects
-    ) {
+    private static final class ScanStats {
+        int scanned;
+        int candidates;
+        int safeCandidates;
+        int selfDamageRejects;
+    }
+
+    /** Counts scan traversal, target-damage admission, fully usable candidates and max-self-damage refusals. */
+    public record ScanResult(AutoBedData bestPlace, AutoBedData bestExplode, int scanned,
+                             int candidates, int safeCandidates, int selfDamageRejects) {
     }
 }

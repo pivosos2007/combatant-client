@@ -15,10 +15,16 @@ import net.minecraft.world.phys.AABB;
  * Render-thread-owned section/cell index for Combatant world geometry.
  *
  * <p>Records spanning more than the configured number of sections are kept in a separate
- * large-object collection. World identity is compared by reference, and a change invalidates
- * the existing records.</p>
+ * large-object collection instead of being replicated in section buckets. World identity is
+ * compared by reference, and a change invalidates the existing registrations.</p>
+ *
+ * <p>All operations, including traversal callbacks, run synchronously on the owning render
+ * thread. Callers must not structurally modify the registry during a traversal. The registry
+ * retains payload references but does not manage or release their resources. Traversal order
+ * is unspecified.</p>
  */
 public final class SceneSpatialRegistry {
+    /** Default upper bound on the number of cells occupied by one indexed record. */
     public static final int DEFAULT_MAX_SECTIONS_PER_RECORD = 256;
 
     private final Long2ObjectOpenHashMap<SceneSpatialRecord> records = new Long2ObjectOpenHashMap<>();
@@ -34,12 +40,24 @@ public final class SceneSpatialRegistry {
         this(DEFAULT_MAX_SECTIONS_PER_RECORD);
     }
 
+    /**
+     * Creates an empty registry with the requested cell-membership limit.
+     *
+     * @param maxSectionsPerRecord positive maximum number of section memberships per record;
+     *                             larger records use the separate large-object collection
+     * @throws IllegalArgumentException if the limit is less than one
+     */
     public SceneSpatialRegistry(int maxSectionsPerRecord) {
         if (maxSectionsPerRecord < 1) throw new IllegalArgumentException("maxSectionsPerRecord must be positive");
         this.maxSectionsPerRecord = maxSectionsPerRecord;
     }
 
-    /** Clears stale records when Minecraft changes world/dimension instance. Identity is by reference. */
+    /**
+     * Drops registrations and advances the world epoch when the identity reference changes.
+     * Repeating the same reference, including null, leaves the current registry unchanged.
+     *
+     * @param identity world identity reference, or null
+     */
     public void beginWorld(Object identity) {
         if (worldIdentity == identity) return;
         clearInternal();
@@ -47,6 +65,17 @@ public final class SceneSpatialRegistry {
         worldEpoch++;
     }
 
+    /**
+     * Registers a payload and indexes its world-space bounds under a new handle.
+     * A payload may have multiple registrations; uniqueness is by handle, not payload identity.
+     *
+     * @param payload non-null caller-owned payload
+     * @param drawClass semantic draw class, or null for CUSTOM
+     * @param bounds finite, ordered world-space bounds with a representable bounding sphere
+     * @return positive registry-local handle valid until removal or a registry clear
+     * @throws IllegalArgumentException if the payload or bounds are invalid
+     * @throws IllegalStateException if no handle is available
+     */
     public long register(SceneSpatialPayload payload, SceneDrawClass drawClass, AABB bounds) {
         if (payload == null) throw new IllegalArgumentException("Spatial payload is required");
         long handle = allocateHandle();
@@ -56,15 +85,27 @@ public final class SceneSpatialRegistry {
         return handle;
     }
 
+    /**
+     * Replaces the bounds and rebuilds the cell or large-object membership of a live record.
+     * Invalid bounds or an unrepresentable bounding sphere leave its existing geometry and
+     * memberships unchanged. This guarantee does not cover failures while rebuilding the index.
+     *
+     * @param handle registry-local handle
+     * @param bounds replacement world-space bounds
+     * @return false if the handle is absent (bounds are not examined); true after reindexing
+     * @throws IllegalArgumentException if replacement bounds or their derived sphere are invalid
+     */
     public boolean updateBounds(long handle, AABB bounds) {
         SceneSpatialRecord record = records.get(handle);
         if (record == null) return false;
-        unindex(record);
+        // Validation must finish before the old memberships are removed.
         record.setBounds(bounds);
+        unindex(record);
         index(record);
         return true;
     }
 
+    /** Removes the registration and all memberships without closing the payload. */
     public boolean unregister(long handle) {
         SceneSpatialRecord record = records.remove(handle);
         if (record == null) return false;
@@ -72,10 +113,17 @@ public final class SceneSpatialRegistry {
         return true;
     }
 
+    /** Returns the live borrowed record, or null if the handle is not registered. */
     public SceneSpatialRecord record(long handle) {
         return records.get(handle);
     }
 
+    /**
+     * Visits occupied cells, excluding the separate large-object collection.
+     *
+     * @param visitor synchronous callback, or null for a no-op
+     * @return true if traversal completes; false if the visitor stops it
+     */
     public boolean visitSections(SceneSpatialSectionVisitor visitor) {
         if (visitor == null) return true;
         for (SectionBucket section : sections.values()) {
@@ -84,6 +132,12 @@ public final class SceneSpatialRegistry {
         return true;
     }
 
+    /**
+     * Visits records whose cell count exceeds the configured membership limit.
+     *
+     * @param visitor synchronous callback, or null for a no-op
+     * @return true if traversal completes; false if the visitor stops it
+     */
     public boolean visitLargeRecords(SceneSpatialVisitor visitor) {
         if (visitor == null) return true;
         for (int index = 0; index < largeRecords.size(); index++) {
@@ -92,6 +146,12 @@ public final class SceneSpatialRegistry {
         return true;
     }
 
+    /**
+     * Visits each registration once, independently of cell membership or visibility.
+     *
+     * @param visitor synchronous callback, or null for a no-op
+     * @return true if traversal completes; false if the visitor stops it
+     */
     public boolean visitAllRecords(SceneSpatialVisitor visitor) {
         if (visitor == null) return true;
         for (SceneSpatialRecord record : records.values()) {
@@ -100,6 +160,7 @@ public final class SceneSpatialRegistry {
         return true;
     }
 
+    /** Drops all registrations and advances the epoch, retaining the current world identity. */
     public void clear() {
         clearInternal();
         worldEpoch++;
@@ -109,15 +170,18 @@ public final class SceneSpatialRegistry {
     public int occupiedSectionCount() { return sections.size(); }
     public int largeObjectCount() { return largeRecords.size(); }
     public int maxSectionsPerRecord() { return maxSectionsPerRecord; }
+    /** Returns the registry invalidation counter, advanced by clear or a world-reference change. */
     public long worldEpoch() { return worldEpoch; }
     public Object worldIdentity() { return worldIdentity; }
 
+    /** Returns an immutable snapshot of the current logical index counts. */
     public SceneSpatialStatsSnapshot statsSnapshot() {
         return new SceneSpatialStatsSnapshot(
                 records.size(), sections.size(), largeRecords.size(), maxSectionsPerRecord, worldEpoch
         );
     }
 
+    /** Builds memberships for a record with no existing cell or large-object registration. */
     private void index(SceneSpatialRecord record) {
         record.sectionKeys.clear();
         record.largeObject = false;
@@ -156,6 +220,7 @@ public final class SceneSpatialRegistry {
         }
     }
 
+    /** Removes memberships using stored keys, independently of the record's current bounds. */
     private void unindex(SceneSpatialRecord record) {
         if (record.largeObject) {
             largeRecords.remove(record);
@@ -171,6 +236,7 @@ public final class SceneSpatialRegistry {
         record.sectionKeys.clear();
     }
 
+    /** Allocates a positive handle not currently registered, wrapping after Long.MAX_VALUE. */
     private long allocateHandle() {
         long start = nextHandle;
         do {
@@ -197,12 +263,14 @@ public final class SceneSpatialRegistry {
         return max > min ? Math.nextDown(max) : max;
     }
 
+    /** Multiplies cell counts without allowing overflow to bypass the large-object route. */
     private static long saturatedMultiply(long a, long b) {
         if (a <= 0L || b <= 0L) return 0L;
         if (a > Long.MAX_VALUE / b) return Long.MAX_VALUE;
         return a * b;
     }
 
+    /** Mutable occupied-cell storage; callbacks receive its read-only section interface. */
     private static final class SectionBucket implements SceneSpatialSection {
         private final long key;
         private final int x;
