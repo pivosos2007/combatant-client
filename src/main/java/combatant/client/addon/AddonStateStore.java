@@ -29,7 +29,13 @@ final class AddonStateStore {
             if (text == null) return new HashMap<>();
             State state = GSON.fromJson(text, State.class);
             if (state == null || state.enabled == null) return new HashMap<>();
-            return new HashMap<>(state.enabled);
+            Map<String, Boolean> enabled = new HashMap<>();
+            for (Map.Entry<String, Boolean> entry : state.enabled.entrySet()) {
+                if (entry.getKey() != null && entry.getValue() != null) {
+                    enabled.put(entry.getKey(), entry.getValue());
+                }
+            }
+            return enabled;
         } catch (Throwable ignored) {
             return new HashMap<>();
         }

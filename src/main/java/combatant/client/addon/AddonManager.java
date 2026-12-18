@@ -138,7 +138,6 @@ public enum AddonManager {
         init();
         List<AddonIssue> out = new ArrayList<>();
         for (AddonRegistration registration : ADDONS.values()) {
-            validateRegistration(registration);
             out.addAll(registration.issues);
         }
         if (out.isEmpty()) {
@@ -197,9 +196,9 @@ public enum AddonManager {
             if (!registration.initialized) {
                 initializeAddon(registration);
             } else {
-                resumeRuntimeContributions(registration);
                 resumeAddon(registration, "enabled by user");
                 if (registration.status != AddonStatus.ERROR) {
+                    resumeRuntimeContributions(registration);
                     registration.status = AddonStatus.ACTIVE;
                 }
             }
@@ -217,7 +216,9 @@ public enum AddonManager {
 
         suspendRuntimeContributions(registration);
         suspendAddon(registration, "disabled by user");
-        registration.status = AddonStatus.DISABLED;
+        if (registration.status != AddonStatus.ERROR) {
+            registration.status = AddonStatus.DISABLED;
+        }
         return true;
     }
 

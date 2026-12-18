@@ -17,6 +17,7 @@ import combatant.client.config.profile.ConfigProfileEntry;
 import combatant.client.config.profile.ConfigProfileMeta;
 import combatant.client.config.profile.ConfigProfileSnapshot;
 import combatant.client.config.profile.ConfigProfileType;
+import combatant.client.config.storage.StorageFiles;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -27,6 +28,7 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -233,5 +235,18 @@ class ConfigPersistenceTest {
         assertNotNull(root);
         assertEquals(3, root.get("known").getAsInt());
         assertEquals(42, root.getAsJsonObject("addonExtra").get("nested").getAsInt());
+    }
+
+    @Test
+    void storageFilesWriteAndReadUseValidatedAbsolutePath() throws IOException {
+        Path relative = Path.of("combatant-storage-write-test-" + Long.toHexString(System.nanoTime()) + ".properties");
+        try {
+            Properties properties = new Properties();
+            properties.setProperty("schema", "1");
+            StorageFiles.write(relative, properties);
+            assertEquals("1", StorageFiles.read(relative).getProperty("schema"));
+        } finally {
+            Files.deleteIfExists(relative);
+        }
     }
 }

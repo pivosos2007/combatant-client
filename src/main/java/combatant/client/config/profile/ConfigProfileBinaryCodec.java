@@ -36,7 +36,16 @@ public final class ConfigProfileBinaryCodec {
             writePayload(payload, snapshot.entries());
         }
 
-        byte[] payloadBytes = compress(payloadRaw.toByteArray());
+        byte[] rawPayload = payloadRaw.toByteArray();
+        if (rawPayload.length > MAX_DECOMPRESSED_PAYLOAD_BYTES) {
+            throw new IOException("Config profile payload exceeded limit of "
+                    + MAX_DECOMPRESSED_PAYLOAD_BYTES + " bytes");
+        }
+        byte[] payloadBytes = compress(rawPayload);
+        if (payloadBytes.length > MAX_PAYLOAD_LENGTH) {
+            throw new IOException("Config profile compressed payload exceeded limit of "
+                    + MAX_PAYLOAD_LENGTH + " bytes");
+        }
         CRC32 crc = new CRC32();
         crc.update(payloadBytes);
 
@@ -140,8 +149,14 @@ public final class ConfigProfileBinaryCodec {
     }
 
     private void writePayload(DataOutputStream out, List<ConfigProfileEntry> entries) throws IOException {
+        if (entries.size() > MAX_ENTRIES) {
+            throw new IOException("Config profile entry count exceeded limit of " + MAX_ENTRIES);
+        }
         ConfigProfileValueCodec.writeVarInt(out, entries.size());
         for (ConfigProfileEntry entry : entries) {
+            if (entry.values().size() > MAX_VALUES_PER_ENTRY) {
+                throw new IOException("Config profile value count exceeded limit of " + MAX_VALUES_PER_ENTRY);
+            }
             ConfigProfileValueCodec.writeString(out, entry.ownerId());
             ConfigProfileValueCodec.writeString(out, entry.displayName());
             ConfigProfileValueCodec.writeVarInt(out, entry.values().size());

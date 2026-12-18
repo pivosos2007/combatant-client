@@ -18,6 +18,7 @@ import combatant.client.render.engine.ui.material.UiGlassInteraction;
 // TODO: Derive material interaction signals from common hover, press, capture and focus state. Preserve existing ripple and material response without individual screen-owned copies.
 public final class UiMaterialInteractionState {
     private long previousNanos;
+    private boolean initialized;
     private float x = 0.5f, y = 0.5f, dx, dy, energy, pressed, opening;
     private float previousX, previousY, previousWidth, previousHeight;
     private boolean insideLast, pressedLast, dismissingLast;
@@ -61,7 +62,8 @@ public final class UiMaterialInteractionState {
         float ny = (pointerY - top) / height;
         // Bounding-box gate only: the GPU performs the exact analytic shape/SDF gate.
         boolean inside = nx >= 0f && nx <= 1f && ny >= 0f && ny <= 1f;
-        if (previousNanos == 0L) {
+        if (!initialized) {
+            initialized = true;
             previousNanos = nowNanos;
             x = inside ? nx : 0.5f;
             y = inside ? ny : 0.5f;

@@ -144,15 +144,19 @@ public final class ConfigProfileStorage {
         }
 
         byte[] bytes = Files.readAllBytes(source);
-        ConfigProfileMeta meta = codec.read(bytes).meta();
+        ConfigProfileSnapshot decoded = codec.read(bytes);
+        ConfigProfileMeta meta = normalizeMeta(decoded.meta());
+        if (!meta.equals(decoded.meta())) {
+            bytes = codec.write(new ConfigProfileSnapshot(meta, decoded.entries()));
+        }
         Path dest = file(meta.type(), meta.getId());
         Files.createDirectories(dest.getParent());
 
         Path sourceAbs = source.toAbsolutePath().normalize();
         Path destAbs = dest.toAbsolutePath().normalize();
-        if (!sourceAbs.equals(destAbs)) {
+        if (!sourceAbs.equals(destAbs) || !meta.equals(decoded.meta())) {
             writeValidated(dest, bytes);
-            if (moveSource) Files.delete(source);
+            if (moveSource && !sourceAbs.equals(destAbs)) Files.delete(source);
         }
         invalidate();
         return new ImportResult(meta, dest);
@@ -172,13 +176,19 @@ public final class ConfigProfileStorage {
 
     public synchronized void save(ConfigProfileSnapshot snapshot) throws IOException {
         if (snapshot == null) throw new IllegalArgumentException("snapshot is null");
-        Files.createDirectories(directory(snapshot.meta().type()));
-        Path path = file(snapshot.meta().type(), snapshot.meta().getId());
-        ConfigProfileSnapshot stamped = new ConfigProfileSnapshot(
-                snapshot.meta().withCombatantVersion(currentCombatantVersion()), snapshot.entries());
-        writeValidated(path, codec.write(stamped));
+        ConfigProfileMeta meta = normalizeMeta(snapshot.meta()).withCombatantVersion(currentCombatantVersion());
+        Files.createDirectories(directory(meta.type()));
+        Path path = file(meta.type(), meta.getId());
+        writeValidated(path, codec.write(new ConfigProfileSnapshot(meta, snapshot.entries())));
         invalidate();
         DebugLog.config("Config profile saved: %s", path.toAbsolutePath());
+    }
+
+    private static ConfigProfileMeta normalizeMeta(ConfigProfileMeta meta) {
+        String id = sanitizeFileName(meta.getId());
+        if (id.equals(meta.getId())) return meta;
+        return new ConfigProfileMeta(id, meta.name(), meta.type(), meta.author(), meta.createdAt(),
+                meta.updatedAt(), meta.version(), meta.combatantVersion());
     }
 
     private boolean validProfileBytes(byte[] bytes) {
@@ -205,9 +215,9 @@ public final class ConfigProfileStorage {
 
     public synchronized boolean delete(ConfigProfileType type, String idOrName) throws IOException {
         Path path = file(type, idOrName);
-        boolean deletedPrimary = Files.deleteIfExists(path);
-        // Explicit deletion must not be reversed by recovery from an orphaned .bak.
+        // Backup first: a failed backup removal must not delete the primary and leave a backup recovery would restore.
         boolean deletedBackup = Files.deleteIfExists(AtomicFileStore.backupOf(path));
+        boolean deletedPrimary = Files.deleteIfExists(path);
         if (deletedPrimary || deletedBackup) {
             invalidate();
         }
@@ -227,8 +237,18 @@ public final class ConfigProfileStorage {
         ConfigProfileSnapshot renamed = new ConfigProfileSnapshot(newMeta, old.entries());
         save(renamed);
         if (!oldPath.equals(newPath)) {
-            Files.deleteIfExists(oldPath);
-            Files.deleteIfExists(AtomicFileStore.backupOf(oldPath));
+            try {
+                Files.deleteIfExists(AtomicFileStore.backupOf(oldPath));
+                Files.deleteIfExists(oldPath);
+            } catch (IOException cleanupFailure) {
+                try {
+                    Files.deleteIfExists(newPath);
+                } catch (IOException rollbackFailure) {
+                    cleanupFailure.addSuppressed(rollbackFailure);
+                }
+                invalidate();
+                throw cleanupFailure;
+            }
         }
         invalidate();
         return renamed;

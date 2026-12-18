@@ -42,6 +42,17 @@ public class TextListSetting extends Setting implements TextEditorOwner {
         return value;
     }
 
+    @Override
+    public void refreshFromValue() {
+        UiState ui = this.ui;
+        ui.editing = false;
+        ui.editBuffer = "";
+        ui.editCursor = 0;
+        ui.editSelection.clear();
+        ui.fieldErrorAnim = 0f;
+        ui.cursorBlink = 0f;
+    }
+
     UiState ui() {
         return ui;
     }

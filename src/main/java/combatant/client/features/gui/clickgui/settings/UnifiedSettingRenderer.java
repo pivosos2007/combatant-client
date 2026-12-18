@@ -1135,7 +1135,8 @@ enum UnifiedSettingRenderer {
         int count = ids.size();
         long fontGeneration = Fonts.generation();
         if (Float.isFinite(ui.lastLayoutW) && Math.abs(ui.lastLayoutW - width) <= 0.5f
-                && ui.layoutFontGeneration == fontGeneration && ui.layoutOptionIds.equals(ids)) return;
+                && ui.layoutFontGeneration == fontGeneration && ui.layoutOptionIds.equals(ids)
+                && ui.layoutLanguageGeneration == Setting.languageGeneration()) return;
         ui.optionLayouts.clear();
         TextRenderer font = UnifiedSettingsSkin.fontMedium();
         float size = m(17f, 6.5f);
@@ -1159,6 +1160,7 @@ enum UnifiedSettingRenderer {
         ui.layoutOptionCount = count;
         ui.layoutOptionIds = List.copyOf(ids);
         ui.layoutFontGeneration = fontGeneration;
+        ui.layoutLanguageGeneration = Setting.languageGeneration();
     }
 
     static void render(GroupSetting setting, float x, float y, float w, float mx, float my) {
@@ -1364,7 +1366,8 @@ enum UnifiedSettingRenderer {
         int count = visible.size();
         int optionsHash = visible.hashCode();
         if (Float.isFinite(ui.lastLayoutW) && Math.abs(ui.lastLayoutW - width) <= 0.5f
-                && ui.layoutOptionCount == count && ui.layoutOptionsHash == optionsHash)
+                && ui.layoutOptionCount == count && ui.layoutOptionsHash == optionsHash
+                && ui.layoutLanguageGeneration == Setting.languageGeneration())
             return;
         ui.optionLayouts.clear();
         TextRenderer font = UnifiedSettingsSkin.fontMedium();
@@ -1387,6 +1390,7 @@ enum UnifiedSettingRenderer {
         ui.lastLayoutW = width;
         ui.layoutOptionCount = count;
         ui.layoutOptionsHash = optionsHash;
+        ui.layoutLanguageGeneration = Setting.languageGeneration();
         ui.hoverAnims.keySet().removeIf(key -> !alive.contains(key));
         ui.selectAnims.keySet().removeIf(key -> !alive.contains(key));
     }

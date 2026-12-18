@@ -120,4 +120,56 @@ class ConfigProfileStorageBackupTest {
         assertTrue(storage.delete(ConfigProfileType.MODULES, renamed.meta().getId()));
         assertTrue(storage.list(ConfigProfileType.MODULES).isEmpty());
     }
+
+    @Test
+    void deleteKeepsPrimaryWhenBackupCannotBeRemoved() throws IOException {
+        ConfigProfileStorage storage = new ConfigProfileStorage(dir);
+        storage.save(snapshot("keep", "Keep", 10L));
+        Path primary = storage.file(ConfigProfileType.MODULES, "keep");
+        Path backup = AtomicFileStore.backupOf(primary);
+        Files.deleteIfExists(backup);
+        Path blocked = Files.createDirectory(backup);
+        Files.writeString(blocked.resolve("hold"), "x");
+
+        assertThrows(IOException.class, () -> storage.delete(ConfigProfileType.MODULES, "keep"));
+        assertTrue(Files.isRegularFile(primary));
+        assertEquals("Keep", storage.read(ConfigProfileType.MODULES, "keep").meta().name());
+    }
+
+    @Test
+    void failedRenameCleanupPreservesOldProfileAndRemovesNewFile() throws IOException {
+        ConfigProfileStorage storage = new ConfigProfileStorage(dir);
+        storage.save(snapshot("old", "Old", 10L));
+        Path oldPrimary = storage.file(ConfigProfileType.MODULES, "old");
+        Path oldBackup = AtomicFileStore.backupOf(oldPrimary);
+        Files.deleteIfExists(oldBackup);
+        Path blocked = Files.createDirectory(oldBackup);
+        Files.writeString(blocked.resolve("hold"), "x");
+
+        assertThrows(IOException.class, () -> storage.rename(ConfigProfileType.MODULES, "old", "New Name"));
+        assertTrue(Files.isRegularFile(oldPrimary));
+        assertEquals("Old", storage.read(ConfigProfileType.MODULES, "old").meta().name());
+        assertFalse(Files.exists(storage.file(ConfigProfileType.MODULES, "new_name")));
+    }
+
+    @Test
+    void storedProfileMetadataIdMatchesSanitizedFileName() throws IOException {
+        ConfigProfileBinaryCodec codec = new ConfigProfileBinaryCodec();
+        ConfigProfileMeta importedMeta = new ConfigProfileMeta(
+                "Mixed Case", "Mixed Name", ConfigProfileType.MODULES, "me", 1L, 2L, 1);
+        Path source = dir.resolve("source.cbcfg");
+        Files.write(source, codec.write(new ConfigProfileSnapshot(importedMeta, List.of())));
+        ConfigProfileStorage storage = new ConfigProfileStorage(dir.resolve("root"));
+
+        ConfigProfileStorage.ImportResult imported = storage.importProfileFile(source, false);
+
+        assertNotEquals(importedMeta.getId(), imported.meta().getId());
+        assertEquals("mixed_case", imported.meta().getId());
+        assertEquals("mixed_case", storage.read(ConfigProfileType.MODULES, "mixed_case").meta().getId());
+
+        storage.save(new ConfigProfileSnapshot(
+                new ConfigProfileMeta("Upper Case", "Upper", ConfigProfileType.MODULES, "me", 1L, 2L, 1),
+                List.of()));
+        assertEquals("upper_case", storage.read(ConfigProfileType.MODULES, "upper_case").meta().getId());
+    }
 }

@@ -30,6 +30,24 @@ public class ColorSetting extends Setting {
         return value;
     }
 
+    @Override
+    public void refreshFromValue() {
+        UiState ui = this.ui;
+        ui.hexFocused = false;
+        ui.hexBuffer = "";
+        ui.hexCursor = 0;
+        ui.hexSelection.clear();
+        ui.hexErrorAnim = 0f;
+        ui.presetsScrollbarDragging = false;
+        ui.sbFocused = false;
+        ui.hFocused = false;
+        ui.aFocused = false;
+        ui.rFocused = false;
+        ui.gFocused = false;
+        ui.bFocused = false;
+        ui.aRgbFocused = false;
+    }
+
     UiState ui() {
         return ui;
     }

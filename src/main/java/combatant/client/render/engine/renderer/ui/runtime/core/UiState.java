@@ -32,22 +32,29 @@ public final class UiState {
     private long rippleReleaseNanos;
     private float rippleLocalX;
     private float rippleLocalY;
+    private boolean rippleActive;
+    private boolean rippleReleased;
 
     public void beginRipple(float localX, float localY, long nowNanos) {
         rippleLocalX = localX;
         rippleLocalY = localY;
         rippleStartNanos = nowNanos;
         rippleReleaseNanos = 0L;
+        rippleActive = true;
+        rippleReleased = false;
     }
 
     public void endRipple(long nowNanos) {
-        if (rippleStartNanos > 0L && rippleReleaseNanos == 0L) {
+        if (rippleActive && !rippleReleased) {
             rippleReleaseNanos = nowNanos;
+            rippleReleased = true;
         }
     }
 
     public long rippleStartNanos() { return rippleStartNanos; }
     public long rippleReleaseNanos() { return rippleReleaseNanos; }
+    public boolean rippleActive() { return rippleActive; }
+    public boolean rippleReleased() { return rippleReleased; }
     public float rippleLocalX() { return rippleLocalX; }
     public float rippleLocalY() { return rippleLocalY; }
 
@@ -65,6 +72,8 @@ public final class UiState {
     private boolean directScrollPending;
     private long lastScrollInteractionNanos;
     private long lastScrollTickNanos;
+    private boolean scrollInteractionSeen;
+    private boolean scrollTickSeen;
     private boolean scrollbarHovered;
     private boolean scrollbarDragging;
     private float scrollbarDragGrab;
@@ -240,6 +249,8 @@ public final class UiState {
     public float targetScrollY() { return targetScrollY; }
     public long lastScrollInteractionNanos() { return lastScrollInteractionNanos; }
     public long lastScrollTickNanos() { return lastScrollTickNanos; }
+    public boolean hasScrollInteraction() { return scrollInteractionSeen; }
+    public boolean hasScrollTick() { return scrollTickSeen; }
     public boolean scrollbarHovered() { return scrollbarHovered; }
     public boolean scrollbarDragging() { return scrollbarDragging; }
     public float scrollbarDragGrab() { return scrollbarDragGrab; }
@@ -352,9 +363,18 @@ public final class UiState {
 
     public void markScrollInteraction(long nowNanos) {
         this.lastScrollInteractionNanos = nowNanos;
+        this.scrollInteractionSeen = true;
     }
 
-    public void setLastScrollTickNanos(long value) { this.lastScrollTickNanos = value; }
+    public void setLastScrollTickNanos(long value) {
+        this.lastScrollTickNanos = value;
+        this.scrollTickSeen = true;
+    }
+
+    public void clearScrollTick() {
+        this.lastScrollTickNanos = 0L;
+        this.scrollTickSeen = false;
+    }
 
     public void setScrollbarHovered(boolean value) { this.scrollbarHovered = value; }
     public void setScrollbarDragging(boolean value) {

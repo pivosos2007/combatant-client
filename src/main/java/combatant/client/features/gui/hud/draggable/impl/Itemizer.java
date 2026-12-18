@@ -497,7 +497,7 @@ public final class Itemizer extends DraggableHudElement {
                 members.add(BooleanGroupValue.Member.of(key, enabled));
                 next.put(key, enabled);
             }
-            return replaceMembers(members, next) ? LoadResult.applied() : LoadResult.unchanged();
+            return replaceMembersOnLoad(members, next);
         }
     }
 

@@ -112,6 +112,7 @@ public class ModeSetting extends Setting {
         int layoutOptionCount = -1;
         java.util.List<String> layoutOptionIds = List.of();
         long layoutFontGeneration = Long.MIN_VALUE;
+        long layoutLanguageGeneration = Long.MIN_VALUE;
     }
 
     record OptionLayout(String id, String label, float x, float y, float w) {

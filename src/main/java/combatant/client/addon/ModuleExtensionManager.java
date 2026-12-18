@@ -30,14 +30,14 @@ public enum ModuleExtensionManager {
             return false;
         }
         String normalized = normalize(moduleId);
-        RegisteredExtension registered = new RegisteredExtension(addonId, extension);
-        EXTENSIONS.computeIfAbsent(normalized, ignored -> new ArrayList<>()).add(registered);
         try {
             extension.onRegister(new ModuleExtensionContextImpl(addonId, module));
         } catch (Throwable t) {
             DebugLog.error("[Addons] Module extension registration failed: %s", t, normalized);
             return false;
         }
+        RegisteredExtension registered = new RegisteredExtension(addonId, extension);
+        EXTENSIONS.computeIfAbsent(normalized, ignored -> new ArrayList<>()).add(registered);
         return true;
     }
 

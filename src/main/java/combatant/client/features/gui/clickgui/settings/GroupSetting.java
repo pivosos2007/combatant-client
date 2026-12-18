@@ -100,6 +100,7 @@ public class GroupSetting extends Setting {
         float lastLayoutW = Float.NaN;
         int layoutOptionCount = -1;
         int layoutOptionsHash;
+        long layoutLanguageGeneration = Long.MIN_VALUE;
         float cachedHeight = 34f;
         float selectX, selectY, selectW, selectH;
         float popupScroll;

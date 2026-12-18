@@ -62,12 +62,20 @@ enum ConfigProfileValueCodec {
             out.writeByte(STRING);
             writeString(out, s.toString());
         } else if (value instanceof Iterable<?> iterable) {
-            out.writeByte(LIST);
             List<Object> list = new ArrayList<>();
-            for (Object item : iterable) list.add(item);
+            for (Object item : iterable) {
+                if (list.size() >= MAX_COLLECTION_SIZE) {
+                    throw new IOException("Profile value list exceeded limit of " + MAX_COLLECTION_SIZE);
+                }
+                list.add(item);
+            }
+            out.writeByte(LIST);
             writeVarInt(out, list.size());
             for (Object item : list) writeValue(out, item, depth + 1);
         } else if (value instanceof Map<?, ?> map) {
+            if (map.size() > MAX_COLLECTION_SIZE) {
+                throw new IOException("Profile value map exceeded limit of " + MAX_COLLECTION_SIZE);
+            }
             out.writeByte(MAP);
             writeVarInt(out, map.size());
             for (Map.Entry<?, ?> entry : map.entrySet()) {
@@ -124,6 +132,9 @@ enum ConfigProfileValueCodec {
     static void writeString(DataOutputStream out, String value) throws IOException {
         if (value == null) value = "";
         byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
+        if (bytes.length > MAX_STRING_LENGTH) {
+            throw new IOException("Profile string exceeded limit of " + MAX_STRING_LENGTH);
+        }
         writeVarInt(out, bytes.length);
         out.write(bytes);
     }

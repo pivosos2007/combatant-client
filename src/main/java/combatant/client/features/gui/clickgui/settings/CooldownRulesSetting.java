@@ -556,6 +556,7 @@ public final class CooldownRulesSetting extends TextListSetting implements Picke
         final ModeSetting triggerSetting;
         final ModeSetting blockSetting;
         private long observedRevision = -1L;
+        private boolean syncing;
 
         RuleEditor(String itemId) {
             this.itemId = itemId;
@@ -584,13 +585,19 @@ public final class CooldownRulesSetting extends TextListSetting implements Picke
             ItemCooldownRulesValue.Rule rule = rules.getRule(itemId);
             observedRevision = rule == null ? -1L : rules.revision();
             if (rule == null) return;
-            enabledValue.set(rule.enabled());
-            secondsValue.set(rule.seconds());
-            usesValue.set(rule.uses());
-            windowValue.set(rule.windowSeconds());
-            scopeValue.set(rule.scope().id());
-            triggerValue.set(rule.trigger().id());
-            blockValue.set(rule.blockMode().id());
+            boolean previous = syncing;
+            syncing = true;
+            try {
+                enabledValue.set(rule.enabled());
+                secondsValue.set(rule.seconds());
+                usesValue.set(rule.uses());
+                windowValue.set(rule.windowSeconds());
+                scopeValue.set(rule.scope().id());
+                triggerValue.set(rule.trigger().id());
+                blockValue.set(rule.blockMode().id());
+            } finally {
+                syncing = previous;
+            }
         }
 
         boolean isDraggingSlider() {
@@ -598,7 +605,7 @@ public final class CooldownRulesSetting extends TextListSetting implements Picke
         }
 
         void commit() {
-            if (rules == null || !rules.containsRule(itemId)) return;
+            if (syncing || rules == null || !rules.containsRule(itemId)) return;
             // Do not overwrite a newer model snapshot with stale local slider/mode fields.
             if (observedRevision != rules.revision()) {
                 syncFromRule();

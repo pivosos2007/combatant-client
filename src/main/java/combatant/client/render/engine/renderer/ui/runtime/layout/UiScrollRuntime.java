@@ -101,7 +101,7 @@ public final class UiScrollRuntime {
             if (changed || state.targetScrollX() != 0.0f || state.targetScrollY() != 0.0f) {
                 state.setScroll(0.0f, 0.0f);
             }
-            if (state.lastScrollTickNanos() != 0L) state.setLastScrollTickNanos(0L);
+            if (state.hasScrollTick()) state.clearScrollTick();
             return changed;
         }
         float maxX = maxScrollX(node), maxY = maxScrollY(node);
@@ -114,6 +114,7 @@ public final class UiScrollRuntime {
         }
 
         long last = state.lastScrollTickNanos();
+        boolean hadLast = state.hasScrollTick();
         state.setLastScrollTickNanos(nowNanos);
         boolean reducedMotion = node.environment(UiEnvironment.REDUCED_MOTION);
         float currentX = clamp(state.scrollX(), maxX);
@@ -125,7 +126,7 @@ public final class UiScrollRuntime {
             nextX = targetX;
             nextY = targetY;
         } else {
-            float dtMs = last == 0L ? 0.0f : Math.max(0.0f, Math.min(100.0f, (nowNanos - last) / 1_000_000.0f));
+            float dtMs = !hadLast ? 0.0f : Math.max(0.0f, Math.min(100.0f, (nowNanos - last) / 1_000_000.0f));
             float sourceRate = nonnegative(node.props().number("scrollSmoothingRate", 0.02f));
             float factor = Math.min(1.0f, dtMs * sourceRate);
             nextX = ScalarInterpolation.lerpClampedNativePrecision(currentX, targetX, factor);

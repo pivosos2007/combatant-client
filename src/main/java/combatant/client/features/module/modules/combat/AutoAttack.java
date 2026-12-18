@@ -71,7 +71,6 @@ public class AutoAttack extends Module {
     private final ModeValue mode =
             mode(
                     "autoattack_mode",
-                    "mode",
                     "hold",
                     "hold",
                     "auto"

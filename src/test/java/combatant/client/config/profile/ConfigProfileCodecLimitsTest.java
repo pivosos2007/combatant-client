@@ -18,7 +18,9 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.EOFException;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -314,5 +316,26 @@ class ConfigProfileCodecLimitsTest {
         assertInstanceOf(Integer.class, readValues.get("b"));
         assertEquals(-123, readValues.get("s"));
         assertInstanceOf(Integer.class, readValues.get("s"));
+    }
+
+    @Test
+    void writeRejectsValuesAndProfilesExceedingDecoderLimits() throws IOException {
+        ConfigProfileBinaryCodec codec = new ConfigProfileBinaryCodec();
+        ByteArrayOutputStream sink = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(sink);
+        assertThrows(IOException.class,
+                () -> ConfigProfileValueCodec.writeString(out, "x".repeat(ConfigProfileValueCodec.MAX_STRING_LENGTH + 1)));
+        assertThrows(IOException.class, () -> ConfigProfileValueCodec.writeValue(
+                out, Collections.nCopies(ConfigProfileValueCodec.MAX_COLLECTION_SIZE + 1, "v")));
+        Map<String, Object> oversizedMap = new LinkedHashMap<>();
+        for (int i = 0; i <= ConfigProfileValueCodec.MAX_COLLECTION_SIZE; i++) oversizedMap.put("k" + i, i);
+        assertThrows(IOException.class, () -> ConfigProfileValueCodec.writeValue(out, oversizedMap));
+
+        ConfigProfileMeta meta = new ConfigProfileMeta("limits", "Limits", ConfigProfileType.MODULES, "me", 1L, 2L, 1);
+        List<ConfigProfileEntry> entries = new ArrayList<>();
+        for (int i = 0; i <= ConfigProfileBinaryCodec.MAX_ENTRIES; i++) {
+            entries.add(new ConfigProfileEntry("m:" + i, "N", Map.of()));
+        }
+        assertThrows(IOException.class, () -> codec.write(new ConfigProfileSnapshot(meta, entries)));
     }
 }
