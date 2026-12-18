@@ -18,6 +18,7 @@ import combatant.client.render.engine.renderer.MeshRenderer;
 import combatant.client.render.engine.rhi.*;
 import combatant.client.render.engine.rhi.backend.vulkan.msaa.VulkanMsaaControl;
 import combatant.client.render.engine.rhi.backend.vulkan.state.VulkanPipelineStateBackend;
+import combatant.client.render.engine.rhi.backend.vulkan.util.VulkanPipelineVariants;
 import combatant.client.render.engine.rhi.backend.vulkan.util.VulkanRenderStateBridge;
 import combatant.client.render.engine.rhi.blit.Blaze3dTextureBlitter;
 import combatant.client.render.engine.rhi.blit.TextureBlitter;
@@ -38,6 +39,7 @@ import combatant.client.render.engine.rhi.upload.DynamicMeshBackend;
 import combatant.client.render.engine.rhi.upload.DynamicMeshWrites;
 import combatant.client.render.engine.rhi.upload.PersistentMeshBackend;
 import combatant.client.render.engine.uniform.impl.MeshUniforms;
+import combatant.client.util.logging.DebugLog;
 import combatant.client.render.engine.uniform.impl.UIBatchUniforms;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
@@ -230,8 +232,18 @@ public final class CombatantVulkanBackend implements CombatantRhi {
             for (int i = start; i < end; i++) {
                 RhiDrawCommand command = (RhiDrawCommand) commands.get(i);
                 boolean bindPipeline = command.pipeline != activePipeline;
-                drawInPass(pass, command, bindPipeline, bindings);
-                activePipeline = command.pipeline;
+                try {
+                    drawInPass(pass, command, bindPipeline, bindings);
+                    activePipeline = command.pipeline;
+                } catch (VulkanPipelineVariants.VariantUnavailableException unavailable) {
+                    // A pipeline without a base snapshot cannot be bound in a multisampled pass. Skip only
+                    // this draw: letting the exception escape drops every remaining command in the batch,
+                    // which blanks whole HUD layers for the frame.
+                    DebugLog.errorOnChange("vulkan.pipeline.variant.unavailable",
+                            unavailable.getMessage(),
+                            "[Vulkan/RHI] skipped draw without multisampled pipeline variant: {}",
+                            unavailable.getMessage());
+                }
             }
         }
     }
