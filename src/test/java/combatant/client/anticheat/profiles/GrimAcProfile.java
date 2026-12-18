@@ -38,6 +38,7 @@ public final class GrimAcProfile implements AntiCheatProfile {
             new BadPacketsACheck(),
             new BadPacketsBCheck(),
             new BadPacketsCCheck(),
+            new BadPacketsJCheck(),
             new CommonChecks.TransactionOrderCheck(NAME, "TransactionOrder"),
             new CommonChecks.KeepAliveOrderCheck(NAME, "KeepAliveOrder"),
             new CommonChecks.NoSwingCheck(NAME, "PacketOrderB/NoSwing"),
@@ -288,6 +289,69 @@ public final class GrimAcProfile implements AntiCheatProfile {
         public void reset() {
             attackedThisTick = false;
             placedThisTick = false;
+        }
+    }
+
+    /**
+     * Mirrors GrimAC BadPacketsJ: exact float equality between ServerboundUseItemPacket
+     * rotation and the tick's ServerboundMovePlayerPacket rotation.
+     */
+    private static final class BadPacketsJCheck implements AntiCheatCheck {
+        private final List<RecordedPacket> pendingUseItems = new java.util.ArrayList<>();
+        private float tickYaw;
+        private float tickPitch;
+        private boolean hasTickRotation;
+
+        @Override
+        public String name() {
+            return "BadPacketsJ";
+        }
+
+        @Override
+        public void onPacket(HeadlessSession session, RecordedPacket recorded, List<Violation> violations) {
+            if (recorded.origin() != TransferOrigin.OUTGOING) {
+                return;
+            }
+            if (recorded.packet() instanceof ServerboundUseItemPacket use) {
+                if (hasTickRotation) {
+                    if (use.yRot() != tickYaw || use.xRot() != tickPitch) {
+                        violations.add(new Violation(NAME, name(), Violation.Severity.FLAG,
+                                recorded.tick(), recorded.timeMs(),
+                                "USE_ITEM rotation (" + use.yRot() + "," + use.xRot()
+                                        + ") != move rotation (" + tickYaw + "," + tickPitch + ")"));
+                    }
+                } else {
+                    pendingUseItems.add(recorded);
+                }
+            } else if (recorded.packet() instanceof ServerboundMovePlayerPacket move) {
+                float yaw = move.hasRotation() ? move.getYRot(0.0f) : session.state().yaw();
+                float pitch = move.hasRotation() ? move.getXRot(0.0f) : session.state().pitch();
+                tickYaw = yaw;
+                tickPitch = pitch;
+                hasTickRotation = true;
+                for (RecordedPacket pending : pendingUseItems) {
+                    ServerboundUseItemPacket use = (ServerboundUseItemPacket) pending.packet();
+                    if (use.yRot() != yaw || use.xRot() != pitch) {
+                        violations.add(new Violation(NAME, name(), Violation.Severity.FLAG,
+                                pending.tick(), pending.timeMs(),
+                                "USE_ITEM rotation (" + use.yRot() + "," + use.xRot()
+                                        + ") != move rotation (" + yaw + "," + pitch + ")"));
+                    }
+                }
+                pendingUseItems.clear();
+            }
+        }
+
+        @Override
+        public void onTickEnd(HeadlessSession session, List<Violation> violations) {
+            pendingUseItems.clear();
+            hasTickRotation = false;
+        }
+
+        @Override
+        public void reset() {
+            pendingUseItems.clear();
+            hasTickRotation = false;
         }
     }
 }

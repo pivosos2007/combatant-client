@@ -149,6 +149,14 @@ class AntiCheatHarnessSelfTest {
         assertTrue(badABC.hasViolation(GrimAcProfile.NAME, "BadPacketsA"), badABC.summary());
         assertTrue(badABC.hasViolation(GrimAcProfile.NAME, "BadPacketsB"), badABC.summary());
         assertTrue(badABC.hasViolation(GrimAcProfile.NAME, "BadPacketsC"), badABC.summary());
+
+        AuditReport badJ = AntiCheatSuite.of(new GrimAcProfile()).run(session -> {
+            // Wrapped yaw (-160f) on USE_ITEM vs unwrapped yaw (200f) on MovePlayerPacket -> BadPacketsJ
+            session.sendPacket(new net.minecraft.network.protocol.game.ServerboundUseItemPacket(
+                    InteractionHand.MAIN_HAND, 1, -160.0f, 30.0f));
+            session.sendMove(new Vec3(0.0, 64.0, 0.0), 200.0f, 30.0f, true);
+        });
+        assertTrue(badJ.hasViolation(GrimAcProfile.NAME, "BadPacketsJ"), badJ.summary());
     }
 
     @Test

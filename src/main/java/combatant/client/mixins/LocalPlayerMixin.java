@@ -519,6 +519,7 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
             combatant$eventPostAction = null;
         }
         combatant$activeSyncEvent = null;
+        RotationManager.INSTANCE.clearUseItemRotationLock();
     }
 
     @ModifyExpressionValue(
@@ -530,6 +531,11 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
     )
     private float combatant$eventSyncYaw(float original) {
         combatant$updateVisualBodyYaw();
+
+        LocalPlayer self = (LocalPlayer) (Object) this;
+        if (RotationManager.INSTANCE.hasUseItemRotationLock(self)) {
+            return RotationManager.INSTANCE.useItemLockYaw();
+        }
 
         EventSync event = combatant$activeSyncEvent;
         boolean overridden = event != null && event.hasRotationOverride();
@@ -551,6 +557,11 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
             )
     )
     private float combatant$eventSyncPitch(float original) {
+        LocalPlayer self = (LocalPlayer) (Object) this;
+        if (RotationManager.INSTANCE.hasUseItemRotationLock(self)) {
+            return RotationManager.INSTANCE.useItemLockPitch();
+        }
+
         EventSync event = combatant$activeSyncEvent;
         if (event != null && event.hasRotationOverride()) return Mth.clamp(event.getPitch(), -90.0f, 90.0f);
 

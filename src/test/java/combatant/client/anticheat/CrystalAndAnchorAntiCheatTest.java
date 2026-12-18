@@ -312,4 +312,29 @@ class CrystalAndAnchorAntiCheatTest {
 
         assertTrue(report.passed(), () -> "AnchorMacro/DoubleAnchor planner sequence violated anticheat:\n" + report.summary());
     }
+
+    @Test
+    void autoPlaceObsidianWithUnwrappedUseItemMatchesMoveAndPassesGrimBadPacketsJ() {
+        BlockPos support = new BlockPos(0, 64, 3);
+        Vec3 supportNorth = new Vec3(0.5, 64.5, 3.0);
+
+        AuditReport report = AntiCheatSuite.of(new GrimAcProfile()).run(session -> {
+            // Start with unwrapped yaw > 180 (e.g. 200f) matching continuous server yaw
+            float unwrappedYaw = 200.0f;
+            float pitch = 15.0f;
+            session.stepVanillaMovement(0.0f, 0.0f, false, false, false, unwrappedYaw, pitch);
+            session.advanceTick();
+
+            // Select obsidian slot, place on support face, and emit USE_ITEM with exact matching unwrapped yaw
+            session.sendSlot(2);
+            session.sendPacket(new ServerboundUseItemOnPacket(
+                    InteractionHand.MAIN_HAND, new BlockHitResult(supportNorth, Direction.NORTH, support, false), 1));
+            session.sendPacket(new net.minecraft.network.protocol.game.ServerboundUseItemPacket(
+                    InteractionHand.MAIN_HAND, 2, unwrappedYaw, pitch));
+            session.stepVanillaMovement(0.0f, 0.0f, false, false, false, unwrappedYaw, pitch);
+            session.advanceTick();
+        });
+
+        assertTrue(report.passed(), () -> "Obsidian autoplace + unwrapped USE_ITEM violated GrimAC:\n" + report.summary());
+    }
 }
