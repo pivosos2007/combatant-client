@@ -7,6 +7,7 @@
 package combatant.client.render.engine.renderer.ui;
 
 import combatant.client.render.engine.rhi.resource.NativeMeshPipelineCache;
+import combatant.client.render.engine.rhi.shader.AdvancedCullMode;
 import combatant.client.render.engine.rhi.shader.AdvancedShaderBackend;
 import combatant.client.render.engine.rhi.shader.ShaderResourceKind;
 import combatant.client.render.engine.shader.CombatantShaderSources;
@@ -20,6 +21,16 @@ import static combatant.client.render.engine.renderer.ui.UiNativeClip.Family.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class UiNativeSurfaceEffectsTest {
+    @Test
+    void allNativeClipFamiliesDisableBackFaceCulling() {
+        for (var family : UiNativeClip.Family.values()) {
+            assertEquals(AdvancedCullMode.NONE, family.storage.cullMode(),
+                    family.name() + " storage descriptor must disable culling");
+            assertEquals(AdvancedCullMode.NONE, family.sampled.cullMode(),
+                    family.name() + " sampled descriptor must disable culling");
+        }
+    }
+
     @Test
     void onlyExplicitColorContractsAcquireResponseDescriptors() {
         var color = EnumSet.of(TEXTURED, COLORED, BITMAP_TEXT, MASK_TEXT, MSDF_TEXT, OUTLINE_TEXT);
