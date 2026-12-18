@@ -51,3 +51,13 @@ export_cache/
 /.codex/
 /task-ext.md
 /.cppls/
+/.codebase-memory/
+/.lwjgl/
+/.omp/
+/.omp-agents/
+/.omg/
+/docs/swarm/
+/AG_RESUME.md
+/Combatant-Core-Architecture.md
+/PR-32-Requested-Changes.md
+/lungfish/
