@@ -31,6 +31,7 @@ public abstract class Setting {
     protected static final float LABEL_PAD = 6f;
     private static final ThreadLocal<MissingI18nReporter> MISSING_REPORTER = new ThreadLocal<>();
     private static boolean LANG_READY = false;
+    private static long languageGeneration;
     protected final ConfigValue<?> value;
     private final String name;
     private final Map<String, String> cachedOptionDisplayNames = new HashMap<>();
@@ -42,6 +43,8 @@ public abstract class Setting {
     private boolean visibilityInitialized;
     private long lastAnimTime = System.nanoTime();
     private String cachedDisplayName;
+    private long cachedDisplayNameGeneration = -1L;
+    private long cachedOptionNamesGeneration = -1L;
     private String cachedTranslationKey;
     private SettingOwner cachedTranslationOwner;
     private final List<String> commonI18nKeys = new ArrayList<>();
@@ -110,9 +113,18 @@ public abstract class Setting {
         return LANG_READY;
     }
 
+    public static boolean isLanguageReady() {
+        return LANG_READY;
+    }
+
     public static boolean prepareI18nPreflightPass() {
         LANG_READY = false;
+        languageGeneration++;
         return ensureLangReady();
+    }
+
+    static long languageGeneration() {
+        return languageGeneration;
     }
 
     public static AutoCloseable captureMissingI18n(MissingI18nReporter reporter) {
@@ -136,25 +148,37 @@ public abstract class Setting {
     }
 
     public String getDisplayName() {
-        if (LANG_READY && cachedDisplayName != null) return cachedDisplayName;
+        if (LANG_READY && cachedDisplayName != null && cachedDisplayNameGeneration == languageGeneration) {
+            return cachedDisplayName;
+        }
 
         if (i18nNameEnabled) {
             String translated = resolveFirstTranslation(getTranslationKeys(), true);
             if (translated != null) {
-                if (LANG_READY) cachedDisplayName = translated;
+                if (LANG_READY) {
+                    cachedDisplayName = translated;
+                    cachedDisplayNameGeneration = languageGeneration;
+                }
                 return translated;
             }
         }
 
-        if (value != null) {
-            String fallback = ConfigLang.getName(value);
-            if (fallback != null && !fallback.isBlank() && !fallback.equals(value.getName())) {
-                if (LANG_READY) cachedDisplayName = fallback;
+        ConfigValue<?> model = modelValue();
+        if (model != null) {
+            String fallback = ConfigLang.getName(model);
+            if (fallback != null && !fallback.isBlank() && !fallback.equals(model.getName())) {
+                if (LANG_READY) {
+                    cachedDisplayName = fallback;
+                    cachedDisplayNameGeneration = languageGeneration;
+                }
                 return fallback;
             }
         }
 
-        if (LANG_READY) cachedDisplayName = name;
+        if (LANG_READY) {
+            cachedDisplayName = name;
+            cachedDisplayNameGeneration = languageGeneration;
+        }
         return name;
     }
 
@@ -166,6 +190,7 @@ public abstract class Setting {
         }
 
         if (LANG_READY) {
+            ensureOptionCacheGeneration();
             String cached = cachedOptionDisplayNames.get(optionId);
             if (cached != null) return cached;
         }
@@ -176,10 +201,22 @@ public abstract class Setting {
         String resolved = translated != null ? translated : optionId;
 
         if (LANG_READY) {
+            ensureOptionCacheGeneration();
             cachedOptionDisplayNames.put(optionId, resolved);
         }
 
         return resolved;
+    }
+
+    private void ensureOptionCacheGeneration() {
+        if (cachedOptionNamesGeneration != languageGeneration) {
+            cachedOptionDisplayNames.clear();
+            cachedOptionNamesGeneration = languageGeneration;
+        }
+    }
+
+    private ConfigValue<?> modelValue() {
+        return getConfigValue();
     }
 
     public SettingOwner getParent() {
@@ -365,8 +402,9 @@ public abstract class Setting {
     }
 
     public SettingStatus getStatus() {
-        if (value != null) {
-            return value.status();
+        ConfigValue<?> model = modelValue();
+        if (model != null) {
+            return model.status();
         }
         String reasonText = null;
         try {
@@ -385,12 +423,14 @@ public abstract class Setting {
     }
 
     public Reason getBlockingReason() {
-        return value != null ? value.status().blockingReason() : null;
+        ConfigValue<?> model = modelValue();
+        return model != null ? model.status().blockingReason() : null;
     }
 
     public boolean isEditable() {
+        ConfigValue<?> model = modelValue();
         return !FailureIsolation.settingBlocked(this)
-                && (value == null || value.status().canEdit())
+                && (model == null || model.status().canEdit())
                 && getUnavailableReason().isEmpty();
     }
 
@@ -400,8 +440,9 @@ public abstract class Setting {
 
     public String getUnavailableReason() {
         if (FailureIsolation.settingBlocked(this)) return FailureText.tr("setting.blocked");
-        if (value != null) {
-            Reason blocking = value.status().blockingReason();
+        ConfigValue<?> model = modelValue();
+        if (model != null) {
+            Reason blocking = model.status().blockingReason();
             if (blocking != null) return localizeReason(blocking);
         }
         try {
@@ -467,6 +508,7 @@ public abstract class Setting {
             SettingErrorView.click(this,FailureIsolation.settingFailure(this),x,y,width,mx,my,button);
             return;
         }
+        if (!isAvailable()) return;
         FailureIsolation.runSetting(this,"mouse click",()->mouseClicked(mx,my,button));
     }
     public final void mouseClickedOutsideSafely(double mx,double my,int button) {
@@ -516,7 +558,7 @@ public abstract class Setting {
      * Persistent setting identifier.
      */
     public String getId() {
-        return name.toLowerCase().replace(" ", "_");
+        return name.toLowerCase(java.util.Locale.ROOT).replace(" ", "_");
     }
 
     protected String getTranslationId() {
@@ -526,14 +568,16 @@ public abstract class Setting {
 
 
     public Object save() {
-        if (value != null)
-            return value.toJson();
+        ConfigValue<?> model = modelValue();
+        if (model != null)
+            return model.toJson();
         return null;
     }
 
     public void load(Object o) {
-        if (value != null)
-            value.fromJson(o);
+        ConfigValue<?> model = modelValue();
+        if (model != null)
+            model.fromJson(o);
     }
 
     /**
@@ -570,7 +614,8 @@ public abstract class Setting {
      * Called only from a recovery transaction.
      */
     public final boolean revalidate() {
-        if (value != null && !value.verifyRecovery()) {
+        ConfigValue<?> model = modelValue();
+        if (model != null && !model.verifyRecovery()) {
             return false;
         }
         return revalidatePresentation();
@@ -584,7 +629,8 @@ public abstract class Setting {
 
     public boolean isVisible() {
         if (FailureIsolation.settingBlocked(this)) return true;
-        if (value != null && !value.isVisible()) return false;
+        ConfigValue<?> model = modelValue();
+        if (model != null && !model.isVisible()) return false;
         try {
             return visibility.get();
         } catch (RuntimeException e) {
@@ -645,6 +691,8 @@ public abstract class Setting {
 
     private void invalidateNameCaches() {
         cachedDisplayName = null;
+        cachedDisplayNameGeneration = -1L;
+        cachedOptionNamesGeneration = -1L;
         cachedTranslationKey = null;
         cachedTranslationOwner = null;
         cachedOptionDisplayNames.clear();

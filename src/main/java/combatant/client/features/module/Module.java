@@ -167,9 +167,12 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         SettingDef.applyI18nAnnotations(this, declaredSettingDefs);
 
         // attach parent for settings so they can request saves
+        boolean langReady = Setting.isLanguageReady();
         for (Setting s : settings) {
             s.setParent(this);
-            s.preflightI18n();
+            if (langReady) {
+                s.preflightI18n();
+            }
         }
 
         ModuleManager.register(this);

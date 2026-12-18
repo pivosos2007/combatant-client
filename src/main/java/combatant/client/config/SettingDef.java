@@ -211,6 +211,7 @@ public final class SettingDef {
 
     public static void applyI18nAnnotations(Object owner, Iterable<SettingDef> defs) {
         if (owner == null || defs == null) return;
+        if (defs instanceof java.util.Collection<?> c && c.isEmpty()) return;
 
         Map<ConfigValue<?>, SettingDef> defsByValue = new IdentityHashMap<>();
         for (SettingDef def : defs) {
@@ -221,7 +222,8 @@ public final class SettingDef {
         if (defsByValue.isEmpty()) return;
 
         Class<?> type = owner.getClass();
-        while (type != null && type != Object.class) {
+        while (type != null && type != Object.class
+                && type != combatant.client.features.module.Module.class) {
             for (Field field : type.getDeclaredFields()) {
                 DisableSettingI18n annotation = field.getAnnotation(DisableSettingI18n.class);
                 CommonSetting commonSetting = field.getAnnotation(CommonSetting.class);
