@@ -972,10 +972,20 @@ public class Scaffold extends Module implements WorldRenderContributions.Contrib
             event.setSneak(false);
             return;
         }
-        if (eagle.get() && ScaffoldEdgeGuard.shouldSneak(player, event)) {
+        if ((eagle.get() || shouldEdgeSneakForPendingRotation(player))
+                && ScaffoldEdgeGuard.shouldSneak(player, event)) {
             event.setSneak(true);
             event.setSprint(false);
         }
+    }
+
+    private boolean shouldEdgeSneakForPendingRotation(LocalPlayer player) {
+        if (technique.get() != Technique.NORMAL || currentTarget == null) return false;
+        if (!strictGeometry.get() && rotationTiming.get() != RotationTiming.NORMAL) return false;
+        Rotation serverRot = RotationManager.INSTANCE.getServerRotation();
+        boolean rotationReady = serverRot != null && serverRot != Rotation.ZERO
+                && (!strictGeometry.get() || resolveStrictHit(player, currentTarget, serverRot) != null);
+        return !rotationReady;
     }
 
     @EventHandler

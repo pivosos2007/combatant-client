@@ -77,4 +77,18 @@ final class ScaffoldEdgeGuardTest {
         assertEquals(-0.08, step.y, 0);
         assertTrue(ScaffoldEdgeGuard.needsSneak(new Vec3(Double.NaN, 0, 0), (x, z) -> true));
     }
+
+    @Test
+    void sidewaysStrafeStepTriggersEdgeSneakWhenLateralSupportEnds() {
+        // Facing +Z (yaw 0): pressing left (A) moves +X, pressing right (D) moves -X.
+        Vec3 leftStep = ScaffoldEdgeGuard.projectedStep(Vec3.ZERO, 0.0f, 0.2, false, false, true, false);
+        assertTrue(leftStep.x > 0.15);
+        assertEquals(0.0, leftStep.z, 1e-9);
+        assertTrue(ScaffoldEdgeGuard.needsSneak(leftStep, (x, z) -> x <= 0.05));
+        assertFalse(ScaffoldEdgeGuard.needsSneak(leftStep, (x, z) -> true));
+
+        Vec3 rightStep = ScaffoldEdgeGuard.projectedStep(Vec3.ZERO, 0.0f, 0.2, false, false, false, true);
+        assertTrue(rightStep.x < -0.15);
+        assertTrue(ScaffoldEdgeGuard.needsSneak(rightStep, (x, z) -> x >= -0.05));
+    }
 }
