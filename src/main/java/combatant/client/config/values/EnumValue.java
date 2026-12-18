@@ -19,33 +19,52 @@ public class EnumValue<E extends Enum<E>> extends ConfigValue<E> implements Sele
     private final List<String> optionIds;
     private final Map<String, E> lookup;
     public EnumValue(String name, E def, Class<E> enumClass) {
-        this(name, def, enumClass.getEnumConstants());
+        this(name, def, Objects.requireNonNull(enumClass, "enumClass").getEnumConstants());
     }
     @SafeVarargs
     public EnumValue(String name, E def, E... opts) {
         super(name, def);
-        this.options = List.of(opts);
-        this.optionIds = new ArrayList<>(options.size());
-        this.lookup = new HashMap<>();
-
-        for (E opt : options) {
-            String id = idOf(opt);
-            optionIds.add(id);
-            lookup.put(normalize(id), opt);
+        Objects.requireNonNull(opts, "opts");
+        if (opts.length == 0) {
+            throw new IllegalArgumentException("EnumValue requires at least one option: " + name);
         }
-
+        List<E> declared = new ArrayList<>(opts.length);
+        List<String> ids = new ArrayList<>(opts.length);
+        Set<String> normalizedIds = new HashSet<>();
+        for (E opt : opts) {
+            if (opt == null) throw new IllegalArgumentException("Null enum option: " + name);
+            String id = idOf(opt);
+            if (id == null || id.isBlank()) {
+                throw new IllegalArgumentException("Blank enum option id: " + name);
+            }
+            if (!normalizedIds.add(normalize(id))) {
+                throw new IllegalArgumentException("Duplicate enum option id '" + id + "': " + name);
+            }
+            declared.add(opt);
+            ids.add(id);
+        }
+        if (def == null || !declared.contains(def)) {
+            throw new IllegalArgumentException("Invalid enum default '" + def + "': " + name);
+        }
+        this.options = List.copyOf(declared);
+        this.optionIds = ids;
+        this.lookup = new HashMap<>();
+        for (int i = 0; i < options.size(); i++) {
+            lookup.put(normalize(optionIds.get(i)), options.get(i));
+        }
         for (E opt : options) {
             if (!(opt instanceof AliasProvider aliasProvider)) continue;
             List<String> aliases = aliasProvider.aliases();
             if (aliases == null) continue;
             for (String alias : aliases) {
                 if (alias == null || alias.isBlank()) continue;
-                lookup.putIfAbsent(normalize(alias), opt);
+                String key = normalize(alias);
+                E existing = lookup.get(key);
+                if (existing != null && existing != opt) {
+                    throw new IllegalArgumentException("Ambiguous enum alias '" + alias + "': " + name);
+                }
+                lookup.putIfAbsent(key, opt);
             }
-        }
-
-        if (!options.contains(def) && !options.isEmpty()) {
-            this.value = options.get(0);
         }
     }
 

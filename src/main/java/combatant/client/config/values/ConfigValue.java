@@ -101,7 +101,7 @@ public abstract class ConfigValue<T> {
     }
 
     /** Interactive mutation: validate, check restrictions, apply, invalidate. */
-    public final MutationResult mutate(T candidate) {
+    public MutationResult mutate(T candidate) {
         checkOwnerThread();
         if (disposed) return MutationResult.prohibited(Reason.of("value.disposed", name));
         if (!SettingFailure.canRun(this)) return MutationResult.prohibited(healthReasonOrDefault());
@@ -115,22 +115,28 @@ public abstract class ConfigValue<T> {
                 return MutationResult.invalid(Reason.of("value.invalid", name, message(ex)));
             }
             FailureBoundary.requireRecoverable(ex);
-            String incident = SettingFailure.report(this, "normalize", ex);
+            String existing = SettingFailure.incidentId(this);
+            String incident = existing != null ? existing : SettingFailure.report(this, "normalize", ex);
             return MutationResult.failed(Reason.of("value.failed", name, incident == null ? "" : incident), incident);
         } catch (RuntimeException ex) {
             FailureBoundary.requireRecoverable(ex);
-            String incident = SettingFailure.report(this, "normalize", ex);
+            String existing = SettingFailure.incidentId(this);
+            String incident = existing != null ? existing : SettingFailure.report(this, "normalize", ex);
             return MutationResult.failed(Reason.of("value.failed", name, incident == null ? "" : incident), incident);
         }
         Reason refusal = editRefusal();
         if (refusal != null) return MutationResult.prohibited(refusal);
-        if (Objects.equals(get(), next)) return MutationResult.unchanged();
+        T before = get();
+        if (Objects.equals(before, next)) return MutationResult.unchanged();
         try {
             writeValue(next);
         } catch (RuntimeException ex) {
             FailureBoundary.requireRecoverable(ex);
             String incident = SettingFailure.report(this, "write", ex);
-            return MutationResult.failedAfterMutation(Reason.of("value.failed", name, incident == null ? "" : incident), incident);
+            Reason reason = Reason.of("value.failed", name, incident == null ? "" : incident);
+            return didStateChange(before)
+                    ? MutationResult.failedAfterMutation(reason, incident)
+                    : MutationResult.failed(reason, incident);
         }
         String observerIncident = notifyChanged();
         if (observerIncident != null) {
@@ -149,11 +155,8 @@ public abstract class ConfigValue<T> {
      * A rejected payload leaves the previous valid value in place.
      */
     protected final LoadResult applyLoaded(T candidate) {
-        checkOwnerThread();
-        if (disposed) return LoadResult.failed(Reason.of("value.disposed", name), null);
-        if (!SettingFailure.canRun(this)) {
-            return LoadResult.failed(healthReasonOrDefault(), null);
-        }
+        LoadResult gate = loadGate();
+        if (gate != null) return gate;
         final T next;
         try {
             next = normalizeValue(candidate);
@@ -164,26 +167,68 @@ public abstract class ConfigValue<T> {
                 return LoadResult.invalid(Reason.of("value.invalid", name, message(ex)));
             }
             FailureBoundary.requireRecoverable(ex);
-            String incident = SettingFailure.report(this, "normalize", ex);
+            String existing = SettingFailure.incidentId(this);
+            String incident = existing != null ? existing : SettingFailure.report(this, "normalize", ex);
             return LoadResult.failed(Reason.of("value.failed", name, incident == null ? "" : incident), incident);
         } catch (RuntimeException ex) {
             FailureBoundary.requireRecoverable(ex);
-            String incident = SettingFailure.report(this, "normalize", ex);
+            String existing = SettingFailure.incidentId(this);
+            String incident = existing != null ? existing : SettingFailure.report(this, "normalize", ex);
             return LoadResult.failed(Reason.of("value.failed", name, incident == null ? "" : incident), incident);
         }
-        if (Objects.equals(get(), next)) return LoadResult.unchanged();
+        T before = get();
+        if (Objects.equals(before, next)) return LoadResult.unchanged();
         try {
             writeValue(next);
         } catch (RuntimeException ex) {
             FailureBoundary.requireRecoverable(ex);
             String incident = SettingFailure.report(this, "write", ex);
-            return LoadResult.failedAfterMutation(Reason.of("value.failed", name, incident == null ? "" : incident), incident);
+            Reason reason = Reason.of("value.failed", name, incident == null ? "" : incident);
+            return didStateChange(before)
+                    ? LoadResult.failedAfterMutation(reason, incident)
+                    : LoadResult.failed(reason, incident);
         }
         String observerIncident = notifyChanged();
         if (observerIncident != null) {
             return LoadResult.failedAfterMutation(Reason.of("value.observer_failed", name, observerIncident), observerIncident);
         }
         return LoadResult.applied();
+    }
+
+    private boolean didStateChange(T before) {
+        try {
+            return !Objects.equals(before, get());
+        } catch (RuntimeException ex) {
+            FailureBoundary.requireRecoverable(ex);
+            return true;
+        }
+    }
+
+    /** Owner-thread, disposal and health gate shared by persisted loads. */
+    protected final LoadResult loadGate() {
+        checkOwnerThread();
+        if (disposed) return LoadResult.failed(Reason.of("value.disposed", name), null);
+        if (!SettingFailure.canRun(this)) return LoadResult.failed(healthReasonOrDefault(), null);
+        return null;
+    }
+
+    /**
+     * Preserves a persisted selection that is unavailable right now without running interactive
+     * restrictions or writing through an external sink. Returns FAILED after mutation when a
+     * required observer fails.
+     */
+    protected final LoadResult applyPreservedIntentValue(T candidate, Reason reason) {
+        LoadResult gate = loadGate();
+        if (gate != null) return gate;
+        boolean stateChanged = !Objects.equals(value, candidate);
+        if (stateChanged) {
+            value = candidate;
+            String incident = notifyChanged();
+            if (incident != null) {
+                return LoadResult.failedAfterMutation(Reason.of("value.observer_failed", name, incident), incident);
+            }
+        }
+        return LoadResult.preservedIntent(reason, stateChanged);
     }
 
     /**
@@ -494,6 +539,14 @@ public abstract class ConfigValue<T> {
         if (active != null) {
             for (Restriction restriction : active) {
                 restriction.refuse();
+            }
+        }
+        CopyOnWriteArrayList<Subscription> current = listeners;
+        if (current != null) {
+            for (Subscription sub : current) {
+                if (sub.policy() == ObserverPolicy.REQUIRED) {
+                    sub.listener().accept(revision);
+                }
             }
         }
         return true;

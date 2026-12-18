@@ -10,12 +10,15 @@ package combatant.client.config.values;
 import combatant.client.config.model.LoadResult;
 import combatant.client.config.model.MutationResult;
 import combatant.client.config.model.Reason;
+import combatant.client.config.model.SettingFailure;
 
 import java.util.Arrays;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Supplier;
 import java.util.function.Function;
 
@@ -24,17 +27,30 @@ public class ModeValue extends ConfigValue<String> implements Selection {
     private final List<String> options;
     private final Supplier<List<String>> dynamicOptions;
     private final Function<String, String> optionLabels;
+    private List<String> pendingOptions;
 
     public ModeValue(String name, String def, String... opts) {
         super(name, def);
-        this.options = new ArrayList<>(Arrays.asList(opts));
+        if (opts == null || opts.length == 0) {
+            throw new IllegalArgumentException("ModeValue requires at least one option: " + name);
+        }
+        Set<String> seen = new HashSet<>();
+        List<String> declared = new ArrayList<>(opts.length);
+        for (String option : opts) {
+            if (option == null || option.isBlank()) {
+                throw new IllegalArgumentException("Blank mode option: " + name);
+            }
+            if (!seen.add(option)) {
+                throw new IllegalArgumentException("Duplicate mode option '" + option + "': " + name);
+            }
+            declared.add(option);
+        }
+        if (def == null || !seen.contains(def)) {
+            throw new IllegalArgumentException("Invalid mode default '" + def + "': " + name);
+        }
+        this.options = declared;
         this.dynamicOptions = null;
         this.optionLabels = null;
-
-        // An invalid default falls back to the first option.
-        if (!options.contains(def)) {
-            this.value = options.get(0);
-        }
     }
 
     /** Dynamic options retain an unavailable persisted choice until the source returns or the user resets it. */
@@ -47,11 +63,13 @@ public class ModeValue extends ConfigValue<String> implements Selection {
 
     public List<String> getOptions() {
         if (dynamicOptions == null) return List.copyOf(options);
-        List<String> available = dynamicOptions.get();
-        if (available.contains(value)) return available;
-        List<String> withSelection = new ArrayList<>(available);
-        withSelection.add(value);
-        return List.copyOf(withSelection);
+        try {
+            List<String> available = dynamicOptions.get();
+            return available == null ? List.of() : List.copyOf(available);
+        } catch (RuntimeException ex) {
+            SettingFailure.report(this, "options", ex);
+            return List.of();
+        }
     }
 
     public String optionLabel(String option) {
@@ -60,6 +78,7 @@ public class ModeValue extends ConfigValue<String> implements Selection {
 
     public boolean addOption(String option) {
         if (dynamicOptions != null) throw new UnsupportedOperationException("Provider-owned options");
+        if (editGate() != null) return false;
         String normalized = normalizeOption(option);
         if (normalized.isEmpty() || options.contains(normalized)) return false;
         options.add(normalized);
@@ -78,6 +97,7 @@ public class ModeValue extends ConfigValue<String> implements Selection {
 
     public boolean removeOption(String option) {
         if (dynamicOptions != null) throw new UnsupportedOperationException("Provider-owned options");
+        if (editGate() != null) return false;
         String normalized = normalizeOption(option);
         if (normalized.isEmpty()) return false;
         if (Objects.equals(value, normalized)) return false;
@@ -86,16 +106,30 @@ public class ModeValue extends ConfigValue<String> implements Selection {
         return true;
     }
 
-    public void next() {
+    public MutationResult next() {
+        MutationResult gate = editGate();
+        if (gate != null) return gate;
         List<String> available = getOptions();
-        if (available.isEmpty()) return;
+        if (available.isEmpty()) {
+            return MutationResult.prohibited(Reason.of("value.option_unavailable", getName(), String.valueOf(value)));
+        }
         int i = available.indexOf(value);
-        set(available.get((i + 1) % available.size()));
+        return set(available.get((i + 1) % available.size()));
     }
 
     @Override
     public List<Selection.Option> options() {
-        List<String> available = dynamicOptions != null ? dynamicOptions.get() : List.copyOf(options);
+        final List<String> available;
+        if (dynamicOptions == null) {
+            available = List.copyOf(options);
+        } else {
+            try {
+                available = dynamicOptions.get();
+            } catch (RuntimeException ex) {
+                SettingFailure.report(this, "options", ex);
+                return List.of();
+            }
+        }
         if (available == null) return List.of();
         List<Selection.Option> result = new ArrayList<>(available.size());
         for (String option : available) {
@@ -111,6 +145,11 @@ public class ModeValue extends ConfigValue<String> implements Selection {
     }
 
     @Override
+    public MutationResult mutate(String candidate) {
+        return set(candidate);
+    }
+
+    @Override
     public MutationResult set(String candidate) {
         if (dynamicOptions != null) {
             MutationResult gate = editGate();
@@ -122,15 +161,17 @@ public class ModeValue extends ConfigValue<String> implements Selection {
             try {
                 available = dynamicOptions.get();
             } catch (RuntimeException ex) {
-                String incident = combatant.client.config.model.SettingFailure.report(this, "options", ex);
-                return MutationResult.failed(Reason.of("value.failed", getName(), incident == null ? "" : incident), incident);
+                return providerFailure(ex);
             }
-            if (available == null || !available.contains(candidate)) {
+            if (available == null) {
+                return providerFailure(new IllegalStateException("Option provider returned null"));
+            }
+            if (!available.contains(candidate)) {
                 return MutationResult.prohibited(Reason.of("value.option_unavailable", getName(), candidate));
             }
-            return mutate(candidate);
+            return withPendingOptionsMutation(available, () -> super.mutate(candidate));
         }
-        return super.set(candidate);
+        return super.mutate(candidate);
     }
 
     @Override
@@ -157,20 +198,22 @@ public class ModeValue extends ConfigValue<String> implements Selection {
                     ? applyLoaded(s)
                     : LoadResult.invalid(Reason.of("value.option_unknown", getName(), s));
         }
+        LoadResult gate = loadGate();
+        if (gate != null) return gate;
         if (!validDynamic(s)) return LoadResult.invalid(Reason.of("value.option_unknown", getName(), s));
         final List<String> available;
         try {
             available = dynamicOptions.get();
         } catch (RuntimeException ex) {
-            return applyLoaded(s);
+            String incident = SettingFailure.report(this, "options", ex);
+            return LoadResult.failed(Reason.of("value.failed", getName(), incident == null ? "" : incident), incident);
         }
-        if (available != null && available.contains(s)) return applyLoaded(s);
-        // Unavailable intent bypasses normalizeValue, which requires membership for interactive edits.
-        if (!s.equals(value)) {
-            value = s;
-            changed();
+        if (available == null) {
+            String incident = SettingFailure.report(this, "options", new IllegalStateException("Option provider returned null"));
+            return LoadResult.failed(Reason.of("value.failed", getName(), incident == null ? "" : incident), incident);
         }
-        return LoadResult.preservedIntent(Reason.of("value.option_unavailable", getName(), s));
+        if (available.contains(s)) return withPendingOptionsLoad(available, () -> applyLoaded(s));
+        return applyPreservedIntentValue(s, Reason.of("value.option_unavailable", getName(), s));
     }
 
     @Override protected String normalizeValue(String candidate) {
@@ -179,18 +222,58 @@ public class ModeValue extends ConfigValue<String> implements Selection {
             return candidate;
         }
         if (!validDynamic(candidate)) throw new IllegalArgumentException("Unknown mode: " + getName());
-        // Interactive edits must name a currently available option; an empty or failing
-        // source soft-passes so construction and load-time intent are not rejected here.
-        final List<String> available;
-        try {
-            available = dynamicOptions.get();
-        } catch (RuntimeException ex) {
-            return candidate;
+        List<String> available = pendingOptions;
+        if (available == null) {
+            try {
+                available = dynamicOptions.get();
+            } catch (RuntimeException ex) {
+                SettingFailure.report(this, "options", ex);
+                throw new IllegalStateException("Option provider failed", ex);
+            }
+            if (available == null) {
+                SettingFailure.report(this, "options", new IllegalStateException("Option provider returned null"));
+                throw new IllegalStateException("Option provider returned null");
+            }
         }
-        if (available != null && !available.isEmpty() && !available.contains(candidate)) {
+        if (!available.contains(candidate)) {
             throw new IllegalArgumentException("Unknown mode: " + getName());
         }
         return candidate;
+    }
+
+    private MutationResult providerFailure(RuntimeException ex) {
+        String incident = SettingFailure.report(this, "options", ex);
+        return MutationResult.failed(Reason.of("value.failed", getName(), incident == null ? "" : incident), incident);
+    }
+
+    private MutationResult withPendingOptionsMutation(List<String> available, Supplier<MutationResult> action) {
+        List<String> previous = pendingOptions;
+        pendingOptions = available;
+        try {
+            return action.get();
+        } finally {
+            pendingOptions = previous;
+        }
+    }
+
+    private LoadResult withPendingOptionsLoad(List<String> available, Supplier<LoadResult> action) {
+        List<String> previous = pendingOptions;
+        pendingOptions = available;
+        try {
+            return action.get();
+        } finally {
+            pendingOptions = previous;
+        }
+    }
+
+    @Override
+    public boolean verifyRecovery() {
+        if (!super.verifyRecovery()) return false;
+        if (dynamicOptions != null) {
+            List<String> available = dynamicOptions.get();
+            if (available == null) throw new IllegalStateException("Option provider returned null");
+        }
+        return true;
     }
 
     private static boolean validDynamic(String value) {

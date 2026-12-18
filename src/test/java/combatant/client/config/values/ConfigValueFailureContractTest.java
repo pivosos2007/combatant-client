@@ -40,6 +40,7 @@ class ConfigValueFailureContractTest {
             protected void writeValue(String next) {
                 if ("crash_write".equals(next)) throw new IllegalStateException("bug in sink");
                 super.writeValue(next);
+                if ("crash_write_after".equals(next)) throw new IllegalStateException("bug after sink");
             }
 
             @Override public Object toJson() { return get(); }
@@ -63,11 +64,18 @@ class ConfigValueFailureContractTest {
             assertNotNull(ErrorHandler.failure(value));
             ErrorHandler.unregister(value);
 
-            // Write failure -> FAILED, stateChanged=true, incident reported
+            // Write failure before mutating state -> FAILED, stateChanged=false, incident reported
             MutationResult writeFail = value.set("crash_write");
             assertEquals(MutationResult.Outcome.FAILED, writeFail.outcome());
-            assertTrue(writeFail.stateChanged());
+            assertFalse(writeFail.stateChanged());
             assertNotNull(writeFail.incidentId());
+            ErrorHandler.unregister(value);
+
+            // Write failure after mutating state -> FAILED, stateChanged=true, incident reported
+            MutationResult writeAfterFail = value.set("crash_write_after");
+            assertEquals(MutationResult.Outcome.FAILED, writeAfterFail.outcome());
+            assertTrue(writeAfterFail.stateChanged());
+            assertNotNull(writeAfterFail.incidentId());
             ErrorHandler.unregister(value);
 
             // Fatal Error propagates untouched

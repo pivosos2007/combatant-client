@@ -45,7 +45,11 @@ public record LoadResult(Status status, Reason reason, String incidentId, boolea
     public static LoadResult ignored() { return new LoadResult(Status.IGNORED, null, null, false); }
 
     public static LoadResult preservedIntent(Reason reason) {
-        return new LoadResult(Status.PRESERVED_INTENT, Objects.requireNonNull(reason), null, false);
+        return preservedIntent(reason, false);
+    }
+
+    public static LoadResult preservedIntent(Reason reason, boolean stateChanged) {
+        return new LoadResult(Status.PRESERVED_INTENT, Objects.requireNonNull(reason), null, stateChanged);
     }
 
     public static LoadResult invalid(Reason reason) {

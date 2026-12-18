@@ -10,6 +10,7 @@ package combatant.client.config.profile;
 
 import combatant.client.features.theme.Theme;
 import combatant.client.config.ConfigObject;
+import combatant.client.config.model.LoadResult;
 import combatant.client.config.values.FlagSetValue;
 import combatant.client.config.values.ConfigValue;
 import combatant.client.addon.AddonManager;
@@ -33,7 +34,8 @@ public final class ConfigProfileApplier {
         } else {
             applyEntries(snapshot, counter);
         }
-        return new ApplyResult(counter.appliedOwners, counter.missingOwners, counter.missingValues);
+        return new ApplyResult(counter.appliedOwners, counter.missingOwners, counter.missingValues,
+                counter.rejectedValues, counter.preservedIntentValues);
     }
 
     /**
@@ -84,9 +86,10 @@ public final class ConfigProfileApplier {
                 DebugLog.config("Config profile missing owner: %s", entry.ownerId());
                 continue;
             }
+            int rejectedBefore = counter.rejectedValues;
             applyValues(owner, entry, counter);
             counter.appliedOwners++;
-            afterOwnerApplied(owner);
+            afterOwnerApplied(owner, counter.rejectedValues == rejectedBefore);
         }
     }
 
@@ -135,7 +138,9 @@ public final class ConfigProfileApplier {
         for (ConfigValue<?> value : byName.values()) {
             if (value instanceof FlagSetValue<?> group && !entry.values().containsKey(group.getName())) {
                 Map<String, Boolean> migrated = group.migrateLegacy(entry.values()::get);
-                if (migrated != null) group.fromJson(migrated);
+                if (migrated != null) {
+                    applyProfileValue(group, migrated, entry.ownerId(), group.getName(), counter);
+                }
             }
         }
         for (Map.Entry<String, Object> saved : entry.values().entrySet()) {
@@ -145,12 +150,26 @@ public final class ConfigProfileApplier {
                 counter.missingValues++;
                 continue;
             }
-            try {
-                value.fromJson(saved.getValue());
-            } catch (Throwable t) {
-                counter.missingValues++;
-                DebugLog.error("Failed to apply profile value %s.%s", t, entry.ownerId(), saved.getKey());
+            applyProfileValue(value, saved.getValue(), entry.ownerId(), saved.getKey(), counter);
+        }
+    }
+
+    private void applyProfileValue(ConfigValue<?> value, Object raw, String ownerId, String key, ApplyCounter counter) {
+        try {
+            LoadResult result = value.fromJson(raw);
+            LoadResult.Status status = result.status();
+            if (status == LoadResult.Status.APPLIED || status == LoadResult.Status.UNCHANGED) return;
+            if (status == LoadResult.Status.PRESERVED_INTENT) {
+                counter.preservedIntentValues++;
+                return;
             }
+            counter.rejectedValues++;
+            if (status == LoadResult.Status.INVALID || status == LoadResult.Status.FAILED) {
+                DebugLog.config("Config profile rejected value %s.%s: %s", ownerId, key, result.reason());
+            }
+        } catch (Throwable t) {
+            counter.rejectedValues++;
+            DebugLog.error("Failed to apply profile value %s.%s", t, ownerId, key);
         }
     }
 
@@ -161,7 +180,8 @@ public final class ConfigProfileApplier {
     private ConfigObject resolveOwner(String ownerId) {
         if (ownerId == null) return null;
         if (ownerId.startsWith("addon:")) {
-            return resolveOwner(stripAddonPrefix(ownerId));
+            ownerId = stripAddonPrefix(ownerId);
+            if (ownerId.isEmpty()) return null;
         }
         if (ownerId.startsWith("module:")) return ModuleManager.get(ownerId.substring("module:".length()));
         if (ownerId.startsWith("hud.draggable:")) {
@@ -181,14 +201,14 @@ public final class ConfigProfileApplier {
         return ownerId.substring(prefix.length());
     }
 
-    private void afterOwnerApplied(ConfigObject owner) {
+    private void afterOwnerApplied(ConfigObject owner, boolean allowSave) {
         if (owner instanceof Module module) {
             module.applyConfiguredEnabledState();
             module.syncSettingsFromValues();
-            module.saveConfig();
+            if (allowSave) module.saveConfig();
             return;
         }
-        if (owner instanceof BaseHudElement hud) {
+        if (owner instanceof BaseHudElement hud && allowSave) {
             hud.saveConfig();
         }
     }
@@ -197,9 +217,15 @@ public final class ConfigProfileApplier {
         int appliedOwners;
         int missingOwners;
         int missingValues;
+        int rejectedValues;
+        int preservedIntentValues;
     }
 
-    public record ApplyResult(int appliedOwners, int missingOwners, int missingValues) {
+    public record ApplyResult(int appliedOwners, int missingOwners, int missingValues,
+                              int rejectedValues, int preservedIntentValues) {
+        public ApplyResult(int appliedOwners, int missingOwners, int missingValues) {
+            this(appliedOwners, missingOwners, missingValues, 0, 0);
+        }
     }
 
     public record Inspection(int knownOwners, int unknownOwners, int knownValues, int unknownValues) {

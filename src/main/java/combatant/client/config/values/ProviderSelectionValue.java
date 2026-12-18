@@ -34,6 +34,9 @@ public final class ProviderSelectionValue<T> extends ConfigValue<String> impleme
     private final Function<T, String> labelOf;
     private final Supplier<T> current;
     private final Consumer<T> applier;
+    private List<T> pendingOptions;
+    private String pendingApply;
+    private String preservedIntent;
 
     /** Self-owned selection; the initial id is the persisted default. */
     public ProviderSelectionValue(String name, String defaultId, Supplier<List<T>> values,
@@ -69,26 +72,32 @@ public final class ProviderSelectionValue<T> extends ConfigValue<String> impleme
         }
     }
 
-    private List<T> providedValues() {
-        try {
-            List<T> provided = values.get();
-            return provided == null ? List.of() : provided;
-        } catch (RuntimeException ex) {
-            SettingFailure.report(this, "options", ex);
-            return List.of();
-        }
+    private List<T> rawProviderValues() {
+        List<T> provided = values.get();
+        if (provided == null) throw new IllegalStateException("Option provider returned null");
+        return provided;
     }
 
-    private T findById(String id) {
+    private T findIn(List<T> options, String id) {
         if (id == null) return null;
-        for (T candidate : providedValues()) {
+        for (T candidate : options) {
             if (candidate != null && id.equals(idOf.apply(candidate))) return candidate;
         }
         return null;
     }
 
-    private boolean containsId(String id) {
-        return findById(id) != null;
+    private boolean containsId(List<T> options, String id) {
+        return findIn(options, id) != null;
+    }
+
+    private String normalizedCandidate(String candidate) {
+        String normalized = candidate == null ? "" : candidate.trim();
+        if (normalized.isBlank() || normalized.length() > 512) return null;
+        return normalized;
+    }
+
+    private static Reason providerFailureReason(ConfigValue<?> value, String incident) {
+        return Reason.of("value.failed", value.getName(), incident == null ? "" : incident);
     }
 
     @Override
@@ -110,11 +119,16 @@ public final class ProviderSelectionValue<T> extends ConfigValue<String> impleme
     @Override
     public List<Selection.Option> options() {
         List<Selection.Option> options = new ArrayList<>();
-        for (T candidate : providedValues()) {
-            if (candidate == null) continue;
-            String id = idOf.apply(candidate);
-            if (id == null) continue;
-            options.add(Selection.Option.of(id, labelOf != null ? labelOf.apply(candidate) : null));
+        try {
+            for (T candidate : rawProviderValues()) {
+                if (candidate == null) continue;
+                String id = idOf.apply(candidate);
+                if (id == null) continue;
+                options.add(Selection.Option.of(id, labelOf != null ? labelOf.apply(candidate) : null));
+            }
+        } catch (RuntimeException ex) {
+            SettingFailure.report(this, "options", ex);
+            return List.of();
         }
         return List.copyOf(options);
     }
@@ -127,35 +141,62 @@ public final class ProviderSelectionValue<T> extends ConfigValue<String> impleme
     @Override
     public boolean isSelectionAvailable() {
         String selected = get();
-        return selected != null && !selected.isBlank() && containsId(selected);
+        if (selected == null || selected.isBlank()) return false;
+        try {
+            return containsId(rawProviderValues(), selected);
+        } catch (RuntimeException ex) {
+            SettingFailure.report(this, "options", ex);
+            return false;
+        }
+    }
+
+    @Override
+    public MutationResult mutate(String candidate) {
+        return set(candidate);
     }
 
     @Override
     public MutationResult set(String candidate) {
         MutationResult gate = editGate();
         if (gate != null) return gate;
-        String normalized = candidate == null ? "" : candidate.trim();
-        if (normalized.isBlank() || normalized.length() > 512) {
-            return MutationResult.invalid(Reason.of("value.option_unknown", getName(), normalized));
+        String normalized = normalizedCandidate(candidate);
+        if (normalized == null) {
+            return MutationResult.invalid(Reason.of("value.option_unknown", getName(), String.valueOf(candidate)));
         }
-        if (applier != null && findById(normalized) == null) {
+        final List<T> options;
+        final boolean available;
+        try {
+            options = rawProviderValues();
+            available = containsId(options, normalized);
+        } catch (RuntimeException ex) {
+            return providerFailure(ex);
+        }
+        if (!available) {
             return MutationResult.prohibited(Reason.of("value.option_unavailable", getName(), normalized));
         }
-        return mutate(normalized);
+        return withPendingOptionsMutation(options, () -> super.mutate(normalized));
     }
 
     @Override
     public MutationResult select(String id) {
-        String normalized = id == null ? "" : id.trim();
-        if (!containsId(normalized)) {
-            return MutationResult.invalid(Reason.of("value.option_unknown", getName(), normalized));
-        }
-        return set(normalized);
+        return set(id);
     }
 
     @Override
     protected String normalizeValue(String candidate) {
-        if (candidate == null || candidate.isBlank() || candidate.length() > 512 || !containsId(candidate)) {
+        if (candidate == null || candidate.isBlank() || candidate.length() > 512) {
+            throw new IllegalArgumentException("value.option_unknown");
+        }
+        List<T> options = pendingOptions;
+        if (options == null) {
+            try {
+                options = rawProviderValues();
+            } catch (RuntimeException ex) {
+                SettingFailure.report(this, "options", ex);
+                throw new IllegalStateException("Option provider failed", ex);
+            }
+        }
+        if (!containsId(options, candidate)) {
             throw new IllegalArgumentException("value.option_unknown");
         }
         return candidate;
@@ -163,43 +204,124 @@ public final class ProviderSelectionValue<T> extends ConfigValue<String> impleme
 
     @Override
     protected void writeValue(String next) {
-        // Apply externally first: if the option is gone or the applier rejects, internal value stays unchanged.
+        // Apply externally first against the validated snapshot; internal state commits only after success.
         if (applier != null) {
-            T found = findById(next);
+            List<T> options = pendingOptions;
+            if (options == null) {
+                try {
+                    options = rawProviderValues();
+                } catch (RuntimeException ex) {
+                    SettingFailure.report(this, "options", ex);
+                    throw new IllegalStateException("Option provider failed", ex);
+                }
+            }
+            T found = findIn(options, next);
             if (found == null) {
                 throw new IllegalStateException("Option disappeared before apply: " + next);
             }
+            pendingApply = next;
             applier.accept(found);
+            pendingApply = null;
         }
+        preservedIntent = null;
         value = next;
     }
 
     @Override
     public Object toJson() {
+        if (preservedIntent != null) return preservedIntent;
         return get();
+    }
+
+    /**
+     * Synchronizes cached state with an external {@code current} supplier and notifies
+     * observers if the external selection diverged from the last known value.
+     */
+    public boolean refreshFromExternal() {
+        checkOwnerThread();
+        if (disposed() || !SettingFailure.canRun(this) || current == null) return false;
+        final String externalId;
+        try {
+            T ext = current.get();
+            externalId = ext == null ? null : idOf.apply(ext);
+        } catch (RuntimeException ex) {
+            SettingFailure.report(this, "read", ex);
+            return false;
+        }
+        if (externalId == null || Objects.equals(super.get(), externalId)) return false;
+        preservedIntent = null;
+        value = externalId;
+        changed();
+        return true;
     }
 
     @Override
     public boolean verifyRecovery() {
         if (!super.verifyRecovery()) return false;
-        values.get();
+        List<T> options = rawProviderValues();
         if (current != null) current.get();
+        String failed = pendingApply;
+        if (applier != null && failed != null) {
+            T found = findIn(options, failed);
+            if (found == null) throw new IllegalStateException("Option disappeared before recovery apply: " + failed);
+            pendingApply = failed;
+            applier.accept(found);
+            pendingApply = null;
+            value = failed;
+            String incident = notifyChanged();
+            if (incident != null) throw new IllegalStateException("Recovered observer failed: " + incident);
+        }
         return true;
     }
 
     @Override
     public LoadResult fromJson(Object json) {
-        checkOwnerThread();
-        if (disposed()) return LoadResult.failed(Reason.of("value.disposed", getName()), null);
         if (!(json instanceof String text)) return LoadResult.ignored();
+        LoadResult gate = loadGate();
+        if (gate != null) return gate;
         String id = text.trim();
-        if (!containsId(id)) {
-            if (id.length() <= 512 && !id.equals(super.get())) {
-                value = id;
-                changed();
-            }
-            return LoadResult.preservedIntent(Reason.of("value.option_unavailable", getName(), id));
+        if (id.isBlank() || id.length() > 512) {
+            return LoadResult.invalid(Reason.of("value.option_unknown", getName(), id));
         }
-        return applyLoaded(id);
+        final List<T> options;
+        final boolean available;
+        try {
+            options = rawProviderValues();
+            available = containsId(options, id);
+        } catch (RuntimeException ex) {
+            String incident = SettingFailure.report(this, "options", ex);
+            return LoadResult.failed(providerFailureReason(this, incident), incident);
+        }
+        if (available) return withPendingOptionsLoad(options, () -> applyLoaded(id));
+        LoadResult preserved = applyPreservedIntentValue(id, Reason.of("value.option_unavailable", getName(), id));
+        if (preserved.status() == LoadResult.Status.PRESERVED_INTENT) {
+            preservedIntent = id;
+        }
+        return preserved;
+    }
+
+    private MutationResult providerFailure(RuntimeException ex) {
+        String incident = SettingFailure.report(this, "options", ex);
+        return MutationResult.failed(providerFailureReason(this, incident), incident);
+    }
+
+    private MutationResult withPendingOptionsMutation(List<T> options, Supplier<MutationResult> action) {
+        List<T> previous = pendingOptions;
+        pendingOptions = options;
+        try {
+            return action.get();
+        } finally {
+            pendingOptions = previous;
+        }
+    }
+
+    private LoadResult withPendingOptionsLoad(List<T> options, Supplier<LoadResult> action) {
+        List<T> previous = pendingOptions;
+        pendingOptions = options;
+        try {
+            return action.get();
+        } finally {
+            pendingOptions = previous;
+        }
     }
 }

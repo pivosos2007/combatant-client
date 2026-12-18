@@ -6798,5 +6798,18 @@
   "value.observer_failed": "Сбой наблюдателя после обновления %s (%s)",
   "value.wrong_thread": "Настройку %s можно изменять только в потоке владельца",
   "value.unknown_member": "Неизвестный параметр %s для %s",
-  "value.option_unknown": "Неизвестный вариант %s для %s"
+  "value.option_unknown": "Неизвестный вариант %s для %s",
+  "value.option_unavailable": "%s: вариант %s сейчас недоступен",
+  "value.invalid_member": "Недопустимое значение элемента в %s: %s",
+  "bind.owned_by_another": "Привязка %s уже используется другим элементом",
+  "target_filters.fixed_players": "Фильтр целей %s закреплён только за игроками",
+  "module.transition_off_thread": "Состояние модуля можно изменять только в клиентском потоке",
+  "module.transition_reentrant": "Переключение состояния модуля уже выполняется",
+  "module.enable_vetoed": "Модуль нельзя включить сейчас",
+  "module.disable_vetoed": "Модуль нельзя отключить сейчас",
+  "module.enable_failed": "Не удалось включить модуль",
+  "module.disable_cleanup_failed": "Сбой очистки при отключении модуля",
+  "module.lifecycle_failed": "Сбой модуля на этапе %s",
+  "module.transition_failed": "Сбой переключения состояния модуля",
+  "module.runtime_unavailable": "Нельзя менять состояние модуля, пока логика клиента приостановлена"
 }

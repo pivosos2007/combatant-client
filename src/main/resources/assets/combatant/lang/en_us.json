@@ -6798,5 +6798,18 @@
   "value.observer_failed": "Observer failed after updating %s (%s)",
   "value.wrong_thread": "Setting %s must be modified on its owner thread",
   "value.unknown_member": "Unknown option %s for %s",
-  "value.option_unknown": "Unknown choice %s for %s"
+  "value.option_unknown": "Unknown choice %s for %s",
+  "value.option_unavailable": "%s: option %s is currently unavailable",
+  "value.invalid_member": "Invalid member value in %s: %s",
+  "bind.owned_by_another": "Binding %s is already owned by another control",
+  "target_filters.fixed_players": "Target filter %s is fixed to players only",
+  "module.transition_off_thread": "Module state can only be changed on the client thread",
+  "module.transition_reentrant": "Module state transition is already in progress",
+  "module.enable_vetoed": "Module cannot be enabled right now",
+  "module.disable_vetoed": "Module cannot be disabled right now",
+  "module.enable_failed": "Module failed to enable",
+  "module.disable_cleanup_failed": "Module failed to clean up while disabling",
+  "module.lifecycle_failed": "Module failed during %s",
+  "module.transition_failed": "Module state transition failed",
+  "module.runtime_unavailable": "Module cannot change state while client logic is paused"
 }

@@ -37,6 +37,12 @@ public final class SettingFailure {
         return ErrorHandler.canRun(value);
     }
 
+    public static String incidentId(ConfigValue<?> value) {
+        if (value == null) return null;
+        Failure failure = ErrorHandler.failure(value);
+        return failure == null ? null : "F" + failure.id();
+    }
+
     public static void unregister(ConfigValue<?> value) {
         if (value != null) {
             ErrorHandler.unregister(value);

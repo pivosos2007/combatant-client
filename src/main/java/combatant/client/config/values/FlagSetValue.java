@@ -10,12 +10,15 @@ package combatant.client.config.values;
 import combatant.client.config.model.LoadResult;
 import combatant.client.config.model.MutationResult;
 import combatant.client.config.model.Reason;
+import combatant.client.config.model.SettingFailure;
 
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 
 /**
@@ -48,18 +51,45 @@ public class FlagSetValue<F extends FlagSetValue.Flag> extends ConfigValue<Map<S
 
     public FlagSetValue(String name, List<F> members, Map<F, Boolean> initialOverrides) {
         super(name, initialMap(members, initialOverrides));
-        Objects.requireNonNull(members, "members");
-        this.members = List.copyOf(members);
+        List<F> validated = validateMembers(members);
+        validateOverrides(initialOverrides, validated);
+        this.members = List.copyOf(validated);
         this.initialOverrides = initialOverrides == null ? Map.of() : Map.copyOf(initialOverrides);
         for (F member : this.members) byId.put(member.settingId(), member);
         this.readOnlyView = Collections.unmodifiableMap(value);
     }
 
+    private static <F extends Flag> List<F> validateMembers(List<F> members) {
+        Objects.requireNonNull(members, "members");
+        Set<String> ids = new HashSet<>();
+        List<F> validated = new java.util.ArrayList<>(members);
+        for (F member : validated) {
+            if (member == null) throw new IllegalArgumentException("Null flag member");
+            String id = member.settingId();
+            if (id == null || id.isBlank()) throw new IllegalArgumentException("Blank flag member id");
+            if (!ids.add(id)) throw new IllegalArgumentException("Duplicate flag member id: " + id);
+        }
+        return List.copyOf(validated);
+    }
+
+    private static <F extends Flag> void validateOverrides(Map<F, Boolean> overrides, List<F> members) {
+        if (overrides == null) return;
+        for (Map.Entry<F, Boolean> entry : overrides.entrySet()) {
+            if (entry.getKey() == null || !members.contains(entry.getKey())) {
+                throw new IllegalArgumentException("Unknown flag override: " + entry.getKey());
+            }
+            if (entry.getValue() == null) {
+                throw new IllegalArgumentException("Null flag override for: " + entry.getKey());
+            }
+        }
+    }
+
     private static <F extends Flag> LinkedHashMap<String, Boolean> initialMap(List<F> members,
                                                                                            Map<F, Boolean> overrides) {
-        Objects.requireNonNull(members, "members");
+        List<F> validated = validateMembers(members);
+        validateOverrides(overrides, validated);
         LinkedHashMap<String, Boolean> initial = new LinkedHashMap<>();
-        for (F member : members) {
+        for (F member : validated) {
             Boolean override = overrides != null && overrides.containsKey(member) ? overrides.get(member) : null;
             initial.put(member.settingId(), override != null ? override : member.defaultEnabled());
         }
@@ -142,7 +172,7 @@ public class FlagSetValue<F extends FlagSetValue.Flag> extends ConfigValue<Map<S
     /** Whether one persisted key may be changed by a UI edit transaction. Defaults to the member's disable reason. */
     public boolean isOptionWritable(String key) {
         F member = memberById(key);
-        return member == null || memberDisabledReason(member) == null;
+        return member != null && memberDisabledReason(member) == null;
     }
 
     public MutationResult set(F member, boolean desired) {
@@ -154,7 +184,7 @@ public class FlagSetValue<F extends FlagSetValue.Flag> extends ConfigValue<Map<S
         }
         MutationResult refusal = checkMemberEdit(member, desired);
         if (refusal != null) return refusal;
-        if (get(member) == desired) return MutationResult.unchanged();
+        if (configured(member) == desired) return MutationResult.unchanged();
         value.put(member.settingId(), desired);
         String incident = changed();
         return incident != null
@@ -182,6 +212,26 @@ public class FlagSetValue<F extends FlagSetValue.Flag> extends ConfigValue<Map<S
         return new LinkedHashMap<>(value);
     }
 
+    private record ReplaceResult(boolean changed, String observerIncident) { }
+
+    private ReplaceResult replaceMembersInternal(List<F> newMembers, Map<String, Boolean> next) {
+        Objects.requireNonNull(next, getName());
+        List<F> copied = validateMembers(newMembers);
+        LinkedHashMap<String, Boolean> normalized = new LinkedHashMap<>();
+        for (F member : copied) {
+            Boolean stored = next.get(member.settingId());
+            normalized.put(member.settingId(), stored != null ? stored : member.defaultEnabled());
+        }
+        if (members.equals(copied) && value.equals(normalized)) return new ReplaceResult(false, null);
+        members = copied;
+        byId.clear();
+        for (F member : members) byId.put(member.settingId(), member);
+        legacyKeys = Map.of();
+        value.clear();
+        value.putAll(normalized);
+        return new ReplaceResult(true, changed());
+    }
+
     /**
      * Replaces the member set and stored values for dynamic groups whose
      * members are discovered at runtime. The backing map instance is kept,
@@ -189,23 +239,22 @@ public class FlagSetValue<F extends FlagSetValue.Flag> extends ConfigValue<Map<S
      * Returns true when members or values actually changed.
      */
     protected final boolean replaceMembers(List<F> newMembers, Map<String, Boolean> next) {
-        Objects.requireNonNull(newMembers, "members");
-        Objects.requireNonNull(next, getName());
-        List<F> copied = List.copyOf(newMembers);
-        LinkedHashMap<String, Boolean> normalized = new LinkedHashMap<>();
-        for (F member : copied) {
-            Boolean stored = next.get(member.settingId());
-            normalized.put(member.settingId(), stored != null ? stored : member.defaultEnabled());
+        checkOwnerThread();
+        if (disposed() || !SettingFailure.canRun(this)) return false;
+        return replaceMembersInternal(newMembers, next).changed();
+    }
+
+    protected final LoadResult replaceMembersOnLoad(List<F> newMembers, Map<String, Boolean> next) {
+        LoadResult gate = loadGate();
+        if (gate != null) return gate;
+        ReplaceResult result = replaceMembersInternal(newMembers, next);
+        if (!result.changed()) return LoadResult.unchanged();
+        if (result.observerIncident() != null) {
+            String incident = result.observerIncident();
+            return LoadResult.failedAfterMutation(
+                    Reason.of("value.observer_failed", getName(), incident), incident);
         }
-        if (members.equals(copied) && value.equals(normalized)) return false;
-        members = copied;
-        byId.clear();
-        for (F member : members) byId.put(member.settingId(), member);
-        legacyKeys = Map.of();
-        value.clear();
-        value.putAll(normalized);
-        changed();
-        return true;
+        return LoadResult.applied();
     }
 
     public FlagSetValue<F> legacyKeys(Map<F, String> keys) {
@@ -257,7 +306,7 @@ public class FlagSetValue<F extends FlagSetValue.Flag> extends ConfigValue<Map<S
         }
         for (String key : candidate.keySet()) {
             if (!byId.containsKey(key)) {
-                return MutationResult.invalid(Reason.of("value.unknown_member", key, getName()));
+                return MutationResult.invalid(Reason.of("value.unknown_member", getName(), key));
             }
         }
         final Map<String, Boolean> next;
