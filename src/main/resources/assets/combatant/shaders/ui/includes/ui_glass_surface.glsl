@@ -480,11 +480,9 @@ void combatantDrawGlass() {
         dFdx(selfDistance) / max(logicalScale.x, 1e-6),
         dFdy(selfDistance) / max(logicalScale.y, 1e-6)
     );
-#ifdef COMBATANT_CLIP_NATIVE_COORDS
 #ifdef VULKAN
-    // Native Vulkan fragment derivatives follow its upper-left viewport origin.
+    // Vulkan fragment derivatives follow its upper-left viewport origin.
     dScreenGradient.y = -dScreenGradient.y;
-#endif
 #endif
     vec2 fallbackSdfNormal = safeNormalize(pos, vec2(0.0, -1.0));
     vec2 uvNormal = safeNormalize(dScreenGradient,

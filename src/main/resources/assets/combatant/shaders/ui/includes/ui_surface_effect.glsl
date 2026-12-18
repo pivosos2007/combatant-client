@@ -51,8 +51,13 @@ vec4 combatantApplySurfaceEffect(vec4 source) {
     vec2 logicalPosition = combatantLogicalFragCoord();
 #else
     vec2 scale = max(uEffectScreen.zw, vec2(1.0)) / max(uEffectScreen.xy, vec2(1.0));
+#ifdef VULKAN
+    // Ordinary Vulkan fragment coordinates already use the upper-left origin.
+    vec2 logicalPosition = gl_FragCoord.xy * scale;
+#else
     vec2 logicalPosition = vec2(gl_FragCoord.x * scale.x,
                               uEffectScreen.w - gl_FragCoord.y * scale.y);
+#endif
 #endif
     int word = uEffectRange.x;
     for (int i = 0; i < uEffectRange.y; ++i) {
