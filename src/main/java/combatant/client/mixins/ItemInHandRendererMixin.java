@@ -328,11 +328,6 @@ public abstract class ItemInHandRendererMixin {
         if (viewModel.shouldBypassRotationTransform(stack))
             return;
 
-        // The baked poses are authored for the right arm. Cancelling vanilla here without a
-        // replacement left the offhand (and a left-handed main hand) with no swing at all.
-        if (arm == HumanoidArm.LEFT)
-            return;
-
         // Cancel vanilla swing entirely
         ci.cancel();
 
