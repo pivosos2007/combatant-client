@@ -8,16 +8,14 @@
 package combatant.client.render.engine.rhi.scissor;
 
 import com.mojang.renderpearl.api.commands.RenderPass;
-import combatant.client.render.engine.rhi.backend.vulkan.util.VulkanRenderStateBridge;
 
 /**
  * Backend-neutral pending scissor for Combatant immediate/RHI submissions.
  *
  * <p>The stored rectangle uses bottom-left framebuffer coordinates matching
- * {@link combatant.client.render.helpers.ScissorFunction}. {@link #applyTo}
- * converts Y to top-left relative to {@link RenderPass.RenderArea} when the
- * Vulkan backend is active because {@code VulkanRenderPass.enableScissor}
- * forwards {@code (x, y, width, height)} directly to {@code vkCmdSetScissor}.</p>
+ * {@link combatant.client.render.helpers.ScissorFunction}. Both OpenGL and
+ * RenderPearl's bottom-up Vulkan {@code mainRenderTarget} share this origin,
+ * so {@link #applyTo} passes bottom-left Y directly to {@link RenderPass#enableScissor}.</p>
  */
 public final class GlobalScissorState {
     private static int x;
@@ -179,14 +177,13 @@ public final class GlobalScissorState {
             return true;
         }
 
-        int passY = ay1 + resolvePassScissorY(sy1 - ay1, sh, renderArea.height(),
-                VulkanRenderStateBridge.vulkanBackendActive());
+        int passY = ay1 + resolvePassScissorY(sy1 - ay1, sh, renderArea.height(), false);
         pass.enableScissor(sx1, passY, sw, sh);
         return true;
     }
 
     static int resolvePassScissorY(int bottomLeftY, int height, int renderAreaHeight, boolean vulkan) {
-        return vulkan ? renderAreaHeight - bottomLeftY - height : bottomLeftY;
+        return bottomLeftY;
     }
 
     public record Snapshot(int x, int y, int width, int height) {

@@ -77,14 +77,7 @@ final class UiMaterialTextAndItemClipShaderCompileTest {
                             shaderc_vertex_shader, vulkan);
                     compile(resources, compiler, options, nativeId("clip_colored.vert"),
                             shaderc_vertex_shader, vulkan);
-                    Identifier outlineVertId = nativeId("clip_text_outline.vert");
-                    if (vulkan) {
-                        String outlineVertSource = CombatantShaderSources.load(resources, outlineVertId);
-                        String injected = CombatantShaderSources.ensureVulkanMacro(outlineVertSource);
-                        assertTrue(injected.contains("#define VULKAN 1"),
-                                "ensureVulkanMacro must inject VULKAN for defined(VULKAN) in " + outlineVertId);
-                    }
-                    compile(resources, compiler, options, outlineVertId,
+                    compile(resources, compiler, options, nativeId("clip_text_outline.vert"),
                             shaderc_vertex_shader, vulkan);
                     for (String transport : new String[]{"storage", "sampled"}) {
                         for (String family : new String[]{"rounded", "rounded_glow", "colored",

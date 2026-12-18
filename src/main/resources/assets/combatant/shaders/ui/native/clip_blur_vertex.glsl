@@ -26,11 +26,7 @@ layout(location = 5) out vec4 v_Params2;
 
 void main() {
     vec2 clip = (Position - uLayer.xy) / max(uLayer.zw, vec2(1.0)) * 2.0 - 1.0;
-#ifdef VULKAN
-    gl_Position = vec4(clip, 0.0, 1.0);
-#else
     gl_Position = vec4(clip.x, -clip.y, 0.0, 1.0);
-#endif
     // Match the ordinary blur vertex contract: source * invW and invW interpolate with clip W = 1.
     v_Local = Local;
     v_Color = Color;

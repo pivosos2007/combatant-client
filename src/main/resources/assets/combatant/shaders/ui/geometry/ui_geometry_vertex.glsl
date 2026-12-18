@@ -26,11 +26,6 @@ void main() {
     // Position.xy is already CPU-mapped by RenderWarp; Local carries source * invW and invW.
     // Supplying the matching homogeneous W preserves source-space SDF coordinates.
     gl_Position = uiProjectiveClipPosition(Position.xy, uLayer, Local);
-#ifdef COMBATANT_CLIP_NATIVE_COORDS
-#ifdef VULKAN
-    gl_Position.y = -gl_Position.y;
-#endif
-#endif
     v_Local = uiProjectiveSourceLocal(Local);
     v_Color = Color;
     v_Rect = Rect;

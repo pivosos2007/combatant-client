@@ -17,11 +17,6 @@ void main() {
     vec2 logicalSize = max(uLayer.zw, vec2(1.0));
     vec2 clip = (Position.xy - uLayer.xy) / logicalSize * 2.0 - 1.0;
     gl_Position = vec4(clip.x, -clip.y, 0.0, 1.0);
-#ifdef COMBATANT_CLIP_NATIVE_COORDS
-#ifdef VULKAN
-    gl_Position.y = -gl_Position.y;
-#endif
-#endif
     v_Color = Color;
     v_Path = Params;
 }
