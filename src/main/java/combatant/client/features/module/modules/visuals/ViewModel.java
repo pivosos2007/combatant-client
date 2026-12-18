@@ -377,12 +377,10 @@ public class ViewModel extends Module {
      * SWING ANIMATIONS (custom baked)
      * -------------------------------------------- */
 
-    public void applySwingAnimation(float swingProg, PoseStack ms, HumanoidArm arm) {
+    public void applySwingAnimation(float swingProg, PoseStack ms, HumanoidArm arm, ItemStack st) {
 
         if (arm == HumanoidArm.LEFT) return;
-        if (mc.player == null) return;
-
-        ItemStack st = mc.player.getMainHandItem();
+        if (mc.player == null || st == null) return;
         if (!shouldSwing(st)) return;
 
         float speed = animSpeed.get();
