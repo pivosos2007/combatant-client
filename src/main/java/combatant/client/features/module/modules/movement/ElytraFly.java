@@ -108,10 +108,16 @@ public class ElytraFly extends Module {
             visibleWhen(num("elytrafly_static_glide_vertical", 0.01f, 0.0f, 1.0f), () -> mode.get() == Mode.STATIC && staticGlide.get());
     private final NumberValue<Float> staticHorizontalGlide =
             visibleWhen(num("elytrafly_static_glide_horizontal", 0.0f, 0.0f, 1.0f), () -> mode.get() == Mode.STATIC && staticGlide.get());
+    private boolean isVulcanMode() {
+        return mode.get() == Mode.VULCAN_297;
+    }
+
     private final ActionBind vulcanBoostKey = action("vulcan_boost_key",
-            new KeyBindValue("elytrafly_vulcan_boost_key", "NONE"), BindMode.HOLD);
+            new KeyBindValue("elytrafly_vulcan_boost_key", "NONE"), BindMode.HOLD)
+            .visibleWhen(this::isVulcanMode)
+            .withExecutionGate(() -> isEnabled() && isVulcanMode());
     private final BooleanValue waterDragReduction = visibleWhen(
-            bool("elytrafly_water_drag_reduction", false), () -> mode.get() == Mode.VULCAN_297);
+            bool("elytrafly_water_drag_reduction", false), this::isVulcanMode);
     private final NumberValue<Float> boostSpeed =
             visibleWhen(num("elytrafly_boost_speed", 0.018f, 0.001f, 2.0f), () -> mode.get() == Mode.BOOST);
     private final NumberValue<Float> boostAcceleration =
