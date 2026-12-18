@@ -4164,6 +4164,7 @@
   "clickgui.settings.ui.relations_color.description": "Цвета отношений.",
   "clickgui.settings.ui.items_color.description": "Цвета предметов.",
   "module.waterspeed.description": "Ускоряет движение в воде с пакетным импульсом для плавания.",
+  "module.bloom.description": "Добавляет мягкое свечение (bloom) для ярких областей.",
   "module.jesus.description": "Ходьба по жидкости, включая отдельный водный профиль Vulcan 2.9.7 с периодами восстановления обычной физики.",
   "module.entityflight.description": "Полёт на лодках и ездовых существах под Vulcan с совместной работой EntityControl.",
   "module.entitycontrol.description": "Управление транспортом: мгновенная ротация лодки, стрейф, ускорение на льду и движение животных по воде.",

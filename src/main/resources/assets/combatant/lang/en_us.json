@@ -4160,6 +4160,7 @@
   "module.betterminecraft.description": "Adds small vanilla quality-of-life changes.",
   "module.blockesp.description": "Highlights selected blocks and predicts ancient debris from the world seed.",
   "module.blockhighlight.description": "Changes block selection and break highlights.",
+  "module.bloom.description": "Adds soft-knee HDR/SDR glow to bright highlights.",
   "module.cameraclip.description": "Lets the third-person camera clip through blocks.",
   "module.chams.description": "Changes hand and entity rendering.",
   "module.clickgui.description": "Opens the client settings interface.",

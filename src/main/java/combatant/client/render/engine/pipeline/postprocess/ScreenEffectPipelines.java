@@ -464,6 +464,49 @@ public final class ScreenEffectPipelines {
             .withCull(false)
             .build();
 
+    @PipelineRegister
+    public static final RenderPipeline MOTION_BLUR = motionBlurPipeline(GpuFormat.RGBA8_UNORM, "postprocess_motion_blur");
+    @PipelineRegister
+    public static final RenderPipeline MOTION_BLUR_HDR = motionBlurPipeline(GpuFormat.RGBA16_FLOAT, "postprocess_motion_blur_hdr");
+
+    private static RenderPipeline motionBlurPipeline(GpuFormat format, String id) {
+        return new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)
+                .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/" + id))
+                .withVertexFormat(CombatantVertexFormats.POS2, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
+                .withVertexShader(shader("common/fullscreen/fullscreen.vert"))
+                .withFragmentShader(shader("postprocess/color/motion_blur.frag"))
+                .withSampler("u_Texture")
+                .withSampler("u_Depth")
+                .withUniform("MotionBlurRaster", UniformType.UNIFORM_BUFFER)
+                .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                .withDepthWrite(false)
+                .withoutBlend()
+                .withColorTarget(0, format)
+                .withCull(false)
+                .build();
+    }
+
+    @PipelineRegister
+    public static final RenderPipeline BLOOM_COMPOSITE = bloomPipeline(GpuFormat.RGBA8_UNORM, "postprocess_bloom");
+    @PipelineRegister
+    public static final RenderPipeline BLOOM_COMPOSITE_HDR = bloomPipeline(GpuFormat.RGBA16_FLOAT, "postprocess_bloom_hdr");
+
+    private static RenderPipeline bloomPipeline(GpuFormat format, String id) {
+        return new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)
+                .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/" + id))
+                .withVertexFormat(CombatantVertexFormats.POS2, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
+                .withVertexShader(shader("common/fullscreen/fullscreen.vert"))
+                .withFragmentShader(shader("postprocess/color/bloom_composite.frag"))
+                .withSampler("u_Texture")
+                .withUniform("BloomComposite", UniformType.UNIFORM_BUFFER)
+                .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                .withDepthWrite(false)
+                .withoutBlend()
+                .withColorTarget(0, format)
+                .withCull(false)
+                .build();
+    }
+
     private static Identifier shader(String path) {
         return Identifier.fromNamespaceAndPath("combatant", "shaders/" + path);
     }

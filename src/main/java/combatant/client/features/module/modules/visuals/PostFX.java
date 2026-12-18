@@ -61,7 +61,7 @@ public class PostFX extends Module implements PostProcessPass, PostProcessManage
     private final Minecraft mc = Minecraft.getInstance();
 
     private final ModeValue preset =
-            modeSetting("postFxPreset", SETTING_PRESET, "Vanilla", "Vanilla", "Soft", "Warm", "Cool", "Custom");
+            modeSetting("postFxPreset", SETTING_PRESET, "Vanilla", "Vanilla", "Soft", "Warm", "Cool", "Cinema", "Vibrant", "Custom");
 
     private final ModeValue lutPreset =
             visibleWhen(modeSetting("postFxLutPreset", SETTING_LUT_PRESET, "Identity", "Identity", "Warm", "Cool"), this::isCustomPreset);
@@ -232,7 +232,7 @@ public class PostFX extends Module implements PostProcessPass, PostProcessManage
     private float resolveLutMode(String presetName, boolean isCustom) {
         String pick = isCustom ? lutPreset.get() : presetName;
         return switch (pick) {
-            case "Warm" -> 1.0f;
+            case "Warm", "Cinema" -> 1.0f;
             case "Cool" -> 2.0f;
             default -> 0.0f;
         };
@@ -252,6 +252,8 @@ public class PostFX extends Module implements PostProcessPass, PostProcessManage
             case "Soft" -> fillPresetSoft();
             case "Warm" -> fillPresetWarm();
             case "Cool" -> fillPresetCool();
+            case "Cinema" -> fillPresetCinema();
+            case "Vibrant" -> fillPresetVibrant();
             default -> fillPresetVanilla();
         }
     }
@@ -339,6 +341,50 @@ public class PostFX extends Module implements PostProcessPass, PostProcessManage
         ubo[13] = 1.0f;
         ubo[14] = 0.05f;
         ubo[15] = 0.0f;
+        fillColor(ubo, 16, 0xFFFFFFFF, 0.0f);
+        fillColor(ubo, 20, 0xFFFFFFFF, 0.0f);
+        fillColor(ubo, 24, 0xFFFFFFFF, 0.0f);
+    }
+
+    private void fillPresetCinema() {
+        ubo[0] = 0.05f;   // exposure
+        ubo[1] = 1.02f;   // gamma
+        ubo[2] = 1.08f;   // contrast
+        ubo[3] = 0.96f;   // saturation
+        ubo[4] = 1.08f;   // vibrance
+        ubo[5] = 0.04f;   // temp
+        ubo[6] = 0.0f;    // tint
+        ubo[7] = 0.22f;   // lut strength
+        ubo[8] = 0.28f;   // vignette strength
+        ubo[9] = 0.50f;   // vignette radius
+        ubo[10] = 0.38f;  // vignette softness
+        ubo[11] = 0.04f;  // chroma
+        ubo[12] = 0.025f; // grain amount
+        ubo[13] = 1.0f;   // grain size
+        ubo[14] = 0.12f;  // sharpen
+        ubo[15] = 1.0f;   // filmic tone map
+        fillColor(ubo, 16, 0xFFD0E4FF, 0.12f); // cool shadows
+        fillColor(ubo, 20, 0xFFFFFFFF, 0.0f);
+        fillColor(ubo, 24, 0xFFFFE5CC, 0.10f); // warm highlights
+    }
+
+    private void fillPresetVibrant() {
+        ubo[0] = 0.04f;   // exposure
+        ubo[1] = 1.0f;    // gamma
+        ubo[2] = 1.06f;   // contrast
+        ubo[3] = 1.14f;   // saturation
+        ubo[4] = 1.24f;   // vibrance
+        ubo[5] = 0.02f;   // temp
+        ubo[6] = 0.0f;    // tint
+        ubo[7] = 0.0f;    // lut strength
+        ubo[8] = 0.08f;   // vignette strength
+        ubo[9] = 0.58f;   // vignette radius
+        ubo[10] = 0.35f;  // vignette softness
+        ubo[11] = 0.0f;   // chroma
+        ubo[12] = 0.0f;   // grain amount
+        ubo[13] = 1.0f;   // grain size
+        ubo[14] = 0.18f;  // sharpen
+        ubo[15] = 0.0f;   // tone map none
         fillColor(ubo, 16, 0xFFFFFFFF, 0.0f);
         fillColor(ubo, 20, 0xFFFFFFFF, 0.0f);
         fillColor(ubo, 24, 0xFFFFFFFF, 0.0f);
