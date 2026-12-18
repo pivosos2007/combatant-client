@@ -676,7 +676,13 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
             if (player.hurtTime == 0) {
                 lastInput = player.input.keyPresses;
             } else if (lastInput != null) {
-                player.input.keyPresses = lastInput;
+                net.minecraft.world.entity.player.Input restored = lastInput;
+                if (ns.isGrim() && player.isUsingItem() && restored.sprint()) {
+                    restored = new net.minecraft.world.entity.player.Input(
+                            restored.forward(), restored.backward(), restored.left(), restored.right(),
+                            restored.jump(), restored.shift(), false);
+                }
+                player.input.keyPresses = restored;
             }
         }
 

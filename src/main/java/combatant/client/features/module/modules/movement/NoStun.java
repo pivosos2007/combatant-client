@@ -11,21 +11,31 @@ import combatant.client.config.values.BooleanGroupValue;
 
 import combatant.client.events.impl.SlimeStepEvent;
 
+import combatant.client.events.impl.WorldChangeEvent;
+import combatant.client.util.aiming.RotationManager;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
+import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.Vec2;
+import java.util.HashSet;
+import java.util.Set;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
@@ -101,6 +111,10 @@ public class NoStun extends Module {
             visibleWhen(group("noStunDebuffs", SETTING_DEBUFFS, defaultDebuffs()), () -> functions.get(FN_DEBUFFS));
     private final NumberValue<Double> eatSpeed =
             visibleWhen(num("noStunEatSpeed", SETTING_EAT_SPEED, 0.0, 0.0, 1.0), () -> functions.get(FN_USE_SPEED));
+    private static final int GRIM_WEB_MAX_BREAKS_PER_TICK = 2;
+    private static final double GRIM_WEB_MAX_REACH_SQ = 4.5 * 4.5;
+    private final Set<BlockPos> grimClearedWebs = new HashSet<>();
+    private int grimUseItemSequence;
     private double vulcan297WebBudget;
     private int vulcan297LastWebChargeAge = -1;
     private int vulcan297LastWebDecayAge = -1;
@@ -194,8 +208,29 @@ public class NoStun extends Module {
     }
 
     @EventHandler
+    private void onWorldChange(WorldChangeEvent event) {
+        grimClearedWebs.clear();
+        grimUseItemSequence = 0;
+    }
+
+    @EventHandler
     private void onGameTick(GameTickEvent event) {
-        if (!isEnabled() || !isVulcan297() || mc.player == null || mc.level == null) {
+        if (!isEnabled() || mc.player == null || mc.level == null) {
+            GaugeRegistry.removeOwner("nostun");
+            resetVulcan297WebBudget();
+            resetVulcan297SlownessSpeedEBuffer();
+            grimClearedWebs.clear();
+            return;
+        }
+
+        if (isGrim()) {
+            tickGrimNoSlow(mc.player);
+            tickGrimWeb(mc.player);
+        } else {
+            grimClearedWebs.clear();
+        }
+
+        if (!isVulcan297()) {
             GaugeRegistry.removeOwner("nostun");
             resetVulcan297WebBudget();
             resetVulcan297SlownessSpeedEBuffer();
@@ -249,6 +284,79 @@ public class NoStun extends Module {
         GaugeRegistry.removeOwner("nostun");
         resetVulcan297WebBudget();
         resetVulcan297SlownessSpeedEBuffer();
+        grimClearedWebs.clear();
+        grimUseItemSequence = 0;
+    }
+
+    public boolean isGrim() {
+        return mode.get() == Mode.GRIM;
+    }
+
+    /** Pure decision helper for GrimAC consumable NoSlow packet emission. */
+    public static boolean shouldSendGrimNoSlow(boolean enabled, Mode mode, boolean useSpeedEnabled,
+                                               float eatSpeed, boolean usingItem, boolean consumable,
+                                               boolean passenger) {
+        return enabled && mode == Mode.GRIM && useSpeedEnabled && eatSpeed > 0.001f
+                && usingItem && consumable && !passenger;
+    }
+
+    public static InteractionHand oppositeHand(InteractionHand usedHand) {
+        return usedHand == InteractionHand.MAIN_HAND ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
+    }
+
+    private void tickGrimNoSlow(LocalPlayer player) {
+        if (mc.getConnection() == null) return;
+        ItemStack useItem = player.getUseItem();
+        boolean consumable = !useItem.isEmpty() && useItem.has(DataComponents.FOOD);
+        if (!shouldSendGrimNoSlow(isEnabled(), mode.get(), functions.get(FN_USE_SPEED),
+                getEatSpeed01(), player.isUsingItem(), consumable, player.isPassenger())) {
+            return;
+        }
+        InteractionHand off = oppositeHand(player.getUsedItemHand());
+        float yaw = RotationManager.INSTANCE.getCurrentRotation() != null
+                ? RotationManager.INSTANCE.resolvePacketYaw(player.getYRot())
+                : player.getYRot();
+        float pitch = RotationManager.INSTANCE.getCurrentRotation() != null
+                ? RotationManager.INSTANCE.resolvePacketPitch()
+                : Mth.clamp(player.getXRot(), -90.0f, 90.0f);
+        grimUseItemSequence = Math.max(1, grimUseItemSequence + 1);
+        mc.getConnection().send(new ServerboundUseItemPacket(off, grimUseItemSequence, yaw, pitch));
+    }
+
+    private void tickGrimWeb(LocalPlayer player) {
+        if (mc.getConnection() == null || mc.level == null) return;
+        if (!functions.get(FN_ENV_BLOCKS) || !envBlocks.get(ENV_WEB)) {
+            grimClearedWebs.clear();
+            return;
+        }
+        grimClearedWebs.removeIf(pos -> !mc.level.getBlockState(pos).is(Blocks.COBWEB));
+
+        AABB box = player.getBoundingBox().inflate(0.05);
+        int minX = Mth.floor(box.minX);
+        int minY = Mth.floor(box.minY);
+        int minZ = Mth.floor(box.minZ);
+        int maxX = Mth.floor(box.maxX);
+        int maxY = Mth.floor(box.maxY);
+        int maxZ = Mth.floor(box.maxZ);
+
+        int sent = 0;
+        Vec3 eyes = player.getEyePosition();
+        for (int x = minX; x <= maxX && sent < GRIM_WEB_MAX_BREAKS_PER_TICK; x++) {
+            for (int y = minY; y <= maxY && sent < GRIM_WEB_MAX_BREAKS_PER_TICK; y++) {
+                for (int z = minZ; z <= maxZ && sent < GRIM_WEB_MAX_BREAKS_PER_TICK; z++) {
+                    BlockPos pos = new BlockPos(x, y, z);
+                    if (grimClearedWebs.contains(pos)) continue;
+                    if (!mc.level.getBlockState(pos).is(Blocks.COBWEB)) continue;
+                    if (eyes.distanceToSqr(Vec3.atCenterOf(pos)) > GRIM_WEB_MAX_REACH_SQ) continue;
+                    mc.getConnection().send(new ServerboundPlayerActionPacket(
+                            ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK, pos, Direction.UP));
+                    mc.getConnection().send(new ServerboundPlayerActionPacket(
+                            ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK, pos, Direction.UP));
+                    grimClearedWebs.add(pos);
+                    sent++;
+                }
+            }
+        }
     }
 
     public boolean isFunctionEnabled(String key) {
@@ -459,6 +567,9 @@ public class NoStun extends Module {
             return false;
         }
         if (state.is(Blocks.COBWEB) && envBlocks.get(ENV_WEB)) {
+            if (isGrim()) {
+                return !grimClearedWebs.isEmpty();
+            }
             if (!isVulcan297()) {
                 return true;
             }
@@ -599,6 +710,7 @@ public class NoStun extends Module {
 
     public enum Mode {
         NORMAL,
-        VULCAN_297
+        VULCAN_297,
+        GRIM
     }
 }
