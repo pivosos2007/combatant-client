@@ -18,6 +18,8 @@ import net.minecraft.world.level.chunk.LevelChunk;
 import combatant.client.events.EventHandler;
 import combatant.client.events.Events;
 import combatant.client.events.impl.PacketEvent;
+import combatant.client.runtime.error.FailureBoundary;
+import combatant.client.runtime.error.FailureIsolation;
 import combatant.client.render.engine.renderer.Renderer3D;
 
 /**
@@ -74,7 +76,9 @@ public abstract class ChunkFinderModule<R extends ChunkMarkers.Hit> extends Shad
     @Override
     public void onEnable() {
         markers.reset();
-        Events.BUS.registerOwned(this, packetListener);
+        Events.BUS.register(packetListener, this, this::isEnabled,
+                (phase, cause) -> FailureIsolation.reportModule(this, phase, cause),
+                FailureBoundary.ISOLATE);
     }
 
     @Override

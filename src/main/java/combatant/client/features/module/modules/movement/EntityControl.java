@@ -273,7 +273,7 @@ public final class EntityControl extends Module {
     }
 
     private boolean boostRequested() {
-        return "NONE".equalsIgnoreCase(boostKey.get()) || isActionHeld("boost_key");
+        return boostKey.isNone() || boostKey.isHeld();
     }
 
     private boolean boatMotionEnabled() {

@@ -93,8 +93,10 @@ public final class TargetPearl extends Module {
     private int pendingSinceTick = -1;
     private int cooldown;
 
+    private final combatant.client.config.values.ActionBind triggerBind =
+            action(ACTION_TRIGGER, "NONE");
+
     public TargetPearl() {
-        action(ACTION_TRIGGER, "NONE");
     }
 
     @Override
@@ -290,7 +292,7 @@ public final class TargetPearl extends Module {
     }
 
     private boolean isActivationReady() {
-        return activation.get() == Activation.AUTO || isActionHeld(ACTION_TRIGGER);
+        return activation.get() == Activation.AUTO || triggerBind.isHeld();
     }
 
     private boolean isMovingForInventory(LocalPlayer player) {

@@ -60,9 +60,11 @@ public class Freecam extends Module {
     public Vec3 camPosPrev = Vec3.ZERO;
     private boolean cameraInput = true;
 
+    private final combatant.client.config.values.ActionBind toggleInputBind =
+            action(SETTING_TOGGLE_INPUT, "H", BindMode.PRESS).hudToggle(() -> !cameraInput);
+
     {
         setDefaultBind("F4");
-        action(SETTING_TOGGLE_INPUT, "H", BindMode.PRESS).hudToggle(() -> !cameraInput);
     }
 
     public boolean isCameraInput() {
@@ -107,7 +109,7 @@ public class Freecam extends Module {
 
     @EventHandler
     private void onGameTick(GameTickEvent event) {
-        if (isActionPressedOnce(SETTING_TOGGLE_INPUT)) {
+        if (toggleInputBind.isPressedOnce()) {
             cameraInput = !cameraInput;
             notifyInputMode(cameraInput);
         }

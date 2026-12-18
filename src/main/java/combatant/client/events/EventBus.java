@@ -7,13 +7,11 @@
 
 package combatant.client.events;
 
+import combatant.client.runtime.OwnerScope;
 import combatant.client.runtime.error.FailureBoundary;
-
-import combatant.client.runtime.error.FailureIsolation;
 import combatant.client.runtime.error.FailureExecution;
 
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
-import combatant.client.features.module.Module;
 import combatant.client.runtime.RuntimeGate;
 import combatant.client.runtime.error.ErrorHandler;
 import combatant.client.util.logging.DebugLog;
@@ -26,8 +24,12 @@ import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiConsumer;
+import java.util.function.BooleanSupplier;
 
 /**
  * Dispatches {@link EventHandler} methods registered to an event type or its superclass.
@@ -79,29 +81,46 @@ public final class EventBus {
     }
 
     public void register(Object listener) {
-        if (listener instanceof Module module) {
-            registerOwned(module, listener);
-        } else {
-            registerOwned(null, listener, FailureBoundary.ISOLATE);
-        }
+        register(listener, listener, null, null, FailureBoundary.ISOLATE);
     }
 
-    public void registerOwned(Module gateModule, Object listener) {
-        registerOwned(gateModule, listener, FailureBoundary.ISOLATE);
+    /** Registers a listener gated by an {@link OwnerScope}'s lifetime and failure reporting. */
+    public void register(OwnerScope owner, Object listener) {
+        if (owner == null) {
+            register(listener);
+            return;
+        }
+        register(listener, owner, owner::isActive,
+                (phase, cause) -> {
+                    Throwable actual = FailureBoundary.unwrap(cause);
+                    RuntimeException runtime = actual instanceof RuntimeException r
+                            ? r : new IllegalStateException("Event handler failed: " + phase, actual);
+                    owner.reportFailure(phase, runtime);
+                },
+                FailureBoundary.ISOLATE);
     }
 
     /** Registers an independently owned service whose failures can be quarantined safely. */
     public void registerIsolated(Object listener) {
-        registerOwned(null, listener, FailureBoundary.ISOLATE);
+        register(listener);
     }
 
-    private void registerOwned(Module gateModule, Object listener, FailureBoundary boundary) {
+    /**
+     * Registers a listener with an explicit isolation key, active gate, failure reporter, and boundary.
+     */
+    public void register(Object listener,
+                         Object isolationKey,
+                         BooleanSupplier activeGate,
+                         BiConsumer<String, Throwable> failureReporter,
+                         FailureBoundary boundary) {
         if (listener == null) return;
+        Object key = isolationKey != null ? isolationKey : listener;
+        FailureBoundary effectiveBoundary = boundary != null ? boundary : FailureBoundary.ISOLATE;
 
         synchronized (lock) {
             if (ownerIndex.containsKey(listener)) return;
 
-            Subscriber[] subs = scan(listener, gateModule, boundary);
+            Subscriber[] subs = scan(listener, key, activeGate, failureReporter, effectiveBoundary);
             if (subs.length == 0) return;
 
             ownerIndex.put(listener, subs);
@@ -142,15 +161,14 @@ public final class EventBus {
     }
 
     /**
-     * Returns whether the event type or any of its superclasses has a subscriber
-     * whose module gate is lifecycle-enabled (or has no module gate).
-     * This is a registration precheck; it does not invoke subscribers.
+     * Returns whether {@link #post(Event)} could currently dispatch the event type or
+     * one of its superclasses to a subscriber. Applies the same runtime, module and
+     * isolation gates as dispatch; it does not invoke subscribers.
      */
     public boolean hasListeners(Class<? extends Event> eventType) {
+        if (!RuntimeGate.canRunClientLogic()) return false;
         for (Subscriber sub : subscribersFor(eventType)) {
-            if (!sub.active) continue;
-            Module gate = sub.gateModule;
-            if (gate == null || gate.isLifecycleEnabled()) return true;
+            if (canDispatch(sub)) return true;
         }
         return false;
     }
@@ -171,13 +189,17 @@ public final class EventBus {
         return event;
     }
 
+    private static boolean canDispatch(Subscriber sub) {
+        if (!sub.active) return false;
+        if (sub.activeGate != null && !sub.activeGate.getAsBoolean()) return false;
+        if (sub.boundary == FailureBoundary.ISOLATE && !ErrorHandler.canRun(sub.isolationKey)) return false;
+        return true;
+    }
+
     private static void dispatch(Event event, Subscriber[] subscribers) {
         for (Subscriber sub : subscribers) {
             if (!RuntimeGate.canRunClientLogic()) break;
-            if (!sub.active) continue;
-            Module gate = sub.gateModule;
-            if (gate != null && !gate.isEnabled()) continue;
-            if (sub.boundary == FailureBoundary.ISOLATE && !ErrorHandler.canRun(sub.isolationKey)) continue;
+            if (!canDispatch(sub)) continue;
 
             try {
                 sub.invoker.invoke(event);
@@ -189,13 +211,13 @@ public final class EventBus {
 
     private static void handleFailure(Subscriber sub, Throwable cause) {
         FailureBoundary.requireRecoverable(cause);
-        if (sub.gateModule != null) {
-            FailureIsolation.reportModule(sub.gateModule, "event " + sub.describe(), cause);
+        if (sub.failureReporter != null) {
+            sub.failureReporter.accept("event " + sub.describe(), cause);
         } else if (sub.boundary == FailureBoundary.ISOLATE) {
-            FailureExecution.reportComponent(sub.owner, sub.owner.getClass().getSimpleName(),
+            FailureExecution.reportComponent(sub.isolationKey, sub.owner.getClass().getSimpleName(),
                     "event " + sub.describe(), cause, FailureBoundary.ISOLATE);
         } else {
-            // Non-module listeners may not have reversible state. Do not quarantine
+            // Non-isolated listeners may not have reversible state. Do not quarantine
             // an entire shared service or claim that its state has been recovered.
             Throwable actual = FailureBoundary.unwrap(cause);
             DebugLog.error("Event handler failed: %s", actual, sub.describe());
@@ -223,28 +245,43 @@ public final class EventBus {
         }
     }
 
-    private Subscriber[] scan(Object listener, Module gateModule, FailureBoundary boundary) {
+    private Subscriber[] scan(Object listener,
+                              Object isolationKey,
+                              BooleanSupplier activeGate,
+                              BiConsumer<String, Throwable> failureReporter,
+                              FailureBoundary boundary) {
         List<Subscriber> out = new ArrayList<>();
-        Class<?> cls = listener.getClass();
+        Set<HandlerSignature> seen = new HashSet<>();
 
-        for (Method method : cls.getDeclaredMethods()) {
-            if (!method.isAnnotationPresent(EventHandler.class)) continue;
+        for (Class<?> cls = listener.getClass(); cls != null && cls != Object.class; cls = cls.getSuperclass()) {
+            for (Method method : cls.getDeclaredMethods()) {
+                if (!Modifier.isPrivate(method.getModifiers())
+                        && !seen.add(new HandlerSignature(method.getName(), Arrays.asList(method.getParameterTypes())))) {
+                    continue;
+                }
+                if (method.isBridge() || method.isSynthetic()) continue;
+                if (!method.isAnnotationPresent(EventHandler.class)) continue;
 
-            Class<?>[] params = method.getParameterTypes();
-            if (params.length != 1) continue;
-            if (!Event.class.isAssignableFrom(params[0])) continue;
+                Class<?>[] params = method.getParameterTypes();
+                if (params.length != 1) continue;
+                if (!Event.class.isAssignableFrom(params[0])) continue;
 
-            EventHandler meta = method.getAnnotation(EventHandler.class);
-            method.setAccessible(true);
+                EventHandler meta = method.getAnnotation(EventHandler.class);
+                method.setAccessible(true);
 
-            @SuppressWarnings("unchecked")
-            Class<? extends Event> eventType = (Class<? extends Event>) params[0];
+                @SuppressWarnings("unchecked")
+                Class<? extends Event> eventType = (Class<? extends Event>) params[0];
 
-            EventInvoker invoker = createInvoker(listener, method);
-            out.add(new Subscriber(listener, gateModule, boundary, method, invoker, eventType, meta.priority()));
+                EventInvoker invoker = createInvoker(listener, method);
+                out.add(new Subscriber(listener, isolationKey, activeGate, failureReporter,
+                        boundary, method, invoker, eventType, meta.priority()));
+            }
         }
 
         return out.toArray(Subscriber[]::new);
+    }
+
+    private record HandlerSignature(String name, List<Class<?>> parameterTypes) {
     }
 
     private EventInvoker createInvoker(Object listener, Method method) {
@@ -318,8 +355,9 @@ public final class EventBus {
 
     private static final class Subscriber {
         final Object owner;
-        final Module gateModule;
         final Object isolationKey;
+        final BooleanSupplier activeGate;
+        final BiConsumer<String, Throwable> failureReporter;
         final FailureBoundary boundary;
         final Method method;
         final EventInvoker invoker;
@@ -329,15 +367,18 @@ public final class EventBus {
         volatile boolean active = true;
 
         Subscriber(Object owner,
-                   Module gateModule,
+                   Object isolationKey,
+                   BooleanSupplier activeGate,
+                   BiConsumer<String, Throwable> failureReporter,
                    FailureBoundary boundary,
                    Method method,
                    EventInvoker invoker,
                    Class<? extends Event> eventType,
                    int priority) {
             this.owner = owner;
-            this.gateModule = gateModule;
-            this.isolationKey = gateModule != null ? gateModule : owner;
+            this.isolationKey = isolationKey;
+            this.activeGate = activeGate;
+            this.failureReporter = failureReporter;
             this.boundary = boundary;
             this.method = method;
             this.invoker = invoker;

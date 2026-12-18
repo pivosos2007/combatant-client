@@ -71,8 +71,10 @@ public class DefineTarget extends Module {
 
     private long lastBlockToast;
 
+    private final combatant.client.config.values.ActionBind toggleTargetBind =
+            action(ACTION_TOGGLE_TARGET, "MOUSE_MIDDLE");
+
     {
-        addAction(ACTION_TOGGLE_TARGET, "MOUSE_MIDDLE");
         addRelationSettings();
 
         AttackEntityCallback.EVENT.register((player, world, hand, target, hitResult) -> {
@@ -138,7 +140,7 @@ public class DefineTarget extends Module {
     public void onTick() {
         if (!isEnabled() || mc.player == null || mc.level == null) return;
 
-        if (isActionPressedOnce(ACTION_TOGGLE_TARGET)) {
+        if (toggleTargetBind.isPressedOnce()) {
             handleToggle();
         }
     }

@@ -6,7 +6,7 @@
  */
 package combatant.client.render.engine.renderer.ui.runtime.script;
 
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.BooleanGroupValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.render.engine.renderer.ui.runtime.action.UiSettingBinding;
 import combatant.client.render.engine.renderer.ui.runtime.action.UiSettingEditCommand;
@@ -178,8 +178,14 @@ class UiScriptMountedKitCatalogTest {
             try {
                 var flag = new BooleanValue("flag", false);
                 var otherFlag = new BooleanValue("flag", true);
-                var group = new BooleanMapValue("options", Map.of("a", false, "b", true, "c", false));
-                var otherGroup = new BooleanMapValue("options", Map.of("a", true, "b", false, "c", false));
+                var group = new BooleanGroupValue("options", List.of(
+                        BooleanGroupValue.Member.of("a", false),
+                        BooleanGroupValue.Member.of("b", true),
+                        BooleanGroupValue.Member.of("c", false)));
+                var otherGroup = new BooleanGroupValue("options", List.of(
+                        BooleanGroupValue.Member.of("a", true),
+                        BooleanGroupValue.Member.of("b", false),
+                        BooleanGroupValue.Member.of("c", false)));
                 var flagReplies = new ArrayList<UiSettingEditCommand.Reply>();
                 var groupReplies = new ArrayList<UiSettingEditCommand.Reply>();
                 var app = UiScriptSources.register(owner, new UiScriptDataStore.Schema(

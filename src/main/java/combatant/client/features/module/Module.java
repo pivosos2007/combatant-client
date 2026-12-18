@@ -53,6 +53,7 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
     private List<ConfigValue<?>> configValuesCache;
     private final List<ConfigValue<?>> extensionValues = new ArrayList<>();
     private final Map<String, ActionBind> actions = new LinkedHashMap<>();
+    private final List<ActionBind> ownedActionBinds = new ArrayList<>();
     private volatile boolean enabled;
     private boolean failureCleanupAttempted;
     private boolean failureCleanupInProgress;
@@ -73,7 +74,11 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         this.subcategory = info.subcategory();
         this.subcategoryId = info.subcategoryId() == null ? "" : info.subcategoryId().trim();
         this.enabledValue = new BooleanValue("enabled", info.enabledByDefault());
-        this.toggleBind = new ActionBind(new KeyBindValue("bind", "NONE"), BindMode.PRESS);
+        this.toggleBind = new ActionBind(new KeyBindValue("bind", "NONE"), BindMode.PRESS)
+                .withExecutionPolicy(this instanceof RuntimeControlModule
+                        ? ActionBind.ExecutionPolicy.RUNTIME_CONTROL
+                        : ActionBind.ExecutionPolicy.NORMAL);
+        this.ownedActionBinds.add(this.toggleBind);
         this.toggleBind.attach(CombatantInput.bindings(), this.name);
         this.keyBindSetting = new KeyBindSetting("bind", toggleBind, null, true);
 
@@ -323,6 +328,7 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
             declare(p.value(), p.def());
             if (p.actionBind() != null) {
                 actions.putIfAbsent(p.actionBind().actionId(), p.actionBind());
+                if (!ownedActionBinds.contains(p.actionBind())) ownedActionBinds.add(p.actionBind());
             }
         }
     }
@@ -538,6 +544,7 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         KeyBindValue value = new KeyBindValue(configName, def);
         ActionBind bind = new ActionBind(value, mode, this::isEnabled);
         bind.attach(CombatantInput.bindings(), name() + ":" + configName);
+        ownedActionBinds.add(bind);
         declare(value, SettingDef.bind(settingId, value, mode));
         return bind;
     }
@@ -676,6 +683,24 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         return toggleBind;
     }
 
+    private void discardPendingActions() {
+        for (ActionBind bind : ownedActionBinds) {
+            bind.discardPending();
+        }
+    }
+
+    /** Permanent owner removal: release owned registrations, subscriptions and failure records. */
+    final void releaseOwnerResources() {
+        for (ActionBind bind : ownedActionBinds) {
+            try { bind.detach(); }
+            catch (RuntimeException ignored) { }
+        }
+        for (ConfigValue<?> value : getConfigValues()) {
+            try { value.dispose(); }
+            catch (RuntimeException ignored) { }
+        }
+    }
+
     protected final ActionBind action(String name, String defaultKey, BindMode mode) {
         return action(name, new KeyBindValue(name, defaultKey), mode);
     }
@@ -685,35 +710,13 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         ActionBind bind = new ActionBind(key, mode, this::isEnabled);
         bind.attach(CombatantInput.bindings(), name() + ":" + key.getName());
         actions.put(name, bind);
+        ownedActionBinds.add(bind);
         settings.add(new KeyBindSetting(name, bind));
         return bind;
     }
 
     protected final ActionBind action(String name, String defaultKey) {
         return action(name, defaultKey, BindMode.PRESS);
-    }
-
-    protected final ActionBind addAction(String name, String defaultKey, BindMode mode) {
-        return action(name, defaultKey, mode);
-    }
-
-    protected final ActionBind addAction(String name, String defaultKey) {
-        return action(name, defaultKey);
-    }
-
-    protected final boolean isActionPressedOnce(String name) {
-        ActionBind bind = actions.get(name);
-        return bind != null && bind.isPressedOnce();
-    }
-
-    protected final boolean isActionHeld(String name) {
-        ActionBind bind = actions.get(name);
-        return bind != null && bind.isHeld();
-    }
-
-    protected final String getActionKey(String name) {
-        ActionBind bind = actions.get(name);
-        return bind == null ? "NONE" : bind.get();
     }
 
     public void setDefaultBind(String keyName) {
@@ -868,6 +871,7 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         ModuleActivationSource normalized = normalizeActivationSource(state, source);
         if (enabled == state) {
             if (!persist) return MutationResult.unchanged();
+            if (!state) discardPendingActions();
             if (activationSource == normalized
                     && enabledValue.get() == enabled
                     && activationSourceValue.get() == activationSource) {
@@ -894,6 +898,7 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
                     return MutationResult.prohibited(Reason.of("module.disable_vetoed"));
                 }
             }
+            discardPendingActions();
             enabled = state;
             if (persist) activationSource = normalized;
             if (state) {
@@ -951,6 +956,7 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
     public final void quarantineAfterFailure() {
         if (failureCleanupInProgress) return;
         boolean wasEnabled = enabled;
+        discardPendingActions();
         enabled = false;
         activationSource = ModuleActivationSource.NONE;
         if (!wasEnabled || failureCleanupAttempted) {

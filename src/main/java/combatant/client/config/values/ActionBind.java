@@ -12,6 +12,7 @@ import combatant.client.config.model.Reason;
 import combatant.client.config.model.SettingFailure;
 import combatant.client.input.InputBindingRegistry;
 import combatant.client.input.InputScope;
+import combatant.client.runtime.RuntimeGate;
 import combatant.client.util.logging.DebugLog;
 
 import java.util.Objects;
@@ -24,15 +25,26 @@ import java.util.function.BooleanSupplier;
  */
 public final class ActionBind implements AutoCloseable {
 
+    /** Runtime execution policy governing when this binding may fire. */
+    public enum ExecutionPolicy {
+        /** Standard feature action: requires {@link RuntimeGate#canRunModules()}. */
+        NORMAL,
+        /** Runtime control action (e.g. Panic): requires {@link RuntimeGate#canRunRuntimeController()}. */
+        RUNTIME_CONTROL,
+        /** No runtime-state gate (standalone / test bindings). */
+        UNGATED
+    }
+
     private final KeyBindValue value;
     private final BindMode mode;
     private BooleanSupplier executionGate;
+    private ExecutionPolicy executionPolicy = ExecutionPolicy.UNGATED;
     private String hudLabel;
     private String hudIcon;
     private BooleanSupplier hudToggleState;
 
     private InputBindingRegistry registry;
-    private String bindingId;
+    private InputBindingRegistry.OwnedBinding handle;
     private AutoCloseable subscription;
 
     public ActionBind(KeyBindValue value, BindMode mode) {
@@ -47,6 +59,7 @@ public final class ActionBind implements AutoCloseable {
 
     public ActionBind ungated() {
         this.executionGate = null;
+        this.executionPolicy = ExecutionPolicy.UNGATED;
         return this;
     }
 
@@ -55,43 +68,53 @@ public final class ActionBind implements AutoCloseable {
         return this;
     }
 
+    public ActionBind withExecutionPolicy(ExecutionPolicy policy) {
+        this.executionPolicy = Objects.requireNonNull(policy, "policy");
+        return this;
+    }
+
+    public ExecutionPolicy executionPolicy() {
+        return executionPolicy;
+    }
+
     public boolean hasExecutionGate() {
-        return executionGate != null;
+        return executionGate != null || executionPolicy != ExecutionPolicy.UNGATED;
     }
 
     public boolean isAttached() {
-        return registry != null;
+        InputBindingRegistry.OwnedBinding current = handle;
+        return current != null && current.isAttached();
     }
 
     public synchronized MutationResult attach(InputBindingRegistry registry, String bindingId) {
         Objects.requireNonNull(registry, "registry");
         Objects.requireNonNull(bindingId, "bindingId");
-        if (this.registry != null) {
-            if (this.registry == registry && bindingId.equals(this.bindingId)) {
+        if (this.handle != null) {
+            if (this.registry == registry && bindingId.equals(this.handle.id())) {
                 return MutationResult.unchanged();
             }
-            throw new IllegalStateException("ActionBind already attached to " + this.bindingId);
+            throw new IllegalStateException("ActionBind already attached to " + this.handle.id());
         }
-        if (!registry.replaceOwned(this, bindingId, value.chord())) {
+        InputBindingRegistry.OwnedBinding acquired = registry.registerOwned(this, bindingId, value.chord());
+        if (acquired == null) {
             DebugLog.info("[ActionBind] Binding id owned by another bind: %s", bindingId);
             return MutationResult.prohibited(Reason.of("bind.owned_by_another", bindingId));
         }
         this.registry = registry;
-        this.bindingId = bindingId;
+        this.handle = acquired;
         value.installCommitGuard(candidate -> {
-            InputBindingRegistry r = this.registry;
-            String id = this.bindingId;
-            if (r == null || id == null) return true;
+            InputBindingRegistry.OwnedBinding current = this.handle;
+            if (current == null) return true;
             if (candidate.equals(value.get())) return true;
-            return r.canReplaceOwned(this, id);
+            return current.isAttached();
         });
         try {
             this.subscription = value.subscribeRequired(revision -> sync());
         } catch (RuntimeException ex) {
             this.registry = null;
-            this.bindingId = null;
+            this.handle = null;
             value.installCommitGuard(null);
-            registry.unbindOwned(this, bindingId);
+            acquired.close();
             throw ex;
         }
         return MutationResult.applied();
@@ -103,31 +126,33 @@ public final class ActionBind implements AutoCloseable {
     }
 
     public synchronized void detach() {
-        if (registry == null) return;
-        InputBindingRegistry owner = registry;
-        String id = bindingId;
+        InputBindingRegistry.OwnedBinding current = handle;
+        if (current == null) return;
         registry = null;
-        bindingId = null;
+        handle = null;
         AutoCloseable sub = subscription;
         subscription = null;
         if (sub != null) {
             try { sub.close(); } catch (Exception ignored) { }
         }
         value.installCommitGuard(null);
-        owner.unbindOwned(this, id);
+        current.close();
     }
 
     private void sync() {
-        InputBindingRegistry r = registry;
-        if (r == null) return;
-        if (!r.replaceOwned(this, bindingId, value.chord())) {
-            throw new IllegalStateException("Binding id owned by another bind: " + bindingId);
+        InputBindingRegistry.OwnedBinding current = handle;
+        if (current == null) return;
+        if (!current.replace(value.chord())) {
+            throw new IllegalStateException("Binding id owned by another bind: " + current.id());
         }
     }
 
     public KeyBindValue value() { return value; }
     public BindMode mode() { return mode; }
-    public String bindingId() { return bindingId != null ? bindingId : value.getName(); }
+    public String bindingId() {
+        InputBindingRegistry.OwnedBinding current = handle;
+        return current != null ? current.id() : value.getName();
+    }
     public String actionId() { return value.getName(); }
     public String get() { return value.get(); }
     public String getName() { return value.getName(); }
@@ -139,63 +164,74 @@ public final class ActionBind implements AutoCloseable {
     }
 
     public MutationResult set(String chord) {
-        InputBindingRegistry r = registry;
-        String id = bindingId;
-        if (r != null) {
-            if (id == null || !r.canReplaceOwned(this, id)) {
-                String canonical = null;
-                try {
-                    canonical = KeyBindValue.canonical(chord);
-                } catch (IllegalArgumentException ignored) {
-                }
-                if (canonical == null || !canonical.equals(value.get())) {
-                    return MutationResult.prohibited(Reason.of("bind.owned_by_another", id == null ? getName() : id));
-                }
+        InputBindingRegistry.OwnedBinding current = handle;
+        if (current != null && !current.isAttached()) {
+            String canonical = null;
+            try {
+                canonical = KeyBindValue.canonical(chord);
+            } catch (IllegalArgumentException ignored) {
+            }
+            if (canonical == null || !canonical.equals(value.get())) {
+                return MutationResult.prohibited(Reason.of("bind.owned_by_another", current.id()));
             }
         }
         return value.set(chord);
     }
 
     public boolean isPressedOnce() {
-        InputBindingRegistry r = registry;
-        if (r == null || bindingId == null) return false;
+        InputBindingRegistry.OwnedBinding current = handle;
+        if (current == null) return false;
         if (!gateAllows()) {
-            r.discardPendingOwned(this, bindingId, InputScope.GAME);
+            current.discardPending(InputScope.GAME);
             return false;
         }
-        return r.consumePressOwned(this, bindingId, InputScope.GAME);
+        return current.consumePress(InputScope.GAME);
     }
 
     /** PRESS edge which remains active while a Minecraft Screen is open. */
     public boolean isPressedAllowScreen() {
-        InputBindingRegistry r = registry;
-        if (r == null || bindingId == null) return false;
+        InputBindingRegistry.OwnedBinding current = handle;
+        if (current == null) return false;
         if (!gateAllows()) {
-            r.discardPendingOwned(this, bindingId, InputScope.GLOBAL);
+            current.discardPending(InputScope.GLOBAL);
             return false;
         }
-        return r.consumePressOwned(this, bindingId, InputScope.GLOBAL);
+        return current.consumePress(InputScope.GLOBAL);
     }
 
     public boolean isHeld() {
-        InputBindingRegistry r = registry;
-        if (r == null || bindingId == null || !gateAllows()) return false;
-        return r.isHeldOwned(this, bindingId, InputScope.GAME);
+        InputBindingRegistry.OwnedBinding current = handle;
+        if (current == null || !gateAllows()) return false;
+        return current.isHeld(InputScope.GAME);
     }
 
     public boolean isHeldAllowScreen() {
-        InputBindingRegistry r = registry;
-        if (r == null || bindingId == null || !gateAllows()) return false;
-        return r.isHeldOwned(this, bindingId, InputScope.GLOBAL);
+        InputBindingRegistry.OwnedBinding current = handle;
+        if (current == null || !gateAllows()) return false;
+        return current.isHeld(InputScope.GLOBAL);
     }
 
     public boolean isHeldForHud() {
-        InputBindingRegistry r = registry;
-        if (r == null || bindingId == null) return false;
-        return r.isHeldOwnedPhysical(this, bindingId);
+        InputBindingRegistry.OwnedBinding current = handle;
+        if (current == null) return false;
+        return current.isPhysicallyHeld();
+    }
+
+    /** Drops queued presses for both input scopes without changing registration or chord. */
+    public void discardPending() {
+        InputBindingRegistry.OwnedBinding current = handle;
+        if (current == null) return;
+        current.discardPending(InputScope.GAME);
+        current.discardPending(InputScope.GLOBAL);
     }
 
     private boolean gateAllows() {
+        boolean policyAllows = switch (executionPolicy) {
+            case NORMAL -> RuntimeGate.canRunModules();
+            case RUNTIME_CONTROL -> RuntimeGate.canRunRuntimeController();
+            case UNGATED -> true;
+        };
+        if (!policyAllows) return false;
         BooleanSupplier gate = executionGate;
         if (gate == null) return true;
         try {

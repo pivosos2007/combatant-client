@@ -320,7 +320,7 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
     public void onTick() {
         if (!isEnabled()) return;
         renderTick++;
-        if (isActionPressedOnce(ACTION_BASE)) {
+        if (baseToggle.isPressedOnce()) {
             baseActive = !baseActive;
             ++baseActionRevision;
             bestBaseCandidate = null;

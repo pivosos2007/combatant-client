@@ -83,6 +83,116 @@ public final class InputBindingRegistry {
         DebugLog.info("[InputBindings] Unregistered %s", id);
     }
 
+    /**
+     * Registers or reclaims an owned binding and returns an opaque handle.
+     * Returns {@code null} if {@code owner}/{@code id} is invalid or {@code id}
+     * is currently owned by a different owner. Reserves {@code id} even when
+     * {@code initialChord} is empty ({@code NONE}).
+     */
+    public synchronized OwnedBinding registerOwned(Object owner, String id, InputChord initialChord) {
+        if (owner == null || id == null || id.isBlank()) return null;
+        Binding existing = bindings.get(id);
+        if (existing != null && existing.owner != null && existing.owner != owner) return null;
+        Binding binding = existing != null ? existing : new Binding();
+        binding.owner = owner;
+        bindings.put(id, binding);
+        replaceChordLocked(id, binding, initialChord);
+        return new OwnedBinding(binding, owner, id);
+    }
+
+    private void replaceChordLocked(String id, Binding binding, InputChord chord) {
+        clearChordsLocked(binding);
+        if (chord == null || chord.isEmpty()) return;
+        binding.chords.add(chord);
+        for (InputKey key : chord.keys()) {
+            byPhysicalKey.computeIfAbsent(PhysicalId.of(key), ignored -> new LinkedHashSet<>()).add(binding);
+        }
+        binding.held = binding.isHeld(state);
+        DebugLog.info("[InputBindings] Registered %s = %s", id, InputKeyCatalog.serializeChord(chord.keys()));
+    }
+
+    /** Opaque ownership handle for one registered binding id. */
+    public final class OwnedBinding implements AutoCloseable {
+        private final Binding binding;
+        private final Object owner;
+        private final String id;
+        private volatile boolean closed;
+
+        private OwnedBinding(Binding binding, Object owner, String id) {
+            this.binding = binding;
+            this.owner = owner;
+            this.id = id;
+        }
+
+        private boolean isValidLocked() {
+            return !closed && bindings.get(id) == binding && binding.owner == owner;
+        }
+
+        public boolean isAttached() {
+            synchronized (InputBindingRegistry.this) {
+                return isValidLocked();
+            }
+        }
+
+        public String id() {
+            return id;
+        }
+
+        public boolean replace(InputChord chord) {
+            synchronized (InputBindingRegistry.this) {
+                if (!isValidLocked()) return false;
+                replaceChordLocked(id, binding, chord);
+                return true;
+            }
+        }
+
+        public boolean consumePress(InputScope scope) {
+            if (scope == null) return false;
+            synchronized (InputBindingRegistry.this) {
+                if (!isValidLocked()) return false;
+                return consumePressLocked(binding, scope);
+            }
+        }
+
+        public void discardPending(InputScope scope) {
+            if (scope == null) return;
+            synchronized (InputBindingRegistry.this) {
+                if (!isValidLocked()) return;
+                if (scope == InputScope.GLOBAL) {
+                    binding.pendingGlobal = 0;
+                } else {
+                    pendingGamePresses = Math.max(0, pendingGamePresses - binding.pendingGame);
+                    binding.pendingGame = 0;
+                }
+            }
+        }
+
+        public boolean isHeld(InputScope scope) {
+            if (scope == null) return false;
+            synchronized (InputBindingRegistry.this) {
+                if (!isValidLocked() || !binding.isHeld(state)) return false;
+                return scope == InputScope.GLOBAL || focus.snapshot().allowsGameBindings();
+            }
+        }
+
+        public boolean isPhysicallyHeld() {
+            synchronized (InputBindingRegistry.this) {
+                return isValidLocked() && binding.isHeld(state);
+            }
+        }
+
+        @Override
+        public void close() {
+            synchronized (InputBindingRegistry.this) {
+                if (closed) return;
+                closed = true;
+                if (bindings.get(id) == binding && binding.owner == owner) {
+                    removeBindingLocked(id, binding);
+                }
+            }
+        }
+    }
+
     public synchronized boolean replaceOwned(Object owner, String id, InputChord chord) {
         if (owner == null || id == null || id.isBlank()) return false;
         Binding existing = bindings.get(id);
@@ -90,16 +200,7 @@ public final class InputBindingRegistry {
         Binding binding = existing != null ? existing : new Binding();
         binding.owner = owner;
         bindings.put(id, binding);
-        clearChordsLocked(binding);
-        if (chord == null || chord.isEmpty()) {
-            return true;
-        }
-        binding.chords.add(chord);
-        for (InputKey key : chord.keys()) {
-            byPhysicalKey.computeIfAbsent(PhysicalId.of(key), ignored -> new LinkedHashSet<>()).add(binding);
-        }
-        binding.held = binding.isHeld(state);
-        DebugLog.info("[InputBindings] Registered %s = %s", id, InputKeyCatalog.serializeChord(chord.keys()));
+        replaceChordLocked(id, binding, chord);
         return true;
     }
 

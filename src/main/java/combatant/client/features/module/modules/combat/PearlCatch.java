@@ -75,8 +75,10 @@ public final class PearlCatch extends Module {
     private int wait;
     private int aimTicks;
     private boolean pendingTrigger;
+    private final combatant.client.config.values.ActionBind triggerBind =
+            action(ACTION_TRIGGER, "NONE");
+
     public PearlCatch() {
-        action(ACTION_TRIGGER, "NONE");
     }
 
     @Override
@@ -86,7 +88,7 @@ public final class PearlCatch extends Module {
 
     @Override
     public void onTick() {
-        boolean pressed = isActionPressedOnce(ACTION_TRIGGER);
+        boolean pressed = triggerBind.isPressedOnce();
         if (!isEnabled()) return;
 
         LocalPlayer player = mc.player;

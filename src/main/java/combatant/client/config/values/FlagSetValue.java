@@ -41,8 +41,8 @@ public class FlagSetValue<F extends FlagSetValue.Flag> extends ConfigValue<Map<S
     private List<F> members;
     private final Map<F, Boolean> initialOverrides;
     private final Map<String, F> byId = new LinkedHashMap<>();
-    // The backing map instance never changes, so one wrapper serves every read without copying.
-    private final Map<String, Boolean> readOnlyView;
+    // Cached immutable snapshot in declaration order; invalidated whenever backing state mutates.
+    private Map<String, Boolean> cachedSnapshot;
     private Map<F, String> legacyKeys = Map.of();
 
     public FlagSetValue(String name, List<F> members) {
@@ -56,7 +56,7 @@ public class FlagSetValue<F extends FlagSetValue.Flag> extends ConfigValue<Map<S
         this.members = List.copyOf(validated);
         this.initialOverrides = initialOverrides == null ? Map.of() : Map.copyOf(initialOverrides);
         for (F member : this.members) byId.put(member.settingId(), member);
-        this.readOnlyView = Collections.unmodifiableMap(value);
+        this.cachedSnapshot = Collections.unmodifiableMap(new LinkedHashMap<>(value));
     }
 
     private static <F extends Flag> List<F> validateMembers(List<F> members) {
@@ -186,6 +186,7 @@ public class FlagSetValue<F extends FlagSetValue.Flag> extends ConfigValue<Map<S
         if (refusal != null) return refusal;
         if (configured(member) == desired) return MutationResult.unchanged();
         value.put(member.settingId(), desired);
+        cachedSnapshot = null;
         String incident = changed();
         return incident != null
                 ? MutationResult.failedAfterMutation(Reason.of("value.observer_failed", getName(), incident), incident)
@@ -196,15 +197,24 @@ public class FlagSetValue<F extends FlagSetValue.Flag> extends ConfigValue<Map<S
         return set(member, !get(member));
     }
 
-    /** Read-only live view by setting id, in declaration order. */
-    public Map<String, Boolean> getAll() {
-        return readOnlyView;
+    private Map<String, Boolean> snapshot() {
+        Map<String, Boolean> snap = cachedSnapshot;
+        if (snap == null) {
+            snap = Collections.unmodifiableMap(new LinkedHashMap<>(value));
+            cachedSnapshot = snap;
+        }
+        return snap;
     }
 
-    /** Whole-map read: the configured map as a read-only live view. */
+    /** Immutable snapshot by setting id, in declaration order. Cached until the next mutation. */
+    public Map<String, Boolean> getAll() {
+        return snapshot();
+    }
+
+    /** Whole-map read: the configured map as a cached immutable snapshot. */
     @Override
     public Map<String, Boolean> get() {
-        return readOnlyView;
+        return snapshot();
     }
 
     /** Point-in-time copy by setting id for bridge APIs that still consume maps. */
@@ -229,6 +239,7 @@ public class FlagSetValue<F extends FlagSetValue.Flag> extends ConfigValue<Map<S
         legacyKeys = Map.of();
         value.clear();
         value.putAll(normalized);
+        cachedSnapshot = null;
         return new ReplaceResult(true, changed());
     }
 
@@ -349,6 +360,7 @@ public class FlagSetValue<F extends FlagSetValue.Flag> extends ConfigValue<Map<S
     protected void writeValue(Map<String, Boolean> next) {
         value.clear();
         value.putAll(next);
+        cachedSnapshot = null;
     }
 
     @Override

@@ -215,7 +215,7 @@ public final class InstaCart extends Module implements WorldRenderContributions.
     public void onEnable() {
         reset();
         recovery = null;
-        while (isActionPressedOnce("active_bind")) { }
+        while (activeBind.isPressedOnce()) { }
     }
 
     @Override
@@ -247,7 +247,7 @@ public final class InstaCart extends Module implements WorldRenderContributions.
             bowUseTicks = player.getTicksUsingItem();
         }
 
-        boolean manualPressed = isActionPressedOnce("active_bind") && isCrossbow();
+        boolean manualPressed = activeBind.isPressedOnce() && isCrossbow();
         if (stage == Stage.IDLE) {
             if (manualPressed) startCrossbow(null);
             if (stage != Stage.IDLE) return;

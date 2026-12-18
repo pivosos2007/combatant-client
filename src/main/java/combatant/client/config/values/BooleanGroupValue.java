@@ -33,6 +33,11 @@ public final class BooleanGroupValue extends FlagSetValue<BooleanGroupValue.Memb
     }
 
     @Override
+    public boolean supportsAtomicUiEdits() {
+        return true;
+    }
+
+    @Override
     public BooleanGroupValue legacyKeys(Map<Member, String> keys) {
         super.legacyKeys(keys);
         return this;

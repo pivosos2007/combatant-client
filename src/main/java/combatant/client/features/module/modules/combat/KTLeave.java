@@ -100,8 +100,10 @@ public final class KTLeave extends Module {
     private long packetFallbackAtMs;
     private boolean armedInPvp;
 
+    private final combatant.client.config.values.ActionBind leaveBind =
+            action(ACTION_LEAVE, "NONE", BindMode.PRESS);
+
     public KTLeave() {
-        action(ACTION_LEAVE, "NONE", BindMode.PRESS);
     }
 
     @Override
@@ -129,7 +131,7 @@ public final class KTLeave extends Module {
             return;
         }
 
-        if (isActionPressedOnce(ACTION_LEAVE)) {
+        if (leaveBind.isPressedOnce()) {
             manualLeaveScheduled = true;
             manualLeaveAtMs = now + leaveDelayMs.get();
         }

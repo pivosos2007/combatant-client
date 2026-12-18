@@ -92,7 +92,9 @@ public enum ModuleManager {
             byId.put(normalizedId, module);
             byType.put(type, module);
             rebuildSnapshots();
-            Events.BUS.register(module);
+            Events.BUS.register(module, module, module::isEnabled,
+                    (phase, cause) -> FailureIsolation.reportModule(module, phase, cause),
+                    FailureBoundary.ISOLATE);
             combatant.client.util.target.hud.TargetHudStatusRegistry.register(module);
             ModuleListInfoResolver.prepare(module);
         } catch (RuntimeException failure) {
@@ -121,6 +123,8 @@ public enum ModuleManager {
         for (Module module : modules) {
             OwnerScope owner = owners.remove(module);
             if (owner == null) continue;
+            try { module.releaseOwnerResources(); }
+            catch (RuntimeException error) { DebugLog.error("Module resource cleanup failed: " + module.name(), error); }
             try { owner.close(); }
             catch (RuntimeException error) { DebugLog.error("Module owner cleanup failed: " + module.name(), error); }
         }

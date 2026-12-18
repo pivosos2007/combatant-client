@@ -11,9 +11,33 @@ import combatant.client.config.SettingDef;
 import combatant.client.config.values.TargetFilterFlag;
 import combatant.client.config.values.*;
 
-// TODO: Adapt existing SettingDef and ConfigValue metadata into reusable settings form components through registered type mappings. Preserve target filter grouping and custom setting support without duplicating configuration values.
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiFunction;
+import java.util.function.Function;
+
 public enum SettingFactory {
     ;
+
+    private static final Map<Class<? extends ConfigValue<?>>, Function<SettingDef, List<Setting>>> EXPANSION_ADAPTERS =
+            new ConcurrentHashMap<>();
+
+    static {
+        registerAdapter(TargetFilterValue.class, SettingFactory::targetFilterGroups);
+    }
+
+    /** Registers a presentation expansion adapter for a specific {@link ConfigValue} subtype. */
+    public static <V extends ConfigValue<?>> void registerAdapter(
+            Class<V> valueType,
+            BiFunction<SettingDef, V, List<Setting>> adapter) {
+        Objects.requireNonNull(valueType, "valueType");
+        Objects.requireNonNull(adapter, "adapter");
+        EXPANSION_ADAPTERS.put(valueType, def -> adapter.apply(def, valueType.cast(def.value())));
+    }
 
     public static Setting fromDef(SettingDef def) {
         if (def == null) return null;
@@ -58,14 +82,21 @@ public enum SettingFactory {
         return setting;
     }
 
-    public static java.util.List<Setting> fromDefs(java.util.List<SettingDef> defs) {
-        if (defs == null || defs.isEmpty()) return java.util.List.of();
-        java.util.List<Setting> out = new java.util.ArrayList<>();
+    public static List<Setting> fromDefs(List<SettingDef> defs) {
+        if (defs == null || defs.isEmpty()) return List.of();
+        List<Setting> out = new ArrayList<>();
         for (SettingDef def : defs) {
-            if (def != null && def.kind() == SettingDef.Kind.GROUP
-                    && def.value() instanceof TargetFilterValue filters) {
-                out.addAll(targetFilterGroups(def, filters));
-                continue;
+            if (def == null) continue;
+            ConfigValue<?> value = def.value();
+            Function<SettingDef, List<Setting>> adapter = value != null
+                    ? EXPANSION_ADAPTERS.get(value.getClass())
+                    : null;
+            if (adapter != null) {
+                List<Setting> expanded = adapter.apply(def);
+                if (expanded != null && !expanded.isEmpty()) {
+                    out.addAll(expanded);
+                    continue;
+                }
             }
             Setting setting = fromDef(def);
             if (setting != null) out.add(setting);
@@ -73,18 +104,18 @@ public enum SettingFactory {
         return out;
     }
 
-    private static java.util.List<Setting> targetFilterGroups(SettingDef def, TargetFilterValue filters) {
-        java.util.List<Setting> groups = new java.util.ArrayList<>();
+    private static List<Setting> targetFilterGroups(SettingDef def, TargetFilterValue filters) {
+        List<Setting> groups = new ArrayList<>();
         for (TargetFilterFlag.Section section : TargetFilterFlag.Section.values()) {
             String id = section == TargetFilterFlag.Section.GENERAL ? def.getId()
-                    : def.getId() + "_" + section.name().toLowerCase(java.util.Locale.ROOT);
+                    : def.getId() + "_" + section.name().toLowerCase(Locale.ROOT);
             GroupSetting group = new GroupSetting(id, filters).visibleOptionsWhen(
                     key -> {
                     TargetFilterFlag flag = TargetFilterFlag.bySettingId(key);
                     return flag != null && TargetFilters.optionVisible(section, flag,
                             (TargetFilterFlag f) -> filters.get(f), filters.fixedPlayersOnly());
                 });
-            group.setCommonI18nKeys(java.util.List.of(section.i18nKey, "target"));
+            group.setCommonI18nKeys(List.of(section.i18nKey, "target"));
             group.setI18nEnabled(def.i18nNameEnabled(), def.i18nOptionsEnabled());
             group.visibleWhen(() -> TargetFilters.sectionVisible(section, (TargetFilterFlag flag) -> filters.get(flag), filters.fixedPlayersOnly()));
             groups.add(group);

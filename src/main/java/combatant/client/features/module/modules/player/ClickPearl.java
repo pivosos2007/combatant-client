@@ -37,12 +37,14 @@ public class ClickPearl extends Module {
     private final Minecraft client = Minecraft.getInstance();
     private ItemStack previousHeld = ItemStack.EMPTY;
 
+    private final combatant.client.config.values.ActionBind clickPearlBind =
+            action(ACTION_CLICKPEARL, "Z");
+
     public ClickPearl() {
         // Default binds:
         // - Toggle module with LEFT_CTRL+Z
         // - Action key is Z (handled by module's own logic)
         setDefaultBind("LEFT_CTRL+Z");
-        action(ACTION_CLICKPEARL, "Z");
     }
 
     @combatant.client.features.gui.hud.actions.HudAction(id = ACTION_CLICKPEARL,
@@ -62,7 +64,7 @@ public class ClickPearl extends Module {
         if (!isEnabled()) return;
         if (client.player == null || client.gameMode == null) return;
 
-        if (isActionPressedOnce(ACTION_CLICKPEARL)) {
+        if (clickPearlBind.isPressedOnce()) {
             tryThrowPearl();
         }
     }

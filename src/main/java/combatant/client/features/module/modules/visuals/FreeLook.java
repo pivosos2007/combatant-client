@@ -115,7 +115,7 @@ public final class FreeLook extends Module {
                 && mc.level != null
                 && (freecam == null || !freecam.isEnabled())
                 && !"NONE".equalsIgnoreCase(freeLookKey.get())
-                && isActionHeld("free_look_key");
+                && freeLookKey.isHeld();
 
         if (canUse) {
             if (!cameraActive) activateCamera(player);

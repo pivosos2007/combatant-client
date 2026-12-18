@@ -609,7 +609,9 @@ class UiScriptSettingControlsTest {
         try (var services = new OwnerScope(UiScriptSources.class, OwnerScope.Lifetime.CLIENT, () -> true);
              var owner = owner()) {
             new UiScriptSources().start(services);
-            var model = new combatant.client.config.values.BooleanMapValue("group", Map.of("a", false, "b", true));
+            var model = new combatant.client.config.values.BooleanGroupValue("group", java.util.List.of(
+                    combatant.client.config.values.BooleanGroupValue.Member.of("a", false),
+                    combatant.client.config.values.BooleanGroupValue.Member.of("b", true)));
             var declaration = new UiScriptSettingControls.BooleanGroupDeclaration(model, () -> true, () -> true, key -> true,
                     UiScriptSettingInput.InputMode.CLICK, ignored -> fail("Unexpected write"));
             var catalog = UiScriptSettingControls.open(owner, cached, "catalog", handle(),
@@ -643,7 +645,9 @@ class UiScriptSettingControlsTest {
         try (var services = new OwnerScope(UiScriptSources.class, OwnerScope.Lifetime.CLIENT, () -> true);
              var owner = owner()) {
             new UiScriptSources().start(services);
-            var model = new combatant.client.config.values.BooleanMapValue("group", Map.of("a", false, "b", false));
+            var model = new combatant.client.config.values.BooleanGroupValue("group", java.util.List.of(
+                    combatant.client.config.values.BooleanGroupValue.Member.of("a", false),
+                    combatant.client.config.values.BooleanGroupValue.Member.of("b", false)));
             var binding = combatant.client.render.engine.renderer.ui.runtime.action.UiSettingBinding.openBooleanGroup(
                     owner, model, () -> true, () -> true, key -> true);
             try (var state = new UiScriptSettingState(owner, binding)) {
@@ -702,7 +706,9 @@ class UiScriptSettingControlsTest {
             new UiScriptSources().start(services);
             var allowB = new java.util.concurrent.atomic.AtomicBoolean(true);
             var groupWritable = new java.util.concurrent.atomic.AtomicBoolean(true);
-            var model = new combatant.client.config.values.BooleanMapValue("options", Map.of("a", false, "b", true));
+            var model = new combatant.client.config.values.BooleanGroupValue("options", java.util.List.of(
+                    combatant.client.config.values.BooleanGroupValue.Member.of("a", false),
+                    combatant.client.config.values.BooleanGroupValue.Member.of("b", true)));
             var binding = combatant.client.render.engine.renderer.ui.runtime.action.UiSettingBinding.openBooleanGroup(
                     owner, model, () -> true, groupWritable::get, key -> !key.equals("b") || allowB.get());
             try (var state = new UiScriptSettingState(owner, binding)) {
@@ -736,7 +742,9 @@ class UiScriptSettingControlsTest {
              var owner = owner()) {
             new UiScriptSources().start(services);
             var mutate = new java.util.concurrent.atomic.AtomicBoolean(false);
-            var model = new combatant.client.config.values.BooleanMapValue("options", Map.of("a", false, "b", false));
+            var model = new combatant.client.config.values.BooleanGroupValue("options", java.util.List.of(
+                    combatant.client.config.values.BooleanGroupValue.Member.of("a", false),
+                    combatant.client.config.values.BooleanGroupValue.Member.of("b", false)));
             var binding = combatant.client.render.engine.renderer.ui.runtime.action.UiSettingBinding.openBooleanGroup(
                     owner, model, () -> true, () -> true, key -> {
                         if (mutate.getAndSet(false)) model.set("a", true);

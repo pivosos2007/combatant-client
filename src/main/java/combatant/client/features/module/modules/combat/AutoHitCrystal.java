@@ -320,7 +320,7 @@ public final class AutoHitCrystal extends Module {
     }
 
     private boolean keyHeld() {
-        return !"NONE".equalsIgnoreCase(activationKey.get()) && isActionHeld("activation_key");
+        return !activationKey.isNone() && activationKey.isHeld();
     }
 
     private enum State {

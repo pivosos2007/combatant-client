@@ -42,7 +42,7 @@ public final class Freeze extends Module {
 
     private boolean frozenNow() {
         if (!isEnabled()) return false;
-        return "NONE".equalsIgnoreCase(holdKey.get()) || isActionHeld("hold_key");
+        return holdKey.isNone() || holdKey.isHeld();
     }
 
 }

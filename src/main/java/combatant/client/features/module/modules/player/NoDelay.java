@@ -104,10 +104,10 @@ public final class NoDelay extends Module {
     private static final String TYPE_FAST_INTERACT = "Fast interact";
     private static final String TYPE_SHIELD_COOLDOWN = "Shield Cooldown";
 
-    {
-        addAction("toggle_accurate_placement", "NONE");
-        addAction("toggle_fast_breaking", "NONE");
-    }
+    private final combatant.client.config.values.ActionBind toggleAccuratePlacementBind =
+            action("toggle_accurate_placement", "NONE");
+    private final combatant.client.config.values.ActionBind toggleFastBreakingBind =
+            action("toggle_fast_breaking", "NONE");
 
     private final BooleanGroupValue types = group("noDelayTypes", SETTING_TYPES, defaultTypes());
     private final BooleanValue useDelay =
@@ -173,12 +173,12 @@ public final class NoDelay extends Module {
             return;
         }
 
-        while (isActionPressedOnce("toggle_accurate_placement")) {
+        while (toggleAccuratePlacementBind.isPressedOnce()) {
             accuratePlacement.set(!accuratePlacement.get());
             syncAccurateState();
             saveConfig();
         }
-        while (isActionPressedOnce("toggle_fast_breaking")) {
+        while (toggleFastBreakingBind.isPressedOnce()) {
             types.set(TYPE_BREAK_COOLDOWN, !types.get(TYPE_BREAK_COOLDOWN));
             saveConfig();
         }

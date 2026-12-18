@@ -48,6 +48,55 @@ final class EventBusTest {
         }
     }
 
+    private static class BaseListener {
+        final List<String> order;
+
+        BaseListener(List<String> order) {
+            this.order = order;
+        }
+
+        @EventHandler(priority = 1)
+        private void onBase(ChildEvent event) {
+            order.add("base");
+        }
+    }
+
+    private static final class InheritingListener extends BaseListener {
+        InheritingListener(List<String> order) {
+            super(order);
+        }
+
+        @EventHandler(priority = 2)
+        private void onChild(ChildEvent event) {
+            order.add("child");
+        }
+    }
+
+    private static class OverriddenListenerBase {
+        final List<String> order;
+
+        OverriddenListenerBase(List<String> order) {
+            this.order = order;
+        }
+
+        @EventHandler
+        void onEvent(ChildEvent event) {
+            order.add("base");
+        }
+    }
+
+    private static final class OverridingListener extends OverriddenListenerBase {
+        OverridingListener(List<String> order) {
+            super(order);
+        }
+
+        @Override
+        @EventHandler
+        void onEvent(ChildEvent event) {
+            order.add("override");
+        }
+    }
+
     private EventBus bus;
 
     @BeforeEach
@@ -195,7 +244,9 @@ final class EventBusTest {
             }
         };
 
-        bus.registerOwned(gateModule, ownedListener);
+        bus.register(ownedListener, gateModule, gateModule::isEnabled,
+                (phase, cause) -> FailureIsolation.reportModule(gateModule, phase, cause),
+                FailureBoundary.ISOLATE);
 
         // First dispatch fails and reports failure under gateModule, not ownedListener.
         bus.post(new ChildEvent());
@@ -217,7 +268,9 @@ final class EventBusTest {
                 secondInvocations.incrementAndGet();
             }
         };
-        bus.registerOwned(gateModule, healthyOwned);
+        bus.register(healthyOwned, gateModule, gateModule::isEnabled,
+                (phase, cause) -> FailureIsolation.reportModule(gateModule, phase, cause),
+                FailureBoundary.ISOLATE);
         ErrorHandler.report(gateModule, FailureRegistry.Scope.MODULE, gateModule.name(),
                 gateModule.name(), "test", new RuntimeException("failed"), FailureBoundary.ISOLATE);
 
@@ -235,5 +288,124 @@ final class EventBusTest {
         bus.post(new ChildEvent());
 
         assertEquals(2, StaticHandlerListener.STATIC_CALLS.get());
+    }
+
+    @Test
+    void dispatchesInheritedHandlers() {
+        List<String> order = new ArrayList<>();
+        bus.register(new InheritingListener(order));
+
+        bus.post(new ChildEvent());
+
+        assertEquals(List.of("child", "base"), order);
+    }
+
+    @Test
+    void overriddenHandlerIsNotDispatchedTwice() {
+        List<String> order = new ArrayList<>();
+        bus.register(new OverridingListener(order));
+
+        bus.post(new ChildEvent());
+
+        assertEquals(List.of("override"), order);
+    }
+
+    @Test
+    void hasListenersReflectsModuleGateState() {
+        TestGateModule gateModule = new TestGateModule();
+        Object listener = new Object() {
+            @EventHandler
+            void onEvent(ChildEvent event) {
+            }
+        };
+        bus.register(listener, gateModule, gateModule::isEnabled,
+                (phase, cause) -> FailureIsolation.reportModule(gateModule, phase, cause),
+                FailureBoundary.ISOLATE);
+
+        gateModule.forcedEnabled = false;
+        assertFalse(bus.hasListeners(ChildEvent.class));
+        gateModule.forcedEnabled = true;
+        assertTrue(bus.hasListeners(ChildEvent.class));
+    }
+
+    @Test
+    void hasListenersRejectsQuarantinedIsolatedListener() {
+        AtomicInteger calls = new AtomicInteger();
+        Object listener = new Object() {
+            @EventHandler
+            void onEvent(ChildEvent event) {
+                calls.incrementAndGet();
+                throw new IllegalStateException("isolated listener failure");
+            }
+        };
+        bus.registerIsolated(listener);
+        assertTrue(bus.hasListeners(ChildEvent.class));
+
+        bus.post(new ChildEvent());
+        assertEquals(1, calls.get());
+        assertNotNull(ErrorHandler.failure(listener));
+        assertFalse(bus.hasListeners(ChildEvent.class));
+
+        bus.post(new ChildEvent());
+        assertEquals(1, calls.get());
+    }
+
+    @Test
+    void hasListenersIsFalseWhileRuntimeInactive() {
+        bus.registerIsolated(new Object() {
+            @EventHandler
+            void onEvent(ChildEvent event) {
+            }
+        });
+        assertTrue(bus.hasListeners(ChildEvent.class));
+
+        assertTrue(ClientRuntime.enterSoftPanic("hasListeners test"));
+        assertFalse(bus.hasListeners(ChildEvent.class));
+    }
+
+    @Test
+    void customGateFailureReporterAndOwnerScopeWorkWithoutModuleCoupling() {
+        java.util.concurrent.atomic.AtomicBoolean active = new java.util.concurrent.atomic.AtomicBoolean(false);
+        java.util.concurrent.atomic.AtomicReference<String> reportedPhase = new java.util.concurrent.atomic.AtomicReference<>();
+        AtomicInteger calls = new AtomicInteger();
+        Object listener = new Object() {
+            @EventHandler
+            void onEvent(ChildEvent event) {
+                calls.incrementAndGet();
+                if (calls.get() == 2) throw new IllegalStateException("custom failure");
+            }
+        };
+        bus.register(listener, listener, active::get, (phase, cause) -> reportedPhase.set(phase), FailureBoundary.ISOLATE);
+
+        assertFalse(bus.hasListeners(ChildEvent.class));
+        bus.post(new ChildEvent());
+        assertEquals(0, calls.get());
+
+        active.set(true);
+        assertTrue(bus.hasListeners(ChildEvent.class));
+        bus.post(new ChildEvent());
+        assertEquals(1, calls.get());
+
+        bus.post(new ChildEvent());
+        assertEquals(2, calls.get());
+        assertNotNull(reportedPhase.get());
+
+        // OwnerScope registration stops dispatching after owner.close()
+        AtomicInteger scopedCalls = new AtomicInteger();
+        combatant.client.runtime.OwnerScope owner = new combatant.client.runtime.OwnerScope(
+                EventBusTest.class, combatant.client.runtime.OwnerScope.Lifetime.FEATURE, () -> true);
+        Object scopedListener = new Object() {
+            @EventHandler
+            void onEvent(ChildEvent event) {
+                scopedCalls.incrementAndGet();
+            }
+        };
+        bus.register(owner, scopedListener);
+        bus.post(new ChildEvent());
+        assertEquals(1, scopedCalls.get());
+
+        owner.close();
+        bus.post(new ChildEvent());
+        assertEquals(1, scopedCalls.get());
     }
 }

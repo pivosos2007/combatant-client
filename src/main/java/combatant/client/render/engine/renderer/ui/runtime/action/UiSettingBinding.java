@@ -7,7 +7,6 @@
 package combatant.client.render.engine.renderer.ui.runtime.action;
 
 import combatant.client.config.model.MutationResult;
-import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.ColorListValue;
 import combatant.client.config.values.ColorValue;
 import combatant.client.config.values.ConfigValue;
@@ -142,10 +141,9 @@ public final class UiSettingBinding<T> implements AutoCloseable {
     public static boolean supportsColorModel(ConfigValue<?> model) {
         return ColorValue.supportsAtomicEdits(model);
     }
-    /** Boolean-group models admitted by {@link #openBooleanGroup}: map models and flag sets. */
+    /** Boolean-group models admitted by {@link #openBooleanGroup}: flag sets. */
     public static boolean supportsBooleanGroupModel(ConfigValue model) {
-        return model instanceof BooleanMapValue map && map.supportsAtomicUiEdits()
-                || model instanceof FlagSetValue flags && flags.supportsAtomicUiEdits();
+        return model instanceof FlagSetValue flags && flags.supportsAtomicUiEdits();
     }
 
     /** Mounts one atomic color edit, with alpha constrained by the exact model type. */
@@ -1156,15 +1154,14 @@ public final class UiSettingBinding<T> implements AutoCloseable {
 
         @Override public OptionAccess optionAccess(ConfigValue<?> model, String key, boolean writable) {
             if (!writable) return OptionAccess.GROUP_READ_ONLY;
-            boolean modelWritable = model instanceof BooleanMapValue group && group.isOptionWritable(key)
-                    || model instanceof FlagSetValue flags && flags.isOptionWritable(key);
+            boolean modelWritable = model instanceof FlagSetValue flags && flags.isOptionWritable(key);
             if (!modelWritable) return OptionAccess.MODEL_READ_ONLY;
             return optionWritable.test(key) ? OptionAccess.WRITABLE : OptionAccess.HOST_READ_ONLY;
         }
 
         @Override public boolean permits(ConfigValue<?> model,
                 Map<String, Boolean> proposal, Map<String, Boolean> committed) {
-            if (!(model instanceof BooleanMapValue) && !(model instanceof FlagSetValue)
+            if (!(model instanceof FlagSetValue)
                     || !committed.keySet().equals(proposal.keySet())) return false;
             for (var entry : committed.entrySet()) {
                 String key = entry.getKey();

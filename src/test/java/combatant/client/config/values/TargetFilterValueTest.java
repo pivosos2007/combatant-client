@@ -60,4 +60,16 @@ class TargetFilterValueTest {
         assertFalse(optionVisible(Section.GENERAL, PLAYERS_ONLY, value::get, true));
         assertFalse(optionVisible(Section.GENERAL, MOBS_ONLY, value::get, true));
     }
+
+    @Test
+    void settingFactoryExpandsTargetFilterValueThroughRegisteredAdapter() {
+        TargetFilterValue value = new TargetFilterValue("targets", Map.of(), false);
+        combatant.client.config.SettingDef def = combatant.client.config.SettingDef.group("targets", value);
+        java.util.List<combatant.client.features.gui.clickgui.settings.Setting> expanded =
+                combatant.client.features.gui.clickgui.settings.SettingFactory.fromDefs(java.util.List.of(def));
+        assertEquals(Section.values().length, expanded.size());
+        assertEquals("targets", expanded.get(0).getId());
+        assertEquals("targets_players", expanded.get(1).getId());
+        assertEquals("targets_mobs", expanded.get(2).getId());
+    }
 }

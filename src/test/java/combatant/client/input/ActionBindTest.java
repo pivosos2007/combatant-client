@@ -189,4 +189,58 @@ class ActionBindTest {
             bind.detach();
         }
     }
+
+    @Test
+    void closedOwnedBindingHandleRemainsInertEvenAfterReclaim() {
+        InputBindingRegistry.OwnedBinding first = registry.registerOwned(new Object(), "test:reclaim", InputKeyCatalog.parseChord("A"));
+        assertNotNull(first);
+        assertTrue(first.isAttached());
+
+        first.close();
+        assertFalse(first.isAttached());
+
+        InputBindingRegistry.OwnedBinding second = registry.registerOwned(new Object(), "test:reclaim", InputKeyCatalog.parseChord("A"));
+        assertNotNull(second);
+        try {
+            key("A", InputAction.PRESS);
+            assertFalse(first.isAttached());
+            assertFalse(first.isHeld(InputScope.GAME));
+            assertFalse(first.isPhysicallyHeld());
+            assertFalse(first.consumePress(InputScope.GAME));
+            assertFalse(first.replace(InputKeyCatalog.parseChord("B")));
+
+            assertTrue(second.isHeld(InputScope.GAME));
+            assertTrue(second.consumePress(InputScope.GAME));
+            key("A", InputAction.RELEASE);
+        } finally {
+            second.close();
+        }
+    }
+
+    @Test
+    void executionPolicyAllowsRuntimeControlDuringSoftPanicWhileBlockingNormal() {
+        ActionBind normal = new ActionBind(new KeyBindValue("normal_bind", "A"), BindMode.PRESS)
+                .withExecutionPolicy(ActionBind.ExecutionPolicy.NORMAL);
+        ActionBind control = new ActionBind(new KeyBindValue("control_bind", "B"), BindMode.PRESS)
+                .withExecutionPolicy(ActionBind.ExecutionPolicy.RUNTIME_CONTROL);
+        normal.attach(registry, "test:policy_normal");
+        control.attach(registry, "test:policy_control");
+        try {
+            combatant.client.runtime.ClientRuntime.markActive("policy test setup");
+            combatant.client.runtime.ClientRuntime.enterSoftPanic("policy test");
+
+            key("A", InputAction.PRESS);
+            key("B", InputAction.PRESS);
+            assertFalse(normal.isPressedOnce());
+            assertFalse(normal.isHeld());
+            assertTrue(control.isPressedOnce());
+            assertTrue(control.isHeld());
+            key("A", InputAction.RELEASE);
+            key("B", InputAction.RELEASE);
+        } finally {
+            normal.detach();
+            control.detach();
+            combatant.client.runtime.ClientRuntime.markActive("policy test cleanup");
+        }
+    }
 }

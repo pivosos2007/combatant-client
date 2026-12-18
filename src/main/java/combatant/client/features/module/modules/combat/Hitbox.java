@@ -105,9 +105,11 @@ public class Hitbox extends Module implements WorldRenderContributions.Contribut
     private final List<AABB> precomputedBoxes = new ArrayList<>();
     private final List<Entity> precomputedEntities = new ArrayList<>();
 
+    private final combatant.client.config.values.ActionBind suppressHitboxBind =
+            action(ACTION_SUPPRESS_HITBOX, "MOUSE3", BindMode.HOLD);
+
     {
         setDefaultBind("G"); // toggle padding/module
-        addAction(ACTION_SUPPRESS_HITBOX, "MOUSE3", BindMode.HOLD);
     }
 
     private static List<BooleanGroupValue.Member> ignoreCategoryDefaults() {
@@ -244,7 +246,7 @@ public class Hitbox extends Module implements WorldRenderContributions.Contribut
     }
 
     public boolean isSoftDisabledNow() {
-        return softDisable.get() && isActionHeld(ACTION_SUPPRESS_HITBOX);
+        return softDisable.get() && suppressHitboxBind.isHeld();
     }
 
     //                     RENDER

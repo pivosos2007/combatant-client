@@ -819,7 +819,7 @@ public class ElytraFly extends Module {
             return;
         }
         boolean bound = !"NONE".equalsIgnoreCase(vulcanBoostKey.get());
-        boolean pressed = bound && isActionHeld("vulcan_boost_key");
+        boolean pressed = bound && vulcanBoostKey.isHeld();
         Vec3 direction = resolveVulcanDirection(player);
         if (direction.lengthSqr() <= 1.0E-6D && pressed) {
             Vec3 look = resolveDirectionVector(player);

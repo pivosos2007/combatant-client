@@ -162,13 +162,13 @@ public final class Offhand extends Module {
     private final OffhandSwapper swapper = new OffhandSwapper(this, this::isEnabled, dangers, items, lease,
             this::onSwapTimedOut);
     private final MainhandSwitcher switcher = new MainhandSwitcher(this, settings, items, lease);
+    private final combatant.client.config.values.ActionBind consumeBind = action(ACTION_CONSUME, "V");
     private final OffhandConsumer consumer = new OffhandConsumer(this, settings, this::isEnabled,
-            () -> isActionPressedOnce(ACTION_CONSUME), dangers, items, swapper, switcher);
+            consumeBind::isPressedOnce, dangers, items, swapper, switcher);
     private final OffhandRefillSession refill = new OffhandRefillSession(this, settings, this::isEnabled,
             swapper, dangers, items, switcher::isInventoryBusy);
 
     {
-        addAction(ACTION_CONSUME, "V");
         lease.setBusy(() -> swapper.isPending() || switcher.isInventoryBusy());
     }
 

@@ -60,10 +60,10 @@ public class AirPlace extends Module implements WorldRenderContributions.Contrib
     private int sequence = 0;
     private boolean prevUsePressed = false;
 
-    {
-        addAction("increase_distance", "KP_ADD", BindMode.PRESS);
-        addAction("decrease_distance", "KP_SUBTRACT", BindMode.PRESS);
-    }
+    private final combatant.client.config.values.ActionBind increaseDistanceBind =
+            action("increase_distance", "KP_ADD", BindMode.PRESS);
+    private final combatant.client.config.values.ActionBind decreaseDistanceBind =
+            action("decrease_distance", "KP_SUBTRACT", BindMode.PRESS);
 
     private static void addFilledBox(Renderer3D renderer, AABB box, int argb) {
         int a = (argb >>> 24) & 0xFF;
@@ -240,11 +240,11 @@ public class AirPlace extends Module implements WorldRenderContributions.Contrib
         double step = 1.0;
         boolean changed = false;
 
-        if (isActionPressedOnce("increase_distance")) {
+        if (increaseDistanceBind.isPressedOnce()) {
             distanceValue.set(distanceValue.castToType(Math.min(6.0, distanceValue.get() + step)));
             changed = true;
         }
-        if (isActionPressedOnce("decrease_distance")) {
+        if (decreaseDistanceBind.isPressedOnce()) {
             distanceValue.set(distanceValue.castToType(Math.max(3.0, distanceValue.get() - step)));
             changed = true;
         }

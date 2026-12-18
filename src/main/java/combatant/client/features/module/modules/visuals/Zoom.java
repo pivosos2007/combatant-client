@@ -54,7 +54,7 @@ public final class Zoom extends Module {
 
     @Override
     public void onFrame(float tickDelta) {
-        boolean held = isActionHeld(ACTION_ZOOM_HOLD);
+        boolean held = zoomHoldAction.isHeld();
         zooming = held;
 
         float targetProgress = held ? 1.0f : 0.0f;
