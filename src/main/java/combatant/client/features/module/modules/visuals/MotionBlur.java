@@ -87,9 +87,17 @@ public final class MotionBlur extends Module implements PostProcessPass, PostPro
             return false;
         }
         var context = execution.context();
-        if (context.phase() != Phase.PRE_HAND || frame.phase() != RenderPhase.WORLD_POST_PRE_HAND) return false;
+        if (context.phase() != Phase.PRE_HAND || frame.phase() != RenderPhase.WORLD_POST_PRE_HAND) {
+            DebugLog.warnOnce("motion-blur-phase",
+                    "MotionBlur skipped: pass phase {} with frame phase {}", context.phase(), frame.phase());
+            return false;
+        }
         boolean hdrScene = HdrScene.active() && context.mainFramebuffer() == HdrScene.target();
-        if (!hdrScene && context.mainFramebuffer() != mc.gameRenderer.mainRenderTarget()) return false;
+        if (!hdrScene && context.mainFramebuffer() != mc.gameRenderer.mainRenderTarget()) {
+            DebugLog.warnOnce("motion-blur-framebuffer",
+                    "MotionBlur skipped: graph target is not the main render target or the HDR scene");
+            return false;
+        }
         if (!history.beginFrame(frame.frameId())) return false;
 
         // The graph publishes the matrices with its scene inputs. Do not mix in a later global capture.
