@@ -141,6 +141,32 @@ assert.equal(xLabel.props.textAnchor, 'middle');
 assert.equal(xLabel.props.verticalAnchor, 'bottom');
 assert.equal(find(ticked, 'chart:tick:y:2:label'), undefined);
 
+// Explicit x domain accepts native data-space points and removes the slot declaration.
+const points = [{ x: 0, y: 1 }, { x: 50, y: 5 }, { x: 100, y: 3 }];
+const pointChart = visualization.chart({
+  key: 'temp', label: 'Temperature', width: 200, height: 60, xDomain: [0, 100], yDomain: [0, 10],
+  series: [{ key: 't', label: 'Temp', values: points, stroke: paint.solid('#FF67C58A') }],
+  xTicks: [{ value: 50, label: 'mid' }], yTicks: [{ value: 5, label: '5' }],
+});
+points[0].y = 99;
+passive(pointChart);
+assert.deepEqual(pointChart.props.viewBox, [0, 0, 100, 10]);
+const pointPath = find(pointChart, 'temp:series:t');
+assert.deepEqual(pointPath.props.values, [{ x: 0, y: 1 }, { x: 50, y: 5 }, { x: 100, y: 3 }]);
+assert.ok(Object.isFrozen(pointPath.props.values));
+assert.ok(pointPath.props.values.every(Object.isFrozen));
+assert.equal(Object.hasOwn(pointPath.props, 'historySlots'), false);
+assert.equal(pointPath.props.stroke, '#FF67C58A');
+assert.deepEqual(find(pointChart, 'temp:tick:x:0').props.points, [50, 0, 50, 10]);
+assert.equal(find(pointChart, 'temp:tick:x:0:label').props.vectorX, 50);
+assert.deepEqual(pointChart.meta.accessibility.series, [{ key: 't', label: 'Temp' }]);
+// Empty explicit-x series is a valid empty native path without slot allocation.
+const emptyPoint = visualization.chart({ key: 'empty-x', label: 'Empty', width: 100, height: 30,
+  xDomain: [0, 1], yDomain: [0, 1], series: [{ key: 'a', label: 'A', values: [], stroke: paint.solid('#FFFFFF') }] });
+passive(emptyPoint);
+assert.deepEqual(emptyPoint.children[0].props.values, []);
+assert.equal(Object.hasOwn(emptyPoint.children[0].props, 'historySlots'), false);
+
 // Invalid series, ticks, domains and parameters reject before building a tree.
 const invalidCharts = [
   { ...base, series: [] },
@@ -184,6 +210,24 @@ const invalidCharts = [
   { ...base, xDomain: [0, 1] },
   { ...base, series: [{ key: 'cpu', label: 'CPU', values: [1, 2, 3], stroke: paint.solid('#3399FF') }],
     xTicks: [{ value: 0 }, { value: 5 }, { value: 5 }] },
+  (() => { const { historySlots, ...noSlots } = base; return noSlots; })(),
+  (() => { const { historySlots, ...noSlots } = base; return { ...noSlots, xDomain: [0, 5] }; })(),
+  { ...base, historySlots: undefined, xDomain: [0, 5] },
+  { key: 'bad-x', label: 'Bad x', width: 100, height: 30, xDomain: [5, 5], yDomain: [0, 1],
+    series: [{ key: 'a', label: 'A', values: [], stroke: paint.solid('#FFFFFF') }] },
+  { key: 'bad-x', label: 'Bad x', width: 100, height: 30, xDomain: [0, 5], yDomain: [0, 1],
+    series: [{ key: 'a', label: 'A', values: [1, 2], stroke: paint.solid('#FFFFFF') }] },
+  { key: 'bad-x', label: 'Bad x', width: 100, height: 30, xDomain: [0, 5], yDomain: [0, 1],
+    series: [{ key: 'a', label: 'A', values: [{ x: 0 }], stroke: paint.solid('#FFFFFF') }] },
+  { key: 'bad-x', label: 'Bad x', width: 100, height: 30, xDomain: [0, 5], yDomain: [0, 1],
+    series: [{ key: 'a', label: 'A', values: [{ x: 0, y: 1, extra: true }], stroke: paint.solid('#FFFFFF') }] },
+  { key: 'bad-x', label: 'Bad x', width: 100, height: 30, xDomain: [0, 5], yDomain: [0, 1],
+    series: [{ key: 'a', label: 'A', values: [{ x: 0, y: null }], stroke: paint.solid('#FFFFFF') }] },
+  { key: 'bad-x', label: 'Bad x', width: 100, height: 30, xDomain: [0, 5], yDomain: [0, 1],
+    series: [{ key: 'a', label: 'A', values: [{ x: NaN, y: 1 }], stroke: paint.solid('#FFFFFF') }] },
+  { key: 'bad-x', label: 'Bad x', width: 100, height: 30, xDomain: [0, 5], yDomain: [0, 1],
+    series: [{ key: 'a', label: 'A', values: [], stroke: paint.solid('#FFFFFF') }], xTicks: [{ value: 6 }] },
+  { ...base, series: [{ key: 'a', label: 'A', values: [{ x: 0, y: 1 }], stroke: paint.solid('#FFFFFF') }] },
 ];
 for (const options of invalidCharts) {
   assert.throws(() => visualization.chart(options));

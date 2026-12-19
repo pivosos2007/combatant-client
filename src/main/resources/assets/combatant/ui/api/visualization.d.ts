@@ -25,13 +25,12 @@ export type UiGaugeAccessibility = Readonly<{
   max: number;
 }>;
 
-export type UiChartSeries = Readonly<{
+export type UiChartPoint = Readonly<{ x: number; y: number }>;
+type UiChartSeriesBase = Readonly<{
   /** Stable series identity; unique within one chart. */
   key: string;
   /** Nonblank series name recorded in chart accessibility metadata; visible legend remains caller-owned. */
   label: string;
-  /** Dense finite data slots, 0..historySlots entries (maximum 2048). */
-  values: readonly number[];
   curve?: 'linear' | 'spline' | 'smooth';
   stroke: UiPathFillPaint;
   strokeWidth?: number;
@@ -40,6 +39,15 @@ export type UiChartSeries = Readonly<{
   lineCap?: 'butt' | 'round' | 'square';
   lineJoin?: 'miter' | 'round' | 'bevel';
 }>;
+export type UiChartSlotSeries = UiChartSeriesBase & Readonly<{
+  /** Dense finite data slots, 0..historySlots entries (maximum 2048). */
+  values: readonly number[];
+}>;
+export type UiChartPointSeries = UiChartSeriesBase & Readonly<{
+  /** Dense explicit data-space points mapped by the native viewBox; 0..2048 entries. */
+  values: readonly UiChartPoint[];
+}>;
+export type UiChartSeries = UiChartSlotSeries | UiChartPointSeries;
 /** Caller-supplied data-space tick. Charts do not generate scales or tick positions. */
 export type UiChartTick = Readonly<{
   value: number;
@@ -77,24 +85,39 @@ export type UiSparklineOptions = Readonly<{
   lineJoin?: 'miter' | 'round' | 'bevel';
 }>;
 
-export type UiChartOptions = Readonly<{
+type UiChartOptionsBase = Readonly<{
   key: string;
   label: string;
   description?: string;
   width: number;
   height: number;
-  historySlots: number;
   yDomain: readonly [number, number];
-  /** 1..8 uniquely keyed single-series definitions sharing historySlots and yDomain. */
-  series: readonly UiChartSeries[];
   /** Optional explicit y data-space ticks; values must lie within yDomain and be unique. */
   yTicks?: readonly UiChartTick[];
-  /** Optional explicit slot-coordinate x ticks in [0, max(1, historySlots - 1)]. */
-  xTicks?: readonly UiChartTick[];
   gridColor?: UiResolvedColor;
   labelColor?: UiResolvedColor;
   tickLabelSize?: number;
 }>;
+export type UiChartOptions = UiChartOptionsBase & (
+  | Readonly<{
+    /** Fixed native history slots; series use numeric slot arrays and xTicks use slot coordinates. */
+    historySlots: number;
+    xDomain?: never;
+    /** 1..8 uniquely keyed single-series definitions sharing historySlots and yDomain. */
+    series: readonly UiChartSlotSeries[];
+    /** Optional explicit slot-coordinate x ticks in [0, max(1, historySlots - 1)]. */
+    xTicks?: readonly UiChartTick[];
+  }>
+  | Readonly<{
+    /** Explicit ascending x domain; series use {x,y} points mapped by the native viewBox. */
+    xDomain: readonly [number, number];
+    historySlots?: never;
+    /** 1..8 uniquely keyed point series sharing xDomain and yDomain. */
+    series: readonly UiChartPointSeries[];
+    /** Optional explicit x data-space ticks; values must lie within xDomain and be unique. */
+    xTicks?: readonly UiChartTick[];
+  }>
+);
 
 export type UiGaugeOptions = Readonly<{
   key: string;

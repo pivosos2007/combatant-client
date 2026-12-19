@@ -16,10 +16,11 @@ const CAPS = new Set(['butt', 'round', 'square']);
 const JOINS = new Set(['miter', 'round', 'bevel']);
 const SPARK_OPTIONS = new Set(['key', 'label', 'description', 'width', 'height', 'values', 'historySlots',
   'yDomain', 'curve', 'stroke', 'strokeWidth', 'fill', 'baselineValue', 'lineCap', 'lineJoin']);
-const CHART_OPTIONS = new Set(['key', 'label', 'description', 'width', 'height', 'historySlots', 'yDomain',
-  'series', 'xTicks', 'yTicks', 'gridColor', 'labelColor', 'tickLabelSize']);
+const CHART_OPTIONS = new Set(['key', 'label', 'description', 'width', 'height', 'historySlots', 'xDomain',
+  'yDomain', 'series', 'xTicks', 'yTicks', 'gridColor', 'labelColor', 'tickLabelSize']);
 const SERIES_OPTIONS = new Set(['key', 'label', 'values', 'curve', 'stroke', 'strokeWidth', 'fill',
   'baselineValue', 'lineCap', 'lineJoin']);
+const POINT_OPTIONS = new Set(['x', 'y']);
 const TICK_OPTIONS = new Set(['value', 'label', 'color']);
 const GAUGE_OPTIONS = new Set(['key', 'label', 'description', 'value', 'min', 'max', 'size', 'thickness',
   'track', 'fill']);
@@ -134,6 +135,22 @@ function domain(value, label) {
   return Object.freeze([min, max]);
 }
 
+function pointSeries(value, label) {
+  const entries = denseArray(value, label);
+  if (entries.length > MAX_POINTS) {
+    throw new RangeError(`${label} exceeds the native ${MAX_POINTS}-point limit.`);
+  }
+  const points = new Array(entries.length);
+  for (let i = 0; i < entries.length; i++) {
+    const point = optionFields(entries[i], POINT_OPTIONS, `${label} point ${i}`);
+    points[i] = Object.freeze({
+      x: finite(point.x, `${label} point ${i} x`),
+      y: finite(point.y, `${label} point ${i} y`),
+    });
+  }
+  return Object.freeze(points);
+}
+
 function fillPaint(value, label) {
   if (value === null || typeof value !== 'object' || Array.isArray(value) ||
       (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null)) {
@@ -215,10 +232,9 @@ function pathProps(pathKey, source, values, historySlots, yDomain, label) {
   const areaProps = fill === null ? {} : fill.kind === 'solid'
     ? { area: true, baselineValue, fill: fill.color }
     : { area: true, baselineValue, fillStartColor: fill.start, fillEndColor: fill.end };
-  return {
+  const props = {
     key: pathKey,
     values,
-    historySlots,
     curve,
     strokeWidth,
     strokeLinecap: lineCap,
@@ -228,6 +244,8 @@ function pathProps(pathKey, source, values, historySlots, yDomain, label) {
     interactive: false,
     pointerEvents: 'none',
   };
+  if (historySlots !== undefined) props.historySlots = historySlots;
+  return props;
 }
 
 function tickList(value, label, bounds) {
@@ -297,8 +315,15 @@ function chart(options) {
   const description = o.description === undefined ? undefined : text(o.description, 'Chart description');
   const width = positiveExtent(o.width, 'Chart width');
   const height = positiveExtent(o.height, 'Chart height');
-  const historySlots = integer(o.historySlots, 'Chart historySlots', 1, MAX_POINTS);
+  const explicitX = own(o, 'xDomain');
+  const slotMode = own(o, 'historySlots');
+  if (explicitX === slotMode) {
+    throw new TypeError('Chart requires exactly one of historySlots or xDomain.');
+  }
+  const historySlots = slotMode ? integer(o.historySlots, 'Chart historySlots', 1, MAX_POINTS) : undefined;
   const yDomain = domain(o.yDomain, 'Chart yDomain');
+  const xDomain = explicitX ? domain(o.xDomain, 'Chart xDomain')
+    : Object.freeze([0, Math.max(1, historySlots - 1)]);
   const entries = denseArray(o.series, 'Chart series');
   if (entries.length < 1 || entries.length > MAX_SERIES) {
     throw new RangeError(`Chart requires 1..${MAX_SERIES} series.`);
@@ -312,8 +337,9 @@ function chart(options) {
     if (seriesKeys.has(seriesKey)) throw new RangeError(`Duplicate chart series key: ${seriesKey}.`);
     seriesKeys.add(seriesKey);
     const seriesLabel = text(seriesOptions.label, `Chart series ${i} label`);
-    const values = series(seriesOptions.values, `Chart series ${i} values`);
-    if (values.length > historySlots) {
+    const values = explicitX ? pointSeries(seriesOptions.values, `Chart series ${i} values`)
+      : series(seriesOptions.values, `Chart series ${i} values`);
+    if (!explicitX && values.length > historySlots) {
       throw new RangeError(`Chart series ${i} historySlots cannot be smaller than the values length.`);
     }
     seriesNodes.push(ui.path(pathProps(`${key}:series:${seriesKey}`, seriesOptions, values, historySlots,
@@ -323,7 +349,6 @@ function chart(options) {
   const gridColor = o.gridColor === undefined ? DEFAULT_GRID_COLOR : color.normalize(o.gridColor, 'Chart gridColor');
   const labelColor = o.labelColor === undefined ? DEFAULT_LABEL_COLOR : color.normalize(o.labelColor, 'Chart labelColor');
   const tickLabelSize = o.tickLabelSize === undefined ? 9 : positiveExtent(o.tickLabelSize, 'Chart tickLabelSize');
-  const xDomain = [0, Math.max(1, historySlots - 1)];
   const yTicks = tickList(o.yTicks, 'Chart yTicks', yDomain);
   const xTicks = tickList(o.xTicks, 'Chart xTicks', xDomain);
   const gridlines = [];
