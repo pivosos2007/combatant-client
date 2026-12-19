@@ -55,7 +55,12 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
-/** Single entry point for held-slot changes, silent item use and owner-scoped inventory operations. */
+/**
+ * Single entry point for held-slot changes, silent item use and owner-scoped inventory operations.
+ * Queued window actions and leases are bound to the exact player identity, level and tick domain;
+ * player/world replacement or per-action cancellation discards stale work. Local click checks and
+ * slot confirmation observe the client prediction and emitted packet, never server acceptance.
+ */
 public final class InventorySwap {
     public static final InventorySwap INSTANCE = new InventorySwap();
 
@@ -1036,6 +1041,7 @@ public final class InventorySwap {
         return clickSwap(containerSlot, clientSelectedSlot());
     }
 
+    /** Sends one SWAP click and verifies the local prediction and emitted packet; not server acknowledgement. */
     public boolean clickSwap(int containerSlot, int hotbarButton) {
         if (!inventoryAccessAllowed(inventoryActionOwner)) return false;
         LocalPlayer player = mc.player;

@@ -31,6 +31,9 @@ import java.util.function.Predicate;
  * <p>
  * Phases: IDLE -> (OPENING) -> WAIT_BEFORE -> SWAPPING -> (WAIT_BEFORE again while more is needed) -> WAIT_AFTER ->
  * (CLOSING) -> IDLE. It yields to any swap the offhand policy has in flight, so only one path owns the slot.
+ * A session is bound to the screen instance it started with and to a token that invalidates deferred click
+ * predicates on reset; aborting therefore cannot drop queued work owned by another Offhand component.
+ * Completion means a local click was verified, not that the server accepted it.
  */
 public final class OffhandRefillSession {
     private static final int SESSION_TIMEOUT_TICKS = 80;

@@ -18,9 +18,10 @@ import java.util.function.Predicate;
 
 /**
  * Schedules inventory-to-hotbar and offhand transfers through the serialized
- * {@link InventorySwap} action queue. Slot validity and optional stack predicates
- * are checked again when a queued action executes; completion callbacks run
- * after a successful click or an already-empty exchange that needs no click.
+ * {@link InventorySwap} action queue. Slot validity, the current menu mapping, the
+ * caller's stack predicate and offhand ownership are checked again when a queued
+ * action executes; completion callbacks run after a successful local click or an
+ * already-empty exchange that needs no click.
  */
 public final class InventoryMover {
     private static final int OFFHAND_BUTTON = 40;

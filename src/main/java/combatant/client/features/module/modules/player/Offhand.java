@@ -58,6 +58,11 @@ import static combatant.client.features.module.modules.player.offhand.OffhandSet
  *     <li>{@link MainhandSwitcher} brings a consumable to the main hand and puts everything back.</li>
  * </ul>
  * Every click and held-slot change goes through {@code InventorySwap}/{@code InventoryMover}.
+ * <p>
+ * This module instance owns the {@code InventorySlotLocks.OFFHAND} reservation and the shared inventory lease held
+ * by its components. Replacing the player or level discards their tick-domain state, reservations and queued work
+ * without sending packets. A completed swap is confirmed only from the client-observed offhand stack after the
+ * local click; no component treats that observation as server acknowledgement.
  */
 @ModuleInfo(
         id = "offhand",

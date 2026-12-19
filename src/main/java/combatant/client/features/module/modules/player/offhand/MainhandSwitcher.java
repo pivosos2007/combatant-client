@@ -25,7 +25,9 @@ import net.minecraft.world.item.ItemStack;
  * Restoring is requested by the consumer and carried out at the start of a following tick ({@link #tick}): first the
  * window click that undoes the swap, then the player's own selection via {@link InventorySwap#restoreHotbar}, which
  * itself defers the server-side slot change when the current Grim window (for example after a release) forbids it.
- * Nothing here sends a slot change in the tick a use was released.
+ * Nothing here sends a slot change in the tick a use was released. Tick-domain state belongs to the Offhand
+ * module's bound player/level context and is discarded by {@link #reset()} without sending packets when that
+ * context changes; confirmation observes the main-hand stack after the local click, not server acceptance.
  */
 public final class MainhandSwitcher {
     public enum State { READY, PENDING, FAILED }
