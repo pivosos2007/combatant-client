@@ -203,6 +203,20 @@ public final class ProviderSelectionValue<T> extends ConfigValue<String> impleme
     }
 
     @Override
+    protected boolean matchesCurrentValue(String currentId, String next) {
+        return preservedIntent == null && super.matchesCurrentValue(currentId, next);
+    }
+
+    @Override
+    protected boolean storePreservedIntent(String candidate) {
+        if (current == null) return super.storePreservedIntent(candidate);
+        // The cached external value remains the baseline for refreshFromExternal().
+        if (candidate.equals(preservedIntent)) return false;
+        preservedIntent = candidate;
+        return true;
+    }
+
+    @Override
     protected void writeValue(String next) {
         // Apply externally first against the validated snapshot; internal state commits only after success.
         if (applier != null) {
@@ -249,7 +263,6 @@ public final class ProviderSelectionValue<T> extends ConfigValue<String> impleme
             return false;
         }
         if (externalId == null || Objects.equals(super.get(), externalId)) return false;
-        preservedIntent = null;
         value = externalId;
         changed();
         return true;
@@ -267,6 +280,7 @@ public final class ProviderSelectionValue<T> extends ConfigValue<String> impleme
             pendingApply = failed;
             applier.accept(found);
             pendingApply = null;
+            preservedIntent = null;
             value = failed;
             String incident = notifyChanged();
             if (incident != null) throw new IllegalStateException("Recovered observer failed: " + incident);
@@ -293,11 +307,7 @@ public final class ProviderSelectionValue<T> extends ConfigValue<String> impleme
             return LoadResult.failed(providerFailureReason(this, incident), incident);
         }
         if (available) return withPendingOptionsLoad(options, () -> applyLoaded(id));
-        LoadResult preserved = applyPreservedIntentValue(id, Reason.of("value.option_unavailable", getName(), id));
-        if (preserved.status() == LoadResult.Status.PRESERVED_INTENT) {
-            preservedIntent = id;
-        }
-        return preserved;
+        return applyPreservedIntentValue(id, Reason.of("value.option_unavailable", getName(), id));
     }
 
     private MutationResult providerFailure(RuntimeException ex) {

@@ -178,9 +178,9 @@ public class FlagSetValue<F extends FlagSetValue.Flag> extends ConfigValue<Map<S
     public MutationResult set(F member, boolean desired) {
         MutationResult gate = editGate();
         if (gate != null) return gate;
-        if (member == null || !value.containsKey(member.settingId())) {
+        if (member == null || byId.get(member.settingId()) != member) {
             return MutationResult.invalid(Reason.of("value.unknown_member", getName(),
-                    member == null ? "null" : member.settingId()));
+                    member == null ? "null" : String.valueOf(member.settingId())));
         }
         MutationResult refusal = checkMemberEdit(member, desired);
         if (refusal != null) return refusal;
@@ -309,7 +309,7 @@ public class FlagSetValue<F extends FlagSetValue.Flag> extends ConfigValue<Map<S
     }
 
     @Override
-    public MutationResult set(Map<String, Boolean> candidate) {
+    public MutationResult mutate(Map<String, Boolean> candidate) {
         MutationResult gate = editGate();
         if (gate != null) return gate;
         if (candidate == null) {
@@ -317,7 +317,7 @@ public class FlagSetValue<F extends FlagSetValue.Flag> extends ConfigValue<Map<S
         }
         for (String key : candidate.keySet()) {
             if (!byId.containsKey(key)) {
-                return MutationResult.invalid(Reason.of("value.unknown_member", getName(), key));
+                return MutationResult.invalid(Reason.of("value.unknown_member", getName(), String.valueOf(key)));
             }
         }
         final Map<String, Boolean> next;

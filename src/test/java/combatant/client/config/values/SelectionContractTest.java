@@ -44,11 +44,21 @@ class SelectionContractTest {
         assertEquals(MutationResult.Outcome.PROHIBITED, bulk.outcome());
         assertEquals(single.reason(), bulk.reason());
         assertTrue(filters.get(TargetFilterFlag.PLAYERS_ONLY));
+        ConfigValue<Map<String, Boolean>> model = filters;
+        long revision = model.revision();
+        assertEquals(MutationResult.Outcome.PROHIBITED, model.mutate(bulkAttempt).outcome());
+        assertTrue(filters.configured(TargetFilterFlag.PLAYERS_ONLY));
 
         // Unknown interactive member ID is rejected
         Map<String, Boolean> unknownAttempt = filters.snapshotById();
         unknownAttempt.put("nonexistent_flag", true);
         assertEquals(MutationResult.Outcome.INVALID, filters.set(unknownAttempt).outcome());
+        assertEquals(MutationResult.Outcome.INVALID, model.mutate(unknownAttempt).outcome());
+        assertEquals(revision, model.revision());
+
+        assertEquals(MutationResult.Outcome.APPLIED, model.mutate(Map.of("visible_only", true)).outcome());
+        assertTrue(filters.configured(TargetFilterFlag.VISIBLE_ONLY));
+        assertEquals(revision + 1, model.revision());
     }
 
     @Test
@@ -85,6 +95,9 @@ class SelectionContractTest {
     @Test
     void flagSetRejectsInvalidDeclarationsAndTracksConfiguredIntentSeparately() {
         BooleanGroupValue.Member a = BooleanGroupValue.Member.of("a", true);
+        BooleanGroupValue group = new BooleanGroupValue("flags", List.of(a));
+        assertEquals(MutationResult.Outcome.INVALID, group.set(BooleanGroupValue.Member.of("a", false), false).outcome());
+        assertTrue(group.configured(a));
         assertThrows(IllegalArgumentException.class,
                 () -> new BooleanGroupValue("dup", List.of(a, BooleanGroupValue.Member.of("a", false))));
         assertThrows(IllegalArgumentException.class,
@@ -132,6 +145,28 @@ class SelectionContractTest {
         } finally {
             ErrorHandler.unregister(dynamic);
         }
+    }
+
+    @Test
+    void explicitSelectionOfCurrentExternalValueReplacesUnavailableIntent() {
+        AtomicReference<String> external = new AtomicReference<>("alpha");
+        ProviderSelectionValue<String> selection = new ProviderSelectionValue<>(
+                "profile", external::get, external::set, () -> List.of("alpha"), s -> s, s -> s);
+        AtomicReference<Object> published = new AtomicReference<>();
+        selection.subscribe(rev -> published.set(selection.toJson()));
+
+        assertEquals(LoadResult.Status.PRESERVED_INTENT, selection.fromJson("saved").status());
+        assertEquals("saved", published.get());
+        assertFalse(selection.refreshFromExternal());
+        assertEquals("saved", selection.toJson());
+        assertEquals(MutationResult.Outcome.APPLIED, selection.select("alpha").outcome());
+        assertEquals("alpha", selection.toJson());
+        assertEquals("alpha", published.get());
+        assertEquals(MutationResult.Outcome.UNCHANGED, selection.select("alpha").outcome());
+
+        selection.fromJson("saved");
+        assertEquals(LoadResult.Status.APPLIED, selection.fromJson("alpha").status());
+        assertEquals("alpha", selection.toJson());
     }
 
     @Test
@@ -229,8 +264,10 @@ class SelectionContractTest {
                 },
                 () -> List.of("alpha", "beta"), s -> s, s -> s);
         try {
+            selection.fromJson("unavailable");
             assertEquals(MutationResult.Outcome.FAILED, selection.set("beta").outcome());
             assertEquals("alpha", external.get());
+            assertEquals("unavailable", selection.toJson());
             assertFalse(SettingFailure.retry(selection));
             assertEquals("alpha", external.get());
 

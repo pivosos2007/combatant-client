@@ -127,7 +127,7 @@ public abstract class ConfigValue<T> {
         Reason refusal = editRefusal();
         if (refusal != null) return MutationResult.prohibited(refusal);
         T before = get();
-        if (Objects.equals(before, next)) return MutationResult.unchanged();
+        if (matchesCurrentValue(before, next)) return MutationResult.unchanged();
         try {
             writeValue(next);
         } catch (RuntimeException ex) {
@@ -146,6 +146,8 @@ public abstract class ConfigValue<T> {
     }
 
     protected T normalizeValue(T candidate) { return Objects.requireNonNull(candidate, name); }
+
+    protected boolean matchesCurrentValue(T current, T next) { return Objects.equals(current, next); }
 
     /** Writes an accepted candidate; values backed by an external sink override this instead of the field. */
     protected void writeValue(T next) { value = next; }
@@ -177,7 +179,7 @@ public abstract class ConfigValue<T> {
             return LoadResult.failed(Reason.of("value.failed", name, incident == null ? "" : incident), incident);
         }
         T before = get();
-        if (Objects.equals(before, next)) return LoadResult.unchanged();
+        if (matchesCurrentValue(before, next)) return LoadResult.unchanged();
         try {
             writeValue(next);
         } catch (RuntimeException ex) {
@@ -220,15 +222,20 @@ public abstract class ConfigValue<T> {
     protected final LoadResult applyPreservedIntentValue(T candidate, Reason reason) {
         LoadResult gate = loadGate();
         if (gate != null) return gate;
-        boolean stateChanged = !Objects.equals(value, candidate);
+        boolean stateChanged = storePreservedIntent(candidate);
         if (stateChanged) {
-            value = candidate;
             String incident = notifyChanged();
             if (incident != null) {
                 return LoadResult.failedAfterMutation(Reason.of("value.observer_failed", name, incident), incident);
             }
         }
         return LoadResult.preservedIntent(reason, stateChanged);
+    }
+
+    protected boolean storePreservedIntent(T candidate) {
+        if (Objects.equals(value, candidate)) return false;
+        value = candidate;
+        return true;
     }
 
     /**
