@@ -8,6 +8,10 @@
 package combatant.client.mixins;
 
 import com.mojang.renderpearl.api.device.GpuSurface;
+import combatant.client.runtime.WindowBranding;
+import combatant.client.runtime.ClientRuntime;
+import org.spongepowered.asm.mixin.injection.Constant;
+import org.spongepowered.asm.mixin.injection.ModifyConstant;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
@@ -67,8 +71,25 @@ import combatant.client.util.combat.AntiBotTracker;
 import combatant.client.util.session.SessionChanger;
 import combatant.client.util.session.MinecraftGameConfigHolder;
 
+/**
+ * Client hooks for the Minecraft instance across construction, world changes and frame updates.
+ * Title creation also runs during construction, before the active-play gate opens.
+ */
 @Mixin(Minecraft.class)
 public class MinecraftMixin implements MinecraftGameConfigHolder {
+
+    /**
+     * Selects the initial builder text in Minecraft 26.3's {@code createTitle}.
+     * Both construction and later title refreshes use this path. The modification
+     * marker, version and world information are appended by Minecraft afterward.
+     *
+     * @param original title prefix before the vanilla suffixes are appended
+     * @return the Combatant prefix during boot and active play, otherwise the original text
+     */
+    @ModifyConstant(method = "createTitle", constant = @Constant(stringValue = "Minecraft"), require = 1)
+    private String combatant$windowName(String original) {
+        return WindowBranding.enabled(ClientRuntime.state()) ? "Combatant" : original;
+    }
 
     @Shadow
     @Final

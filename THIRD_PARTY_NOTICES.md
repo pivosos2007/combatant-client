@@ -2,6 +2,13 @@
 
 This file accompanies Combatant's source-level credits. File-level provenance headers identify adapted code where applicable.
 
+## Discord Social SDK 1.11.25943
+
+Combatant includes unmodified release libraries from Discord Inc. under
+`assets/combatant/discord/natives/` and their open source disclosures in
+`assets/combatant/discord/License-Notices.txt`. The SDK is distributed separately through the
+[Discord Developer Portal](https://discord.com/developers/applications).
+
 ## GearDiff 1.3.0 for Minecraft 26.3
 
 Combatant embeds the unmodified Fabric GearDiff mod by FNT_1 under the MIT license.

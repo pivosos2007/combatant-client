@@ -256,6 +256,26 @@ public final class MainConfig implements ConfigAggregate, ConfigNameProvider, Se
         return runtime.getSettingDefs();
     }
 
+    /**
+     * Returns the configured publication preference. Runtime gating and local
+     * Discord availability determine whether an activity reaches the user's profile.
+     *
+     * @return whether the client should request Rich Presence on eligible ticks
+     */
+    public boolean discordEnabled() { return runtime.discordEnabled(); }
+    /**
+     * Returns the saved session disclosure permission, retained while publication is disabled.
+     *
+     * @return whether to show the local world name or an eligible server address with its explicit port
+     */
+    public boolean discordShowServer() { return runtime.discordShowServer(); }
+    /**
+     * Returns the saved permission to disclose the local game profile name.
+     *
+     * @return whether an available and accepted nickname may appear in the activity
+     */
+    public boolean discordShowName() { return runtime.discordShowName(); }
+
     public List<SettingDef> getSecuritySettingDefs() {
         return security.getSettingDefs();
     }

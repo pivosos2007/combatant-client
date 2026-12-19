@@ -297,6 +297,10 @@ def combatantArchiveEntries = { configuration ->
 }
 
 def combatantShouldDropPlatformEntry = { String name, String target ->
+    if (name.startsWith('assets/combatant/discord/natives/')) {
+        String platform = target.startsWith('macos-') ? 'macos' : target
+        return !name.startsWith("assets/combatant/discord/natives/${platform}/")
+    }
     boolean windows = target.startsWith('windows-')
     boolean linux = target.startsWith('linux-')
 

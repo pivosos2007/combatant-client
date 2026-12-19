@@ -10,6 +10,7 @@ package combatant.client;
 import combatant.client.render.engine.hud.HudRenderContributions;
 import combatant.client.addon.AddonManager;
 import combatant.client.automation.AutomationRuntime;
+import combatant.client.discord.DiscordPresence;
 import combatant.client.compat.seedcracker.SeedCrackerRuntime;
 import combatant.client.config.MainConfig;
 import combatant.client.events.Events;
@@ -67,6 +68,11 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import java.util.List;
 import java.util.Objects;
 
+/**
+ * Fabric entry point for client services and lifecycle callbacks.
+ * Tick listeners remain registered across soft panic. Discord checks the runtime
+ * gate on each tick and also receives explicit stop requests during teardown.
+ */
 public class Combatant implements ClientModInitializer {
     private static final java.util.concurrent.atomic.AtomicBoolean CONFIG_SHUTDOWN_HOOK_REGISTERED =
             new java.util.concurrent.atomic.AtomicBoolean();
@@ -102,7 +108,15 @@ public class Combatant implements ClientModInitializer {
         }
     }
 
+    /**
+     * Binds client subsystems to panic transitions during initialization.
+     * Window branding participates in shutdown and resume. Discord requests withdrawal
+     * on shutdown and derives its next snapshot from the first eligible end tick.
+     */
     private static void registerRuntimeLifecycle() {
+        ClientRuntime.registerParticipant(WindowBranding.INSTANCE);
+        ClientRuntime.registerParticipant(DiscordPresence.INSTANCE);
+        ClientRuntime.registerResumeParticipant(WindowBranding.INSTANCE);
         AddonManager.registerRuntimeLifecycle();
         ClientRuntime.setCallbackCounter(Events.BUS::listenerCount);
         ClientRuntime.setModuleCounter(ModuleManager::registeredCount);
@@ -233,6 +247,11 @@ public class Combatant implements ClientModInitializer {
         });
     }
 
+    /**
+     * Installs client callbacks and activates the runtime after participant registration.
+     * The stopping callback requests Discord withdrawal before service cleanup.
+     * The daemon may still be closing its connection when this callback returns.
+     */
     @Override
     public void onInitializeClient() {
         combatant.client.config.ConfigPaths.root();
@@ -252,6 +271,7 @@ public class Combatant implements ClientModInitializer {
             // beginShutdown certifies the owning GPU before stopping GPU-backed services.
             runShutdownSteps(List.of(
                     new ShutdownStep("runtime.beginShutdown", () -> ClientRuntime.beginShutdown("client stopping")),
+                    new ShutdownStep("discord.stop", DiscordPresence.INSTANCE::stop),
                     new ShutdownStep("config.flushServerBindings",
                             combatant.client.config.profile.ConfigServerBindings.INSTANCE::flushActive),
                     new ShutdownStep("config.flushPending", combatant.client.config.ConfigSerializer::flushPending),
@@ -323,6 +343,7 @@ public class Combatant implements ClientModInitializer {
 
         SeedCrackerRuntime.bootstrap();
         ClientTickEvents.END_CLIENT_TICK.register(SeedCrackerRuntime::tick);
+        ClientTickEvents.END_CLIENT_TICK.register(DiscordPresence.INSTANCE::tick);
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             combatant.client.config.ConfigSerializer.captureDue();
             // Keep startup/reload warmup moving even on title/menu screens where no player exists.

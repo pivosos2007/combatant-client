@@ -123,6 +123,7 @@
     "LocalPlayerMixin",
     "LocatorBarMixin",
     "MinecraftMixin",
+    "WindowMixin",
     "MouseHandlerMixin",
     "MultiPlayerGameModeMixin",
     "MutableComponentMixin",
