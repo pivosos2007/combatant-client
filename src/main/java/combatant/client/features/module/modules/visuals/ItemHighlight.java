@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanGroupValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.features.module.Module;
@@ -32,10 +33,10 @@ public final class ItemHighlight extends Module {
 
     private static final Map<Rarity, BooleanGroupValue.Member> RARITY_MEMBERS = rarityMembers();
     private static final Map<Surface, BooleanGroupValue.Member> SURFACE_MEMBERS = surfaceMembers();
-    private final BooleanGroupValue rarities = group("rarities", rarityDefaults());
-    private final BooleanGroupValue surfaces = group("surfaces", surfaceDefaults());
-    private final NumberValue<Integer> opacity = num("opacity", 35, 0, 100);
-    private final NumberValue<Float> radius = num("radius", 2f, 0f, 8f);
+    @SettingId private final BooleanGroupValue rarities = new BooleanGroupValue("rarities", rarityDefaults());
+    @SettingId private final BooleanGroupValue surfaces = new BooleanGroupValue("surfaces", surfaceDefaults());
+    @SettingId private final NumberValue<Integer> opacity = new NumberValue<Integer>("opacity", 35, 0, 100);
+    @SettingId private final NumberValue<Float> radius = new NumberValue<Float>("radius", 2f, 0f, 8f);
 
     private static Map<Rarity, BooleanGroupValue.Member> rarityMembers() {
         EnumMap<Rarity, BooleanGroupValue.Member> result = new EnumMap<>(Rarity.class);

@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.movement;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanGroupValue;
 import combatant.client.config.CommonSetting;
 import java.util.List;
@@ -52,12 +53,11 @@ public final class Speed extends Module {
     private static final BooleanGroupValue.Member OPTION_GENERIC = BooleanGroupValue.Member.of("generic", true);
     @CommonSetting("mode")
 
-    private final EnumValue<Mode> mode = enumSetting("mode", "mode", Mode.VULCAN_297, Mode.values());
+    @SettingId("mode") private final EnumValue<Mode> mode = new EnumValue<>("mode", Mode.VULCAN_297, Mode.values());
     private boolean lastOnGround = true;
     private int airTicks;
     private final Vulcan297ImpulseController vulcanImpulse = new Vulcan297ImpulseController();
-    private final BooleanGroupValue vulcanSources = visibleWhen(group("speedVulcan297Sources", "vulcan297_sources", List.of(OPTION_PEARL, OPTION_CHORUS, OPTION_COMMAND, OPTION_GENERIC)),
-            () -> mode.get() == Mode.VULCAN_297);
+    @SettingId("vulcan297_sources") private final BooleanGroupValue vulcanSources = new BooleanGroupValue("speedVulcan297Sources", List.of(OPTION_PEARL, OPTION_CHORUS, OPTION_COMMAND, OPTION_GENERIC)).visibleWhen(() -> mode.get() == Mode.VULCAN_297);
     private long lastTeleportSequence;
     private LocalPlayer trackedPlayer;
     private net.minecraft.client.multiplayer.ClientLevel trackedLevel;

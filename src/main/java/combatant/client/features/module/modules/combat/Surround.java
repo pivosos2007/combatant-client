@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.combat;
+import combatant.client.config.SettingId;
 import combatant.client.config.CommonSetting;
 
 import combatant.client.render.engine.world.WorldRenderContributions;
@@ -61,36 +62,31 @@ public final class Surround extends Module implements WorldRenderContributions.C
     private static final long NO_BLOCKS_WARN_INTERVAL_MS = 3000L;
 
     private final Minecraft mc = Minecraft.getInstance();
-    private final EnumValue<Mode> mode = enumSetting("surroundMode", "mode", Mode.FEET, Mode.values());
-    private final EnumValue<CenterMode> center = enumSetting("surroundCenter", "center", CenterMode.NONE, CenterMode.values());
-    @CommonSetting("shell.block_priority") private final EnumValue<BlockPriority> blockPriority = enumSetting("surroundBlockPriority", "block_priority", BlockPriority.ANY, BlockPriority.values());
+    @SettingId("mode") private final EnumValue<Mode> mode = new EnumValue<>("surroundMode", Mode.FEET, Mode.values());
+    @SettingId("center") private final EnumValue<CenterMode> center = new EnumValue<>("surroundCenter", CenterMode.NONE, CenterMode.values());
+    @CommonSetting("shell.block_priority") @SettingId("block_priority") private final EnumValue<BlockPriority> blockPriority = new EnumValue<>("surroundBlockPriority", BlockPriority.ANY, BlockPriority.values());
     @CommonSetting("shell.blocks_per_tick") // Rotating places one cell per tick (one rotation per movement packet); only rotation-free placing batches.
-    private final NumberValue<Integer> blocksPerTick = visibleWhen(num("surroundBlocksPerTick", "blocks_per_tick", 4, 1, 8),
-            () -> this.rotation.get() == PlacementRotationMode.NO_ROTATION);
-    @CommonSetting("shell.dynamic_hitbox") private final BooleanValue dynamicHitbox = bool("surroundDynamicHitbox", "dynamic_hitbox", true);
-    @CommonSetting("shell.support") private final BooleanValue support = bool("surroundSupport", "support", true);
-    @CommonSetting("shell.attack_crystals") private final BooleanValue attackCrystals = bool("surroundAttackCrystals", "attack_crystals", true);
-    @CommonSetting("shell.crystal_delay") private final NumberValue<Integer> crystalDelay = visibleWhen(
-            num("surroundCrystalDelay", "crystal_delay", 0, 0, 10),
-            attackCrystals::get);
-    @CommonSetting("shell.place_while_using") private final BooleanValue placeWhileUsing = bool("surroundPlaceWhileUsing", "place_while_using", false);
-    @CommonSetting("shell.swap_back_delay") private final NumberValue<Integer> swapBackDelay = num("surroundSwapBackDelay", "swap_back_delay", 0, 0, 10);
-    @CommonSetting("player.fall_check") private final BooleanValue disableOnJump = bool("surroundDisableOnJump", "disable_on_jump", true);
-    @CommonSetting("shell.disable_in_air") private final BooleanValue disableInAir = bool("surroundDisableInAir", "disable_in_air", false);
-    private final BooleanValue disableOnMove = bool("surroundDisableOnMove", "disable_on_move", false);
-    private final BooleanValue autoDisable = bool("surroundAutoDisable", "auto_disable", false);
-    @CommonSetting("shell.warn_no_blocks") private final BooleanValue warnNoBlocks = bool("surroundWarnNoBlocks", "warn_no_blocks", true);
-    private final EnumValue<PlacementRotationMode> rotation = enumSetting(
-            "surroundRotation", "rotation", PlacementRotationMode.NORMAL, PlacementRotationMode.values());
-    private final EnumValue<MovementCorrection> movementCorrection = enumSetting(
-            "surroundMovementCorrection", "movement_correction", MovementCorrection.SILENT, MovementCorrection.values());
-    @CommonSetting({"combat.range", "target_range", "range"}) private final NumberValue<Double> range = num("surroundRange", "range", 4.5D, 1.0D, 6.0D);
-    @CommonSetting("combat.wall_range") private final NumberValue<Double> wallRange = num("surroundWallRange", "wall_range", 3.0D, 0.0D, 6.0D);
-    private final NumberValue<Integer> delay = num("surroundDelay", "delay", 0, 0, 10);
-    private final BooleanValue render = bool("surroundRender", "render", true);
-    private final RGBAColorValue fillColor = color("surroundFillColor", "fill_color", "#285A9C44");
-    private final RGBAColorValue lineColor = color("surroundLineColor", "line_color", "#55AAFFFF");
-    @CommonSetting("line_width") private final NumberValue<Float> lineWidth = num("surroundLineWidth", "line_width", 2.0F, 1.0F, 6.0F);
+    @SettingId("blocks_per_tick") private final NumberValue<Integer> blocksPerTick = new NumberValue<Integer>("surroundBlocksPerTick", 4, 1, 8).visibleWhen(() -> this.rotation.get() == PlacementRotationMode.NO_ROTATION);
+    @CommonSetting("shell.dynamic_hitbox") @SettingId("dynamic_hitbox") private final BooleanValue dynamicHitbox = new BooleanValue("surroundDynamicHitbox", true);
+    @CommonSetting("shell.support") @SettingId("support") private final BooleanValue support = new BooleanValue("surroundSupport", true);
+    @CommonSetting("shell.attack_crystals") @SettingId("attack_crystals") private final BooleanValue attackCrystals = new BooleanValue("surroundAttackCrystals", true);
+    @CommonSetting("shell.crystal_delay") @SettingId("crystal_delay") private final NumberValue<Integer> crystalDelay = new NumberValue<Integer>("surroundCrystalDelay", 0, 0, 10).visibleWhen(attackCrystals::get);
+    @CommonSetting("shell.place_while_using") @SettingId("place_while_using") private final BooleanValue placeWhileUsing = new BooleanValue("surroundPlaceWhileUsing", false);
+    @CommonSetting("shell.swap_back_delay") @SettingId("swap_back_delay") private final NumberValue<Integer> swapBackDelay = new NumberValue<Integer>("surroundSwapBackDelay", 0, 0, 10);
+    @CommonSetting("player.fall_check") @SettingId("disable_on_jump") private final BooleanValue disableOnJump = new BooleanValue("surroundDisableOnJump", true);
+    @CommonSetting("shell.disable_in_air") @SettingId("disable_in_air") private final BooleanValue disableInAir = new BooleanValue("surroundDisableInAir", false);
+    @SettingId("disable_on_move") private final BooleanValue disableOnMove = new BooleanValue("surroundDisableOnMove", false);
+    @SettingId("auto_disable") private final BooleanValue autoDisable = new BooleanValue("surroundAutoDisable", false);
+    @CommonSetting("shell.warn_no_blocks") @SettingId("warn_no_blocks") private final BooleanValue warnNoBlocks = new BooleanValue("surroundWarnNoBlocks", true);
+    @SettingId("rotation") private final EnumValue<PlacementRotationMode> rotation = new EnumValue<>("surroundRotation", PlacementRotationMode.NORMAL, PlacementRotationMode.values());
+    @SettingId("movement_correction") private final EnumValue<MovementCorrection> movementCorrection = new EnumValue<>("surroundMovementCorrection", MovementCorrection.SILENT, MovementCorrection.values());
+    @CommonSetting({"combat.range", "target_range", "range"}) @SettingId("range") private final NumberValue<Double> range = new NumberValue<Double>("surroundRange", 4.5D, 1.0D, 6.0D);
+    @CommonSetting("combat.wall_range") @SettingId("wall_range") private final NumberValue<Double> wallRange = new NumberValue<Double>("surroundWallRange", 3.0D, 0.0D, 6.0D);
+    @SettingId("delay") private final NumberValue<Integer> delay = new NumberValue<Integer>("surroundDelay", 0, 0, 10);
+    @SettingId("render") private final BooleanValue render = new BooleanValue("surroundRender", true);
+    @SettingId("fill_color") private final RGBAColorValue fillColor = new RGBAColorValue("surroundFillColor", "#285A9C44");
+    @SettingId("line_color") private final RGBAColorValue lineColor = new RGBAColorValue("surroundLineColor", "#55AAFFFF");
+    @CommonSetting("line_width") @SettingId("line_width") private final NumberValue<Float> lineWidth = new NumberValue<Float>("surroundLineWidth", 2.0F, 1.0F, 6.0F);
 
     private final BlockPlacer blockPlacer = new BlockPlacer(
             this, 10,

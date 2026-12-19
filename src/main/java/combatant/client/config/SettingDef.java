@@ -28,15 +28,16 @@ public final class SettingDef {
     private final ConfigValue<?> value;
     private final BindMode bindMode;
     private final PickerMode pickerMode;
+    private final ActionBind actionBind;
     private final List<String> commonI18nKeys = new ArrayList<>();
     private boolean i18nNameEnabled = true;
     private boolean i18nOptionsEnabled = true;
     private SettingDef(Kind kind, String id, ConfigValue<?> value) {
-        this(kind, id, value, null, null);
+        this(kind, id, value, null, null, null);
     }
 
     private SettingDef(Kind kind, String id, ConfigValue<?> value, BindMode bindMode) {
-        this(kind, id, value, bindMode, null);
+        this(kind, id, value, bindMode, null, null);
     }
 
     private SettingDef(Kind kind,
@@ -44,11 +45,21 @@ public final class SettingDef {
                        ConfigValue<?> value,
                        BindMode bindMode,
                        PickerMode pickerMode) {
+        this(kind, id, value, bindMode, pickerMode, null);
+    }
+
+    private SettingDef(Kind kind,
+                       String id,
+                       ConfigValue<?> value,
+                       BindMode bindMode,
+                       PickerMode pickerMode,
+                       ActionBind actionBind) {
         this.kind = kind;
         this.id = id;
         this.value = value;
         this.bindMode = bindMode;
         this.pickerMode = pickerMode;
+        this.actionBind = actionBind;
     }
 
     public static SettingDef bool(String id, BooleanValue value) {
@@ -175,6 +186,15 @@ public final class SettingDef {
         return group(value.configValue().getName(), value);
     }
 
+    public static SettingDef bind(String id, ActionBind actionBind) {
+        if (actionBind == null) throw new NullPointerException("actionBind");
+        return new SettingDef(Kind.BIND, id, actionBind.value(), actionBind.mode(), null, actionBind);
+    }
+
+    public static SettingDef bind(ActionBind actionBind) {
+        return bind(actionBind.actionId(), actionBind);
+    }
+
     public static SettingDef bind(String id, KeyBindValue value, BindMode mode) {
         return new SettingDef(Kind.BIND, id, value, mode);
     }
@@ -193,6 +213,10 @@ public final class SettingDef {
 
     /** Infers a def from a value's type; used by annotation scanning in Module. */
     public static SettingDef infer(String id, ConfigValue value) {
+        return infer(id, value, null);
+    }
+
+    public static SettingDef infer(String id, ConfigValue value, PickerMode pickerOverride) {
         if (value instanceof BooleanValue v) return bool(id, v);
         if (value instanceof NumberValue v) return number(id, v);
         if (value instanceof ModeValue v) return mode(id, v);
@@ -201,9 +225,18 @@ public final class SettingDef {
         if (value instanceof RGBColorValue v) return colorNoAlpha(id, v);
         if (value instanceof StringValue v) return text(id, v);
         if (value instanceof ItemCooldownRulesValue v) return cooldownRules(id, v);
-        if (value instanceof ColorListValue v) return colorList(id, v, null);
-        if (value instanceof ItemIdSetValue v) return textList(id, v);
-        if (value instanceof SetValue v) return textList(id, v);
+        if (value instanceof combatant.client.util.combat.protocol.ProtocolHeuristicsValue v) {
+            return protocolHeuristics(id, v);
+        }
+        if (value instanceof ColorListValue v) {
+            return colorList(id, v, pickerOverride != null ? pickerOverride : PickerMode.ITEMS);
+        }
+        if (value instanceof ItemIdSetValue v) {
+            return textList(id, v, pickerOverride != null ? pickerOverride : PickerMode.ITEMS);
+        }
+        if (value instanceof SetValue v) {
+            return textList(id, v, pickerOverride != null ? pickerOverride : PickerMode.ALL);
+        }
         if (value instanceof KeyBindValue v) return bind(id, v);
         if (value instanceof OptionGroupValue v) return group(id, v);
         return null;
@@ -284,6 +317,11 @@ public final class SettingDef {
 
     public PickerMode pickerMode() {
         return pickerMode;
+    }
+
+    /** Runtime action handle for a bind declaration, when the declaration owns one. */
+    public ActionBind actionBind() {
+        return actionBind;
     }
 
     public String commonI18nKey() {

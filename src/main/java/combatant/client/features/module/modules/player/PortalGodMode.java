@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.player;
 
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
@@ -33,8 +34,8 @@ public final class PortalGodMode extends Module {
     private static final long PORTAL_WINDOW_MS = 3500L;
 
     private final Minecraft mc = Minecraft.getInstance();
-    private final BooleanValue portalOnly = bool("portalGodModePortalOnly", "portal_only", true);
-    private final NumberValue<Integer> maxHoldMs = num("portalGodModeMaxHoldMs", "max_hold_ms", 2500, 250, 10000);
+    @SettingId("portal_only") private final BooleanValue portalOnly = new BooleanValue("portalGodModePortalOnly", true);
+    @SettingId("max_hold_ms") private final NumberValue<Integer> maxHoldMs = new NumberValue<Integer>("portalGodModeMaxHoldMs", 2500, 250, 10000);
 
     private ServerboundAcceptTeleportationPacket pendingAck;
     private long portalSeenAt;

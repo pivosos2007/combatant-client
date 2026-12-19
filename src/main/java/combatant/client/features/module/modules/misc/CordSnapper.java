@@ -7,6 +7,11 @@
 
 package combatant.client.features.module.modules.misc;
 
+import combatant.client.config.values.BindMode;
+import combatant.client.config.values.KeyBindValue;
+import combatant.client.config.BindSetting;
+import combatant.client.config.values.ActionBind;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
@@ -44,17 +49,17 @@ public final class CordSnapper extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final EnumValue<Format> format =
-            enumSetting("cordSnapperFormat", "format", Format.SPACES, Format.values());
-    private final NumberValue<Integer> decimals = num("cordSnapperDecimals", "decimals", 0, 0, 3);
-    private final BooleanValue includeDimension = bool("cordSnapperIncludeDimension", "include_dimension", false);
-    private final BooleanValue copy = bool("cordSnapperCopy", "copy_to_clipboard", true);
-    private final BooleanValue echo = bool("cordSnapperEcho", "echo_in_chat", true);
-    private final BooleanValue say = bool("cordSnapperSay", "send_to_server_chat", false);
-    private final StringValue sayPrefix = visibleWhen(text("cordSnapperSayPrefix", "say_prefix", ""), say::get);
+    @SettingId("format") private final EnumValue<Format> format =
+            new EnumValue<>("cordSnapperFormat", Format.SPACES, Format.values());
+    @SettingId("decimals") private final NumberValue<Integer> decimals = new NumberValue<Integer>("cordSnapperDecimals", 0, 0, 3);
+    @SettingId("include_dimension") private final BooleanValue includeDimension = new BooleanValue("cordSnapperIncludeDimension", false);
+    @SettingId("copy_to_clipboard") private final BooleanValue copy = new BooleanValue("cordSnapperCopy", true);
+    @SettingId("echo_in_chat") private final BooleanValue echo = new BooleanValue("cordSnapperEcho", true);
+    @SettingId("send_to_server_chat") private final BooleanValue say = new BooleanValue("cordSnapperSay", false);
+    @SettingId("say_prefix") private final StringValue sayPrefix = new StringValue("cordSnapperSayPrefix", "").visibleWhen(say::get);
 
-    private final combatant.client.config.values.ActionBind snapBind =
-            action(ACTION_SNAP, "NONE");
+    @SettingId(ACTION_SNAP) @BindSetting private final combatant.client.config.values.ActionBind snapBind =
+            new ActionBind(new KeyBindValue(ACTION_SNAP, "NONE"), BindMode.PRESS);
 
     public CordSnapper() {
     }

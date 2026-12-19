@@ -6,6 +6,8 @@
  */
 
 package combatant.client.features.module.modules.movement;
+import combatant.client.config.BindSetting;
+import combatant.client.config.SettingId;
 import combatant.client.config.CommonSetting;
 
 import combatant.client.config.values.BindMode;
@@ -73,29 +75,21 @@ public final class EntityControl extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    @CommonSetting("mode") private final EnumValue<Mode> mode = enumSetting("entityControlMode", "mode", Mode.NORMAL, Mode.values());
-    private final BooleanValue rotate = bool("entityControlRotate", "rotate", true);
-    private final BooleanValue airControl = bool("entityControlAirControl", "air_control", true);
-    private final NumberValue<Double> jumpHeight = num("entityControlJumpHeight", "jump_height", 0.0D, 0.0D, 2.0D);
-    private final NumberValue<Double> speed = num("entityControlSpeed", "speed", 0.0D, 0.0D, 5.0D);
-    private final BooleanValue speedOnlyOnGround = visibleWhen(
-            bool("entityControlSpeedOnlyOnGround", "speed_only_on_ground", false), () -> speed.get() > 0.0D);
-    private final BooleanValue speedInWater = visibleWhen(
-            bool("entityControlSpeedInWater", "speed_in_water", true), () -> speed.get() > 0.0D);
+    @CommonSetting("mode") @SettingId("mode") private final EnumValue<Mode> mode = new EnumValue<>("entityControlMode", Mode.NORMAL, Mode.values());
+    @SettingId("rotate") private final BooleanValue rotate = new BooleanValue("entityControlRotate", true);
+    @SettingId("air_control") private final BooleanValue airControl = new BooleanValue("entityControlAirControl", true);
+    @SettingId("jump_height") private final NumberValue<Double> jumpHeight = new NumberValue<Double>("entityControlJumpHeight", 0.0D, 0.0D, 2.0D);
+    @SettingId("speed") private final NumberValue<Double> speed = new NumberValue<Double>("entityControlSpeed", 0.0D, 0.0D, 5.0D);
+    @SettingId("speed_only_on_ground") private final BooleanValue speedOnlyOnGround = new BooleanValue("entityControlSpeedOnlyOnGround", false).visibleWhen(() -> speed.get() > 0.0D);
+    @SettingId("speed_in_water") private final BooleanValue speedInWater = new BooleanValue("entityControlSpeedInWater", true).visibleWhen(() -> speed.get() > 0.0D);
 
-    private final EnumValue<BoatSteering> boatSteering = enumSetting("entityControlBoatSteering", "boat_steering",
-            BoatSteering.CAMERA, BoatSteering.values());
-    private final BooleanValue boatItems = bool("entityControlBoatItems", "boat_items", true);
-    private final BooleanValue noFall = visibleWhen(
-            bool("entityControlNoFall", "no_fall", false), () -> mode.get() == Mode.VULCAN);
+    @SettingId("boat_steering") private final EnumValue<BoatSteering> boatSteering = new EnumValue<>("entityControlBoatSteering", BoatSteering.CAMERA, BoatSteering.values());
+    @SettingId("boat_items") private final BooleanValue boatItems = new BooleanValue("entityControlBoatItems", true);
+    @SettingId("no_fall") private final BooleanValue noFall = new BooleanValue("entityControlNoFall", false).visibleWhen(() -> mode.get() == Mode.VULCAN);
     private final VehicleFallGroundController fallGroundController = new VehicleFallGroundController();
-    private final NumberValue<Double> boatSpeed = visibleWhen(
-            num("entityControlBoatSpeed", "boat_speed", 0.48D, 0.0D, 5.0D),
-            () -> mode.get() == Mode.NORMAL && boatSteering.get() != BoatSteering.VANILLA);
-    private final ActionBind boostKey = action("boost_key",
-            new KeyBindValue("entityControlBoatBoostKey", "NONE"), BindMode.HOLD);
-    private final EnumValue<AnimalWater> animalWater = enumSetting("entityControlAnimalWater", "animal_water",
-            AnimalWater.SURFACE, AnimalWater.values());
+    @SettingId("boat_speed") private final NumberValue<Double> boatSpeed = new NumberValue<Double>("entityControlBoatSpeed", 0.48D, 0.0D, 5.0D).visibleWhen(() -> mode.get() == Mode.NORMAL && boatSteering.get() != BoatSteering.VANILLA);
+    @BindSetting @SettingId("boost_key") private final ActionBind boostKey = new ActionBind(new KeyBindValue("entityControlBoatBoostKey", "NONE"), BindMode.HOLD);
+    @SettingId("animal_water") private final EnumValue<AnimalWater> animalWater = new EnumValue<>("entityControlAnimalWater", AnimalWater.SURFACE, AnimalWater.values());
 
     private Entity trackedBoat;
     private Vec3 previousBoatHorizontal;

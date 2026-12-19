@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.misc;
+import combatant.client.config.SettingId;
 import java.util.List;
 import combatant.client.config.values.BooleanGroupValue;
 
@@ -54,18 +55,14 @@ public final class AntiAFK extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final NumberValue<Integer> intervalSeconds =
-            num("antiAfkIntervalSeconds", "interval_seconds", 30, 5, 300);
-    private final NumberValue<Integer> jitterPercent =
-            num("antiAfkJitterPercent", "jitter_percent", 25, 0, 80);
-    private final BooleanGroupValue actions = group("antiAfkActions", "actions", defaultActions());
-    private final NumberValue<Float> lookDegrees = visibleWhen(
-            num("antiAfkLookDegrees", "look_degrees", 10.0f, 1.0f, 60.0f),
-            () -> actions.get(ACTION_LOOK));
-    private final NumberValue<Integer> strafeTicks = visibleWhen(
-            num("antiAfkStrafeTicks", "strafe_ticks", 6, 2, 20),
-            () -> actions.get(ACTION_STRAFE));
-    private final BooleanValue resetOnInput = bool("antiAfkResetOnInput", "reset_on_input", true);
+    @SettingId("interval_seconds") private final NumberValue<Integer> intervalSeconds =
+            new NumberValue<Integer>("antiAfkIntervalSeconds", 30, 5, 300);
+    @SettingId("jitter_percent") private final NumberValue<Integer> jitterPercent =
+            new NumberValue<Integer>("antiAfkJitterPercent", 25, 0, 80);
+    @SettingId("actions") private final BooleanGroupValue actions = new BooleanGroupValue("antiAfkActions", defaultActions());
+    @SettingId("look_degrees") private final NumberValue<Float> lookDegrees = new NumberValue<Float>("antiAfkLookDegrees", 10.0f, 1.0f, 60.0f).visibleWhen(() -> actions.get(ACTION_LOOK));
+    @SettingId("strafe_ticks") private final NumberValue<Integer> strafeTicks = new NumberValue<Integer>("antiAfkStrafeTicks", 6, 2, 20).visibleWhen(() -> actions.get(ACTION_STRAFE));
+    @SettingId("reset_on_input") private final BooleanValue resetOnInput = new BooleanValue("antiAfkResetOnInput", true);
 
     private final AfkScheduler scheduler = new AfkScheduler(new Random());
     private final EnumSet<Action> enabledActions = EnumSet.noneOf(Action.class);

@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.movement;
+import combatant.client.config.SettingId;
 import java.util.List;
 import combatant.client.config.values.BooleanGroupValue;
 
@@ -106,25 +107,25 @@ public final class ReverseStep extends Module {
     private static final BooleanGroupValue.Member STEP_C_EXEMPT_POWDER_SNOW = BooleanGroupValue.Member.of("powder_snow", true);
     private static final BooleanGroupValue.Member STEP_C_EXEMPT_SNOW = BooleanGroupValue.Member.of("snow", true);
     private final Minecraft mc = Minecraft.getInstance();
-    private final EnumValue<Mode> mode = enumSetting("reverseStepMode", "mode", Mode.INSTANT, Mode.values());
-    private final NumberValue<Float> maximumFallDistance =
-            num("reverseStepMaximumFallDistance", "maximum_fall_distance", 1.0f, 1.0f, 50.0f);
-    private final NumberValue<Integer> instantTicks =
-            visibleWhen(num("reverseStepInstantTicks", "ticks", 20, 1, 40), () -> mode.get() == Mode.INSTANT);
-    private final BooleanValue simulateFalling =
-            visibleWhen(bool("reverseStepSimulateFalling", "simulate_falling", false), () -> mode.get() == Mode.INSTANT);
-    private final NumberValue<Float> acceleratorFactor =
-            visibleWhen(num("reverseStepAcceleratorFactor", "factor", 1.0f, 0.1f, 5.0f), () -> mode.get() == Mode.ACCELERATOR);
-    private final NumberValue<Float> strictMotion =
-            visibleWhen(num("reverseStepStrictMotion", "motion", 1.0f, 0.1f, 5.0f), () -> mode.get() == Mode.STRICT);
-    private final NumberValue<Float> vulcan297Motion =
-            visibleWhen(num("reverseStepVulcan297Motion", "vulcan297_motion", 0.65f, 0.08f, 1.55f), () -> mode.get() == Mode.VULCAN_297);
-    private final NumberValue<Float> vulcan297ExemptMotion =
-            visibleWhen(num("reverseStepVulcan297ExemptMotion", "vulcan297_exempt_motion", 1.0f, 0.08f, 2.0f), () -> mode.get() == Mode.VULCAN_297);
-    private final NumberValue<Float> vulcan297StepCMargin =
-            visibleWhen(num("reverseStepVulcan297StepCMargin", "vulcan297_stepc_margin", 0.004f, 0.0f, 0.05f), () -> mode.get() == Mode.VULCAN_297);
-    private final BooleanGroupValue vulcan297StepCExempts =
-            visibleWhen(group("reverseStepVulcan297StepCExempts", "vulcan297_stepc_exempts", vulcan297StepCExemptDefaults()), () -> mode.get() == Mode.VULCAN_297);
+    @SettingId("mode") private final EnumValue<Mode> mode = new EnumValue<>("reverseStepMode", Mode.INSTANT, Mode.values());
+    @SettingId("maximum_fall_distance") private final NumberValue<Float> maximumFallDistance =
+            new NumberValue<Float>("reverseStepMaximumFallDistance", 1.0f, 1.0f, 50.0f);
+    @SettingId("ticks") private final NumberValue<Integer> instantTicks =
+            new NumberValue<Integer>("reverseStepInstantTicks", 20, 1, 40).visibleWhen(() -> mode.get() == Mode.INSTANT);
+    @SettingId("simulate_falling") private final BooleanValue simulateFalling =
+            new BooleanValue("reverseStepSimulateFalling", false).visibleWhen(() -> mode.get() == Mode.INSTANT);
+    @SettingId("factor") private final NumberValue<Float> acceleratorFactor =
+            new NumberValue<Float>("reverseStepAcceleratorFactor", 1.0f, 0.1f, 5.0f).visibleWhen(() -> mode.get() == Mode.ACCELERATOR);
+    @SettingId("motion") private final NumberValue<Float> strictMotion =
+            new NumberValue<Float>("reverseStepStrictMotion", 1.0f, 0.1f, 5.0f).visibleWhen(() -> mode.get() == Mode.STRICT);
+    @SettingId("vulcan297_motion") private final NumberValue<Float> vulcan297Motion =
+            new NumberValue<Float>("reverseStepVulcan297Motion", 0.65f, 0.08f, 1.55f).visibleWhen(() -> mode.get() == Mode.VULCAN_297);
+    @SettingId("vulcan297_exempt_motion") private final NumberValue<Float> vulcan297ExemptMotion =
+            new NumberValue<Float>("reverseStepVulcan297ExemptMotion", 1.0f, 0.08f, 2.0f).visibleWhen(() -> mode.get() == Mode.VULCAN_297);
+    @SettingId("vulcan297_stepc_margin") private final NumberValue<Float> vulcan297StepCMargin =
+            new NumberValue<Float>("reverseStepVulcan297StepCMargin", 0.004f, 0.0f, 0.05f).visibleWhen(() -> mode.get() == Mode.VULCAN_297);
+    @SettingId("vulcan297_stepc_exempts") private final BooleanGroupValue vulcan297StepCExempts =
+            new BooleanGroupValue("reverseStepVulcan297StepCExempts", vulcan297StepCExemptDefaults()).visibleWhen(() -> mode.get() == Mode.VULCAN_297);
     private boolean initiatedJump;
     private int vulcan297FallTicks;
     private boolean vulcan297Jumped;

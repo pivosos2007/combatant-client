@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.config.SettingId;
 import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
@@ -45,14 +46,14 @@ public final class BedrockEsp extends Module implements combatant.client.feature
     private static final int REFRESH_TICKS = 600;
 
     private final Minecraft mc = Minecraft.getInstance();
-    private final BooleanValue mapInfo = bool("bedrockesp_map_info", "map_info", true);
-    private final NumberValue<Integer> rangeChunks = num("bedrockesp_range_chunks", "range_chunks", 6, 1, 16);
-    private final NumberValue<Integer> thickness = num("bedrockesp_thickness", "thickness", 5, 1, 5);
-    private final BooleanValue floor = bool("bedrockesp_floor", "floor", true);
-    private final BooleanValue roof = bool("bedrockesp_roof", "roof", true);
-    private final BooleanValue throughWalls = bool("bedrockesp_through_walls", "through_walls", true);
-    private final RGBAColorValue holeColor = color("bedrockesp_hole_color", "hole_color", "#80FF3B30");
-    private final RGBAColorValue shaftColor = color("bedrockesp_shaft_color", "shaft_color", "#A0FFD60A");
+    @SettingId("map_info") private final BooleanValue mapInfo = new BooleanValue("bedrockesp_map_info", true);
+    @SettingId("range_chunks") private final NumberValue<Integer> rangeChunks = new NumberValue<Integer>("bedrockesp_range_chunks", 6, 1, 16);
+    @SettingId("thickness") private final NumberValue<Integer> thickness = new NumberValue<Integer>("bedrockesp_thickness", 5, 1, 5);
+    @SettingId("floor") private final BooleanValue floor = new BooleanValue("bedrockesp_floor", true);
+    @SettingId("roof") private final BooleanValue roof = new BooleanValue("bedrockesp_roof", true);
+    @SettingId("through_walls") private final BooleanValue throughWalls = new BooleanValue("bedrockesp_through_walls", true);
+    @SettingId("hole_color") private final RGBAColorValue holeColor = new RGBAColorValue("bedrockesp_hole_color", "#80FF3B30");
+    @SettingId("shaft_color") private final RGBAColorValue shaftColor = new RGBAColorValue("bedrockesp_shaft_color", "#A0FFD60A");
 
     private record ChunkGaps(List<Gap> gaps, int scannedTick) {
     }

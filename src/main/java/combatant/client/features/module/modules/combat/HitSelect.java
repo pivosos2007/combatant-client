@@ -6,6 +6,7 @@
  */
 package combatant.client.features.module.modules.combat;
 
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.ManualAttackEvent;
@@ -41,11 +42,11 @@ public final class HitSelect extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final EnumValue<Mode> mode = enumSetting("hitSelectMode", "mode", Mode.TARGET_READY, Mode.values());
-    private final NumberValue<Integer> maxTargetHurtTime = num("hitSelectMaxTargetHurtTime", "max_target_hurt_time", 2, 0, 10);
-    private final NumberValue<Integer> maxDelay = num("hitSelectMaxDelay", "max_delay", 4, 1, 20);
-    private final NumberValue<Integer> chance = num("hitSelectChance", "chance", 100, 0, 100);
-    private final BooleanValue playersOnly = bool("hitSelectPlayersOnly", "players_only", true);
+    @SettingId("mode") private final EnumValue<Mode> mode = new EnumValue<>("hitSelectMode", Mode.TARGET_READY, Mode.values());
+    @SettingId("max_target_hurt_time") private final NumberValue<Integer> maxTargetHurtTime = new NumberValue<Integer>("hitSelectMaxTargetHurtTime", 2, 0, 10);
+    @SettingId("max_delay") private final NumberValue<Integer> maxDelay = new NumberValue<Integer>("hitSelectMaxDelay", 4, 1, 20);
+    @SettingId("chance") private final NumberValue<Integer> chance = new NumberValue<Integer>("hitSelectChance", 100, 0, 100);
+    @SettingId("players_only") private final BooleanValue playersOnly = new BooleanValue("hitSelectPlayersOnly", true);
 
     private int blockedTicks;
     private int lastBlockTick = Integer.MIN_VALUE;

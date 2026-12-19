@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.player;
 
+import combatant.client.config.SettingId;
 import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.BlockPlacementInputEvent;
@@ -39,7 +40,7 @@ import net.minecraft.world.phys.shapes.CollisionContext;
         description = "module.liquidinteract.description")
 public final class LiquidInteract extends Module {
     private final Minecraft mc = Minecraft.getInstance();
-    private final NumberValue<Double> distance = num("liquidinteract_distance", "distance", 4.5, 0.5, 6.0);
+    @SettingId("distance") private final NumberValue<Double> distance = new NumberValue<Double>("liquidinteract_distance", 4.5, 0.5, 6.0);
 
     @EventHandler
     private void onBlockOutlineShape(BlockOutlineShapeEvent event) {

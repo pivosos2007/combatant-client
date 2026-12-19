@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.movement;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanGroupValue;
 import java.util.List;
 
@@ -35,8 +36,7 @@ public class NoPush extends Module {
     private static final BooleanGroupValue.Member OPTION_LIQUIDS = BooleanGroupValue.Member.of("liquids", true);
     private static final BooleanGroupValue.Member OPTION_FISHING_HOOK = BooleanGroupValue.Member.of("fishing_hook", true);
     private static final BooleanGroupValue.Member OPTION_PEARL_PHASE = BooleanGroupValue.Member.of("pearl_phase", true);
-    private final BooleanGroupValue toggles = group("nopush_toggles", SETTING_TOGGLES,
-            List.of(OPTION_PLAYERS, OPTION_BLOCKS, OPTION_LIQUIDS, OPTION_FISHING_HOOK, OPTION_PEARL_PHASE));
+    @SettingId(SETTING_TOGGLES) private final BooleanGroupValue toggles = new BooleanGroupValue("nopush_toggles", List.of(OPTION_PLAYERS, OPTION_BLOCKS, OPTION_LIQUIDS, OPTION_FISHING_HOOK, OPTION_PEARL_PHASE));
 
     private boolean off(BooleanGroupValue.Member key) {
         return isEnabled() && toggles.get(key);

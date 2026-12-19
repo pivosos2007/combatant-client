@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.visuals.finder;
 
+import combatant.client.config.SettingId;
 import combatant.client.render.engine.world.WorldRenderContributions;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -99,19 +100,19 @@ public final class OrePredictor extends Module implements WorldRenderContributio
     private static volatile CompletableFuture<OreSimulation> overworldSimulation;
     private static volatile CompletableFuture<OreSimulation> netherSimulation;
 
-    private final StringValue seed = text("seed", "");
-    private final NumberValue<Integer> rangeChunks = num("range", 6, 1, 12);
-    private final BooleanValue diamond = bool("diamond", true);
-    private final RGBAColorValue diamondColor = color("diamond_color", "#FF3DE0E0");
-    private final BooleanValue emerald = bool("emerald", true);
-    private final RGBAColorValue emeraldColor = color("emerald_color", "#FF17DD62");
-    private final BooleanValue gold = bool("gold", true);
-    private final RGBAColorValue goldColor = color("gold_color", "#FFFCEE4B");
-    private final BooleanValue ancientDebris = bool("ancient_debris", true);
-    private final RGBAColorValue debrisColor = color("ancient_debris_color", "#FFD11BF5");
-    private final BooleanValue highlightMinedChunks = bool("highlight_mined_chunks", true);
-    private final NumberValue<Integer> minedThreshold = num("mined_threshold", 2, 1, 16);
-    private final RGBAColorValue minedColor = color("mined_color", "#80FF4040");
+    @SettingId private final StringValue seed = new StringValue("seed", "");
+    @SettingId private final NumberValue<Integer> rangeChunks = new NumberValue<Integer>("range", 6, 1, 12);
+    @SettingId private final BooleanValue diamond = new BooleanValue("diamond", true);
+    @SettingId private final RGBAColorValue diamondColor = new RGBAColorValue("diamond_color", "#FF3DE0E0");
+    @SettingId private final BooleanValue emerald = new BooleanValue("emerald", true);
+    @SettingId private final RGBAColorValue emeraldColor = new RGBAColorValue("emerald_color", "#FF17DD62");
+    @SettingId private final BooleanValue gold = new BooleanValue("gold", true);
+    @SettingId private final RGBAColorValue goldColor = new RGBAColorValue("gold_color", "#FFFCEE4B");
+    @SettingId private final BooleanValue ancientDebris = new BooleanValue("ancient_debris", true);
+    @SettingId private final RGBAColorValue debrisColor = new RGBAColorValue("ancient_debris_color", "#FFD11BF5");
+    @SettingId private final BooleanValue highlightMinedChunks = new BooleanValue("highlight_mined_chunks", true);
+    @SettingId private final NumberValue<Integer> minedThreshold = new NumberValue<Integer>("mined_threshold", 2, 1, 16);
+    @SettingId private final RGBAColorValue minedColor = new RGBAColorValue("mined_color", "#80FF4040");
 
     private final Minecraft mc = Minecraft.getInstance();
     // A vein reaches up to 4 blocks past its chunk and the air check looks 1 further, so the ring

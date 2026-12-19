@@ -6,6 +6,8 @@
  */
 
 package combatant.client.features.module.modules.movement;
+import combatant.client.config.BindSetting;
+import combatant.client.config.SettingId;
 import combatant.client.config.CommonSetting;
 
 import combatant.client.events.impl.*;
@@ -87,89 +89,87 @@ public class ElytraFly extends Module {
     private static final double VULCAN_G_MIN_SPEED = 0.645;
     private static final int VULCAN_RECAST_STABILIZATION_TICKS = 6;
     private static final int CONTROL_FIREWORK_COOLDOWN = 5;
-    public final BooleanValue noCrash = bool("elytrafly_no_crash", false);
+    @SettingId public final BooleanValue noCrash = new BooleanValue("elytrafly_no_crash", false);
     private final Minecraft mc = Minecraft.getInstance();
-    @CommonSetting("mode") private final EnumValue<Mode> mode = enumMode("elytrafly_mode", Mode.FIREWORK, Mode.values());
-    private final BooleanValue instantStart = bool("elytrafly_instant_start", false);
-    private final BooleanValue instantStop = bool("elytrafly_instant_stop", false);
-    private final BooleanValue speedEnabled =
-            visibleWhen(bool("elytrafly_speed", true), () -> mode.get() == Mode.STATIC);
-    private final NumberValue<Float> verticalSpeed =
-            visibleWhen(num("elytrafly_speed_vertical", 0.0f, 0.0f, 5.0f), () -> mode.get() == Mode.STATIC && speedEnabled.get());
-    private final NumberValue<Float> horizontalSpeed =
-            visibleWhen(num("elytrafly_speed_horizontal", 0.0f, 0.0f, 8.0f), () -> mode.get() == Mode.STATIC && speedEnabled.get());
-    private final BooleanValue notInFluid = bool("elytrafly_not_in_fluid", false);
-    private final BooleanValue durabilityExploit = bool("elytrafly_durability_exploit", false);
-    private final BooleanValue staticDurabilityExploitNotWhileNoMove =
-            visibleWhen(bool("elytrafly_static_durability_exploit_not_while_no_move", false), () -> mode.get() == Mode.STATIC);
-    private final BooleanValue staticGlide =
-            visibleWhen(bool("elytrafly_static_glide", false), () -> mode.get() == Mode.STATIC);
-    private final NumberValue<Float> staticVerticalGlide =
-            visibleWhen(num("elytrafly_static_glide_vertical", 0.01f, 0.0f, 1.0f), () -> mode.get() == Mode.STATIC && staticGlide.get());
-    private final NumberValue<Float> staticHorizontalGlide =
-            visibleWhen(num("elytrafly_static_glide_horizontal", 0.0f, 0.0f, 1.0f), () -> mode.get() == Mode.STATIC && staticGlide.get());
+    @CommonSetting("mode") @SettingId private final EnumValue<Mode> mode = new EnumValue<>("elytrafly_mode", Mode.FIREWORK, Mode.values());
+    @SettingId private final BooleanValue instantStart = new BooleanValue("elytrafly_instant_start", false);
+    @SettingId private final BooleanValue instantStop = new BooleanValue("elytrafly_instant_stop", false);
+    @SettingId private final BooleanValue speedEnabled =
+            new BooleanValue("elytrafly_speed", true).visibleWhen(() -> mode.get() == Mode.STATIC);
+    @SettingId private final NumberValue<Float> verticalSpeed =
+            new NumberValue<Float>("elytrafly_speed_vertical", 0.0f, 0.0f, 5.0f).visibleWhen(() -> mode.get() == Mode.STATIC && speedEnabled.get());
+    @SettingId private final NumberValue<Float> horizontalSpeed =
+            new NumberValue<Float>("elytrafly_speed_horizontal", 0.0f, 0.0f, 8.0f).visibleWhen(() -> mode.get() == Mode.STATIC && speedEnabled.get());
+    @SettingId private final BooleanValue notInFluid = new BooleanValue("elytrafly_not_in_fluid", false);
+    @SettingId private final BooleanValue durabilityExploit = new BooleanValue("elytrafly_durability_exploit", false);
+    @SettingId private final BooleanValue staticDurabilityExploitNotWhileNoMove =
+            new BooleanValue("elytrafly_static_durability_exploit_not_while_no_move", false).visibleWhen(() -> mode.get() == Mode.STATIC);
+    @SettingId private final BooleanValue staticGlide =
+            new BooleanValue("elytrafly_static_glide", false).visibleWhen(() -> mode.get() == Mode.STATIC);
+    @SettingId private final NumberValue<Float> staticVerticalGlide =
+            new NumberValue<Float>("elytrafly_static_glide_vertical", 0.01f, 0.0f, 1.0f).visibleWhen(() -> mode.get() == Mode.STATIC && staticGlide.get());
+    @SettingId private final NumberValue<Float> staticHorizontalGlide =
+            new NumberValue<Float>("elytrafly_static_glide_horizontal", 0.0f, 0.0f, 1.0f).visibleWhen(() -> mode.get() == Mode.STATIC && staticGlide.get());
     private boolean isVulcanMode() {
         return mode.get() == Mode.VULCAN_297;
     }
 
-    private final ActionBind vulcanBoostKey = action("vulcan_boost_key",
-            new KeyBindValue("elytrafly_vulcan_boost_key", "NONE"), BindMode.HOLD)
+    @BindSetting @SettingId("vulcan_boost_key") private final ActionBind vulcanBoostKey = new ActionBind(new KeyBindValue("elytrafly_vulcan_boost_key", "NONE"), BindMode.HOLD)
             .visibleWhen(this::isVulcanMode)
             .withExecutionGate(() -> isEnabled() && isVulcanMode());
-    private final BooleanValue waterDragReduction = visibleWhen(
-            bool("elytrafly_water_drag_reduction", false), this::isVulcanMode);
-    private final NumberValue<Float> boostSpeed =
-            visibleWhen(num("elytrafly_boost_speed", 0.018f, 0.001f, 2.0f), () -> mode.get() == Mode.BOOST);
-    private final NumberValue<Float> boostAcceleration =
-            visibleWhen(num("elytrafly_boost_acceleration", 0.018f, 0.001f, 0.1f), () -> mode.get() == Mode.BOOST);
-    private final BooleanValue boostAutoBoost =
-            visibleWhen(bool("elytrafly_boost_auto_boost", true), () -> mode.get() == Mode.BOOST);
-    private final NumberValue<Float> boostVerticalControl =
-            visibleWhen(num("elytrafly_boost_vertical_control", 0.0f, 0.0f, 1.0f), () -> mode.get() == Mode.BOOST);
-    private final BooleanValue boostSmartGround =
-            visibleWhen(bool("elytrafly_boost_smart_ground", true), () -> mode.get() == Mode.BOOST);
-    private final NumberValue<Float> boostGroundDistance =
-            visibleWhen(num("elytrafly_boost_ground_distance", 3.0f, 1.5f, 7.0f), () -> mode.get() == Mode.BOOST && boostSmartGround.get());
-    private final BooleanValue boostDiveMechanics =
-            visibleWhen(bool("elytrafly_boost_dive_mechanics", false), () -> mode.get() == Mode.BOOST);
-    private final NumberValue<Float> boostDiveAcceleration =
-            visibleWhen(num("elytrafly_boost_dive_acceleration", 0.05f, 0.01f, 0.1f), () -> mode.get() == Mode.BOOST && boostDiveMechanics.get());
-    private final NumberValue<Float> boostDiveEfficiency =
-            visibleWhen(num("elytrafly_boost_dive_efficiency", 0.8f, 0.4f, 1.5f), () -> mode.get() == Mode.BOOST && boostDiveMechanics.get());
-    private final BooleanValue fireworkConsiderInventory =
-            visibleWhen(bool("elytrafly_firework_consider_inventory", false), () -> mode.get() == Mode.FIREWORK || mode.get() == Mode.CONTROL);
-    private final NumberValue<Float> controlSpeedTarget =
-            visibleWhen(num("elytrafly_control_speed_target", 30.0f, 10.0f, 80.0f), () -> mode.get() == Mode.CONTROL);
-    private final NumberValue<Float> controlClimbPitch =
-            visibleWhen(num("elytrafly_control_climb_pitch", 40.0f, 5.0f, 80.0f), () -> mode.get() == Mode.CONTROL);
-    private final NumberValue<Float> controlDivePitch =
-            visibleWhen(num("elytrafly_control_dive_pitch", 35.0f, 5.0f, 80.0f), () -> mode.get() == Mode.CONTROL);
-    private final NumberValue<Float> controlTurnSpeed =
-            visibleWhen(num("elytrafly_control_turn_speed", 12.0f, 1.0f, 60.0f), () -> mode.get() == Mode.CONTROL);
-    private final BooleanValue controlHoldAltitude =
-            visibleWhen(bool("elytrafly_control_hold_altitude", true), () -> mode.get() == Mode.CONTROL);
-    private final NumberValue<Float> controlMinSpeed =
-            visibleWhen(num("elytrafly_control_min_speed", 18.0f, 5.0f, 60.0f), () -> mode.get() == Mode.CONTROL);
-    private final BooleanValue controlAutoFirework =
-            visibleWhen(bool("elytrafly_control_auto_firework", true), () -> mode.get() == Mode.CONTROL);
-    private final NumberValue<Integer> fireworkCooldownMin =
-            visibleWhen(num("elytrafly_firework_cooldown_min", 20, 0, 300), () -> mode.get() == Mode.FIREWORK);
-    private final NumberValue<Integer> fireworkCooldownMax =
-            visibleWhen(num("elytrafly_firework_cooldown_max", 20, 0, 300), () -> mode.get() == Mode.FIREWORK);
-    private final BooleanValue fireworkSilentRotation =
-            visibleWhen(bool("elytrafly_firework_silent_rotation", true), () -> mode.get() == Mode.FIREWORK);
-    private final NumberValue<Float> fireworkPitch =
-            visibleWhen(num("elytrafly_firework_pitch", 0.0f, -90.0f, 90.0f), () -> mode.get() == Mode.FIREWORK && fireworkSilentRotation.get());
-    private final BooleanValue fireworkVelocityControl =
-            visibleWhen(bool("elytrafly_firework_velocity_control", false), () -> mode.get() == Mode.FIREWORK);
-    private final NumberValue<Float> fireworkVelocityFactor =
-            visibleWhen(num("elytrafly_firework_velocity_factor", 1.0f, 0.0f, 20.0f), () -> mode.get() == Mode.FIREWORK && fireworkVelocityControl.get());
-    private final BooleanValue packetAutoStart =
-            visibleWhen(bool("elytrafly_packet_auto_start", true), () -> mode.get() == Mode.PACKET);
-    private final EnumValue<PacketSubMode> packetSubMode =
-            visibleWhen(enumMode("elytrafly_packet_sub_mode", PacketSubMode.MOTION, PacketSubMode.values()), () -> mode.get() == Mode.PACKET);
-    private final BooleanValue packetCancelCorrections =
-            visibleWhen(bool("elytrafly_packet_cancel_corrections", true), () -> mode.get() == Mode.PACKET);
+    @SettingId private final BooleanValue waterDragReduction = new BooleanValue("elytrafly_water_drag_reduction", false).visibleWhen(this::isVulcanMode);
+    @SettingId private final NumberValue<Float> boostSpeed =
+            new NumberValue<Float>("elytrafly_boost_speed", 0.018f, 0.001f, 2.0f).visibleWhen(() -> mode.get() == Mode.BOOST);
+    @SettingId private final NumberValue<Float> boostAcceleration =
+            new NumberValue<Float>("elytrafly_boost_acceleration", 0.018f, 0.001f, 0.1f).visibleWhen(() -> mode.get() == Mode.BOOST);
+    @SettingId private final BooleanValue boostAutoBoost =
+            new BooleanValue("elytrafly_boost_auto_boost", true).visibleWhen(() -> mode.get() == Mode.BOOST);
+    @SettingId private final NumberValue<Float> boostVerticalControl =
+            new NumberValue<Float>("elytrafly_boost_vertical_control", 0.0f, 0.0f, 1.0f).visibleWhen(() -> mode.get() == Mode.BOOST);
+    @SettingId private final BooleanValue boostSmartGround =
+            new BooleanValue("elytrafly_boost_smart_ground", true).visibleWhen(() -> mode.get() == Mode.BOOST);
+    @SettingId private final NumberValue<Float> boostGroundDistance =
+            new NumberValue<Float>("elytrafly_boost_ground_distance", 3.0f, 1.5f, 7.0f).visibleWhen(() -> mode.get() == Mode.BOOST && boostSmartGround.get());
+    @SettingId private final BooleanValue boostDiveMechanics =
+            new BooleanValue("elytrafly_boost_dive_mechanics", false).visibleWhen(() -> mode.get() == Mode.BOOST);
+    @SettingId private final NumberValue<Float> boostDiveAcceleration =
+            new NumberValue<Float>("elytrafly_boost_dive_acceleration", 0.05f, 0.01f, 0.1f).visibleWhen(() -> mode.get() == Mode.BOOST && boostDiveMechanics.get());
+    @SettingId private final NumberValue<Float> boostDiveEfficiency =
+            new NumberValue<Float>("elytrafly_boost_dive_efficiency", 0.8f, 0.4f, 1.5f).visibleWhen(() -> mode.get() == Mode.BOOST && boostDiveMechanics.get());
+    @SettingId private final BooleanValue fireworkConsiderInventory =
+            new BooleanValue("elytrafly_firework_consider_inventory", false).visibleWhen(() -> mode.get() == Mode.FIREWORK || mode.get() == Mode.CONTROL);
+    @SettingId private final NumberValue<Float> controlSpeedTarget =
+            new NumberValue<Float>("elytrafly_control_speed_target", 30.0f, 10.0f, 80.0f).visibleWhen(() -> mode.get() == Mode.CONTROL);
+    @SettingId private final NumberValue<Float> controlClimbPitch =
+            new NumberValue<Float>("elytrafly_control_climb_pitch", 40.0f, 5.0f, 80.0f).visibleWhen(() -> mode.get() == Mode.CONTROL);
+    @SettingId private final NumberValue<Float> controlDivePitch =
+            new NumberValue<Float>("elytrafly_control_dive_pitch", 35.0f, 5.0f, 80.0f).visibleWhen(() -> mode.get() == Mode.CONTROL);
+    @SettingId private final NumberValue<Float> controlTurnSpeed =
+            new NumberValue<Float>("elytrafly_control_turn_speed", 12.0f, 1.0f, 60.0f).visibleWhen(() -> mode.get() == Mode.CONTROL);
+    @SettingId private final BooleanValue controlHoldAltitude =
+            new BooleanValue("elytrafly_control_hold_altitude", true).visibleWhen(() -> mode.get() == Mode.CONTROL);
+    @SettingId private final NumberValue<Float> controlMinSpeed =
+            new NumberValue<Float>("elytrafly_control_min_speed", 18.0f, 5.0f, 60.0f).visibleWhen(() -> mode.get() == Mode.CONTROL);
+    @SettingId private final BooleanValue controlAutoFirework =
+            new BooleanValue("elytrafly_control_auto_firework", true).visibleWhen(() -> mode.get() == Mode.CONTROL);
+    @SettingId private final NumberValue<Integer> fireworkCooldownMin =
+            new NumberValue<Integer>("elytrafly_firework_cooldown_min", 20, 0, 300).visibleWhen(() -> mode.get() == Mode.FIREWORK);
+    @SettingId private final NumberValue<Integer> fireworkCooldownMax =
+            new NumberValue<Integer>("elytrafly_firework_cooldown_max", 20, 0, 300).visibleWhen(() -> mode.get() == Mode.FIREWORK);
+    @SettingId private final BooleanValue fireworkSilentRotation =
+            new BooleanValue("elytrafly_firework_silent_rotation", true).visibleWhen(() -> mode.get() == Mode.FIREWORK);
+    @SettingId private final NumberValue<Float> fireworkPitch =
+            new NumberValue<Float>("elytrafly_firework_pitch", 0.0f, -90.0f, 90.0f).visibleWhen(() -> mode.get() == Mode.FIREWORK && fireworkSilentRotation.get());
+    @SettingId private final BooleanValue fireworkVelocityControl =
+            new BooleanValue("elytrafly_firework_velocity_control", false).visibleWhen(() -> mode.get() == Mode.FIREWORK);
+    @SettingId private final NumberValue<Float> fireworkVelocityFactor =
+            new NumberValue<Float>("elytrafly_firework_velocity_factor", 1.0f, 0.0f, 20.0f).visibleWhen(() -> mode.get() == Mode.FIREWORK && fireworkVelocityControl.get());
+    @SettingId private final BooleanValue packetAutoStart =
+            new BooleanValue("elytrafly_packet_auto_start", true).visibleWhen(() -> mode.get() == Mode.PACKET);
+    @SettingId private final EnumValue<PacketSubMode> packetSubMode =
+            new EnumValue<>("elytrafly_packet_sub_mode", PacketSubMode.MOTION, PacketSubMode.values()).visibleWhen(() -> mode.get() == Mode.PACKET);
+    @SettingId private final BooleanValue packetCancelCorrections =
+            new BooleanValue("elytrafly_packet_cancel_corrections", true).visibleWhen(() -> mode.get() == Mode.PACKET);
     private boolean needsToRestart;
     private Mode lastMode = mode.get();
     private float currentAcceleration;
@@ -207,7 +207,7 @@ public class ElytraFly extends Module {
     private int vulcanLastGlideTick = Integer.MIN_VALUE;
 
     {
-        setDefaultBind("LEFT_ALT+L");
+        toggleBind.set(combatant.client.input.InputKeyCatalog.parseValidChord("LEFT_ALT+L"));
     }
 
     @Override

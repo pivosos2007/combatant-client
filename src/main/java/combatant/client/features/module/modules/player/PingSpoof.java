@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.player;
 
+import combatant.client.config.SettingId;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.Connection;
@@ -43,11 +44,11 @@ import java.util.function.Consumer;
         description = "module.pingspoof.description")
 public final class PingSpoof extends Module {
 
-    private final NumberValue<Integer> delayMs = num("delay", 200, 0, 1000);
-    private final NumberValue<Integer> jitterMs = num("jitter", 0, 0, 200);
+    @SettingId private final NumberValue<Integer> delayMs = new NumberValue<Integer>("delay", 200, 0, 1000);
+    @SettingId private final NumberValue<Integer> jitterMs = new NumberValue<Integer>("jitter", 0, 0, 200);
     // Pong answers anticheat transaction pings; delaying them makes you look laggy to the
     // anticheat too, which is sometimes the point and sometimes a ban. Off by default.
-    private final BooleanValue delayPongs = bool("delay_pongs", false);
+    @SettingId private final BooleanValue delayPongs = new BooleanValue("delay_pongs", false);
 
     private final QueueController queue = new QueueController();
     private final Minecraft mc = Minecraft.getInstance();

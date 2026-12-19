@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.combat;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.TargetFilterValue;
 import combatant.client.config.values.TargetFilterFlag;
 import combatant.client.config.CommonSetting;
@@ -66,24 +67,22 @@ public final class AutoTrap extends Module implements WorldRenderContributions.C
     );
 
     private final Minecraft mc = Minecraft.getInstance();
-    @CommonSetting({"combat.range", "target_range", "range"}) private final NumberValue<Double> range = num("autoTrapRange", "range", 4.5D, 1.0D, 6.0D);
-    @CommonSetting("combat.wall_range") private final NumberValue<Double> wallRange = num("autoTrapWallRange", "wall_range", 3.0D, 0.0D, 6.0D);
-    private final NumberValue<Double> enemyRange = num("autoTrapEnemyRange", "enemy_range", 5.0D, 2.0D, 10.0D);
-    private final TargetFilterValue targetFilters =
-            targetFilters("autoTrapTargets", "targets", targetDefaults());
-    private final EnumValue<TrapMode> mode = enumSetting("autoTrapMode", "mode", TrapMode.FULL, TrapMode.values());
-    private final NumberValue<Double> predictTicks = num("autoTrapPredictTicks", "predict_ticks", 0.5D, 0.0D, 3.0D);
-    private final BooleanValue autoDisable = bool("autoTrapAutoDisable", "auto_disable", false);
-    private final EnumValue<PlacementRotationMode> rotation = enumSetting(
-            "autoTrapRotation", "rotation", PlacementRotationMode.NORMAL, PlacementRotationMode.values());
+    @CommonSetting({"combat.range", "target_range", "range"}) @SettingId("range") private final NumberValue<Double> range = new NumberValue<Double>("autoTrapRange", 4.5D, 1.0D, 6.0D);
+    @CommonSetting("combat.wall_range") @SettingId("wall_range") private final NumberValue<Double> wallRange = new NumberValue<Double>("autoTrapWallRange", 3.0D, 0.0D, 6.0D);
+    @SettingId("enemy_range") private final NumberValue<Double> enemyRange = new NumberValue<Double>("autoTrapEnemyRange", 5.0D, 2.0D, 10.0D);
+    @CommonSetting("target") @SettingId("targets") private final TargetFilterValue targetFilters =
+            targetDefaults().build("autoTrapTargets");
+    @SettingId("mode") private final EnumValue<TrapMode> mode = new EnumValue<>("autoTrapMode", TrapMode.FULL, TrapMode.values());
+    @SettingId("predict_ticks") private final NumberValue<Double> predictTicks = new NumberValue<Double>("autoTrapPredictTicks", 0.5D, 0.0D, 3.0D);
+    @SettingId("auto_disable") private final BooleanValue autoDisable = new BooleanValue("autoTrapAutoDisable", false);
+    @SettingId("rotation") private final EnumValue<PlacementRotationMode> rotation = new EnumValue<>("autoTrapRotation", PlacementRotationMode.NORMAL, PlacementRotationMode.values());
 
-    private final EnumValue<MovementCorrection> movementCorrection = enumSetting(
-            "autoTrapMovementCorrection", "movement_correction", MovementCorrection.SILENT, MovementCorrection.values());
-    private final NumberValue<Integer> delay = num("autoTrapDelay", "delay", 0, 0, 10);
-    private final BooleanValue render = bool("autoTrapRender", "render", true);
-    private final RGBAColorValue fillColor = color("autoTrapFillColor", "fill_color", "#285A9C44");
-    private final RGBAColorValue lineColor = color("autoTrapLineColor", "line_color", "#55AAFFFF");
-    @CommonSetting("line_width") private final NumberValue<Float> lineWidth = num("autoTrapLineWidth", "line_width", 2.0F, 1.0F, 6.0F);
+    @SettingId("movement_correction") private final EnumValue<MovementCorrection> movementCorrection = new EnumValue<>("autoTrapMovementCorrection", MovementCorrection.SILENT, MovementCorrection.values());
+    @SettingId("delay") private final NumberValue<Integer> delay = new NumberValue<Integer>("autoTrapDelay", 0, 0, 10);
+    @SettingId("render") private final BooleanValue render = new BooleanValue("autoTrapRender", true);
+    @SettingId("fill_color") private final RGBAColorValue fillColor = new RGBAColorValue("autoTrapFillColor", "#285A9C44");
+    @SettingId("line_color") private final RGBAColorValue lineColor = new RGBAColorValue("autoTrapLineColor", "#55AAFFFF");
+    @CommonSetting("line_width") @SettingId("line_width") private final NumberValue<Float> lineWidth = new NumberValue<Float>("autoTrapLineWidth", 2.0F, 1.0F, 6.0F);
 
     private final BlockPlacer blockPlacer = new BlockPlacer(
             this, 10,

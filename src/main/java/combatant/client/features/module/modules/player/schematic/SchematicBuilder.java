@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.player.schematic;
 
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.ItemIdSetValue;
@@ -143,37 +144,34 @@ public final class SchematicBuilder extends Module {
     private static final Set<String> DEFAULT_HELPER_BLOCKS =
             new LinkedHashSet<>(List.of("minecraft:cobblestone", "minecraft:dirt"));
 
-    private final NumberValue<Float> range = num("range", 4.0f, 2.0f, 4.5f);
-    private final NumberValue<Integer> delay = num("delay", 1, 0, 20);
-    private final NumberValue<Integer> blocksPerTick = num("blocks_per_tick", 1, 1, 4);
-    private final BooleanValue rotate = bool("rotate", true);
-    private final NumberValue<Float> rotationSpeedMin =
-            visibleWhen(num("rotation_speed_min", 60.0f, 5.0f, 180.0f), rotate::get);
-    private final NumberValue<Float> rotationSpeedMax =
-            visibleWhen(num("rotation_speed_max", 120.0f, 5.0f, 180.0f), rotate::get);
-    private final BooleanValue silentSwap = bool("silent_swap", true);
-    private final BooleanValue restock = bool("restock", true);
-    private final NumberValue<Integer> restockSlot = visibleWhen(num("restock_slot", 9, 1, 9), restock::get);
-    private final BooleanValue pauseWhenMissing = bool("pause_when_missing", true);
-    private final BooleanValue indexNearbyChests = visibleWhen(bool("index_nearby_chests", true), restock::get);
-    private final NumberValue<Integer> chestScanRange = visibleWhen(
-            num("chest_scan_range", 16, 4, 32), () -> restock.get() && indexNearbyChests.get());
-    private final BooleanValue autoAdvanceLayer = bool("auto_advance_layer", true);
-    private final BooleanValue strictLayers = bool("strict_layers", true);
-    private final EnumValue<ApproximateMode> approximate = enumMode("approximate_states", ApproximateMode.PLACE);
-    private final BooleanValue stopOnDamage = bool("stop_on_damage", false);
-    private final NumberValue<Float> pauseHealth = num("pause_health", 6.0f, 0.0f, 20.0f);
-    private final BooleanValue autoWalk = bool("auto_walk", true);
-    private final BooleanValue terraform = bool("terraform", true);
-    private final BooleanValue terraformAir = visibleWhen(bool("terraform_air", false), terraform::get);
-    private final NumberValue<Integer> stuckTimeout = visibleWhen(num("stuck_timeout", 100, 40, 400), autoWalk::get);
-    private final BooleanValue autoJumpPillar = visibleWhen(bool("auto_jump_pillar", true), autoWalk::get);
-    private final BooleanValue scaffold = visibleWhen(bool("scaffold", true), autoWalk::get);
-    private final ItemIdSetValue helperBlocks = visibleWhen(itemList("helper_blocks", DEFAULT_HELPER_BLOCKS),
-            () -> autoWalk.get() && (autoJumpPillar.get() || scaffold.get()));
-    private final BooleanValue removeHelpers = visibleWhen(bool("remove_helpers", true),
-            () -> autoWalk.get() && (autoJumpPillar.get() || scaffold.get()));
-    private final BooleanValue cautiousMode = bool("cautious_mode", false);
+    @SettingId private final NumberValue<Float> range = new NumberValue<Float>("range", 4.0f, 2.0f, 4.5f);
+    @SettingId private final NumberValue<Integer> delay = new NumberValue<Integer>("delay", 1, 0, 20);
+    @SettingId private final NumberValue<Integer> blocksPerTick = new NumberValue<Integer>("blocks_per_tick", 1, 1, 4);
+    @SettingId private final BooleanValue rotate = new BooleanValue("rotate", true);
+    @SettingId private final NumberValue<Float> rotationSpeedMin =
+            new NumberValue<Float>("rotation_speed_min", 60.0f, 5.0f, 180.0f).visibleWhen(rotate::get);
+    @SettingId private final NumberValue<Float> rotationSpeedMax =
+            new NumberValue<Float>("rotation_speed_max", 120.0f, 5.0f, 180.0f).visibleWhen(rotate::get);
+    @SettingId private final BooleanValue silentSwap = new BooleanValue("silent_swap", true);
+    @SettingId private final BooleanValue restock = new BooleanValue("restock", true);
+    @SettingId private final NumberValue<Integer> restockSlot = new NumberValue<Integer>("restock_slot", 9, 1, 9).visibleWhen(restock::get);
+    @SettingId private final BooleanValue pauseWhenMissing = new BooleanValue("pause_when_missing", true);
+    @SettingId private final BooleanValue indexNearbyChests = new BooleanValue("index_nearby_chests", true).visibleWhen(restock::get);
+    @SettingId private final NumberValue<Integer> chestScanRange = new NumberValue<Integer>("chest_scan_range", 16, 4, 32).visibleWhen(() -> restock.get() && indexNearbyChests.get());
+    @SettingId private final BooleanValue autoAdvanceLayer = new BooleanValue("auto_advance_layer", true);
+    @SettingId private final BooleanValue strictLayers = new BooleanValue("strict_layers", true);
+    @SettingId private final EnumValue<ApproximateMode> approximate = new EnumValue<>("approximate_states", ApproximateMode.PLACE, ApproximateMode.values());
+    @SettingId private final BooleanValue stopOnDamage = new BooleanValue("stop_on_damage", false);
+    @SettingId private final NumberValue<Float> pauseHealth = new NumberValue<Float>("pause_health", 6.0f, 0.0f, 20.0f);
+    @SettingId private final BooleanValue autoWalk = new BooleanValue("auto_walk", true);
+    @SettingId private final BooleanValue terraform = new BooleanValue("terraform", true);
+    @SettingId private final BooleanValue terraformAir = new BooleanValue("terraform_air", false).visibleWhen(terraform::get);
+    @SettingId private final NumberValue<Integer> stuckTimeout = new NumberValue<Integer>("stuck_timeout", 100, 40, 400).visibleWhen(autoWalk::get);
+    @SettingId private final BooleanValue autoJumpPillar = new BooleanValue("auto_jump_pillar", true).visibleWhen(autoWalk::get);
+    @SettingId private final BooleanValue scaffold = new BooleanValue("scaffold", true).visibleWhen(autoWalk::get);
+    @SettingId private final ItemIdSetValue helperBlocks = new ItemIdSetValue("helper_blocks", DEFAULT_HELPER_BLOCKS).visibleWhen(() -> autoWalk.get() && (autoJumpPillar.get() || scaffold.get()));
+    @SettingId private final BooleanValue removeHelpers = new BooleanValue("remove_helpers", true).visibleWhen(() -> autoWalk.get() && (autoJumpPillar.get() || scaffold.get()));
+    @SettingId private final BooleanValue cautiousMode = new BooleanValue("cautious_mode", false);
 
     private final Minecraft mc = Minecraft.getInstance();
     private final SchematicState state = SchematicState.INSTANCE;

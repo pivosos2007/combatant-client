@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.player;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanGroupValue;
 import java.util.List;
 
@@ -44,9 +45,9 @@ public final class AutoMount extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final NumberValue<Double> range = num("autoMountRange", "range", 4.0D, 1.0D, 6.0D);
-    private final BooleanGroupValue types = group("autoMountTypes", "types", List.of(OPTION_BOATS, OPTION_MINECARTS, OPTION_HORSES));
-    private final NumberValue<Integer> delayTicks = num("autoMountDelayTicks", "delay_ticks", 5, 0, 20);
+    @SettingId("range") private final NumberValue<Double> range = new NumberValue<Double>("autoMountRange", 4.0D, 1.0D, 6.0D);
+    @SettingId("types") private final BooleanGroupValue types = new BooleanGroupValue("autoMountTypes", List.of(OPTION_BOATS, OPTION_MINECARTS, OPTION_HORSES));
+    @SettingId("delay_ticks") private final NumberValue<Integer> delayTicks = new NumberValue<Integer>("autoMountDelayTicks", 5, 0, 20);
 
     private int cooldown;
 

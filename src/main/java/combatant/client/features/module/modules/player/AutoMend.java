@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.player;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanGroupValue;
 import java.util.List;
 
@@ -60,13 +61,13 @@ public final class AutoMend extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final BooleanGroupValue targets = group("autoMendTargets", "targets", defaultTargets());
-    private final NumberValue<Float> repairBelow =
-            num("autoMendRepairBelow", "repair_below", 85.0F, 5.0F, 99.0F);
-    private final EnumValue<Mode> mode =
-            enumSetting("autoMendMode", "mode", Mode.NORMAL, Mode.values());
-    private final NumberValue<Integer> cooldownTicks =
-            num("autoMendCooldownTicks", "cooldown_ticks", 1, 0, 20);
+    @SettingId("targets") private final BooleanGroupValue targets = new BooleanGroupValue("autoMendTargets", defaultTargets());
+    @SettingId("repair_below") private final NumberValue<Float> repairBelow =
+            new NumberValue<Float>("autoMendRepairBelow", 85.0F, 5.0F, 99.0F);
+    @SettingId("mode") private final EnumValue<Mode> mode =
+            new EnumValue<>("autoMendMode", Mode.NORMAL, Mode.values());
+    @SettingId("cooldown_ticks") private final NumberValue<Integer> cooldownTicks =
+            new NumberValue<Integer>("autoMendCooldownTicks", 1, 0, 20);
 
     private int cooldown;
     private boolean pendingRotation;

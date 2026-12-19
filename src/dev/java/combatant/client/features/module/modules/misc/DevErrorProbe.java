@@ -10,7 +10,11 @@ package combatant.client.features.module.modules.misc;
 import combatant.client.features.gui.diagnostics.FailureText;
 import combatant.client.runtime.error.FailureIsolation;
 
+import combatant.client.config.SettingDef;
+import combatant.client.config.SettingId;
+import combatant.client.config.model.SettingFailure;
 import combatant.client.config.values.BooleanValue;
+import combatant.client.config.values.ConfigValue;
 import combatant.client.config.values.ModeValue;
 import combatant.client.events.Event;
 import combatant.client.events.EventHandler;
@@ -18,7 +22,6 @@ import combatant.client.events.Events;
 import combatant.client.features.command.CommandOutput;
 import combatant.client.features.gui.chat.actions.ChatMessageActions;
 import combatant.client.features.gui.chat.actions.MessageActionRegistry;
-import combatant.client.features.gui.clickgui.settings.Setting;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -31,10 +34,10 @@ import net.minecraft.client.Minecraft;
 @ModuleInfo(id = "deverrorprobe", displayName = "ErrorHandler Probe", category = ModuleCategory.MISC,
         description = "module.deverrorprobe.description")
 public final class DevErrorProbe extends Module {
-    private final ModeValue scenario = modeSetting("devErrorScenario", "scenario", "Tick",
+    @SettingId("scenario") private final ModeValue scenario = new ModeValue("devErrorScenario", "Tick",
             "Tick", "Event", "Setting", "Component", "Enable", "Cleanup", "Recovery");
-    private final BooleanValue trigger = bool("devErrorTrigger", "trigger", false);
-    private final BooleanValue probeSetting = bool("devErrorSetting", "probe_setting", false);
+    @SettingId("trigger") private final BooleanValue trigger = new BooleanValue("devErrorTrigger", false);
+    @SettingId("probe_setting") private final BooleanValue probeSetting = new BooleanValue("devErrorSetting", false);
     private final Object componentKey = new Object();
     private boolean failNextEnable;
     private boolean failNextCleanup;
@@ -113,10 +116,15 @@ public final class DevErrorProbe extends Module {
                 Events.BUS.post(new ProbeEvent());
             }
             case "setting" -> {
-                Setting setting = getSettings().stream().filter(s -> "probe_setting".equals(s.getId())).findFirst().orElse(null);
-                if (setting != null) FailureIsolation.runSetting(setting, "dev-test", () -> {
-                    throw new IllegalStateException("DEVELOPMENT TEST: setting callback failure");
-                });
+                ConfigValue<?> value = getSettingDefs().stream()
+                        .filter(def -> "probe_setting".equals(def.id()))
+                        .map(SettingDef::value)
+                        .findFirst()
+                        .orElse(null);
+                if (value != null) {
+                    SettingFailure.report(value, "dev-test",
+                            new IllegalStateException("DEVELOPMENT TEST: setting callback failure"));
+                }
             }
             case "component" -> FailureIsolation.reportComponent(componentKey, "DevErrorProbe component", "dev-test",
                     new IllegalStateException("DEVELOPMENT TEST: isolated component failure"));
@@ -163,8 +171,8 @@ public final class DevErrorProbe extends Module {
             if (isLifecycleEnabled()) quarantineAfterFailure();
         } else if (isEnabled()) setEnabled(false);
         if (!isLifecycleEnabled()) FailureIsolation.unregister(this);
-        for (Setting setting : getSettings()) {
-            if (ErrorHandler.failure(setting) != null) FailureIsolation.unregister(setting);
+        for (ConfigValue<?> value : getConfigValues()) {
+            if (ErrorHandler.failure(value) != null) SettingFailure.unregister(value);
         }
         FailureIsolation.unregister(componentKey);
         CommandOutput.success(FailureText.tr("dev.reset"));
@@ -174,9 +182,9 @@ public final class DevErrorProbe extends Module {
         CommandOutput.send(FailureText.tr("dev.status", isEnabled(), healthyTicks,
                 f == null ? FailureText.tr("dev.none") : "#" + f.id() + " " + FailureText.state(f.state()),
                 FailureIsolation.canRetryModule(this)));
-        for (Setting setting : getSettings()) {
-            FailureRegistry.Failure sf = ErrorHandler.failure(setting);
-            if (sf != null) CommandOutput.warning(FailureText.tr("dev.setting_status", setting.getDisplayName(), sf.id(), FailureText.state(sf.state())));
+        for (ConfigValue<?> value : getConfigValues()) {
+            FailureRegistry.Failure sf = ErrorHandler.failure(value);
+            if (sf != null) CommandOutput.warning(FailureText.tr("dev.setting_status", value.getName(), sf.id(), FailureText.state(sf.state())));
         }
     }
 }

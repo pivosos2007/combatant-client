@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.misc;
 
+import combatant.client.config.SettingId;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.StringValue;
@@ -44,21 +45,20 @@ public final class AutoRtp extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final StringValue command = text("autoRtpCommand", "command", "rtp");
-    private final NumberValue<Integer> intervalTicks =
-            num("autoRtpIntervalTicks", "interval_ticks", 120, 20, 1200);
-    private final NumberValue<Integer> settleTicks = num("autoRtpSettleTicks", "settle_ticks", 40, 0, 200);
-    private final NumberValue<Integer> maxAttempts = num("autoRtpMaxAttempts", "max_attempts", 0, 0, 500);
-    private final EnumValue<StopCondition> stopWhen = enumSetting(
-            "autoRtpStopWhen", "stop_when", StopCondition.NO_PLAYERS_NEARBY, StopCondition.values());
-    private final NumberValue<Integer> playerRadius =
-            visibleWhen(num("autoRtpPlayerRadius", "player_radius", 64, 8, 256), this::usesPlayers);
-    private final NumberValue<Integer> spawnX =
-            visibleWhen(num("autoRtpSpawnX", "spawn_x", 0, -30000000, 30000000), this::usesSpawn);
-    private final NumberValue<Integer> spawnZ =
-            visibleWhen(num("autoRtpSpawnZ", "spawn_z", 0, -30000000, 30000000), this::usesSpawn);
-    private final NumberValue<Integer> minSpawnDistance =
-            visibleWhen(num("autoRtpMinSpawnDistance", "min_spawn_distance", 1000, 50, 30000000), this::usesSpawn);
+    @SettingId("command") private final StringValue command = new StringValue("autoRtpCommand", "rtp");
+    @SettingId("interval_ticks") private final NumberValue<Integer> intervalTicks =
+            new NumberValue<Integer>("autoRtpIntervalTicks", 120, 20, 1200);
+    @SettingId("settle_ticks") private final NumberValue<Integer> settleTicks = new NumberValue<Integer>("autoRtpSettleTicks", 40, 0, 200);
+    @SettingId("max_attempts") private final NumberValue<Integer> maxAttempts = new NumberValue<Integer>("autoRtpMaxAttempts", 0, 0, 500);
+    @SettingId("stop_when") private final EnumValue<StopCondition> stopWhen = new EnumValue<>("autoRtpStopWhen", StopCondition.NO_PLAYERS_NEARBY, StopCondition.values());
+    @SettingId("player_radius") private final NumberValue<Integer> playerRadius =
+            new NumberValue<Integer>("autoRtpPlayerRadius", 64, 8, 256).visibleWhen(this::usesPlayers);
+    @SettingId("spawn_x") private final NumberValue<Integer> spawnX =
+            new NumberValue<Integer>("autoRtpSpawnX", 0, -30000000, 30000000).visibleWhen(this::usesSpawn);
+    @SettingId("spawn_z") private final NumberValue<Integer> spawnZ =
+            new NumberValue<Integer>("autoRtpSpawnZ", 0, -30000000, 30000000).visibleWhen(this::usesSpawn);
+    @SettingId("min_spawn_distance") private final NumberValue<Integer> minSpawnDistance =
+            new NumberValue<Integer>("autoRtpMinSpawnDistance", 1000, 50, 30000000).visibleWhen(this::usesSpawn);
 
     private long ticks;
     private long nextSendTick;

@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.misc;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanGroupValue;
 
 import combatant.client.config.values.BooleanValue;
@@ -63,16 +64,16 @@ public final class VisualRange extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final BooleanGroupValue events = group("visualRangeEvents", "events", List.of(OPTION_ENTER, OPTION_LEAVE));
-    private final BooleanGroupValue targets = group("visualRangeTargets", "targets", List.of(OPTION_FRIENDS, OPTION_ENEMIES, OPTION_STAFF, OPTION_OTHERS));
-    private final BooleanValue mapPreWarning = bool("visualRangeMapPreWarning", "map_pre_warning", true);
-    private final NumberValue<Double> mapWarningDistance = num("visualRangeMapWarningDistance", "map_warning_distance", 192.0D, 32.0D, 2048.0D);
-    private final NumberValue<Double> preVisualLead = num("visualRangePreVisualLead", "pre_visual_lead", 32.0D, 0.0D, 256.0D);
-    private final NumberValue<Double> minimumMapConfidence = num("visualRangeMinimumMapConfidence", "minimum_map_confidence", 0.35D, 0.0D, 1.0D);
-    private final BooleanValue showCoords = bool("visualRangeShowCoords", "show_coords", true);
-    private final BooleanValue warningSound = bool("visualRangeWarningSound", "warning_sound", false);
-    private final NumberValue<Double> minimumDistance = num("visualRangeMinimumDistance", "minimum_distance", 0.0D, 0.0D, 256.0D);
-    private final NumberValue<Integer> cooldownSeconds = num("visualRangeCooldownSeconds", "cooldown_seconds", 2, 0, 30);
+    @SettingId("events") private final BooleanGroupValue events = new BooleanGroupValue("visualRangeEvents", List.of(OPTION_ENTER, OPTION_LEAVE));
+    @SettingId("targets") private final BooleanGroupValue targets = new BooleanGroupValue("visualRangeTargets", List.of(OPTION_FRIENDS, OPTION_ENEMIES, OPTION_STAFF, OPTION_OTHERS));
+    @SettingId("map_pre_warning") private final BooleanValue mapPreWarning = new BooleanValue("visualRangeMapPreWarning", true);
+    @SettingId("map_warning_distance") private final NumberValue<Double> mapWarningDistance = new NumberValue<Double>("visualRangeMapWarningDistance", 192.0D, 32.0D, 2048.0D);
+    @SettingId("pre_visual_lead") private final NumberValue<Double> preVisualLead = new NumberValue<Double>("visualRangePreVisualLead", 32.0D, 0.0D, 256.0D);
+    @SettingId("minimum_map_confidence") private final NumberValue<Double> minimumMapConfidence = new NumberValue<Double>("visualRangeMinimumMapConfidence", 0.35D, 0.0D, 1.0D);
+    @SettingId("show_coords") private final BooleanValue showCoords = new BooleanValue("visualRangeShowCoords", true);
+    @SettingId("warning_sound") private final BooleanValue warningSound = new BooleanValue("visualRangeWarningSound", false);
+    @SettingId("minimum_distance") private final NumberValue<Double> minimumDistance = new NumberValue<Double>("visualRangeMinimumDistance", 0.0D, 0.0D, 256.0D);
+    @SettingId("cooldown_seconds") private final NumberValue<Integer> cooldownSeconds = new NumberValue<Integer>("visualRangeCooldownSeconds", 2, 0, 30);
 
     private final Map<UUID, TrackedPlayer> known = new HashMap<>();
     private final Map<UUID, Long> lastAlertAt = new HashMap<>();

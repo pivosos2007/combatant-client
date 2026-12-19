@@ -6,6 +6,8 @@
  */
 package combatant.client.features.module.modules.combat;
 
+import combatant.client.config.BindSetting;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BindMode;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
@@ -58,12 +60,12 @@ public final class AutoHitCrystal extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final ActionBind activationKey = action("activation_key", new KeyBindValue("autoHitCrystalKey", "NONE"), BindMode.HOLD);
-    private final EnumValue<Mode> mode = enumSetting("autoHitCrystalMode", "mode", Mode.SINGLE, Mode.values());
-    private final NumberValue<Integer> obsidianDelay = num("autoHitCrystalObsidianDelay", "obsidian_delay", 0, 0, 10);
-    private final NumberValue<Integer> placeDelay = num("autoHitCrystalPlaceDelay", "place_delay", 0, 0, 10);
-    private final NumberValue<Integer> breakDelay = num("autoHitCrystalBreakDelay", "break_delay", 0, 0, 10);
-    private final BooleanValue switchBack = bool("autoHitCrystalSwitchBack", "switch_back", true);
+    @BindSetting @SettingId("activation_key") private final ActionBind activationKey = new ActionBind(new KeyBindValue("autoHitCrystalKey", "NONE"), BindMode.HOLD);
+    @SettingId("mode") private final EnumValue<Mode> mode = new EnumValue<>("autoHitCrystalMode", Mode.SINGLE, Mode.values());
+    @SettingId("obsidian_delay") private final NumberValue<Integer> obsidianDelay = new NumberValue<Integer>("autoHitCrystalObsidianDelay", 0, 0, 10);
+    @SettingId("place_delay") private final NumberValue<Integer> placeDelay = new NumberValue<Integer>("autoHitCrystalPlaceDelay", 0, 0, 10);
+    @SettingId("break_delay") private final NumberValue<Integer> breakDelay = new NumberValue<Integer>("autoHitCrystalBreakDelay", 0, 0, 10);
+    @SettingId("switch_back") private final BooleanValue switchBack = new BooleanValue("autoHitCrystalSwitchBack", true);
 
     private State state = State.IDLE;
     private boolean keyWasHeld;

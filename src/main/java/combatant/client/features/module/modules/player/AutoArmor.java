@@ -7,6 +7,8 @@
 
 package combatant.client.features.module.modules.player;
 
+import combatant.client.config.SettingPicker;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.PickerMode;
 
 import combatant.client.config.values.BooleanValue;
@@ -53,24 +55,23 @@ public class AutoArmor extends Module {
     private static final String SETTING_ARMOR_ITEMS = "armor_items";
     private static final double ELYTRA_PREFERRED_SCORE = 10_000.0;
 
-    private final EnumValue<Mode> mode =
-            enumSetting("autoArmorMode", SETTING_MODE, Mode.AUTO, Mode.values());
-    private final ItemIdSetValue armorItems =
-            visibleWhen(itemList("armor_items", SETTING_ARMOR_ITEMS, PickerMode.EQUIPPABLE_ARMOR),
-                    () -> mode.get() == Mode.WHITELIST);
-    private final EnumValue<ProtectionFocus> protectionFocus =
-            enumSetting("autoArmorProtectionFocus", "protection_focus", ProtectionFocus.BALANCED, ProtectionFocus.values());
-    private final EnumValue<ChestPiece> chestPiece =
-            enumSetting("autoArmorChestPiece", "chest_piece", ChestPiece.KEEP_ELYTRA, ChestPiece.values());
-    private final NumberValue<Float> minImprovement =
-            num("autoArmorMinImprovement", "min_improvement", 0.0f, 0.0f, 5.0f);
-    private final NumberValue<Integer> durabilityWeight =
-            num("autoArmorDurabilityWeight", "durability_weight", 30, 0, 100);
-    private final NumberValue<Integer> brokenPercent =
-            num("autoArmorBrokenPercent", "broken_percent", 98, 50, 100);
-    private final BooleanValue unequipBroken = bool("autoArmorUnequipBroken", "unequip_broken", true);
-    private final NumberValue<Integer> delayTicks = num("autoArmorDelayTicks", "delay_ticks", 0, 0, 20);
-    private final BooleanValue inventoryOnly = bool("autoArmorInventoryOnly", "inventory_only", false);
+    @SettingId(SETTING_MODE) private final EnumValue<Mode> mode =
+            new EnumValue<>("autoArmorMode", Mode.AUTO, Mode.values());
+    @SettingId(SETTING_ARMOR_ITEMS) @SettingPicker(PickerMode.EQUIPPABLE_ARMOR) private final ItemIdSetValue armorItems =
+            new ItemIdSetValue("armor_items").visibleWhen(() -> mode.get() == Mode.WHITELIST);
+    @SettingId("protection_focus") private final EnumValue<ProtectionFocus> protectionFocus =
+            new EnumValue<>("autoArmorProtectionFocus", ProtectionFocus.BALANCED, ProtectionFocus.values());
+    @SettingId("chest_piece") private final EnumValue<ChestPiece> chestPiece =
+            new EnumValue<>("autoArmorChestPiece", ChestPiece.KEEP_ELYTRA, ChestPiece.values());
+    @SettingId("min_improvement") private final NumberValue<Float> minImprovement =
+            new NumberValue<Float>("autoArmorMinImprovement", 0.0f, 0.0f, 5.0f);
+    @SettingId("durability_weight") private final NumberValue<Integer> durabilityWeight =
+            new NumberValue<Integer>("autoArmorDurabilityWeight", 30, 0, 100);
+    @SettingId("broken_percent") private final NumberValue<Integer> brokenPercent =
+            new NumberValue<Integer>("autoArmorBrokenPercent", 98, 50, 100);
+    @SettingId("unequip_broken") private final BooleanValue unequipBroken = new BooleanValue("autoArmorUnequipBroken", true);
+    @SettingId("delay_ticks") private final NumberValue<Integer> delayTicks = new NumberValue<Integer>("autoArmorDelayTicks", 0, 0, 20);
+    @SettingId("inventory_only") private final BooleanValue inventoryOnly = new BooleanValue("autoArmorInventoryOnly", false);
     private final Minecraft mc = Minecraft.getInstance();
     private int cooldown;
 

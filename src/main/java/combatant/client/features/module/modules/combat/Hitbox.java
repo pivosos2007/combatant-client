@@ -7,6 +7,8 @@
 
 package combatant.client.features.module.modules.combat;
 
+import combatant.client.config.BindSetting;
+import combatant.client.config.SettingId;
 import combatant.client.render.engine.world.WorldRenderContributions;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -61,59 +63,31 @@ public class Hitbox extends Module implements WorldRenderContributions.Contribut
     private static final MeshBuilder HITBOX_TRIS = new MeshBuilder(WorldRenderPipelines.WORLD_COLORED_LIQUID_IGNORE);
     private static final MeshBuilder HITBOX_LINES = new MeshBuilder(WorldRenderPipelines.WORLD_COLORED_LINES_DEPTH);
     private final Minecraft mc = Minecraft.getInstance();
-    private final NumberValue<Float> padding =
-            num(
-                    "hitboxPadding",
-                    "padding",
-                    2.0f,
-                    0.0f,
-                    3.0f
-            );
-    private final BooleanValue softDisable =
-            bool(
-                    "hitboxSoftDisable",
-                    "soft_disable_hold",
-                    true
-            );
-    private final BooleanValue renderEnabled =
-            bool(
-                    "hitboxRenderEnabled",
-                    "render_hitboxes",
-                    true
-            );
-    private final NumberValue<Integer> renderDistance =
-            visibleWhen(num(
-                    "hitboxRenderDistance",
-                    "render_distance",
-                    48,
-                    8,
-                    160
-            ), renderEnabled::get);
-    private final BooleanGroupValue ignoreGroups =
-            visibleWhen(group(
-                    "hitboxIgnoreGroups",
-                    "ignore_categories",
-                    ignoreCategoryDefaults()
-            ), renderEnabled::get);
-    private final RGBColorValue hitboxColor =
-            visibleWhen(colorNoAlpha(
-                    "hitboxColor",
-                    "hitbox_color",
-                    "#78C8FF"
-            ), renderEnabled::get);
+    @SettingId("padding") private final NumberValue<Float> padding =
+            new NumberValue<Float>("hitboxPadding", 2.0f, 0.0f, 3.0f);
+    @SettingId("soft_disable_hold") private final BooleanValue softDisable =
+            new BooleanValue("hitboxSoftDisable", true);
+    @SettingId("render_hitboxes") private final BooleanValue renderEnabled =
+            new BooleanValue("hitboxRenderEnabled", true);
+    @SettingId("render_distance") private final NumberValue<Integer> renderDistance =
+            new NumberValue<Integer>("hitboxRenderDistance", 48, 8, 160).visibleWhen(renderEnabled::get);
+    @SettingId("ignore_categories") private final BooleanGroupValue ignoreGroups =
+            new BooleanGroupValue("hitboxIgnoreGroups", ignoreCategoryDefaults()).visibleWhen(renderEnabled::get);
+    @SettingId("hitbox_color") private final RGBColorValue hitboxColor =
+            new RGBColorValue("hitboxColor", "#78C8FF").visibleWhen(renderEnabled::get);
     /** Targets keep their standing box while they sneak, crawl, swim or glide, so it does not shrink under the aim. */
-    private final BooleanValue staticHitboxes = bool("hitboxStatic", "static_hitboxes", false);
-    private final BooleanValue staticPlayersOnly =
-            visibleWhen(bool("hitboxStaticPlayersOnly", "static_players_only", true), staticHitboxes::get);
+    @SettingId("static_hitboxes") private final BooleanValue staticHitboxes = new BooleanValue("hitboxStatic", false);
+    @SettingId("static_players_only") private final BooleanValue staticPlayersOnly =
+            new BooleanValue("hitboxStaticPlayersOnly", true).visibleWhen(staticHitboxes::get);
     private final Map<Integer, Long> hitFlashMs = new ConcurrentHashMap<>();
     private final List<AABB> precomputedBoxes = new ArrayList<>();
     private final List<Entity> precomputedEntities = new ArrayList<>();
 
-    private final combatant.client.config.values.ActionBind suppressHitboxBind =
-            action(ACTION_SUPPRESS_HITBOX, "MOUSE3", BindMode.HOLD);
+    @SettingId(ACTION_SUPPRESS_HITBOX) @BindSetting private final combatant.client.config.values.ActionBind suppressHitboxBind =
+            new ActionBind(new KeyBindValue(ACTION_SUPPRESS_HITBOX, "MOUSE3"), BindMode.HOLD);
 
     {
-        setDefaultBind("G"); // toggle padding/module
+        toggleBind.set(combatant.client.input.InputKeyCatalog.parseValidChord("G")); // toggle padding/module
     }
 
     private static List<BooleanGroupValue.Member> ignoreCategoryDefaults() {

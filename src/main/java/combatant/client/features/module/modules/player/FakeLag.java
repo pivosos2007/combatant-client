@@ -12,6 +12,7 @@
  */
 
 package combatant.client.features.module.modules.player;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanGroupValue;
 import combatant.client.config.CommonSetting;
 
@@ -40,26 +41,22 @@ public final class FakeLag extends Module {
     private static final BooleanGroupValue.Member OPTION_BLOCK_INTERACT = BooleanGroupValue.Member.of("block_interact", false);
     private static final BooleanGroupValue.Member OPTION_ACTION = BooleanGroupValue.Member.of("action", false);
     @CommonSetting({"player.fakelag.range_min", "min_range", "range_min"})
-    private final NumberValue<Float> minRange = num("fakeLagMinRange", "min_range", 2.0f, 0.0f, 10.0f);
+    @SettingId("min_range") private final NumberValue<Float> minRange = new NumberValue<Float>("fakeLagMinRange", 2.0f, 0.0f, 10.0f);
 
-    @CommonSetting({"player.fakelag.range_max", "max_range", "range_max"}) private final NumberValue<Float> maxRange = num("fakeLagMaxRange", "max_range", 5.0f, 0.0f, 10.0f);
+    @CommonSetting({"player.fakelag.range_max", "max_range", "range_max"}) @SettingId("max_range") private final NumberValue<Float> maxRange = new NumberValue<Float>("fakeLagMaxRange", 5.0f, 0.0f, 10.0f);
 
-    @CommonSetting({"player.fakelag.delay_min", "delay_min"}) private final NumberValue<Integer> minDelay = num("fakeLagMinDelay", "delay_min", 300, 0, 1000);
+    @CommonSetting({"player.fakelag.delay_min", "delay_min"}) @SettingId("delay_min") private final NumberValue<Integer> minDelay = new NumberValue<Integer>("fakeLagMinDelay", 300, 0, 1000);
 
-    @CommonSetting({"player.fakelag.delay_max", "delay_max"}) private final NumberValue<Integer> maxDelay = num("fakeLagMaxDelay", "delay_max", 600, 0, 1000);
+    @CommonSetting({"player.fakelag.delay_max", "delay_max"}) @SettingId("delay_max") private final NumberValue<Integer> maxDelay = new NumberValue<Integer>("fakeLagMaxDelay", 600, 0, 1000);
 
-    @CommonSetting({"player.fakelag.recoil_time", "recoil_time"}) private final NumberValue<Integer> recoilTime = num("fakeLagRecoilTime", "recoil_time", 250, 0, 1000);
+    @CommonSetting({"player.fakelag.recoil_time", "recoil_time"}) @SettingId("recoil_time") private final NumberValue<Integer> recoilTime = new NumberValue<Integer>("fakeLagRecoilTime", 250, 0, 1000);
 
-    @CommonSetting("player.fakelag.mode") private final EnumValue<FakeLagController.Mode> mode = enumSetting("fakeLagMode", "mode", FakeLagController.Mode.DYNAMIC);
+    @CommonSetting("player.fakelag.mode") @SettingId("mode") private final EnumValue<FakeLagController.Mode> mode = new EnumValue<>("fakeLagMode", FakeLagController.Mode.DYNAMIC, FakeLagController.Mode.values());
 
     @CommonSetting("fakelag.flush_on")
-    private final BooleanGroupValue flushOn = group(
-            "fakeLagFlushOn",
-            "flush_on",
-            List.of(OPTION_ENTITY_INTERACT,
+    @SettingId("flush_on") private final BooleanGroupValue flushOn = new BooleanGroupValue("fakeLagFlushOn", List.of(OPTION_ENTITY_INTERACT,
                     OPTION_BLOCK_INTERACT,
-                    OPTION_ACTION)
-    );
+                    OPTION_ACTION));
 
     private FakeLagController.Config appliedConfig;
 

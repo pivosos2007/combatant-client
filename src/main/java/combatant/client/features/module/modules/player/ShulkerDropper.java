@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.player;
 
+import combatant.client.config.SettingId;
 import combatant.client.automation.Action;
 import combatant.client.automation.ActionPriority;
 import combatant.client.automation.Actions;
@@ -63,18 +64,13 @@ public final class ShulkerDropper extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final NumberValue<Integer> delayTicks = num("shulkerDropperDelayTicks", "delay_ticks", 4, 0, 40);
-    private final BooleanValue buyFromShop = bool("shulkerDropperBuyFromShop", "buy_from_shop", false);
-    private final BooleanValue includeHotbar = visibleWhen(
-            bool("shulkerDropperIncludeHotbar", "include_hotbar", true), () -> !buyFromShop.get());
-    private final BooleanValue keepWatching = visibleWhen(
-            bool("shulkerDropperKeepWatching", "keep_watching", false), () -> !buyFromShop.get());
-    private final StringValue shopCommand = visibleWhen(
-            text("shulkerDropperShopCommand", "shop_command", "shop"), buyFromShop::get);
-    private final NumberValue<Integer> clicksPerBuy = visibleWhen(
-            num("shulkerDropperClicksPerBuy", "clicks_per_buy", 8, 1, 32), buyFromShop::get);
-    private final NumberValue<Integer> shopReopenDelay = visibleWhen(
-            num("shulkerDropperReopenDelay", "reopen_delay_ticks", 20, 1, 60), buyFromShop::get);
+    @SettingId("delay_ticks") private final NumberValue<Integer> delayTicks = new NumberValue<Integer>("shulkerDropperDelayTicks", 4, 0, 40);
+    @SettingId("buy_from_shop") private final BooleanValue buyFromShop = new BooleanValue("shulkerDropperBuyFromShop", false);
+    @SettingId("include_hotbar") private final BooleanValue includeHotbar = new BooleanValue("shulkerDropperIncludeHotbar", true).visibleWhen(() -> !buyFromShop.get());
+    @SettingId("keep_watching") private final BooleanValue keepWatching = new BooleanValue("shulkerDropperKeepWatching", false).visibleWhen(() -> !buyFromShop.get());
+    @SettingId("shop_command") private final StringValue shopCommand = new StringValue("shulkerDropperShopCommand", "shop").visibleWhen(buyFromShop::get);
+    @SettingId("clicks_per_buy") private final NumberValue<Integer> clicksPerBuy = new NumberValue<Integer>("shulkerDropperClicksPerBuy", 8, 1, 32).visibleWhen(buyFromShop::get);
+    @SettingId("reopen_delay_ticks") private final NumberValue<Integer> shopReopenDelay = new NumberValue<Integer>("shulkerDropperReopenDelay", 20, 1, 60).visibleWhen(buyFromShop::get);
 
     private AutomationTask task;
     private int cooldown;

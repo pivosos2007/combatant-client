@@ -7,6 +7,11 @@
 
 package combatant.client.features.module.modules.movement;
 
+import combatant.client.config.values.BindMode;
+import combatant.client.config.values.KeyBindValue;
+import combatant.client.config.BindSetting;
+import combatant.client.config.values.ActionBind;
+import combatant.client.config.SettingId;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import net.minecraft.client.Minecraft;
@@ -79,16 +84,16 @@ public class WindJump extends Module {
     private static final double JUMP_START_MAX_LEAD_TICKS = 0.28;
 
     private static final float THROW_PITCH = 90.0f; // straight down
-    private final EnumValue<WindThrowMode> windThrowMode =
-            enumSetting("windThrowMode", SETTING_ITEM_USAGE_MODE, WindThrowMode.UNLOCKED, WindThrowMode.UNLOCKED, WindThrowMode.LEGIT);
+    @SettingId(SETTING_ITEM_USAGE_MODE) private final EnumValue<WindThrowMode> windThrowMode =
+            new EnumValue<>("windThrowMode", WindThrowMode.UNLOCKED, WindThrowMode.UNLOCKED, WindThrowMode.LEGIT);
     private PendingUse pendingUse = null;
     private int nextAllowedUseTick = 0;
     private int lastJumpAge = Integer.MIN_VALUE;
 
-    private final combatant.client.config.values.ActionBind windJumpBind =
-            action(ACTION_WINDJUMP, "LEFT_ALT");
-    private final combatant.client.config.values.ActionBind windThrowBind =
-            action(ACTION_WINDTHROW, "LEFT_ALT+X");
+    @SettingId(ACTION_WINDJUMP) @BindSetting private final combatant.client.config.values.ActionBind windJumpBind =
+            new ActionBind(new KeyBindValue(ACTION_WINDJUMP, "LEFT_ALT"), BindMode.PRESS);
+    @SettingId(ACTION_WINDTHROW) @BindSetting private final combatant.client.config.values.ActionBind windThrowBind =
+            new ActionBind(new KeyBindValue(ACTION_WINDTHROW, "LEFT_ALT+X"), BindMode.PRESS);
 
     @combatant.client.features.gui.hud.actions.HudAction(id = ACTION_WINDJUMP,
             label = "Wind Jump", description = "Jump using a wind charge", icon = "wind")

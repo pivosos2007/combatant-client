@@ -7,6 +7,8 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.config.SettingPicker;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.PickerMode;
 
 import combatant.client.render.engine.world.WorldRenderContributions;
@@ -47,14 +49,13 @@ public final class BlockNotifier extends Module implements WorldRenderContributi
     private static final int MAX_MARKS = 64;
 
     private final Minecraft mc = Minecraft.getInstance();
-    private final RGBAColorValue color = color("blockNotifierColor", "color", "#80FF9500");
-    private final ColorListValue blocks = colorList("blockNotifierBlocks", "blocks", PickerMode.BLOCKS,
-            Set.of("minecraft:tnt", "minecraft:respawn_anchor"), color);
-    private final NumberValue<Integer> range = num("blockNotifierRange", "range", 32, 4, 128);
-    private final BooleanValue chat = bool("blockNotifierChat", "chat", true);
-    private final BooleanValue highlight = bool("blockNotifierHighlight", "highlight", true);
-    private final NumberValue<Integer> durationSeconds = num("blockNotifierDuration", "duration_seconds", 10, 1, 60);
-    private final BooleanValue throughWalls = bool("blockNotifierThroughWalls", "through_walls", true);
+    @SettingId("color") private final RGBAColorValue color = new RGBAColorValue("blockNotifierColor", "#80FF9500");
+    @SettingId("blocks") @SettingPicker(PickerMode.BLOCKS) private final ColorListValue blocks = new ColorListValue("blockNotifierBlocks", Set.of("minecraft:tnt", "minecraft:respawn_anchor"), color);
+    @SettingId("range") private final NumberValue<Integer> range = new NumberValue<Integer>("blockNotifierRange", 32, 4, 128);
+    @SettingId("chat") private final BooleanValue chat = new BooleanValue("blockNotifierChat", true);
+    @SettingId("highlight") private final BooleanValue highlight = new BooleanValue("blockNotifierHighlight", true);
+    @SettingId("duration_seconds") private final NumberValue<Integer> durationSeconds = new NumberValue<Integer>("blockNotifierDuration", 10, 1, 60);
+    @SettingId("through_walls") private final BooleanValue throughWalls = new BooleanValue("blockNotifierThroughWalls", true);
 
     private record Update(BlockPos pos, BlockState state) {
     }

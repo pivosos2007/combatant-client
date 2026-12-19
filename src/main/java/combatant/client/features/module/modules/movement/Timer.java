@@ -7,6 +7,8 @@
 
 package combatant.client.features.module.modules.movement;
 
+import combatant.client.config.BindSetting;
+import combatant.client.config.SettingId;
 import combatant.client.util.time.TimerController;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.protocol.common.ClientboundPingPacket;
@@ -62,18 +64,18 @@ public class Timer extends Module {
     private static double prevPosZ;
     private static float tickTimer = 1f;
     private static float externalTickTimer = 1f;
-    private final EnumValue<Mode> mode =
-            enumMode("mode", Mode.NORMAL, Mode.values());
-    private final BooleanValue old =
-            visibleWhen(bool("old", false), () -> mode.get() == Mode.MATRIX);
-    private final NumberValue<Double> speed =
-            visibleWhen(num("speed", 2.0, 0.1, 10.0), () -> mode.get() != Mode.SHIFT);
-    private final NumberValue<Integer> shiftTicks =
-            visibleWhen(num("shift_ticks", 10, 1, 40), () -> mode.get() == Mode.SHIFT);
-    private final ActionBind boostKey = bind("boost_key", "NONE", BindMode.HOLD)
+    @SettingId private final EnumValue<Mode> mode =
+            new EnumValue<>("mode", Mode.NORMAL, Mode.values());
+    @SettingId private final BooleanValue old =
+            new BooleanValue("old", false).visibleWhen(() -> mode.get() == Mode.MATRIX);
+    @SettingId private final NumberValue<Double> speed =
+            new NumberValue<Double>("speed", 2.0, 0.1, 10.0).visibleWhen(() -> mode.get() != Mode.SHIFT);
+    @SettingId private final NumberValue<Integer> shiftTicks =
+            new NumberValue<Integer>("shift_ticks", 10, 1, 40).visibleWhen(() -> mode.get() == Mode.SHIFT);
+    @BindSetting @SettingId private final ActionBind boostKey = new ActionBind(new KeyBindValue("boost_key", "NONE"), BindMode.HOLD)
             .visibleWhen(() -> mode.get() == Mode.GRIM || mode.get() == Mode.VULCAN);
-    private final EnumValue<OnFlag> onFlag =
-            enumMode("on_flag", OnFlag.RESET, OnFlag.values());
+    @SettingId private final EnumValue<OnFlag> onFlag =
+            new EnumValue<>("on_flag", OnFlag.RESET, OnFlag.values());
     private long cancelTime;
     private float lastGaugeFill = Float.NaN;
     private long lastGaugeChangeNanos;

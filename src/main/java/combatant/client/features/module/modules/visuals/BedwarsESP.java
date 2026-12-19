@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.visuals;
+import combatant.client.config.SettingId;
 import combatant.client.config.CommonSetting;
 
 import combatant.client.render.engine.world.WorldRenderContributions;
@@ -44,90 +45,54 @@ public class BedwarsESP extends Module implements combatant.client.features.map.
     private static final int SECTION_SCAN_REFRESH_TICKS = 40;
 
     private final Minecraft mc = Minecraft.getInstance();
-    private final BooleanValue mapInfo = bool("bedwars_esp_map_info", "map_info", true);
+    @SettingId("map_info") private final BooleanValue mapInfo = new BooleanValue("bedwars_esp_map_info", true);
     private final WorldSectionBlockScanner sectionScanner = new WorldSectionBlockScanner();
 
-    @CommonSetting("esp.scan_mode") private final EnumValue<BlockScanMode> modeValue =
-            enumSetting("bedwars_esp_mode", "mode", BlockScanMode.LOS, BlockScanMode.LOS, BlockScanMode.UNRESTRICTED);
+    @CommonSetting("esp.scan_mode") @SettingId("mode") private final EnumValue<BlockScanMode> modeValue =
+            new EnumValue<>("bedwars_esp_mode", BlockScanMode.LOS, BlockScanMode.LOS, BlockScanMode.UNRESTRICTED);
 
-    @CommonSetting("esp.limit_distance") private final BooleanValue limitDistanceValue =
-            bool("bedwars_esp_limit_distance", "limit_distance", true);
+    @CommonSetting("esp.limit_distance") @SettingId("limit_distance") private final BooleanValue limitDistanceValue =
+            new BooleanValue("bedwars_esp_limit_distance", true);
 
-    @CommonSetting({"esp.max_distance", "max_distance"}) private final NumberValue<Integer> maxDistanceValue =
-            visibleWhen(num("bedwars_esp_max_distance", "max_distance", 64, 1, 256), limitDistanceValue::get);
+    @CommonSetting({"esp.max_distance", "max_distance"}) @SettingId("max_distance") private final NumberValue<Integer> maxDistanceValue =
+            new NumberValue<Integer>("bedwars_esp_max_distance", 64, 1, 256).visibleWhen(limitDistanceValue::get);
 
-    @CommonSetting({"esp.max_targets", "max_targets"}) private final NumberValue<Integer> maxTargetsValue =
-            num("bedwars_esp_max_targets", "max_targets", 32, 1, 256);
+    @CommonSetting({"esp.max_targets", "max_targets"}) @SettingId("max_targets") private final NumberValue<Integer> maxTargetsValue =
+            new NumberValue<Integer>("bedwars_esp_max_targets", 32, 1, 256);
 
     private final BlockScanContext scanContext = new BlockScanContext(mc, null);
 
-    @CommonSetting("esp.use_tracers") private final BooleanValue useTracersValue =
-            bool("bedwars_esp_use_tracers", "use_tracers", false);
+    @CommonSetting("esp.use_tracers") @SettingId("use_tracers") private final BooleanValue useTracersValue =
+            new BooleanValue("bedwars_esp_use_tracers", false);
 
-    @CommonSetting({"esp.line_width", "line_width"}) private final NumberValue<Float> lineWidth =
-            num("bedwars_esp_line_width", "line_width", 1.5f, 0.5f, 4.0f);
+    @CommonSetting({"esp.line_width", "line_width"}) @SettingId("line_width") private final NumberValue<Float> lineWidth =
+            new NumberValue<Float>("bedwars_esp_line_width", 1.5f, 0.5f, 4.0f);
 
-    @CommonSetting({"esp.outline_shape", "outline_shape"}) private final EnumValue<BlockOutlineShapeMode> outlineShapeMode =
-            enumSetting("bedwars_esp_outline_shape", "outline_shape", BlockOutlineShapeMode.FULL_BLOCK, BlockOutlineShapeMode.values());
+    @CommonSetting({"esp.outline_shape", "outline_shape"}) @SettingId("outline_shape") private final EnumValue<BlockOutlineShapeMode> outlineShapeMode =
+            new EnumValue<>("bedwars_esp_outline_shape", BlockOutlineShapeMode.FULL_BLOCK, BlockOutlineShapeMode.values());
 
-    private final EnumValue<SelfBedMode> selfBedMode =
-            enumMode(
-                    "bedwars_esp_self_bed",
-                    SelfBedMode.NONE,
-                    SelfBedMode.values()
-            );
-    private final NumberValue<Float> spawnBedDistance =
-            visibleWhen(num(
-                    "bedwars_esp_spawn_bed_distance",
-                    "spawn_bed_distance",
-                    24.0f,
-                    16.0f,
-                    48.0f
-            ), () -> selfBedMode.get() == SelfBedMode.SPAWN_LOCATION);
+    @SettingId private final EnumValue<SelfBedMode> selfBedMode =
+            new EnumValue<>("bedwars_esp_self_bed", SelfBedMode.NONE, SelfBedMode.values());
+    @SettingId("spawn_bed_distance") private final NumberValue<Float> spawnBedDistance =
+            new NumberValue<Float>("bedwars_esp_spawn_bed_distance", 24.0f, 16.0f, 48.0f).visibleWhen(() -> selfBedMode.get() == SelfBedMode.SPAWN_LOCATION);
 
-    private final NumberValue<Integer> maxLayers =
-            num(
-                    "bedwars_esp_max_layers",
-                    "max_layers",
-                    1,
-                    1,
-                    5
-            );
+    @SettingId("max_layers") private final NumberValue<Integer> maxLayers =
+            new NumberValue<Integer>("bedwars_esp_max_layers", 1, 1, 5);
 
-    private final BooleanValue showOpeningsValue =
-            bool(
-                    "bedwars_esp_show_shell",
-                    "show_openings",
-                    true
-            );
+    @SettingId("show_openings") private final BooleanValue showOpeningsValue =
+            new BooleanValue("bedwars_esp_show_shell", true);
 
-    private final RGBAColorValue selfBedColor =
-            color(
-                    "bedwars_esp_self_bed_color",
-                    "self_bed_color",
-                    "#8026FF71"
-            );
+    @SettingId("self_bed_color") private final RGBAColorValue selfBedColor =
+            new RGBAColorValue("bedwars_esp_self_bed_color", "#8026FF71");
 
-    private final RGBAColorValue otherBedColor =
-            color(
-                    "bedwars_esp_other_bed_color",
-                    "other_bed_color",
-                    "#80FF6262"
-            );
+    @SettingId("other_bed_color") private final RGBAColorValue otherBedColor =
+            new RGBAColorValue("bedwars_esp_other_bed_color", "#80FF6262");
 
-    private final RGBAColorValue selfOpeningColor =
-            visibleWhen(color(
-                    "bedwars_esp_self_shell_color",
-                    "self_opening_color",
-                    "#4026BFFF"
-            ), showOpeningsValue::get);
+    @SettingId("self_opening_color") private final RGBAColorValue selfOpeningColor =
+            new RGBAColorValue("bedwars_esp_self_shell_color", "#4026BFFF").visibleWhen(showOpeningsValue::get);
 
-    private final RGBAColorValue otherOpeningColor =
-            visibleWhen(color(
-                    "bedwars_esp_other_shell_color",
-                    "other_opening_color",
-                    "#40FFC247"
-            ), showOpeningsValue::get);
+    @SettingId("other_opening_color") private final RGBAColorValue otherOpeningColor =
+            new RGBAColorValue("bedwars_esp_other_shell_color", "#40FFC247").visibleWhen(showOpeningsValue::get);
     private final Map<BlockPos, ObservedBed> observedBedStates = new ConcurrentHashMap<>();
     private final Map<BlockPos, BlockPos> bedPartToKey = new ConcurrentHashMap<>();
     private final Set<Long> loggedBeds = ConcurrentHashMap.newKeySet();

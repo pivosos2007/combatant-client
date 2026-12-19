@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.movement;
+import combatant.client.config.SettingId;
 import combatant.client.config.CommonSetting;
 
 import net.minecraft.client.Minecraft;
@@ -92,34 +93,28 @@ public class NoFall extends Module {
         NORMAL_MLG_ITEMS = Set.copyOf(items);
     }
 
-    @CommonSetting("mode") private final EnumValue<Mode> mode =
-            enumSetting("mode", "mode", Mode.GROUD_SPOOF, Mode.values());
-    private final NumberValue<Float> packetJumpFallDistance =
-            visibleWhen(num("packet_jump_fall_distance", 3.0f, 0.0f, 20.0f), () -> mode.get() == Mode.PACKET_JUMP);
-    private final EnumValue<PacketJumpTiming> packetJumpTiming =
-            visibleWhen(enumSetting("packet_jump_timing", "packet_jump_timing", PacketJumpTiming.LANDING, PacketJumpTiming.values()),
-                    () -> mode.get() == Mode.PACKET_JUMP);
-    private final BooleanValue packetJumpResetFallDistance =
-            visibleWhen(bool("packet_jump_reset_fall_distance", true),
-                    () -> mode.get() == Mode.PACKET_JUMP && packetJumpTiming.get() == PacketJumpTiming.FALLING);
-    private final NumberValue<Float> vulcanFallDistance =
-            visibleWhen(num("vulcan_fall_distance", 7.0f, 3.0f, 40.0f), () -> mode.get() == Mode.VULCAN);
-    private final NumberValue<Float> mlgMinFallDistance =
-            visibleWhen(num("mlg_min_fall_distance", 4.0f, 3.0f, 50.0f), () -> mode.get() == Mode.MLG);
-    private final NumberValue<Float> slimeMlgMinHeight =
-            visibleWhen(num("slime_mlg_min_height", 1.0f, 0.0f, 20.0f), () -> mode.get() == Mode.SLIME_MLG);
-    private final EnumValue<MlgRotationMode> mlgRotationMode =
-            visibleWhen(enumSetting("mlg_rotation_mode", "mlg_rotation_mode", MlgRotationMode.ROTATIONS,
-                    MlgRotationMode.values()), this::isMlgMode);
-    @CommonSetting({"placement.movement_correction", "rotation.movement_correction", "movement_correction"}) private final EnumValue<MovementCorrection> mlgMovementCorrection =
-            visibleWhen(enumSetting("mlg_movement_correction", "movement_correction", MovementCorrection.SILENT, MovementCorrection.values()),
-                    () -> isMlgMode() && mlgRotationMode.get() == MlgRotationMode.ROTATIONS);
-    @CommonSetting("rotation.rotation_reset_ticks") private final NumberValue<Integer> mlgRotationResetTicks =
-            visibleWhen(num("mlg_rotation_reset_ticks", "rotation_reset_ticks", 1, 1, 20),
-                    () -> isMlgMode() && mlgRotationMode.get() == MlgRotationMode.ROTATIONS);
-    @CommonSetting("rotation.rotation_reset_threshold") private final NumberValue<Float> mlgRotationResetThreshold =
-            visibleWhen(num("mlg_rotation_reset_threshold", "rotation_reset_threshold", 2.0f, .1f, 15.0f),
-                    () -> isMlgMode() && mlgRotationMode.get() == MlgRotationMode.ROTATIONS);
+    @CommonSetting("mode") @SettingId("mode") private final EnumValue<Mode> mode =
+            new EnumValue<>("mode", Mode.GROUD_SPOOF, Mode.values());
+    @SettingId private final NumberValue<Float> packetJumpFallDistance =
+            new NumberValue<Float>("packet_jump_fall_distance", 3.0f, 0.0f, 20.0f).visibleWhen(() -> mode.get() == Mode.PACKET_JUMP);
+    @SettingId("packet_jump_timing") private final EnumValue<PacketJumpTiming> packetJumpTiming =
+            new EnumValue<>("packet_jump_timing", PacketJumpTiming.LANDING, PacketJumpTiming.values()).visibleWhen(() -> mode.get() == Mode.PACKET_JUMP);
+    @SettingId private final BooleanValue packetJumpResetFallDistance =
+            new BooleanValue("packet_jump_reset_fall_distance", true).visibleWhen(() -> mode.get() == Mode.PACKET_JUMP && packetJumpTiming.get() == PacketJumpTiming.FALLING);
+    @SettingId private final NumberValue<Float> vulcanFallDistance =
+            new NumberValue<Float>("vulcan_fall_distance", 7.0f, 3.0f, 40.0f).visibleWhen(() -> mode.get() == Mode.VULCAN);
+    @SettingId private final NumberValue<Float> mlgMinFallDistance =
+            new NumberValue<Float>("mlg_min_fall_distance", 4.0f, 3.0f, 50.0f).visibleWhen(() -> mode.get() == Mode.MLG);
+    @SettingId private final NumberValue<Float> slimeMlgMinHeight =
+            new NumberValue<Float>("slime_mlg_min_height", 1.0f, 0.0f, 20.0f).visibleWhen(() -> mode.get() == Mode.SLIME_MLG);
+    @SettingId("mlg_rotation_mode") private final EnumValue<MlgRotationMode> mlgRotationMode =
+            new EnumValue<>("mlg_rotation_mode", MlgRotationMode.ROTATIONS, MlgRotationMode.values()).visibleWhen(this::isMlgMode);
+    @CommonSetting({"placement.movement_correction", "rotation.movement_correction", "movement_correction"}) @SettingId("movement_correction") private final EnumValue<MovementCorrection> mlgMovementCorrection =
+            new EnumValue<>("mlg_movement_correction", MovementCorrection.SILENT, MovementCorrection.values()).visibleWhen(() -> isMlgMode() && mlgRotationMode.get() == MlgRotationMode.ROTATIONS);
+    @CommonSetting("rotation.rotation_reset_ticks") @SettingId("rotation_reset_ticks") private final NumberValue<Integer> mlgRotationResetTicks =
+            new NumberValue<Integer>("mlg_rotation_reset_ticks", 1, 1, 20).visibleWhen(() -> isMlgMode() && mlgRotationMode.get() == MlgRotationMode.ROTATIONS);
+    @CommonSetting("rotation.rotation_reset_threshold") @SettingId("rotation_reset_threshold") private final NumberValue<Float> mlgRotationResetThreshold =
+            new NumberValue<Float>("mlg_rotation_reset_threshold", 2.0f, .1f, 15.0f).visibleWhen(() -> isMlgMode() && mlgRotationMode.get() == MlgRotationMode.ROTATIONS);
     private final List<PlacedWater> lastWaterPlacements = new ArrayList<>();
     private boolean packetJumpFalling;
     private boolean packetJumpInternalSend;
@@ -136,7 +131,7 @@ public class NoFall extends Module {
     private double observedSlimePeakY = Double.NaN;
 
     {
-        setDefaultBind("GRAVE_ACCENT");
+        toggleBind.set(combatant.client.input.InputKeyCatalog.parseValidChord("GRAVE_ACCENT"));
     }
 
     @Override

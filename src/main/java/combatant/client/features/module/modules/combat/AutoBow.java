@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.combat;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.TargetFilterValue;
 import combatant.client.config.CommonSetting;
 
@@ -96,27 +97,27 @@ public class AutoBow extends Module implements HudRenderContributions.Contributo
     private static final double TARGET_BOX_INFLATE = 0.08;
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final NumberValue<Double> range = num("autobowRange", 48.0, 4.0, 160.0);
-    @CommonSetting("combat.priority") private final EnumValue<TargetingUtil.TargetPriority> priority =
-            enumSetting("autobowPriority", "priority", TargetingUtil.TargetPriority.DISTANCE, TargetingUtil.TargetPriority.values());
-    private final EnumValue<AutomationMode> mode =
-            enumMode("autobowMode", AutomationMode.FULL_AUTO, AutomationMode.values());
-    @CommonSetting("rotation.movement_correction") private final EnumValue<MovementCorrection> movementCorrection =
-            enumSetting("autobowMovementCorrection", "movement_correction", MovementCorrection.SILENT, MovementCorrection.values());
-    @CommonSetting("rotation.rotation_reset_ticks") private final NumberValue<Integer> rotationResetTicks =
-            num("autobowRotationResetTicks", "rotation_reset_ticks", 1, 1, 20);
-    @CommonSetting("rotation.rotation_reset_threshold") private final NumberValue<Float> rotationResetThreshold =
-            num("autobowRotationResetThreshold", "rotation_reset_threshold", 2.0f, 0.1f, 15.0f);
-    private final NumberValue<Double> hudRadius = num("autobowHudRadius", 64.0, 12.0, 240.0);
-    private final NumberValue<Double> hudThickness = num("autobowHudThickness", 2.5, 1.0, 8.0);
-    private final NumberValue<Float> aimThreshold = num("autobowAimThreshold", 1.5f, 0.25f, 6.0f);
-    private final BooleanValue bowRapidFire = bool("autobowBowRapidFire", false);
-    private final NumberValue<Integer> chargedTicks = num("autobowChargedTicks", 15, 3, 20);
-    private final NumberValue<Integer> chargedRandom = num("autobowChargedRandom", 0, 0, 10);
-    private final NumberValue<Double> delayBetweenShots =
-            num("autobowDelayBetweenShots", 0.0, 0.0, 5.0);
-    private final TargetFilterValue toggles =
-            targetFilters("autobow_toggles", "toggles", false);
+    @SettingId private final NumberValue<Double> range = new NumberValue<Double>("autobowRange", 48.0, 4.0, 160.0);
+    @CommonSetting("combat.priority") @SettingId("priority") private final EnumValue<TargetingUtil.TargetPriority> priority =
+            new EnumValue<>("autobowPriority", TargetingUtil.TargetPriority.DISTANCE, TargetingUtil.TargetPriority.values());
+    @SettingId private final EnumValue<AutomationMode> mode =
+            new EnumValue<>("autobowMode", AutomationMode.FULL_AUTO, AutomationMode.values());
+    @CommonSetting("rotation.movement_correction") @SettingId("movement_correction") private final EnumValue<MovementCorrection> movementCorrection =
+            new EnumValue<>("autobowMovementCorrection", MovementCorrection.SILENT, MovementCorrection.values());
+    @CommonSetting("rotation.rotation_reset_ticks") @SettingId("rotation_reset_ticks") private final NumberValue<Integer> rotationResetTicks =
+            new NumberValue<Integer>("autobowRotationResetTicks", 1, 1, 20);
+    @CommonSetting("rotation.rotation_reset_threshold") @SettingId("rotation_reset_threshold") private final NumberValue<Float> rotationResetThreshold =
+            new NumberValue<Float>("autobowRotationResetThreshold", 2.0f, 0.1f, 15.0f);
+    @SettingId private final NumberValue<Double> hudRadius = new NumberValue<Double>("autobowHudRadius", 64.0, 12.0, 240.0);
+    @SettingId private final NumberValue<Double> hudThickness = new NumberValue<Double>("autobowHudThickness", 2.5, 1.0, 8.0);
+    @SettingId private final NumberValue<Float> aimThreshold = new NumberValue<Float>("autobowAimThreshold", 1.5f, 0.25f, 6.0f);
+    @SettingId private final BooleanValue bowRapidFire = new BooleanValue("autobowBowRapidFire", false);
+    @SettingId private final NumberValue<Integer> chargedTicks = new NumberValue<Integer>("autobowChargedTicks", 15, 3, 20);
+    @SettingId private final NumberValue<Integer> chargedRandom = new NumberValue<Integer>("autobowChargedRandom", 0, 0, 10);
+    @SettingId private final NumberValue<Double> delayBetweenShots =
+            new NumberValue<Double>("autobowDelayBetweenShots", 0.0, 0.0, 5.0);
+    @CommonSetting("target") @SettingId("toggles") private final TargetFilterValue toggles =
+            new TargetFilterValue("autobow_toggles", false);
 
     private Snapshot lastSnapshot = Snapshot.hidden();
     private long lastShotAtMs;

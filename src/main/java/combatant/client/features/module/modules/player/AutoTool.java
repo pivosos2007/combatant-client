@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.player;
 
+import combatant.client.config.SettingId;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
@@ -59,18 +60,18 @@ public class AutoTool extends Module {
     /** A preferred enchantment outranks a plain tool that is up to this much faster. */
     private static final float PREFERRED_BONUS = 0.5f;
 
-    private final BooleanValue weaponOnAttack =
-            bool("autoToolWeaponOnAttack", "weapon_on_attack", false);
-    private final EnumValue<EnchantPreference> enchantPreference =
-            enumSetting("autoToolEnchantPreference", "enchant_preference", EnchantPreference.NONE, EnchantPreference.values());
-    private final NumberValue<Integer> durabilityGuard =
-            num("autoToolDurabilityGuard", "durability_guard", 0, 0, 90);
-    private final BooleanValue sneakPauses =
-            bool("autoToolSneakPauses", "sneak_pauses", false);
-    private final BooleanValue restore =
-            bool("autoToolRestore", "restore", true);
-    private final NumberValue<Integer> restoreDelayMs =
-            visibleWhen(num("autoToolRestoreDelayMs", SETTING_RESTORE_DELAY, 300, 0, 1000), restore::get);
+    @SettingId("weapon_on_attack") private final BooleanValue weaponOnAttack =
+            new BooleanValue("autoToolWeaponOnAttack", false);
+    @SettingId("enchant_preference") private final EnumValue<EnchantPreference> enchantPreference =
+            new EnumValue<>("autoToolEnchantPreference", EnchantPreference.NONE, EnchantPreference.values());
+    @SettingId("durability_guard") private final NumberValue<Integer> durabilityGuard =
+            new NumberValue<Integer>("autoToolDurabilityGuard", 0, 0, 90);
+    @SettingId("sneak_pauses") private final BooleanValue sneakPauses =
+            new BooleanValue("autoToolSneakPauses", false);
+    @SettingId("restore") private final BooleanValue restore =
+            new BooleanValue("autoToolRestore", true);
+    @SettingId(SETTING_RESTORE_DELAY) private final NumberValue<Integer> restoreDelayMs =
+            new NumberValue<Integer>("autoToolRestoreDelayMs", 300, 0, 1000).visibleWhen(restore::get);
 
     private static final float MACE_SMASH_SCORE = 1000.0f;
     private static final float CHARGED_STRENGTH = 0.9f;

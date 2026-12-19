@@ -7,6 +7,8 @@
 
 package combatant.client.features.module.modules.combat;
 
+import combatant.client.config.SettingPicker;
+import combatant.client.config.SettingId;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.EntityGlowDecisionEvent;
 import combatant.client.events.impl.ItemUseBlockEvent;
@@ -46,97 +48,46 @@ public class PvpCooldowns extends Module {
 
     private static final long LOCAL_RULE_GRACE_MS = 10_000L;
 
-    private final BooleanValue renderSlots = bool("pvpcd_render_slots", "render_slots", true);
-    private final BooleanValue renderWidget = bool("pvpcd_widget", "show_in_hud", true);
-    private final NumberValue<Integer> targetGlowTtlMs =
-            num("pvpcd_target_glow_ttl_ms", "target_glow_ttl_ms", 1500, 0, 10000);
-    private final BooleanValue hideTargetGlow = bool("pvpcd_hide_target_glow", "hide_target_glow", false);
-    private final BooleanValue dynamicEnemyEnabled = bool("pvpcd_dynamic_enemy", "dynamic_enemy", false);
-    private final NumberValue<Integer> dynamicEnemyTime = visibleWhen(
-            num("pvpcd_dynamic_enemy_time", "dynamic_enemy_time", 60, 0, 600),
-            dynamicEnemyEnabled::get
-    );
-    private final BooleanValue blockDisconnect = bool("pvpcd_block_disconnect", "block_disconnect", true);
+    @SettingId("render_slots") private final BooleanValue renderSlots = new BooleanValue("pvpcd_render_slots", true);
+    @SettingId("show_in_hud") private final BooleanValue renderWidget = new BooleanValue("pvpcd_widget", true);
+    @SettingId("target_glow_ttl_ms") private final NumberValue<Integer> targetGlowTtlMs =
+            new NumberValue<Integer>("pvpcd_target_glow_ttl_ms", 1500, 0, 10000);
+    @SettingId("hide_target_glow") private final BooleanValue hideTargetGlow = new BooleanValue("pvpcd_hide_target_glow", false);
+    @SettingId("dynamic_enemy") private final BooleanValue dynamicEnemyEnabled = new BooleanValue("pvpcd_dynamic_enemy", false);
+    @SettingId("dynamic_enemy_time") private final NumberValue<Integer> dynamicEnemyTime = new NumberValue<Integer>("pvpcd_dynamic_enemy_time", 60, 0, 600).visibleWhen(dynamicEnemyEnabled::get);
+    @SettingId("block_disconnect") private final BooleanValue blockDisconnect = new BooleanValue("pvpcd_block_disconnect", true);
 
-    private final BooleanGroupValue stateSources = group(
-            "pvpcd_state_sources",
-            "state_sources",
-            defaultStateSources()
-    );
+    @SettingId("state_sources") private final BooleanGroupValue stateSources = new BooleanGroupValue("pvpcd_state_sources", defaultStateSources());
 
-    private final SetValue chatGivePatterns = visibleWhen(textList(
-            "pvpcd_chat_give_patterns",
-            "chat_give_patterns",
-            PickerMode.TEXT,
-            PvpChatParser.defaultGivePatterns()
-    ), () -> sourceEnabled(SOURCE_CHAT) || sourceEnabled(SOURCE_GAME_MESSAGE));
+    @SettingId("chat_give_patterns") @SettingPicker(PickerMode.TEXT) private final SetValue chatGivePatterns = new SetValue("pvpcd_chat_give_patterns", PvpChatParser.defaultGivePatterns()).visibleWhen(() -> sourceEnabled(SOURCE_CHAT) || sourceEnabled(SOURCE_GAME_MESSAGE));
 
-    private final SetValue chatReceivePatterns = visibleWhen(textList(
-            "pvpcd_chat_receive_patterns",
-            "chat_receive_patterns",
-            PickerMode.TEXT,
-            PvpChatParser.defaultReceivePatterns()
-    ), () -> sourceEnabled(SOURCE_CHAT) || sourceEnabled(SOURCE_GAME_MESSAGE));
+    @SettingId("chat_receive_patterns") @SettingPicker(PickerMode.TEXT) private final SetValue chatReceivePatterns = new SetValue("pvpcd_chat_receive_patterns", PvpChatParser.defaultReceivePatterns()).visibleWhen(() -> sourceEnabled(SOURCE_CHAT) || sourceEnabled(SOURCE_GAME_MESSAGE));
 
-    private final SetValue chatActivePatterns = visibleWhen(textList(
-            "pvpcd_chat_active_patterns",
-            "chat_active_patterns",
-            PickerMode.TEXT,
-            PvpChatParser.defaultActivePatterns()
-    ), () -> sourceEnabled(SOURCE_CHAT) || sourceEnabled(SOURCE_GAME_MESSAGE));
+    @SettingId("chat_active_patterns") @SettingPicker(PickerMode.TEXT) private final SetValue chatActivePatterns = new SetValue("pvpcd_chat_active_patterns", PvpChatParser.defaultActivePatterns()).visibleWhen(() -> sourceEnabled(SOURCE_CHAT) || sourceEnabled(SOURCE_GAME_MESSAGE));
 
-    private final SetValue chatExitPatterns = visibleWhen(textList(
-            "pvpcd_chat_exit_patterns",
-            "chat_exit_patterns",
-            PickerMode.TEXT,
-            PvpChatParser.defaultExitPatterns()
-    ), () -> sourceEnabled(SOURCE_CHAT) || sourceEnabled(SOURCE_GAME_MESSAGE));
+    @SettingId("chat_exit_patterns") @SettingPicker(PickerMode.TEXT) private final SetValue chatExitPatterns = new SetValue("pvpcd_chat_exit_patterns", PvpChatParser.defaultExitPatterns()).visibleWhen(() -> sourceEnabled(SOURCE_CHAT) || sourceEnabled(SOURCE_GAME_MESSAGE));
 
-    private final SetValue overlayActivePatterns = visibleWhen(textList(
-            "pvpcd_overlay_active_patterns",
-            "overlay_active_patterns",
-            PickerMode.TEXT,
-            PvpOverlayParser.defaultActivePatterns()
-    ), () -> sourceEnabled(SOURCE_OVERLAY));
+    @SettingId("overlay_active_patterns") @SettingPicker(PickerMode.TEXT) private final SetValue overlayActivePatterns = new SetValue("pvpcd_overlay_active_patterns", PvpOverlayParser.defaultActivePatterns()).visibleWhen(() -> sourceEnabled(SOURCE_OVERLAY));
 
-    private final SetValue overlayExitPatterns = visibleWhen(textList(
-            "pvpcd_overlay_exit_patterns",
-            "overlay_exit_patterns",
-            PickerMode.TEXT,
-            PvpOverlayParser.defaultExitPatterns()
-    ), () -> sourceEnabled(SOURCE_OVERLAY));
+    @SettingId("overlay_exit_patterns") @SettingPicker(PickerMode.TEXT) private final SetValue overlayExitPatterns = new SetValue("pvpcd_overlay_exit_patterns", PvpOverlayParser.defaultExitPatterns()).visibleWhen(() -> sourceEnabled(SOURCE_OVERLAY));
 
-    private final SetValue tabActivePatterns = visibleWhen(textList(
-            "pvpcd_tab_active_patterns",
-            "tab_active_patterns",
-            PickerMode.TEXT,
-            PvpOverlayParser.defaultActivePatterns()
-    ), () -> sourceEnabled(SOURCE_TAB));
+    @SettingId("tab_active_patterns") @SettingPicker(PickerMode.TEXT) private final SetValue tabActivePatterns = new SetValue("pvpcd_tab_active_patterns", PvpOverlayParser.defaultActivePatterns()).visibleWhen(() -> sourceEnabled(SOURCE_TAB));
 
-    private final SetValue tabExitPatterns = visibleWhen(textList(
-            "pvpcd_tab_exit_patterns",
-            "tab_exit_patterns",
-            PickerMode.TEXT,
-            PvpOverlayParser.defaultExitPatterns()
-    ), () -> sourceEnabled(SOURCE_TAB));
+    @SettingId("tab_exit_patterns") @SettingPicker(PickerMode.TEXT) private final SetValue tabExitPatterns = new SetValue("pvpcd_tab_exit_patterns", PvpOverlayParser.defaultExitPatterns()).visibleWhen(() -> sourceEnabled(SOURCE_TAB));
 
     /**
      * Off by default. Server-provided vanilla item cooldown packets must remain the primary flow.
      * Enable only for servers that lock items without sending cooldown data.
      */
-    private final BooleanValue localRulesEnabled = bool("pvpcd_local_rules", "local_rules", false);
+    @SettingId("local_rules") private final BooleanValue localRulesEnabled = new BooleanValue("pvpcd_local_rules", false);
 
     /**
      * Object-shaped per-item local cooldown rules. Rendered by CooldownRulesSetting.
      */
-    private final ItemCooldownRulesValue itemRules = new ItemCooldownRulesValue(
+    @SettingId("cooldown_rules") private final ItemCooldownRulesValue itemRules = new ItemCooldownRulesValue(
             "pvpcd_item_rules",
             defaultItemRules()
-    );
-
-    {
-        setting(SettingDef.cooldownRules("cooldown_rules", itemRules).visibleWhen(localRulesEnabled::get));
-    }
+    ).visibleWhen(localRulesEnabled::get);
 
     private static List<BooleanGroupValue.Member> defaultStateSources() {
         return List.of(SOURCE_CHAT, SOURCE_GAME_MESSAGE, SOURCE_OVERLAY, SOURCE_TAB);

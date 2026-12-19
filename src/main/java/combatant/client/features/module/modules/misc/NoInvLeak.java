@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.misc;
 
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
@@ -36,11 +37,11 @@ public final class NoInvLeak extends Module {
 
     public static final String MASK = "hidden";
 
-    private final BooleanValue hideContainers = bool("hide_containers", true);
-    private final BooleanValue hideOwnInventory = bool("hide_own_inventory", false);
-    private final BooleanValue hideTooltips = bool("hide_tooltips", true);
-    private final BooleanValue placeholder = bool("placeholder", true);
-    private final BooleanValue hideAddress = bool("hide_server_address", true);
+    @SettingId private final BooleanValue hideContainers = new BooleanValue("hide_containers", true);
+    @SettingId private final BooleanValue hideOwnInventory = new BooleanValue("hide_own_inventory", false);
+    @SettingId private final BooleanValue hideTooltips = new BooleanValue("hide_tooltips", true);
+    @SettingId private final BooleanValue placeholder = new BooleanValue("placeholder", true);
+    @SettingId private final BooleanValue hideAddress = new BooleanValue("hide_server_address", true);
 
     private String cachedHost = "";
     private Pattern cachedPattern;

@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.visuals.brewviewer;
 
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
@@ -64,8 +65,8 @@ public final class BrewViewer extends Module implements WorldRenderContributions
     private static final double RADIUS = 1.05;
     private static final WorldUiPresentationService.Policy PRESENTATION = WorldUiPresentationService.Policy.defaults();
     private final Minecraft mc = Minecraft.getInstance();
-    private final NumberValue<Integer> maxDistance = num("max_distance", 6, 2, 12);
-    private final BooleanValue showResult = bool("show_result", true);
+    @SettingId private final NumberValue<Integer> maxDistance = new NumberValue<Integer>("max_distance", 6, 2, 12);
+    @SettingId private final BooleanValue showResult = new BooleanValue("show_result", true);
     private final BrewStandCache cache = new BrewStandCache();
     private ClientLevel level;
     private LocalPlayer player;

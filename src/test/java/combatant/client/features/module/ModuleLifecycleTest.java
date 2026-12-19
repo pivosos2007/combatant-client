@@ -187,6 +187,13 @@ final class ModuleLifecycleTest {
         }
     }
 
+    @SuppressWarnings("unchecked")
+    private static java.util.List<Object> declaredDefs(Module module) throws Exception {
+        var field = Module.class.getDeclaredField("declaredSettingDefs");
+        field.setAccessible(true);
+        return (java.util.List<Object>) field.get(module);
+    }
+
     @Test
     void atomicScanAnnotatedSettingsRejectsDuplicatePersistedKeyWithZeroPartialRegistrations() throws Exception {
         DuplicateKeyAnnotatedModule module = new DuplicateKeyAnnotatedModule();
@@ -195,7 +202,8 @@ final class ModuleLifecycleTest {
 
         var ex = assertThrows(java.lang.reflect.InvocationTargetException.class, () -> scan.invoke(module));
         assertTrue(ex.getCause() instanceof IllegalStateException);
-        assertNull(module.getConfigValue("shared_key"));
+        assertTrue(declaredDefs(module).isEmpty());
+        assertFalse(module.first.owner() != null || module.second.owner() != null);
     }
 
     @ModuleInfo(id = "test_bind_rollback_module", displayName = "Test Bind Rollback", category = ModuleCategory.MISC)
@@ -222,8 +230,7 @@ final class ModuleLifecycleTest {
             assertFalse(module.first.isAttached());
             assertFalse(module.colliding.isAttached());
             assertTrue(combatant.client.input.CombatantInput.bindings().canReplaceOwned(new Object(), firstId));
-            assertNull(module.getConfigValue("first_action"));
-            assertNull(module.getConfigValue("colliding_action"));
+            assertTrue(declaredDefs(module).isEmpty());
         } finally {
             blocker.detach();
             module.first.detach();

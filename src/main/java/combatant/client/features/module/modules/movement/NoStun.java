@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.movement;
+import combatant.client.config.SettingId;
 import java.util.List;
 import combatant.client.config.values.BooleanGroupValue;
 
@@ -86,22 +87,20 @@ public class NoStun extends Module {
     private static final BooleanGroupValue.Member DEBUFF_SLOWNESS = BooleanGroupValue.Member.of("slowness", true);
     private static final BooleanGroupValue.Member DEBUFF_BLINDNESS = BooleanGroupValue.Member.of("blindness", true);
     private final Minecraft mc = Minecraft.getInstance();
-    private final EnumValue<Mode> mode =
-            enumSetting("noStunMode", SETTING_MODE, Mode.NORMAL, Mode.values());
-    private final BooleanGroupValue functions =
-            group("noStunFunctions", SETTING_FUNCTIONS, defaultFunctions());
-    private final BooleanGroupValue envBlocks =
-            visibleWhen(group("noStunEnvBlocks", SETTING_ENV_BLOCKS, defaultEnvBlocks()), () -> functions.get(FN_ENV_BLOCKS));
-    private final NumberValue<Double> vulcan297WebRatio =
-            visibleWhen(num("noStunVulcan297WebRatio", SETTING_VULCAN_WEB_RATIO, 0.35, 0.0, 1.0),
-                    () -> functions.get(FN_ENV_BLOCKS) && envBlocks.get(ENV_WEB) && isVulcan297());
-    private final NumberValue<Double> vulcan297SoulSandRatio =
-            visibleWhen(num("noStunVulcan297SoulSandRatio", SETTING_VULCAN_SOUL_RATIO, 0.35, 0.0, 1.0),
-                    () -> functions.get(FN_ENV_BLOCKS) && envBlocks.get(ENV_SOUL) && isVulcan297());
-    private final BooleanGroupValue debuffs =
-            visibleWhen(group("noStunDebuffs", SETTING_DEBUFFS, defaultDebuffs()), () -> functions.get(FN_DEBUFFS));
-    private final NumberValue<Double> eatSpeed =
-            visibleWhen(num("noStunEatSpeed", SETTING_EAT_SPEED, 0.0, 0.0, 1.0), () -> functions.get(FN_USE_SPEED));
+    @SettingId(SETTING_MODE) private final EnumValue<Mode> mode =
+            new EnumValue<>("noStunMode", Mode.NORMAL, Mode.values());
+    @SettingId(SETTING_FUNCTIONS) private final BooleanGroupValue functions =
+            new BooleanGroupValue("noStunFunctions", defaultFunctions());
+    @SettingId(SETTING_ENV_BLOCKS) private final BooleanGroupValue envBlocks =
+            new BooleanGroupValue("noStunEnvBlocks", defaultEnvBlocks()).visibleWhen(() -> functions.get(FN_ENV_BLOCKS));
+    @SettingId(SETTING_VULCAN_WEB_RATIO) private final NumberValue<Double> vulcan297WebRatio =
+            new NumberValue<Double>("noStunVulcan297WebRatio", 0.35, 0.0, 1.0).visibleWhen(() -> functions.get(FN_ENV_BLOCKS) && envBlocks.get(ENV_WEB) && isVulcan297());
+    @SettingId(SETTING_VULCAN_SOUL_RATIO) private final NumberValue<Double> vulcan297SoulSandRatio =
+            new NumberValue<Double>("noStunVulcan297SoulSandRatio", 0.35, 0.0, 1.0).visibleWhen(() -> functions.get(FN_ENV_BLOCKS) && envBlocks.get(ENV_SOUL) && isVulcan297());
+    @SettingId(SETTING_DEBUFFS) private final BooleanGroupValue debuffs =
+            new BooleanGroupValue("noStunDebuffs", defaultDebuffs()).visibleWhen(() -> functions.get(FN_DEBUFFS));
+    @SettingId(SETTING_EAT_SPEED) private final NumberValue<Double> eatSpeed =
+            new NumberValue<Double>("noStunEatSpeed", 0.0, 0.0, 1.0).visibleWhen(() -> functions.get(FN_USE_SPEED));
     private double vulcan297WebBudget;
     private int vulcan297LastWebChargeAge = -1;
     private int vulcan297LastWebDecayAge = -1;

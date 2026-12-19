@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.player;
 
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.CrosshairTargetUpdateEvent;
@@ -29,7 +30,7 @@ import combatant.client.features.module.modules.combat.KillAura;
         category = ModuleCategory.PLAYER, subcategory = ModuleSubcategory.AUTOMATION,
         description = "module.nointeract.description")
 public final class NoInteract extends Module {
-    private final BooleanValue onlyKillAura = bool("only_kill_aura", true);
+    @SettingId private final BooleanValue onlyKillAura = new BooleanValue("only_kill_aura", true);
 
     @EventHandler(priority = -20000)
     private void onCrosshairTarget(CrosshairTargetUpdateEvent event) {

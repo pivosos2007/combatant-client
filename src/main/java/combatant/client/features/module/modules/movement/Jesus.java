@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.movement;
+import combatant.client.config.SettingId;
 import combatant.client.config.CommonSetting;
 
 import combatant.client.config.values.BooleanValue;
@@ -55,14 +56,11 @@ public final class Jesus extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    @CommonSetting("mode") private final EnumValue<Mode> mode =
-            enumSetting("jesusMode", "mode", Mode.SOLID, Mode.values());
-    private final BooleanValue lava = visibleWhen(bool("jesusLava", "lava", false),
-            () -> mode.get() != Mode.VULCAN_297);
-    private final NumberValue<Double> lift = visibleWhen(num("jesusLift", "lift", 0.12D, 0.02D, 0.5D),
-            () -> mode.get() == Mode.SOLID || mode.get() == Mode.DOLPHIN);
-    private final NumberValue<Integer> hopDelay = visibleWhen(num("jesusHopDelay", "hop_delay", 4, 1, 20),
-            () -> mode.get() == Mode.STEP);
+    @CommonSetting("mode") @SettingId("mode") private final EnumValue<Mode> mode =
+            new EnumValue<>("jesusMode", Mode.SOLID, Mode.values());
+    @SettingId("lava") private final BooleanValue lava = new BooleanValue("jesusLava", false).visibleWhen(() -> mode.get() != Mode.VULCAN_297);
+    @SettingId("lift") private final NumberValue<Double> lift = new NumberValue<Double>("jesusLift", 0.12D, 0.02D, 0.5D).visibleWhen(() -> mode.get() == Mode.SOLID || mode.get() == Mode.DOLPHIN);
+    @SettingId("hop_delay") private final NumberValue<Integer> hopDelay = new NumberValue<Integer>("jesusHopDelay", 4, 1, 20).visibleWhen(() -> mode.get() == Mode.STEP);
 
     private final Vulcan297JesusController vulcanController = new Vulcan297JesusController();
     private final AtomicBoolean correctionPending = new AtomicBoolean();

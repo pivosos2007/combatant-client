@@ -9,6 +9,7 @@
 
 package combatant.client.features.module.modules.movement;
 
+import combatant.client.config.SettingId;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -57,24 +58,24 @@ import combatant.client.util.player.inventory.InventorySwapRequest;
         description = "module.phase.description")
 public class Phase extends Module {
 
-    private final EnumValue<Mode> mode =
-            enumSetting("mode", "mode", Mode.VANILLA, Mode.values());
-    private final BooleanValue silent =
-            visibleWhen(bool("silent", false), () -> mode.get() == Mode.BREAK_ASSIST);
-    private final BooleanValue waitBreak =
-            visibleWhen(bool("wait_break", true), () -> mode.get() == Mode.BREAK_ASSIST);
-    private final NumberValue<Integer> afterBreak =
-            visibleWhen(num("break_timeout", 4, 1, 20), () -> mode.get() == Mode.BREAK_ASSIST && waitBreak.get());
-    private final BooleanValue onlyOnGround =
-            visibleWhen(bool("only_on_ground", false), () -> mode.get() == Mode.PEARL);
-    private final BooleanValue autoDisable =
-            visibleWhen(bool("auto_disable", false), () -> mode.get() == Mode.PEARL);
-    private final NumberValue<Integer> afterPearl =
-            visibleWhen(num("pearl_timeout", 0, 0, 60), () -> mode.get() == Mode.PEARL);
-    private final NumberValue<Float> pitch =
-            visibleWhen(num("pitch", 80f, 0f, 90f), () -> mode.get() == Mode.PEARL);
-    private final BooleanValue strict =
-            visibleWhen(bool("strict", false), () -> mode.get() == Mode.FORCE_MINE);
+    @SettingId("mode") private final EnumValue<Mode> mode =
+            new EnumValue<>("mode", Mode.VANILLA, Mode.values());
+    @SettingId private final BooleanValue silent =
+            new BooleanValue("silent", false).visibleWhen(() -> mode.get() == Mode.BREAK_ASSIST);
+    @SettingId private final BooleanValue waitBreak =
+            new BooleanValue("wait_break", true).visibleWhen(() -> mode.get() == Mode.BREAK_ASSIST);
+    @SettingId private final NumberValue<Integer> afterBreak =
+            new NumberValue<Integer>("break_timeout", 4, 1, 20).visibleWhen(() -> mode.get() == Mode.BREAK_ASSIST && waitBreak.get());
+    @SettingId private final BooleanValue onlyOnGround =
+            new BooleanValue("only_on_ground", false).visibleWhen(() -> mode.get() == Mode.PEARL);
+    @SettingId private final BooleanValue autoDisable =
+            new BooleanValue("auto_disable", false).visibleWhen(() -> mode.get() == Mode.PEARL);
+    @SettingId private final NumberValue<Integer> afterPearl =
+            new NumberValue<Integer>("pearl_timeout", 0, 0, 60).visibleWhen(() -> mode.get() == Mode.PEARL);
+    @SettingId private final NumberValue<Float> pitch =
+            new NumberValue<Float>("pitch", 80f, 0f, 90f).visibleWhen(() -> mode.get() == Mode.PEARL);
+    @SettingId private final BooleanValue strict =
+            new BooleanValue("strict", false).visibleWhen(() -> mode.get() == Mode.FORCE_MINE);
     public int clipTimer;
     public int afterPearlTime;
     private boolean pearlQueued;

@@ -10,6 +10,7 @@ package combatant.client.addon;
 import combatant.client.api.v0.module.CombatantModuleExtension;
 import combatant.client.api.v0.module.ModuleExtensionContext;
 import combatant.client.config.SettingDef;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.ModeValue;
 import combatant.client.features.module.Module;
@@ -46,19 +47,19 @@ final class AddonLifecycleTest {
     @ModuleInfo(id = "test_addon_transactional_target", displayName = "Test Transactional Extension",
             category = ModuleCategory.MISC)
     private static final class TransactionalTargetModule extends Module {
-        private final ModeValue mode = mode("test_addon_mode", "A", "A");
+        @SettingId("test_addon_mode") private final ModeValue mode = new ModeValue("test_addon_mode", "A", "A");
     }
 
     @ModuleInfo(id = "test_addon_registered_target", displayName = "Test Registered Extension",
             category = ModuleCategory.MISC)
     private static final class RegisteredTargetModule extends Module {
-        private final ModeValue mode = mode("test_addon_registered_mode", "A", "A");
+        @SettingId("test_addon_registered_mode") private final ModeValue mode = new ModeValue("test_addon_registered_mode", "A", "A");
     }
 
     @ModuleInfo(id = "test_addon_removal_target", displayName = "Test Extension Removal",
             category = ModuleCategory.MISC)
     private static final class RemovalTargetModule extends Module {
-        private final ModeValue mode = mode("test_addon_removal_mode", "A", "A");
+        @SettingId("test_addon_removal_mode") private final ModeValue mode = new ModeValue("test_addon_removal_mode", "A", "A");
     }
 
     @BeforeEach

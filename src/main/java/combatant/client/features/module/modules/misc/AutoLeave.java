@@ -7,6 +7,8 @@
 
 package combatant.client.features.module.modules.misc;
 
+import combatant.client.config.SettingPicker;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.PickerMode;
 
 import combatant.client.config.values.BooleanValue;
@@ -55,21 +57,17 @@ public final class AutoLeave extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final BooleanValue healthTrigger = bool("autoLeaveHealth", "health_trigger", true);
-    private final NumberValue<Float> healthThreshold = visibleWhen(
-            num("autoLeaveHealthThreshold", "health_threshold", 6.0f, 1.0f, 20.0f), healthTrigger::get);
-    private final BooleanValue playerTrigger = bool("autoLeavePlayer", "player_trigger", false);
-    private final NumberValue<Float> playerDistance = visibleWhen(
-            num("autoLeavePlayerDistance", "player_distance", 32.0f, 2.0f, 128.0f), playerTrigger::get);
-    private final BooleanValue ignoreFriends = visibleWhen(
-            bool("autoLeaveIgnoreFriends", "ignore_friends", true), playerTrigger::get);
-    private final BooleanValue staffTrigger = bool("autoLeaveStaff", "staff_trigger", true);
-    private final BooleanValue chatTrigger = bool("autoLeaveChat", "chat_trigger", false);
-    private final SetValue chatKeywords = visibleWhen(
-            textList("autoLeaveChatKeywords", "chat_keywords", PickerMode.TEXT), chatTrigger::get);
-    private final ModeValue action = modeSetting("autoLeaveAction", "action", "disconnect", "disconnect", "hub", "spawn");
-    private final NumberValue<Integer> graceTicks = num("autoLeaveGraceTicks", "grace_ticks", 60, 0, 600);
-    private final BooleanValue disableAfter = bool("autoLeaveDisableAfter", "disable_after", true);
+    @SettingId("health_trigger") private final BooleanValue healthTrigger = new BooleanValue("autoLeaveHealth", true);
+    @SettingId("health_threshold") private final NumberValue<Float> healthThreshold = new NumberValue<Float>("autoLeaveHealthThreshold", 6.0f, 1.0f, 20.0f).visibleWhen(healthTrigger::get);
+    @SettingId("player_trigger") private final BooleanValue playerTrigger = new BooleanValue("autoLeavePlayer", false);
+    @SettingId("player_distance") private final NumberValue<Float> playerDistance = new NumberValue<Float>("autoLeavePlayerDistance", 32.0f, 2.0f, 128.0f).visibleWhen(playerTrigger::get);
+    @SettingId("ignore_friends") private final BooleanValue ignoreFriends = new BooleanValue("autoLeaveIgnoreFriends", true).visibleWhen(playerTrigger::get);
+    @SettingId("staff_trigger") private final BooleanValue staffTrigger = new BooleanValue("autoLeaveStaff", true);
+    @SettingId("chat_trigger") private final BooleanValue chatTrigger = new BooleanValue("autoLeaveChat", false);
+    @SettingId("chat_keywords") @SettingPicker(PickerMode.TEXT) private final SetValue chatKeywords = new SetValue("autoLeaveChatKeywords").visibleWhen(chatTrigger::get);
+    @SettingId("action") private final ModeValue action = new ModeValue("autoLeaveAction", "disconnect", "disconnect", "hub", "spawn");
+    @SettingId("grace_ticks") private final NumberValue<Integer> graceTicks = new NumberValue<Integer>("autoLeaveGraceTicks", 60, 0, 600);
+    @SettingId("disable_after") private final BooleanValue disableAfter = new BooleanValue("autoLeaveDisableAfter", true);
 
     /** Chat lines arrive on the network thread; matches are handed to the tick thread through this field. */
     private volatile String pendingKeyword;

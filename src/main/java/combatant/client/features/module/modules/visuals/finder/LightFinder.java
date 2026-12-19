@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.visuals.finder;
 
+import combatant.client.config.SettingId;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.FluidTags;
@@ -45,12 +46,12 @@ public final class LightFinder extends ChunkFinderModule<LightFinder.Lit> {
     private static final int LAVA_REACH = 7;
     private static final int MAX_LAVA_SAMPLES = 256;
 
-    private final NumberValue<Integer> minY = num("min_y", -60, -64, 60);
-    private final NumberValue<Integer> maxY = num("max_y", 50, -40, 120);
-    private final NumberValue<Integer> minLight = num("min_light", 8, 1, 15);
-    private final NumberValue<Integer> minLitSpots = num("min_lit_spots", 5, 2, 60);
-    private final BooleanValue ignoreLava = bool("ignore_lava", true);
-    private final BooleanValue subZeroStrict = bool("sub_zero_strict", false);
+    @SettingId private final NumberValue<Integer> minY = new NumberValue<Integer>("min_y", -60, -64, 60);
+    @SettingId private final NumberValue<Integer> maxY = new NumberValue<Integer>("max_y", 50, -40, 120);
+    @SettingId private final NumberValue<Integer> minLight = new NumberValue<Integer>("min_light", 8, 1, 15);
+    @SettingId private final NumberValue<Integer> minLitSpots = new NumberValue<Integer>("min_lit_spots", 5, 2, 60);
+    @SettingId private final BooleanValue ignoreLava = new BooleanValue("ignore_lava", true);
+    @SettingId private final BooleanValue subZeroStrict = new BooleanValue("sub_zero_strict", false);
 
     public LightFinder() {
         super(4, "#40FFB000", "#FFFFB000", 2, 3000L);

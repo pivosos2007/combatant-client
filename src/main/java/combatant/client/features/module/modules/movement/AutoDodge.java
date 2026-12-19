@@ -12,6 +12,7 @@
  */
 
 package combatant.client.features.module.modules.movement;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanGroupValue;
 
 import combatant.client.util.screen.ClientScreen;
@@ -94,28 +95,28 @@ public final class AutoDodge extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final BooleanGroupValue threats = group("autododgeThreats", defaultThreats());
-    private final NumberValue<Double> range = num("autododgeRange", 24.0, 4.0, 96.0);
-    private final NumberValue<Integer> maxTicks = num("autododgeMaxTicks", 80, 10, 120);
-    private final NumberValue<Integer> maxThreats = num("autododgeMaxThreats", 24, 1, 96);
-    private final NumberValue<Double> dangerPadding =
-            num("autododgeDangerPadding", DEFAULT_DANGER_PADDING, 0.45, 3.0);
-    private final BooleanValue allowRotationChange = bool("autododgeAllowRotationChange", false);
-    private final BooleanValue allowJump =
-            visibleWhen(bool("autododgeAllowJump", true), allowRotationChange::get);
-    private final BooleanValue allowTimer = bool("autododgeAllowTimer", false);
-    private final NumberValue<Float> timerSpeed =
-            visibleWhen(num("autododgeTimerSpeed", 2.0f, 1.0f, 10.0f), allowTimer::get);
-    private final NumberValue<Integer> pathCheckTicks =
-            num("autododgePathCheckTicks", 5, 1, 12);
-    private final BooleanValue fallFailsafe = bool("autododgeFallFailsafe", true);
-    private final BooleanValue edgeSafeWalk =
-            visibleWhen(bool("autododgeEdgeSafeWalk", true), fallFailsafe::get);
-    private final NumberValue<Double> maxPredictedFallDamage =
-            visibleWhen(num("autododgeMaxPredictedFallDamage", 4.0, 0.0, 20.0), fallFailsafe::get);
-    private final BooleanValue ignoreOpenInventory = bool("autododgeIgnoreOpenInventory", true);
-    private final BooleanValue ignoreUsingItem = bool("autododgeIgnoreUsingItem", true);
-    private final BooleanValue ignoreScaffold = bool("autododgeIgnoreScaffold", true);
+    @SettingId private final BooleanGroupValue threats = new BooleanGroupValue("autododgeThreats", defaultThreats());
+    @SettingId private final NumberValue<Double> range = new NumberValue<Double>("autododgeRange", 24.0, 4.0, 96.0);
+    @SettingId private final NumberValue<Integer> maxTicks = new NumberValue<Integer>("autododgeMaxTicks", 80, 10, 120);
+    @SettingId private final NumberValue<Integer> maxThreats = new NumberValue<Integer>("autododgeMaxThreats", 24, 1, 96);
+    @SettingId private final NumberValue<Double> dangerPadding =
+            new NumberValue<Double>("autododgeDangerPadding", DEFAULT_DANGER_PADDING, 0.45, 3.0);
+    @SettingId private final BooleanValue allowRotationChange = new BooleanValue("autododgeAllowRotationChange", false);
+    @SettingId private final BooleanValue allowJump =
+            new BooleanValue("autododgeAllowJump", true).visibleWhen(allowRotationChange::get);
+    @SettingId private final BooleanValue allowTimer = new BooleanValue("autododgeAllowTimer", false);
+    @SettingId private final NumberValue<Float> timerSpeed =
+            new NumberValue<Float>("autododgeTimerSpeed", 2.0f, 1.0f, 10.0f).visibleWhen(allowTimer::get);
+    @SettingId private final NumberValue<Integer> pathCheckTicks =
+            new NumberValue<Integer>("autododgePathCheckTicks", 5, 1, 12);
+    @SettingId private final BooleanValue fallFailsafe = new BooleanValue("autododgeFallFailsafe", true);
+    @SettingId private final BooleanValue edgeSafeWalk =
+            new BooleanValue("autododgeEdgeSafeWalk", true).visibleWhen(fallFailsafe::get);
+    @SettingId private final NumberValue<Double> maxPredictedFallDamage =
+            new NumberValue<Double>("autododgeMaxPredictedFallDamage", 4.0, 0.0, 20.0).visibleWhen(fallFailsafe::get);
+    @SettingId private final BooleanValue ignoreOpenInventory = new BooleanValue("autododgeIgnoreOpenInventory", true);
+    @SettingId private final BooleanValue ignoreUsingItem = new BooleanValue("autododgeIgnoreUsingItem", true);
+    @SettingId private final BooleanValue ignoreScaffold = new BooleanValue("autododgeIgnoreScaffold", true);
 
     private boolean timerActive;
     private boolean dodgedThisTick;

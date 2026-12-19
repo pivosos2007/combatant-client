@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.config.SettingId;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
@@ -85,52 +86,45 @@ public class HitEffect extends Module implements WorldRenderContributions.PostEf
 
     // Legacy "particles" / "bubbles" modes deserialize as NONE; the independently
     // enabled particles toggle retains the old particles-only default.
-    private final EnumValue<EffectMode> effectMode =
-            enumSetting("hitEffectMode", SETTING_EFFECT_MODE, EffectMode.NONE, EffectMode.values());
-    private final BooleanValue hitParticlesEnabled = bool("hitEffectHitParticles", SETTING_HIT_PARTICLES, true);
-    private final ModeValue colorMode =
-            visibleWhen(modeSetting("hitEffectColorMode", SETTING_COLOR_MODE, "Theme",
-                    "Static", "Rainbow", "LightRainbow", "Sky", "Fade", "DoubleColor", "Analogous", "Theme"),
-                    this::usesColorSettings);
-    private final NumberValue<Integer> colorSpeed =
-            visibleWhen(num("hitEffectColorSpeed", SETTING_COLOR_SPEED, 18, 2, 54), this::usesColorSettings);
-    private final RGBAColorValue colorValue =
-            visibleWhen(color("hitEffectColor", SETTING_COLOR, "#FF8ED4FF"), this::usesColorSettings);
-    private final RGBAColorValue colorValue2 =
-            visibleWhen(color("hitEffectColor2", SETTING_COLOR2, "#FFFF7D9A"),
-                    () -> usesColorSettings() && usesSecondaryColor());
-    private final BooleanValue depthTest = visibleWhen(bool("hitEffectDepthTest", SETTING_DEPTH_TEST, true),
-            () -> isBlastMode() || hitParticlesEnabled.get());
-    private final BooleanValue onlyPlayers = bool("hitEffectOnlyPlayers", SETTING_ONLY_PLAYERS, true);
+    @SettingId(SETTING_EFFECT_MODE) private final EnumValue<EffectMode> effectMode =
+            new EnumValue<>("hitEffectMode", EffectMode.NONE, EffectMode.values());
+    @SettingId(SETTING_HIT_PARTICLES) private final BooleanValue hitParticlesEnabled = new BooleanValue("hitEffectHitParticles", true);
+    @SettingId(SETTING_COLOR_MODE) private final ModeValue colorMode =
+            new ModeValue("hitEffectColorMode", "Theme", "Static", "Rainbow", "LightRainbow", "Sky", "Fade", "DoubleColor", "Analogous", "Theme").visibleWhen(this::usesColorSettings);
+    @SettingId(SETTING_COLOR_SPEED) private final NumberValue<Integer> colorSpeed =
+            new NumberValue<Integer>("hitEffectColorSpeed", 18, 2, 54).visibleWhen(this::usesColorSettings);
+    @SettingId(SETTING_COLOR) private final RGBAColorValue colorValue =
+            new RGBAColorValue("hitEffectColor", "#FF8ED4FF").visibleWhen(this::usesColorSettings);
+    @SettingId(SETTING_COLOR2) private final RGBAColorValue colorValue2 =
+            new RGBAColorValue("hitEffectColor2", "#FFFF7D9A").visibleWhen(() -> usesColorSettings() && usesSecondaryColor());
+    @SettingId(SETTING_DEPTH_TEST) private final BooleanValue depthTest = new BooleanValue("hitEffectDepthTest", true).visibleWhen(() -> isBlastMode() || hitParticlesEnabled.get());
+    @SettingId(SETTING_ONLY_PLAYERS) private final BooleanValue onlyPlayers = new BooleanValue("hitEffectOnlyPlayers", true);
 
-    private final NumberValue<Float> bubbleStrength = visibleWhen(num("bubble_strength", 1.5f, 0.2f, 3.0f), this::isBubbleMode);
-    private final NumberValue<Float> bubbleSize = visibleWhen(num("bubble_size", 0.2f, 0.1f, 0.6f), this::isBubbleMode);
-    private final NumberValue<Integer> bubbleDuration = visibleWhen(num("bubble_duration", 1000, 300, 2000), this::isBubbleMode);
-    private final BooleanValue bubbleWarp = visibleWhen(bool("bubble_warp", false), this::isBubbleMode);
-    private final NumberValue<Float> bubbleWarpStrength = visibleWhen(num("bubble_warp_strength", 0.5f, 0.1f, 2.0f),
-            () -> isBubbleMode() && bubbleWarp.get());
-    private final NumberValue<Float> bubbleSaturation = visibleWhen(num("bubble_saturation", 1.0f, -1.0f, 1.0f), this::isBubbleMode);
-    private final BooleanValue bubbleTint = visibleWhen(bool("bubble_tint", true), this::isBubbleMode);
-    private final NumberValue<Integer> bubbleTintStrength = visibleWhen(num("bubble_tint_strength", 100, 0, 100),
-            () -> isBubbleMode() && bubbleTint.get());
+    @SettingId private final NumberValue<Float> bubbleStrength = new NumberValue<Float>("bubble_strength", 1.5f, 0.2f, 3.0f).visibleWhen(this::isBubbleMode);
+    @SettingId private final NumberValue<Float> bubbleSize = new NumberValue<Float>("bubble_size", 0.2f, 0.1f, 0.6f).visibleWhen(this::isBubbleMode);
+    @SettingId private final NumberValue<Integer> bubbleDuration = new NumberValue<Integer>("bubble_duration", 1000, 300, 2000).visibleWhen(this::isBubbleMode);
+    @SettingId private final BooleanValue bubbleWarp = new BooleanValue("bubble_warp", false).visibleWhen(this::isBubbleMode);
+    @SettingId private final NumberValue<Float> bubbleWarpStrength = new NumberValue<Float>("bubble_warp_strength", 0.5f, 0.1f, 2.0f).visibleWhen(() -> isBubbleMode() && bubbleWarp.get());
+    @SettingId private final NumberValue<Float> bubbleSaturation = new NumberValue<Float>("bubble_saturation", 1.0f, -1.0f, 1.0f).visibleWhen(this::isBubbleMode);
+    @SettingId private final BooleanValue bubbleTint = new BooleanValue("bubble_tint", true).visibleWhen(this::isBubbleMode);
+    @SettingId private final NumberValue<Integer> bubbleTintStrength = new NumberValue<Integer>("bubble_tint_strength", 100, 0, 100).visibleWhen(() -> isBubbleMode() && bubbleTint.get());
 
-    private final NumberValue<Integer> hitParticleCount =
-            visibleWhen(num("hitEffectParticleCount", SETTING_HIT_PARTICLE_COUNT, 18, 1, 80), hitParticlesEnabled::get);
-    private final NumberValue<Float> hitParticleSize =
-            visibleWhen(num("hitEffectParticleSize", SETTING_HIT_PARTICLE_SIZE, 0.105f, 0.04f, 0.4f), hitParticlesEnabled::get);
-    private final NumberValue<Integer> hitParticleLifeMs =
-            visibleWhen(num("hitEffectParticleLifeMs", SETTING_HIT_PARTICLE_LIFE, 1250, 250, 4500), hitParticlesEnabled::get);
-    private final EnumValue<ParticleTextureMode> hitParticleTexture =
-            visibleWhen(enumSetting("hitEffectParticleTexture", SETTING_HIT_PARTICLE_TEXTURE,
-                    ParticleTextureMode.RANDOM, ParticleTextureMode.values()), hitParticlesEnabled::get);
-    private final BooleanValue hitParticleRandomColor =
-            visibleWhen(bool("hitEffectParticleRandomColor", SETTING_HIT_PARTICLE_RANDOM_COLOR, false), hitParticlesEnabled::get);
-    private final NumberValue<Float> blastRadius =
-            visibleWhen(num("hitEffectBlastRadius", SETTING_BLAST_RADIUS, 8.0f, 1.0f, 16.0f), this::isBlastMode);
-    private final NumberValue<Integer> blastDurationMs =
-            visibleWhen(num("hitEffectBlastDuration", SETTING_BLAST_DURATION, 1000, 200, 4000), this::isBlastMode);
-    private final NumberValue<Float> blastStrength =
-            visibleWhen(num("hitEffectBlastStrength", SETTING_BLAST_STRENGTH, 0.5f, 0.1f, 2.0f), this::isBlastMode);
+    @SettingId(SETTING_HIT_PARTICLE_COUNT) private final NumberValue<Integer> hitParticleCount =
+            new NumberValue<Integer>("hitEffectParticleCount", 18, 1, 80).visibleWhen(hitParticlesEnabled::get);
+    @SettingId(SETTING_HIT_PARTICLE_SIZE) private final NumberValue<Float> hitParticleSize =
+            new NumberValue<Float>("hitEffectParticleSize", 0.105f, 0.04f, 0.4f).visibleWhen(hitParticlesEnabled::get);
+    @SettingId(SETTING_HIT_PARTICLE_LIFE) private final NumberValue<Integer> hitParticleLifeMs =
+            new NumberValue<Integer>("hitEffectParticleLifeMs", 1250, 250, 4500).visibleWhen(hitParticlesEnabled::get);
+    @SettingId(SETTING_HIT_PARTICLE_TEXTURE) private final EnumValue<ParticleTextureMode> hitParticleTexture =
+            new EnumValue<>("hitEffectParticleTexture", ParticleTextureMode.RANDOM, ParticleTextureMode.values()).visibleWhen(hitParticlesEnabled::get);
+    @SettingId(SETTING_HIT_PARTICLE_RANDOM_COLOR) private final BooleanValue hitParticleRandomColor =
+            new BooleanValue("hitEffectParticleRandomColor", false).visibleWhen(hitParticlesEnabled::get);
+    @SettingId(SETTING_BLAST_RADIUS) private final NumberValue<Float> blastRadius =
+            new NumberValue<Float>("hitEffectBlastRadius", 8.0f, 1.0f, 16.0f).visibleWhen(this::isBlastMode);
+    @SettingId(SETTING_BLAST_DURATION) private final NumberValue<Integer> blastDurationMs =
+            new NumberValue<Integer>("hitEffectBlastDuration", 1000, 200, 4000).visibleWhen(this::isBlastMode);
+    @SettingId(SETTING_BLAST_STRENGTH) private final NumberValue<Float> blastStrength =
+            new NumberValue<Float>("hitEffectBlastStrength", 0.5f, 0.1f, 2.0f).visibleWhen(this::isBlastMode);
 
     private final List<HitBubble> bubbles = new ArrayList<>();
     private ClientLevel bubbleLevel;

@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.misc;
 
+import combatant.client.config.SettingId;
 import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.GameTickEvent;
@@ -36,8 +37,8 @@ public final class AutoBreed extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final NumberValue<Double> range = num("autoBreedRange", "range", 4.5D, 2.0D, 6.0D);
-    private final NumberValue<Integer> delayTicks = num("autoBreedDelayTicks", "delay_ticks", 4, 1, 20);
+    @SettingId("range") private final NumberValue<Double> range = new NumberValue<Double>("autoBreedRange", 4.5D, 2.0D, 6.0D);
+    @SettingId("delay_ticks") private final NumberValue<Integer> delayTicks = new NumberValue<Integer>("autoBreedDelayTicks", 4, 1, 20);
 
     /** Love mode lasts 30 seconds. */
     private static final long LOVE_TICKS = 600L;

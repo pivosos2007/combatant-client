@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.visuals;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanGroupValue;
 import java.util.List;
 
@@ -43,20 +44,20 @@ public class TotemFX extends Module implements WorldRenderContributions.PostEffe
     private static final long ATTACK_ATTRIBUTION_WINDOW_MS = 1_250L;
     private static final long ATTACK_HISTORY_RETENTION_MS = 2_500L;
     private final Minecraft mc = Minecraft.getInstance();
-    private final BooleanGroupValue triggers = group("triggers", "triggers", List.of(OPTION_SELF, OPTION_ATTACKED))
+    @SettingId("triggers") private final BooleanGroupValue triggers = new BooleanGroupValue("triggers", List.of(OPTION_SELF, OPTION_ATTACKED))
             .legacyKey(OPTION_SELF, "totemFxSelfPop")
             .legacyKey(OPTION_ATTACKED, "totemFxAttackedPop");
-    private final NumberValue<Float> burstScale = num("totemFxBurstScale", "burst_scale", 1.0f, 0.45f, 2.5f);
-    private final NumberValue<Integer> durationMs = num("totemFxDuration", "duration", 1100, 200, 5000);
-    private final NumberValue<Float> density = num("totemFxDensity", "density", 1.0f, 0.45f, 2.0f);
-    private final BooleanValue depthTest = bool("totemFxDepthTest", "depth_test", true);
-    private final NumberValue<Float> refraction = num("burst_refraction", 0.65f, 0.0f, 2.0f);
-    private final NumberValue<Float> radius = num("burst_radius", 5.0f, 2.0f, 12.0f);
-    private final BooleanValue spikes = bool("burst_spikes", false);
-    private final ModeValue colorMode = mode("color_mode", "Theme", "Theme", "Static", "Rainbow", "LightRainbow", "Sky", "Fade", "DoubleColor", "Analogous", "Relations");
-    private final RGBAColorValue primary = visibleWhen(color("color", "#FFFFFFFF"), () -> !"Theme".equals(colorMode.get()) && !"Relations".equals(colorMode.get()));
-    private final RGBAColorValue secondary = visibleWhen(color("color_2", "#FFFFFFFF"), () -> AnimatedRenderColors.usesSecondary(BurstColors.mode(colorMode.get())));
-    private final NumberValue<Integer> colorSpeed = visibleWhen(num("color_speed", 18, 2, 54), () -> !"Relations".equals(colorMode.get()) && AnimatedRenderColors.animated(BurstColors.mode(colorMode.get())));
+    @SettingId("burst_scale") private final NumberValue<Float> burstScale = new NumberValue<Float>("totemFxBurstScale", 1.0f, 0.45f, 2.5f);
+    @SettingId("duration") private final NumberValue<Integer> durationMs = new NumberValue<Integer>("totemFxDuration", 1100, 200, 5000);
+    @SettingId("density") private final NumberValue<Float> density = new NumberValue<Float>("totemFxDensity", 1.0f, 0.45f, 2.0f);
+    @SettingId("depth_test") private final BooleanValue depthTest = new BooleanValue("totemFxDepthTest", true);
+    @SettingId private final NumberValue<Float> refraction = new NumberValue<Float>("burst_refraction", 0.65f, 0.0f, 2.0f);
+    @SettingId private final NumberValue<Float> radius = new NumberValue<Float>("burst_radius", 5.0f, 2.0f, 12.0f);
+    @SettingId private final BooleanValue spikes = new BooleanValue("burst_spikes", false);
+    @SettingId private final ModeValue colorMode = new ModeValue("color_mode", "Theme", "Theme", "Static", "Rainbow", "LightRainbow", "Sky", "Fade", "DoubleColor", "Analogous", "Relations");
+    @SettingId private final RGBAColorValue primary = new RGBAColorValue("color", "#FFFFFFFF").visibleWhen(() -> !"Theme".equals(colorMode.get()) && !"Relations".equals(colorMode.get()));
+    @SettingId private final RGBAColorValue secondary = new RGBAColorValue("color_2", "#FFFFFFFF").visibleWhen(() -> AnimatedRenderColors.usesSecondary(BurstColors.mode(colorMode.get())));
+    @SettingId private final NumberValue<Integer> colorSpeed = new NumberValue<Integer>("color_speed", 18, 2, 54).visibleWhen(() -> !"Relations".equals(colorMode.get()) && AnimatedRenderColors.animated(BurstColors.mode(colorMode.get())));
     private final EnergyBurst burst = new EnergyBurst();
     private final Map<UUID, Long> recentLocalAttacks = new HashMap<>();
     private volatile ClientLevel stateLevel;

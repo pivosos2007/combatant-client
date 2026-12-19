@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.RGBAColorValue;
@@ -34,12 +35,12 @@ import net.minecraft.world.phys.Vec3;
         category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.ESP,
         description = "module.skeleton.description")
 public final class Skeleton extends Module implements WorldRenderContributions.Contributor, WorldRenderContributions.PlayerPoseDemand {
-    private final RGBAColorValue color = color("skeleton_color", "color", "#FFFFFFFF");
-    private final BooleanValue relationColor = bool("skeleton_relation_color", "relation_color", true);
-    private final NumberValue<Float> lineWidth = num("skeleton_line_width", "line_width", 1.5f, 0.5f, 6.0f);
-    private final NumberValue<Integer> maxDistance = num("skeleton_max_distance", "max_distance", 64, 8, 256);
-    private final BooleanValue throughWalls = bool("skeleton_through_walls", "through_walls", true);
-    private final BooleanValue showSelf = bool("skeleton_show_self", "show_self", false);
+    @SettingId("color") private final RGBAColorValue color = new RGBAColorValue("skeleton_color", "#FFFFFFFF");
+    @SettingId("relation_color") private final BooleanValue relationColor = new BooleanValue("skeleton_relation_color", true);
+    @SettingId("line_width") private final NumberValue<Float> lineWidth = new NumberValue<Float>("skeleton_line_width", 1.5f, 0.5f, 6.0f);
+    @SettingId("max_distance") private final NumberValue<Integer> maxDistance = new NumberValue<Integer>("skeleton_max_distance", 64, 8, 256);
+    @SettingId("through_walls") private final BooleanValue throughWalls = new BooleanValue("skeleton_through_walls", true);
+    @SettingId("show_self") private final BooleanValue showSelf = new BooleanValue("skeleton_show_self", false);
 
     @Override
     public boolean requiresPlayerPose() {

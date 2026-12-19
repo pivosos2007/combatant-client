@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.combat;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.TargetFilterValue;
 import combatant.client.config.CommonSetting;
 
@@ -65,51 +66,40 @@ public final class AimAssist extends Module {
     private static final float MANUAL_INPUT_EPSILON = 0.01f;
     private static final float ASSIST_RECOVERY_PER_TICK = 0.25f;
 
-    private final NumberValue<Float> range = num("range", 4.5f, 1.0f, 8.0f);
-    private final NumberValue<Float> fov = num("fov", 90.0f, 10.0f, 180.0f);
-    private final NumberValue<Float> maxTurnSpeed = num("max_turn_speed", 180.0f, 10.0f, 720.0f);
-    private final EnumValue<AimPoint> aimPoint = enumMode("aim_point", AimPoint.MULTIPOINT);
-    private final BooleanValue vertical = bool("vertical", true);
-    private final BooleanValue onlyWhileClicking = bool("only_while_clicking", false);
-    private final BooleanValue weaponOnly = bool("weapon_only", false);
-    private final BooleanValue pauseOnTarget = bool("pause_on_target", true);
-    private final BooleanValue stickyTarget = bool("sticky_target", true);
-    private final BooleanValue pauseWhileMining = bool("pause_while_mining", true);
-    private final NumberValue<Float> randomization = num("randomization", 0.3f, 0.0f, 1.0f);
-    private final NumberValue<Float> pointStickiness = visibleWhen(
-            num("point_stickiness", 0.7f, 0.0f, 1.0f), () -> aimPoint.get() == AimPoint.MULTIPOINT);
+    @SettingId private final NumberValue<Float> range = new NumberValue<Float>("range", 4.5f, 1.0f, 8.0f);
+    @SettingId private final NumberValue<Float> fov = new NumberValue<Float>("fov", 90.0f, 10.0f, 180.0f);
+    @SettingId private final NumberValue<Float> maxTurnSpeed = new NumberValue<Float>("max_turn_speed", 180.0f, 10.0f, 720.0f);
+    @SettingId private final EnumValue<AimPoint> aimPoint = new EnumValue<>("aim_point", AimPoint.MULTIPOINT, AimPoint.values());
+    @SettingId private final BooleanValue vertical = new BooleanValue("vertical", true);
+    @SettingId private final BooleanValue onlyWhileClicking = new BooleanValue("only_while_clicking", false);
+    @SettingId private final BooleanValue weaponOnly = new BooleanValue("weapon_only", false);
+    @SettingId private final BooleanValue pauseOnTarget = new BooleanValue("pause_on_target", true);
+    @SettingId private final BooleanValue stickyTarget = new BooleanValue("sticky_target", true);
+    @SettingId private final BooleanValue pauseWhileMining = new BooleanValue("pause_while_mining", true);
+    @SettingId private final NumberValue<Float> randomization = new NumberValue<Float>("randomization", 0.3f, 0.0f, 1.0f);
+    @SettingId private final NumberValue<Float> pointStickiness = new NumberValue<Float>("point_stickiness", 0.7f, 0.0f, 1.0f).visibleWhen(() -> aimPoint.get() == AimPoint.MULTIPOINT);
 
-    private final EnumValue<Smoothing> smoothing = enumMode("rotation_mode", Smoothing.SMART);
+    @SettingId private final EnumValue<Smoothing> smoothing = new EnumValue<>("rotation_mode", Smoothing.SMART, Smoothing.values());
     // Shared per-axis bounds, used by all three existing AngleSmooth processors.
     // These values are degrees per *tick*, not degrees per frame.
-    private final NumberValue<Float> yawMin = num("yaw_min", 4.0f, 0.1f, 45.0f);
-    private final NumberValue<Float> yawMax = num("yaw_max", 8.0f, 0.1f, 45.0f);
-    private final NumberValue<Float> pitchMin = num("pitch_min", 2.0f, 0.1f, 45.0f);
-    private final NumberValue<Float> pitchMax = num("pitch_max", 5.0f, 0.1f, 45.0f);
+    @SettingId private final NumberValue<Float> yawMin = new NumberValue<Float>("yaw_min", 4.0f, 0.1f, 45.0f);
+    @SettingId private final NumberValue<Float> yawMax = new NumberValue<Float>("yaw_max", 8.0f, 0.1f, 45.0f);
+    @SettingId private final NumberValue<Float> pitchMin = new NumberValue<Float>("pitch_min", 2.0f, 0.1f, 45.0f);
+    @SettingId private final NumberValue<Float> pitchMax = new NumberValue<Float>("pitch_max", 5.0f, 0.1f, 45.0f);
 
-    private final NumberValue<Float> sigmoidSteepness = visibleWhen(
-            num("sigmoid_steepness", 6.0f, 0.1f, 20.0f), () -> smoothing.get() == Smoothing.SIGMOID);
-    private final NumberValue<Float> sigmoidMidpoint = visibleWhen(
-            num("sigmoid_midpoint", 0.10f, 0.0f, 1.0f), () -> smoothing.get() == Smoothing.SIGMOID);
+    @SettingId private final NumberValue<Float> sigmoidSteepness = new NumberValue<Float>("sigmoid_steepness", 6.0f, 0.1f, 20.0f).visibleWhen(() -> smoothing.get() == Smoothing.SIGMOID);
+    @SettingId private final NumberValue<Float> sigmoidMidpoint = new NumberValue<Float>("sigmoid_midpoint", 0.10f, 0.0f, 1.0f).visibleWhen(() -> smoothing.get() == Smoothing.SIGMOID);
 
-    private final NumberValue<Float> smartSnapThreshold = visibleWhen(
-            num("smart_snap_threshold", 0.55f, 0.05f, 5.0f), () -> smoothing.get() == Smoothing.SMART);
-    private final NumberValue<Float> smartJitterYaw = visibleWhen(
-            num("smart_jitter_yaw", 0.25f, 0.0f, 3.0f), () -> smoothing.get() == Smoothing.SMART);
-    private final NumberValue<Float> smartJitterPitch = visibleWhen(
-            num("smart_jitter_pitch", 0.15f, 0.0f, 3.0f), () -> smoothing.get() == Smoothing.SMART);
-    private final BooleanValue smartDecelerate = visibleWhen(
-            bool("smart_decelerate", true), () -> smoothing.get() == Smoothing.SMART);
-    private final NumberValue<Float> smartDecelerateAngle = visibleWhen(
-            num("smart_decelerate_angle", 24.0f, 1.0f, 120.0f),
-            () -> smoothing.get() == Smoothing.SMART && smartDecelerate.get());
-    private final NumberValue<Float> smartDecelerateMin = visibleWhen(
-            num("smart_decelerate_min_factor", 0.23f, 0.05f, 1.0f),
-            () -> smoothing.get() == Smoothing.SMART && smartDecelerate.get());
+    @SettingId private final NumberValue<Float> smartSnapThreshold = new NumberValue<Float>("smart_snap_threshold", 0.55f, 0.05f, 5.0f).visibleWhen(() -> smoothing.get() == Smoothing.SMART);
+    @SettingId private final NumberValue<Float> smartJitterYaw = new NumberValue<Float>("smart_jitter_yaw", 0.25f, 0.0f, 3.0f).visibleWhen(() -> smoothing.get() == Smoothing.SMART);
+    @SettingId private final NumberValue<Float> smartJitterPitch = new NumberValue<Float>("smart_jitter_pitch", 0.15f, 0.0f, 3.0f).visibleWhen(() -> smoothing.get() == Smoothing.SMART);
+    @SettingId private final BooleanValue smartDecelerate = new BooleanValue("smart_decelerate", true).visibleWhen(() -> smoothing.get() == Smoothing.SMART);
+    @SettingId private final NumberValue<Float> smartDecelerateAngle = new NumberValue<Float>("smart_decelerate_angle", 24.0f, 1.0f, 120.0f).visibleWhen(() -> smoothing.get() == Smoothing.SMART && smartDecelerate.get());
+    @SettingId private final NumberValue<Float> smartDecelerateMin = new NumberValue<Float>("smart_decelerate_min_factor", 0.23f, 0.05f, 1.0f).visibleWhen(() -> smoothing.get() == Smoothing.SMART && smartDecelerate.get());
 
-    @CommonSetting("combat.priority") private final EnumValue<TargetingUtil.TargetPriority> priority = enumMode("priority", TargetingUtil.TargetPriority.ANGLE, TargetingUtil.TargetPriority.values());
-    private final TargetFilterValue targets =
-            targetFilters("targets", "targets", false);
+    @CommonSetting("combat.priority") @SettingId private final EnumValue<TargetingUtil.TargetPriority> priority = new EnumValue<>("priority", TargetingUtil.TargetPriority.ANGLE, TargetingUtil.TargetPriority.values());
+    @CommonSetting("target") @SettingId("targets") private final TargetFilterValue targets =
+            new TargetFilterValue("targets", false);
 
     private final LinearAngleSmooth linearSmooth = new LinearAngleSmooth(yawMin, yawMax, pitchMin, pitchMax);
     private final SigmoidAngleSmooth sigmoidSmooth = new SigmoidAngleSmooth(

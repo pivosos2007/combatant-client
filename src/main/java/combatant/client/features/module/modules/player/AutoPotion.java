@@ -7,6 +7,9 @@
 
 package combatant.client.features.module.modules.player;
 
+import combatant.client.config.BindSetting;
+import combatant.client.config.SettingPicker;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.PickerMode;
 
 import combatant.client.config.values.ActionBind;
@@ -82,36 +85,19 @@ public final class AutoPotion extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final EnumValue<Mode> mode = enumMode("autoPotionMode", Mode.AUTO, Mode.values());
-    private final SetValue potions = textList(
-            "autoPotionPotions",
-            "potions",
-            PickerMode.POTIONS,
-            defaultPotions()
-    );
-    private final ActionBind semiKey = bind("autoPotionSemiKey", "semi_key", "NONE", BindMode.PRESS)
+    @SettingId private final EnumValue<Mode> mode = new EnumValue<>("autoPotionMode", Mode.AUTO, Mode.values());
+    @SettingId("potions") @SettingPicker(PickerMode.POTIONS) private final SetValue potions = new SetValue("autoPotionPotions", defaultPotions());
+    @BindSetting @SettingId("semi_key") private final ActionBind semiKey = new ActionBind(new KeyBindValue("autoPotionSemiKey", "NONE"), BindMode.PRESS)
             .visibleWhen(() -> mode.get() == Mode.SEMI_AUTO);
-    private final NumberValue<Integer> refreshSeconds = visibleWhen(
-            num("autoPotionRefreshSeconds", "refresh_seconds", 10, 1, 120),
-            () -> mode.get() == Mode.AUTO
-    );
-    private final EnumValue<AutoTiming> autoTiming = visibleWhen(
-            enumSetting("autoPotionTiming", "timing", AutoTiming.SMART, AutoTiming.values()),
-            () -> mode.get() == Mode.AUTO
-    );
-    private final EnumValue<Preference> preference =
-            enumSetting("autoPotionPreference", "preference", Preference.BALANCED, Preference.values());
-    private final NumberValue<Float> healthThreshold = visibleWhen(
-            num("autoPotionHealthThreshold", "health_threshold", 12.0F, 2.0F, 20.0F),
-            this::hasHealingPotionSelected
-    );
-    private final BooleanValue warnings = bool("autoPotionWarnings", "warnings", true);
-    private final NumberValue<Integer> warningSeconds = visibleWhen(
-            num("autoPotionWarningSeconds", "warning_seconds", 15, 1, 120),
-            warnings::get
-    );
-    private final NumberValue<Integer> cooldownTicks =
-            num("autoPotionCooldownTicks", "cooldown_ticks", 12, 1, 40);
+    @SettingId("refresh_seconds") private final NumberValue<Integer> refreshSeconds = new NumberValue<Integer>("autoPotionRefreshSeconds", 10, 1, 120).visibleWhen(() -> mode.get() == Mode.AUTO);
+    @SettingId("timing") private final EnumValue<AutoTiming> autoTiming = new EnumValue<>("autoPotionTiming", AutoTiming.SMART, AutoTiming.values()).visibleWhen(() -> mode.get() == Mode.AUTO);
+    @SettingId("preference") private final EnumValue<Preference> preference =
+            new EnumValue<>("autoPotionPreference", Preference.BALANCED, Preference.values());
+    @SettingId("health_threshold") private final NumberValue<Float> healthThreshold = new NumberValue<Float>("autoPotionHealthThreshold", 12.0F, 2.0F, 20.0F).visibleWhen(this::hasHealingPotionSelected);
+    @SettingId("warnings") private final BooleanValue warnings = new BooleanValue("autoPotionWarnings", true);
+    @SettingId("warning_seconds") private final NumberValue<Integer> warningSeconds = new NumberValue<Integer>("autoPotionWarningSeconds", 15, 1, 120).visibleWhen(warnings::get);
+    @SettingId("cooldown_ticks") private final NumberValue<Integer> cooldownTicks =
+            new NumberValue<Integer>("autoPotionCooldownTicks", 12, 1, 40);
 
     private final List<PotionCandidate> pendingPotions = new ArrayList<>(6);
     private final Set<String> warnedPotions = new HashSet<>();

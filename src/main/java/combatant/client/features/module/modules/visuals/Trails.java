@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.config.SettingId;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import combatant.client.config.values.*;
@@ -127,140 +128,123 @@ public class Trails extends Module implements WorldRenderContributions.Contribut
     private final Random random = new Random();
     private final RigInstance trailRig = createTrailRig();
 
-    private final BooleanGroupValue visibility = group("visibility", "visibility", List.of(SETTING_ONLY_SELF, SETTING_HIDE_FIRST_PERSON))
+    @SettingId("visibility") private final BooleanGroupValue visibility = new BooleanGroupValue("visibility", List.of(SETTING_ONLY_SELF, SETTING_HIDE_FIRST_PERSON))
             .legacyKey(SETTING_ONLY_SELF, "trailsOnlySelf")
             .legacyKey(SETTING_HIDE_FIRST_PERSON, "trailsHideFirstPerson");
-    private final BooleanValue depthTest = bool("trailsDepthTest", SETTING_DEPTH_TEST, true);
-    private final BooleanValue glowSprites = bool("trailsGlowSprites", "glow_sprites", true);
-    private final ModeValue trailMode =
-            modeSetting("trailsTrailMode", SETTING_TRAIL_MODE, "Tail", "Tail", "Trail", "Energy", "Shards");
-    private final RGBAColorValue colorValue = color("trailsColor", SETTING_COLOR, "#8800FF00");
-    private final ModeValue colorMode =
-            modeSetting("trailsColorMode", SETTING_COLOR_MODE, "Static",
-                    "Static", "Rainbow", "LightRainbow", "Sky", "Fade", "DoubleColor", "Analogous", "Theme");
-    private final RGBAColorValue colorValue2 =
-            visibleWhen(color("trailsColor2", SETTING_COLOR_2, "#FF55FFFF"), this::usesSecondaryColor);
-    private final NumberValue<Integer> colorSpeed =
-            num("trailsColorSpeed", SETTING_COLOR_SPEED, 18, 2, 54);
-    private final NumberValue<Integer> lifeTimeTicks =
-            num("trailsLifeTimeTicks", SETTING_LIFE_TIME_TICKS, 10, 1, 40);
-    private final NumberValue<Float> trailScale =
-            visibleWhen(num("trailsScale", SETTING_SCALE, 0.95f, 0.25f, 2.4f), () -> isTailMode() || isEnergyMode());
-    private final NumberValue<Float> trailDown =
-            visibleWhen(num("trailsTrailDown", SETTING_TRAIL_DOWN, 0.5f, 0.0f, 2.0f), this::isTrailMode);
-    private final NumberValue<Float> trailHeight =
-            visibleWhen(num("trailsTrailHeight", SETTING_TRAIL_HEIGHT, 1.45f, 0.2f, 3.2f), this::isTrailMode);
-    private final NumberValue<Float> fxSpeed =
-            num("trailsFxSpeed", SETTING_FX_SPEED, 1.0f, 0.2f, 3.0f);
+    @SettingId(SETTING_DEPTH_TEST) private final BooleanValue depthTest = new BooleanValue("trailsDepthTest", true);
+    @SettingId("glow_sprites") private final BooleanValue glowSprites = new BooleanValue("trailsGlowSprites", true);
+    @SettingId(SETTING_TRAIL_MODE) private final ModeValue trailMode =
+            new ModeValue("trailsTrailMode", "Tail", "Tail", "Trail", "Energy", "Shards");
+    @SettingId(SETTING_COLOR) private final RGBAColorValue colorValue = new RGBAColorValue("trailsColor", "#8800FF00");
+    @SettingId(SETTING_COLOR_MODE) private final ModeValue colorMode =
+            new ModeValue("trailsColorMode", "Static", "Static", "Rainbow", "LightRainbow", "Sky", "Fade", "DoubleColor", "Analogous", "Theme");
+    @SettingId(SETTING_COLOR_2) private final RGBAColorValue colorValue2 =
+            new RGBAColorValue("trailsColor2", "#FF55FFFF").visibleWhen(this::usesSecondaryColor);
+    @SettingId(SETTING_COLOR_SPEED) private final NumberValue<Integer> colorSpeed =
+            new NumberValue<Integer>("trailsColorSpeed", 18, 2, 54);
+    @SettingId(SETTING_LIFE_TIME_TICKS) private final NumberValue<Integer> lifeTimeTicks =
+            new NumberValue<Integer>("trailsLifeTimeTicks", 10, 1, 40);
+    @SettingId(SETTING_SCALE) private final NumberValue<Float> trailScale =
+            new NumberValue<Float>("trailsScale", 0.95f, 0.25f, 2.4f).visibleWhen(() -> isTailMode() || isEnergyMode());
+    @SettingId(SETTING_TRAIL_DOWN) private final NumberValue<Float> trailDown =
+            new NumberValue<Float>("trailsTrailDown", 0.5f, 0.0f, 2.0f).visibleWhen(this::isTrailMode);
+    @SettingId(SETTING_TRAIL_HEIGHT) private final NumberValue<Float> trailHeight =
+            new NumberValue<Float>("trailsTrailHeight", 1.45f, 0.2f, 3.2f).visibleWhen(this::isTrailMode);
+    @SettingId(SETTING_FX_SPEED) private final NumberValue<Float> fxSpeed =
+            new NumberValue<Float>("trailsFxSpeed", 1.0f, 0.2f, 3.0f);
 
-    private final NumberValue<Float> energyShrink =
-            visibleWhen(num("trailsEnergyShrink", "energy_shrink", 0.35f, 0f, 1f), this::isEnergyMode);
-    private final NumberValue<Float> energySpread =
-            visibleWhen(num("trailsEnergySpread", "energy_spread", 1f, 0.9375f, 1.875f), this::isEnergyMode);
-    private final NumberValue<Float> energyRise =
-            visibleWhen(num("trailsEnergyRise", "energy_rise", -0.03125f, -0.75f, 0.75f), this::isEnergyMode);
-    private final BooleanValue energyGlow =
-            visibleWhen(bool("trailsEnergyGlow", "energy_glow", true), this::isEnergyMode);
+    @SettingId("energy_shrink") private final NumberValue<Float> energyShrink =
+            new NumberValue<Float>("trailsEnergyShrink", 0.35f, 0f, 1f).visibleWhen(this::isEnergyMode);
+    @SettingId("energy_spread") private final NumberValue<Float> energySpread =
+            new NumberValue<Float>("trailsEnergySpread", 1f, 0.9375f, 1.875f).visibleWhen(this::isEnergyMode);
+    @SettingId("energy_rise") private final NumberValue<Float> energyRise =
+            new NumberValue<Float>("trailsEnergyRise", -0.03125f, -0.75f, 0.75f).visibleWhen(this::isEnergyMode);
+    @SettingId("energy_glow") private final BooleanValue energyGlow =
+            new BooleanValue("trailsEnergyGlow", true).visibleWhen(this::isEnergyMode);
 
-    private final ModeValue shardSpawn = visibleWhen(modeSetting("trailsShardSpawn", "shard_spawn", "Shards", "Shards", "Lines", "Both"), this::isShardMode);
-    private final NumberValue<Float> shardLength = visibleWhen(num("trailsShardLength", "shard_length", 3f, 0f, 8f), this::isShardMode);
-    private final NumberValue<Integer> shardDensity = visibleWhen(num("trailsShardDensity", "shard_density", 6, 1, 10), this::isShardMode);
-    private final NumberValue<Float> shardOpacity = visibleWhen(num("trailsShardOpacity", "shard_opacity", 0.7f, 0.1f, 1f), this::isShardMode);
-    private final NumberValue<Integer> shardTint = visibleWhen(num("trailsShardTint", "shard_tint", 100, 0, 100), this::isShardMode);
-    private final NumberValue<Float> shardDistortion = visibleWhen(num("trailsShardDistortion", "shard_distortion", 1f, 0f, 3f), this::isShardMode);
-    private final NumberValue<Float> shardReflection = visibleWhen(num("trailsShardReflection", "shard_reflection", 0.4f, 0f, 1f), this::isShardMode);
-    private final BooleanValue shardSparks = visibleWhen(bool("trailsShardSparks", "shard_sparks", true), () -> isShardMode() && !"Lines".equals(shardSpawn.get()));
+    @SettingId("shard_spawn") private final ModeValue shardSpawn = new ModeValue("trailsShardSpawn", "Shards", "Shards", "Lines", "Both").visibleWhen(this::isShardMode);
+    @SettingId("shard_length") private final NumberValue<Float> shardLength = new NumberValue<Float>("trailsShardLength", 3f, 0f, 8f).visibleWhen(this::isShardMode);
+    @SettingId("shard_density") private final NumberValue<Integer> shardDensity = new NumberValue<Integer>("trailsShardDensity", 6, 1, 10).visibleWhen(this::isShardMode);
+    @SettingId("shard_opacity") private final NumberValue<Float> shardOpacity = new NumberValue<Float>("trailsShardOpacity", 0.7f, 0.1f, 1f).visibleWhen(this::isShardMode);
+    @SettingId("shard_tint") private final NumberValue<Integer> shardTint = new NumberValue<Integer>("trailsShardTint", 100, 0, 100).visibleWhen(this::isShardMode);
+    @SettingId("shard_distortion") private final NumberValue<Float> shardDistortion = new NumberValue<Float>("trailsShardDistortion", 1f, 0f, 3f).visibleWhen(this::isShardMode);
+    @SettingId("shard_reflection") private final NumberValue<Float> shardReflection = new NumberValue<Float>("trailsShardReflection", 0.4f, 0f, 1f).visibleWhen(this::isShardMode);
+    @SettingId("shard_sparks") private final BooleanValue shardSparks = new BooleanValue("trailsShardSparks", true).visibleWhen(() -> isShardMode() && !"Lines".equals(shardSpawn.get()));
 
-    private final NumberValue<Integer> colorPhase =
-            num("trailsColorPhase", SETTING_COLOR_PHASE, 0, 0, 360);
-    private final NumberValue<Integer> colorLengthSpread =
-            num("trailsColorLengthSpread", SETTING_COLOR_LENGTH_SPREAD, 180, -720, 720);
-    private final NumberValue<Integer> colorAgeSpread =
-            num("trailsColorAgeSpread", SETTING_COLOR_AGE_SPREAD, 90, -720, 720);
+    @SettingId(SETTING_COLOR_PHASE) private final NumberValue<Integer> colorPhase =
+            new NumberValue<Integer>("trailsColorPhase", 0, 0, 360);
+    @SettingId(SETTING_COLOR_LENGTH_SPREAD) private final NumberValue<Integer> colorLengthSpread =
+            new NumberValue<Integer>("trailsColorLengthSpread", 180, -720, 720);
+    @SettingId(SETTING_COLOR_AGE_SPREAD) private final NumberValue<Integer> colorAgeSpread =
+            new NumberValue<Integer>("trailsColorAgeSpread", 90, -720, 720);
 
-    private final BooleanValue particlesEnabled =
-            bool("trailsParticlesEnabled", SETTING_PARTICLES_ENABLED, false);
-    private final BooleanValue particlesHideFirstPerson =
-            visibleWhen(bool("trailsParticlesHideFirstPerson", SETTING_PARTICLES_HIDE_FIRST_PERSON, false), particlesEnabled::get);
-    private final BooleanGroupValue particleTriggers = visibleWhen(group("trailsParticleTriggers", SETTING_PARTICLE_TRIGGERS, List.of(OPTION_WALK, OPTION_JUMP, OPTION_PROJECTILE)), particlesEnabled::get);
-    private final NumberValue<Integer> particleWalkCount =
-            visibleWhen(num("trailsParticleWalkCount", SETTING_PARTICLE_WALK_COUNT, 3, 1, 8),
-                    () -> particlesEnabled.get() && particleTriggers.get(OPTION_WALK));
-    private final NumberValue<Integer> particleJumpCount =
-            visibleWhen(num("trailsParticleJumpCount", SETTING_PARTICLE_JUMP_COUNT, 12, 1, 30),
-                    () -> particlesEnabled.get() && particleTriggers.get(OPTION_JUMP));
-    private final NumberValue<Integer> particleProjectileCount =
-            visibleWhen(num("trailsParticleProjectileCount", SETTING_PARTICLE_PROJECTILE_COUNT, 3, 1, 10),
-                    () -> particlesEnabled.get() && particleTriggers.get(OPTION_PROJECTILE));
-    private final EnumValue<ParticleTextureMode> particleTexture =
-            visibleWhen(enumSetting("trailsParticleTexture", SETTING_PARTICLE_TEXTURE, ParticleTextureMode.BLOOM, ParticleTextureMode.values()),
-                    particlesEnabled::get);
-    private final BooleanValue particleRandomColor =
-            visibleWhen(bool("trailsParticleRandomColor", SETTING_PARTICLE_RANDOM_COLOR, false), particlesEnabled::get);
-    private final NumberValue<Float> particleSize =
-            visibleWhen(num("trailsParticleSize", SETTING_PARTICLE_SIZE, 0.12f, 0.04f, 0.4f), particlesEnabled::get);
-    private final NumberValue<Integer> particleLifeMs =
-            visibleWhen(num("trailsParticleLifeMs", SETTING_PARTICLE_LIFE, 1600, 200, 5000), particlesEnabled::get);
+    @SettingId(SETTING_PARTICLES_ENABLED) private final BooleanValue particlesEnabled =
+            new BooleanValue("trailsParticlesEnabled", false);
+    @SettingId(SETTING_PARTICLES_HIDE_FIRST_PERSON) private final BooleanValue particlesHideFirstPerson =
+            new BooleanValue("trailsParticlesHideFirstPerson", false).visibleWhen(particlesEnabled::get);
+    @SettingId(SETTING_PARTICLE_TRIGGERS) private final BooleanGroupValue particleTriggers = new BooleanGroupValue("trailsParticleTriggers", List.of(OPTION_WALK, OPTION_JUMP, OPTION_PROJECTILE)).visibleWhen(particlesEnabled::get);
+    @SettingId(SETTING_PARTICLE_WALK_COUNT) private final NumberValue<Integer> particleWalkCount =
+            new NumberValue<Integer>("trailsParticleWalkCount", 3, 1, 8).visibleWhen(() -> particlesEnabled.get() && particleTriggers.get(OPTION_WALK));
+    @SettingId(SETTING_PARTICLE_JUMP_COUNT) private final NumberValue<Integer> particleJumpCount =
+            new NumberValue<Integer>("trailsParticleJumpCount", 12, 1, 30).visibleWhen(() -> particlesEnabled.get() && particleTriggers.get(OPTION_JUMP));
+    @SettingId(SETTING_PARTICLE_PROJECTILE_COUNT) private final NumberValue<Integer> particleProjectileCount =
+            new NumberValue<Integer>("trailsParticleProjectileCount", 3, 1, 10).visibleWhen(() -> particlesEnabled.get() && particleTriggers.get(OPTION_PROJECTILE));
+    @SettingId(SETTING_PARTICLE_TEXTURE) private final EnumValue<ParticleTextureMode> particleTexture =
+            new EnumValue<>("trailsParticleTexture", ParticleTextureMode.BLOOM, ParticleTextureMode.values()).visibleWhen(particlesEnabled::get);
+    @SettingId(SETTING_PARTICLE_RANDOM_COLOR) private final BooleanValue particleRandomColor =
+            new BooleanValue("trailsParticleRandomColor", false).visibleWhen(particlesEnabled::get);
+    @SettingId(SETTING_PARTICLE_SIZE) private final NumberValue<Float> particleSize =
+            new NumberValue<Float>("trailsParticleSize", 0.12f, 0.04f, 0.4f).visibleWhen(particlesEnabled::get);
+    @SettingId(SETTING_PARTICLE_LIFE) private final NumberValue<Integer> particleLifeMs =
+            new NumberValue<Integer>("trailsParticleLifeMs", 1600, 200, 5000).visibleWhen(particlesEnabled::get);
 
     /* -----------------------------
      * GLASS VAPOR DROPLETS
      * ----------------------------- */
-    private final BooleanValue vaporEnabled = bool("trailsVaporEnabled", "vapor_enabled", false);
-    private final BooleanGroupValue vaporTargets = visibleWhen(group("trailsVaporTargets", "vapor_targets",
-            List.of(OPTION_SELF, OPTION_OTHERS)),
-            vaporEnabled::get);
-    private final BooleanGroupValue vaporRelations = visibleWhen(group("trailsVaporRelations", "vapor_relations",
-            List.of(OPTION_FRIENDS, OPTION_ENEMIES,
-                    OPTION_NEUTRAL, OPTION_STAFF)),
-            () -> vaporEnabled.get() && vaporTargets.get(OPTION_OTHERS));
-    private final BooleanValue vaporHideFirstPerson = visibleWhen(
-            bool("trailsVaporHideFirstPerson", "vapor_hide_first_person", false),
-            () -> vaporEnabled.get() && vaporTargets.get(OPTION_SELF));
-    private final NumberValue<Integer> vaporDistance =
-            visibleWhen(num("trailsVaporDistance", "vapor_distance", 48, 8, 96), vaporEnabled::get);
-    private final NumberValue<Integer> vaporPlayers =
-            visibleWhen(num("trailsVaporPlayers", "vapor_players", 8, 1, 8), vaporEnabled::get);
-    private final NumberValue<Integer> vaporBudget =
-            visibleWhen(num("trailsVaporBudget", "vapor_budget", 128, 16, WorldGlassVapor.MAX_DROPS), vaporEnabled::get);
-    private final NumberValue<Integer> vaporDensity =
-            visibleWhen(num("trailsVaporDensity", "vapor_density", 5, 1, 12), vaporEnabled::get);
-    private final NumberValue<Integer> vaporSpawnRate =
-            visibleWhen(num("trailsVaporSpawnRate", "vapor_spawn_rate", 14, 4, 30), vaporEnabled::get);
-    private final NumberValue<Float> vaporSize =
-            visibleWhen(num("trailsVaporSize", "vapor_size", 0.30f, 0.15f, 0.55f), vaporEnabled::get);
-    private final NumberValue<Float> vaporHeight =
-            visibleWhen(num("trailsVaporHeight", "vapor_rise_height", 1.6f, 0.6f, 3.0f), vaporEnabled::get);
-    private final NumberValue<Integer> vaporLifetime =
-            visibleWhen(num("trailsVaporLifetime", "vapor_lifetime", 1600, 900, 3000), vaporEnabled::get);
-    private final NumberValue<Float> vaporDrift =
-            visibleWhen(num("trailsVaporDrift", "vapor_drift", 1.0f, 0.0f, 2.0f), vaporEnabled::get);
-    private final BooleanValue vaporDepthTest =
-            visibleWhen(bool("trailsVaporDepthTest", "vapor_depth_test", true), vaporEnabled::get);
-    private final NumberValue<Float> vaporDistortion =
-            visibleWhen(num("trailsVaporDistortion", "vapor_distortion", 1.0f, 0.0f, 3.0f), vaporEnabled::get);
-    private final NumberValue<Float> vaporRipple =
-            visibleWhen(num("trailsVaporRipple", "vapor_ripple", 1.0f, 0.0f, 3.0f), vaporEnabled::get);
-    private final NumberValue<Float> vaporRim =
-            visibleWhen(num("trailsVaporRim", "vapor_rim", 0.7f, 0.0f, 1.5f), vaporEnabled::get);
-    private final NumberValue<Float> vaporChroma =
-            visibleWhen(num("trailsVaporChroma", "vapor_chroma", 0.35f, 0.0f, 1.0f), vaporEnabled::get);
-    private final NumberValue<Float> vaporReflection =
-            visibleWhen(num("trailsVaporReflection", "vapor_reflection", 0.0f, 0.0f, 1.0f), vaporEnabled::get);
-    private final NumberValue<Integer> vaporOpacity =
-            visibleWhen(num("trailsVaporOpacity", "vapor_opacity", 100, 0, 100), vaporEnabled::get);
-    private final NumberValue<Integer> vaporTint =
-            visibleWhen(num("trailsVaporTint", "vapor_tint", 45, 0, 100), vaporEnabled::get);
-    private final ModeValue vaporColorMode = visibleWhen(modeSetting("trailsVaporColorMode", "vapor_color_mode", "Theme",
-            "Theme", "Static", "Rainbow", "LightRainbow", "Sky", "Fade", "DoubleColor", "Analogous", "Relations"),
-            vaporEnabled::get);
-    private final RGBAColorValue vaporPrimary = visibleWhen(color("trailsVaporColor", "vapor_color", "#FFFFFFFF"),
-            () -> vaporEnabled.get() && !"Relations".equals(vaporColorMode.get()) && !"Theme".equals(vaporColorMode.get()));
-    private final RGBAColorValue vaporSecondary = visibleWhen(color("trailsVaporColor2", "vapor_color_2", "#FFFFFFFF"),
-            () -> vaporEnabled.get() && AnimatedRenderColors.usesSecondary(vaporAnimatedMode()));
-    private final NumberValue<Integer> vaporColorSpeed = visibleWhen(num("trailsVaporColorSpeed", "vapor_color_speed", 18, 2, 54),
-            () -> vaporEnabled.get() && AnimatedRenderColors.animated(vaporAnimatedMode()) && !"Relations".equals(vaporColorMode.get()));
-    private final NumberValue<Integer> vaporColorPhase = visibleWhen(num("trailsVaporColorPhase", "vapor_color_phase", 0, 0, 360),
-            () -> vaporEnabled.get() && AnimatedRenderColors.animated(vaporAnimatedMode()) && !"Relations".equals(vaporColorMode.get()));
+    @SettingId("vapor_enabled") private final BooleanValue vaporEnabled = new BooleanValue("trailsVaporEnabled", false);
+    @SettingId("vapor_targets") private final BooleanGroupValue vaporTargets = new BooleanGroupValue("trailsVaporTargets", List.of(OPTION_SELF, OPTION_OTHERS)).visibleWhen(vaporEnabled::get);
+    @SettingId("vapor_relations") private final BooleanGroupValue vaporRelations = new BooleanGroupValue("trailsVaporRelations", List.of(OPTION_FRIENDS, OPTION_ENEMIES,
+                    OPTION_NEUTRAL, OPTION_STAFF)).visibleWhen(() -> vaporEnabled.get() && vaporTargets.get(OPTION_OTHERS));
+    @SettingId("vapor_hide_first_person") private final BooleanValue vaporHideFirstPerson = new BooleanValue("trailsVaporHideFirstPerson", false).visibleWhen(() -> vaporEnabled.get() && vaporTargets.get(OPTION_SELF));
+    @SettingId("vapor_distance") private final NumberValue<Integer> vaporDistance =
+            new NumberValue<Integer>("trailsVaporDistance", 48, 8, 96).visibleWhen(vaporEnabled::get);
+    @SettingId("vapor_players") private final NumberValue<Integer> vaporPlayers =
+            new NumberValue<Integer>("trailsVaporPlayers", 8, 1, 8).visibleWhen(vaporEnabled::get);
+    @SettingId("vapor_budget") private final NumberValue<Integer> vaporBudget =
+            new NumberValue<Integer>("trailsVaporBudget", 128, 16, WorldGlassVapor.MAX_DROPS).visibleWhen(vaporEnabled::get);
+    @SettingId("vapor_density") private final NumberValue<Integer> vaporDensity =
+            new NumberValue<Integer>("trailsVaporDensity", 5, 1, 12).visibleWhen(vaporEnabled::get);
+    @SettingId("vapor_spawn_rate") private final NumberValue<Integer> vaporSpawnRate =
+            new NumberValue<Integer>("trailsVaporSpawnRate", 14, 4, 30).visibleWhen(vaporEnabled::get);
+    @SettingId("vapor_size") private final NumberValue<Float> vaporSize =
+            new NumberValue<Float>("trailsVaporSize", 0.30f, 0.15f, 0.55f).visibleWhen(vaporEnabled::get);
+    @SettingId("vapor_rise_height") private final NumberValue<Float> vaporHeight =
+            new NumberValue<Float>("trailsVaporHeight", 1.6f, 0.6f, 3.0f).visibleWhen(vaporEnabled::get);
+    @SettingId("vapor_lifetime") private final NumberValue<Integer> vaporLifetime =
+            new NumberValue<Integer>("trailsVaporLifetime", 1600, 900, 3000).visibleWhen(vaporEnabled::get);
+    @SettingId("vapor_drift") private final NumberValue<Float> vaporDrift =
+            new NumberValue<Float>("trailsVaporDrift", 1.0f, 0.0f, 2.0f).visibleWhen(vaporEnabled::get);
+    @SettingId("vapor_depth_test") private final BooleanValue vaporDepthTest =
+            new BooleanValue("trailsVaporDepthTest", true).visibleWhen(vaporEnabled::get);
+    @SettingId("vapor_distortion") private final NumberValue<Float> vaporDistortion =
+            new NumberValue<Float>("trailsVaporDistortion", 1.0f, 0.0f, 3.0f).visibleWhen(vaporEnabled::get);
+    @SettingId("vapor_ripple") private final NumberValue<Float> vaporRipple =
+            new NumberValue<Float>("trailsVaporRipple", 1.0f, 0.0f, 3.0f).visibleWhen(vaporEnabled::get);
+    @SettingId("vapor_rim") private final NumberValue<Float> vaporRim =
+            new NumberValue<Float>("trailsVaporRim", 0.7f, 0.0f, 1.5f).visibleWhen(vaporEnabled::get);
+    @SettingId("vapor_chroma") private final NumberValue<Float> vaporChroma =
+            new NumberValue<Float>("trailsVaporChroma", 0.35f, 0.0f, 1.0f).visibleWhen(vaporEnabled::get);
+    @SettingId("vapor_reflection") private final NumberValue<Float> vaporReflection =
+            new NumberValue<Float>("trailsVaporReflection", 0.0f, 0.0f, 1.0f).visibleWhen(vaporEnabled::get);
+    @SettingId("vapor_opacity") private final NumberValue<Integer> vaporOpacity =
+            new NumberValue<Integer>("trailsVaporOpacity", 100, 0, 100).visibleWhen(vaporEnabled::get);
+    @SettingId("vapor_tint") private final NumberValue<Integer> vaporTint =
+            new NumberValue<Integer>("trailsVaporTint", 45, 0, 100).visibleWhen(vaporEnabled::get);
+    @SettingId("vapor_color_mode") private final ModeValue vaporColorMode = new ModeValue("trailsVaporColorMode", "Theme", "Theme", "Static", "Rainbow", "LightRainbow", "Sky", "Fade", "DoubleColor", "Analogous", "Relations").visibleWhen(vaporEnabled::get);
+    @SettingId("vapor_color") private final RGBAColorValue vaporPrimary = new RGBAColorValue("trailsVaporColor", "#FFFFFFFF").visibleWhen(() -> vaporEnabled.get() && !"Relations".equals(vaporColorMode.get()) && !"Theme".equals(vaporColorMode.get()));
+    @SettingId("vapor_color_2") private final RGBAColorValue vaporSecondary = new RGBAColorValue("trailsVaporColor2", "#FFFFFFFF").visibleWhen(() -> vaporEnabled.get() && AnimatedRenderColors.usesSecondary(vaporAnimatedMode()));
+    @SettingId("vapor_color_speed") private final NumberValue<Integer> vaporColorSpeed = new NumberValue<Integer>("trailsVaporColorSpeed", 18, 2, 54).visibleWhen(() -> vaporEnabled.get() && AnimatedRenderColors.animated(vaporAnimatedMode()) && !"Relations".equals(vaporColorMode.get()));
+    @SettingId("vapor_color_phase") private final NumberValue<Integer> vaporColorPhase = new NumberValue<Integer>("trailsVaporColorPhase", 0, 0, 360).visibleWhen(() -> vaporEnabled.get() && AnimatedRenderColors.animated(vaporAnimatedMode()) && !"Relations".equals(vaporColorMode.get()));
 
     private static final int ENERGY_MAX_PLAYERS = 8;
     private static final int ENERGY_VERTEX_BUDGET = 250_000;

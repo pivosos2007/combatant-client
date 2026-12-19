@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.misc;
 
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.StringValue;
@@ -47,15 +48,15 @@ public final class AutoTpa extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final StringValue target = text("autoTpaTarget", "target", "");
-    private final StringValue command = text("autoTpaCommand", "command", "tpa");
-    private final NumberValue<Integer> intervalTicks =
-            num("autoTpaIntervalTicks", "interval_ticks", 400, 40, 6000);
-    private final NumberValue<Integer> maxAttempts = num("autoTpaMaxAttempts", "max_attempts", 0, 0, 500);
-    private final StringValue acceptPhrases =
-            text("autoTpaAcceptPhrases", "accept_phrases", "accepted,teleporting");
-    private final StringValue denyPhrases = text("autoTpaDenyPhrases", "deny_phrases", "denied,declined");
-    private final BooleanValue requireName = bool("autoTpaRequireName", "require_name", true);
+    @SettingId("target") private final StringValue target = new StringValue("autoTpaTarget", "");
+    @SettingId("command") private final StringValue command = new StringValue("autoTpaCommand", "tpa");
+    @SettingId("interval_ticks") private final NumberValue<Integer> intervalTicks =
+            new NumberValue<Integer>("autoTpaIntervalTicks", 400, 40, 6000);
+    @SettingId("max_attempts") private final NumberValue<Integer> maxAttempts = new NumberValue<Integer>("autoTpaMaxAttempts", 0, 0, 500);
+    @SettingId("accept_phrases") private final StringValue acceptPhrases =
+            new StringValue("autoTpaAcceptPhrases", "accepted,teleporting");
+    @SettingId("deny_phrases") private final StringValue denyPhrases = new StringValue("autoTpaDenyPhrases", "denied,declined");
+    @SettingId("require_name") private final BooleanValue requireName = new BooleanValue("autoTpaRequireName", true);
 
     private volatile boolean accepted;
     private volatile boolean denied;

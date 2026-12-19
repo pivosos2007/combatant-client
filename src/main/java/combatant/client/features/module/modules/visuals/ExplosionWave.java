@@ -5,6 +5,7 @@
  * Licensed under the GNU General Public License v3.0.
  */
 package combatant.client.features.module.modules.visuals;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanGroupValue;
 
 import combatant.client.config.values.BooleanValue;
@@ -37,22 +38,22 @@ public final class ExplosionWave extends Module implements WorldRenderContributi
     private static final BooleanGroupValue.Member OPTION_CHROMATIC = BooleanGroupValue.Member.of("chromatic", true);
     private static final BooleanGroupValue.Member OPTION_FLASH = BooleanGroupValue.Member.of("flash", true);
     private static final BooleanGroupValue.Member OPTION_SHAKE = BooleanGroupValue.Member.of("shake", true);
-    private final NumberValue<Integer> lifetime = num("lifetime", 2000, 600, 3000);
-    private final NumberValue<Float> radius = num("radius", 15.0f, 5.0f, 30.0f);
-    private final NumberValue<Float> distance = num("distance", 50.0f, 10.0f, 96.0f);
-    private final NumberValue<Float> distortion = num("distortion", 3.0f, 0.0f, 3.0f);
-    private final NumberValue<Integer> thickness = num("thickness", 25, 10, 60);
-    private final BooleanValue depthTest = bool("depth_test", true);
-    private final BooleanGroupValue effects = group("effects", "effects", List.of(OPTION_CHROMATIC, OPTION_FLASH, OPTION_SHAKE))
+    @SettingId private final NumberValue<Integer> lifetime = new NumberValue<Integer>("lifetime", 2000, 600, 3000);
+    @SettingId private final NumberValue<Float> radius = new NumberValue<Float>("radius", 15.0f, 5.0f, 30.0f);
+    @SettingId private final NumberValue<Float> distance = new NumberValue<Float>("distance", 50.0f, 10.0f, 96.0f);
+    @SettingId private final NumberValue<Float> distortion = new NumberValue<Float>("distortion", 3.0f, 0.0f, 3.0f);
+    @SettingId private final NumberValue<Integer> thickness = new NumberValue<Integer>("thickness", 25, 10, 60);
+    @SettingId private final BooleanValue depthTest = new BooleanValue("depth_test", true);
+    @SettingId("effects") private final BooleanGroupValue effects = new BooleanGroupValue("effects", List.of(OPTION_CHROMATIC, OPTION_FLASH, OPTION_SHAKE))
             .legacyKey(OPTION_CHROMATIC, "chromatic")
             .legacyKey(OPTION_FLASH, "flash")
             .legacyKey(OPTION_SHAKE, "shake");
-    private final NumberValue<Float> chromaticStrength = visibleWhen(num("chromatic_strength", 1.5f, 0.0f, 3.0f), () -> effects.get(OPTION_CHROMATIC));
-    private final NumberValue<Integer> flashStrength = visibleWhen(num("flash_strength", 50, 0, 100), () -> effects.get(OPTION_FLASH));
-    private final BooleanValue themeColor = visibleWhen(bool("theme_color", true), () -> effects.get(OPTION_FLASH));
-    private final RGBAColorValue flashColor = visibleWhen(color("flash_color", "#FFFFFFFF"), () -> effects.get(OPTION_FLASH) && !themeColor.get());
-    private final NumberValue<Float> shakeStrength = visibleWhen(num("shake_strength", 1.5f, 0.0f, 3.0f), () -> effects.get(OPTION_SHAKE));
-    private final NumberValue<Integer> shakeTime = visibleWhen(num("shake_time", 1000, 200, 1500), () -> effects.get(OPTION_SHAKE));
+    @SettingId private final NumberValue<Float> chromaticStrength = new NumberValue<Float>("chromatic_strength", 1.5f, 0.0f, 3.0f).visibleWhen(() -> effects.get(OPTION_CHROMATIC));
+    @SettingId private final NumberValue<Integer> flashStrength = new NumberValue<Integer>("flash_strength", 50, 0, 100).visibleWhen(() -> effects.get(OPTION_FLASH));
+    @SettingId private final BooleanValue themeColor = new BooleanValue("theme_color", true).visibleWhen(() -> effects.get(OPTION_FLASH));
+    @SettingId private final RGBAColorValue flashColor = new RGBAColorValue("flash_color", "#FFFFFFFF").visibleWhen(() -> effects.get(OPTION_FLASH) && !themeColor.get());
+    @SettingId private final NumberValue<Float> shakeStrength = new NumberValue<Float>("shake_strength", 1.5f, 0.0f, 3.0f).visibleWhen(() -> effects.get(OPTION_SHAKE));
+    @SettingId private final NumberValue<Integer> shakeTime = new NumberValue<Integer>("shake_time", 1000, 200, 1500).visibleWhen(() -> effects.get(OPTION_SHAKE));
     private final Minecraft mc = Minecraft.getInstance();
     private final ExplosionSignals signals = new ExplosionSignals();
     private final List<Wave> waves = new ArrayList<>();

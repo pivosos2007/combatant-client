@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.player;
 
+import combatant.client.config.SettingId;
 import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
@@ -44,16 +45,16 @@ import java.util.List;
 public final class Blink extends Module implements WorldRenderContributions.Contributor {
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final EnumValue<PacketMode> packetMode = enumSetting("blinkPacketMode", "packet_mode", PacketMode.MOVEMENT_ONLY, PacketMode.values());
-    private final NumberValue<Integer> limit = num("blinkLimit", "limit", 160, 10, 1000);
-    private final EnumValue<LimitAction> limitAction = enumSetting("blinkLimitAction", "limit_action", LimitAction.DISABLE, LimitAction.values());
-    private final BooleanValue pulse = bool("blinkPulse", "pulse", false);
-    private final NumberValue<Integer> pulseDelayMs = visibleWhen(num("blinkPulseDelayMs", "pulse_delay_ms", 500, 50, 5000), pulse::get);
-    private final BooleanValue cancelOnDisable = bool("blinkCancelOnDisable", "cancel_on_disable", false);
-    private final BooleanValue renderGhost = bool("blinkRenderGhost", "render_ghost", true);
-    private final BooleanValue renderTrail = bool("blinkRenderTrail", "render_trail", true);
-    private final RGBAColorValue fillColor = color("blinkFillColor", "fill_color", "#285A9C33");
-    private final RGBAColorValue lineColor = color("blinkLineColor", "line_color", "#55AAFFFF");
+    @SettingId("packet_mode") private final EnumValue<PacketMode> packetMode = new EnumValue<>("blinkPacketMode", PacketMode.MOVEMENT_ONLY, PacketMode.values());
+    @SettingId("limit") private final NumberValue<Integer> limit = new NumberValue<Integer>("blinkLimit", 160, 10, 1000);
+    @SettingId("limit_action") private final EnumValue<LimitAction> limitAction = new EnumValue<>("blinkLimitAction", LimitAction.DISABLE, LimitAction.values());
+    @SettingId("pulse") private final BooleanValue pulse = new BooleanValue("blinkPulse", false);
+    @SettingId("pulse_delay_ms") private final NumberValue<Integer> pulseDelayMs = new NumberValue<Integer>("blinkPulseDelayMs", 500, 50, 5000).visibleWhen(pulse::get);
+    @SettingId("cancel_on_disable") private final BooleanValue cancelOnDisable = new BooleanValue("blinkCancelOnDisable", false);
+    @SettingId("render_ghost") private final BooleanValue renderGhost = new BooleanValue("blinkRenderGhost", true);
+    @SettingId("render_trail") private final BooleanValue renderTrail = new BooleanValue("blinkRenderTrail", true);
+    @SettingId("fill_color") private final RGBAColorValue fillColor = new RGBAColorValue("blinkFillColor", "#285A9C33");
+    @SettingId("line_color") private final RGBAColorValue lineColor = new RGBAColorValue("blinkLineColor", "#55AAFFFF");
 
     private Vec3 startPos;
     private long lastPulseTime;

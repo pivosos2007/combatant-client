@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.visuals;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanGroupValue;
 
 import com.mojang.renderpearl.api.textures.GpuTextureView;
@@ -82,59 +83,54 @@ public class KillEffect extends Module implements PostProcessPass, WorldRenderCo
     private static final String SETTING_COLOR = "color";
     private static final String SETTING_MOBS = "mobs";
     private final Minecraft mc = Minecraft.getInstance();
-    private final ModeValue mode = new ModeValue("killEffectMode", "Orthodox", "Orthodox", "Scan", "Dissolve", "None") {
+    @SettingId(SETTING_MODE) private final ModeValue mode = new ModeValue("killEffectMode", "Orthodox", "Orthodox", "Scan", "Dissolve", "None") {
         @Override public LoadResult fromJson(Object json) {
             return super.fromJson(json instanceof String value && !getOptions().contains(value) ? "None" : json);
         }
     };
-    { setting(SettingDef.mode(SETTING_MODE, mode)); }
-    private final NumberValue<Integer> ySpeed =
-            visibleWhen(num("killEffectYSpeed", SETTING_Y_SPEED, 0, -10, 10), () -> "Orthodox".equals(mode.get()));
-    private final BooleanValue playSound =
-            visibleWhen(bool("killEffectPlaySound", SETTING_PLAY_SOUND, true), () -> "Orthodox".equals(mode.get()));
-    private final NumberValue<Double> soundVolume =
-            visibleWhen(num("killEffectSoundVolume", SETTING_SOUND_VOLUME, 1.0, 0.0, 2.0),
-                    () -> "Orthodox".equals(mode.get()) && playSound.get());
-    private final RGBAColorValue color =
-            visibleWhen(color("killEffectColor", SETTING_COLOR, "#FFFF9600"),
-                    () -> "Orthodox".equals(mode.get()));
-    private final BooleanValue mobs = bool("killEffectMobs", SETTING_MOBS, false);
-    private final FlagSetValue<BooleanGroupValue.Member> effects = new FlagSetValue<>("killEffectKillBlur",
+    @SettingId(SETTING_Y_SPEED) private final NumberValue<Integer> ySpeed =
+            new NumberValue<Integer>("killEffectYSpeed", 0, -10, 10).visibleWhen(() -> "Orthodox".equals(mode.get()));
+    @SettingId(SETTING_PLAY_SOUND) private final BooleanValue playSound =
+            new BooleanValue("killEffectPlaySound", true).visibleWhen(() -> "Orthodox".equals(mode.get()));
+    @SettingId(SETTING_SOUND_VOLUME) private final NumberValue<Double> soundVolume =
+            new NumberValue<Double>("killEffectSoundVolume", 1.0, 0.0, 2.0).visibleWhen(() -> "Orthodox".equals(mode.get()) && playSound.get());
+    @SettingId(SETTING_COLOR) private final RGBAColorValue color =
+            new RGBAColorValue("killEffectColor", "#FFFF9600").visibleWhen(() -> "Orthodox".equals(mode.get()));
+    @SettingId(SETTING_MOBS) private final BooleanValue mobs = new BooleanValue("killEffectMobs", false);
+    @SettingId("effects") private final FlagSetValue<BooleanGroupValue.Member> effects = new FlagSetValue<>("killEffectKillBlur",
             effectDefaults()) {
         @Override public LoadResult fromJson(Object json) {
             return super.fromJson(json instanceof Boolean legacy ? Map.of("blur", legacy, "model_collapse", false) : json);
         }
     };
-    { setting(SettingDef.group("effects", effects)); }
-    private final ModeValue collapseDirection = visibleWhen(modeSetting("killEffectCollapseDirection", "collapse_direction",
-            "BottomUp", "BottomUp", "TopDown"), this::collapseEnabled);
-    private final NumberValue<Integer> collapseWave = visibleWhen(num("killEffectCollapseWave", "collapse_wave", 350, 100, 1000), this::collapseEnabled);
-    private final NumberValue<Integer> collapseSize = visibleWhen(num("killEffectCollapseSize", "collapse_size", 55, 30, 120), this::collapseEnabled);
-    private final NumberValue<Double> collapseImpulse = visibleWhen(num("killEffectCollapseImpulse", "collapse_impulse", 1.0, 0.0, 3.0), this::collapseEnabled);
-    private final NumberValue<Integer> collapseBounce = visibleWhen(num("killEffectCollapseBounce", "collapse_bounce", 35, 0, 80), this::collapseEnabled);
-    private final NumberValue<Double> collapseLife = visibleWhen(num("killEffectCollapseLife", "collapse_life", 6.0, 1.0, 15.0), this::collapseEnabled);
-    private final NumberValue<Integer> collapseRange = visibleWhen(num("killEffectCollapseRange", "collapse_range", 64, 16, 128), this::collapseEnabled);
-    private final BooleanValue collapseHide = visibleWhen(bool("killEffectCollapseHide", "collapse_hide", true), this::collapseEnabled);
-    private final BooleanValue localOnly = visibleWhen(bool("new_effect_local_only", true), this::newMode);
-    private final NumberValue<Integer> scanDuration = visibleWhen(num("scan_duration", 3200, 600, 6400), this::scanEnabled);
-    private final NumberValue<Integer> scanRadius = visibleWhen(num("scan_radius", 96, 8, 192), this::scanEnabled);
-    private final NumberValue<Float> scanDistortion = visibleWhen(num("scan_distortion", 0.0f, 0.0f, 2.0f), this::scanEnabled);
-    private final BooleanGroupValue scanEffects = visibleWhen(group("scan_effects", "scan_effects", List.of(OPTION_SPIKES, OPTION_SATURATION, OPTION_ZOOM, OPTION_SHAKE))
+    @SettingId("collapse_direction") private final ModeValue collapseDirection = new ModeValue("killEffectCollapseDirection", "BottomUp", "BottomUp", "TopDown").visibleWhen(this::collapseEnabled);
+    @SettingId("collapse_wave") private final NumberValue<Integer> collapseWave = new NumberValue<Integer>("killEffectCollapseWave", 350, 100, 1000).visibleWhen(this::collapseEnabled);
+    @SettingId("collapse_size") private final NumberValue<Integer> collapseSize = new NumberValue<Integer>("killEffectCollapseSize", 55, 30, 120).visibleWhen(this::collapseEnabled);
+    @SettingId("collapse_impulse") private final NumberValue<Double> collapseImpulse = new NumberValue<Double>("killEffectCollapseImpulse", 1.0, 0.0, 3.0).visibleWhen(this::collapseEnabled);
+    @SettingId("collapse_bounce") private final NumberValue<Integer> collapseBounce = new NumberValue<Integer>("killEffectCollapseBounce", 35, 0, 80).visibleWhen(this::collapseEnabled);
+    @SettingId("collapse_life") private final NumberValue<Double> collapseLife = new NumberValue<Double>("killEffectCollapseLife", 6.0, 1.0, 15.0).visibleWhen(this::collapseEnabled);
+    @SettingId("collapse_range") private final NumberValue<Integer> collapseRange = new NumberValue<Integer>("killEffectCollapseRange", 64, 16, 128).visibleWhen(this::collapseEnabled);
+    @SettingId("collapse_hide") private final BooleanValue collapseHide = new BooleanValue("killEffectCollapseHide", true).visibleWhen(this::collapseEnabled);
+    @SettingId private final BooleanValue localOnly = new BooleanValue("new_effect_local_only", true).visibleWhen(this::newMode);
+    @SettingId private final NumberValue<Integer> scanDuration = new NumberValue<Integer>("scan_duration", 3200, 600, 6400).visibleWhen(this::scanEnabled);
+    @SettingId private final NumberValue<Integer> scanRadius = new NumberValue<Integer>("scan_radius", 96, 8, 192).visibleWhen(this::scanEnabled);
+    @SettingId private final NumberValue<Float> scanDistortion = new NumberValue<Float>("scan_distortion", 0.0f, 0.0f, 2.0f).visibleWhen(this::scanEnabled);
+    @SettingId("scan_effects") private final BooleanGroupValue scanEffects = new BooleanGroupValue("scan_effects", List.of(OPTION_SPIKES, OPTION_SATURATION, OPTION_ZOOM, OPTION_SHAKE))
             .legacyKey(OPTION_SPIKES, "scan_spikes")
             .legacyKey(OPTION_SATURATION, "scan_saturation")
             .legacyKey(OPTION_ZOOM, "scan_zoom")
-            .legacyKey(OPTION_SHAKE, "scan_shake"), this::scanEnabled);
-    private final NumberValue<Integer> dissolveCount = visibleWhen(num("dissolve_count", 280, 80, 650), this::dissolveEnabled);
-    private final NumberValue<Float> dissolveSize = visibleWhen(num("dissolve_size", 0.115f, 0.045f, 0.22f), this::dissolveEnabled);
-    private final NumberValue<Integer> dissolveHold = visibleWhen(num("dissolve_hold", 200, 0, 500), this::dissolveEnabled);
-    private final NumberValue<Integer> dissolveFade = visibleWhen(num("dissolve_fade", 1050, 250, 2400), this::dissolveEnabled);
-    private final NumberValue<Float> dissolveRise = visibleWhen(num("dissolve_rise", 1.75f, 0.35f, 4.0f), this::dissolveEnabled);
-    private final NumberValue<Float> dissolveChaos = visibleWhen(num("dissolve_chaos", 0.75f, 0.0f, 1.75f), this::dissolveEnabled);
-    private final BooleanValue dissolveDepth = visibleWhen(bool("dissolve_depth", true), this::dissolveEnabled);
-    private final ModeValue burstColorMode = visibleWhen(mode("burst_color_mode", "Theme", "Theme", "Static", "Rainbow", "LightRainbow", "Sky", "Fade", "DoubleColor", "Analogous", "Relations"), this::newMode);
-    private final RGBAColorValue burstPrimary = visibleWhen(color("burst_color", "#FFFFFFFF"), () -> newMode() && !"Theme".equals(burstColorMode.get()) && !"Relations".equals(burstColorMode.get()));
-    private final RGBAColorValue burstSecondary = visibleWhen(color("burst_color_2", "#FFFFFFFF"), () -> newMode() && AnimatedRenderColors.usesSecondary(BurstColors.mode(burstColorMode.get())));
-    private final NumberValue<Integer> burstColorSpeed = visibleWhen(num("burst_color_speed", 18, 2, 54), () -> newMode() && !"Relations".equals(burstColorMode.get()) && AnimatedRenderColors.animated(BurstColors.mode(burstColorMode.get())));
+            .legacyKey(OPTION_SHAKE, "scan_shake").visibleWhen(this::scanEnabled);
+    @SettingId private final NumberValue<Integer> dissolveCount = new NumberValue<Integer>("dissolve_count", 280, 80, 650).visibleWhen(this::dissolveEnabled);
+    @SettingId private final NumberValue<Float> dissolveSize = new NumberValue<Float>("dissolve_size", 0.115f, 0.045f, 0.22f).visibleWhen(this::dissolveEnabled);
+    @SettingId private final NumberValue<Integer> dissolveHold = new NumberValue<Integer>("dissolve_hold", 200, 0, 500).visibleWhen(this::dissolveEnabled);
+    @SettingId private final NumberValue<Integer> dissolveFade = new NumberValue<Integer>("dissolve_fade", 1050, 250, 2400).visibleWhen(this::dissolveEnabled);
+    @SettingId private final NumberValue<Float> dissolveRise = new NumberValue<Float>("dissolve_rise", 1.75f, 0.35f, 4.0f).visibleWhen(this::dissolveEnabled);
+    @SettingId private final NumberValue<Float> dissolveChaos = new NumberValue<Float>("dissolve_chaos", 0.75f, 0.0f, 1.75f).visibleWhen(this::dissolveEnabled);
+    @SettingId private final BooleanValue dissolveDepth = new BooleanValue("dissolve_depth", true).visibleWhen(this::dissolveEnabled);
+    @SettingId private final ModeValue burstColorMode = new ModeValue("burst_color_mode", "Theme", "Theme", "Static", "Rainbow", "LightRainbow", "Sky", "Fade", "DoubleColor", "Analogous", "Relations").visibleWhen(this::newMode);
+    @SettingId private final RGBAColorValue burstPrimary = new RGBAColorValue("burst_color", "#FFFFFFFF").visibleWhen(() -> newMode() && !"Theme".equals(burstColorMode.get()) && !"Relations".equals(burstColorMode.get()));
+    @SettingId private final RGBAColorValue burstSecondary = new RGBAColorValue("burst_color_2", "#FFFFFFFF").visibleWhen(() -> newMode() && AnimatedRenderColors.usesSecondary(BurstColors.mode(burstColorMode.get())));
+    @SettingId private final NumberValue<Integer> burstColorSpeed = new NumberValue<Integer>("burst_color_speed", 18, 2, 54).visibleWhen(() -> newMode() && !"Relations".equals(burstColorMode.get()) && AnimatedRenderColors.animated(BurstColors.mode(burstColorMode.get())));
     private final EnergyBurst burst = new EnergyBurst();
     private final Map<UUID, PendingDissolve> pendingDissolves = new LinkedHashMap<>();
     private String previousMode;

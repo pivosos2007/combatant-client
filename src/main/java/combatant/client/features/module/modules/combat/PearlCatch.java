@@ -7,6 +7,11 @@
 
 package combatant.client.features.module.modules.combat;
 
+import combatant.client.config.values.BindMode;
+import combatant.client.config.values.KeyBindValue;
+import combatant.client.config.BindSetting;
+import combatant.client.config.values.ActionBind;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
@@ -65,18 +70,18 @@ public final class PearlCatch extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final NumberValue<Integer> windDelay = num("pearlCatchWindDelay", "wind_delay", 2, 1, 10);
-    private final BooleanValue aimDown = bool("pearlCatchAimDown", "aim_down", true);
-    private final BooleanValue fromInventory = bool("pearlCatchFromInventory", "from_inventory", true);
-    private final BooleanValue switchBack = bool("pearlCatchSwitchBack", "switch_back", true);
-    private final BooleanValue notifications = bool("pearlCatchNotifications", "notifications", true);
+    @SettingId("wind_delay") private final NumberValue<Integer> windDelay = new NumberValue<Integer>("pearlCatchWindDelay", 2, 1, 10);
+    @SettingId("aim_down") private final BooleanValue aimDown = new BooleanValue("pearlCatchAimDown", true);
+    @SettingId("from_inventory") private final BooleanValue fromInventory = new BooleanValue("pearlCatchFromInventory", true);
+    @SettingId("switch_back") private final BooleanValue switchBack = new BooleanValue("pearlCatchSwitchBack", true);
+    @SettingId("notifications") private final BooleanValue notifications = new BooleanValue("pearlCatchNotifications", true);
 
     private Stage stage = Stage.IDLE;
     private int wait;
     private int aimTicks;
     private boolean pendingTrigger;
-    private final combatant.client.config.values.ActionBind triggerBind =
-            action(ACTION_TRIGGER, "NONE");
+    @SettingId(ACTION_TRIGGER) @BindSetting private final combatant.client.config.values.ActionBind triggerBind =
+            new ActionBind(new KeyBindValue(ACTION_TRIGGER, "NONE"), BindMode.PRESS);
 
     public PearlCatch() {
     }

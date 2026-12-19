@@ -13,6 +13,7 @@
 
 package combatant.client.features.module.modules.combat;
 
+import combatant.client.config.SettingId;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.protocol.game.ServerboundAttackPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
@@ -38,8 +39,8 @@ import combatant.client.features.module.ModuleSubcategory;
 public final class MaceKill extends Module {
     private boolean pendingGroundReturn;
     private final Minecraft mc = Minecraft.getInstance();
-    private final NumberValue<Integer> fallHeight =
-            num("height", 22, 1, 170);
+    @SettingId private final NumberValue<Integer> fallHeight =
+            new NumberValue<Integer>("height", 22, 1, 170);
 
     @EventHandler
     public void onPacketSend(PacketEvent.Send event) {

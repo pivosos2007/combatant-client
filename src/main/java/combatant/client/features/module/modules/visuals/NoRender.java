@@ -7,6 +7,8 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.config.SettingPicker;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.PickerMode;
 import combatant.client.config.values.BooleanGroupValue;
 import java.util.List;
@@ -85,26 +87,20 @@ public class NoRender extends Module {
     private static final double VIEW_OBSTRUCTION_BOX_EXPAND_Y = 0.28;
     private static final float VIEW_OBSTRUCTION_MIN_ALPHA_WEAK = 0.72f;
     private static final float VIEW_OBSTRUCTION_MIN_ALPHA_STRONG = 0.22f;
-    private final BooleanGroupValue toggles = group("norender_toggles", SETTING_TOGGLES, List.of(OPTION_TOTEM_OVERLAY, OPTION_EAT_PARTICLES, OPTION_HIT_PARTICLES, OPTION_SWEEP_PARTICLES, OPTION_FIRE_OVERLAY, OPTION_CAMERA_SHAKE, OPTION_VIEW_BOB, OPTION_BAD_EFFECTS, OPTION_BLOCK_OVERLAY, KEY_SCREEN_DARKENING, KEY_TOAST_HINTS, KEY_VIEW_OBSTRUCTION_FADE));
-    private final BooleanGroupValue worldToggles = group("norender_world_toggles", SETTING_WORLD_TOGGLES, List.of(OPTION_SKY, OPTION_SUN, OPTION_MOON, OPTION_STARS, OPTION_WEATHER));
-    private final BooleanGroupValue entityToggles = group("norender_entity_toggles", SETTING_ENTITY_TOGGLES, List.of(OPTION_ITEM_FRAMES, OPTION_ARMOR_STANDS, OPTION_PAINTINGS, OPTION_MOVING_PISTONS, OPTION_BEACON_BEAMS, OPTION_ENCHANTING_TABLE_BOOK, OPTION_ITEM_FRAME_NAME_TAGS, OPTION_PLAYER_NAME_TAGS));
-    private final BooleanGroupValue particleToggles = group("norender_particle_toggles", SETTING_PARTICLE_TOGGLES, List.of(OPTION_ALL_PARTICLES, OPTION_RAIN_SPLASH_PARTICLES, OPTION_BLOCK_BREAK_PARTICLES, OPTION_BLOCK_BREAKING_PARTICLES));
-    private final SetValue particleClasses = textList(
-            "norender_particle_classes",
-            SETTING_PARTICLE_CLASSES,
-            PickerMode.PARTICLES
-    );
+    @SettingId(SETTING_TOGGLES) private final BooleanGroupValue toggles = new BooleanGroupValue("norender_toggles", List.of(OPTION_TOTEM_OVERLAY, OPTION_EAT_PARTICLES, OPTION_HIT_PARTICLES, OPTION_SWEEP_PARTICLES, OPTION_FIRE_OVERLAY, OPTION_CAMERA_SHAKE, OPTION_VIEW_BOB, OPTION_BAD_EFFECTS, OPTION_BLOCK_OVERLAY, KEY_SCREEN_DARKENING, KEY_TOAST_HINTS, KEY_VIEW_OBSTRUCTION_FADE));
+    @SettingId(SETTING_WORLD_TOGGLES) private final BooleanGroupValue worldToggles = new BooleanGroupValue("norender_world_toggles", List.of(OPTION_SKY, OPTION_SUN, OPTION_MOON, OPTION_STARS, OPTION_WEATHER));
+    @SettingId(SETTING_ENTITY_TOGGLES) private final BooleanGroupValue entityToggles = new BooleanGroupValue("norender_entity_toggles", List.of(OPTION_ITEM_FRAMES, OPTION_ARMOR_STANDS, OPTION_PAINTINGS, OPTION_MOVING_PISTONS, OPTION_BEACON_BEAMS, OPTION_ENCHANTING_TABLE_BOOK, OPTION_ITEM_FRAME_NAME_TAGS, OPTION_PLAYER_NAME_TAGS));
+    @SettingId(SETTING_PARTICLE_TOGGLES) private final BooleanGroupValue particleToggles = new BooleanGroupValue("norender_particle_toggles", List.of(OPTION_ALL_PARTICLES, OPTION_RAIN_SPLASH_PARTICLES, OPTION_BLOCK_BREAK_PARTICLES, OPTION_BLOCK_BREAKING_PARTICLES));
+    @SettingId(SETTING_PARTICLE_CLASSES) @SettingPicker(PickerMode.PARTICLES) private final SetValue particleClasses = new SetValue("norender_particle_classes");
 
-    private final BooleanValue viewObstructionFadeLivingEntities =
-            visibleWhen(bool("norender_view_obstruction_fade_living_entities", SETTING_VIEW_OBSTRUCTION_FADE_LIVING_ENTITIES, true),
-                    this::viewObstructionFadeEnabled);
-    private final NumberValue<Integer> viewObstructionFadeStrength =
-            visibleWhen(num("norender_view_obstruction_fade_strength", SETTING_VIEW_OBSTRUCTION_FADE_STRENGTH, 55, 0, 100),
-                    this::viewObstructionFadeEnabled);
-    private final BooleanValue fireOnlyIfResistant =
-            bool("fire_only_if_resistant", SETTING_FIRE_ONLY_IF_RESISTANT, false);
-    private final BooleanValue hideScoreboard =
-            bool("hide_scoreboard", SETTING_HIDE_SCOREBOARD, false);
+    @SettingId(SETTING_VIEW_OBSTRUCTION_FADE_LIVING_ENTITIES) private final BooleanValue viewObstructionFadeLivingEntities =
+            new BooleanValue("norender_view_obstruction_fade_living_entities", true).visibleWhen(this::viewObstructionFadeEnabled);
+    @SettingId(SETTING_VIEW_OBSTRUCTION_FADE_STRENGTH) private final NumberValue<Integer> viewObstructionFadeStrength =
+            new NumberValue<Integer>("norender_view_obstruction_fade_strength", 55, 0, 100).visibleWhen(this::viewObstructionFadeEnabled);
+    @SettingId(SETTING_FIRE_ONLY_IF_RESISTANT) private final BooleanValue fireOnlyIfResistant =
+            new BooleanValue("fire_only_if_resistant", false);
+    @SettingId(SETTING_HIDE_SCOREBOARD) private final BooleanValue hideScoreboard =
+            new BooleanValue("hide_scoreboard", false);
 
     public static boolean shouldFadeSoftBlock(BlockState state) {
         return false;

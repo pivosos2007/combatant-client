@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.visuals;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanGroupValue;
 
 import combatant.client.render.engine.hud.HudRenderContributions;
@@ -159,27 +160,27 @@ public class Predictions extends Module implements WorldRenderContributions.Cont
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final RGBColorValue lineColorValue = colorNoAlpha("pred_line_color", SETTING_LINE_COLOR, "#11C7C7");
-    private final BooleanValue pearlColorToggle = bool("pred_pearl_custom_color", SETTING_PEARL_CUSTOM_COLOR, false);
-    private final RGBColorValue pearlColorValue =
-            visibleWhen(colorNoAlpha("pred_pearl_color", SETTING_PEARL_COLOR, "#C68CFF"), pearlColorToggle::get);
-    private final NumberValue<Integer> maxSimTicks =
-            num("pred_max_ticks", SETTING_MAX_SIM_TICKS, 120, 20, 600);
-    private final NumberValue<Integer> pearlMaxSimTicks =
-            num("pred_pearl_max_ticks", SETTING_PEARL_MAX_SIM_TICKS, 160, 20, 1000);
-    private final NumberValue<Integer> maxProjectiles =
-            num("pred_max_projectiles", SETTING_MAX_PROJECTILES, 48, 1, 256);
-    private final NumberValue<Integer> pearlMaxProjectiles =
-            num("pred_pearl_max_projectiles", SETTING_PEARL_MAX_PROJECTILES, 12, 1, 128);
-    private final BooleanValue showTimerPlateValue = bool("pred_show_timer_plate", SETTING_SHOW_TIMER_PLATE, true);
-    private final BooleanValue aimTrajectoryValue = bool("pred_aim_trajectory", SETTING_AIM_TRAJECTORY, true);
-    private final BooleanValue aimIndicatorValue = bool("pred_aim_indicator", SETTING_AIM_INDICATOR, false);
-    private final BooleanValue targetHudOnAimValue = bool("pred_targethud_on_aim", SETTING_TARGETHUD_ON_AIM, false);
-    private final BooleanValue glowWallsValue = bool("pred_glow_walls", SETTING_GLOW_WALLS, false);
-    private final BooleanValue tntTimerValue = bool("pred_tnt_timer", SETTING_TNT_TIMER, true);
-    private final RGBColorValue tntColorValue =
-            visibleWhen(colorNoAlpha("pred_tnt_color", SETTING_TNT_COLOR, "#FF5555"), tntTimerValue::get);
-    private final BooleanGroupValue kindToggles = group("pred_kind_toggles", SETTING_PROJECTILES, List.of(OPTION_ARROW, OPTION_TRIDENT, OPTION_FIREBALL, OPTION_WIND_CHARGE, OPTION_FIREWORK, OPTION_SNOWBALL, OPTION_EGG, OPTION_POTION_SPLASH, OPTION_POTION_LINGERING));
+    @SettingId(SETTING_LINE_COLOR) private final RGBColorValue lineColorValue = new RGBColorValue("pred_line_color", "#11C7C7");
+    @SettingId(SETTING_PEARL_CUSTOM_COLOR) private final BooleanValue pearlColorToggle = new BooleanValue("pred_pearl_custom_color", false);
+    @SettingId(SETTING_PEARL_COLOR) private final RGBColorValue pearlColorValue =
+            new RGBColorValue("pred_pearl_color", "#C68CFF").visibleWhen(pearlColorToggle::get);
+    @SettingId(SETTING_MAX_SIM_TICKS) private final NumberValue<Integer> maxSimTicks =
+            new NumberValue<Integer>("pred_max_ticks", 120, 20, 600);
+    @SettingId(SETTING_PEARL_MAX_SIM_TICKS) private final NumberValue<Integer> pearlMaxSimTicks =
+            new NumberValue<Integer>("pred_pearl_max_ticks", 160, 20, 1000);
+    @SettingId(SETTING_MAX_PROJECTILES) private final NumberValue<Integer> maxProjectiles =
+            new NumberValue<Integer>("pred_max_projectiles", 48, 1, 256);
+    @SettingId(SETTING_PEARL_MAX_PROJECTILES) private final NumberValue<Integer> pearlMaxProjectiles =
+            new NumberValue<Integer>("pred_pearl_max_projectiles", 12, 1, 128);
+    @SettingId(SETTING_SHOW_TIMER_PLATE) private final BooleanValue showTimerPlateValue = new BooleanValue("pred_show_timer_plate", true);
+    @SettingId(SETTING_AIM_TRAJECTORY) private final BooleanValue aimTrajectoryValue = new BooleanValue("pred_aim_trajectory", true);
+    @SettingId(SETTING_AIM_INDICATOR) private final BooleanValue aimIndicatorValue = new BooleanValue("pred_aim_indicator", false);
+    @SettingId(SETTING_TARGETHUD_ON_AIM) private final BooleanValue targetHudOnAimValue = new BooleanValue("pred_targethud_on_aim", false);
+    @SettingId(SETTING_GLOW_WALLS) private final BooleanValue glowWallsValue = new BooleanValue("pred_glow_walls", false);
+    @SettingId(SETTING_TNT_TIMER) private final BooleanValue tntTimerValue = new BooleanValue("pred_tnt_timer", true);
+    @SettingId(SETTING_TNT_COLOR) private final RGBColorValue tntColorValue =
+            new RGBColorValue("pred_tnt_color", "#FF5555").visibleWhen(tntTimerValue::get);
+    @SettingId(SETTING_PROJECTILES) private final BooleanGroupValue kindToggles = new BooleanGroupValue("pred_kind_toggles", List.of(OPTION_ARROW, OPTION_TRIDENT, OPTION_FIREBALL, OPTION_WIND_CHARGE, OPTION_FIREWORK, OPTION_SNOWBALL, OPTION_EGG, OPTION_POTION_SPLASH, OPTION_POTION_LINGERING));
 
     private ItemStack tntTimerIcon = ItemStack.EMPTY;
     private final List<TimerPlate> timerPlates = new ArrayList<>();

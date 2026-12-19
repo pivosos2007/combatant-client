@@ -7,12 +7,15 @@
 
 package combatant.client.features.gui.clickgui.settings;
 
+import combatant.client.config.BindSetting;
 import combatant.client.config.SettingDef;
+import combatant.client.config.SettingId;
 import combatant.client.config.SettingOwner;
 import combatant.client.config.values.ActionBind;
 import combatant.client.config.values.BindMode;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.ItemIdSetValue;
+import combatant.client.config.values.KeyBindValue;
 import combatant.client.config.values.PickerMode;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
@@ -39,8 +42,9 @@ final class ModuleSettingsTest {
     @ModuleInfo(id = "test_module_presentation", displayName = "Test Module Presentation",
             category = ModuleCategory.MISC)
     private static final class PresentationModule extends Module {
-        private final BooleanValue flag = bool("testPresentationFlag", "flag", false);
-        private final ActionBind action = action("probe_action", "NONE");
+        @SettingId("flag") private final BooleanValue flag = new BooleanValue("testPresentationFlag", false);
+        @SettingId("probe_action") @BindSetting
+        private final ActionBind action = new ActionBind(new KeyBindValue("probe_action", "NONE"), BindMode.PRESS);
 
         private PresentationModule() {
             super();
@@ -50,7 +54,8 @@ final class ModuleSettingsTest {
     @ModuleInfo(id = "test_module_runtime_control", displayName = "Test Runtime Control",
             category = ModuleCategory.MISC)
     private static final class RuntimeControlModuleFixture extends Module implements RuntimeControlModule {
-        private final ActionBind action = action("control_action", "NONE");
+        @SettingId("control_action") @BindSetting
+        private final ActionBind action = new ActionBind(new KeyBindValue("control_action", "NONE"), BindMode.PRESS);
 
         @Override public void onRuntimeControlTick() { }
     }
@@ -123,6 +128,7 @@ final class ModuleSettingsTest {
     void runtimeControlModuleActionsKeepRuntimeControlPolicy() {
         RuntimeControlModuleFixture module = new RuntimeControlModuleFixture();
         try {
+            module.getActionBinds();
             assertEquals(ActionBind.ExecutionPolicy.RUNTIME_CONTROL, module.toggleBind().executionPolicy());
             assertEquals(ActionBind.ExecutionPolicy.RUNTIME_CONTROL, module.action.executionPolicy());
         } finally {

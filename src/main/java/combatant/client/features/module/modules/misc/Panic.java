@@ -7,6 +7,9 @@
 
 package combatant.client.features.module.modules.misc;
 
+import combatant.client.config.values.KeyBindValue;
+import combatant.client.config.BindSetting;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BindMode;
 import combatant.client.features.command.CommandOutput;
 import combatant.client.config.values.ActionBind;
@@ -26,15 +29,15 @@ import combatant.client.runtime.RuntimeDiagnostics;
         enabledByDefault = true,
         description = "module.panic.description")
 public final class Panic extends Module implements RuntimeControlModule {
-    private final ActionBind disableRestoreBind =
-            action("disable_restore", "Z+X+C", BindMode.PRESS);
-    private final ActionBind jarReplacementBind =
-            action("prepare_jar_replacement", "LEFT_CTRL+LEFT_SHIFT+J", BindMode.PRESS);
-    private final ActionBind diagnosticsBind =
-            action("runtime_diagnostics", "LEFT_CTRL+LEFT_SHIFT+D", BindMode.PRESS);
+    @BindSetting @SettingId("disable_restore") private final ActionBind disableRestoreBind =
+            new ActionBind(new KeyBindValue("disable_restore", "Z+X+C"), BindMode.PRESS);
+    @BindSetting @SettingId("prepare_jar_replacement") private final ActionBind jarReplacementBind =
+            new ActionBind(new KeyBindValue("prepare_jar_replacement", "LEFT_CTRL+LEFT_SHIFT+J"), BindMode.PRESS);
+    @BindSetting @SettingId("runtime_diagnostics") private final ActionBind diagnosticsBind =
+            new ActionBind(new KeyBindValue("runtime_diagnostics", "LEFT_CTRL+LEFT_SHIFT+D"), BindMode.PRESS);
 
     {
-        setDefaultBind("NONE");
+        toggleBind.set(combatant.client.input.InputKeyCatalog.parseValidChord("NONE"));
     }
 
     @Override

@@ -7,6 +7,11 @@
 
 package combatant.client.features.module.modules.player;
 
+import combatant.client.config.values.BindMode;
+import combatant.client.config.values.KeyBindValue;
+import combatant.client.config.BindSetting;
+import combatant.client.config.values.ActionBind;
+import combatant.client.config.SettingId;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.MultiPlayerGameMode;
 import net.minecraft.client.player.LocalPlayer;
@@ -30,20 +35,20 @@ import combatant.client.util.player.inventory.InventorySwap;
 public class ClickPearl extends Module {
     private static final String ACTION_CLICKPEARL = "clickpearl";
 
-    private final BooleanValue useOffhand = bool("clickPearlUseOffhand", "use_offhand", true);
-    private final BooleanValue searchInventory = bool("clickPearlSearchInventory", "search_inventory", true);
-    private final BooleanValue swing = bool("clickPearlSwing", "swing", true);
+    @SettingId("use_offhand") private final BooleanValue useOffhand = new BooleanValue("clickPearlUseOffhand", true);
+    @SettingId("search_inventory") private final BooleanValue searchInventory = new BooleanValue("clickPearlSearchInventory", true);
+    @SettingId("swing") private final BooleanValue swing = new BooleanValue("clickPearlSwing", true);
 
     private final Minecraft client = Minecraft.getInstance();
 
-    private final combatant.client.config.values.ActionBind clickPearlBind =
-            action(ACTION_CLICKPEARL, "Z");
+    @SettingId(ACTION_CLICKPEARL) @BindSetting private final combatant.client.config.values.ActionBind clickPearlBind =
+            new ActionBind(new KeyBindValue(ACTION_CLICKPEARL, "Z"), BindMode.PRESS);
 
     public ClickPearl() {
         // Default binds:
         // - Toggle module with LEFT_CTRL+Z
         // - Action key is Z (handled by module's own logic)
-        setDefaultBind("LEFT_CTRL+Z");
+        toggleBind.set(combatant.client.input.InputKeyCatalog.parseValidChord("LEFT_CTRL+Z"));
     }
 
     @combatant.client.features.gui.hud.actions.HudAction(id = ACTION_CLICKPEARL,

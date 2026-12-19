@@ -8,6 +8,11 @@
  */
 
 package combatant.client.features.module.modules.player;
+import combatant.client.config.values.BindMode;
+import combatant.client.config.values.KeyBindValue;
+import combatant.client.config.BindSetting;
+import combatant.client.config.values.ActionBind;
+import combatant.client.config.SettingId;
 import java.util.List;
 import combatant.client.config.values.BooleanGroupValue;
 import combatant.client.config.CommonSetting;
@@ -110,41 +115,32 @@ public final class NoDelay extends Module {
     private static final BooleanGroupValue.Member TYPE_FAST_INTERACT = BooleanGroupValue.Member.of("Fast interact", true);
     private static final BooleanGroupValue.Member TYPE_SHIELD_COOLDOWN = BooleanGroupValue.Member.of("Shield Cooldown", true);
 
-    private final combatant.client.config.values.ActionBind toggleAccuratePlacementBind =
-            action("toggle_accurate_placement", "NONE");
-    private final combatant.client.config.values.ActionBind toggleFastBreakingBind =
-            action("toggle_fast_breaking", "NONE");
+    @SettingId("toggle_accurate_placement") @BindSetting private final combatant.client.config.values.ActionBind toggleAccuratePlacementBind =
+            new ActionBind(new KeyBindValue("toggle_accurate_placement", "NONE"), BindMode.PRESS);
+    @SettingId("toggle_fast_breaking") @BindSetting private final combatant.client.config.values.ActionBind toggleFastBreakingBind =
+            new ActionBind(new KeyBindValue("toggle_fast_breaking", "NONE"), BindMode.PRESS);
 
-    private final BooleanGroupValue types = group("noDelayTypes", SETTING_TYPES, defaultTypes());
-    private final BooleanValue useDelay =
-            visibleWhen(bool("noDelayUseDelay", SETTING_USE_DELAY, true), () -> types.get(TYPE_FAST_THROW));
-    private final NumberValue<Integer> delayMs =
-            visibleWhen(num("noDelayDelayMs", SETTING_DELAY_MS, 250, 10, 250),
-                    () -> types.get(TYPE_FAST_THROW) && useDelay.get());
-    private final NumberValue<Integer> intervalMs =
-            visibleWhen(num("noDelayIntervalMs", SETTING_INTERVAL_MS, 35, 10, 100),
-                    () -> types.get(TYPE_FAST_THROW));
-    private final NumberValue<Integer> interactDelayMs =
-            visibleWhen(num("noDelayInteractDelayMs", SETTING_INTERACT_DELAY_MS, 150, 10, 250),
-                    () -> types.get(TYPE_FAST_INTERACT));
-    private final NumberValue<Integer> interactIntervalMs =
-            visibleWhen(num("noDelayInteractIntervalMs", SETTING_INTERACT_INTERVAL_MS, 45, 10, 150),
-                    () -> types.get(TYPE_FAST_INTERACT));
-    private final NumberValue<Integer> blockPlaceCooldownTicks =
-            visibleWhen(num("noDelayBlockPlaceCooldownTicks", SETTING_BLOCK_PLACE_COOLDOWN_TICKS, 0, 0, 6),
-                    () -> types.get(TYPE_BLOCK_PLACE));
-    @CommonSetting("mode") private final EnumValue<FastBreakMode> fastBreakMode =
-            visibleWhen(enumSetting("noDelayFastBreakMode", SETTING_FAST_BREAK_MODE, FastBreakMode.NORMAL, FastBreakMode.values()),
-                    () -> types.get(TYPE_FAST_BREAK));
-    private final NumberValue<Float> fastBreakProgress =
-            visibleWhen(num("noDelayFastBreakProgress", SETTING_FAST_BREAK_PROGRESS, 0.5f, 0.1f, 1.0f),
-                    () -> types.get(TYPE_FAST_BREAK));
+    @SettingId(SETTING_TYPES) private final BooleanGroupValue types = new BooleanGroupValue("noDelayTypes", defaultTypes());
+    @SettingId(SETTING_USE_DELAY) private final BooleanValue useDelay =
+            new BooleanValue("noDelayUseDelay", true).visibleWhen(() -> types.get(TYPE_FAST_THROW));
+    @SettingId(SETTING_DELAY_MS) private final NumberValue<Integer> delayMs =
+            new NumberValue<Integer>("noDelayDelayMs", 250, 10, 250).visibleWhen(() -> types.get(TYPE_FAST_THROW) && useDelay.get());
+    @SettingId(SETTING_INTERVAL_MS) private final NumberValue<Integer> intervalMs =
+            new NumberValue<Integer>("noDelayIntervalMs", 35, 10, 100).visibleWhen(() -> types.get(TYPE_FAST_THROW));
+    @SettingId(SETTING_INTERACT_DELAY_MS) private final NumberValue<Integer> interactDelayMs =
+            new NumberValue<Integer>("noDelayInteractDelayMs", 150, 10, 250).visibleWhen(() -> types.get(TYPE_FAST_INTERACT));
+    @SettingId(SETTING_INTERACT_INTERVAL_MS) private final NumberValue<Integer> interactIntervalMs =
+            new NumberValue<Integer>("noDelayInteractIntervalMs", 45, 10, 150).visibleWhen(() -> types.get(TYPE_FAST_INTERACT));
+    @SettingId(SETTING_BLOCK_PLACE_COOLDOWN_TICKS) private final NumberValue<Integer> blockPlaceCooldownTicks =
+            new NumberValue<Integer>("noDelayBlockPlaceCooldownTicks", 0, 0, 6).visibleWhen(() -> types.get(TYPE_BLOCK_PLACE));
+    @CommonSetting("mode") @SettingId(SETTING_FAST_BREAK_MODE) private final EnumValue<FastBreakMode> fastBreakMode =
+            new EnumValue<>("noDelayFastBreakMode", FastBreakMode.NORMAL, FastBreakMode.values()).visibleWhen(() -> types.get(TYPE_FAST_BREAK));
+    @SettingId(SETTING_FAST_BREAK_PROGRESS) private final NumberValue<Float> fastBreakProgress =
+            new NumberValue<Float>("noDelayFastBreakProgress", 0.5f, 0.1f, 1.0f).visibleWhen(() -> types.get(TYPE_FAST_BREAK));
 
-    private final BooleanValue accuratePlacement =
-            bool("noDelayAccuratePlacement", SETTING_ACCURATE_PLACEMENT, true);
-    private final BooleanGroupValue accurateItems = visibleWhen(
-            group("noDelayAccurateItems", SETTING_ACCURATE_ITEMS, defaultAccurateItems()),
-            accuratePlacement::get);
+    @SettingId(SETTING_ACCURATE_PLACEMENT) private final BooleanValue accuratePlacement =
+            new BooleanValue("noDelayAccuratePlacement", true);
+    @SettingId(SETTING_ACCURATE_ITEMS) private final BooleanGroupValue accurateItems = new BooleanGroupValue("noDelayAccurateItems", defaultAccurateItems()).visibleWhen(accuratePlacement::get);
     private final Minecraft mc = Minecraft.getInstance();
 
     private long pressStartThrow = 0L;

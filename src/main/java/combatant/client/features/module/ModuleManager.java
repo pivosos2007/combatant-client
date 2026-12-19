@@ -9,8 +9,6 @@ package combatant.client.features.module;
 
 import combatant.client.addon.ModuleExtensionManager;
 import combatant.client.events.Events;
-import combatant.client.features.gui.chat.diagnostics.FailureDiagnostics;
-import combatant.client.features.gui.mainmenu.CombatantMainMenuScreen;
 import combatant.client.input.CombatantInput;
 import combatant.client.runtime.RuntimeGate;
 import combatant.client.runtime.OwnerScope;
@@ -18,7 +16,6 @@ import combatant.client.runtime.RuntimeShutdownContext;
 import combatant.client.runtime.error.FailureBoundary;
 import combatant.client.runtime.error.FailureIsolation;
 import combatant.client.util.logging.DebugLog;
-import combatant.client.util.screen.ClientScreen;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import java.util.*;
 import java.util.function.BooleanSupplier;
@@ -41,6 +38,7 @@ public enum ModuleManager {
     private static boolean suppressToggleNotifications = false;
     private static List<String> softPanicEnabledModules = Collections.emptyList();
     private static boolean runtimeReleased = false;
+    private static volatile long registrationRevision;
 
     public static void register(Module module) {
         if (runtimeReleased || RuntimeGate.isJarReplacementMode()) return;
@@ -94,8 +92,6 @@ public enum ModuleManager {
             Events.BUS.register(module, module, module::isEnabled,
                     (phase, cause) -> FailureIsolation.reportModule(module, phase, cause),
                     FailureBoundary.ISOLATE);
-            combatant.client.util.target.hud.TargetHudStatusRegistry.register(module);
-            ModuleListInfoResolver.prepare(module);
         } catch (RuntimeException failure) {
             owners.remove(module);
             modules.remove(module);
@@ -108,6 +104,12 @@ public enum ModuleManager {
             catch (RuntimeException cleanup) { if (cleanup != failure) failure.addSuppressed(cleanup); }
             throw failure;
         }
+        registrationRevision++;
+    }
+
+    /** Monotonic change marker for independent provider indexes built from the registry. */
+    public static long registrationRevision() {
+        return registrationRevision;
     }
 
     /** Client-thread lookup of the registered module lifetime, independent of graphics. */
@@ -183,7 +185,6 @@ public enum ModuleManager {
 
     public static void tickAll() {
         FailureIsolation.drain();
-        FailureDiagnostics.drain();
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || !RuntimeGate.canRunModules()) return;
         for (Module m : modulesSnapshot) runModule(m, "tick", () -> {
@@ -196,7 +197,6 @@ public enum ModuleManager {
 
     public static void frameAll(float frameDeltaTicks) {
         FailureIsolation.drain();
-        FailureDiagnostics.drain();
         if (!RuntimeGate.canRunModules()) return;
         for (Module m : modulesSnapshot) runModule(m, "frame", () -> {
             if (ModuleExtensionManager.beforeFrame(m, frameDeltaTicks)) {
@@ -307,12 +307,7 @@ public enum ModuleManager {
         if (m == null) return;
         if (enabled && !RuntimeGate.canRunModules() && !(m instanceof RuntimeControlModule)) return;
 
-        if (enabled && name.equals("clickgui")) {
-            // ClickGui can also be opened from Combatant's title screen. Its module
-            // owns the actual screen transition; other already-open screens stay protected.
-            var currentScreen = ClientScreen.current(Minecraft.getInstance());
-            if (currentScreen != null && !(currentScreen instanceof CombatantMainMenuScreen)) return;
-        }
+        if (enabled && m instanceof ModuleActivationGuard guard && !guard.allowActivation()) return;
 
         m.setEnabled(enabled, source);
     }
@@ -516,15 +511,10 @@ public enum ModuleManager {
     private static void releaseRuntimeReferences(RuntimeShutdownContext context) {
         runtimeReleased = true;
         FailureIsolation.drain();
-        FailureDiagnostics.drain();
-        FailureDiagnostics.shutdown();
         FailureIsolation.clearSession();
-        combatant.client.features.gui.clickgui.settings.SettingErrorView.clearSession();
-        combatant.client.features.gui.clickgui.settings.ModuleSettings.clearSession();
         int moduleCount = modules.size();
         closeOwnerScopes();
         Events.BUS.clear();
-        combatant.client.util.target.hud.TargetHudStatusRegistry.clear();
         modules.clear();
         byId.clear();
         byType.clear();
@@ -533,6 +523,7 @@ public enum ModuleManager {
             listenerSnapshot = new ModuleStateListener[0];
         }
         modulesSnapshot = new Module[0];
+        registrationRevision++;
         context.increment("module_references_released", moduleCount);
     }
 

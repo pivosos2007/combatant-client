@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.misc;
 
+import combatant.client.config.SettingId;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.ResourcePackPushEvent;
 
@@ -47,8 +48,8 @@ public final class ServerRPSpoofer extends Module {
         return t;
     });
 
-    private final NumberValue<Integer> delayMs = num("rpSpoofDelayMs", "delay_ms", 800, 0, 10_000);
-    private final BooleanValue sendDownloaded = bool("rpSpoofSendDownloaded", "send_downloaded", true);
+    @SettingId("delay_ms") private final NumberValue<Integer> delayMs = new NumberValue<Integer>("rpSpoofDelayMs", 800, 0, 10_000);
+    @SettingId("send_downloaded") private final BooleanValue sendDownloaded = new BooleanValue("rpSpoofSendDownloaded", true);
 
     /**
      * Called by the packet-handler mixin. Returns true when the push was swallowed and must not be processed

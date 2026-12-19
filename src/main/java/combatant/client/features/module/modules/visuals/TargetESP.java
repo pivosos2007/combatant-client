@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.visuals;
+import combatant.client.config.SettingId;
 import combatant.client.config.CommonSetting;
 
 import combatant.client.config.values.BooleanValue;
@@ -99,98 +100,74 @@ public class TargetESP extends Module implements WorldRenderContributions.PostEf
     private static double captureSpeedScale = 1.0;
     private static boolean captureFlipSpeed;
     private final Minecraft mc = Minecraft.getInstance();
-    private final ModeValue espMode = modeSetting(
-            "targetEspMode",
-            SETTING_MODE,
-            "ghosts",
-            "ghosts", "caustics", "ring", "capture_mark", "crystals", "orbit"
-    );
-    private final RGBAColorValue colorValue = color("targetEspColor", SETTING_COLOR, "#FFFF5555");
-    private final ModeValue colorMode = visibleWhen(modeSetting(
-            "targetEspColorMode",
-            SETTING_COLOR_MODE,
-            "Static",
-            "Static", "Rainbow", "LightRainbow", "Sky", "Fade", "DoubleColor", "Analogous", "Theme"
-    ), () -> true);
-    private final NumberValue<Integer> colorSpeed =
-            visibleWhen(num("targetEspColorSpeed", SETTING_COLOR_SPEED, 18, 2, 54), () -> true);
-    private final NumberValue<Integer> colorPhase =
-            num("targetEspColorPhase", SETTING_COLOR_PHASE, 0, 0, 360);
-    private final NumberValue<Integer> colorSpread =
-            num("targetEspColorSpread", SETTING_COLOR_SPREAD, 90, -720, 720);
-    private final RGBAColorValue colorValue2 =
-            visibleWhen(color("targetEspColor2", SETTING_COLOR2, "#FF55FFFF"), this::usesSecondaryColor);
-    @CommonSetting("player.use_relations") private final BooleanValue useRelationColors =
-            bool("targetEspUseRelationColors", SETTING_USE_RELATION_COLORS, false);
-    private final NumberValue<Float> relationColorMix =
-            visibleWhen(num("targetEspRelationColorMix", SETTING_RELATION_COLOR_MIX, 1.0f, 0.0f, 1.0f), useRelationColors::get);
-    private final BooleanValue playersOnly =
-            bool("targetEspPlayersOnly", SETTING_PLAYERS_ONLY, false);
-    private final BooleanValue crosshairTargets =
-            bool("targetEspCrosshairTargets", SETTING_CROSSHAIR_TARGETS, true);
-    private final NumberValue<Float> alphaAnimationSpeed =
-            num("targetEspAlphaAnimationSpeed", SETTING_ALPHA_ANIMATION_SPEED, 8.0f, 2.0f, 10.0f);
-    private final NumberValue<Integer> espLength =
-            visibleWhen(num("targetEspLength", SETTING_ESP_LENGTH, 14, 1, 40), this::isGhostOrCausticsMode);
-    private final NumberValue<Integer> espFactor =
-            visibleWhen(num("targetEspFactor", SETTING_ESP_FACTOR, 8, 1, 20), this::isGhostOrCausticsMode);
-    private final NumberValue<Float> espShaking =
-            visibleWhen(num("targetEspShaking", SETTING_ESP_SHAKING, 1.8f, 1.5f, 10f), this::isGhostMode);
-    private final NumberValue<Float> espAmplitude =
-            visibleWhen(num("targetEspAmplitude", SETTING_ESP_AMPLITUDE, 3f, 0.1f, 8f), this::isGhostOrCausticsMode);
-    private final ModeValue captureTexture = visibleWhen(modeSetting(
-            "targetEspCaptureTexture", SETTING_CAPTURE_TEXTURE, "capture1",
-            "capture1", "capture2", "capture3", "capture4"), this::isCaptureMarkMode);
-    private final NumberValue<Float> captureSpinSpeed =
-            visibleWhen(num("targetEspCaptureSpinSpeed", SETTING_CAPTURE_SPIN_SPEED, 1.0f, 0.2f, 4.0f), this::isCaptureMarkMode);
-    private final BooleanValue captureHalo =
-            visibleWhen(bool("targetEspCaptureHalo", SETTING_CAPTURE_HALO, true), this::isCaptureMarkMode);
-    private final NumberValue<Float> captureHaloIntensity =
-            visibleWhen(num("targetEspCaptureHaloIntensity", SETTING_CAPTURE_HALO_INTENSITY, 0.52f, 0.05f, 1.25f),
-                    () -> isCaptureMarkMode() && captureHalo.get());
-    private final BooleanValue capturePulse =
-            visibleWhen(bool("targetEspCapturePulse", SETTING_CAPTURE_PULSE, true), this::isCaptureMarkMode);
-    private final NumberValue<Float> capturePulseSpeed =
-            visibleWhen(num("targetEspCapturePulseSpeed", SETTING_CAPTURE_PULSE_SPEED, 1.0f, 0.2f, 3.0f),
-                    () -> isCaptureMarkMode() && capturePulse.get());
+    @SettingId(SETTING_MODE) private final ModeValue espMode = new ModeValue("targetEspMode", "ghosts", "ghosts", "caustics", "ring", "capture_mark", "crystals", "orbit");
+    @SettingId(SETTING_COLOR) private final RGBAColorValue colorValue = new RGBAColorValue("targetEspColor", "#FFFF5555");
+    @SettingId(SETTING_COLOR_MODE) private final ModeValue colorMode = new ModeValue("targetEspColorMode", "Static", "Static", "Rainbow", "LightRainbow", "Sky", "Fade", "DoubleColor", "Analogous", "Theme").visibleWhen(() -> true);
+    @SettingId(SETTING_COLOR_SPEED) private final NumberValue<Integer> colorSpeed =
+            new NumberValue<Integer>("targetEspColorSpeed", 18, 2, 54).visibleWhen(() -> true);
+    @SettingId(SETTING_COLOR_PHASE) private final NumberValue<Integer> colorPhase =
+            new NumberValue<Integer>("targetEspColorPhase", 0, 0, 360);
+    @SettingId(SETTING_COLOR_SPREAD) private final NumberValue<Integer> colorSpread =
+            new NumberValue<Integer>("targetEspColorSpread", 90, -720, 720);
+    @SettingId(SETTING_COLOR2) private final RGBAColorValue colorValue2 =
+            new RGBAColorValue("targetEspColor2", "#FF55FFFF").visibleWhen(this::usesSecondaryColor);
+    @CommonSetting("player.use_relations") @SettingId(SETTING_USE_RELATION_COLORS) private final BooleanValue useRelationColors =
+            new BooleanValue("targetEspUseRelationColors", false);
+    @SettingId(SETTING_RELATION_COLOR_MIX) private final NumberValue<Float> relationColorMix =
+            new NumberValue<Float>("targetEspRelationColorMix", 1.0f, 0.0f, 1.0f).visibleWhen(useRelationColors::get);
+    @SettingId(SETTING_PLAYERS_ONLY) private final BooleanValue playersOnly =
+            new BooleanValue("targetEspPlayersOnly", false);
+    @SettingId(SETTING_CROSSHAIR_TARGETS) private final BooleanValue crosshairTargets =
+            new BooleanValue("targetEspCrosshairTargets", true);
+    @SettingId(SETTING_ALPHA_ANIMATION_SPEED) private final NumberValue<Float> alphaAnimationSpeed =
+            new NumberValue<Float>("targetEspAlphaAnimationSpeed", 8.0f, 2.0f, 10.0f);
+    @SettingId(SETTING_ESP_LENGTH) private final NumberValue<Integer> espLength =
+            new NumberValue<Integer>("targetEspLength", 14, 1, 40).visibleWhen(this::isGhostOrCausticsMode);
+    @SettingId(SETTING_ESP_FACTOR) private final NumberValue<Integer> espFactor =
+            new NumberValue<Integer>("targetEspFactor", 8, 1, 20).visibleWhen(this::isGhostOrCausticsMode);
+    @SettingId(SETTING_ESP_SHAKING) private final NumberValue<Float> espShaking =
+            new NumberValue<Float>("targetEspShaking", 1.8f, 1.5f, 10f).visibleWhen(this::isGhostMode);
+    @SettingId(SETTING_ESP_AMPLITUDE) private final NumberValue<Float> espAmplitude =
+            new NumberValue<Float>("targetEspAmplitude", 3f, 0.1f, 8f).visibleWhen(this::isGhostOrCausticsMode);
+    @SettingId(SETTING_CAPTURE_TEXTURE) private final ModeValue captureTexture = new ModeValue("targetEspCaptureTexture", "capture1", "capture1", "capture2", "capture3", "capture4").visibleWhen(this::isCaptureMarkMode);
+    @SettingId(SETTING_CAPTURE_SPIN_SPEED) private final NumberValue<Float> captureSpinSpeed =
+            new NumberValue<Float>("targetEspCaptureSpinSpeed", 1.0f, 0.2f, 4.0f).visibleWhen(this::isCaptureMarkMode);
+    @SettingId(SETTING_CAPTURE_HALO) private final BooleanValue captureHalo =
+            new BooleanValue("targetEspCaptureHalo", true).visibleWhen(this::isCaptureMarkMode);
+    @SettingId(SETTING_CAPTURE_HALO_INTENSITY) private final NumberValue<Float> captureHaloIntensity =
+            new NumberValue<Float>("targetEspCaptureHaloIntensity", 0.52f, 0.05f, 1.25f).visibleWhen(() -> isCaptureMarkMode() && captureHalo.get());
+    @SettingId(SETTING_CAPTURE_PULSE) private final BooleanValue capturePulse =
+            new BooleanValue("targetEspCapturePulse", true).visibleWhen(this::isCaptureMarkMode);
+    @SettingId(SETTING_CAPTURE_PULSE_SPEED) private final NumberValue<Float> capturePulseSpeed =
+            new NumberValue<Float>("targetEspCapturePulseSpeed", 1.0f, 0.2f, 3.0f).visibleWhen(() -> isCaptureMarkMode() && capturePulse.get());
     // Shared single-pass materials for both textured TargetESP variants.
-    private final EnumValue<WorldSpriteEffects.Mode> spriteEffect = visibleWhen(
-            enumSetting("targetEspSpriteEffect", "sprite_effect", WorldSpriteEffects.Mode.CLASSIC),
-            this::isSpriteMode);
-    private final NumberValue<Float> spriteIntensity = visibleWhen(
-            num("targetEspSpriteIntensity", "sprite_intensity", 0.85f, 0.0f, 2.0f),
-            () -> isSpriteMode() && spriteEffect.get().usesShader());
-    private final NumberValue<Float> ringThickness =
-            visibleWhen(num("targetEspRingThickness", SETTING_RING_THICKNESS, 0.052f, 0.025f, 0.14f), this::isRingMode);
-    private final NumberValue<Float> ringIntensity =
-            visibleWhen(num("targetEspRingIntensity", SETTING_RING_INTENSITY, 0.86f, 0.3f, 1.8f), this::isRingMode);
-    private final NumberValue<Float> ringSpeed =
-            visibleWhen(num("targetEspRingSpeed", SETTING_RING_SPEED, 1.0f, 0.2f, 3.0f), this::isRingMode);
-    private final NumberValue<Integer> orbitDensity =
-            visibleWhen(num("targetEspLayoutDensity", SETTING_ORBIT_DENSITY, 180, 96, 256), this::isOrbitMode);
-    private final NumberValue<Float> orbitSpeed =
-            visibleWhen(num("targetEspLayoutSpeed", SETTING_ORBIT_SPEED, 1.0f, 0.15f, 3.0f), this::isOrbitMode);
-    private final NumberValue<Float> orbitScale =
-            visibleWhen(num("targetEspLayoutRadiusScale", SETTING_ORBIT_SCALE, 0.8f, 0.55f, 1.65f), this::isOrbitMode);
-    private final BooleanValue crystalHitRed =
-            visibleWhen(bool("targetEspCrystalHitRed", SETTING_CRYSTAL_HIT_RED, true), this::isCrystalsMode);
-    private final NumberValue<Integer> crystalCount =
-            visibleWhen(num("targetEspCrystalCount", SETTING_CRYSTAL_COUNT, 9, 1, 14), this::isCrystalsMode);
-    private final NumberValue<Float> crystalSize =
-            visibleWhen(num("targetEspCrystalSize", SETTING_CRYSTAL_SIZE, 1.0f, 0.35f, 2.5f), this::isCrystalsMode);
-    private final NumberValue<Float> crystalOrbitRadius =
-            visibleWhen(num("targetEspCrystalOrbitRadius", SETTING_CRYSTAL_ORBIT_RADIUS, 1.0f, 0.45f, 2.4f), this::isCrystalsMode);
-    private final BooleanValue glowGhosts = visibleWhen(
-            bool("targetEspGlowGhosts", "glow_ghosts", true),
-            () -> isGhostMode() && !spriteEffect.get().usesShader());
+    @SettingId("sprite_effect") private final EnumValue<WorldSpriteEffects.Mode> spriteEffect = new EnumValue<>("targetEspSpriteEffect", WorldSpriteEffects.Mode.CLASSIC, WorldSpriteEffects.Mode.values()).visibleWhen(this::isSpriteMode);
+    @SettingId("sprite_intensity") private final NumberValue<Float> spriteIntensity = new NumberValue<Float>("targetEspSpriteIntensity", 0.85f, 0.0f, 2.0f).visibleWhen(() -> isSpriteMode() && spriteEffect.get().usesShader());
+    @SettingId(SETTING_RING_THICKNESS) private final NumberValue<Float> ringThickness =
+            new NumberValue<Float>("targetEspRingThickness", 0.052f, 0.025f, 0.14f).visibleWhen(this::isRingMode);
+    @SettingId(SETTING_RING_INTENSITY) private final NumberValue<Float> ringIntensity =
+            new NumberValue<Float>("targetEspRingIntensity", 0.86f, 0.3f, 1.8f).visibleWhen(this::isRingMode);
+    @SettingId(SETTING_RING_SPEED) private final NumberValue<Float> ringSpeed =
+            new NumberValue<Float>("targetEspRingSpeed", 1.0f, 0.2f, 3.0f).visibleWhen(this::isRingMode);
+    @SettingId(SETTING_ORBIT_DENSITY) private final NumberValue<Integer> orbitDensity =
+            new NumberValue<Integer>("targetEspLayoutDensity", 180, 96, 256).visibleWhen(this::isOrbitMode);
+    @SettingId(SETTING_ORBIT_SPEED) private final NumberValue<Float> orbitSpeed =
+            new NumberValue<Float>("targetEspLayoutSpeed", 1.0f, 0.15f, 3.0f).visibleWhen(this::isOrbitMode);
+    @SettingId(SETTING_ORBIT_SCALE) private final NumberValue<Float> orbitScale =
+            new NumberValue<Float>("targetEspLayoutRadiusScale", 0.8f, 0.55f, 1.65f).visibleWhen(this::isOrbitMode);
+    @SettingId(SETTING_CRYSTAL_HIT_RED) private final BooleanValue crystalHitRed =
+            new BooleanValue("targetEspCrystalHitRed", true).visibleWhen(this::isCrystalsMode);
+    @SettingId(SETTING_CRYSTAL_COUNT) private final NumberValue<Integer> crystalCount =
+            new NumberValue<Integer>("targetEspCrystalCount", 9, 1, 14).visibleWhen(this::isCrystalsMode);
+    @SettingId(SETTING_CRYSTAL_SIZE) private final NumberValue<Float> crystalSize =
+            new NumberValue<Float>("targetEspCrystalSize", 1.0f, 0.35f, 2.5f).visibleWhen(this::isCrystalsMode);
+    @SettingId(SETTING_CRYSTAL_ORBIT_RADIUS) private final NumberValue<Float> crystalOrbitRadius =
+            new NumberValue<Float>("targetEspCrystalOrbitRadius", 1.0f, 0.45f, 2.4f).visibleWhen(this::isCrystalsMode);
+    @SettingId("glow_ghosts") private final BooleanValue glowGhosts = new BooleanValue("targetEspGlowGhosts", true).visibleWhen(() -> isGhostMode() && !spriteEffect.get().usesShader());
     // Crystal accents run inside the existing material pipeline, with no fullscreen pass.
     // Each finish is exclusive: shader branching is uniform across every triangle in this batch.
-    private final EnumValue<CrystalFinish> crystalFinish = visibleWhen(
-            enumSetting("targetEspCrystalFinish", SETTING_CRYSTAL_FINISH, CrystalFinish.FACETED),
-            this::isCrystalsMode);
-    private final NumberValue<Float> crystalFinishIntensity = visibleWhen(
-            num("targetEspCrystalFinishIntensity", SETTING_CRYSTAL_FINISH_INTENSITY, 0.85f, 0.0f, 2.0f),
-            () -> isCrystalsMode() && crystalFinish.get() != CrystalFinish.FACETED);
+    @SettingId(SETTING_CRYSTAL_FINISH) private final EnumValue<CrystalFinish> crystalFinish = new EnumValue<>("targetEspCrystalFinish", CrystalFinish.FACETED, CrystalFinish.values()).visibleWhen(this::isCrystalsMode);
+    @SettingId(SETTING_CRYSTAL_FINISH_INTENSITY) private final NumberValue<Float> crystalFinishIntensity = new NumberValue<Float>("targetEspCrystalFinishIntensity", 0.85f, 0.0f, 2.0f).visibleWhen(() -> isCrystalsMode() && crystalFinish.get() != CrystalFinish.FACETED);
     private final List<CrystalInstance> crystalList = new ArrayList<>();
     private LivingEntity target;
     private LivingEntity renderTarget;

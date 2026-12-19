@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.combat;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.TargetFilterValue;
 import combatant.client.config.values.TargetFilterFlag;
 import combatant.client.config.CommonSetting;
@@ -52,21 +53,20 @@ import java.util.List;
 public final class AutoWeb extends Module implements WorldRenderContributions.Contributor {
 
     private final Minecraft mc = Minecraft.getInstance();
-    @CommonSetting({"combat.range", "target_range", "range"}) private final NumberValue<Double> range = num("autoWebRange", "range", 4.5D, 1.0D, 6.0D);
-    @CommonSetting("combat.wall_range") private final NumberValue<Double> wallRange = num("autoWebWallRange", "wall_range", 3.0D, 0.0D, 6.0D);
-    private final NumberValue<Double> enemyRange = num("autoWebEnemyRange", "enemy_range", 5.0D, 2.0D, 10.0D);
-    private final TargetFilterValue targetFilters =
-            targetFilters("autoWebTargets", "targets", targetDefaults());
-    private final NumberValue<Double> predictTicks = num("autoWebPredictTicks", "predict_ticks", 1.0D, 0.0D, 5.0D);
-    private final BooleanValue placeAtHead = bool("autoWebPlaceAtHead", "place_at_head", true);
-    private final BooleanValue autoDisable = bool("autoWebAutoDisable", "auto_disable", false);
-    private final EnumValue<PlacementRotationMode> rotation = enumSetting(
-            "autoWebRotation", "rotation", PlacementRotationMode.NORMAL, PlacementRotationMode.values());
-    private final NumberValue<Integer> delay = num("autoWebDelay", "delay", 0, 0, 10);
-    private final BooleanValue render = bool("autoWebRender", "render", true);
-    private final RGBAColorValue fillColor = color("autoWebFillColor", "fill_color", "#FFFFFF44");
-    private final RGBAColorValue lineColor = color("autoWebLineColor", "line_color", "#CCCCCCFF");
-    @CommonSetting("line_width") private final NumberValue<Float> lineWidth = num("autoWebLineWidth", "line_width", 2.0F, 1.0F, 6.0F);
+    @CommonSetting({"combat.range", "target_range", "range"}) @SettingId("range") private final NumberValue<Double> range = new NumberValue<Double>("autoWebRange", 4.5D, 1.0D, 6.0D);
+    @CommonSetting("combat.wall_range") @SettingId("wall_range") private final NumberValue<Double> wallRange = new NumberValue<Double>("autoWebWallRange", 3.0D, 0.0D, 6.0D);
+    @SettingId("enemy_range") private final NumberValue<Double> enemyRange = new NumberValue<Double>("autoWebEnemyRange", 5.0D, 2.0D, 10.0D);
+    @CommonSetting("target") @SettingId("targets") private final TargetFilterValue targetFilters =
+            targetDefaults().build("autoWebTargets");
+    @SettingId("predict_ticks") private final NumberValue<Double> predictTicks = new NumberValue<Double>("autoWebPredictTicks", 1.0D, 0.0D, 5.0D);
+    @SettingId("place_at_head") private final BooleanValue placeAtHead = new BooleanValue("autoWebPlaceAtHead", true);
+    @SettingId("auto_disable") private final BooleanValue autoDisable = new BooleanValue("autoWebAutoDisable", false);
+    @SettingId("rotation") private final EnumValue<PlacementRotationMode> rotation = new EnumValue<>("autoWebRotation", PlacementRotationMode.NORMAL, PlacementRotationMode.values());
+    @SettingId("delay") private final NumberValue<Integer> delay = new NumberValue<Integer>("autoWebDelay", 0, 0, 10);
+    @SettingId("render") private final BooleanValue render = new BooleanValue("autoWebRender", true);
+    @SettingId("fill_color") private final RGBAColorValue fillColor = new RGBAColorValue("autoWebFillColor", "#FFFFFF44");
+    @SettingId("line_color") private final RGBAColorValue lineColor = new RGBAColorValue("autoWebLineColor", "#CCCCCCFF");
+    @CommonSetting("line_width") @SettingId("line_width") private final NumberValue<Float> lineWidth = new NumberValue<Float>("autoWebLineWidth", 2.0F, 1.0F, 6.0F);
 
     private final BlockPlacer blockPlacer = new BlockPlacer(
             this, 10,

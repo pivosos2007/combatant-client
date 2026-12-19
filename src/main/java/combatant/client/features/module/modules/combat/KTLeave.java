@@ -7,6 +7,10 @@
 
 package combatant.client.features.module.modules.combat;
 
+import combatant.client.config.values.KeyBindValue;
+import combatant.client.config.BindSetting;
+import combatant.client.config.values.ActionBind;
+import combatant.client.config.SettingId;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
@@ -54,39 +58,18 @@ public final class KTLeave extends Module {
     private static final BooleanGroupValue.Member CONDITION_NEARBY_PLAYER = BooleanGroupValue.Member.of("nearby_player", false);
     private static final BooleanGroupValue.Member CONDITION_TOTEM_POPS = BooleanGroupValue.Member.of("totem_pops", false);
 
-    private final BooleanGroupValue conditions = group("ktLeaveConditions", "conditions", defaultConditions());
-    @CommonSetting({"player.health_threshold", "pause_health", "health_threshold"}) private final NumberValue<Integer> hpThreshold = visibleWhen(num(
-            "ktLeaveHpThreshold",
-            "hp_threshold",
-            6,
-            1,
-            20
-    ), () -> conditions.get(CONDITION_LOW_HEALTH));
-    private final BooleanValue includeAbsorption = visibleWhen(
-            bool("ktLeaveIncludeAbsorption", "include_absorption", true),
-            () -> conditions.get(CONDITION_LOW_HEALTH)
-    );
-    private final NumberValue<Integer> popThreshold = visibleWhen(
-            num("ktLeavePopThreshold", "pop_threshold", 3, 1, 10),
-            () -> conditions.get(CONDITION_TOTEM_POPS)
-    );
-    private final NumberValue<Float> nearbyPlayerRange = visibleWhen(
-            num("ktLeaveNearbyPlayerRange", "nearby_player_range", 10.0F, 1.0F, 100.0F),
-            () -> conditions.get(CONDITION_NEARBY_PLAYER)
-    );
-    private final NumberValue<Float> crystalRange = visibleWhen(
-            num("ktLeaveCrystalRange", "crystal_range", 6.0F, 1.0F, 16.0F),
-            () -> conditions.get(CONDITION_NEARBY_CRYSTAL)
-    );
-    private final EnumValue<Mode> mode = enumSetting("ktLeaveMode", "mode", Mode.LEGIT);
-    private final EnumValue<TotemMode> totemMode = enumSetting("ktLeaveTotemMode", "totem_mode", TotemMode.OFFHAND);
-    private final NumberValue<Integer> leaveDelayMs = num("ktLeaveDelayMs", "leave_delay_ms", 250, 0, 5000);
-    private final NumberValue<Integer> packetFallbackMs = visibleWhen(
-            num("ktLeavePacketFallbackMs", "packet_fallback_ms", 1500, 0, 5000),
-            () -> mode.get() == Mode.PACKET_KICK
-    );
-    private final NumberValue<Integer> joinCooldownMs =
-            num("ktLeaveJoinCooldownMs", "join_cooldown_ms", 1500, 0, 60000);
+    @SettingId("conditions") private final BooleanGroupValue conditions = new BooleanGroupValue("ktLeaveConditions", defaultConditions());
+    @CommonSetting({"player.health_threshold", "pause_health", "health_threshold"}) @SettingId("hp_threshold") private final NumberValue<Integer> hpThreshold = new NumberValue<Integer>("ktLeaveHpThreshold", 6, 1, 20).visibleWhen(() -> conditions.get(CONDITION_LOW_HEALTH));
+    @SettingId("include_absorption") private final BooleanValue includeAbsorption = new BooleanValue("ktLeaveIncludeAbsorption", true).visibleWhen(() -> conditions.get(CONDITION_LOW_HEALTH));
+    @SettingId("pop_threshold") private final NumberValue<Integer> popThreshold = new NumberValue<Integer>("ktLeavePopThreshold", 3, 1, 10).visibleWhen(() -> conditions.get(CONDITION_TOTEM_POPS));
+    @SettingId("nearby_player_range") private final NumberValue<Float> nearbyPlayerRange = new NumberValue<Float>("ktLeaveNearbyPlayerRange", 10.0F, 1.0F, 100.0F).visibleWhen(() -> conditions.get(CONDITION_NEARBY_PLAYER));
+    @SettingId("crystal_range") private final NumberValue<Float> crystalRange = new NumberValue<Float>("ktLeaveCrystalRange", 6.0F, 1.0F, 16.0F).visibleWhen(() -> conditions.get(CONDITION_NEARBY_CRYSTAL));
+    @SettingId("mode") private final EnumValue<Mode> mode = new EnumValue<>("ktLeaveMode", Mode.LEGIT, Mode.values());
+    @SettingId("totem_mode") private final EnumValue<TotemMode> totemMode = new EnumValue<>("ktLeaveTotemMode", TotemMode.OFFHAND, TotemMode.values());
+    @SettingId("leave_delay_ms") private final NumberValue<Integer> leaveDelayMs = new NumberValue<Integer>("ktLeaveDelayMs", 250, 0, 5000);
+    @SettingId("packet_fallback_ms") private final NumberValue<Integer> packetFallbackMs = new NumberValue<Integer>("ktLeavePacketFallbackMs", 1500, 0, 5000).visibleWhen(() -> mode.get() == Mode.PACKET_KICK);
+    @SettingId("join_cooldown_ms") private final NumberValue<Integer> joinCooldownMs =
+            new NumberValue<Integer>("ktLeaveJoinCooldownMs", 1500, 0, 60000);
 
     private final Minecraft mc = Minecraft.getInstance();
     private ClientLevel lastWorld;
@@ -100,8 +83,8 @@ public final class KTLeave extends Module {
     private long packetFallbackAtMs;
     private boolean armedInPvp;
 
-    private final combatant.client.config.values.ActionBind leaveBind =
-            action(ACTION_LEAVE, "NONE", BindMode.PRESS);
+    @SettingId(ACTION_LEAVE) @BindSetting private final combatant.client.config.values.ActionBind leaveBind =
+            new ActionBind(new KeyBindValue(ACTION_LEAVE, "NONE"), BindMode.PRESS);
 
     public KTLeave() {
     }

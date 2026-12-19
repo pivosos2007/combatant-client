@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.player;
 
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
@@ -43,16 +44,13 @@ public final class AutoFish extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final NumberValue<Integer> recastDelay =
-            num("autoFishRecastDelay", "recast_delay", 6, 2, 40);
-    private final BooleanValue autoCast =
-            bool("autoFishAutoCast", "auto_cast", true);
-    private final BooleanValue saveRod =
-            bool("autoFishSaveRod", "save_rod", true);
-    private final NumberValue<Integer> minimumDurability = visibleWhen(
-            num("autoFishMinimumDurability", "minimum_durability", 10, 1, 100),
-            saveRod::get
-    );
+    @SettingId("recast_delay") private final NumberValue<Integer> recastDelay =
+            new NumberValue<Integer>("autoFishRecastDelay", 6, 2, 40);
+    @SettingId("auto_cast") private final BooleanValue autoCast =
+            new BooleanValue("autoFishAutoCast", true);
+    @SettingId("save_rod") private final BooleanValue saveRod =
+            new BooleanValue("autoFishSaveRod", true);
+    @SettingId("minimum_durability") private final NumberValue<Integer> minimumDurability = new NumberValue<Integer>("autoFishMinimumDurability", 10, 1, 100).visibleWhen(saveRod::get);
 
     private volatile boolean bitePending;
     private int recastTicks;

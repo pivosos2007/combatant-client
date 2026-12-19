@@ -13,6 +13,8 @@
 
 package combatant.client.features.module.modules.movement;
 
+import combatant.client.config.SettingPicker;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.PickerMode;
 
 import combatant.client.util.screen.ClientScreen;
@@ -82,18 +84,18 @@ public class InventoryMove extends Module {
     private static final BooleanGroupValue.Member SECTION_SCHEMATICS = BooleanGroupValue.Member.of("Schematics", false);
     private static final BooleanGroupValue.Member SECTION_LITEMATICA = BooleanGroupValue.Member.of("Litematica", false);
     private final Minecraft mc = Minecraft.getInstance();
-    private final EnumValue<Mode> mode = enumSetting("mode", "mode", Mode.GRIM, Mode.values());
-    private final BooleanValue cancelServerClose =
-            visibleWhen(bool("cancel_server_close", true), () -> mode.get() == Mode.GRIM);
-    private final BooleanValue textFieldDisablesMovement = bool("text_fields_disable", true);
-    private final BooleanGroupValue movementToggles = group("movement_toggles", defaultMovementToggles());
+    @SettingId("mode") private final EnumValue<Mode> mode = new EnumValue<>("mode", Mode.GRIM, Mode.values());
+    @SettingId private final BooleanValue cancelServerClose =
+            new BooleanValue("cancel_server_close", true).visibleWhen(() -> mode.get() == Mode.GRIM);
+    @SettingId private final BooleanValue textFieldDisablesMovement = new BooleanValue("text_fields_disable", true);
+    @SettingId private final BooleanGroupValue movementToggles = new BooleanGroupValue("movement_toggles", defaultMovementToggles());
     // A false section entry disables movement; Map and Schematics default to false.
-    private final BooleanGroupValue clickGuiSections = group("clickgui_sections", defaultClickGuiSections());
-    private final SetValue allowedScreens =
-            textList("allowed_screens", "allowed_screens", PickerMode.SCREENS_WITHOUT_CLICK_GUI, defaultAllowedScreens());
-    private final SetValue blockedScreens =
-            textList("blocked_screens", "blocked_screens", PickerMode.SCREENS_WITHOUT_CLICK_GUI, defaultBlockedScreens());
-    private final NumberValue<Integer> screenSlowdown = num("screen_slowdown", "screen_slowdown", 0, 0, 90);
+    @SettingId private final BooleanGroupValue clickGuiSections = new BooleanGroupValue("clickgui_sections", defaultClickGuiSections());
+    @SettingId("allowed_screens") @SettingPicker(PickerMode.SCREENS_WITHOUT_CLICK_GUI) private final SetValue allowedScreens =
+            new SetValue("allowed_screens", defaultAllowedScreens());
+    @SettingId("blocked_screens") @SettingPicker(PickerMode.SCREENS_WITHOUT_CLICK_GUI) private final SetValue blockedScreens =
+            new SetValue("blocked_screens", defaultBlockedScreens());
+    @SettingId("screen_slowdown") private final NumberValue<Integer> screenSlowdown = new NumberValue<Integer>("screen_slowdown", 0, 0, 90);
     private final List<ServerboundContainerClickPacket> heldPackets = new ArrayList<>();
     private GrimPhase grimPhase = GrimPhase.IDLE;
     private long phaseStartedAt = 0L;

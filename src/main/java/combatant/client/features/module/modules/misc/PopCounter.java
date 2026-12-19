@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.misc;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanGroupValue;
 import java.util.List;
 
@@ -39,9 +40,9 @@ public final class PopCounter extends Module {
     private static final BooleanGroupValue.Member OPTION_STAFF = BooleanGroupValue.Member.of("staff", true);
     private static final BooleanGroupValue.Member OPTION_OTHERS = BooleanGroupValue.Member.of("others", true);
     private final Minecraft mc = Minecraft.getInstance();
-    private final BooleanValue self = bool("popCounterSelf", "self", true);
-    private final BooleanValue deathSummary = bool("popCounterDeathSummary", "death_summary", true);
-    private final BooleanGroupValue targets = group("popCounterTargets", "targets", List.of(OPTION_FRIENDS, OPTION_ENEMIES, OPTION_STAFF, OPTION_OTHERS));
+    @SettingId("self") private final BooleanValue self = new BooleanValue("popCounterSelf", true);
+    @SettingId("death_summary") private final BooleanValue deathSummary = new BooleanValue("popCounterDeathSummary", true);
+    @SettingId("targets") private final BooleanGroupValue targets = new BooleanGroupValue("popCounterTargets", List.of(OPTION_FRIENDS, OPTION_ENEMIES, OPTION_STAFF, OPTION_OTHERS));
 
     private final TotemPopCounter.Listener listener = new TotemPopCounter.Listener() {
         @Override

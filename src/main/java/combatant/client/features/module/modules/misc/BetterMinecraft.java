@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.misc;
+import combatant.client.config.SettingId;
 import java.util.List;
 import combatant.client.config.values.BooleanGroupValue;
 
@@ -29,10 +30,10 @@ public final class BetterMinecraft extends Module {
     private static final BooleanGroupValue.Member OPTION_CHAT = BooleanGroupValue.Member.of("chat", true);
     private static final BooleanGroupValue.Member OPTION_INVENTORY = BooleanGroupValue.Member.of("inventory", true);
 
-    private final BooleanValue hideRecipeBook = bool("hide_recipe_book", true);
-    private final BooleanValue tablistRelations = bool("tablist_relations", true);
+    @SettingId private final BooleanValue hideRecipeBook = new BooleanValue("hide_recipe_book", true);
+    @SettingId private final BooleanValue tablistRelations = new BooleanValue("tablist_relations", true);
 
-    private final BooleanGroupValue animations = group("animations", animationDefaults());
+    @SettingId private final BooleanGroupValue animations = new BooleanGroupValue("animations", animationDefaults());
 
     private static List<BooleanGroupValue.Member> animationDefaults() {
         return List.of(OPTION_TAB, OPTION_CHAT, OPTION_INVENTORY);

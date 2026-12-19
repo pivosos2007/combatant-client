@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.movement;
 
+import combatant.client.config.SettingId;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
@@ -40,14 +41,13 @@ public final class AutoWalk extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final EnumValue<Heading> heading =
-            enumSetting("autoWalkHeading", "heading", Heading.FORWARD, Heading.values());
-    private final BooleanValue sprint = visibleWhen(
-            bool("autoWalkSprint", "sprint", true), () -> heading.get() == Heading.FORWARD);
-    private final BooleanValue jumpObstacles = bool("autoWalkJumpObstacles", "jump_obstacles", true);
-    private final BooleanValue stopOnDamage = bool("autoWalkStopOnDamage", "stop_on_damage", true);
-    private final NumberValue<Integer> stopBelowHealth =
-            num("autoWalkStopBelowHealth", "stop_below_health", 0, 0, 20);
+    @SettingId("heading") private final EnumValue<Heading> heading =
+            new EnumValue<>("autoWalkHeading", Heading.FORWARD, Heading.values());
+    @SettingId("sprint") private final BooleanValue sprint = new BooleanValue("autoWalkSprint", true).visibleWhen(() -> heading.get() == Heading.FORWARD);
+    @SettingId("jump_obstacles") private final BooleanValue jumpObstacles = new BooleanValue("autoWalkJumpObstacles", true);
+    @SettingId("stop_on_damage") private final BooleanValue stopOnDamage = new BooleanValue("autoWalkStopOnDamage", true);
+    @SettingId("stop_below_health") private final NumberValue<Integer> stopBelowHealth =
+            new NumberValue<Integer>("autoWalkStopBelowHealth", 0, 0, 20);
 
     private ClientLevel level;
     private float lastHealth = -1.0f;

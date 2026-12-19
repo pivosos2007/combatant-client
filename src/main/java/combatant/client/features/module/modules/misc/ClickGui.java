@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.misc;
+import combatant.client.config.SettingId;
 import java.util.List;
 import combatant.client.config.values.BooleanGroupValue;
 
@@ -27,6 +28,7 @@ import combatant.client.features.gui.clickgui.ClickGuiScreen;
 import combatant.client.features.gui.mainmenu.CombatantMainMenuScreen;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
+import combatant.client.features.module.ModuleActivationGuard;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.util.screen.ClientScreen;
@@ -37,19 +39,17 @@ import java.util.Map;
 
 @ModuleInfo(id = "clickgui", displayName = "ClickGUI", aliases = {"menu", "settings"}, category = ModuleCategory.MISC, subcategory = ModuleSubcategory.CLIENT,
         description = "module.clickgui.description")
-public class ClickGui extends Module {
+public class ClickGui extends Module implements ModuleActivationGuard {
     private static boolean suppressScreenClose = false;
 
     @DisableSettingI18n(name = false, options = true)
-    private final BooleanGroupValue guiSoundToggles = group("gui_sounds", defaultGuiSounds());
-    private final NumberValue<Double> guiSoundVolume = num("gui_sound_volume", 0.75, 0.0, 2.0);
+    @SettingId private final BooleanGroupValue guiSoundToggles = new BooleanGroupValue("gui_sounds", defaultGuiSounds());
+    @SettingId private final NumberValue<Double> guiSoundVolume = new NumberValue<Double>("gui_sound_volume", 0.75, 0.0, 2.0);
     /** ClickGUI weather optics are independent of Customize Glass. Off by default. */
     private final BooleanValue environmentalEffects = new BooleanValue("environmental_effects", false);
     private final HudGlassSettings glassSettings =
             new HudGlassSettings("click_gui", UiGlassOpticsSpec.LIQUID);
-    private final ModeValue settingsImplementation = mode("settings_implementation",
-            SettingsImplementations.AUTOMATIC, SettingsImplementations.AUTOMATIC,
-            SettingsImplementations.COMPACT, SettingsImplementations.DETAILED);
+    @SettingId private final ModeValue settingsImplementation = new ModeValue("settings_implementation", SettingsImplementations.AUTOMATIC, SettingsImplementations.AUTOMATIC, SettingsImplementations.COMPACT, SettingsImplementations.DETAILED);
 
     /** Extra optical controls are applied only when Customize Glass is enabled. */
     public boolean hasCustomGlassOptics() {
@@ -82,9 +82,10 @@ public class ClickGui extends Module {
         for (String id : SettingsImplementations.available().keySet()) {
             settingsImplementation.addOption(id);
         }
+        getSettingDefs();
         for (SettingDef definition : glassSettings.settings()) setting(definition);
         setting(SettingDef.bool(environmentalEffects).common("setting.common.environmental_effects"));
-        setDefaultBind("RIGHT_SHIFT");
+        toggleBind.set(combatant.client.input.InputKeyCatalog.parseValidChord("RIGHT_SHIFT"));
     }
 
     public static boolean isSuppressScreenClose() {
@@ -116,6 +117,12 @@ public class ClickGui extends Module {
         if (mc != null && clickGuiScreen && !suppressScreenClose) {
             ClientScreen.show(mc, null);
         }
+    }
+
+    @Override
+    public boolean allowActivation() {
+        var currentScreen = ClientScreen.current(Minecraft.getInstance());
+        return currentScreen == null || currentScreen instanceof CombatantMainMenuScreen;
     }
 
     @Override

@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.visuals.finder;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanGroupValue;
 import combatant.client.config.CommonSetting;
 
@@ -53,64 +54,64 @@ public final class ChunkFinder extends ShaderBoxModule implements WorldRenderCon
     @CommonSetting("finder.scan_radius")
 
 
-    private final NumberValue<Integer> scanRadius = num("scan_radius", ChunkMarkers.MAX_SCAN_RADIUS, 2, ChunkMarkers.MAX_SCAN_RADIUS);
-    @CommonSetting("finder.marker_y") private final NumberValue<Integer> markerY = num("marker_y", 63, -64, 320);
-    @CommonSetting("finder.tracers") private final BooleanValue tracers = bool("tracers", true);
+    @SettingId private final NumberValue<Integer> scanRadius = new NumberValue<Integer>("scan_radius", ChunkMarkers.MAX_SCAN_RADIUS, 2, ChunkMarkers.MAX_SCAN_RADIUS);
+    @CommonSetting("finder.marker_y") @SettingId private final NumberValue<Integer> markerY = new NumberValue<Integer>("marker_y", 63, -64, 320);
+    @CommonSetting("finder.tracers") @SettingId private final BooleanValue tracers = new BooleanValue("tracers", true);
     @CommonSetting("finder.beams") // A plate at one height is easy to miss from above or below; a beam is visible anywhere.
-    private final BooleanValue beams = bool("beams", false);
-    @CommonSetting("finder.chat_alerts") private final BooleanValue chatAlerts = bool("chat_alerts", true);
-    @CommonSetting("finder.sound_alerts") private final BooleanValue soundAlerts = bool("sound_alerts", false);
+    @SettingId private final BooleanValue beams = new BooleanValue("beams", false);
+    @CommonSetting("finder.chat_alerts") @SettingId private final BooleanValue chatAlerts = new BooleanValue("chat_alerts", true);
+    @CommonSetting("finder.sound_alerts") @SettingId private final BooleanValue soundAlerts = new BooleanValue("sound_alerts", false);
 
 
-    private final BooleanValue susEnabled = bool("sus_enabled", true);
-    private final NumberValue<Integer> susSensitivity =
-            visibleWhen(num("sus_sensitivity", 5, 1, 10), susEnabled::get);
-    private final BooleanGroupValue susSignals =
-            visibleWhen(group("sus_signals", SusChunkScanner.defaultSignals()), susEnabled::get);
-    private final NumberValue<Integer> susMinMarkerDistance =
-            visibleWhen(num("sus_min_marker_distance", 4, 0, 48), susEnabled::get);
-    private final RGBAColorValue susFillColor =
-            visibleWhen(color("sus_fill_color", "#40CB40FF"), susEnabled::get);
-    private final RGBAColorValue susLineColor =
-            visibleWhen(color("sus_line_color", "#FFCB40FF"), susEnabled::get);
+    @SettingId private final BooleanValue susEnabled = new BooleanValue("sus_enabled", true);
+    @SettingId private final NumberValue<Integer> susSensitivity =
+            new NumberValue<Integer>("sus_sensitivity", 5, 1, 10).visibleWhen(susEnabled::get);
+    @SettingId private final BooleanGroupValue susSignals =
+            new BooleanGroupValue("sus_signals", SusChunkScanner.defaultSignals()).visibleWhen(susEnabled::get);
+    @SettingId private final NumberValue<Integer> susMinMarkerDistance =
+            new NumberValue<Integer>("sus_min_marker_distance", 4, 0, 48).visibleWhen(susEnabled::get);
+    @SettingId private final RGBAColorValue susFillColor =
+            new RGBAColorValue("sus_fill_color", "#40CB40FF").visibleWhen(susEnabled::get);
+    @SettingId private final RGBAColorValue susLineColor =
+            new RGBAColorValue("sus_line_color", "#FFCB40FF").visibleWhen(susEnabled::get);
 
 
-    private final BooleanValue ogEnabled = bool("og_enabled", true);
-    private final BooleanGroupValue ogSignals =
-            visibleWhen(group("og_signals", OgChunkScanner.defaultSignals()), ogEnabled::get);
-    private final NumberValue<Integer> ogMinMarkerDistance =
-            visibleWhen(num("og_min_marker_distance", 24, 0, 48), ogEnabled::get);
-    private final RGBAColorValue ogFillColor =
-            visibleWhen(color("og_fill_color", "#4050FF00"), ogEnabled::get);
-    private final RGBAColorValue ogLineColor =
-            visibleWhen(color("og_line_color", "#FF50FF00"), ogEnabled::get);
+    @SettingId private final BooleanValue ogEnabled = new BooleanValue("og_enabled", true);
+    @SettingId private final BooleanGroupValue ogSignals =
+            new BooleanGroupValue("og_signals", OgChunkScanner.defaultSignals()).visibleWhen(ogEnabled::get);
+    @SettingId private final NumberValue<Integer> ogMinMarkerDistance =
+            new NumberValue<Integer>("og_min_marker_distance", 24, 0, 48).visibleWhen(ogEnabled::get);
+    @SettingId private final RGBAColorValue ogFillColor =
+            new RGBAColorValue("og_fill_color", "#4050FF00").visibleWhen(ogEnabled::get);
+    @SettingId private final RGBAColorValue ogLineColor =
+            new RGBAColorValue("og_line_color", "#FF50FF00").visibleWhen(ogEnabled::get);
 
 
-    private final BooleanValue primeEnabled = bool("prime_enabled", true);
-    private final BooleanValue primeWatchRedstone =
-            visibleWhen(bool("prime_watch_redstone", true), primeEnabled::get);
-    private final RGBAColorValue primeFillColor =
-            visibleWhen(color("prime_fill_color", "#40D8D8FF"), primeEnabled::get);
-    private final RGBAColorValue primeLineColor =
-            visibleWhen(color("prime_line_color", "#FFD8D8FF"), primeEnabled::get);
+    @SettingId private final BooleanValue primeEnabled = new BooleanValue("prime_enabled", true);
+    @SettingId private final BooleanValue primeWatchRedstone =
+            new BooleanValue("prime_watch_redstone", true).visibleWhen(primeEnabled::get);
+    @SettingId private final RGBAColorValue primeFillColor =
+            new RGBAColorValue("prime_fill_color", "#40D8D8FF").visibleWhen(primeEnabled::get);
+    @SettingId private final RGBAColorValue primeLineColor =
+            new RGBAColorValue("prime_line_color", "#FFD8D8FF").visibleWhen(primeEnabled::get);
 
 
-    private final BooleanValue spawnerEnabled = bool("spawner_enabled", true);
-    private final NumberValue<Integer> spawnerMaxDistance =
-            visibleWhen(num("spawner_max_distance", 128, 16, 512), spawnerEnabled::get);
-    private final BooleanValue spawnerNametags =
-            visibleWhen(bool("spawner_nametags", true), spawnerEnabled::get);
-    private final BooleanValue spawnerActivationRing =
-            visibleWhen(bool("spawner_activation_ring", true), spawnerEnabled::get);
-    private final BooleanValue spawnerTrialSpawners =
-            visibleWhen(bool("spawner_trial_spawners", true), spawnerEnabled::get);
-    private final RGBAColorValue spawnerBoxColor =
-            visibleWhen(color("spawner_box_color", "#FFFF5050"), spawnerEnabled::get);
-    private final RGBAColorValue spawnerRingColor =
-            visibleWhen(color("spawner_ring_color", "#90FF5050"), spawnerEnabled::get);
+    @SettingId private final BooleanValue spawnerEnabled = new BooleanValue("spawner_enabled", true);
+    @SettingId private final NumberValue<Integer> spawnerMaxDistance =
+            new NumberValue<Integer>("spawner_max_distance", 128, 16, 512).visibleWhen(spawnerEnabled::get);
+    @SettingId private final BooleanValue spawnerNametags =
+            new BooleanValue("spawner_nametags", true).visibleWhen(spawnerEnabled::get);
+    @SettingId private final BooleanValue spawnerActivationRing =
+            new BooleanValue("spawner_activation_ring", true).visibleWhen(spawnerEnabled::get);
+    @SettingId private final BooleanValue spawnerTrialSpawners =
+            new BooleanValue("spawner_trial_spawners", true).visibleWhen(spawnerEnabled::get);
+    @SettingId private final RGBAColorValue spawnerBoxColor =
+            new RGBAColorValue("spawner_box_color", "#FFFF5050").visibleWhen(spawnerEnabled::get);
+    @SettingId private final RGBAColorValue spawnerRingColor =
+            new RGBAColorValue("spawner_ring_color", "#90FF5050").visibleWhen(spawnerEnabled::get);
     // Shows at a glance which spawners are running because you stand in their range.
-    private final RGBAColorValue spawnerActiveColor =
-            visibleWhen(color("spawner_active_color", "#FF50FF50"), spawnerEnabled::get);
+    @SettingId private final RGBAColorValue spawnerActiveColor =
+            new RGBAColorValue("spawner_active_color", "#FF50FF50").visibleWhen(spawnerEnabled::get);
 
 
     private final SusChunkScanner susScanner = new SusChunkScanner(susSensitivity, susSignals);

@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.player;
+import combatant.client.config.SettingId;
 import java.util.List;
 import combatant.client.config.values.BooleanGroupValue;
 
@@ -44,8 +45,8 @@ public final class NoEntityTrace extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final BooleanValue always = bool("noEntityTraceAlways", "always", false);
-    private final BooleanGroupValue itemTypes = group("noEntityTraceTypes", "item_types", defaultItemTypes());
+    @SettingId("always") private final BooleanValue always = new BooleanValue("noEntityTraceAlways", false);
+    @SettingId("item_types") private final BooleanGroupValue itemTypes = new BooleanGroupValue("noEntityTraceTypes", defaultItemTypes());
 
     private static List<BooleanGroupValue.Member> defaultItemTypes() {
         return List.of(OPTION_PICKAXE, OPTION_AXE, OPTION_SHOVEL, OPTION_HOE, OPTION_BLOCKS);

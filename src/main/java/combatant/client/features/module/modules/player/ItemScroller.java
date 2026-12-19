@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.player;
 
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
@@ -57,10 +58,9 @@ public final class ItemScroller extends Module {
 
     // Every click goes through the serialized window-click queue, at most one operation per client tick: Grim flags
     // PICKUP and QUICK_MOVE clicks mixed in one tick (PacketOrderA), and clicks while the server sees movement.
-    private final NumberValue<Integer> delayMs = num("delay", 50, 0, 250);
-    private final BooleanValue wheelTransfer = bool("itemScrollerWheel", "wheel_transfer", true);
-    private final BooleanValue invertWheel = visibleWhen(
-            bool("itemScrollerInvertWheel", "invert_wheel", false), wheelTransfer::get);
+    @SettingId private final NumberValue<Integer> delayMs = new NumberValue<Integer>("delay", 50, 0, 250);
+    @SettingId("wheel_transfer") private final BooleanValue wheelTransfer = new BooleanValue("itemScrollerWheel", true);
+    @SettingId("invert_wheel") private final BooleanValue invertWheel = new BooleanValue("itemScrollerInvertWheel", false).visibleWhen(wheelTransfer::get);
 
     private final Minecraft mc = Minecraft.getInstance();
     private final Set<Integer> movedThisDrag = new HashSet<>();

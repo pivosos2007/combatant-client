@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.movement;
 
+import combatant.client.config.SettingId;
 import java.util.function.BiFunction;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
@@ -34,10 +35,10 @@ import combatant.client.util.player.ElytraFlightPhysics;
         description = "module.superfirework.description")
 public class SuperFirework extends Module {
 
-    private final EnumValue<FireworkMode> mode =
-            enumSetting("superfirework_mode", "mode", FireworkMode.GRIM, FireworkMode.GRIM, FireworkMode.CUSTOM);
-    private final NumberValue<Float> speed =
-            visibleWhen(num("superfirework_speed", "speed", 20.0f, 1.0f, 100.0f), this::isCustomMode);
+    @SettingId("mode") private final EnumValue<FireworkMode> mode =
+            new EnumValue<>("superfirework_mode", FireworkMode.GRIM, FireworkMode.GRIM, FireworkMode.CUSTOM);
+    @SettingId("speed") private final NumberValue<Float> speed =
+            new NumberValue<Float>("superfirework_speed", 20.0f, 1.0f, 100.0f).visibleWhen(this::isCustomMode);
 
     private static Rotation resolveRotation(LocalPlayer player) {
         Rotation rotation = RotationManager.INSTANCE.getCurrentRotation();

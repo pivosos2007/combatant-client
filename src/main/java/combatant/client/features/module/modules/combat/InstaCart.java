@@ -5,6 +5,8 @@
  */
 
 package combatant.client.features.module.modules.combat;
+import combatant.client.config.BindSetting;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanGroupValue;
 import combatant.client.config.values.TargetFilterValue;
 import combatant.client.config.values.TargetFilterFlag;
@@ -106,48 +108,31 @@ public final class InstaCart extends Module implements WorldRenderContributions.
     private static final double SPEED_MARGIN = 0.25;
 
     private final Minecraft mc = Minecraft.getInstance();
-    private final BooleanGroupValue modes = group("instaCartModes", "modes", modeDefaults());
-    private final NumberValue<Double> maxDistance = visibleWhen(
-            num("instaCartMaxDistance", "max_distance", 4.5, 2.0, 6.0), this::isBow);
-    private final NumberValue<Integer> startDelay = visibleWhen(
-            num("instaCartStartDelay", "start_delay", 25, 0, 300), this::isBow);
-    private final ActionBind activeBind = action(
-            "active_bind", new KeyBindValue("instaCartActiveBind", "NONE"), BindMode.PRESS);
-    private final NumberValue<Integer> delay = num("instaCartDelay", "delay", 25, 0, 300);
-    private final BooleanValue swapBack = bool("instaCartSwapBack", "swap_back", true);
-    private final BooleanValue refill = bool("instaCartRefill", "refill", false);
-    private final NumberValue<Integer> refillSlot = visibleWhen(
-            num("instaCartRefillSlot", "refill_slot", 9, 1, 9), refill::get);
-    private final NumberValue<Integer> cartAuraDelay = visibleWhen(
-            num("instaCartCartAuraDelay", "cart_aura_delay", 0, 0, 20), this::isAura);
-    private final BooleanValue totemCheck = visibleWhen(
-            bool("instaCartTotemCheck", "totem_check", true), this::isAura);
-    private final EnumValue<AuraTrigger> auraTrigger = visibleWhen(
-            enumSetting("instaCartAuraTrigger", "aura_trigger", AuraTrigger.TOTEM_POP), this::isAura);
-    private final NumberValue<Double> targetRange = visibleWhen(
-            num("instaCartTargetRange", "target_range", 6.0, 2.0, 10.0), this::isAura);
-    @CommonSetting({"combat.fov", "target_fov", "fov"}) private final NumberValue<Float> fov = visibleWhen(
-            num("instaCartFov", "fov", 180f, 30f, 180f), this::isAura);
-    @CommonSetting("combat.priority") private final EnumValue<TargetingUtil.TargetPriority> priority = visibleWhen(enumSetting("instaCartPriority", "priority", TargetingUtil.TargetPriority.DISTANCE), this::isAura);
-    private final TargetFilterValue targets = visibleWhen(
-            targetFilters("instaCartTargets", "targets", targetDefaults()), this::isAura);
-    private final BooleanValue selfProtection = bool("instaCartSelfProtection", "self_protection", true);
-    private final NumberValue<Float> maxSelfDamage = visibleWhen(
-            num("instaCartMaxSelfDamage", "max_self_damage", 8f, 0f, 36f), selfProtection::get);
-    private final NumberValue<Float> minDamage = visibleWhen(
-            num("instaCartMinDamage", "min_damage", 4f, 0f, 36f), this::isAura);
-    private final NumberValue<Integer> selfPredictTicks = visibleWhen(
-            num("instaCartSelfPredictTicks", "self_predict_ticks", 2, 0, 10), selfProtection::get);
-    private final NumberValue<Integer> predictTicks = visibleWhen(
-            num("instaCartPredictTicks", "predict_ticks", 2, 0, 10), this::isAura);
-    private final NumberValue<Float> correctionAngle = visibleWhen(
-            num("instaCartCorrectionAngle", "correction_angle", 12f, 0f, 45f), () -> isBow() || isCrossbow());
-    private final BooleanValue render = bool("instaCartRender", "render", true);
-    private final EnumValue<AimMode> rotationMode = enumSetting("instaCartRotationMode", "rotation_mode", AimMode.SNAP);
-    private final EnumValue<MovementCorrection> movementCorrection = enumSetting(
-            "instaCartMovementCorrection", "movement_correction", MovementCorrection.SILENT);
-    private final NumberValue<Float> rotationSpeed = visibleWhen(
-            num("instaCartRotationSpeed", "rotation_speed", 90f, 5f, 180f), () -> rotationMode.get() == AimMode.LINEAR);
+    @SettingId("modes") private final BooleanGroupValue modes = new BooleanGroupValue("instaCartModes", modeDefaults());
+    @SettingId("max_distance") private final NumberValue<Double> maxDistance = new NumberValue<Double>("instaCartMaxDistance", 4.5, 2.0, 6.0).visibleWhen(this::isBow);
+    @SettingId("start_delay") private final NumberValue<Integer> startDelay = new NumberValue<Integer>("instaCartStartDelay", 25, 0, 300).visibleWhen(this::isBow);
+    @BindSetting @SettingId("active_bind") private final ActionBind activeBind = new ActionBind(new KeyBindValue("instaCartActiveBind", "NONE"), BindMode.PRESS);
+    @SettingId("delay") private final NumberValue<Integer> delay = new NumberValue<Integer>("instaCartDelay", 25, 0, 300);
+    @SettingId("swap_back") private final BooleanValue swapBack = new BooleanValue("instaCartSwapBack", true);
+    @SettingId("refill") private final BooleanValue refill = new BooleanValue("instaCartRefill", false);
+    @SettingId("refill_slot") private final NumberValue<Integer> refillSlot = new NumberValue<Integer>("instaCartRefillSlot", 9, 1, 9).visibleWhen(refill::get);
+    @SettingId("cart_aura_delay") private final NumberValue<Integer> cartAuraDelay = new NumberValue<Integer>("instaCartCartAuraDelay", 0, 0, 20).visibleWhen(this::isAura);
+    @SettingId("totem_check") private final BooleanValue totemCheck = new BooleanValue("instaCartTotemCheck", true).visibleWhen(this::isAura);
+    @SettingId("aura_trigger") private final EnumValue<AuraTrigger> auraTrigger = new EnumValue<>("instaCartAuraTrigger", AuraTrigger.TOTEM_POP, AuraTrigger.values()).visibleWhen(this::isAura);
+    @SettingId("target_range") private final NumberValue<Double> targetRange = new NumberValue<Double>("instaCartTargetRange", 6.0, 2.0, 10.0).visibleWhen(this::isAura);
+    @CommonSetting({"combat.fov", "target_fov", "fov"}) @SettingId("fov") private final NumberValue<Float> fov = new NumberValue<Float>("instaCartFov", 180f, 30f, 180f).visibleWhen(this::isAura);
+    @CommonSetting("combat.priority") @SettingId("priority") private final EnumValue<TargetingUtil.TargetPriority> priority = new EnumValue<>("instaCartPriority", TargetingUtil.TargetPriority.DISTANCE, TargetingUtil.TargetPriority.values()).visibleWhen(this::isAura);
+    @CommonSetting("target") @SettingId("targets") private final TargetFilterValue targets = targetDefaults().build("instaCartTargets").visibleWhen(this::isAura);
+    @SettingId("self_protection") private final BooleanValue selfProtection = new BooleanValue("instaCartSelfProtection", true);
+    @SettingId("max_self_damage") private final NumberValue<Float> maxSelfDamage = new NumberValue<Float>("instaCartMaxSelfDamage", 8f, 0f, 36f).visibleWhen(selfProtection::get);
+    @SettingId("min_damage") private final NumberValue<Float> minDamage = new NumberValue<Float>("instaCartMinDamage", 4f, 0f, 36f).visibleWhen(this::isAura);
+    @SettingId("self_predict_ticks") private final NumberValue<Integer> selfPredictTicks = new NumberValue<Integer>("instaCartSelfPredictTicks", 2, 0, 10).visibleWhen(selfProtection::get);
+    @SettingId("predict_ticks") private final NumberValue<Integer> predictTicks = new NumberValue<Integer>("instaCartPredictTicks", 2, 0, 10).visibleWhen(this::isAura);
+    @SettingId("correction_angle") private final NumberValue<Float> correctionAngle = new NumberValue<Float>("instaCartCorrectionAngle", 12f, 0f, 45f).visibleWhen(() -> isBow() || isCrossbow());
+    @SettingId("render") private final BooleanValue render = new BooleanValue("instaCartRender", true);
+    @SettingId("rotation_mode") private final EnumValue<AimMode> rotationMode = new EnumValue<>("instaCartRotationMode", AimMode.SNAP, AimMode.values());
+    @SettingId("movement_correction") private final EnumValue<MovementCorrection> movementCorrection = new EnumValue<>("instaCartMovementCorrection", MovementCorrection.SILENT, MovementCorrection.values());
+    @SettingId("rotation_speed") private final NumberValue<Float> rotationSpeed = new NumberValue<Float>("instaCartRotationSpeed", 90f, 5f, 180f).visibleWhen(() -> rotationMode.get() == AimMode.LINEAR);
     private final LinearAngleSmooth linear = new LinearAngleSmooth(rotationSpeed, rotationSpeed, rotationSpeed, rotationSpeed);
 
     private static List<BooleanGroupValue.Member> modeDefaults() {

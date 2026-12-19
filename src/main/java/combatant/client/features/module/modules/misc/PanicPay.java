@@ -7,6 +7,9 @@
 
 package combatant.client.features.module.modules.misc;
 
+import combatant.client.config.values.KeyBindValue;
+import combatant.client.config.BindSetting;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BindMode;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
@@ -55,15 +58,15 @@ public final class PanicPay extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final StringValue recipient = text("panicPayRecipient", "recipient", "");
-    private final StringValue balanceCommand = text("panicPayBalanceCommand", "balance_command", "bal");
-    private final StringValue paymentCommand = text("panicPayPaymentCommand", "payment_command", "pay");
-    private final StringValue confirmMenuTitle = text("panicPayConfirmTitle", "confirm_menu_title", "confirm");
-    private final StringValue confirmItemLabel = text("panicPayConfirmLabel", "confirm_item_label", "confirm");
-    private final StringValue keepAmount = text("panicPayKeep", "keep_amount", "");
-    private final NumberValue<Float> healthThreshold = num("panicPayHealth", "health_threshold", 0.0f, 0.0f, 20.0f);
-    private final BooleanValue clickConfirm = bool("panicPayConfirm", "click_confirm", true);
-    private final ActionBind payKey = action("pay_key", "NONE", BindMode.PRESS);
+    @SettingId("recipient") private final StringValue recipient = new StringValue("panicPayRecipient", "");
+    @SettingId("balance_command") private final StringValue balanceCommand = new StringValue("panicPayBalanceCommand", "bal");
+    @SettingId("payment_command") private final StringValue paymentCommand = new StringValue("panicPayPaymentCommand", "pay");
+    @SettingId("confirm_menu_title") private final StringValue confirmMenuTitle = new StringValue("panicPayConfirmTitle", "confirm");
+    @SettingId("confirm_item_label") private final StringValue confirmItemLabel = new StringValue("panicPayConfirmLabel", "confirm");
+    @SettingId("keep_amount") private final StringValue keepAmount = new StringValue("panicPayKeep", "");
+    @SettingId("health_threshold") private final NumberValue<Float> healthThreshold = new NumberValue<Float>("panicPayHealth", 0.0f, 0.0f, 20.0f);
+    @SettingId("click_confirm") private final BooleanValue clickConfirm = new BooleanValue("panicPayConfirm", true);
+    @BindSetting @SettingId("pay_key") private final ActionBind payKey = new ActionBind(new KeyBindValue("pay_key", "NONE"), BindMode.PRESS);
 
     private volatile String balanceLine;
     private Step step = Step.IDLE;

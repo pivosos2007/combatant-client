@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.visuals;
+import combatant.client.config.SettingId;
 import combatant.client.config.CommonSetting;
 
 import combatant.client.render.engine.world.WorldRenderContributions;
@@ -46,94 +47,51 @@ public class BlockHighlight extends Module implements WorldRenderContributions.T
     private static final double RAINBOW_SPATIAL_SCALE = 12.0;
     private static final double GEOMETRY_EXPAND = 0.0025;
     private final Minecraft mc = Minecraft.getInstance();
-    private final BooleanValue outlineEnabled =
-            bool(
-                    "outline_enabled",
-                    true
-            );
-    private final BooleanValue surfaceEnabled =
-            bool("surface_enabled", true);
-    private final RGBAColorValue surfaceColor =
-            visibleWhen(color("surface_color", "#1F66DDFF"), surfaceEnabled::get);
-    private final BooleanValue surfaceGradient =
-            visibleWhen(bool("surface_gradient", false), surfaceEnabled::get);
-    private final RGBAColorValue surfaceColor2 =
-            visibleWhen(color("surface_color2", "#6066AFFF"),
-                    () -> surfaceEnabled.get() && surfaceGradient.get());
-    private final NumberValue<Float> surfaceGlow =
-            visibleWhen(num("surface_glow", 0.65f, 0.0f, 2.0f), surfaceEnabled::get);
-    private final NumberValue<Float> lineGlow =
-            visibleWhen(num("line_glow", 1.35f, 0.0f, 4.0f), outlineEnabled::get);
-    private final EnumValue<GlowSurfaces.Animation> glowAnimation =
-            enumMode("glow_animation", GlowSurfaces.Animation.BREATHE);
-    private final NumberValue<Float> glowSpeed =
-            visibleWhen(num("glow_speed", 1.0f, 0.1f, 5.0f),
-                    () -> glowAnimation.get() != GlowSurfaces.Animation.STATIC);
-    private final NumberValue<Float> glowAccent =
-            num("glow_accent", 0.75f, 0.0f, 1.0f);
+    @SettingId private final BooleanValue outlineEnabled =
+            new BooleanValue("outline_enabled", true);
+    @SettingId private final BooleanValue surfaceEnabled =
+            new BooleanValue("surface_enabled", true);
+    @SettingId private final RGBAColorValue surfaceColor =
+            new RGBAColorValue("surface_color", "#1F66DDFF").visibleWhen(surfaceEnabled::get);
+    @SettingId private final BooleanValue surfaceGradient =
+            new BooleanValue("surface_gradient", false).visibleWhen(surfaceEnabled::get);
+    @SettingId private final RGBAColorValue surfaceColor2 =
+            new RGBAColorValue("surface_color2", "#6066AFFF").visibleWhen(() -> surfaceEnabled.get() && surfaceGradient.get());
+    @SettingId private final NumberValue<Float> surfaceGlow =
+            new NumberValue<Float>("surface_glow", 0.65f, 0.0f, 2.0f).visibleWhen(surfaceEnabled::get);
+    @SettingId private final NumberValue<Float> lineGlow =
+            new NumberValue<Float>("line_glow", 1.35f, 0.0f, 4.0f).visibleWhen(outlineEnabled::get);
+    @SettingId private final EnumValue<GlowSurfaces.Animation> glowAnimation =
+            new EnumValue<>("glow_animation", GlowSurfaces.Animation.BREATHE, GlowSurfaces.Animation.values());
+    @SettingId private final NumberValue<Float> glowSpeed =
+            new NumberValue<Float>("glow_speed", 1.0f, 0.1f, 5.0f).visibleWhen(() -> glowAnimation.get() != GlowSurfaces.Animation.STATIC);
+    @SettingId private final NumberValue<Float> glowAccent =
+            new NumberValue<Float>("glow_accent", 0.75f, 0.0f, 1.0f);
 
-    private final RGBAColorValue outlineColor =
-            visibleWhen(color(
-                    "outline_color",
-                    "#66FFFFFF"
-            ), this::hasTargetGlow);
-    @CommonSetting({"render.color_mode", "color_mode"}) private final EnumValue<ColorMode> outlineColorMode =
-            visibleWhen(enumSetting("outline_color_mode", "outline_color_mode", ColorMode.STATIC, ColorMode.values()), this::hasTargetGlow);
-    private final RGBAColorValue outlineColor2 =
-            visibleWhen(color(
-                    "outline_color2",
-                    "#FFFFAA00"
-            ), this::usesSecondaryOutlineColor);
-    private final NumberValue<Integer> outlineColorSpeed =
-            visibleWhen(num(
-                    "outline_color_speed",
-                    18,
-                    2,
-                    54
-            ), this::hasTargetGlow);
-    private final NumberValue<Float> outlineThickness =
-            visibleWhen(num(
-                    "outline_thickness",
-                    1.0f,
-                    0.5f,
-                    4.0f
-            ), outlineEnabled::get);
-    private final BooleanValue outlineDepthTest =
-            visibleWhen(bool(
-                    "outline_depth_test",
-                    false
-            ), this::hasTargetGlow);
-    private final BooleanValue breakingEnabled =
-            bool(
-                    "breaking_enabled",
-                    true
-            );
-    private final BooleanValue breakingSelf =
-            visibleWhen(bool(
-                    "breaking_self",
-                    true
-            ), breakingEnabled::get);
-    private final BooleanValue breakingOtherPlayers =
-            visibleWhen(bool(
-                    "breaking_other_players",
-                    true
-            ), breakingEnabled::get);
-    private final EnumValue<BreakAnimation> breakingAnimation =
-            visibleWhen(enumMode(
-                    "breaking_animation",
-                    BreakAnimation.GROW,
-                    BreakAnimation.values()
-            ), breakingEnabled::get);
-    private final RGBAColorValue breakingColor =
-            visibleWhen(color(
-                    "breaking_color",
-                    "#66FFFFFF"
-            ), breakingEnabled::get);
-    private final RGBAColorValue breakingColor2 =
-            visibleWhen(color(
-                    "breaking_color2",
-                    "#22FFAA00"
-            ), breakingEnabled::get);
+    @SettingId private final RGBAColorValue outlineColor =
+            new RGBAColorValue("outline_color", "#66FFFFFF").visibleWhen(this::hasTargetGlow);
+    @CommonSetting({"render.color_mode", "color_mode"}) @SettingId("outline_color_mode") private final EnumValue<ColorMode> outlineColorMode =
+            new EnumValue<>("outline_color_mode", ColorMode.STATIC, ColorMode.values()).visibleWhen(this::hasTargetGlow);
+    @SettingId private final RGBAColorValue outlineColor2 =
+            new RGBAColorValue("outline_color2", "#FFFFAA00").visibleWhen(this::usesSecondaryOutlineColor);
+    @SettingId private final NumberValue<Integer> outlineColorSpeed =
+            new NumberValue<Integer>("outline_color_speed", 18, 2, 54).visibleWhen(this::hasTargetGlow);
+    @SettingId private final NumberValue<Float> outlineThickness =
+            new NumberValue<Float>("outline_thickness", 1.0f, 0.5f, 4.0f).visibleWhen(outlineEnabled::get);
+    @SettingId private final BooleanValue outlineDepthTest =
+            new BooleanValue("outline_depth_test", false).visibleWhen(this::hasTargetGlow);
+    @SettingId private final BooleanValue breakingEnabled =
+            new BooleanValue("breaking_enabled", true);
+    @SettingId private final BooleanValue breakingSelf =
+            new BooleanValue("breaking_self", true).visibleWhen(breakingEnabled::get);
+    @SettingId private final BooleanValue breakingOtherPlayers =
+            new BooleanValue("breaking_other_players", true).visibleWhen(breakingEnabled::get);
+    @SettingId private final EnumValue<BreakAnimation> breakingAnimation =
+            new EnumValue<>("breaking_animation", BreakAnimation.GROW, BreakAnimation.values()).visibleWhen(breakingEnabled::get);
+    @SettingId private final RGBAColorValue breakingColor =
+            new RGBAColorValue("breaking_color", "#66FFFFFF").visibleWhen(breakingEnabled::get);
+    @SettingId private final RGBAColorValue breakingColor2 =
+            new RGBAColorValue("breaking_color2", "#22FFAA00").visibleWhen(breakingEnabled::get);
 
     private static float stageToProgress(int stage) {
         if (stage < 0) return 0.0f;

@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.config.SettingId;
 import combatant.client.config.values.NumberValue;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
@@ -20,41 +21,17 @@ import combatant.client.features.module.ModuleSubcategory;
         description = "module.cameraclip.description")
 public final class CameraClip extends Module {
 
-    private final NumberValue<Double> distanceMultiplier =
-            num(
-                    "cameraClipDistanceMultiplier",
-                    "distance_multiplier",
-                    1.0,
-                    0.1,
-                    5.0
-            );
+    @SettingId("distance_multiplier") private final NumberValue<Double> distanceMultiplier =
+            new NumberValue<Double>("cameraClipDistanceMultiplier", 1.0, 0.1, 5.0);
 
-    private final NumberValue<Double> backOffset =
-            num(
-                    "cameraClipBackOffset",
-                    "back_offset",
-                    0.0,
-                    -10.0,
-                    10.0
-            );
+    @SettingId("back_offset") private final NumberValue<Double> backOffset =
+            new NumberValue<Double>("cameraClipBackOffset", 0.0, -10.0, 10.0);
 
-    private final NumberValue<Double> rightOffset =
-            num(
-                    "cameraClipRightOffset",
-                    "right_offset",
-                    0.0,
-                    -10.0,
-                    10.0
-            );
+    @SettingId("right_offset") private final NumberValue<Double> rightOffset =
+            new NumberValue<Double>("cameraClipRightOffset", 0.0, -10.0, 10.0);
 
-    private final NumberValue<Double> upOffset =
-            num(
-                    "cameraClipUpOffset",
-                    "up_offset",
-                    0.0,
-                    -10.0,
-                    10.0
-            );
+    @SettingId("up_offset") private final NumberValue<Double> upOffset =
+            new NumberValue<Double>("cameraClipUpOffset", 0.0, -10.0, 10.0);
 
     public double getDistanceMultiplier() {
         return isEnabled() ? distanceMultiplier.get() : 1.0;

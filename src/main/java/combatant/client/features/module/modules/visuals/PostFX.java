@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.visuals;
+import combatant.client.config.SettingId;
 import java.util.List;
 
 import com.mojang.renderpearl.api.textures.GpuTextureView;
@@ -60,61 +61,61 @@ public class PostFX extends Module implements PostProcessPass, PostProcessManage
     private static final String SETTING_HIGH_STRENGTH = "high_strength";
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final ModeValue preset =
-            modeSetting("postFxPreset", SETTING_PRESET, "Vanilla", "Vanilla", "Soft", "Warm", "Cool", "Cinema", "Vibrant", "Custom");
+    @SettingId(SETTING_PRESET) private final ModeValue preset =
+            new ModeValue("postFxPreset", "Vanilla", "Vanilla", "Soft", "Warm", "Cool", "Cinema", "Vibrant", "Custom");
 
-    private final ModeValue lutPreset =
-            visibleWhen(modeSetting("postFxLutPreset", SETTING_LUT_PRESET, "Identity", "Identity", "Warm", "Cool"), this::isCustomPreset);
+    @SettingId(SETTING_LUT_PRESET) private final ModeValue lutPreset =
+            new ModeValue("postFxLutPreset", "Identity", "Identity", "Warm", "Cool").visibleWhen(this::isCustomPreset);
 
-    private final NumberValue<Float> lutStrength =
-            visibleWhen(num("postFxLutStrength", SETTING_LUT_STRENGTH, 0.15f, 0.0f, 1.0f), this::isCustomPreset);
+    @SettingId(SETTING_LUT_STRENGTH) private final NumberValue<Float> lutStrength =
+            new NumberValue<Float>("postFxLutStrength", 0.15f, 0.0f, 1.0f).visibleWhen(this::isCustomPreset);
 
-    private final ModeValue toneMap =
-            visibleWhen(modeSetting("postFxToneMap", SETTING_TONE_MAP, "None", "None", "Filmic"), this::isCustomPreset);
+    @SettingId(SETTING_TONE_MAP) private final ModeValue toneMap =
+            new ModeValue("postFxToneMap", "None", "None", "Filmic").visibleWhen(this::isCustomPreset);
 
-    private final NumberValue<Float> exposure =
-            visibleWhen(num("postFxExposure", SETTING_EXPOSURE, 0.0f, -1.0f, 1.0f), this::isCustomPreset);
-    private final NumberValue<Float> gamma =
-            visibleWhen(num("postFxGamma", SETTING_GAMMA, 1.0f, 0.5f, 2.5f), this::isCustomPreset);
-    private final NumberValue<Float> contrast =
-            visibleWhen(num("postFxContrast", SETTING_CONTRAST, 1.0f, 0.0f, 2.0f), this::isCustomPreset);
-    private final NumberValue<Float> saturation =
-            visibleWhen(num("postFxSaturation", SETTING_SATURATION, 1.0f, 0.0f, 2.0f), this::isCustomPreset);
-    private final NumberValue<Float> vibrance =
-            visibleWhen(num("postFxVibrance", SETTING_VIBRANCE, 1.0f, 0.0f, 2.0f), this::isCustomPreset);
-    private final NumberValue<Float> temperature =
-            visibleWhen(num("postFxTemperature", SETTING_TEMPERATURE, 0.0f, -1.0f, 1.0f), this::isCustomPreset);
-    private final NumberValue<Float> tint =
-            visibleWhen(num("postFxTint", SETTING_TINT, 0.0f, -1.0f, 1.0f), this::isCustomPreset);
+    @SettingId(SETTING_EXPOSURE) private final NumberValue<Float> exposure =
+            new NumberValue<Float>("postFxExposure", 0.0f, -1.0f, 1.0f).visibleWhen(this::isCustomPreset);
+    @SettingId(SETTING_GAMMA) private final NumberValue<Float> gamma =
+            new NumberValue<Float>("postFxGamma", 1.0f, 0.5f, 2.5f).visibleWhen(this::isCustomPreset);
+    @SettingId(SETTING_CONTRAST) private final NumberValue<Float> contrast =
+            new NumberValue<Float>("postFxContrast", 1.0f, 0.0f, 2.0f).visibleWhen(this::isCustomPreset);
+    @SettingId(SETTING_SATURATION) private final NumberValue<Float> saturation =
+            new NumberValue<Float>("postFxSaturation", 1.0f, 0.0f, 2.0f).visibleWhen(this::isCustomPreset);
+    @SettingId(SETTING_VIBRANCE) private final NumberValue<Float> vibrance =
+            new NumberValue<Float>("postFxVibrance", 1.0f, 0.0f, 2.0f).visibleWhen(this::isCustomPreset);
+    @SettingId(SETTING_TEMPERATURE) private final NumberValue<Float> temperature =
+            new NumberValue<Float>("postFxTemperature", 0.0f, -1.0f, 1.0f).visibleWhen(this::isCustomPreset);
+    @SettingId(SETTING_TINT) private final NumberValue<Float> tint =
+            new NumberValue<Float>("postFxTint", 0.0f, -1.0f, 1.0f).visibleWhen(this::isCustomPreset);
 
-    private final NumberValue<Float> vignetteStrength =
-            visibleWhen(num("postFxVignetteStrength", SETTING_VIGNETTE_STRENGTH, 0.08f, 0.0f, 1.0f), this::isCustomPreset);
-    private final NumberValue<Float> vignetteRadius =
-            visibleWhen(num("postFxVignetteRadius", SETTING_VIGNETTE_RADIUS, 0.55f, 0.0f, 1.0f), this::isCustomPreset);
-    private final NumberValue<Float> vignetteSoftness =
-            visibleWhen(num("postFxVignetteSoftness", SETTING_VIGNETTE_SOFTNESS, 0.35f, 0.01f, 1.0f), this::isCustomPreset);
+    @SettingId(SETTING_VIGNETTE_STRENGTH) private final NumberValue<Float> vignetteStrength =
+            new NumberValue<Float>("postFxVignetteStrength", 0.08f, 0.0f, 1.0f).visibleWhen(this::isCustomPreset);
+    @SettingId(SETTING_VIGNETTE_RADIUS) private final NumberValue<Float> vignetteRadius =
+            new NumberValue<Float>("postFxVignetteRadius", 0.55f, 0.0f, 1.0f).visibleWhen(this::isCustomPreset);
+    @SettingId(SETTING_VIGNETTE_SOFTNESS) private final NumberValue<Float> vignetteSoftness =
+            new NumberValue<Float>("postFxVignetteSoftness", 0.35f, 0.01f, 1.0f).visibleWhen(this::isCustomPreset);
 
-    private final NumberValue<Float> grainAmount =
-            visibleWhen(num("postFxGrainAmount", SETTING_GRAIN_AMOUNT, 0.0f, 0.0f, 0.25f), this::isCustomPreset);
-    private final NumberValue<Float> grainSize =
-            visibleWhen(num("postFxGrainSize", SETTING_GRAIN_SIZE, 1.0f, 0.25f, 2.0f), this::isCustomPreset);
-    private final NumberValue<Float> sharpen =
-            num("postFxSharpen", SETTING_SHARPEN, 0.05f, -0.5f, 1.0f);
-    private final NumberValue<Float> chromatic =
-            num("postFxChromatic", SETTING_CHROMA, 0.0f, 0.0f, 0.5f);
+    @SettingId(SETTING_GRAIN_AMOUNT) private final NumberValue<Float> grainAmount =
+            new NumberValue<Float>("postFxGrainAmount", 0.0f, 0.0f, 0.25f).visibleWhen(this::isCustomPreset);
+    @SettingId(SETTING_GRAIN_SIZE) private final NumberValue<Float> grainSize =
+            new NumberValue<Float>("postFxGrainSize", 1.0f, 0.25f, 2.0f).visibleWhen(this::isCustomPreset);
+    @SettingId(SETTING_SHARPEN) private final NumberValue<Float> sharpen =
+            new NumberValue<Float>("postFxSharpen", 0.05f, -0.5f, 1.0f);
+    @SettingId(SETTING_CHROMA) private final NumberValue<Float> chromatic =
+            new NumberValue<Float>("postFxChromatic", 0.0f, 0.0f, 0.5f);
 
-    private final RGBColorValue shadowTint =
-            visibleWhen(colorNoAlpha("postFxShadowTint", SETTING_SHADOW_TINT, "#FFFFFF"), this::isCustomPreset);
-    private final NumberValue<Float> shadowStrength =
-            visibleWhen(num("postFxShadowStrength", SETTING_SHADOW_STRENGTH, 0.0f, 0.0f, 1.0f), this::isCustomPreset);
-    private final RGBColorValue midTint =
-            visibleWhen(colorNoAlpha("postFxMidTint", SETTING_MID_TINT, "#FFFFFF"), this::isCustomPreset);
-    private final NumberValue<Float> midStrength =
-            visibleWhen(num("postFxMidStrength", SETTING_MID_STRENGTH, 0.0f, 0.0f, 1.0f), this::isCustomPreset);
-    private final RGBColorValue highTint =
-            visibleWhen(colorNoAlpha("postFxHighTint", SETTING_HIGH_TINT, "#FFFFFF"), this::isCustomPreset);
-    private final NumberValue<Float> highStrength =
-            visibleWhen(num("postFxHighStrength", SETTING_HIGH_STRENGTH, 0.0f, 0.0f, 1.0f), this::isCustomPreset);
+    @SettingId(SETTING_SHADOW_TINT) private final RGBColorValue shadowTint =
+            new RGBColorValue("postFxShadowTint", "#FFFFFF").visibleWhen(this::isCustomPreset);
+    @SettingId(SETTING_SHADOW_STRENGTH) private final NumberValue<Float> shadowStrength =
+            new NumberValue<Float>("postFxShadowStrength", 0.0f, 0.0f, 1.0f).visibleWhen(this::isCustomPreset);
+    @SettingId(SETTING_MID_TINT) private final RGBColorValue midTint =
+            new RGBColorValue("postFxMidTint", "#FFFFFF").visibleWhen(this::isCustomPreset);
+    @SettingId(SETTING_MID_STRENGTH) private final NumberValue<Float> midStrength =
+            new NumberValue<Float>("postFxMidStrength", 0.0f, 0.0f, 1.0f).visibleWhen(this::isCustomPreset);
+    @SettingId(SETTING_HIGH_TINT) private final RGBColorValue highTint =
+            new RGBColorValue("postFxHighTint", "#FFFFFF").visibleWhen(this::isCustomPreset);
+    @SettingId(SETTING_HIGH_STRENGTH) private final NumberValue<Float> highStrength =
+            new NumberValue<Float>("postFxHighStrength", 0.0f, 0.0f, 1.0f).visibleWhen(this::isCustomPreset);
 
     private final float[] ubo = new float[PostFXUniforms.FLOAT_COUNT];
 

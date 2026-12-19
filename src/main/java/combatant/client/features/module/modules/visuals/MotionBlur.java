@@ -5,6 +5,7 @@
  * Licensed under the GNU General Public License v3.0.
  */
 package combatant.client.features.module.modules.visuals;
+import combatant.client.config.SettingId;
 import java.util.List;
 
 import com.mojang.renderpearl.api.GpuFormat;
@@ -46,12 +47,12 @@ public final class MotionBlur extends Module implements PostProcessPass, PostPro
     private final Minecraft mc = Minecraft.getInstance();
     private final TemporalMotionBlurBackend backend = new TemporalMotionBlurBackend();
 
-    private final NumberValue<Float> strength = num("motionBlurStrength", "strength", 0.42f, 0.0f, 1.5f);
-    private final NumberValue<Integer> maxPixels = num("motionBlurMaxPixels", "max_pixels", 18, 0, 64);
-    private final NumberValue<Float> minMotionPixels = num("motionBlurMinMotionPixels", "min_motion_pixels", 0.45f, 0.0f, 4.0f);
-    private final NumberValue<Float> shutterScale = num("motionBlurShutterScale", "shutter_scale", 1.0f, 0.0f, 6.0f);
-    private final NumberValue<Integer> samples = num("motionBlurSamples", "samples", 12, 4, 32);
-    private final NumberValue<Float> depthEdgeProtection = num("motionBlurDepthEdgeProtection", "depth_edge_protection", 1.0f, 0.0f, 4.0f);
+    @SettingId("strength") private final NumberValue<Float> strength = new NumberValue<Float>("motionBlurStrength", 0.42f, 0.0f, 1.5f);
+    @SettingId("max_pixels") private final NumberValue<Integer> maxPixels = new NumberValue<Integer>("motionBlurMaxPixels", 18, 0, 64);
+    @SettingId("min_motion_pixels") private final NumberValue<Float> minMotionPixels = new NumberValue<Float>("motionBlurMinMotionPixels", 0.45f, 0.0f, 4.0f);
+    @SettingId("shutter_scale") private final NumberValue<Float> shutterScale = new NumberValue<Float>("motionBlurShutterScale", 1.0f, 0.0f, 6.0f);
+    @SettingId("samples") private final NumberValue<Integer> samples = new NumberValue<Integer>("motionBlurSamples", 12, 4, 32);
+    @SettingId("depth_edge_protection") private final NumberValue<Float> depthEdgeProtection = new NumberValue<Float>("motionBlurDepthEdgeProtection", 1.0f, 0.0f, 4.0f);
 
     private final MotionBlurHistory history = new MotionBlurHistory();
 

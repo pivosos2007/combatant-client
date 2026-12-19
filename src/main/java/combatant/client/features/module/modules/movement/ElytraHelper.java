@@ -7,6 +7,11 @@
 
 package combatant.client.features.module.modules.movement;
 
+import combatant.client.config.values.BindMode;
+import combatant.client.config.values.KeyBindValue;
+import combatant.client.config.BindSetting;
+import combatant.client.config.values.ActionBind;
+import combatant.client.config.SettingId;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.MultiPlayerGameMode;
 import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
@@ -58,18 +63,18 @@ public class ElytraHelper extends Module {
     private static final String SETTING_RECAST_DELAY = "recast_delay";
     private static final int MANUAL_FIREWORK_COOLDOWN_TICKS = FireworkUseController.DEFAULT_MANUAL_COOLDOWN_TICKS;
     private final Minecraft client = Minecraft.getInstance();
-    private final BooleanValue autoTakeoff =
-            bool("auto_takeoff", SETTING_AUTO_TAKEOFF, true);
-    private final EnumValue<ElytraRecastUtil.Mode> recastMode =
-            enumSetting("recast_mode", SETTING_RECAST_MODE, ElytraRecastUtil.Mode.NORMAL, ElytraRecastUtil.Mode.values());
-    private final BooleanValue recastAutoWalk =
-            bool("recast_auto_walk", SETTING_RECAST_AUTO_WALK, true);
-    private final BooleanValue recastAutoJump =
-            bool("recast_auto_jump", SETTING_RECAST_AUTO_JUMP, true);
-    private final BooleanValue recastAllowBroken =
-            bool("recast_allow_broken", SETTING_RECAST_ALLOW_BROKEN, true);
-    private final NumberValue<Integer> recastDelay =
-            num("recast_delay", SETTING_RECAST_DELAY, 0, 0, 5);
+    @SettingId(SETTING_AUTO_TAKEOFF) private final BooleanValue autoTakeoff =
+            new BooleanValue("auto_takeoff", true);
+    @SettingId(SETTING_RECAST_MODE) private final EnumValue<ElytraRecastUtil.Mode> recastMode =
+            new EnumValue<>("recast_mode", ElytraRecastUtil.Mode.NORMAL, ElytraRecastUtil.Mode.values());
+    @SettingId(SETTING_RECAST_AUTO_WALK) private final BooleanValue recastAutoWalk =
+            new BooleanValue("recast_auto_walk", true);
+    @SettingId(SETTING_RECAST_AUTO_JUMP) private final BooleanValue recastAutoJump =
+            new BooleanValue("recast_auto_jump", true);
+    @SettingId(SETTING_RECAST_ALLOW_BROKEN) private final BooleanValue recastAllowBroken =
+            new BooleanValue("recast_allow_broken", true);
+    @SettingId(SETTING_RECAST_DELAY) private final NumberValue<Integer> recastDelay =
+            new NumberValue<Integer>("recast_delay", 0, 0, 5);
     private ItemStack previousChest = ItemStack.EMPTY;
     private boolean swapLock = false;
     private boolean pendingFirework = false;
@@ -91,13 +96,13 @@ public class ElytraHelper extends Module {
     private LocalPlayer fireworkHudPlayer;
     private int lastFireworkGlideTick = Integer.MIN_VALUE;
 
-    private final combatant.client.config.values.ActionBind swapElytraBind =
-            action(ACTION_SWAP_ELYTRA, "R");
-    private final combatant.client.config.values.ActionBind useFireworkBind =
-            action(ACTION_USE_FIREWORK, "F");
+    @SettingId(ACTION_SWAP_ELYTRA) @BindSetting private final combatant.client.config.values.ActionBind swapElytraBind =
+            new ActionBind(new KeyBindValue(ACTION_SWAP_ELYTRA, "R"), BindMode.PRESS);
+    @SettingId(ACTION_USE_FIREWORK) @BindSetting private final combatant.client.config.values.ActionBind useFireworkBind =
+            new ActionBind(new KeyBindValue(ACTION_USE_FIREWORK, "F"), BindMode.PRESS);
 
     {
-        setDefaultBind("LEFT_CTRL+R");
+        toggleBind.set(combatant.client.input.InputKeyCatalog.parseValidChord("LEFT_CTRL+R"));
     }
 
     @HudAction(id = ACTION_SWAP_ELYTRA, label = "Elytra", description = "Swap equipped chest item", icon = "arrow-left-right")

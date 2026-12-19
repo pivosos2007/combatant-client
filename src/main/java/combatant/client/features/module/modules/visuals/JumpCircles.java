@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.visuals;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanGroupValue;
 import combatant.client.config.CommonSetting;
 
@@ -61,96 +62,57 @@ public class JumpCircles extends Module implements WorldRenderContributions.Post
     private static final BooleanGroupValue.Member OPTION_SPARKS = BooleanGroupValue.Member.of("sparks", true);
     private static final int MAX_CIRCLES = 64;
     private final Minecraft mc = Minecraft.getInstance();
-    private final EnumValue<CircleMode> mode =
-            enumSetting("jumpCirclesMode", "mode", CircleMode.SHOCKWAVE);
+    @SettingId("mode") private final EnumValue<CircleMode> mode =
+            new EnumValue<>("jumpCirclesMode", CircleMode.SHOCKWAVE, CircleMode.values());
     // Exactly one visual treatment is active at a time. Only REFRACTION needs a scene post-pass.
-    private final EnumValue<TextureEffect> textureEffect = visibleWhen(
-            enumSetting("jumpCirclesTextureEffect", "texture_effect", TextureEffect.CLASSIC),
-            () -> !isPostProcessMode());
-    private final NumberValue<Float> textureIntensity = visibleWhen(
-            num("jumpCirclesTextureIntensity", "texture_intensity", 0.85f, 0.0f, 2.0f),
-            () -> !isPostProcessMode() && textureEffect.get() != TextureEffect.CLASSIC);
-    private final BooleanValue easeOut = visibleWhen(
-            bool("jumpCirclesEaseOut", "ease_out", true), this::isLegacyMode);
-    private final NumberValue<Float> rotateSpeed = visibleWhen(
-            num("jumpCirclesRotateSpeed", "rotate_speed", 2f, 0.5f, 5f), this::isLegacyMode);
-    @CommonSetting("render.scale") private final NumberValue<Float> circleScale = visibleWhen(num("jumpCirclesCircleScale", "circle_scale", 1f, 0.5f, 5f), () -> !isPostProcessMode());
-    private final NumberValue<Float> pulseMaxSize = visibleWhen(num(
-            "jumpCirclesPulseMaxSize", "pulse_max_size", 2.5f, 1.0f, 3.0f
-    ), this::isPulseMode);
-    private final NumberValue<Integer> pulseLifetime = visibleWhen(num(
-            "jumpCirclesPulseLifetime", "pulse_lifetime", 1000, 500, 5000
-    ), this::isPulseMode);
-    private final BooleanValue onlySelf = bool("jumpCirclesOnlySelf", "only_self", false);
-    @CommonSetting("render.depth_test") private final BooleanValue depthTest = bool("jumpCirclesDepthTest", "depth_test", true);
-    private final NumberValue<Float> shockRadius = visibleWhen(
-            num("jumpCirclesShockRadius", "shock_radius", 1.5f, 0.5f, 2.5f), this::isShockwaveMode);
-    private final NumberValue<Float> shockWidth = visibleWhen(
-            num("jumpCirclesShockWidth", "shock_width", 1.0f, 0.05f, 1.5f), this::isShockwaveMode);
-    private final NumberValue<Float> shockStrength = visibleWhen(
-            num("jumpCirclesShockStrength", "shock_strength", 2.0f, 0.1f, 2.0f), this::isShockwaveMode);
-    private final NumberValue<Integer> shockExpandMs = visibleWhen(
-            num("jumpCirclesShockExpand", "shock_expand", 800, 100, 800), this::isShockwaveMode);
-    private final NumberValue<Integer> shockFadeMs = visibleWhen(
-            num("jumpCirclesShockFade", "shock_fade", 1500, 200, 1500), this::isShockwaveMode);
-    private final NumberValue<Integer> rippleLifetime = visibleWhen(
-            num("jumpCirclesRippleLifetime", "ripple_lifetime", 1950, 500, 5000), this::isRippleMode);
-    private final NumberValue<Float> rippleSize = visibleWhen(
-            num("jumpCirclesRippleSize", "ripple_size", 1.0f, 0.5f, 3.0f), this::isRippleMode);
-    private final EnumValue<RippleAnimation.Easing> rippleEasing = visibleWhen(
-            enumSetting("jumpCirclesRippleEasing", "ripple_easing", RippleAnimation.Easing.ELASTIC), this::isRippleMode);
-    private final NumberValue<Float> rippleStrength = visibleWhen(
-            num("jumpCirclesRippleStrength", "ripple_strength", 3.0f, 0.2f, 3.0f), this::isRippleMode);
-    private final NumberValue<Float> rippleThickness = visibleWhen(
-            num("jumpCirclesRippleThickness", "ripple_thickness", 0.6f, 0.3f, 0.8f), this::isRippleMode);
-    private final NumberValue<Float> rippleSaturation = visibleWhen(
-            num("jumpCirclesRippleSaturation", "ripple_saturation", 1.0f, -1.0f, 1.0f), this::isRippleMode);
-    private final BooleanGroupValue rippleEffects = visibleWhen(group("ripple_effects", "ripple_effects", List.of(OPTION_WARP, OPTION_GLOW, OPTION_TINT))
+    @SettingId("texture_effect") private final EnumValue<TextureEffect> textureEffect = new EnumValue<>("jumpCirclesTextureEffect", TextureEffect.CLASSIC, TextureEffect.values()).visibleWhen(() -> !isPostProcessMode());
+    @SettingId("texture_intensity") private final NumberValue<Float> textureIntensity = new NumberValue<Float>("jumpCirclesTextureIntensity", 0.85f, 0.0f, 2.0f).visibleWhen(() -> !isPostProcessMode() && textureEffect.get() != TextureEffect.CLASSIC);
+    @SettingId("ease_out") private final BooleanValue easeOut = new BooleanValue("jumpCirclesEaseOut", true).visibleWhen(this::isLegacyMode);
+    @SettingId("rotate_speed") private final NumberValue<Float> rotateSpeed = new NumberValue<Float>("jumpCirclesRotateSpeed", 2f, 0.5f, 5f).visibleWhen(this::isLegacyMode);
+    @CommonSetting("render.scale") @SettingId("circle_scale") private final NumberValue<Float> circleScale = new NumberValue<Float>("jumpCirclesCircleScale", 1f, 0.5f, 5f).visibleWhen(() -> !isPostProcessMode());
+    @SettingId("pulse_max_size") private final NumberValue<Float> pulseMaxSize = new NumberValue<Float>("jumpCirclesPulseMaxSize", 2.5f, 1.0f, 3.0f).visibleWhen(this::isPulseMode);
+    @SettingId("pulse_lifetime") private final NumberValue<Integer> pulseLifetime = new NumberValue<Integer>("jumpCirclesPulseLifetime", 1000, 500, 5000).visibleWhen(this::isPulseMode);
+    @SettingId("only_self") private final BooleanValue onlySelf = new BooleanValue("jumpCirclesOnlySelf", false);
+    @CommonSetting("render.depth_test") @SettingId("depth_test") private final BooleanValue depthTest = new BooleanValue("jumpCirclesDepthTest", true);
+    @SettingId("shock_radius") private final NumberValue<Float> shockRadius = new NumberValue<Float>("jumpCirclesShockRadius", 1.5f, 0.5f, 2.5f).visibleWhen(this::isShockwaveMode);
+    @SettingId("shock_width") private final NumberValue<Float> shockWidth = new NumberValue<Float>("jumpCirclesShockWidth", 1.0f, 0.05f, 1.5f).visibleWhen(this::isShockwaveMode);
+    @SettingId("shock_strength") private final NumberValue<Float> shockStrength = new NumberValue<Float>("jumpCirclesShockStrength", 2.0f, 0.1f, 2.0f).visibleWhen(this::isShockwaveMode);
+    @SettingId("shock_expand") private final NumberValue<Integer> shockExpandMs = new NumberValue<Integer>("jumpCirclesShockExpand", 800, 100, 800).visibleWhen(this::isShockwaveMode);
+    @SettingId("shock_fade") private final NumberValue<Integer> shockFadeMs = new NumberValue<Integer>("jumpCirclesShockFade", 1500, 200, 1500).visibleWhen(this::isShockwaveMode);
+    @SettingId("ripple_lifetime") private final NumberValue<Integer> rippleLifetime = new NumberValue<Integer>("jumpCirclesRippleLifetime", 1950, 500, 5000).visibleWhen(this::isRippleMode);
+    @SettingId("ripple_size") private final NumberValue<Float> rippleSize = new NumberValue<Float>("jumpCirclesRippleSize", 1.0f, 0.5f, 3.0f).visibleWhen(this::isRippleMode);
+    @SettingId("ripple_easing") private final EnumValue<RippleAnimation.Easing> rippleEasing = new EnumValue<>("jumpCirclesRippleEasing", RippleAnimation.Easing.ELASTIC, RippleAnimation.Easing.values()).visibleWhen(this::isRippleMode);
+    @SettingId("ripple_strength") private final NumberValue<Float> rippleStrength = new NumberValue<Float>("jumpCirclesRippleStrength", 3.0f, 0.2f, 3.0f).visibleWhen(this::isRippleMode);
+    @SettingId("ripple_thickness") private final NumberValue<Float> rippleThickness = new NumberValue<Float>("jumpCirclesRippleThickness", 0.6f, 0.3f, 0.8f).visibleWhen(this::isRippleMode);
+    @SettingId("ripple_saturation") private final NumberValue<Float> rippleSaturation = new NumberValue<Float>("jumpCirclesRippleSaturation", 1.0f, -1.0f, 1.0f).visibleWhen(this::isRippleMode);
+    @SettingId("ripple_effects") private final BooleanGroupValue rippleEffects = new BooleanGroupValue("ripple_effects", List.of(OPTION_WARP, OPTION_GLOW, OPTION_TINT))
             .legacyKey(OPTION_WARP, "jumpCirclesRippleWarp")
             .legacyKey(OPTION_GLOW, "jumpCirclesRippleGlow")
-            .legacyKey(OPTION_TINT, "jumpCirclesRippleTint"), this::isRippleMode);
-    private final NumberValue<Float> rippleWarpStrength = visibleWhen(
-            num("jumpCirclesRippleWarpStrength", "ripple_warp_strength", 0.9f, 0.1f, 2.0f),
-            () -> isRippleMode() && rippleEffects.get(OPTION_WARP));
-    private final NumberValue<Float> rippleChromatic = visibleWhen(
-            num("jumpCirclesRippleChromatic", "ripple_chromatic", 0.0f, 0.0f, 1.0f), this::isRippleMode);
-    private final NumberValue<Float> rippleGlowHeight = visibleWhen(
-            num("jumpCirclesRippleGlowHeight", "ripple_glow_height", 0.45f, 0.15f, 0.45f), this::hasRippleGlow);
-    private final NumberValue<Float> rippleGlowWidth = visibleWhen(
-            num("jumpCirclesRippleGlowWidth", "ripple_glow_width", 0.30f, 0.10f, 0.30f), this::hasRippleGlow);
-    private final NumberValue<Float> rippleGlowTint = visibleWhen(
-            num("jumpCirclesRippleGlowTint", "ripple_glow_tint", 1.0f, 0.30f, 1.0f), this::hasRippleGlow);
-    private final NumberValue<Float> rippleGlowAlpha = visibleWhen(
-            num("jumpCirclesRippleGlowAlpha", "ripple_glow_alpha", 0.80f, 0.20f, 0.80f), this::hasRippleGlow);
-    private final NumberValue<Float> rippleTintStrength = visibleWhen(
-            num("jumpCirclesRippleTintStrength", "ripple_tint_strength", 1.0f, 0.0f, 1.0f),
-            () -> isRippleMode() && rippleEffects.get(OPTION_TINT));
-    private final NumberValue<Integer> riftLifetime = visibleWhen(
-            num("jumpCirclesRiftLifetime", "rift_lifetime", 1950, 500, 5000), this::isRiftMode);
-    private final NumberValue<Float> riftSize = visibleWhen(
-            num("jumpCirclesRiftSize", "rift_size", 1.0f, 0.5f, 3.0f), this::isRiftMode);
-    private final NumberValue<Integer> riftBranches = visibleWhen(
-            num("jumpCirclesRiftBranches", "rift_branches", 10, 4, 16), this::isRiftMode);
-    private final NumberValue<Float> riftChaos = visibleWhen(
-            num("jumpCirclesRiftChaos", "rift_chaos", 1.0f, 0.3f, 2.0f), this::isRiftMode);
-    private final NumberValue<Float> riftWidth = visibleWhen(
-            num("jumpCirclesRiftWidth", "rift_width", 1.0f, 0.5f, 2.0f), this::isRiftMode);
-    private final BooleanGroupValue riftEffects = visibleWhen(group("rift_effects", "rift_effects", List.of(OPTION_GLOW, OPTION_SPARKS))
+            .legacyKey(OPTION_TINT, "jumpCirclesRippleTint").visibleWhen(this::isRippleMode);
+    @SettingId("ripple_warp_strength") private final NumberValue<Float> rippleWarpStrength = new NumberValue<Float>("jumpCirclesRippleWarpStrength", 0.9f, 0.1f, 2.0f).visibleWhen(() -> isRippleMode() && rippleEffects.get(OPTION_WARP));
+    @SettingId("ripple_chromatic") private final NumberValue<Float> rippleChromatic = new NumberValue<Float>("jumpCirclesRippleChromatic", 0.0f, 0.0f, 1.0f).visibleWhen(this::isRippleMode);
+    @SettingId("ripple_glow_height") private final NumberValue<Float> rippleGlowHeight = new NumberValue<Float>("jumpCirclesRippleGlowHeight", 0.45f, 0.15f, 0.45f).visibleWhen(this::hasRippleGlow);
+    @SettingId("ripple_glow_width") private final NumberValue<Float> rippleGlowWidth = new NumberValue<Float>("jumpCirclesRippleGlowWidth", 0.30f, 0.10f, 0.30f).visibleWhen(this::hasRippleGlow);
+    @SettingId("ripple_glow_tint") private final NumberValue<Float> rippleGlowTint = new NumberValue<Float>("jumpCirclesRippleGlowTint", 1.0f, 0.30f, 1.0f).visibleWhen(this::hasRippleGlow);
+    @SettingId("ripple_glow_alpha") private final NumberValue<Float> rippleGlowAlpha = new NumberValue<Float>("jumpCirclesRippleGlowAlpha", 0.80f, 0.20f, 0.80f).visibleWhen(this::hasRippleGlow);
+    @SettingId("ripple_tint_strength") private final NumberValue<Float> rippleTintStrength = new NumberValue<Float>("jumpCirclesRippleTintStrength", 1.0f, 0.0f, 1.0f).visibleWhen(() -> isRippleMode() && rippleEffects.get(OPTION_TINT));
+    @SettingId("rift_lifetime") private final NumberValue<Integer> riftLifetime = new NumberValue<Integer>("jumpCirclesRiftLifetime", 1950, 500, 5000).visibleWhen(this::isRiftMode);
+    @SettingId("rift_size") private final NumberValue<Float> riftSize = new NumberValue<Float>("jumpCirclesRiftSize", 1.0f, 0.5f, 3.0f).visibleWhen(this::isRiftMode);
+    @SettingId("rift_branches") private final NumberValue<Integer> riftBranches = new NumberValue<Integer>("jumpCirclesRiftBranches", 10, 4, 16).visibleWhen(this::isRiftMode);
+    @SettingId("rift_chaos") private final NumberValue<Float> riftChaos = new NumberValue<Float>("jumpCirclesRiftChaos", 1.0f, 0.3f, 2.0f).visibleWhen(this::isRiftMode);
+    @SettingId("rift_width") private final NumberValue<Float> riftWidth = new NumberValue<Float>("jumpCirclesRiftWidth", 1.0f, 0.5f, 2.0f).visibleWhen(this::isRiftMode);
+    @SettingId("rift_effects") private final BooleanGroupValue riftEffects = new BooleanGroupValue("rift_effects", List.of(OPTION_GLOW, OPTION_SPARKS))
             .legacyKey(OPTION_GLOW, "jumpCirclesRiftGlow")
-            .legacyKey(OPTION_SPARKS, "jumpCirclesRiftSparks"), this::isRiftMode);
-    private final NumberValue<Float> riftGlowStrength = visibleWhen(
-            num("jumpCirclesRiftGlowStrength", "rift_glow_strength", 1.0f, 0.1f, 2.5f), this::hasRiftGlow);
-    private final NumberValue<Float> riftGlowHeight = visibleWhen(
-            num("jumpCirclesRiftGlowHeight", "rift_glow_height", 0.30f, 0.10f, 1.0f), this::hasRiftGlow);
-    private final NumberValue<Float> riftWhiteCore = visibleWhen(
-            num("jumpCirclesRiftWhiteCore", "rift_white_core", 1.0f, 0.0f, 1.0f), this::isRiftMode);
-    private final NumberValue<Float> riftRefraction = visibleWhen(
-            num("jumpCirclesRiftRefraction", "rift_refraction", 0.0f, 0.0f, 1.0f), this::isRiftMode);
-    @CommonSetting("render.color_mode") private final EnumValue<ColorMode> colorMode =
-            enumSetting("jumpCirclesColorMode", "color_mode", ColorMode.STATIC);
-    @CommonSetting("render.color_speed") private final NumberValue<Integer> colorSpeed = num("jumpCirclesColorSpeed", "color_speed", 18, 2, 54);
-    @CommonSetting("render.primary_color") private final RGBAColorValue colorValue = color("jumpCirclesColor", "color", "#FF55FFFF");
-    @CommonSetting("render.secondary_color") private final RGBAColorValue colorValue2 = visibleWhen(color("jumpCirclesColor2", "color2", "#FFFF5555"), this::usesSecondaryColor);
+            .legacyKey(OPTION_SPARKS, "jumpCirclesRiftSparks").visibleWhen(this::isRiftMode);
+    @SettingId("rift_glow_strength") private final NumberValue<Float> riftGlowStrength = new NumberValue<Float>("jumpCirclesRiftGlowStrength", 1.0f, 0.1f, 2.5f).visibleWhen(this::hasRiftGlow);
+    @SettingId("rift_glow_height") private final NumberValue<Float> riftGlowHeight = new NumberValue<Float>("jumpCirclesRiftGlowHeight", 0.30f, 0.10f, 1.0f).visibleWhen(this::hasRiftGlow);
+    @SettingId("rift_white_core") private final NumberValue<Float> riftWhiteCore = new NumberValue<Float>("jumpCirclesRiftWhiteCore", 1.0f, 0.0f, 1.0f).visibleWhen(this::isRiftMode);
+    @SettingId("rift_refraction") private final NumberValue<Float> riftRefraction = new NumberValue<Float>("jumpCirclesRiftRefraction", 0.0f, 0.0f, 1.0f).visibleWhen(this::isRiftMode);
+    @CommonSetting("render.color_mode") @SettingId("color_mode") private final EnumValue<ColorMode> colorMode =
+            new EnumValue<>("jumpCirclesColorMode", ColorMode.STATIC, ColorMode.values());
+    @CommonSetting("render.color_speed") @SettingId("color_speed") private final NumberValue<Integer> colorSpeed = new NumberValue<Integer>("jumpCirclesColorSpeed", 18, 2, 54);
+    @CommonSetting("render.primary_color") @SettingId("color") private final RGBAColorValue colorValue = new RGBAColorValue("jumpCirclesColor", "#FF55FFFF");
+    @CommonSetting("render.secondary_color") @SettingId("color2") private final RGBAColorValue colorValue2 = new RGBAColorValue("jumpCirclesColor2", "#FFFF5555").visibleWhen(this::usesSecondaryColor);
     private final List<Circle> circles = new ArrayList<>();
     private final Map<UUID, Boolean> groundState = new HashMap<>();
     private final Map<UUID, Vec3> groundedPosition = new HashMap<>();

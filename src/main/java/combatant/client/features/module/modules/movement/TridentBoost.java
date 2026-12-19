@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.movement;
 
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
@@ -31,8 +32,8 @@ public final class TridentBoost extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final NumberValue<Float> multiplier = num("tridentBoostMultiplier", "multiplier", 1.5f, 1.0f, 5.0f);
-    private final BooleanValue vertical = bool("tridentBoostVertical", "vertical", true);
+    @SettingId("multiplier") private final NumberValue<Float> multiplier = new NumberValue<Float>("tridentBoostMultiplier", 1.5f, 1.0f, 5.0f);
+    @SettingId("vertical") private final BooleanValue vertical = new BooleanValue("tridentBoostVertical", true);
 
     @EventHandler
     private void onPlayerMove(PlayerMoveEvent event) {

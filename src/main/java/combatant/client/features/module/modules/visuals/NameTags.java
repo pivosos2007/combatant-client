@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.config.SettingId;
 import combatant.client.render.engine.text.TextRole;
 import combatant.client.render.engine.hud.HudRenderContributions;
 import combatant.client.render.engine.hud.HudPlacement;
@@ -289,66 +290,54 @@ public class NameTags extends Module implements WorldRenderContributions.Billboa
     private final Map<UUID, Float> totemPopAnimations = new HashMap<>();
     private final Map<UUID, Integer> totemPopLastCounts = new HashMap<>();
     private final HashSet<UUID> seenIds = new HashSet<>();
-    private final BooleanGroupValue toggles = group("nameTagsToggles", SETTING_TOGGLES, List.of(OPTION_SHOW_NAMEPLATE, OPTION_SHOW_HEALTH, OPTION_SHOW_DISTANCE, OPTION_SHOW_ARMOR_ROW, OPTION_SHOW_MAIN_HAND, OPTION_ITEM_DURABILITY_BAR, OPTION_SHOW_EFFECTS, OPTION_SHOW_SELF_IN_3RD_PERSON));
-    private final NumberValue<Integer> durabilityStartPercent =
-            visibleWhen(num("nameTagsDurabilityStartPercent", SETTING_DURABILITY_START, 99, 0, 100),
-                    () -> toggles.get(OPTION_ITEM_DURABILITY_BAR));
-    private final BooleanValue limitDistance =
-            visibleWhen(bool("nameTagsLimitDistance", SETTING_LIMIT_DISTANCE, false),
-                    () -> toggles.get(OPTION_SHOW_NAMEPLATE) || toggles.get(OPTION_SHOW_MAIN_HAND)
+    @SettingId(SETTING_TOGGLES) private final BooleanGroupValue toggles = new BooleanGroupValue("nameTagsToggles", List.of(OPTION_SHOW_NAMEPLATE, OPTION_SHOW_HEALTH, OPTION_SHOW_DISTANCE, OPTION_SHOW_ARMOR_ROW, OPTION_SHOW_MAIN_HAND, OPTION_ITEM_DURABILITY_BAR, OPTION_SHOW_EFFECTS, OPTION_SHOW_SELF_IN_3RD_PERSON));
+    @SettingId(SETTING_DURABILITY_START) private final NumberValue<Integer> durabilityStartPercent =
+            new NumberValue<Integer>("nameTagsDurabilityStartPercent", 99, 0, 100).visibleWhen(() -> toggles.get(OPTION_ITEM_DURABILITY_BAR));
+    @SettingId(SETTING_LIMIT_DISTANCE) private final BooleanValue limitDistance =
+            new BooleanValue("nameTagsLimitDistance", false).visibleWhen(() -> toggles.get(OPTION_SHOW_NAMEPLATE) || toggles.get(OPTION_SHOW_MAIN_HAND)
                             || toggles.get(OPTION_SHOW_ARMOR_ROW) || toggles.get(OPTION_SHOW_EFFECTS));
-    private final BooleanGroupValue distanceToggles =
-            visibleWhen(group("nameTagsDistanceToggles", SETTING_DISTANCE_TOGGLES, List.of(OPTION_NAMEPLATE, OPTION_SLOTS, OPTION_EFFECTS)), () -> limitDistance.get() && (toggles.get(OPTION_SHOW_NAMEPLATE) || toggles.get(OPTION_SHOW_MAIN_HAND)
+    @SettingId(SETTING_DISTANCE_TOGGLES) private final BooleanGroupValue distanceToggles =
+            new BooleanGroupValue("nameTagsDistanceToggles", List.of(OPTION_NAMEPLATE, OPTION_SLOTS, OPTION_EFFECTS)).visibleWhen(() -> limitDistance.get() && (toggles.get(OPTION_SHOW_NAMEPLATE) || toggles.get(OPTION_SHOW_MAIN_HAND)
                     || toggles.get(OPTION_SHOW_ARMOR_ROW) || toggles.get(OPTION_SHOW_EFFECTS)));
-    private final NumberValue<Integer> plateDistance =
-            visibleWhen(num("nameTagsPlateDistance", SETTING_NAMEPLATE_CUTOFF, 80, 5, 256),
-                    () -> usesDistanceCutoff(OPTION_NAMEPLATE) && (toggles.get(OPTION_SHOW_NAMEPLATE) || toggles.get(OPTION_SHOW_MAIN_HAND)));
-    private final NumberValue<Integer> slotsDistance =
-            visibleWhen(num("nameTagsSlotsDistance", SETTING_SLOTS_CUTOFF, 70, 5, 256),
-                    () -> usesDistanceCutoff(OPTION_SLOTS) && toggles.get(OPTION_SHOW_ARMOR_ROW));
-    private final NumberValue<Integer> effectsDistance =
-            visibleWhen(num("nameTagsEffectsDistance", SETTING_EFFECTS_CUTOFF, 90, 5, 256),
-                    () -> usesDistanceCutoff(OPTION_EFFECTS) && toggles.get(OPTION_SHOW_EFFECTS));
-    private final NumberValue<Integer> nameplateAlpha =
-            visibleWhen(num("nameTagsNameplateAlpha", SETTING_NAMEPLATE_ALPHA, REFERENCE_BACKDROP_ALPHA, 0, 255),
-                    () -> toggles.get(OPTION_SHOW_NAMEPLATE));
-    private final EnumValue<PresentationMode> presentationMode =
-            enumSetting("nameTagsPresentationMode", SETTING_PRESENTATION_MODE, PresentationMode.HYBRID, PresentationMode.values());
-    private final NumberValue<Float> worldSize =
-            visibleWhen(num("nameTagsWorldSize", SETTING_WORLD_SIZE, 0.72f, 0.35f, 1.50f),
-                    () -> presentationMode.get() != PresentationMode.TWO_D);
-    private final BooleanValue dynamicWorldScale =
-            visibleWhen(bool("nameTagsDynamicWorldScale", SETTING_DYNAMIC_WORLD_SCALE, true),
-                    () -> presentationMode.get() != PresentationMode.TWO_D);
-    private final NumberValue<Float> dynamicWorldScaleCoefficient =
-            visibleWhen(num("nameTagsDynamicWorldScaleCoefficient", SETTING_DYNAMIC_WORLD_SCALE_COEFFICIENT, 0.25f, 0.0f, 1.0f),
-                    () -> presentationMode.get() != PresentationMode.TWO_D && dynamicWorldScale.get());
-    private final BooleanValue playerHead =
-            visibleWhen(bool("nameTagsPlayerHead", SETTING_PLAYER_HEAD, false),
-                    () -> toggles.get(OPTION_SHOW_NAMEPLATE));
-    private final BooleanGroupValue nameplateExtras = visibleWhen(group("nameTagsNameplateExtras", SETTING_NAMEPLATE_EXTRAS, List.of(OPTION_TAB_NAMES, OPTION_PING)), () -> toggles.get(OPTION_SHOW_NAMEPLATE));
-    private final BooleanGroupValue enchantArmor = group("nameTagsEnchantArmor", SETTING_ARMOR_ENCHANTS, List.of(OPTION_PROTECTION, OPTION_FIRE_PROTECTION, OPTION_FEATHER_FALLING, OPTION_BLAST_PROTECTION, OPTION_PROJECTILE_PROTECTION, OPTION_RESPIRATION, OPTION_AQUA_AFFINITY, OPTION_THORNS, OPTION_DEPTH_STRIDER, OPTION_FROST_WALKER, OPTION_SOUL_SPEED, OPTION_SWIFT_SNEAK));
-    private final BooleanGroupValue enchantMelee = group("nameTagsEnchantMelee", SETTING_MELEE_ENCHANTS, List.of(OPTION_SHARPNESS, OPTION_SMITE, OPTION_BANE_OF_ARTHROPODS, OPTION_KNOCKBACK, OPTION_FIRE_ASPECT, OPTION_LOOTING, OPTION_SWEEPING_EDGE));
-    private final BooleanGroupValue enchantTools = group("nameTagsEnchantTools", SETTING_TOOLS_ENCHANTS, List.of(OPTION_EFFICIENCY, OPTION_SILK_TOUCH, OPTION_FORTUNE));
-    private final BooleanGroupValue enchantBow = group("nameTagsEnchantBow", SETTING_BOW_ENCHANTS, List.of(OPTION_POWER, OPTION_PUNCH, OPTION_FLAME, OPTION_INFINITY));
-    private final BooleanGroupValue enchantFishing = group("nameTagsEnchantFishing", SETTING_FISHING_ENCHANTS, List.of(OPTION_LUCK_OF_THE_SEA, OPTION_LURE));
-    private final BooleanGroupValue enchantTrident = group("nameTagsEnchantTrident", SETTING_TRIDENT_ENCHANTS, List.of(OPTION_LOYALTY, OPTION_IMPALING, OPTION_RIPTIDE, OPTION_CHANNELING));
-    private final BooleanGroupValue enchantCrossbow = group("nameTagsEnchantCrossbow", SETTING_CROSSBOW_ENCHANTS, List.of(OPTION_MULTISHOT, OPTION_QUICK_CHARGE, OPTION_PIERCING));
-    private final BooleanGroupValue enchantMace = group("nameTagsEnchantMace", SETTING_MACE_ENCHANTS, List.of(OPTION_DENSITY, OPTION_BREACH, OPTION_WIND_BURST));
-    private final BooleanGroupValue enchantOther = group("nameTagsEnchantOther", SETTING_OTHER_ENCHANTS, List.of(OPTION_MENDING, OPTION_UNBREAKING, OPTION_VANISHING_CURSE, OPTION_LUNGE));
-    private final BooleanValue illegalEnchantsAlways = bool("nameTagsIllegalEnchantsAlways", SETTING_ILLEGAL_ENCHANTS_ALWAYS, true);
-    private final BooleanValue opponentAppleCooldowns = bool("nameTagsOpponentAppleCooldowns", SETTING_OPPONENT_APPLE_COOLDOWNS, true);
+    @SettingId(SETTING_NAMEPLATE_CUTOFF) private final NumberValue<Integer> plateDistance =
+            new NumberValue<Integer>("nameTagsPlateDistance", 80, 5, 256).visibleWhen(() -> usesDistanceCutoff(OPTION_NAMEPLATE) && (toggles.get(OPTION_SHOW_NAMEPLATE) || toggles.get(OPTION_SHOW_MAIN_HAND)));
+    @SettingId(SETTING_SLOTS_CUTOFF) private final NumberValue<Integer> slotsDistance =
+            new NumberValue<Integer>("nameTagsSlotsDistance", 70, 5, 256).visibleWhen(() -> usesDistanceCutoff(OPTION_SLOTS) && toggles.get(OPTION_SHOW_ARMOR_ROW));
+    @SettingId(SETTING_EFFECTS_CUTOFF) private final NumberValue<Integer> effectsDistance =
+            new NumberValue<Integer>("nameTagsEffectsDistance", 90, 5, 256).visibleWhen(() -> usesDistanceCutoff(OPTION_EFFECTS) && toggles.get(OPTION_SHOW_EFFECTS));
+    @SettingId(SETTING_NAMEPLATE_ALPHA) private final NumberValue<Integer> nameplateAlpha =
+            new NumberValue<Integer>("nameTagsNameplateAlpha", REFERENCE_BACKDROP_ALPHA, 0, 255).visibleWhen(() -> toggles.get(OPTION_SHOW_NAMEPLATE));
+    @SettingId(SETTING_PRESENTATION_MODE) private final EnumValue<PresentationMode> presentationMode =
+            new EnumValue<>("nameTagsPresentationMode", PresentationMode.HYBRID, PresentationMode.values());
+    @SettingId(SETTING_WORLD_SIZE) private final NumberValue<Float> worldSize =
+            new NumberValue<Float>("nameTagsWorldSize", 0.72f, 0.35f, 1.50f).visibleWhen(() -> presentationMode.get() != PresentationMode.TWO_D);
+    @SettingId(SETTING_DYNAMIC_WORLD_SCALE) private final BooleanValue dynamicWorldScale =
+            new BooleanValue("nameTagsDynamicWorldScale", true).visibleWhen(() -> presentationMode.get() != PresentationMode.TWO_D);
+    @SettingId(SETTING_DYNAMIC_WORLD_SCALE_COEFFICIENT) private final NumberValue<Float> dynamicWorldScaleCoefficient =
+            new NumberValue<Float>("nameTagsDynamicWorldScaleCoefficient", 0.25f, 0.0f, 1.0f).visibleWhen(() -> presentationMode.get() != PresentationMode.TWO_D && dynamicWorldScale.get());
+    @SettingId(SETTING_PLAYER_HEAD) private final BooleanValue playerHead =
+            new BooleanValue("nameTagsPlayerHead", false).visibleWhen(() -> toggles.get(OPTION_SHOW_NAMEPLATE));
+    @SettingId(SETTING_NAMEPLATE_EXTRAS) private final BooleanGroupValue nameplateExtras = new BooleanGroupValue("nameTagsNameplateExtras", List.of(OPTION_TAB_NAMES, OPTION_PING)).visibleWhen(() -> toggles.get(OPTION_SHOW_NAMEPLATE));
+    @SettingId(SETTING_ARMOR_ENCHANTS) private final BooleanGroupValue enchantArmor = new BooleanGroupValue("nameTagsEnchantArmor", List.of(OPTION_PROTECTION, OPTION_FIRE_PROTECTION, OPTION_FEATHER_FALLING, OPTION_BLAST_PROTECTION, OPTION_PROJECTILE_PROTECTION, OPTION_RESPIRATION, OPTION_AQUA_AFFINITY, OPTION_THORNS, OPTION_DEPTH_STRIDER, OPTION_FROST_WALKER, OPTION_SOUL_SPEED, OPTION_SWIFT_SNEAK));
+    @SettingId(SETTING_MELEE_ENCHANTS) private final BooleanGroupValue enchantMelee = new BooleanGroupValue("nameTagsEnchantMelee", List.of(OPTION_SHARPNESS, OPTION_SMITE, OPTION_BANE_OF_ARTHROPODS, OPTION_KNOCKBACK, OPTION_FIRE_ASPECT, OPTION_LOOTING, OPTION_SWEEPING_EDGE));
+    @SettingId(SETTING_TOOLS_ENCHANTS) private final BooleanGroupValue enchantTools = new BooleanGroupValue("nameTagsEnchantTools", List.of(OPTION_EFFICIENCY, OPTION_SILK_TOUCH, OPTION_FORTUNE));
+    @SettingId(SETTING_BOW_ENCHANTS) private final BooleanGroupValue enchantBow = new BooleanGroupValue("nameTagsEnchantBow", List.of(OPTION_POWER, OPTION_PUNCH, OPTION_FLAME, OPTION_INFINITY));
+    @SettingId(SETTING_FISHING_ENCHANTS) private final BooleanGroupValue enchantFishing = new BooleanGroupValue("nameTagsEnchantFishing", List.of(OPTION_LUCK_OF_THE_SEA, OPTION_LURE));
+    @SettingId(SETTING_TRIDENT_ENCHANTS) private final BooleanGroupValue enchantTrident = new BooleanGroupValue("nameTagsEnchantTrident", List.of(OPTION_LOYALTY, OPTION_IMPALING, OPTION_RIPTIDE, OPTION_CHANNELING));
+    @SettingId(SETTING_CROSSBOW_ENCHANTS) private final BooleanGroupValue enchantCrossbow = new BooleanGroupValue("nameTagsEnchantCrossbow", List.of(OPTION_MULTISHOT, OPTION_QUICK_CHARGE, OPTION_PIERCING));
+    @SettingId(SETTING_MACE_ENCHANTS) private final BooleanGroupValue enchantMace = new BooleanGroupValue("nameTagsEnchantMace", List.of(OPTION_DENSITY, OPTION_BREACH, OPTION_WIND_BURST));
+    @SettingId(SETTING_OTHER_ENCHANTS) private final BooleanGroupValue enchantOther = new BooleanGroupValue("nameTagsEnchantOther", List.of(OPTION_MENDING, OPTION_UNBREAKING, OPTION_VANISHING_CURSE, OPTION_LUNGE));
+    @SettingId(SETTING_ILLEGAL_ENCHANTS_ALWAYS) private final BooleanValue illegalEnchantsAlways = new BooleanValue("nameTagsIllegalEnchantsAlways", true);
+    @SettingId(SETTING_OPPONENT_APPLE_COOLDOWNS) private final BooleanValue opponentAppleCooldowns = new BooleanValue("nameTagsOpponentAppleCooldowns", true);
     private final BooleanValue totemPopCounter = TotemPopCounter.enabledValue();
     private final NumberValue<Integer> totemPopResetSeconds = TotemPopCounter.resetAfterSecondsValue();
-    private final BooleanValue pvpPrefix = bool("nameTagsPvpPrefix", SETTING_PVP_PREFIX, false);
-    private final RGBColorValue pvpPrefixColor =
-            visibleWhen(colorNoAlpha("nameTagsPvpPrefixColor", SETTING_PVP_PREFIX_COLOR, "#FF0000"), pvpPrefix::get);
-    private final BooleanValue hpDecimals =
-            visibleWhen(bool("nameTagsHpDecimals", SETTING_HP_DECIMALS, false),
-                    () -> toggles.get(OPTION_SHOW_NAMEPLATE) && toggles.get(OPTION_SHOW_HEALTH));
-    private final ModeValue hpColorMode =
-            visibleWhen(modeSetting("nameTagsHpColorMode", SETTING_HP_COLOR_MODE, "Gradient", "Static", "Gradient"),
-                    () -> toggles.get(OPTION_SHOW_NAMEPLATE) && toggles.get(OPTION_SHOW_HEALTH));
+    @SettingId(SETTING_PVP_PREFIX) private final BooleanValue pvpPrefix = new BooleanValue("nameTagsPvpPrefix", false);
+    @SettingId(SETTING_PVP_PREFIX_COLOR) private final RGBColorValue pvpPrefixColor =
+            new RGBColorValue("nameTagsPvpPrefixColor", "#FF0000").visibleWhen(pvpPrefix::get);
+    @SettingId(SETTING_HP_DECIMALS) private final BooleanValue hpDecimals =
+            new BooleanValue("nameTagsHpDecimals", false).visibleWhen(() -> toggles.get(OPTION_SHOW_NAMEPLATE) && toggles.get(OPTION_SHOW_HEALTH));
+    @SettingId(SETTING_HP_COLOR_MODE) private final ModeValue hpColorMode =
+            new ModeValue("nameTagsHpColorMode", "Gradient", "Static", "Gradient").visibleWhen(() -> toggles.get(OPTION_SHOW_NAMEPLATE) && toggles.get(OPTION_SHOW_HEALTH));
     private transient TextRenderer cachedNameTr;
     private transient TextRenderer cachedHpTr;
     private transient TextRenderer cachedHeartTr;
@@ -357,6 +346,7 @@ public class NameTags extends Module implements WorldRenderContributions.Billboa
     private transient float foregroundAlpha = 1.0f;
 
     {
+        getSettingDefs();
         setting(SettingDef.bool(totemPopCounter)
                 .common("totem_pop.counter"));
         setting(SettingDef.number(totemPopResetSeconds)

@@ -7,6 +7,8 @@
 
 package combatant.client.features.module.modules.combat.anchormacro;
 
+import combatant.client.config.BindSetting;
+import combatant.client.config.SettingId;
 import combatant.client.automation.Action;
 import combatant.client.automation.ActionPriority;
 import combatant.client.automation.ActionResult;
@@ -60,22 +62,20 @@ public abstract class AnchorSequenceModule extends Module {
 
     protected final Minecraft mc = Minecraft.getInstance();
 
-    private final EnumValue<Trigger> trigger = enumMode("trigger", Trigger.KEY, Trigger.values());
-    private final ActionBind key = bind("key", "NONE", BindMode.HOLD)
+    @SettingId private final EnumValue<Trigger> trigger = new EnumValue<>("trigger", Trigger.KEY, Trigger.values());
+    @BindSetting @SettingId private final ActionBind key = new ActionBind(new KeyBindValue("key", "NONE"), BindMode.HOLD)
             .visibleWhen(() -> trigger.get() == Trigger.KEY);
-    private final NumberValue<Double> range = num("range", 4.5D, 1.0D, 6.0D);
-    private final NumberValue<Double> wallRange = num("wall_range", 0.0D, 0.0D, 6.0D);
-    private final EnumValue<MovementCorrection> movementCorrection = enumMode(
-            "movement_correction", MovementCorrection.SILENT, MovementCorrection.values());
-    private final NumberValue<Integer> stepDelay = num("step_delay", 1, 0, 10);
-    private final NumberValue<Integer> charges = num("charges", 1, 1, 4);
-    private final EnumValue<DetonatorPreference> detonator = enumMode(
-            "detonator", DetonatorPreference.TOTEM, DetonatorPreference.values());
-    private final NumberValue<Float> maxSelfDamage = num("max_self_damage", 8.0f, 0.0f, 36.0f);
-    private final NumberValue<Integer> selfPredictTicks = num("self_predict_ticks", 0, 0, 10);
-    private final BooleanValue allowTotemPop = bool("allow_totem_pop", false);
-    private final BooleanValue repeat = bool("repeat", false);
-    private final NumberValue<Integer> cooldown = visibleWhen(num("cooldown", 5, 0, 40), repeat::get);
+    @SettingId private final NumberValue<Double> range = new NumberValue<Double>("range", 4.5D, 1.0D, 6.0D);
+    @SettingId private final NumberValue<Double> wallRange = new NumberValue<Double>("wall_range", 0.0D, 0.0D, 6.0D);
+    @SettingId private final EnumValue<MovementCorrection> movementCorrection = new EnumValue<>("movement_correction", MovementCorrection.SILENT, MovementCorrection.values());
+    @SettingId private final NumberValue<Integer> stepDelay = new NumberValue<Integer>("step_delay", 1, 0, 10);
+    @SettingId private final NumberValue<Integer> charges = new NumberValue<Integer>("charges", 1, 1, 4);
+    @SettingId private final EnumValue<DetonatorPreference> detonator = new EnumValue<>("detonator", DetonatorPreference.TOTEM, DetonatorPreference.values());
+    @SettingId private final NumberValue<Float> maxSelfDamage = new NumberValue<Float>("max_self_damage", 8.0f, 0.0f, 36.0f);
+    @SettingId private final NumberValue<Integer> selfPredictTicks = new NumberValue<Integer>("self_predict_ticks", 0, 0, 10);
+    @SettingId private final BooleanValue allowTotemPop = new BooleanValue("allow_totem_pop", false);
+    @SettingId private final BooleanValue repeat = new BooleanValue("repeat", false);
+    @SettingId private final NumberValue<Integer> cooldown = new NumberValue<Integer>("cooldown", 5, 0, 40).visibleWhen(repeat::get);
 
     private AutomationTask task;
     private boolean armed = true;

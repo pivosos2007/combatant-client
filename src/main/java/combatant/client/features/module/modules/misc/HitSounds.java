@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.misc;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanGroupValue;
 import java.util.List;
 
@@ -47,56 +48,26 @@ public class HitSounds extends Module {
     private static final String SETTING_OVERRIDE_IGNORED = "override_ignored";
     private static final String SETTING_IGNORED_ENTITY_SOUND = "ignored_entity_sound";
 
-    private final BooleanGroupValue sources = group("hitsounds_sources", SETTING_SOURCES, List.of(OPTION_PLAYERS, OPTION_ENTITIES));
-    private final NumberValue<Float> volumeValue =
-            num("hitsounds_volume", SETTING_VOLUME, 1.0f, 0.0f, 1.0f);
+    @SettingId(SETTING_SOURCES) private final BooleanGroupValue sources = new BooleanGroupValue("hitsounds_sources", List.of(OPTION_PLAYERS, OPTION_ENTITIES));
+    @SettingId(SETTING_VOLUME) private final NumberValue<Float> volumeValue =
+            new NumberValue<Float>("hitsounds_volume", 1.0f, 0.0f, 1.0f);
     @DisableSettingI18n(name = false, options = true)
-    private final EnumValue<SoundType> playersSound = enumSetting(
-            "hitsounds_players_sound",
-            SETTING_DEFAULT_SOUND,
-            SoundType.BELL,
-            SoundType.values()
-    );
-    private final BooleanValue groupsEnabled =
-            bool("hitsounds_groups_enabled", SETTING_GROUP_OVERRIDES, true);
+    @SettingId(SETTING_DEFAULT_SOUND) private final EnumValue<SoundType> playersSound = new EnumValue<>("hitsounds_players_sound", SoundType.BELL, SoundType.values());
+    @SettingId(SETTING_GROUP_OVERRIDES) private final BooleanValue groupsEnabled =
+            new BooleanValue("hitsounds_groups_enabled", true);
     @DisableSettingI18n(name = false, options = true)
-    private final EnumValue<SoundType> friendSound = enumSetting(
-            "hitsounds_friend_sound",
-            SETTING_FRIEND_SOUND,
-            SoundType.BUBBLE,
-            SoundType.values()
-    );
+    @SettingId(SETTING_FRIEND_SOUND) private final EnumValue<SoundType> friendSound = new EnumValue<>("hitsounds_friend_sound", SoundType.BUBBLE, SoundType.values());
     @DisableSettingI18n(name = false, options = true)
-    private final EnumValue<SoundType> enemySound = enumSetting(
-            "hitsounds_enemy_sound",
-            SETTING_ENEMY_SOUND,
-            SoundType.CRITICAL,
-            SoundType.values()
-    );
+    @SettingId(SETTING_ENEMY_SOUND) private final EnumValue<SoundType> enemySound = new EnumValue<>("hitsounds_enemy_sound", SoundType.CRITICAL, SoundType.values());
     @DisableSettingI18n(name = false, options = true)
-    private final EnumValue<SoundType> staffSound = enumSetting(
-            "hitsounds_staff_sound",
-            SETTING_STAFF_SOUND,
-            SoundType.CRIME,
-            SoundType.values()
-    );
+    @SettingId(SETTING_STAFF_SOUND) private final EnumValue<SoundType> staffSound = new EnumValue<>("hitsounds_staff_sound", SoundType.CRIME, SoundType.values());
 
     @DisableSettingI18n(name = false, options = true)
-    private final EnumValue<SoundType> entitiesSound = enumSetting(
-            "hitsounds_entities_sound",
-            SETTING_ENTITY_SOUND,
-            SoundType.BONK,
-            SoundType.values()
-    );
-    private final BooleanValue entitiesOverrideIgnored =
-            bool("hitsounds_entities_override_ignored", SETTING_OVERRIDE_IGNORED, false);
+    @SettingId(SETTING_ENTITY_SOUND) private final EnumValue<SoundType> entitiesSound = new EnumValue<>("hitsounds_entities_sound", SoundType.BONK, SoundType.values());
+    @SettingId(SETTING_OVERRIDE_IGNORED) private final BooleanValue entitiesOverrideIgnored =
+            new BooleanValue("hitsounds_entities_override_ignored", false);
     @DisableSettingI18n(name = false, options = true)
-    private final EnumValue<SoundType> entitiesIgnoredSound = enumSetting(
-            "hitsounds_entities_ignored_sound",
-            SETTING_IGNORED_ENTITY_SOUND,
-            SoundType.BUBBLE,
-            SoundType.values()
-    );
+    @SettingId(SETTING_IGNORED_ENTITY_SOUND) private final EnumValue<SoundType> entitiesIgnoredSound = new EnumValue<>("hitsounds_entities_ignored_sound", SoundType.BUBBLE, SoundType.values());
 
     public void handleHit(Entity target) {
         if (!isEnabled() || target == null) return;

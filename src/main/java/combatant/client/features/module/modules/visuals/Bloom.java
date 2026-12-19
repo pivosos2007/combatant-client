@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.config.SettingId;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.RGBColorValue;
@@ -33,11 +34,11 @@ public final class Bloom extends Module implements PostProcessPass, PostProcessM
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final NumberValue<Float> threshold = num("bloomThreshold", "threshold", 0.78f, 0.1f, 2.0f);
-    private final NumberValue<Float> intensity = num("bloomIntensity", "intensity", 0.45f, 0.0f, 2.5f);
-    private final NumberValue<Float> radius = num("bloomRadius", "radius", 2.0f, 0.5f, 6.0f);
-    private final NumberValue<Float> softKnee = num("bloomSoftKnee", "soft_knee", 0.5f, 0.0f, 1.0f);
-    private final RGBColorValue tint = colorNoAlpha("bloomTint", "tint", "#FFFFFF");
+    @SettingId("threshold") private final NumberValue<Float> threshold = new NumberValue<Float>("bloomThreshold", 0.78f, 0.1f, 2.0f);
+    @SettingId("intensity") private final NumberValue<Float> intensity = new NumberValue<Float>("bloomIntensity", 0.45f, 0.0f, 2.5f);
+    @SettingId("radius") private final NumberValue<Float> radius = new NumberValue<Float>("bloomRadius", 2.0f, 0.5f, 6.0f);
+    @SettingId("soft_knee") private final NumberValue<Float> softKnee = new NumberValue<Float>("bloomSoftKnee", 0.5f, 0.0f, 1.0f);
+    @SettingId("tint") private final RGBColorValue tint = new RGBColorValue("bloomTint", "#FFFFFF");
 
     @Override
     public List<PostProcessPass> postProcessPasses() {

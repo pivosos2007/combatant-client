@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.movement;
 
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
@@ -42,9 +43,9 @@ public final class WaterSpeed extends Module {
     private static final double SNEAK_VERTICAL_BOOST = -0.05D;
     private static final double IDLE_VERTICAL_BOOST = 0.005D;
 
-    private final NumberValue<Float> strength = num("waterSpeedStrength", "strength", 1.0f, 0.0f, 2.0f);
-    private final BooleanValue vertical = bool("waterSpeedVertical", "vertical", true);
-    private final NumberValue<Integer> armDelayMs = num("waterSpeedArmDelayMs", "arm_delay_ms", 160, 0, 500);
+    @SettingId("strength") private final NumberValue<Float> strength = new NumberValue<Float>("waterSpeedStrength", 1.0f, 0.0f, 2.0f);
+    @SettingId("vertical") private final BooleanValue vertical = new BooleanValue("waterSpeedVertical", true);
+    @SettingId("arm_delay_ms") private final NumberValue<Integer> armDelayMs = new NumberValue<Integer>("waterSpeedArmDelayMs", 160, 0, 500);
 
     private final Minecraft mc = Minecraft.getInstance();
 

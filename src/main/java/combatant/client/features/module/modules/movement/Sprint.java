@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.movement;
 
+import combatant.client.config.SettingId;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
@@ -52,15 +53,15 @@ public final class Sprint extends Module {
     private static final int VULCAN_SPRINT_A_RESET_TICKS = 3;
     private static final int VULCAN_SPRINT_A_JUMP_GRACE_TICKS = 4;
     private static final int VULCAN_EXTERNAL_SPRINT_SUPPRESS_TICKS = 30;
-    private final EnumValue<ResetMode> defaultResetMode =
-            enumMode("default_reset_mode", ResetMode.LEGIT, ResetMode.values());
-    private final BooleanValue omniDirectional =
-            bool("omni_directional", false);
+    @SettingId private final EnumValue<ResetMode> defaultResetMode =
+            new EnumValue<>("default_reset_mode", ResetMode.LEGIT, ResetMode.values());
+    @SettingId private final BooleanValue omniDirectional =
+            new BooleanValue("omni_directional", false);
 
-    private final BooleanValue vulcanBypass =
-            visibleWhen(bool("omni_directional_vulcan_bypass", true), omniDirectional::get);
-    private final BooleanValue avoidSwimStartForce =
-            bool("avoid_swim_start_force", true);
+    @SettingId private final BooleanValue vulcanBypass =
+            new BooleanValue("omni_directional_vulcan_bypass", true).visibleWhen(omniDirectional::get);
+    @SettingId private final BooleanValue avoidSwimStartForce =
+            new BooleanValue("avoid_swim_start_force", true);
     private final Minecraft mc = Minecraft.getInstance();
     private int vulcanSprintSuppressTicks;
     private int vulcanSprintDirectionTicks;

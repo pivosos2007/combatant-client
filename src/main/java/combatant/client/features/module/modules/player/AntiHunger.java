@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.player;
 
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.PacketEvent;
@@ -30,8 +31,8 @@ import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
 public final class AntiHunger extends Module {
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final BooleanValue sprintSpoof = bool("antiHungerSprintSpoof", "sprint_spoof", true);
-    private final BooleanValue groundSpoof = bool("antiHungerGroundSpoof", "ground_spoof", true);
+    @SettingId("sprint_spoof") private final BooleanValue sprintSpoof = new BooleanValue("antiHungerSprintSpoof", true);
+    @SettingId("ground_spoof") private final BooleanValue groundSpoof = new BooleanValue("antiHungerGroundSpoof", true);
 
     @EventHandler(priority = 100)
     public void onPacketSend(PacketEvent.Send event) {

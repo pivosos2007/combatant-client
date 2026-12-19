@@ -6,6 +6,8 @@
  */
 
 package combatant.client.features.module.modules.visuals;
+import combatant.client.config.SettingPicker;
+import combatant.client.config.SettingId;
 import combatant.client.config.CommonSetting;
 
 import combatant.client.render.engine.hud.HudRenderContributions;
@@ -129,109 +131,98 @@ public class ESP extends Module implements WorldRenderContributions.Contributor,
     private static final float BOX_3D_GRADIENT_SPEED = 0.00115f;
     private static ProjectionMatrixBuffer shaderEspProjection;
     private final Minecraft mc = Minecraft.getInstance();
-    private final BooleanValue renderEntities =
-            bool("espRenderEntities", "render_entities", false);
-    private final RGBColorValue entityColor =
-            visibleWhen(colorNoAlpha("espEntityColor", "entity_color", "#78C8FF"), renderEntities::get);
-    private final ItemIdSetValue searchEntities =
-            visibleWhen(itemList("espSearchEntities", "search_entities", PickerMode.ENTITIES), renderEntities::get);
-    private final BooleanValue renderSelf =
-            bool("espRenderSelf", "render_self", false);
-    @CommonSetting("esp.box_mode") private final ModeValue boxMode =
-            modeSetting("espBoxMode", "box_mode", MODE_FULL, MODE_FULL, MODE_CORNERS, MODE_3D, MODE_SHADER);
-    private final ModeValue frameColorSource =
-            visibleWhen(modeSetting("espFrameColorSource", "frame_color_source", COLOR_SOURCE_RELATIONS,
-                    COLOR_SOURCE_RELATIONS, COLOR_SOURCE_CUSTOM), () -> !is3DBox());
-    @CommonSetting({"render.color_mode", "color_mode"}) private final EnumValue<AnimatedRenderColors.Mode> frameColorMode =
-            visibleWhen(enumSetting("espFrameColorMode", "frame_color_mode", AnimatedRenderColors.Mode.STATIC, AnimatedRenderColors.Mode.STATIC, AnimatedRenderColors.Mode.RAINBOW, AnimatedRenderColors.Mode.LIGHT_RAINBOW, AnimatedRenderColors.Mode.SKY, AnimatedRenderColors.Mode.FADE, AnimatedRenderColors.Mode.DOUBLE_COLOR, AnimatedRenderColors.Mode.ANALOGOUS, AnimatedRenderColors.Mode.THEME), this::usesCustomFrameColors);
-    @CommonSetting("render.primary_color") private final RGBColorValue framePrimaryColor =
-            visibleWhen(colorNoAlpha("espFramePrimaryColor", "frame_primary_color", "#78C8FF"), this::usesPrimaryFrameColor);
-    @CommonSetting("render.secondary_color") private final RGBColorValue frameSecondaryColor =
-            visibleWhen(colorNoAlpha("espFrameSecondaryColor", "frame_secondary_color", "#B064FF"), this::usesSecondaryFrameColor);
-    @CommonSetting({"render.color_speed", "color_speed"}) private final NumberValue<Integer> frameColorSpeed =
-            visibleWhen(num("espFrameColorSpeed", "frame_color_speed", 18, 2, 54), this::usesAnimatedFrameColors);
-    private final NumberValue<Integer> frameColorPhase =
-            visibleWhen(num("espFrameColorPhase", "frame_color_phase", 0, -360, 360), this::usesAnimatedFrameColors);
-    private final NumberValue<Integer> frameColorSpread =
-            visibleWhen(num("espFrameColorSpread", "frame_color_spread", 180, -720, 720), this::usesAnimatedFrameColors);
-    private final NumberValue<Float> frameGradientAngle =
-            visibleWhen(num("espFrameGradientAngle", "frame_gradient_angle", 90.0f, -180.0f, 180.0f), this::usesAnimatedFrameColors);
-    private final NumberValue<Float> frameGradientStrength =
-            visibleWhen(num("espFrameGradientStrength", "frame_gradient_strength", 1.0f, 0.0f, 2.0f), this::usesAnimatedFrameColors);
-    private final SetValue shaderChamsEntities =
-            visibleWhen(textList("espShaderChamsEntities", "shader_chams_entities",
-                    PickerMode.ENTITIES, Set.of("minecraft:end_crystal")), this::isShaderBox);
-    private final RGBColorValue shaderChamsEntityColor =
-            visibleWhen(colorNoAlpha("espShaderChamsEntityColor", "shader_chams_entity_color", "#B064FF"), this::isShaderBox);
-    @CommonSetting("esp.health_bar") private final BooleanValue healthBar =
-            visibleWhen(bool("espHealthBar", "health_bar_left", true), () -> !is3DBox() && !isShaderBox());
-    private final BooleanGroupValue healthBarTargets =
-            visibleWhen(group("espHealthBarTargets", "health_bar_targets", List.of(OPTION_PLAYERS, OPTION_FRIENDS, OPTION_ENEMIES, OPTION_STAFF, OPTION_ENTITIES)), () -> healthBar.get() && !is3DBox() && !isShaderBox());
-    @CommonSetting("esp.health_bar_gradient") private final BooleanValue healthBarGradient =
-            visibleWhen(bool("espHealthBarGradient", "health_bar_gradient", true), () -> healthBar.get() && !is3DBox() && !isShaderBox());
-    private final BooleanValue healthBarLimitDistance =
-            visibleWhen(bool("espHealthBarLimitDistance", "health_bar_limit_distance", false),
-                    () -> healthBar.get() && !is3DBox() && !isShaderBox());
-    @CommonSetting({"esp.health_bar_distance", "health_bar_distance"}) private final NumberValue<Integer> healthBarDistance =
-            visibleWhen(num("espHealthBarDistance", "health_bar_distance", 80, 5, 256),
-                    () -> healthBar.get() && healthBarLimitDistance.get() && !is3DBox() && !isShaderBox());
-    @CommonSetting({"esp.line_width", "line_width"}) private final NumberValue<Float> box3dLineWidth =
-            visibleWhen(num("esp3dLineWidth", "line_width", 1.5f, 0.5f, 6.0f), this::is3DBox);
-    private final NumberValue<Float> box3dGradientStrength =
-            visibleWhen(num("esp3dGradientStrength", "gradient_strength", 1.35f, 0.0f, 2.5f), this::is3DBox);
-    private final NumberValue<Float> box3dFillAlpha =
-            visibleWhen(num("esp3dFillAlpha", "fill_alpha", 0.30f, 0.0f, 1.0f), this::is3DBox);
-    private final NumberValue<Float> box3dOutlineAlpha =
-            visibleWhen(num("esp3dOutlineAlpha", "outline_alpha", 1.0f, 0.0f, 1.0f), this::is3DBox);
-    private final EnumValue<GlowSurfaces.Animation> box3dAnimation =
-            visibleWhen(enumSetting("esp3dGlowAnimation", "glow_animation", GlowSurfaces.Animation.BREATHE), this::is3DBox);
-    private final NumberValue<Float> box3dAnimationSpeed =
-            visibleWhen(num("esp3dGlowSpeed", "glow_speed", 1.0f, 0.1f, 5.0f),
-                    () -> is3DBox() && box3dAnimation.get() != GlowSurfaces.Animation.STATIC);
-    private final NumberValue<Float> box3dAccent =
-            visibleWhen(num("esp3dGlowAccent", "glow_accent", 0.75f, 0.0f, 1.0f), this::is3DBox);
-    private final NumberValue<Float> box3dFaceGlow =
-            visibleWhen(num("esp3dFaceGlow", "face_glow", 0.75f, 0.0f, 2.0f), this::is3DBox);
-    private final NumberValue<Float> box3dLineGlow =
-            visibleWhen(num("esp3dLineGlow", "line_glow", 1.35f, 0.0f, 4.0f), this::is3DBox);
-    private final BooleanValue shaderGlow =
-            visibleWhen(bool("espShaderGlowEnabled", "shader_glow_enabled", true), this::isShaderBox);
-    private final NumberValue<Float> shaderGlowStrength =
-            visibleWhen(num("espShaderGlowStrength", "shader_glow_strength", 8.0f, 1.0f, 48.0f), () -> isShaderBox() && shaderGlow.get());
-    private final NumberValue<Float> shaderGlowAlpha =
-            visibleWhen(num("espShaderGlowAlpha", "shader_glow_alpha", 0.72f, 0.0f, 1.0f), () -> isShaderBox() && shaderGlow.get());
-    private final NumberValue<Float> shaderGlowIntensity =
-            visibleWhen(num("espShaderGlowIntensity", "shader_glow_intensity", 1.25f, 0.10f, 4.0f), () -> isShaderBox() && shaderGlow.get());
-    private final BooleanValue shaderOutline =
-            visibleWhen(bool("espShaderOutlineEnabled", "shader_outline_enabled", true), this::isShaderBox);
-    private final NumberValue<Float> shaderOutlineWidth =
-            visibleWhen(num("espShaderOutlineWidth", "shader_outline_width", 2.0f, 0.5f, 18.0f), () -> isShaderBox() && shaderOutline.get());
-    private final NumberValue<Float> shaderOutlineAlpha =
-            visibleWhen(num("espShaderOutlineAlpha", "shader_outline_alpha", 0.92f, 0.0f, 1.0f), () -> isShaderBox() && shaderOutline.get());
-    private final NumberValue<Float> shaderOutlineIntensity =
-            visibleWhen(num("espShaderOutlineIntensity", "shader_outline_intensity", 1.15f, 0.10f, 4.0f), () -> isShaderBox() && shaderOutline.get());
-    private final BooleanValue shaderFill =
-            visibleWhen(bool("espShaderFillEnabled", "shader_fill_enabled", true), this::isShaderBox);
-    private final ModeValue shaderFillStyle =
-            visibleWhen(modeSetting("espShaderFillStyle", "shader_fill_style", SHADER_FILL_SOLID, SHADER_FILL_SOLID, SHADER_FILL_SMOKE),
-                    () -> isShaderBox() && shaderFill.get());
-    private final NumberValue<Float> shaderSmokeScale =
-            visibleWhen(num("espShaderSmokeScale", "shader_smoke_scale", 2.60f, 0.35f, 8.0f),
-                    () -> isShaderBox() && shaderFill.get() && isShaderSmokeFill());
-    private final NumberValue<Float> shaderSmokeSpeed =
-            visibleWhen(num("espShaderSmokeSpeed", "shader_smoke_speed", 0.55f, 0.0f, 3.0f),
-                    () -> isShaderBox() && shaderFill.get() && isShaderSmokeFill());
-    private final NumberValue<Integer> shaderSmokeOctaves =
-            visibleWhen(num("espShaderSmokeOctaves", "shader_smoke_octaves", 4, 1, 6),
-                    () -> isShaderBox() && shaderFill.get() && isShaderSmokeFill());
-    private final NumberValue<Float> shaderSmokeContrast =
-            visibleWhen(num("espShaderSmokeContrast", "shader_smoke_contrast", 1.20f, 0.35f, 3.0f),
-                    () -> isShaderBox() && shaderFill.get() && isShaderSmokeFill());
-    private final NumberValue<Float> shaderFillAlpha =
-            visibleWhen(num("espShaderFillAlpha", "shader_fill_alpha", 0.41f, 0.0f, 1.0f),
-                    () -> isShaderBox() && shaderFill.get());
-    private final NumberValue<Float> shaderDarkMultiplier =
-            visibleWhen(num("espShaderDarkMultiplier", "shader_dark_multiplier", 0.55f, 0.0f, 1.5f), this::isShaderBox);
+    @SettingId("render_entities") private final BooleanValue renderEntities =
+            new BooleanValue("espRenderEntities", false);
+    @SettingId("entity_color") private final RGBColorValue entityColor =
+            new RGBColorValue("espEntityColor", "#78C8FF").visibleWhen(renderEntities::get);
+    @SettingId("search_entities") @SettingPicker(PickerMode.ENTITIES) private final ItemIdSetValue searchEntities =
+            new ItemIdSetValue("espSearchEntities").visibleWhen(renderEntities::get);
+    @SettingId("render_self") private final BooleanValue renderSelf =
+            new BooleanValue("espRenderSelf", false);
+    @CommonSetting("esp.box_mode") @SettingId("box_mode") private final ModeValue boxMode =
+            new ModeValue("espBoxMode", MODE_FULL, MODE_FULL, MODE_CORNERS, MODE_3D, MODE_SHADER);
+    @SettingId("frame_color_source") private final ModeValue frameColorSource =
+            new ModeValue("espFrameColorSource", COLOR_SOURCE_RELATIONS, COLOR_SOURCE_RELATIONS, COLOR_SOURCE_CUSTOM).visibleWhen(() -> !is3DBox());
+    @CommonSetting({"render.color_mode", "color_mode"}) @SettingId("frame_color_mode") private final EnumValue<AnimatedRenderColors.Mode> frameColorMode =
+            new EnumValue<>("espFrameColorMode", AnimatedRenderColors.Mode.STATIC, AnimatedRenderColors.Mode.STATIC, AnimatedRenderColors.Mode.RAINBOW, AnimatedRenderColors.Mode.LIGHT_RAINBOW, AnimatedRenderColors.Mode.SKY, AnimatedRenderColors.Mode.FADE, AnimatedRenderColors.Mode.DOUBLE_COLOR, AnimatedRenderColors.Mode.ANALOGOUS, AnimatedRenderColors.Mode.THEME).visibleWhen(this::usesCustomFrameColors);
+    @CommonSetting("render.primary_color") @SettingId("frame_primary_color") private final RGBColorValue framePrimaryColor =
+            new RGBColorValue("espFramePrimaryColor", "#78C8FF").visibleWhen(this::usesPrimaryFrameColor);
+    @CommonSetting("render.secondary_color") @SettingId("frame_secondary_color") private final RGBColorValue frameSecondaryColor =
+            new RGBColorValue("espFrameSecondaryColor", "#B064FF").visibleWhen(this::usesSecondaryFrameColor);
+    @CommonSetting({"render.color_speed", "color_speed"}) @SettingId("frame_color_speed") private final NumberValue<Integer> frameColorSpeed =
+            new NumberValue<Integer>("espFrameColorSpeed", 18, 2, 54).visibleWhen(this::usesAnimatedFrameColors);
+    @SettingId("frame_color_phase") private final NumberValue<Integer> frameColorPhase =
+            new NumberValue<Integer>("espFrameColorPhase", 0, -360, 360).visibleWhen(this::usesAnimatedFrameColors);
+    @SettingId("frame_color_spread") private final NumberValue<Integer> frameColorSpread =
+            new NumberValue<Integer>("espFrameColorSpread", 180, -720, 720).visibleWhen(this::usesAnimatedFrameColors);
+    @SettingId("frame_gradient_angle") private final NumberValue<Float> frameGradientAngle =
+            new NumberValue<Float>("espFrameGradientAngle", 90.0f, -180.0f, 180.0f).visibleWhen(this::usesAnimatedFrameColors);
+    @SettingId("frame_gradient_strength") private final NumberValue<Float> frameGradientStrength =
+            new NumberValue<Float>("espFrameGradientStrength", 1.0f, 0.0f, 2.0f).visibleWhen(this::usesAnimatedFrameColors);
+    @SettingId("shader_chams_entities") @SettingPicker(PickerMode.ENTITIES) private final SetValue shaderChamsEntities =
+            new SetValue("espShaderChamsEntities", Set.of("minecraft:end_crystal")).visibleWhen(this::isShaderBox);
+    @SettingId("shader_chams_entity_color") private final RGBColorValue shaderChamsEntityColor =
+            new RGBColorValue("espShaderChamsEntityColor", "#B064FF").visibleWhen(this::isShaderBox);
+    @CommonSetting("esp.health_bar") @SettingId("health_bar_left") private final BooleanValue healthBar =
+            new BooleanValue("espHealthBar", true).visibleWhen(() -> !is3DBox() && !isShaderBox());
+    @SettingId("health_bar_targets") private final BooleanGroupValue healthBarTargets =
+            new BooleanGroupValue("espHealthBarTargets", List.of(OPTION_PLAYERS, OPTION_FRIENDS, OPTION_ENEMIES, OPTION_STAFF, OPTION_ENTITIES)).visibleWhen(() -> healthBar.get() && !is3DBox() && !isShaderBox());
+    @CommonSetting("esp.health_bar_gradient") @SettingId("health_bar_gradient") private final BooleanValue healthBarGradient =
+            new BooleanValue("espHealthBarGradient", true).visibleWhen(() -> healthBar.get() && !is3DBox() && !isShaderBox());
+    @SettingId("health_bar_limit_distance") private final BooleanValue healthBarLimitDistance =
+            new BooleanValue("espHealthBarLimitDistance", false).visibleWhen(() -> healthBar.get() && !is3DBox() && !isShaderBox());
+    @CommonSetting({"esp.health_bar_distance", "health_bar_distance"}) @SettingId("health_bar_distance") private final NumberValue<Integer> healthBarDistance =
+            new NumberValue<Integer>("espHealthBarDistance", 80, 5, 256).visibleWhen(() -> healthBar.get() && healthBarLimitDistance.get() && !is3DBox() && !isShaderBox());
+    @CommonSetting({"esp.line_width", "line_width"}) @SettingId("line_width") private final NumberValue<Float> box3dLineWidth =
+            new NumberValue<Float>("esp3dLineWidth", 1.5f, 0.5f, 6.0f).visibleWhen(this::is3DBox);
+    @SettingId("gradient_strength") private final NumberValue<Float> box3dGradientStrength =
+            new NumberValue<Float>("esp3dGradientStrength", 1.35f, 0.0f, 2.5f).visibleWhen(this::is3DBox);
+    @SettingId("fill_alpha") private final NumberValue<Float> box3dFillAlpha =
+            new NumberValue<Float>("esp3dFillAlpha", 0.30f, 0.0f, 1.0f).visibleWhen(this::is3DBox);
+    @SettingId("outline_alpha") private final NumberValue<Float> box3dOutlineAlpha =
+            new NumberValue<Float>("esp3dOutlineAlpha", 1.0f, 0.0f, 1.0f).visibleWhen(this::is3DBox);
+    @SettingId("glow_animation") private final EnumValue<GlowSurfaces.Animation> box3dAnimation =
+            new EnumValue<>("esp3dGlowAnimation", GlowSurfaces.Animation.BREATHE, GlowSurfaces.Animation.values()).visibleWhen(this::is3DBox);
+    @SettingId("glow_speed") private final NumberValue<Float> box3dAnimationSpeed =
+            new NumberValue<Float>("esp3dGlowSpeed", 1.0f, 0.1f, 5.0f).visibleWhen(() -> is3DBox() && box3dAnimation.get() != GlowSurfaces.Animation.STATIC);
+    @SettingId("glow_accent") private final NumberValue<Float> box3dAccent =
+            new NumberValue<Float>("esp3dGlowAccent", 0.75f, 0.0f, 1.0f).visibleWhen(this::is3DBox);
+    @SettingId("face_glow") private final NumberValue<Float> box3dFaceGlow =
+            new NumberValue<Float>("esp3dFaceGlow", 0.75f, 0.0f, 2.0f).visibleWhen(this::is3DBox);
+    @SettingId("line_glow") private final NumberValue<Float> box3dLineGlow =
+            new NumberValue<Float>("esp3dLineGlow", 1.35f, 0.0f, 4.0f).visibleWhen(this::is3DBox);
+    @SettingId("shader_glow_enabled") private final BooleanValue shaderGlow =
+            new BooleanValue("espShaderGlowEnabled", true).visibleWhen(this::isShaderBox);
+    @SettingId("shader_glow_strength") private final NumberValue<Float> shaderGlowStrength =
+            new NumberValue<Float>("espShaderGlowStrength", 8.0f, 1.0f, 48.0f).visibleWhen(() -> isShaderBox() && shaderGlow.get());
+    @SettingId("shader_glow_alpha") private final NumberValue<Float> shaderGlowAlpha =
+            new NumberValue<Float>("espShaderGlowAlpha", 0.72f, 0.0f, 1.0f).visibleWhen(() -> isShaderBox() && shaderGlow.get());
+    @SettingId("shader_glow_intensity") private final NumberValue<Float> shaderGlowIntensity =
+            new NumberValue<Float>("espShaderGlowIntensity", 1.25f, 0.10f, 4.0f).visibleWhen(() -> isShaderBox() && shaderGlow.get());
+    @SettingId("shader_outline_enabled") private final BooleanValue shaderOutline =
+            new BooleanValue("espShaderOutlineEnabled", true).visibleWhen(this::isShaderBox);
+    @SettingId("shader_outline_width") private final NumberValue<Float> shaderOutlineWidth =
+            new NumberValue<Float>("espShaderOutlineWidth", 2.0f, 0.5f, 18.0f).visibleWhen(() -> isShaderBox() && shaderOutline.get());
+    @SettingId("shader_outline_alpha") private final NumberValue<Float> shaderOutlineAlpha =
+            new NumberValue<Float>("espShaderOutlineAlpha", 0.92f, 0.0f, 1.0f).visibleWhen(() -> isShaderBox() && shaderOutline.get());
+    @SettingId("shader_outline_intensity") private final NumberValue<Float> shaderOutlineIntensity =
+            new NumberValue<Float>("espShaderOutlineIntensity", 1.15f, 0.10f, 4.0f).visibleWhen(() -> isShaderBox() && shaderOutline.get());
+    @SettingId("shader_fill_enabled") private final BooleanValue shaderFill =
+            new BooleanValue("espShaderFillEnabled", true).visibleWhen(this::isShaderBox);
+    @SettingId("shader_fill_style") private final ModeValue shaderFillStyle =
+            new ModeValue("espShaderFillStyle", SHADER_FILL_SOLID, SHADER_FILL_SOLID, SHADER_FILL_SMOKE).visibleWhen(() -> isShaderBox() && shaderFill.get());
+    @SettingId("shader_smoke_scale") private final NumberValue<Float> shaderSmokeScale =
+            new NumberValue<Float>("espShaderSmokeScale", 2.60f, 0.35f, 8.0f).visibleWhen(() -> isShaderBox() && shaderFill.get() && isShaderSmokeFill());
+    @SettingId("shader_smoke_speed") private final NumberValue<Float> shaderSmokeSpeed =
+            new NumberValue<Float>("espShaderSmokeSpeed", 0.55f, 0.0f, 3.0f).visibleWhen(() -> isShaderBox() && shaderFill.get() && isShaderSmokeFill());
+    @SettingId("shader_smoke_octaves") private final NumberValue<Integer> shaderSmokeOctaves =
+            new NumberValue<Integer>("espShaderSmokeOctaves", 4, 1, 6).visibleWhen(() -> isShaderBox() && shaderFill.get() && isShaderSmokeFill());
+    @SettingId("shader_smoke_contrast") private final NumberValue<Float> shaderSmokeContrast =
+            new NumberValue<Float>("espShaderSmokeContrast", 1.20f, 0.35f, 3.0f).visibleWhen(() -> isShaderBox() && shaderFill.get() && isShaderSmokeFill());
+    @SettingId("shader_fill_alpha") private final NumberValue<Float> shaderFillAlpha =
+            new NumberValue<Float>("espShaderFillAlpha", 0.41f, 0.0f, 1.0f).visibleWhen(() -> isShaderBox() && shaderFill.get());
+    @SettingId("shader_dark_multiplier") private final NumberValue<Float> shaderDarkMultiplier =
+            new NumberValue<Float>("espShaderDarkMultiplier", 0.55f, 0.0f, 1.5f).visibleWhen(this::isShaderBox);
     private final PostProcessPass shaderEspPass = new ShaderEspPass();
     private final SubmitNodeStorage shaderEspCommandQueue = new SubmitNodeStorage();
     private TextureTarget shaderMask;

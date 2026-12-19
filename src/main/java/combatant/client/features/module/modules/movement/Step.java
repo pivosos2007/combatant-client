@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.movement;
+import combatant.client.config.SettingId;
 import java.util.List;
 import combatant.client.config.values.BooleanGroupValue;
 
@@ -90,28 +91,26 @@ public final class Step extends Module {
     private static final double VULCAN_297_JUMP_A_LIMIT = 1.25;
 
     private final Minecraft mc = Minecraft.getInstance();
-    private final EnumValue<Mode> mode = enumSetting("stepMode", "mode", Mode.INSTANT, Mode.values());
-    private final NumberValue<Float> height = visibleWhen(num("stepHeight", "height", 1.0f, 0.6f, 5.0f), () -> mode.get() == Mode.INSTANT);
-    private final BooleanValue adaptiveOffsets = visibleWhen(bool("stepAdaptiveOffsets", "adaptive_offsets", true), () -> mode.get() == Mode.INSTANT);
-    private final BooleanValue trim = visibleWhen(bool("stepTrim", "trim", false), () -> mode.get() == Mode.INSTANT);
-    private final BooleanValue sneak = visibleWhen(bool("stepSneak", "sneak", false), () -> mode.get() == Mode.INSTANT);
-    private final NumberValue<Integer> simulateJumpOrderStart =
-            visibleWhen(num("stepSimulateJumpOrderStart", "simulate_jump_order_start", 0, 0, JUMP_ORDER.length - 1),
-                    () -> mode.get() == Mode.INSTANT && !adaptiveOffsets.get());
-    private final NumberValue<Integer> simulateJumpOrderEnd =
-            visibleWhen(num("stepSimulateJumpOrderEnd", "simulate_jump_order_end", 2, 0, JUMP_ORDER.length - 1),
-                    () -> mode.get() == Mode.INSTANT && !adaptiveOffsets.get());
-    private final NumberValue<Integer> waitTicks = visibleWhen(num("stepWaitTicks", "wait_ticks", 0, 0, 60), () -> mode.get() == Mode.INSTANT);
-    private final EnumValue<PacketMode> packetMode =
-            visibleWhen(enumSetting("stepPacketMode", "packet_mode", PacketMode.FULL, PacketMode.values()), () -> mode.get() == Mode.INSTANT);
-    private final BooleanValue useTimer = visibleWhen(bool("stepUseTimer", "use_timer", false), () -> mode.get() == Mode.INSTANT);
+    @SettingId("mode") private final EnumValue<Mode> mode = new EnumValue<>("stepMode", Mode.INSTANT, Mode.values());
+    @SettingId("height") private final NumberValue<Float> height = new NumberValue<Float>("stepHeight", 1.0f, 0.6f, 5.0f).visibleWhen(() -> mode.get() == Mode.INSTANT);
+    @SettingId("adaptive_offsets") private final BooleanValue adaptiveOffsets = new BooleanValue("stepAdaptiveOffsets", true).visibleWhen(() -> mode.get() == Mode.INSTANT);
+    @SettingId("trim") private final BooleanValue trim = new BooleanValue("stepTrim", false).visibleWhen(() -> mode.get() == Mode.INSTANT);
+    @SettingId("sneak") private final BooleanValue sneak = new BooleanValue("stepSneak", false).visibleWhen(() -> mode.get() == Mode.INSTANT);
+    @SettingId("simulate_jump_order_start") private final NumberValue<Integer> simulateJumpOrderStart =
+            new NumberValue<Integer>("stepSimulateJumpOrderStart", 0, 0, JUMP_ORDER.length - 1).visibleWhen(() -> mode.get() == Mode.INSTANT && !adaptiveOffsets.get());
+    @SettingId("simulate_jump_order_end") private final NumberValue<Integer> simulateJumpOrderEnd =
+            new NumberValue<Integer>("stepSimulateJumpOrderEnd", 2, 0, JUMP_ORDER.length - 1).visibleWhen(() -> mode.get() == Mode.INSTANT && !adaptiveOffsets.get());
+    @SettingId("wait_ticks") private final NumberValue<Integer> waitTicks = new NumberValue<Integer>("stepWaitTicks", 0, 0, 60).visibleWhen(() -> mode.get() == Mode.INSTANT);
+    @SettingId("packet_mode") private final EnumValue<PacketMode> packetMode =
+            new EnumValue<>("stepPacketMode", PacketMode.FULL, PacketMode.values()).visibleWhen(() -> mode.get() == Mode.INSTANT);
+    @SettingId("use_timer") private final BooleanValue useTimer = new BooleanValue("stepUseTimer", false).visibleWhen(() -> mode.get() == Mode.INSTANT);
 
-    private final NumberValue<Float> timerSpeed =
-            visibleWhen(num("stepTimerSpeed", "timer_speed", 0.6f, 0.1f, 1.0f), () -> mode.get() == Mode.INSTANT && useTimer.get());
-    private final NumberValue<Integer> timerTicks =
-            visibleWhen(num("stepTimerTicks", "timer_ticks", 2, 1, 10), () -> mode.get() == Mode.INSTANT && useTimer.get());
-    private final BooleanGroupValue vulcan297FlightExempts =
-            visibleWhen(group("stepVulcan297FlightExempts", "vulcan297_flight_exempts", vulcan297FlightExemptDefaults()), () -> mode.get() == Mode.VULCAN_297);
+    @SettingId("timer_speed") private final NumberValue<Float> timerSpeed =
+            new NumberValue<Float>("stepTimerSpeed", 0.6f, 0.1f, 1.0f).visibleWhen(() -> mode.get() == Mode.INSTANT && useTimer.get());
+    @SettingId("timer_ticks") private final NumberValue<Integer> timerTicks =
+            new NumberValue<Integer>("stepTimerTicks", 2, 1, 10).visibleWhen(() -> mode.get() == Mode.INSTANT && useTimer.get());
+    @SettingId("vulcan297_flight_exempts") private final BooleanGroupValue vulcan297FlightExempts =
+            new BooleanGroupValue("stepVulcan297FlightExempts", vulcan297FlightExemptDefaults()).visibleWhen(() -> mode.get() == Mode.VULCAN_297);
     private int ticksWait;
     private int vulcanStepCounter;
     private int vulcanSequenceTicks;

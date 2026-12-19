@@ -7,6 +7,8 @@
 
 package combatant.client.features.module.modules.player;
 
+import combatant.client.config.SettingPicker;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.PickerMode;
 
 import net.minecraft.client.Minecraft;
@@ -44,47 +46,29 @@ public class ShitDropper extends Module {
     private static final String SETTING_MAX_TRASH_SLOTS = "max_trash_slots";
     private static final String SETTING_STACKS_PER_TICK = "stacks_per_tick";
     private static final String SETTING_DELAY_TICKS = "delay_ticks";
-    private final ItemIdSetValue trashItemsValue =
-            itemList("shitDropperTrashItems", SETTING_TRASH_ITEM_IDS, PickerMode.ALL);
+    @SettingId(SETTING_TRASH_ITEM_IDS) @SettingPicker(PickerMode.ALL) private final ItemIdSetValue trashItemsValue =
+            new ItemIdSetValue("shitDropperTrashItems");
 
     /**
      * How many trash stacks are allowed to exist simultaneously in occupied slots. 0 = drop all.
      */
-    private final NumberValue<Integer> maxTrashSlotsValue = num(
-            "shitDropperMaxTrashSlots",
-            SETTING_MAX_TRASH_SLOTS,
-            0,
-            0,
-            36
-    );
+    @SettingId(SETTING_MAX_TRASH_SLOTS) private final NumberValue<Integer> maxTrashSlotsValue = new NumberValue<Integer>("shitDropperMaxTrashSlots", 0, 0, 36);
 
     /**
      * Maximum amount of stacks to drop per tick (to reduce server spam).
      */
-    private final NumberValue<Integer> stacksPerTickValue = num(
-            "shitDropperStacksPerTick",
-            SETTING_STACKS_PER_TICK,
-            1,
-            1,
-            9
-    );
+    @SettingId(SETTING_STACKS_PER_TICK) private final NumberValue<Integer> stacksPerTickValue = new NumberValue<Integer>("shitDropperStacksPerTick", 1, 1, 9);
 
     /**
      * Delay between drop batches (ticks).
      */
-    private final NumberValue<Integer> delayTicksValue = num(
-            "shitDropperDelayTicks",
-            SETTING_DELAY_TICKS,
-            2,
-            0,
-            40
-    );
+    @SettingId(SETTING_DELAY_TICKS) private final NumberValue<Integer> delayTicksValue = new NumberValue<Integer>("shitDropperDelayTicks", 2, 0, 40);
 
     /**
      * Only drop while the player's own inventory screen is open (the server then sees a click context a human can
      * produce); off lets it act from the HUD as well, still only while the server sees a stationary player.
      */
-    private final BooleanValue inventoryOnly = bool("shitDropperInventoryOnly", "inventory_only", true);
+    @SettingId("inventory_only") private final BooleanValue inventoryOnly = new BooleanValue("shitDropperInventoryOnly", true);
 
     private int cooldownTicks;
 

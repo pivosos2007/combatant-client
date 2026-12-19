@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.combat;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanGroupValue;
 import java.util.List;
 
@@ -48,9 +49,8 @@ public class SpearAssist extends Module {
     private final Minecraft mc = Minecraft.getInstance();
 
     // Keep the original group/config key so existing auto-recharge settings remain intact.
-    private final BooleanGroupValue toggles = group("spearassist_toggles", "toggles", List.of(OPTION_AUTO_RECHARGE));
-    private final EnumValue<DualAttackMode> dualAttack = enumSetting(
-            "spearassist_dual_attack", "dual_attack", DualAttackMode.OFF, DualAttackMode.values());
+    @SettingId("toggles") private final BooleanGroupValue toggles = new BooleanGroupValue("spearassist_toggles", List.of(OPTION_AUTO_RECHARGE));
+    @SettingId("dual_attack") private final EnumValue<DualAttackMode> dualAttack = new EnumValue<>("spearassist_dual_attack", DualAttackMode.OFF, DualAttackMode.values());
 
     public static boolean isSpear(ItemStack stack) {
         return stack != null && !stack.isEmpty()

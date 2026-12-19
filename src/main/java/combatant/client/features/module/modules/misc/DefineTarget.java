@@ -7,6 +7,11 @@
 
 package combatant.client.features.module.modules.misc;
 
+import combatant.client.config.values.BindMode;
+import combatant.client.config.values.KeyBindValue;
+import combatant.client.config.BindSetting;
+import combatant.client.config.values.ActionBind;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.PickerMode;
 import combatant.client.config.values.BooleanGroupValue;
 import java.util.List;
@@ -63,25 +68,17 @@ public class DefineTarget extends Module {
     private final SettingDef markedEntitiesSetting =
             setting(SettingDef.textList(SETTING_MARKED_ENTITIES,
                     EntityFilters.get().getMarkedEntitiesValue(), PickerMode.ENTITIES));
-    private final BooleanValue bedwarsRelations = bool("defineTargetBedwarsRelations", SETTING_BEDWARS_RELATIONS, false);
-    private final EnumValue<BedwarsColorMode> bedwarsColorMode =
-            visibleWhen(enumSetting("defineTargetBedwarsColorMode", SETTING_BEDWARS_COLOR_MODE, BedwarsColorMode.RELATION_COLORS, BedwarsColorMode.values()),
-                    bedwarsRelations::get);
-    private final ModeValue modeValue = modeSetting(
-            "defineTargetMode",
-            SETTING_MODE,
-            "friend",
-            "friend",
-            "enemy",
-            "staff"
-    );
-    private final BooleanGroupValue blockCategories = group("defineTargetBlockCategories", SETTING_BLOCK_DAMAGE_TO, List.of(OPTION_FRIENDS, OPTION_STAFF, OPTION_ENEMIES, OPTION_ENTITIES));
-    private final BooleanGroupValue bedwarsBlockCategories = visibleWhen(group("defineTargetBedwarsBlockCategories", SETTING_BLOCK_DAMAGE_TO_BEDWARS, List.of(OPTION_BEDWARS_SELF, OPTION_BEDWARS_ENEMY)), bedwarsRelations::get);
+    @SettingId(SETTING_BEDWARS_RELATIONS) private final BooleanValue bedwarsRelations = new BooleanValue("defineTargetBedwarsRelations", false);
+    @SettingId(SETTING_BEDWARS_COLOR_MODE) private final EnumValue<BedwarsColorMode> bedwarsColorMode =
+            new EnumValue<>("defineTargetBedwarsColorMode", BedwarsColorMode.RELATION_COLORS, BedwarsColorMode.values()).visibleWhen(bedwarsRelations::get);
+    @SettingId(SETTING_MODE) private final ModeValue modeValue = new ModeValue("defineTargetMode", "friend", "friend", "enemy", "staff");
+    @SettingId(SETTING_BLOCK_DAMAGE_TO) private final BooleanGroupValue blockCategories = new BooleanGroupValue("defineTargetBlockCategories", List.of(OPTION_FRIENDS, OPTION_STAFF, OPTION_ENEMIES, OPTION_ENTITIES));
+    @SettingId(SETTING_BLOCK_DAMAGE_TO_BEDWARS) private final BooleanGroupValue bedwarsBlockCategories = new BooleanGroupValue("defineTargetBedwarsBlockCategories", List.of(OPTION_BEDWARS_SELF, OPTION_BEDWARS_ENEMY)).visibleWhen(bedwarsRelations::get);
 
     private long lastBlockToast;
 
-    private final combatant.client.config.values.ActionBind toggleTargetBind =
-            action(ACTION_TOGGLE_TARGET, "MOUSE_MIDDLE");
+    @SettingId(ACTION_TOGGLE_TARGET) @BindSetting private final combatant.client.config.values.ActionBind toggleTargetBind =
+            new ActionBind(new KeyBindValue(ACTION_TOGGLE_TARGET, "MOUSE_MIDDLE"), BindMode.PRESS);
 
     {
         AttackEntityCallback.EVENT.register((player, world, hand, target, hitResult) -> {

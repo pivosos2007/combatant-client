@@ -8,7 +8,6 @@
 package combatant.client.features.gui.clickgui.settings;
 
 import combatant.client.features.module.Module;
-import combatant.client.features.module.ModuleAction;
 
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
@@ -48,10 +47,14 @@ public final class ModuleSettings {
         KeyBindSetting toggle = new KeyBindSetting("bind", module.toggleBind(), null, true);
         List<Setting> rows = new ArrayList<>();
         rows.add(toggle);
-        for (ModuleAction action : module.getActionRows()) {
-            rows.add(new KeyBindSetting(action.id(), action.bind()));
+        List<combatant.client.config.SettingDef> actionDefs = new ArrayList<>();
+        List<combatant.client.config.SettingDef> settingDefs = new ArrayList<>();
+        for (combatant.client.config.SettingDef def : module.getSettingDefs()) {
+            if (def.actionBind() != null) actionDefs.add(def);
+            else settingDefs.add(def);
         }
-        rows.addAll(SettingFactory.fromDefs(module.getSettingDefs()));
+        rows.addAll(SettingFactory.fromDefs(actionDefs));
+        rows.addAll(SettingFactory.fromDefs(settingDefs));
         for (Setting setting : rows) {
             setting.setParent(module);
             setting.preflightI18n();

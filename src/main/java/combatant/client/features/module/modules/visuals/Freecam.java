@@ -6,6 +6,10 @@
  */
 
 package combatant.client.features.module.modules.visuals;
+import combatant.client.config.values.KeyBindValue;
+import combatant.client.config.BindSetting;
+import combatant.client.config.values.ActionBind;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanGroupValue;
 import java.util.List;
 
@@ -46,14 +50,14 @@ public class Freecam extends Module {
     private static final String SETTING_HORIZONTAL_SPEED = "horizontal_speed";
     private static final String SETTING_VERTICAL_SPEED = "vertical_speed";
     private static final String SETTING_TOGGLE_INPUT = "toggle_input";
-    private final BooleanGroupValue toggles = group("freecamToggles", SETTING_TOGGLES, List.of(OPTION_FREEZE_PLAYER, OPTION_ALLOW_INTERACT, OPTION_RENDER_HAND, OPTION_DISABLE_ON_DAMAGE, OPTION_USE_FULLBRIGHT));
-    private final NumberValue<Double> horizontalSpeed =
-            num("horizontalSpeed", SETTING_HORIZONTAL_SPEED, 0.8, 0.1, 5.0);
-    private final NumberValue<Double> verticalSpeed =
-            num("verticalSpeed", SETTING_VERTICAL_SPEED, 0.8, 0.1, 5.0);
-    private final NumberValue<Double> sprintMultiplier =
-            num("freecamSprintMultiplier", "sprint_multiplier", 2.0, 1.0, 5.0);
-    private final BooleanValue scrollSpeed = bool("freecamScrollSpeed", "scroll_speed", false);
+    @SettingId(SETTING_TOGGLES) private final BooleanGroupValue toggles = new BooleanGroupValue("freecamToggles", List.of(OPTION_FREEZE_PLAYER, OPTION_ALLOW_INTERACT, OPTION_RENDER_HAND, OPTION_DISABLE_ON_DAMAGE, OPTION_USE_FULLBRIGHT));
+    @SettingId(SETTING_HORIZONTAL_SPEED) private final NumberValue<Double> horizontalSpeed =
+            new NumberValue<Double>("horizontalSpeed", 0.8, 0.1, 5.0);
+    @SettingId(SETTING_VERTICAL_SPEED) private final NumberValue<Double> verticalSpeed =
+            new NumberValue<Double>("verticalSpeed", 0.8, 0.1, 5.0);
+    @SettingId("sprint_multiplier") private final NumberValue<Double> sprintMultiplier =
+            new NumberValue<Double>("freecamSprintMultiplier", 2.0, 1.0, 5.0);
+    @SettingId("scroll_speed") private final BooleanValue scrollSpeed = new BooleanValue("freecamScrollSpeed", false);
     private double speedScale = 1.0;
     public CameraType prevPerspective;
     public FreecamEntity camEntity;
@@ -65,11 +69,11 @@ public class Freecam extends Module {
     public Vec3 camPosPrev = Vec3.ZERO;
     private boolean cameraInput = true;
 
-    private final combatant.client.config.values.ActionBind toggleInputBind =
-            action(SETTING_TOGGLE_INPUT, "H", BindMode.PRESS).hudToggle(() -> !cameraInput);
+    @SettingId(SETTING_TOGGLE_INPUT) @BindSetting private final combatant.client.config.values.ActionBind toggleInputBind =
+            new ActionBind(new KeyBindValue(SETTING_TOGGLE_INPUT, "H"), BindMode.PRESS).hudToggle(() -> !cameraInput);
 
     {
-        setDefaultBind("F4");
+        toggleBind.set(combatant.client.input.InputKeyCatalog.parseValidChord("F4"));
     }
 
     public static net.minecraft.world.entity.player.Input sanitizeCameraInput() {

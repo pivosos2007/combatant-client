@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.config.SettingId;
 import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
@@ -41,12 +42,12 @@ public final class LogoutSpots extends Module implements WorldRenderContribution
     private static final int MAX_ENTRIES = 128;
 
     private final Minecraft mc = Minecraft.getInstance();
-    private final BooleanValue box = bool("logoutSpotsBox", "box", true);
-    private final BooleanValue tracer = bool("logoutSpotsTracer", "tracer", true);
-    private final NumberValue<Double> maxRange = num("logoutSpotsMaxRange", "max_range", 200.0, 20.0, 1000.0);
-    private final NumberValue<Integer> ttlSeconds = num("logoutSpotsTtlSeconds", "ttl_seconds", 300, 10, 3600);
-    private final RGBAColorValue fillColor = color("logoutSpotsFillColor", "fill_color", "#FF000044");
-    private final RGBAColorValue lineColor = color("logoutSpotsLineColor", "line_color", "#FF0000FF");
+    @SettingId("box") private final BooleanValue box = new BooleanValue("logoutSpotsBox", true);
+    @SettingId("tracer") private final BooleanValue tracer = new BooleanValue("logoutSpotsTracer", true);
+    @SettingId("max_range") private final NumberValue<Double> maxRange = new NumberValue<Double>("logoutSpotsMaxRange", 200.0, 20.0, 1000.0);
+    @SettingId("ttl_seconds") private final NumberValue<Integer> ttlSeconds = new NumberValue<Integer>("logoutSpotsTtlSeconds", 300, 10, 3600);
+    @SettingId("fill_color") private final RGBAColorValue fillColor = new RGBAColorValue("logoutSpotsFillColor", "#FF000044");
+    @SettingId("line_color") private final RGBAColorValue lineColor = new RGBAColorValue("logoutSpotsLineColor", "#FF0000FF");
 
     private final Map<UUID, PlayerSnapshot> tracked = new HashMap<>();
     private final Map<UUID, LogoutEntry> spots = new HashMap<>();

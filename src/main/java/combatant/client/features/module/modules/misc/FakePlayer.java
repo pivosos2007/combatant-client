@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.misc;
 
+import combatant.client.config.SettingId;
 import com.mojang.authlib.GameProfile;
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
 import net.minecraft.client.Minecraft;
@@ -60,16 +61,16 @@ public class FakePlayer extends Module {
     private static final float SMASH_THRESHOLD = 1.5f;
     private static final float SMASH_BASE_DAMAGE_PER_BLOCK = 1.0f;
     private final Minecraft mc = Minecraft.getInstance();
-    private final BooleanValue copyInventory =
-            bool("fakePlayerCopyInventory", SETTING_COPY_INVENTORY, false);
-    private final BooleanValue autoTotem =
-            bool("fakePlayerAutoTotem", SETTING_AUTO_TOTEM, true);
-    private final NumberValue<Integer> totemLimit =
-            visibleWhen(num("fakePlayerTotemLimit", "totem_limit", 0, 0, 10), autoTotem::get);
-    private final NumberValue<Float> health = num("fakePlayerHealth", "health", 20.0f, 1.0f, 100.0f);
-    private final NumberValue<Float> absorption = num("fakePlayerAbsorption", "absorption", 0.0f, 0.0f, 40.0f);
-    private final NumberValue<Float> regenPerSecond = num("fakePlayerRegen", "regen_per_second", 0.0f, 0.0f, 20.0f);
-    private final StringValue customName = text("fakePlayerName", "custom_name", "");
+    @SettingId(SETTING_COPY_INVENTORY) private final BooleanValue copyInventory =
+            new BooleanValue("fakePlayerCopyInventory", false);
+    @SettingId(SETTING_AUTO_TOTEM) private final BooleanValue autoTotem =
+            new BooleanValue("fakePlayerAutoTotem", true);
+    @SettingId("totem_limit") private final NumberValue<Integer> totemLimit =
+            new NumberValue<Integer>("fakePlayerTotemLimit", 0, 0, 10).visibleWhen(autoTotem::get);
+    @SettingId("health") private final NumberValue<Float> health = new NumberValue<Float>("fakePlayerHealth", 20.0f, 1.0f, 100.0f);
+    @SettingId("absorption") private final NumberValue<Float> absorption = new NumberValue<Float>("fakePlayerAbsorption", 0.0f, 0.0f, 40.0f);
+    @SettingId("regen_per_second") private final NumberValue<Float> regenPerSecond = new NumberValue<Float>("fakePlayerRegen", 0.0f, 0.0f, 20.0f);
+    @SettingId("custom_name") private final StringValue customName = new StringValue("fakePlayerName", "");
     private static int nextFakeEntityId = -1_000_000;
     private Player fakePlayer;
     private int deathTime;

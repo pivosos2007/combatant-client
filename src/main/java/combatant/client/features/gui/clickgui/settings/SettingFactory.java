@@ -62,7 +62,9 @@ public enum SettingFactory {
                     ? new CooldownRulesSetting(def.getId(), v) : null;
             case PROTOCOL_HEURISTICS -> def.value() instanceof FlagSetValue<?> v
                     ? new ProtocolHeuristicsSetting(def.getId(), v) : null;
-            case BIND -> def.value() instanceof KeyBindValue v
+            case BIND -> def.actionBind() != null
+                    ? new KeyBindSetting(def.getId(), def.actionBind())
+                    : def.value() instanceof KeyBindValue v
                     ? new KeyBindSetting(def.getId(), v, def.bindMode() != null ? def.bindMode() : BindMode.PRESS)
                     : null;
             case GROUP -> null;

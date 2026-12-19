@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.visuals;
+import combatant.client.config.SettingId;
 import java.util.List;
 
 import com.mojang.renderpearl.api.textures.GpuTextureView;
@@ -63,42 +64,42 @@ public class DamageTint extends Module implements PostProcessPass, PostProcessMa
     private final DamageFeedbackState feedbackState = new DamageFeedbackState();
 
     // Persistent low-health channel.
-    private final NumberValue<Integer> startHearts =
-            num("damageTintStartHearts", SETTING_START_HP, 20, 1, 80);
-    private final NumberValue<Integer> fullHearts =
-            num("damageTintFullHearts", SETTING_FULL_HP, 8, 1, 80);
-    private final NumberValue<Float> vignetteStrength =
-            num("damageTintVignette", SETTING_VIGNETTE, 0.55f, 0.0f, 1.0f);
-    private final NumberValue<Float> desatStrength =
-            num("damageTintDesat", SETTING_DESAT, 0.30f, 0.0f, 1.0f);
-    private final NumberValue<Float> contrastStrength =
-            num("damageTintContrast", SETTING_CONTRAST, 0.20f, 0.0f, 1.0f);
-    private final BooleanValue pulse =
-            bool("damageTintPulse", SETTING_PULSE, true);
-    private final NumberValue<Float> pulseSpeed =
-            visibleWhen(num("damageTintPulseSpeed", SETTING_PULSE_SPEED, 0.8f, 0.1f, 4.0f), pulse::get);
-    private final NumberValue<Float> pulseMin =
-            visibleWhen(num("damageTintPulseMin", SETTING_PULSE_MIN, 0.05f, 0.0f, 1.0f), pulse::get);
-    private final NumberValue<Float> pulseMax =
-            visibleWhen(num("damageTintPulseMax", SETTING_PULSE_MAX, 0.18f, 0.0f, 1.0f), pulse::get);
-    private final NumberValue<Float> fadeInSeconds =
-            num("damageTintFadeIn", SETTING_FADE_IN, 0.30f, 0.05f, 2.0f);
-    private final NumberValue<Float> fadeOutSeconds =
-            num("damageTintFadeOut", SETTING_FADE_OUT, 0.50f, 0.05f, 3.0f);
+    @SettingId(SETTING_START_HP) private final NumberValue<Integer> startHearts =
+            new NumberValue<Integer>("damageTintStartHearts", 20, 1, 80);
+    @SettingId(SETTING_FULL_HP) private final NumberValue<Integer> fullHearts =
+            new NumberValue<Integer>("damageTintFullHearts", 8, 1, 80);
+    @SettingId(SETTING_VIGNETTE) private final NumberValue<Float> vignetteStrength =
+            new NumberValue<Float>("damageTintVignette", 0.55f, 0.0f, 1.0f);
+    @SettingId(SETTING_DESAT) private final NumberValue<Float> desatStrength =
+            new NumberValue<Float>("damageTintDesat", 0.30f, 0.0f, 1.0f);
+    @SettingId(SETTING_CONTRAST) private final NumberValue<Float> contrastStrength =
+            new NumberValue<Float>("damageTintContrast", 0.20f, 0.0f, 1.0f);
+    @SettingId(SETTING_PULSE) private final BooleanValue pulse =
+            new BooleanValue("damageTintPulse", true);
+    @SettingId(SETTING_PULSE_SPEED) private final NumberValue<Float> pulseSpeed =
+            new NumberValue<Float>("damageTintPulseSpeed", 0.8f, 0.1f, 4.0f).visibleWhen(pulse::get);
+    @SettingId(SETTING_PULSE_MIN) private final NumberValue<Float> pulseMin =
+            new NumberValue<Float>("damageTintPulseMin", 0.05f, 0.0f, 1.0f).visibleWhen(pulse::get);
+    @SettingId(SETTING_PULSE_MAX) private final NumberValue<Float> pulseMax =
+            new NumberValue<Float>("damageTintPulseMax", 0.18f, 0.0f, 1.0f).visibleWhen(pulse::get);
+    @SettingId(SETTING_FADE_IN) private final NumberValue<Float> fadeInSeconds =
+            new NumberValue<Float>("damageTintFadeIn", 0.30f, 0.05f, 2.0f);
+    @SettingId(SETTING_FADE_OUT) private final NumberValue<Float> fadeOutSeconds =
+            new NumberValue<Float>("damageTintFadeOut", 0.50f, 0.05f, 3.0f);
 
     // Event-driven damage impulse channel.
-    private final BooleanValue impact =
-            bool("damageTintImpact", SETTING_IMPACT, true);
-    private final NumberValue<Float> impactStrength =
-            visibleWhen(num("damageTintImpactStrength", SETTING_IMPACT_STRENGTH, 1.0f, 0.0f, 2.0f), impact::get);
-    private final NumberValue<Float> redIntensity =
-            visibleWhen(num("damageTintRedIntensity", SETTING_RED_INTENSITY, 0.90f, 0.0f, 2.0f), impact::get);
-    private final NumberValue<Float> edgeFlash =
-            visibleWhen(num("damageTintEdgeFlash", SETTING_EDGE_FLASH, 0.95f, 0.0f, 2.0f), impact::get);
-    private final NumberValue<Float> chromatic =
-            visibleWhen(num("damageTintChromatic", SETTING_CHROMATIC, 0.75f, 0.0f, 2.0f), impact::get);
-    private final NumberValue<Float> distortion =
-            visibleWhen(num("damageTintDistortion", SETTING_DISTORTION, 0.22f, 0.0f, 1.0f), impact::get);
+    @SettingId(SETTING_IMPACT) private final BooleanValue impact =
+            new BooleanValue("damageTintImpact", true);
+    @SettingId(SETTING_IMPACT_STRENGTH) private final NumberValue<Float> impactStrength =
+            new NumberValue<Float>("damageTintImpactStrength", 1.0f, 0.0f, 2.0f).visibleWhen(impact::get);
+    @SettingId(SETTING_RED_INTENSITY) private final NumberValue<Float> redIntensity =
+            new NumberValue<Float>("damageTintRedIntensity", 0.90f, 0.0f, 2.0f).visibleWhen(impact::get);
+    @SettingId(SETTING_EDGE_FLASH) private final NumberValue<Float> edgeFlash =
+            new NumberValue<Float>("damageTintEdgeFlash", 0.95f, 0.0f, 2.0f).visibleWhen(impact::get);
+    @SettingId(SETTING_CHROMATIC) private final NumberValue<Float> chromatic =
+            new NumberValue<Float>("damageTintChromatic", 0.75f, 0.0f, 2.0f).visibleWhen(impact::get);
+    @SettingId(SETTING_DISTORTION) private final NumberValue<Float> distortion =
+            new NumberValue<Float>("damageTintDistortion", 0.22f, 0.0f, 1.0f).visibleWhen(impact::get);
 
     private float smoothLowHealth;
     private long lastLowHealthUpdateMs;

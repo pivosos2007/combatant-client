@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.visuals;
+import combatant.client.config.SettingId;
 import java.util.List;
 import combatant.client.config.values.BooleanGroupValue;
 
@@ -48,8 +49,8 @@ public final class HpCounter extends Module implements WorldRenderContributions.
             WorldUiPresentationService.Policy.defaults();
 
     private final Minecraft mc = Minecraft.getInstance();
-    private final BooleanGroupValue filters = group("hpCounterFilters", "filters", filterDefaults());
-    private final NumberValue<Integer> maxDistance = num("hpCounterMaxDistance", "max_distance", 64, 4, 128);
+    @SettingId("filters") private final BooleanGroupValue filters = new BooleanGroupValue("hpCounterFilters", filterDefaults());
+    @SettingId("max_distance") private final NumberValue<Integer> maxDistance = new NumberValue<Integer>("hpCounterMaxDistance", 64, 4, 128);
     private final HpCounterState state = new HpCounterState();
     private ClientLevel level;
     private LocalPlayer observer;

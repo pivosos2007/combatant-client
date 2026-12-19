@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.misc;
 
+import combatant.client.config.SettingId;
 import combatant.client.config.values.NumberValue;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
@@ -35,10 +36,10 @@ public final class AutoReconnect extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final NumberValue<Integer> delaySeconds =
-            num("autoReconnectDelaySeconds", "delay_seconds", 5, 1, 60);
-    private final NumberValue<Integer> maxAttempts =
-            num("autoReconnectMaxAttempts", "max_attempts", 3, 1, 20);
+    @SettingId("delay_seconds") private final NumberValue<Integer> delaySeconds =
+            new NumberValue<Integer>("autoReconnectDelaySeconds", 5, 1, 60);
+    @SettingId("max_attempts") private final NumberValue<Integer> maxAttempts =
+            new NumberValue<Integer>("autoReconnectMaxAttempts", 3, 1, 20);
 
     private ServerData lastServer;
     private int countdownTicks = -1;

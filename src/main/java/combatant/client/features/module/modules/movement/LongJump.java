@@ -5,6 +5,8 @@
  * Licensed under the GNU General Public License v3.0.
  */
 package combatant.client.features.module.modules.movement;
+import combatant.client.config.BindSetting;
+import combatant.client.config.SettingId;
 import java.util.List;
 import combatant.client.config.values.BooleanGroupValue;
 
@@ -58,10 +60,9 @@ public final class LongJump extends Module {
     private static final BooleanGroupValue.Member BOOST_WATER = BooleanGroupValue.Member.of("water", false);
 
     private final Minecraft mc = Minecraft.getInstance();
-    private final BooleanGroupValue boosts = group("longjumpBoosts", "boosts", defaultBoosts());
-    private final EnumValue<Activation> activation = enumSetting("activation", "activation", Activation.AUTO, Activation.values());
-    private final ActionBind launchKey = action("launch_key",
-            new KeyBindValue("longJumpLaunchKey", "NONE"), BindMode.PRESS);
+    @SettingId("boosts") private final BooleanGroupValue boosts = new BooleanGroupValue("longjumpBoosts", defaultBoosts());
+    @SettingId("activation") private final EnumValue<Activation> activation = new EnumValue<>("activation", Activation.AUTO, Activation.values());
+    @BindSetting @SettingId("launch_key") private final ActionBind launchKey = new ActionBind(new KeyBindValue("longJumpLaunchKey", "NONE"), BindMode.PRESS);
     { launchKey.visibleWhen(() -> activation.get() == Activation.BIND); }
     private final Vulcan297LongJumpController controller = new Vulcan297LongJumpController();
     private final AtomicBoolean correctionPending = new AtomicBoolean();

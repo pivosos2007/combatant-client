@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.visuals;
+import combatant.client.config.SettingId;
 import combatant.client.config.CommonSetting;
 
 import combatant.client.render.engine.hud.HudRenderContributions;
@@ -87,132 +88,42 @@ public class Crosshair extends Module implements HudRenderContributions.Contribu
     private static final int VULCAN_REACH_PRIMARY = 0xF2FFFFFF;
     private static final int VULCAN_REACH_SECONDARY = 0xD8D7DEE8;
     private final Minecraft mc = Minecraft.getInstance();
-    private final EnumValue<CrosshairType> crosshairType =
-            enumSetting("crosshairType", "type", CrosshairType.CLASSIC);
-    private final EnumValue<OrbizMotionMode> orbizMotion =
-            visibleWhen(enumSetting("crosshairOrbizMotion", "orbiz_motion", OrbizMotionMode.DYNAMIC), this::isOrbiz);
-    private final BooleanValue showOutline = visibleWhen(
-            bool("crosshairOutline", "outline", true),
-            this::isClassicCrosshair
-    );
-    private final BooleanValue dynamicGap = visibleWhen(
-            bool("crosshairDynamicGap", "dynamic_gap", true),
-            this::isClassicCrosshair
-    );
-    private final BooleanValue highlightTarget = bool("crosshairHighlightTarget", "highlight_target", true);
-    private final NumberValue<Double> thickness = visibleWhen(
-            num("crosshairThickness", "thickness", 0.5, 0.5, 1.0),
-            this::isClassicCrosshair
-    );
-    private final NumberValue<Double> length = visibleWhen(
-            num("crosshairLength", "length", 3.0, 1.0, 10.0),
-            this::isClassicCrosshair
-    );
-    private final NumberValue<Double> baseGap = visibleWhen(
-            num("crosshairBaseGap", "base_gap", 4.0, 0.0, 10.0),
-            this::isClassicCrosshair
-    );
-    private final NumberValue<Double> maxGapIncrease = visibleWhen(
-            num("crosshairMaxGapIncrease", "max_gap_increase", 7.0, 0.0, 15.0),
-            () -> isClassicCrosshair() && dynamicGap.get()
-    );
-    private final NumberValue<Double> orbizRadius = visibleWhen(
-            num("crosshairOrbizRadius", "orbiz_radius", 5.0, 2.0, 5.0),
-            this::isOrbiz
-    );
-    private final NumberValue<Double> orbizThickness = visibleWhen(
-            num("crosshairOrbizThickness", "orbiz_thickness", 1.35, 0.5, 5.0),
-            this::isOrbiz
-    );
-    private final NumberValue<Double> orbizSoftness = visibleWhen(
-            num("crosshairOrbizSoftness", "orbiz_softness", 0.35, 0.0, 2.0),
-            this::isOrbiz
-    );
-    private final NumberValue<Double> orbizGlow = visibleWhen(
-            num("crosshairOrbizGlow", "orbiz_glow", 5.5, 0.0, 20.0),
-            this::isOrbiz
-    );
-    private final NumberValue<Double> orbizGlowStrength = visibleWhen(
-            num("crosshairOrbizGlowStrength", "orbiz_glow_strength", 0.72, 0.0, 2.0),
-            this::isOrbiz
-    );
-    private final NumberValue<Double> orbizCooldownMultiplier = visibleWhen(
-            num("crosshairOrbizCooldownMultiplier", "orbiz_cooldown_multiplier", 1.0, 0.1, 1.5),
-            this::isOrbiz
-    );
-    private final NumberValue<Double> orbizTrackAlpha = visibleWhen(
-            num("crosshairOrbizTrackAlpha", "orbiz_track_alpha", 0.24, 0.0, 1.0),
-            this::isOrbiz
-    );
-    private final NumberValue<Double> orbizBodyAlpha = visibleWhen(
-            num("crosshairOrbizBodyAlpha", "orbiz_body_alpha", 0.92, 0.0, 1.0),
-            this::isOrbiz
-    );
-    private final NumberValue<Double> orbizHeadBoost = visibleWhen(
-            num("crosshairOrbizHeadBoost", "orbiz_head_boost", 0.30, 0.0, 1.0),
-            this::isOrbiz
-    );
-    private final NumberValue<Double> orbizAngularCycles = visibleWhen(
-            num("crosshairOrbizAngularCycles", "orbiz_angular_cycles", 1.0, 0.25, 4.0),
-            this::isOrbiz
-    );
-    @CommonSetting("render.color_mode") private final EnumValue<AnimatedRenderColors.Mode> orbizColorMode = visibleWhen(
-            enumSetting(
-                    "crosshairOrbizColorMode",
-                    "orbiz_color_mode",
-                    AnimatedRenderColors.Mode.RAINBOW,
-                    AnimatedRenderColors.Mode.STATIC,
-                    AnimatedRenderColors.Mode.RAINBOW,
-                    AnimatedRenderColors.Mode.LIGHT_RAINBOW,
-                    AnimatedRenderColors.Mode.SKY,
-                    AnimatedRenderColors.Mode.FADE,
-                    AnimatedRenderColors.Mode.DOUBLE_COLOR,
-                    AnimatedRenderColors.Mode.ANALOGOUS,
-                    AnimatedRenderColors.Mode.THEME
-            ),
-            this::isOrbiz
-    );
-    @CommonSetting("render.color_speed") private final NumberValue<Integer> orbizColorSpeed = visibleWhen(
-            num("crosshairOrbizColorSpeed", "orbiz_color_speed", 18, 2, 54),
-            () -> isOrbiz() && AnimatedRenderColors.animated(orbizColorMode.get())
-    );
-    @CommonSetting("render.primary_color") private final RGBAColorValue orbizColor = visibleWhen(
-            color("crosshairOrbizColor", "orbiz_color", "#EEFFFFFF"),
-            this::isOrbiz
-    );
-    @CommonSetting("render.secondary_color") private final RGBAColorValue orbizColor2 = visibleWhen(
-            color("crosshairOrbizColor2", "orbiz_color2", "#EE55FFFF"),
-            () -> isOrbiz() && AnimatedRenderColors.usesSecondary(orbizColorMode.get())
-    );
-    private final BooleanValue orbizCenterAnchor = visibleWhen(
-            bool("crosshairOrbizCenterAnchor", "orbiz_center_anchor", true),
-            this::isOrbiz
-    );
-    private final NumberValue<Double> orbizLookMultiplier = visibleWhen(
-            num("crosshairOrbizLookMultiplier", "orbiz_look_multiplier", 0.45, 0.0, 2.5),
-            () -> isOrbiz() && isOrbizMotionDynamic()
-    );
-    private final NumberValue<Double> orbizMoveMultiplier = visibleWhen(
-            num("crosshairOrbizMoveMultiplier", "orbiz_move_multiplier", 2.0, 0.0, 10.0),
-            () -> isOrbiz() && isOrbizMotionDynamic()
-    );
-    private final NumberValue<Double> orbizMotionLimit = visibleWhen(
-            num("crosshairOrbizMotionLimit", "orbiz_motion_limit", 8.0, 0.0, 24.0),
-            () -> isOrbiz() && isOrbizMotionDynamic()
-    );
-    private final NumberValue<Double> orbizMotionSmoothing = visibleWhen(
-            num("crosshairOrbizMotionSmoothing", "orbiz_motion_smoothing", 12.0, 1.0, 30.0),
-            () -> isOrbiz() && isOrbizMotionDynamic()
-    );
-    private final EnumValue<VulcanReachDisplay> vulcanReachDisplay =
-            enumSetting("crosshairVulcanReachDisplay", "vulcan_reach_display",
-                    VulcanReachDisplay.TIMED, VulcanReachDisplay.values());
-    private final NumberValue<Integer> vulcanReachLookMs =
-            visibleWhen(num("crosshairVulcanReachLookMs", "vulcan_reach_look_ms", 1200, 0, 3000),
-                    () -> vulcanReachDisplay.get() == VulcanReachDisplay.TIMED);
-    private final NumberValue<Integer> vulcanReachAttackMs =
-            visibleWhen(num("crosshairVulcanReachAttackMs", "vulcan_reach_attack_ms", 2500, 0, 6000),
-                    () -> vulcanReachDisplay.get() == VulcanReachDisplay.TIMED);
+    @SettingId("type") private final EnumValue<CrosshairType> crosshairType =
+            new EnumValue<>("crosshairType", CrosshairType.CLASSIC, CrosshairType.values());
+    @SettingId("orbiz_motion") private final EnumValue<OrbizMotionMode> orbizMotion =
+            new EnumValue<>("crosshairOrbizMotion", OrbizMotionMode.DYNAMIC, OrbizMotionMode.values()).visibleWhen(this::isOrbiz);
+    @SettingId("outline") private final BooleanValue showOutline = new BooleanValue("crosshairOutline", true).visibleWhen(this::isClassicCrosshair);
+    @SettingId("dynamic_gap") private final BooleanValue dynamicGap = new BooleanValue("crosshairDynamicGap", true).visibleWhen(this::isClassicCrosshair);
+    @SettingId("highlight_target") private final BooleanValue highlightTarget = new BooleanValue("crosshairHighlightTarget", true);
+    @SettingId("thickness") private final NumberValue<Double> thickness = new NumberValue<Double>("crosshairThickness", 0.5, 0.5, 1.0).visibleWhen(this::isClassicCrosshair);
+    @SettingId("length") private final NumberValue<Double> length = new NumberValue<Double>("crosshairLength", 3.0, 1.0, 10.0).visibleWhen(this::isClassicCrosshair);
+    @SettingId("base_gap") private final NumberValue<Double> baseGap = new NumberValue<Double>("crosshairBaseGap", 4.0, 0.0, 10.0).visibleWhen(this::isClassicCrosshair);
+    @SettingId("max_gap_increase") private final NumberValue<Double> maxGapIncrease = new NumberValue<Double>("crosshairMaxGapIncrease", 7.0, 0.0, 15.0).visibleWhen(() -> isClassicCrosshair() && dynamicGap.get());
+    @SettingId("orbiz_radius") private final NumberValue<Double> orbizRadius = new NumberValue<Double>("crosshairOrbizRadius", 5.0, 2.0, 5.0).visibleWhen(this::isOrbiz);
+    @SettingId("orbiz_thickness") private final NumberValue<Double> orbizThickness = new NumberValue<Double>("crosshairOrbizThickness", 1.35, 0.5, 5.0).visibleWhen(this::isOrbiz);
+    @SettingId("orbiz_softness") private final NumberValue<Double> orbizSoftness = new NumberValue<Double>("crosshairOrbizSoftness", 0.35, 0.0, 2.0).visibleWhen(this::isOrbiz);
+    @SettingId("orbiz_glow") private final NumberValue<Double> orbizGlow = new NumberValue<Double>("crosshairOrbizGlow", 5.5, 0.0, 20.0).visibleWhen(this::isOrbiz);
+    @SettingId("orbiz_glow_strength") private final NumberValue<Double> orbizGlowStrength = new NumberValue<Double>("crosshairOrbizGlowStrength", 0.72, 0.0, 2.0).visibleWhen(this::isOrbiz);
+    @SettingId("orbiz_cooldown_multiplier") private final NumberValue<Double> orbizCooldownMultiplier = new NumberValue<Double>("crosshairOrbizCooldownMultiplier", 1.0, 0.1, 1.5).visibleWhen(this::isOrbiz);
+    @SettingId("orbiz_track_alpha") private final NumberValue<Double> orbizTrackAlpha = new NumberValue<Double>("crosshairOrbizTrackAlpha", 0.24, 0.0, 1.0).visibleWhen(this::isOrbiz);
+    @SettingId("orbiz_body_alpha") private final NumberValue<Double> orbizBodyAlpha = new NumberValue<Double>("crosshairOrbizBodyAlpha", 0.92, 0.0, 1.0).visibleWhen(this::isOrbiz);
+    @SettingId("orbiz_head_boost") private final NumberValue<Double> orbizHeadBoost = new NumberValue<Double>("crosshairOrbizHeadBoost", 0.30, 0.0, 1.0).visibleWhen(this::isOrbiz);
+    @SettingId("orbiz_angular_cycles") private final NumberValue<Double> orbizAngularCycles = new NumberValue<Double>("crosshairOrbizAngularCycles", 1.0, 0.25, 4.0).visibleWhen(this::isOrbiz);
+    @CommonSetting("render.color_mode") @SettingId("orbiz_color_mode") private final EnumValue<AnimatedRenderColors.Mode> orbizColorMode = new EnumValue<>("crosshairOrbizColorMode", AnimatedRenderColors.Mode.RAINBOW, AnimatedRenderColors.Mode.STATIC, AnimatedRenderColors.Mode.RAINBOW, AnimatedRenderColors.Mode.LIGHT_RAINBOW, AnimatedRenderColors.Mode.SKY, AnimatedRenderColors.Mode.FADE, AnimatedRenderColors.Mode.DOUBLE_COLOR, AnimatedRenderColors.Mode.ANALOGOUS, AnimatedRenderColors.Mode.THEME).visibleWhen(this::isOrbiz);
+    @CommonSetting("render.color_speed") @SettingId("orbiz_color_speed") private final NumberValue<Integer> orbizColorSpeed = new NumberValue<Integer>("crosshairOrbizColorSpeed", 18, 2, 54).visibleWhen(() -> isOrbiz() && AnimatedRenderColors.animated(orbizColorMode.get()));
+    @CommonSetting("render.primary_color") @SettingId("orbiz_color") private final RGBAColorValue orbizColor = new RGBAColorValue("crosshairOrbizColor", "#EEFFFFFF").visibleWhen(this::isOrbiz);
+    @CommonSetting("render.secondary_color") @SettingId("orbiz_color2") private final RGBAColorValue orbizColor2 = new RGBAColorValue("crosshairOrbizColor2", "#EE55FFFF").visibleWhen(() -> isOrbiz() && AnimatedRenderColors.usesSecondary(orbizColorMode.get()));
+    @SettingId("orbiz_center_anchor") private final BooleanValue orbizCenterAnchor = new BooleanValue("crosshairOrbizCenterAnchor", true).visibleWhen(this::isOrbiz);
+    @SettingId("orbiz_look_multiplier") private final NumberValue<Double> orbizLookMultiplier = new NumberValue<Double>("crosshairOrbizLookMultiplier", 0.45, 0.0, 2.5).visibleWhen(() -> isOrbiz() && isOrbizMotionDynamic());
+    @SettingId("orbiz_move_multiplier") private final NumberValue<Double> orbizMoveMultiplier = new NumberValue<Double>("crosshairOrbizMoveMultiplier", 2.0, 0.0, 10.0).visibleWhen(() -> isOrbiz() && isOrbizMotionDynamic());
+    @SettingId("orbiz_motion_limit") private final NumberValue<Double> orbizMotionLimit = new NumberValue<Double>("crosshairOrbizMotionLimit", 8.0, 0.0, 24.0).visibleWhen(() -> isOrbiz() && isOrbizMotionDynamic());
+    @SettingId("orbiz_motion_smoothing") private final NumberValue<Double> orbizMotionSmoothing = new NumberValue<Double>("crosshairOrbizMotionSmoothing", 12.0, 1.0, 30.0).visibleWhen(() -> isOrbiz() && isOrbizMotionDynamic());
+    @SettingId("vulcan_reach_display") private final EnumValue<VulcanReachDisplay> vulcanReachDisplay =
+            new EnumValue<>("crosshairVulcanReachDisplay", VulcanReachDisplay.TIMED, VulcanReachDisplay.values());
+    @SettingId("vulcan_reach_look_ms") private final NumberValue<Integer> vulcanReachLookMs =
+            new NumberValue<Integer>("crosshairVulcanReachLookMs", 1200, 0, 3000).visibleWhen(() -> vulcanReachDisplay.get() == VulcanReachDisplay.TIMED);
+    @SettingId("vulcan_reach_attack_ms") private final NumberValue<Integer> vulcanReachAttackMs =
+            new NumberValue<Integer>("crosshairVulcanReachAttackMs", 2500, 0, 6000).visibleWhen(() -> vulcanReachDisplay.get() == VulcanReachDisplay.TIMED);
     private float animatedGap;
     private int animatedColor = DEFAULT_COLOR;
     private float animatedOrbizProgress = 1.0f;

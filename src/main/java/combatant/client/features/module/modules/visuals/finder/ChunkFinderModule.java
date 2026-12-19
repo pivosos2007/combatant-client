@@ -9,6 +9,7 @@ package combatant.client.features.module.modules.visuals.finder;
 
 import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.config.CommonSetting;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.RGBAColorValue;
@@ -33,29 +34,29 @@ public abstract class ChunkFinderModule<R extends ChunkMarkers.Hit> extends Shad
     private final ChunkMarkers<R> markers;
     private final Object packetListener = new PacketListener();
 
-    @CommonSetting("finder.scan_radius") private final NumberValue<Integer> scanRadius;
-    @CommonSetting("finder.marker_y") private final NumberValue<Integer> markerY;
-    @CommonSetting("finder.min_marker_distance") private final NumberValue<Integer> minMarkerDistance;
-    @CommonSetting("finder.tracers") private final BooleanValue tracers;
-    @CommonSetting("finder.beams") private final BooleanValue beams;
-    @CommonSetting("finder.chat_alerts") private final BooleanValue chatAlerts;
-    @CommonSetting("finder.sound_alerts") private final BooleanValue soundAlerts;
-    private final RGBAColorValue fillColor;
-    private final RGBAColorValue lineColor;
+    @SettingId @CommonSetting("finder.scan_radius") private final NumberValue<Integer> scanRadius;
+    @SettingId @CommonSetting("finder.marker_y") private final NumberValue<Integer> markerY;
+    @SettingId @CommonSetting("finder.min_marker_distance") private final NumberValue<Integer> minMarkerDistance;
+    @SettingId @CommonSetting("finder.tracers") private final BooleanValue tracers;
+    @SettingId @CommonSetting("finder.beams") private final BooleanValue beams;
+    @SettingId @CommonSetting("finder.chat_alerts") private final BooleanValue chatAlerts;
+    @SettingId @CommonSetting("finder.sound_alerts") private final BooleanValue soundAlerts;
+    @SettingId private final RGBAColorValue fillColor;
+    @SettingId private final RGBAColorValue lineColor;
 
     protected ChunkFinderModule(int defaultMinMarkerDistance, String defaultFillHex, String defaultLineHex,
                                 int chunksPerTick, long microsPerTick) {
         super(RenderMode.BOX, RenderMode.BOX);
-        this.scanRadius = num("scan_radius", ChunkMarkers.MAX_SCAN_RADIUS, 2, ChunkMarkers.MAX_SCAN_RADIUS);
-        this.markerY = num("marker_y", 63, -64, 320);
-        this.minMarkerDistance = num("min_marker_distance", defaultMinMarkerDistance, 0, 48);
-        this.tracers = bool("tracers", true);
+        this.scanRadius = new NumberValue<Integer>("scan_radius", ChunkMarkers.MAX_SCAN_RADIUS, 2, ChunkMarkers.MAX_SCAN_RADIUS);
+        this.markerY = new NumberValue<Integer>("marker_y", 63, -64, 320);
+        this.minMarkerDistance = new NumberValue<Integer>("min_marker_distance", defaultMinMarkerDistance, 0, 48);
+        this.tracers = new BooleanValue("tracers", true);
         // A plate at one height is easy to miss from above or below; a beam is visible anywhere.
-        this.beams = bool("beams", false);
-        this.chatAlerts = bool("chat_alerts", true);
-        this.soundAlerts = bool("sound_alerts", false);
-        this.fillColor = color("fill_color", defaultFillHex);
-        this.lineColor = color("line_color", defaultLineHex);
+        this.beams = new BooleanValue("beams", false);
+        this.chatAlerts = new BooleanValue("chat_alerts", true);
+        this.soundAlerts = new BooleanValue("sound_alerts", false);
+        this.fillColor = new RGBAColorValue("fill_color", defaultFillHex);
+        this.lineColor = new RGBAColorValue("line_color", defaultLineHex);
         ChunkMarkers.Settings settings = new ChunkMarkers.Settings(
                 scanRadius, markerY, minMarkerDistance, tracers, beams, chatAlerts, soundAlerts, fillColor, lineColor);
         this.markers = new ChunkMarkers<>(settings, this::getDisplayName, this::analysisSignature,

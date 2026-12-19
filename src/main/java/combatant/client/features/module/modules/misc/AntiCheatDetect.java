@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.misc;
 
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.PacketEvent;
@@ -47,8 +48,8 @@ public final class AntiCheatDetect extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final BooleanValue chatReport = bool("antiCheatDetectChat", "chat_report", true);
-    private final BooleanValue reportSilence = bool("antiCheatDetectSilence", "report_silence", false);
+    @SettingId("chat_report") private final BooleanValue chatReport = new BooleanValue("antiCheatDetectChat", true);
+    @SettingId("report_silence") private final BooleanValue reportSilence = new BooleanValue("antiCheatDetectSilence", false);
 
     private final AntiCheatFingerprint fingerprint = new AntiCheatFingerprint();
     private Kind reportedKind = Kind.UNKNOWN;

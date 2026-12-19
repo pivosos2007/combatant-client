@@ -6,6 +6,12 @@
  */
 
 package combatant.client.features.module.modules.combat;
+import combatant.client.config.values.BindMode;
+import combatant.client.config.values.KeyBindValue;
+import combatant.client.config.BindSetting;
+import combatant.client.config.values.ActionBind;
+import combatant.client.config.CommonSetting;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanGroupValue;
 import combatant.client.config.values.TargetFilterValue;
 import java.util.List;
@@ -72,19 +78,19 @@ public final class TargetPearl extends Module {
     private static final Predicate<ItemStack> PEARL = stack -> stack != null && stack.is(Items.ENDER_PEARL);
 
     private final Minecraft mc = Minecraft.getInstance();
-    private final EnumValue<Activation> activation =
-            enumSetting("targetPearlActivation", "activation", Activation.AUTO, Activation.values());
-    private final EnumValue<TargetMode> targetMode =
-            enumSetting("targetPearlTargetMode", "target_mode", TargetMode.CURRENT, TargetMode.values());
-    private final TargetFilterValue targetFilters = targetFilters("targetPearlTargets", "targets", true);
-    private final NumberValue<Float> triggerDistance =
-            num("targetPearlTriggerDistance", "trigger_distance", 6.0f, 3.0f, 15.0f);
-    private final NumberValue<Integer> cooldownTicks =
-            num("targetPearlCooldownTicks", "cooldown_ticks", 20, 5, 60);
-    private final NumberValue<Integer> simulationTicks =
-            num("targetPearlSimulationTicks", "simulation_ticks", 80, 20, 160);
+    @SettingId("activation") private final EnumValue<Activation> activation =
+            new EnumValue<>("targetPearlActivation", Activation.AUTO, Activation.values());
+    @SettingId("target_mode") private final EnumValue<TargetMode> targetMode =
+            new EnumValue<>("targetPearlTargetMode", TargetMode.CURRENT, TargetMode.values());
+    @CommonSetting("target") @SettingId("targets") private final TargetFilterValue targetFilters = new TargetFilterValue("targetPearlTargets", true);
+    @SettingId("trigger_distance") private final NumberValue<Float> triggerDistance =
+            new NumberValue<Float>("targetPearlTriggerDistance", 6.0f, 3.0f, 15.0f);
+    @SettingId("cooldown_ticks") private final NumberValue<Integer> cooldownTicks =
+            new NumberValue<Integer>("targetPearlCooldownTicks", 20, 5, 60);
+    @SettingId("simulation_ticks") private final NumberValue<Integer> simulationTicks =
+            new NumberValue<Integer>("targetPearlSimulationTicks", 80, 20, 160);
 
-    private final BooleanGroupValue teleportOptions = group("targetPearlTeleportOptions", "teleport_options", List.of(OPTION_FRICTION_GUIDANCE, OPTION_REQUIRE_LANDING));
+    @SettingId("teleport_options") private final BooleanGroupValue teleportOptions = new BooleanGroupValue("targetPearlTeleportOptions", List.of(OPTION_FRICTION_GUIDANCE, OPTION_REQUIRE_LANDING));
 
     public boolean isFrictionGuidanceEnabled() {
         return teleportOptions.get(OPTION_FRICTION_GUIDANCE);
@@ -95,8 +101,8 @@ public final class TargetPearl extends Module {
     private int pendingSinceTick = -1;
     private int cooldown;
 
-    private final combatant.client.config.values.ActionBind triggerBind =
-            action(ACTION_TRIGGER, "NONE");
+    @SettingId(ACTION_TRIGGER) @BindSetting private final combatant.client.config.values.ActionBind triggerBind =
+            new ActionBind(new KeyBindValue(ACTION_TRIGGER, "NONE"), BindMode.PRESS);
 
     public TargetPearl() {
     }

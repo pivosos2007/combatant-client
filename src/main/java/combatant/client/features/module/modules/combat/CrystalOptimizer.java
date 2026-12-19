@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.combat;
 
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
@@ -58,14 +59,12 @@ public final class CrystalOptimizer extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final BooleanValue checkRange = bool("crystalOptimizerCheckRange", "check_range", true);
-    private final BooleanValue requireDamage = bool("crystalOptimizerRequireDamage", "require_damage", true);
-    private final BooleanValue restoreUnconfirmed = bool("crystalOptimizerRestore", "restore_unconfirmed", true);
-    private final BooleanValue pingAdaptive = visibleWhen(
-            bool("crystalOptimizerPingAdaptive", "ping_adaptive", true), restoreUnconfirmed::get);
-    private final NumberValue<Integer> confirmTicks = visibleWhen(
-            num("crystalOptimizerConfirmTicks", "confirm_ticks", 4, MIN_CONFIRM_TICKS, 20), restoreUnconfirmed::get);
-    private final BooleanValue triggerAutoCrystal = bool("crystalOptimizerTriggerAutoCrystal", "trigger_autocrystal", true);
+    @SettingId("check_range") private final BooleanValue checkRange = new BooleanValue("crystalOptimizerCheckRange", true);
+    @SettingId("require_damage") private final BooleanValue requireDamage = new BooleanValue("crystalOptimizerRequireDamage", true);
+    @SettingId("restore_unconfirmed") private final BooleanValue restoreUnconfirmed = new BooleanValue("crystalOptimizerRestore", true);
+    @SettingId("ping_adaptive") private final BooleanValue pingAdaptive = new BooleanValue("crystalOptimizerPingAdaptive", true).visibleWhen(restoreUnconfirmed::get);
+    @SettingId("confirm_ticks") private final NumberValue<Integer> confirmTicks = new NumberValue<Integer>("crystalOptimizerConfirmTicks", 4, MIN_CONFIRM_TICKS, 20).visibleWhen(restoreUnconfirmed::get);
+    @SettingId("trigger_autocrystal") private final BooleanValue triggerAutoCrystal = new BooleanValue("crystalOptimizerTriggerAutoCrystal", true);
 
     /** Crystals whose hit went out this tick and that still have to leave the world, by entity id. */
     private final Map<Integer, EndCrystal> pending = new ConcurrentHashMap<>();

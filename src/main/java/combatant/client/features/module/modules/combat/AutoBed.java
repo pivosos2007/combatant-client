@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.combat;
+import combatant.client.config.SettingId;
 import combatant.client.config.CommonSetting;
 
 import combatant.client.render.engine.world.WorldRenderContributions;
@@ -87,68 +88,54 @@ public class AutoBed extends Module implements WorldRenderContributions.PostEffe
     private static final double TEXT_SCALE = 1.0;
     private static final double TEXT_GAP_SCALE = 1.0;
 
-    @CommonSetting("strict_interactions") private final BooleanValue strictInteractions = bool("strict_interactions", true);
+    @CommonSetting("strict_interactions") @SettingId private final BooleanValue strictInteractions = new BooleanValue("strict_interactions", true);
     private final Minecraft mc = Minecraft.getInstance();
 
-    @CommonSetting("place") private final BooleanValue placeEnabled = bool("autobedPlace", "place", true);
-    @CommonSetting("explode") private final BooleanValue explodeEnabled = bool("autobedExplode", "explode", true);
-    private final BooleanValue instantExplode = bool("autobedInstantExplode", "instant_explode", true);
-    @CommonSetting("timing") private final EnumValue<Timing> timing = enumSetting("autobedTiming", "timing", Timing.NORMAL);
-    @CommonSetting("calc_delay") private final NumberValue<Integer> calcDelay = num("autobedCalcDelay", "calc_delay", 100, 0, 500);
-    @CommonSetting({"placement.delay", "place_delay"}) private final NumberValue<Integer> placeDelay = num("autobedPlaceDelay", "place_delay", 0, 0, 1000);
-    @CommonSetting("low_place_delay") private final NumberValue<Integer> lowPlaceDelay = num("autobedLowPlaceDelay", "low_place_delay", 550, 0, 1000);
-    @CommonSetting({"placement.break_delay", "break_delay", "explode_delay"}) private final NumberValue<Integer> explodeDelay = num("autobedExplodeDelay", "explode_delay", 0, 0, 1000);
-    @CommonSetting("low_explode_delay") private final NumberValue<Integer> lowExplodeDelay = num("autobedLowExplodeDelay", "low_explode_delay", 550, 0, 1000);
-    @CommonSetting({"placement.range", "place_range"}) private final NumberValue<Float> placeRange = num("autobedPlaceRange", "place_range", 5.0f, 1.0f, 6.0f);
-    @CommonSetting({"placement.wall_range", "wall_range"}) private final NumberValue<Float> wallRange = num("autobedWallRange", "wall_range", 3.5f, 0.0f, 6.0f);
-    @CommonSetting({"placement.mode", "placement_mode"}) private final EnumValue<AutoBedPlacementMode> placementMode = enumSetting("autobedPlacementMode", "placement_mode", AutoBedPlacementMode.DEFAULT, AutoBedPlacementMode.values());
-    @CommonSetting({"combat.range", "target_range", "range"}) private final NumberValue<Float> targetRange = num("autobedTargetRange", "target_range", 10.0f, 1.0f, 15.0f);
-    private final TargetFilterValue targetToggles =
-            targetFilters("autobedTargets", "targets", false);
-    @CommonSetting("combat.priority") private final EnumValue<TargetingUtil.TargetPriority> priority = enumSetting("autobedPriority", "priority", TargetingUtil.TargetPriority.DISTANCE, TargetingUtil.TargetPriority.values());
-    @CommonSetting("min_damage") private final NumberValue<Float> minDamage = num("autobedMinDamage", "min_damage", 6.0f, 0.0f, 36.0f);
-    @CommonSetting("faceplace_health") private final NumberValue<Float> faceplaceHealth = num("autobedFaceplaceHealth", "faceplace_health", 5.0f, 0.0f, 36.0f);
-    @CommonSetting("max_self_damage") private final NumberValue<Float> maxSelfDamage = num("autobedMaxSelfDamage", "max_self_damage", 10.0f, 0.0f, 36.0f);
-    @CommonSetting({"placement.prediction", "predict_ticks"}) private final NumberValue<Integer> predictTicks = num("autobedPredictTicks", "predict_ticks", 3, 0, 20);
-    @CommonSetting("self_predict_ticks") private final NumberValue<Integer> selfPredictTicks = num("autobedSelfPredictTicks", "self_predict_ticks", 3, 0, 20);
-    @CommonSetting("pause_mining") private final BooleanValue pauseMining = bool("autobedPauseMining", "pause_mining", true);
-    @CommonSetting("pause_eating") private final BooleanValue pauseEating = bool("autobedPauseEating", "pause_eating", true);
-    @CommonSetting({"player.health_threshold", "pause_health", "health_threshold"}) private final NumberValue<Float> pauseHealth = num("autobedPauseHealth", "pause_health", 8.0f, 0.0f, 20.0f);
-    @CommonSetting({"inventory.search_scope", "swap_scope"}) private final EnumValue<InventorySearchScope> swapScope = enumSetting("autobedSwapScope", "swap_scope", InventorySearchScope.FULL, InventorySearchScope.values());
-    @CommonSetting({"inventory.swap_visibility", "swap_visibility"}) private final EnumValue<InventorySwapVisibility> swapVisibility = enumSetting("autobedSwapVisibility", "swap_visibility", InventorySwapVisibility.SILENT, InventorySwapVisibility.values());
-    @CommonSetting({"inventory.restore_item", "restore_item"}) private final BooleanValue restoreItem = bool("autobedRestoreItem", "restore_item", true);
-    @CommonSetting("combat.attack_mode") private final ModeValue attackMode = modeSetting("autobedAttackMode", "attack_mode", CombatRotationModeUtil.MODE_ROTATIONS, CombatRotationModeUtil.MODE_ROTATIONS, CombatRotationModeUtil.MODE_NO_ROTATIONS);
+    @CommonSetting("place") @SettingId("place") private final BooleanValue placeEnabled = new BooleanValue("autobedPlace", true);
+    @CommonSetting("explode") @SettingId("explode") private final BooleanValue explodeEnabled = new BooleanValue("autobedExplode", true);
+    @SettingId("instant_explode") private final BooleanValue instantExplode = new BooleanValue("autobedInstantExplode", true);
+    @CommonSetting("timing") @SettingId("timing") private final EnumValue<Timing> timing = new EnumValue<>("autobedTiming", Timing.NORMAL, Timing.values());
+    @CommonSetting("calc_delay") @SettingId("calc_delay") private final NumberValue<Integer> calcDelay = new NumberValue<Integer>("autobedCalcDelay", 100, 0, 500);
+    @CommonSetting({"placement.delay", "place_delay"}) @SettingId("place_delay") private final NumberValue<Integer> placeDelay = new NumberValue<Integer>("autobedPlaceDelay", 0, 0, 1000);
+    @CommonSetting("low_place_delay") @SettingId("low_place_delay") private final NumberValue<Integer> lowPlaceDelay = new NumberValue<Integer>("autobedLowPlaceDelay", 550, 0, 1000);
+    @CommonSetting({"placement.break_delay", "break_delay", "explode_delay"}) @SettingId("explode_delay") private final NumberValue<Integer> explodeDelay = new NumberValue<Integer>("autobedExplodeDelay", 0, 0, 1000);
+    @CommonSetting("low_explode_delay") @SettingId("low_explode_delay") private final NumberValue<Integer> lowExplodeDelay = new NumberValue<Integer>("autobedLowExplodeDelay", 550, 0, 1000);
+    @CommonSetting({"placement.range", "place_range"}) @SettingId("place_range") private final NumberValue<Float> placeRange = new NumberValue<Float>("autobedPlaceRange", 5.0f, 1.0f, 6.0f);
+    @CommonSetting({"placement.wall_range", "wall_range"}) @SettingId("wall_range") private final NumberValue<Float> wallRange = new NumberValue<Float>("autobedWallRange", 3.5f, 0.0f, 6.0f);
+    @CommonSetting({"placement.mode", "placement_mode"}) @SettingId("placement_mode") private final EnumValue<AutoBedPlacementMode> placementMode = new EnumValue<>("autobedPlacementMode", AutoBedPlacementMode.DEFAULT, AutoBedPlacementMode.values());
+    @CommonSetting({"combat.range", "target_range", "range"}) @SettingId("target_range") private final NumberValue<Float> targetRange = new NumberValue<Float>("autobedTargetRange", 10.0f, 1.0f, 15.0f);
+    @CommonSetting("target") @SettingId("targets") private final TargetFilterValue targetToggles =
+            new TargetFilterValue("autobedTargets", false);
+    @CommonSetting("combat.priority") @SettingId("priority") private final EnumValue<TargetingUtil.TargetPriority> priority = new EnumValue<>("autobedPriority", TargetingUtil.TargetPriority.DISTANCE, TargetingUtil.TargetPriority.values());
+    @CommonSetting("min_damage") @SettingId("min_damage") private final NumberValue<Float> minDamage = new NumberValue<Float>("autobedMinDamage", 6.0f, 0.0f, 36.0f);
+    @CommonSetting("faceplace_health") @SettingId("faceplace_health") private final NumberValue<Float> faceplaceHealth = new NumberValue<Float>("autobedFaceplaceHealth", 5.0f, 0.0f, 36.0f);
+    @CommonSetting("max_self_damage") @SettingId("max_self_damage") private final NumberValue<Float> maxSelfDamage = new NumberValue<Float>("autobedMaxSelfDamage", 10.0f, 0.0f, 36.0f);
+    @CommonSetting({"placement.prediction", "predict_ticks"}) @SettingId("predict_ticks") private final NumberValue<Integer> predictTicks = new NumberValue<Integer>("autobedPredictTicks", 3, 0, 20);
+    @CommonSetting("self_predict_ticks") @SettingId("self_predict_ticks") private final NumberValue<Integer> selfPredictTicks = new NumberValue<Integer>("autobedSelfPredictTicks", 3, 0, 20);
+    @CommonSetting("pause_mining") @SettingId("pause_mining") private final BooleanValue pauseMining = new BooleanValue("autobedPauseMining", true);
+    @CommonSetting("pause_eating") @SettingId("pause_eating") private final BooleanValue pauseEating = new BooleanValue("autobedPauseEating", true);
+    @CommonSetting({"player.health_threshold", "pause_health", "health_threshold"}) @SettingId("pause_health") private final NumberValue<Float> pauseHealth = new NumberValue<Float>("autobedPauseHealth", 8.0f, 0.0f, 20.0f);
+    @CommonSetting({"inventory.search_scope", "swap_scope"}) @SettingId("swap_scope") private final EnumValue<InventorySearchScope> swapScope = new EnumValue<>("autobedSwapScope", InventorySearchScope.FULL, InventorySearchScope.values());
+    @CommonSetting({"inventory.swap_visibility", "swap_visibility"}) @SettingId("swap_visibility") private final EnumValue<InventorySwapVisibility> swapVisibility = new EnumValue<>("autobedSwapVisibility", InventorySwapVisibility.SILENT, InventorySwapVisibility.values());
+    @CommonSetting({"inventory.restore_item", "restore_item"}) @SettingId("restore_item") private final BooleanValue restoreItem = new BooleanValue("autobedRestoreItem", true);
+    @CommonSetting("combat.attack_mode") @SettingId("attack_mode") private final ModeValue attackMode = new ModeValue("autobedAttackMode", CombatRotationModeUtil.MODE_ROTATIONS, CombatRotationModeUtil.MODE_ROTATIONS, CombatRotationModeUtil.MODE_NO_ROTATIONS);
 
-    @CommonSetting({"placement.movement_correction", "rotation.movement_correction", "movement_correction"}) private final EnumValue<MovementCorrection> movementCorrection = visibleWhen(enumSetting("autobedMovementCorrection", "movement_correction", MovementCorrection.SILENT, MovementCorrection.values()), this::usesRotationSettings);
-    @CommonSetting("rotation.rotation_reset_ticks") private final NumberValue<Integer> rotationResetTicks = visibleWhen(num("autobedRotationResetTicks", "rotation_reset_ticks", 1, 1, 20), this::usesRotationSettings);
-    @CommonSetting("rotation.rotation_reset_threshold") private final NumberValue<Float> rotationResetThreshold = visibleWhen(num("autobedRotationResetThreshold", "rotation_reset_threshold", 2.0f, 0.1f, 15.0f), this::usesRotationSettings);
-    @CommonSetting({"placement.render", "render"}) private final BooleanValue renderEnabled = bool("autobedRender", "render", true);
-    @CommonSetting({"placement.render_mode", "render_mode"}) private final EnumValue<RenderMode> renderMode = visibleWhen(enumSetting("autobedRenderMode", "render_mode", RenderMode.FADE, RenderMode.values()), renderEnabled::get);
-    @CommonSetting("render_self_damage") private final BooleanValue renderSelfDamage = visibleWhen(
-            bool("autobedRenderSelfDamage", "render_self_damage", true),
-            () -> renderEnabled.get() && this.drawDamage.get());
-    @CommonSetting("render_damage") private final BooleanValue drawDamage = visibleWhen(
-            bool("autobedRenderDamage", "render_damage", true),
-            renderEnabled::get);
-    @CommonSetting("fill_color") private final RGBAColorValue fillColor = visibleWhen(
-            color("autobedFillColor", "#5A285AFF"), renderEnabled::get);
-    @CommonSetting("line_color") private final RGBAColorValue lineColor = visibleWhen(
-            color("autobedLineColor", "#FFAA55FF"), renderEnabled::get);
-    @CommonSetting("line_width") private final NumberValue<Float> lineWidth = visibleWhen(
-            num("autobedLineWidth", "line_width", 2.0f, 1.0f, 6.0f), renderEnabled::get);
-    @CommonSetting("text_color") private final RGBAColorValue textColor = visibleWhen(
-            color("autobedTextColor", "#FFFFFFFF"),
-            () -> renderEnabled.get() && drawDamage.get());
-    @CommonSetting("billboard_size") private final NumberValue<Float> billboardSize = visibleWhen(num("autobedBillboardSize", "billboard_size", 0.72f, 0.35f, 1.50f),
-            () -> renderEnabled.get() && drawDamage.get());
-    @CommonSetting("billboard_dynamic_scale") private final BooleanValue billboardDynamicScale = visibleWhen(bool("autobedBillboardDynamicScale", "billboard_dynamic_scale", true),
-            () -> renderEnabled.get() && drawDamage.get());
-    @CommonSetting("billboard_dynamic_scale_coefficient") private final NumberValue<Float> billboardDynamicScaleCoefficient = visibleWhen(num("autobedBillboardDynamicScaleCoefficient", "billboard_dynamic_scale_coefficient", 0.25f, 0.0f, 1.0f),
-            () -> renderEnabled.get() && drawDamage.get() && billboardDynamicScale.get());
-    @CommonSetting("slide_delay") private final NumberValue<Integer> slideDelay = visibleWhen(num("autobedSlideDelay", "slide_delay", 200, 1, 1000),
-            () -> renderEnabled.get() && renderMode.get() == RenderMode.SLIDE);
-    @CommonSetting("fade_time") private final NumberValue<Integer> fadeTime = visibleWhen(num("autobedFadeTime", "fade_time", 500, 100, 2000),
-            () -> renderEnabled.get() && renderMode.get() == RenderMode.FADE);
+    @CommonSetting({"placement.movement_correction", "rotation.movement_correction", "movement_correction"}) @SettingId("movement_correction") private final EnumValue<MovementCorrection> movementCorrection = new EnumValue<>("autobedMovementCorrection", MovementCorrection.SILENT, MovementCorrection.values()).visibleWhen(this::usesRotationSettings);
+    @CommonSetting("rotation.rotation_reset_ticks") @SettingId("rotation_reset_ticks") private final NumberValue<Integer> rotationResetTicks = new NumberValue<Integer>("autobedRotationResetTicks", 1, 1, 20).visibleWhen(this::usesRotationSettings);
+    @CommonSetting("rotation.rotation_reset_threshold") @SettingId("rotation_reset_threshold") private final NumberValue<Float> rotationResetThreshold = new NumberValue<Float>("autobedRotationResetThreshold", 2.0f, 0.1f, 15.0f).visibleWhen(this::usesRotationSettings);
+    @CommonSetting({"placement.render", "render"}) @SettingId("render") private final BooleanValue renderEnabled = new BooleanValue("autobedRender", true);
+    @CommonSetting({"placement.render_mode", "render_mode"}) @SettingId("render_mode") private final EnumValue<RenderMode> renderMode = new EnumValue<>("autobedRenderMode", RenderMode.FADE, RenderMode.values()).visibleWhen(renderEnabled::get);
+    @CommonSetting("render_self_damage") @SettingId("render_self_damage") private final BooleanValue renderSelfDamage = new BooleanValue("autobedRenderSelfDamage", true).visibleWhen(() -> renderEnabled.get() && this.drawDamage.get());
+    @CommonSetting("render_damage") @SettingId("render_damage") private final BooleanValue drawDamage = new BooleanValue("autobedRenderDamage", true).visibleWhen(renderEnabled::get);
+    @CommonSetting("fill_color") @SettingId private final RGBAColorValue fillColor = new RGBAColorValue("autobedFillColor", "#5A285AFF").visibleWhen(renderEnabled::get);
+    @CommonSetting("line_color") @SettingId private final RGBAColorValue lineColor = new RGBAColorValue("autobedLineColor", "#FFAA55FF").visibleWhen(renderEnabled::get);
+    @CommonSetting("line_width") @SettingId("line_width") private final NumberValue<Float> lineWidth = new NumberValue<Float>("autobedLineWidth", 2.0f, 1.0f, 6.0f).visibleWhen(renderEnabled::get);
+    @CommonSetting("text_color") @SettingId private final RGBAColorValue textColor = new RGBAColorValue("autobedTextColor", "#FFFFFFFF").visibleWhen(() -> renderEnabled.get() && drawDamage.get());
+    @CommonSetting("billboard_size") @SettingId("billboard_size") private final NumberValue<Float> billboardSize = new NumberValue<Float>("autobedBillboardSize", 0.72f, 0.35f, 1.50f).visibleWhen(() -> renderEnabled.get() && drawDamage.get());
+    @CommonSetting("billboard_dynamic_scale") @SettingId("billboard_dynamic_scale") private final BooleanValue billboardDynamicScale = new BooleanValue("autobedBillboardDynamicScale", true).visibleWhen(() -> renderEnabled.get() && drawDamage.get());
+    @CommonSetting("billboard_dynamic_scale_coefficient") @SettingId("billboard_dynamic_scale_coefficient") private final NumberValue<Float> billboardDynamicScaleCoefficient = new NumberValue<Float>("autobedBillboardDynamicScaleCoefficient", 0.25f, 0.0f, 1.0f).visibleWhen(() -> renderEnabled.get() && drawDamage.get() && billboardDynamicScale.get());
+    @CommonSetting("slide_delay") @SettingId("slide_delay") private final NumberValue<Integer> slideDelay = new NumberValue<Integer>("autobedSlideDelay", 200, 1, 1000).visibleWhen(() -> renderEnabled.get() && renderMode.get() == RenderMode.SLIDE);
+    @CommonSetting("fade_time") @SettingId("fade_time") private final NumberValue<Integer> fadeTime = new NumberValue<Integer>("autobedFadeTime", 500, 100, 2000).visibleWhen(() -> renderEnabled.get() && renderMode.get() == RenderMode.FADE);
 
     private final AutoBedPlanner planner = new AutoBedPlanner();
     private final AutoBedPlanner.Context plannerContext = new PlannerContext();

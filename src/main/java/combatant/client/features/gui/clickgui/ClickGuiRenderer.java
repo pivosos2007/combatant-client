@@ -1580,6 +1580,8 @@ public enum ClickGuiRenderer {
         keyBindOwner = null;
         renderer = null;
         init = false;
+        SettingErrorView.clearSession();
+        ModuleSettings.clearSession();
     }
 
     public static void openPicker(TextListSetting owner, String title, PickerMode mode) {

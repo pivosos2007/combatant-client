@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.visuals;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanGroupValue;
 import java.util.List;
 
@@ -37,17 +38,17 @@ public class FovControl extends Module {
     private static final String SETTING_SHRINK_SCALE = "shrink_scale";
     private static final String SETTING_DISABLE_FACTORS = "disable_factors";
 
-    private final BooleanValue useCustomFov =
-            bool("fovControlUseCustom", SETTING_USE_CUSTOM_FOV, false);
-    private final NumberValue<Integer> customFov =
-            visibleWhen(num("fovControlCustomFov", SETTING_CUSTOM_FOV, 70, 10, 350), useCustomFov::get);
+    @SettingId(SETTING_USE_CUSTOM_FOV) private final BooleanValue useCustomFov =
+            new BooleanValue("fovControlUseCustom", false);
+    @SettingId(SETTING_CUSTOM_FOV) private final NumberValue<Integer> customFov =
+            new NumberValue<Integer>("fovControlCustomFov", 70, 10, 350).visibleWhen(useCustomFov::get);
 
-    private final NumberValue<Float> expandScale =
-            num("fovControlExpandScale", SETTING_EXPAND_SCALE, 1.0f, 0.0f, 2.0f);
-    private final NumberValue<Float> shrinkScale =
-            num("fovControlShrinkScale", SETTING_SHRINK_SCALE, 1.0f, 0.0f, 2.0f);
+    @SettingId(SETTING_EXPAND_SCALE) private final NumberValue<Float> expandScale =
+            new NumberValue<Float>("fovControlExpandScale", 1.0f, 0.0f, 2.0f);
+    @SettingId(SETTING_SHRINK_SCALE) private final NumberValue<Float> shrinkScale =
+            new NumberValue<Float>("fovControlShrinkScale", 1.0f, 0.0f, 2.0f);
 
-    private final BooleanGroupValue toggles = group("fovControlToggles", SETTING_DISABLE_FACTORS, List.of(OPTION_SPRINT, OPTION_SPEED_EFFECTS, OPTION_SLOWNESS_EFFECTS, OPTION_FLYING, OPTION_BOW, OPTION_SPYGLASS, OPTION_FLUID));
+    @SettingId(SETTING_DISABLE_FACTORS) private final BooleanGroupValue toggles = new BooleanGroupValue("fovControlToggles", List.of(OPTION_SPRINT, OPTION_SPEED_EFFECTS, OPTION_SLOWNESS_EFFECTS, OPTION_FLYING, OPTION_BOW, OPTION_SPYGLASS, OPTION_FLUID));
 
     public boolean useCustomFov() {
         return isEnabled() && useCustomFov.get();

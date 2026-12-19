@@ -6,6 +6,8 @@
  */
 
 package combatant.client.features.module.modules.combat;
+import combatant.client.util.combat.protocol.ProtocolHeuristicsValue;
+import combatant.client.config.SettingId;
 import combatant.client.config.CommonSetting;
 
 import combatant.client.config.values.EnumValue;
@@ -70,125 +72,124 @@ public class KillAura extends Module {
 
     private static final int MAX_CPS = 20;
     private final Minecraft mc = Minecraft.getInstance();
-    @CommonSetting({"combat.range", "target_range", "range"}) private final NumberValue<Double> range =
-            num("killauraRange", "range", 3.0, 1.0, 6.0);
-    @CommonSetting("combat.reach_mode") private final EnumValue<Reach.Mode> reachMode =
-            enumSetting("killauraReachMode", "reach_mode", Reach.Mode.NORMAL, Reach.Mode.values());
-    @CommonSetting({"combat.fov", "target_fov", "fov"}) private final NumberValue<Float> fov =
-            num("killauraFov", "fov", 180f, 30f, 180f);
-    @CommonSetting("combat.priority") private final EnumValue<TargetingUtil.TargetPriority> priority =
-            enumSetting("killauraPriority", "priority", TargetingUtil.TargetPriority.DISTANCE, TargetingUtil.TargetPriority.values());
-    @CommonSetting("combat.raycast") private final EnumValue<RaycastMode> raycast =
-            enumSetting("killauraRaycast", "raycast", RaycastMode.STRICT, RaycastMode.values());
-    @CommonSetting("combat.attack_mode") private final ModeValue attackMode = modeSetting("killauraAttackMode", "attack_mode", CombatRotationModeUtil.MODE_ROTATIONS, CombatRotationModeUtil.MODE_ROTATIONS, CombatRotationModeUtil.MODE_NO_ROTATIONS);
-    @CommonSetting("combat.range_increment") private final NumberValue<Double> acquireRangeIncrement =
-            visibleWhen(num("killauraAcquireRangeIncrement", "range_increment", 1.5, 0.0, 3.0), this::usesRotationSettings);
-    @CommonSetting("combat.wall_range") private final NumberValue<Double> wallRange =
-            visibleWhen(num("killauraWallRange", "wall_range", 2.5, 0.0, 6.0), this::usesRotationSettings);
-    @CommonSetting("combat.cps_min") private final NumberValue<Integer> cpsMin =
-            visibleWhen(num("killauraCpsMin", "cps_min", 8, 1, MAX_CPS), this::isLegacyAttackProtocol);
-    @CommonSetting("combat.cps_max") private final NumberValue<Integer> cpsMax =
-            visibleWhen(num("killauraCpsMax", "cps_max", 12, 1, MAX_CPS), this::isLegacyAttackProtocol);
-    @CommonSetting("combat.break_shields") private final BooleanValue breakShields =
-            bool("killauraBreakShields", "break_shields", true);
-    @CommonSetting("rotation.rotation_timing") private final EnumValue<RotationTiming> rotationTiming =
-            visibleWhen(enumSetting("killauraRotationTiming", "rotation_timing", RotationTiming.NORMAL, RotationTiming.values()), this::usesRotationSettings);
-    @CommonSetting("combat.correction_type") private final EnumValue<CorrectionType> correctionType =
-            visibleWhen(enumSetting("killauraCorrectionType", "correction_type", CorrectionType.FOCUSED, CorrectionType.values()), this::usesRotationSettings);
-    @CommonSetting("combat.protocol") private final EnumValue<ProtocolMode> protocolMode =
-            enumSetting("killauraProtocolMode", "protocol_mode", ProtocolMode.AUTO, ProtocolMode.values());
-    @CommonSetting("combat.protocol_heuristics") private final FlagSetValue<CombatProtocolHeuristicSource> protocolHeuristicSources =
-            visibleWhen(protocolHeuristics("killauraProtocolHeuristics", "protocol_heuristics"), () -> protocolMode.get() == ProtocolMode.AUTO);
-    @CommonSetting("combat.sprint_reset") private final EnumValue<SprintResetMode> sprintResetMode =
-            enumSetting("killauraSprintResetMode", "sprint_reset_mode", SprintResetMode.DEFAULT, SprintResetMode.values());
+    @CommonSetting({"combat.range", "target_range", "range"}) @SettingId("range") private final NumberValue<Double> range =
+            new NumberValue<Double>("killauraRange", 3.0, 1.0, 6.0);
+    @CommonSetting("combat.reach_mode") @SettingId("reach_mode") private final EnumValue<Reach.Mode> reachMode =
+            new EnumValue<>("killauraReachMode", Reach.Mode.NORMAL, Reach.Mode.values());
+    @CommonSetting({"combat.fov", "target_fov", "fov"}) @SettingId("fov") private final NumberValue<Float> fov =
+            new NumberValue<Float>("killauraFov", 180f, 30f, 180f);
+    @CommonSetting("combat.priority") @SettingId("priority") private final EnumValue<TargetingUtil.TargetPriority> priority =
+            new EnumValue<>("killauraPriority", TargetingUtil.TargetPriority.DISTANCE, TargetingUtil.TargetPriority.values());
+    @CommonSetting("combat.raycast") @SettingId("raycast") private final EnumValue<RaycastMode> raycast =
+            new EnumValue<>("killauraRaycast", RaycastMode.STRICT, RaycastMode.values());
+    @CommonSetting("combat.attack_mode") @SettingId("attack_mode") private final ModeValue attackMode = new ModeValue("killauraAttackMode", CombatRotationModeUtil.MODE_ROTATIONS, CombatRotationModeUtil.MODE_ROTATIONS, CombatRotationModeUtil.MODE_NO_ROTATIONS);
+    @CommonSetting("combat.range_increment") @SettingId("range_increment") private final NumberValue<Double> acquireRangeIncrement =
+            new NumberValue<Double>("killauraAcquireRangeIncrement", 1.5, 0.0, 3.0).visibleWhen(this::usesRotationSettings);
+    @CommonSetting("combat.wall_range") @SettingId("wall_range") private final NumberValue<Double> wallRange =
+            new NumberValue<Double>("killauraWallRange", 2.5, 0.0, 6.0).visibleWhen(this::usesRotationSettings);
+    @CommonSetting("combat.cps_min") @SettingId("cps_min") private final NumberValue<Integer> cpsMin =
+            new NumberValue<Integer>("killauraCpsMin", 8, 1, MAX_CPS).visibleWhen(this::isLegacyAttackProtocol);
+    @CommonSetting("combat.cps_max") @SettingId("cps_max") private final NumberValue<Integer> cpsMax =
+            new NumberValue<Integer>("killauraCpsMax", 12, 1, MAX_CPS).visibleWhen(this::isLegacyAttackProtocol);
+    @CommonSetting("combat.break_shields") @SettingId("break_shields") private final BooleanValue breakShields =
+            new BooleanValue("killauraBreakShields", true);
+    @CommonSetting("rotation.rotation_timing") @SettingId("rotation_timing") private final EnumValue<RotationTiming> rotationTiming =
+            new EnumValue<>("killauraRotationTiming", RotationTiming.NORMAL, RotationTiming.values()).visibleWhen(this::usesRotationSettings);
+    @CommonSetting("combat.correction_type") @SettingId("correction_type") private final EnumValue<CorrectionType> correctionType =
+            new EnumValue<>("killauraCorrectionType", CorrectionType.FOCUSED, CorrectionType.values()).visibleWhen(this::usesRotationSettings);
+    @CommonSetting("combat.protocol") @SettingId("protocol_mode") private final EnumValue<ProtocolMode> protocolMode =
+            new EnumValue<>("killauraProtocolMode", ProtocolMode.AUTO, ProtocolMode.values());
+    @CommonSetting("combat.protocol_heuristics") @SettingId("protocol_heuristics") private final FlagSetValue<CombatProtocolHeuristicSource> protocolHeuristicSources =
+            new ProtocolHeuristicsValue("killauraProtocolHeuristics").visibleWhen(() -> protocolMode.get() == ProtocolMode.AUTO);
+    @CommonSetting("combat.sprint_reset") @SettingId("sprint_reset_mode") private final EnumValue<SprintResetMode> sprintResetMode =
+            new EnumValue<>("killauraSprintResetMode", SprintResetMode.DEFAULT, SprintResetMode.values());
 
-    @CommonSetting("combat.criticals") private final EnumValue<Criticals.SelectionMode> criticalsSelection =
-            visibleWhen(enumSetting("killauraCriticals", "criticals", Criticals.SelectionMode.SMART, Criticals.SelectionMode.values()), () -> !isLegacyAttackProtocol());
-    private final BooleanValue smartAutoJump =
-            visibleWhen(bool("killauraSmartAutoJump", "smart_auto_jump", false),
-                    () -> !isLegacyAttackProtocol() && criticalsSelection.get() == Criticals.SelectionMode.SMART);
-    @CommonSetting("rotation.rotation_mode") private final EnumValue<AngleSmoothMode> rotationMode =
-            visibleWhen(enumSetting("killauraRotationMode", "rotation_mode", AngleSmoothMode.SMART, AngleSmoothMode.values()), this::usesRotationSettings);
-    @CommonSetting("rotation.anglesmooth.horizontal_min") private final NumberValue<Float> linearHorMin =
-            visibleWhen(num("linearHorizontalMin", "linear_horizontal_min", 180f, 0f, 180f), () -> usesRotationSettings() && rotationMode.get() == AngleSmoothMode.LINEAR);
-    @CommonSetting("rotation.anglesmooth.horizontal_max") private final NumberValue<Float> linearHorMax =
-            visibleWhen(num("linearHorizontalMax", "linear_horizontal_max", 180f, 0f, 180f), () -> usesRotationSettings() && rotationMode.get() == AngleSmoothMode.LINEAR);
-    @CommonSetting("rotation.anglesmooth.vertical_min") private final NumberValue<Float> linearVertMin =
-            visibleWhen(num("linearVerticalMin", "linear_vertical_min", 180f, 0f, 180f), () -> usesRotationSettings() && rotationMode.get() == AngleSmoothMode.LINEAR);
-    @CommonSetting("rotation.anglesmooth.vertical_max") private final NumberValue<Float> linearVertMax =
-            visibleWhen(num("linearVerticalMax", "linear_vertical_max", 180f, 0f, 180f), () -> usesRotationSettings() && rotationMode.get() == AngleSmoothMode.LINEAR);
+    @CommonSetting("combat.criticals") @SettingId("criticals") private final EnumValue<Criticals.SelectionMode> criticalsSelection =
+            new EnumValue<>("killauraCriticals", Criticals.SelectionMode.SMART, Criticals.SelectionMode.values()).visibleWhen(() -> !isLegacyAttackProtocol());
+    @SettingId("smart_auto_jump") private final BooleanValue smartAutoJump =
+            new BooleanValue("killauraSmartAutoJump", false).visibleWhen(() -> !isLegacyAttackProtocol() && criticalsSelection.get() == Criticals.SelectionMode.SMART);
+    @CommonSetting("rotation.rotation_mode") @SettingId("rotation_mode") private final EnumValue<AngleSmoothMode> rotationMode =
+            new EnumValue<>("killauraRotationMode", AngleSmoothMode.SMART, AngleSmoothMode.values()).visibleWhen(this::usesRotationSettings);
+    @CommonSetting("rotation.anglesmooth.horizontal_min") @SettingId("linear_horizontal_min") private final NumberValue<Float> linearHorMin =
+            new NumberValue<Float>("linearHorizontalMin", 180f, 0f, 180f).visibleWhen(() -> usesRotationSettings() && rotationMode.get() == AngleSmoothMode.LINEAR);
+    @CommonSetting("rotation.anglesmooth.horizontal_max") @SettingId("linear_horizontal_max") private final NumberValue<Float> linearHorMax =
+            new NumberValue<Float>("linearHorizontalMax", 180f, 0f, 180f).visibleWhen(() -> usesRotationSettings() && rotationMode.get() == AngleSmoothMode.LINEAR);
+    @CommonSetting("rotation.anglesmooth.vertical_min") @SettingId("linear_vertical_min") private final NumberValue<Float> linearVertMin =
+            new NumberValue<Float>("linearVerticalMin", 180f, 0f, 180f).visibleWhen(() -> usesRotationSettings() && rotationMode.get() == AngleSmoothMode.LINEAR);
+    @CommonSetting("rotation.anglesmooth.vertical_max") @SettingId("linear_vertical_max") private final NumberValue<Float> linearVertMax =
+            new NumberValue<Float>("linearVerticalMax", 180f, 0f, 180f).visibleWhen(() -> usesRotationSettings() && rotationMode.get() == AngleSmoothMode.LINEAR);
     private final LinearAngleSmooth linearSmooth = new LinearAngleSmooth(
             linearHorMin, linearHorMax, linearVertMin, linearVertMax
     );
-    @CommonSetting("rotation.anglesmooth.horizontal_min") private final NumberValue<Float> sigmoidHorMin =
-            visibleWhen(num("sigmoidHorizontalMin", "sigmoid_horizontal_min", 180f, 0f, 180f), () -> usesRotationSettings() && rotationMode.get() == AngleSmoothMode.SIGMOID);
-    @CommonSetting("rotation.anglesmooth.horizontal_max") private final NumberValue<Float> sigmoidHorMax =
-            visibleWhen(num("sigmoidHorizontalMax", "sigmoid_horizontal_max", 180f, 0f, 180f), () -> usesRotationSettings() && rotationMode.get() == AngleSmoothMode.SIGMOID);
-    @CommonSetting("rotation.anglesmooth.vertical_min") private final NumberValue<Float> sigmoidVertMin =
-            visibleWhen(num("sigmoidVerticalMin", "sigmoid_vertical_min", 180f, 0f, 180f), () -> usesRotationSettings() && rotationMode.get() == AngleSmoothMode.SIGMOID);
-    @CommonSetting("rotation.anglesmooth.vertical_max") private final NumberValue<Float> sigmoidVertMax =
-            visibleWhen(num("sigmoidVerticalMax", "sigmoid_vertical_max", 180f, 0f, 180f), () -> usesRotationSettings() && rotationMode.get() == AngleSmoothMode.SIGMOID);
-    @CommonSetting("rotation.anglesmooth.steepness") private final NumberValue<Float> sigmoidSteepness =
-            visibleWhen(num("sigmoidSteepness", "sigmoid_steepness", 10f, 0f, 20f), () -> usesRotationSettings() && rotationMode.get() == AngleSmoothMode.SIGMOID);
-    @CommonSetting("rotation.anglesmooth.midpoint") private final NumberValue<Float> sigmoidMidpoint =
-            visibleWhen(num("sigmoidMidpoint", "sigmoid_midpoint", 0.3f, 0f, 1f), () -> usesRotationSettings() && rotationMode.get() == AngleSmoothMode.SIGMOID);
+    @CommonSetting("rotation.anglesmooth.horizontal_min") @SettingId("sigmoid_horizontal_min") private final NumberValue<Float> sigmoidHorMin =
+            new NumberValue<Float>("sigmoidHorizontalMin", 180f, 0f, 180f).visibleWhen(() -> usesRotationSettings() && rotationMode.get() == AngleSmoothMode.SIGMOID);
+    @CommonSetting("rotation.anglesmooth.horizontal_max") @SettingId("sigmoid_horizontal_max") private final NumberValue<Float> sigmoidHorMax =
+            new NumberValue<Float>("sigmoidHorizontalMax", 180f, 0f, 180f).visibleWhen(() -> usesRotationSettings() && rotationMode.get() == AngleSmoothMode.SIGMOID);
+    @CommonSetting("rotation.anglesmooth.vertical_min") @SettingId("sigmoid_vertical_min") private final NumberValue<Float> sigmoidVertMin =
+            new NumberValue<Float>("sigmoidVerticalMin", 180f, 0f, 180f).visibleWhen(() -> usesRotationSettings() && rotationMode.get() == AngleSmoothMode.SIGMOID);
+    @CommonSetting("rotation.anglesmooth.vertical_max") @SettingId("sigmoid_vertical_max") private final NumberValue<Float> sigmoidVertMax =
+            new NumberValue<Float>("sigmoidVerticalMax", 180f, 0f, 180f).visibleWhen(() -> usesRotationSettings() && rotationMode.get() == AngleSmoothMode.SIGMOID);
+    @CommonSetting("rotation.anglesmooth.steepness") @SettingId("sigmoid_steepness") private final NumberValue<Float> sigmoidSteepness =
+            new NumberValue<Float>("sigmoidSteepness", 10f, 0f, 20f).visibleWhen(() -> usesRotationSettings() && rotationMode.get() == AngleSmoothMode.SIGMOID);
+    @CommonSetting("rotation.anglesmooth.midpoint") @SettingId("sigmoid_midpoint") private final NumberValue<Float> sigmoidMidpoint =
+            new NumberValue<Float>("sigmoidMidpoint", 0.3f, 0f, 1f).visibleWhen(() -> usesRotationSettings() && rotationMode.get() == AngleSmoothMode.SIGMOID);
     private final SigmoidAngleSmooth sigmoidSmooth = new SigmoidAngleSmooth(
             sigmoidHorMin, sigmoidHorMax, sigmoidVertMin, sigmoidVertMax,
             sigmoidSteepness, sigmoidMidpoint
     );
-    @CommonSetting("rotation.anglesmooth.yaw_min") private final NumberValue<Float> smartYawMin =
-            visibleWhen(num("smartYawMin", "smart_yaw_min", 70f, 1f, 180f), () -> usesRotationSettings() && rotationMode.get() == AngleSmoothMode.SMART);
-    @CommonSetting("rotation.anglesmooth.yaw_max") private final NumberValue<Float> smartYawMax =
-            visibleWhen(num("smartYawMax", "smart_yaw_max", 95f, 1f, 180f), () -> usesRotationSettings() && rotationMode.get() == AngleSmoothMode.SMART);
-    @CommonSetting("rotation.anglesmooth.pitch_min") private final NumberValue<Float> smartPitchMin =
-            visibleWhen(num("smartPitchMin", "smart_pitch_min", 45f, 1f, 180f), () -> usesRotationSettings() && rotationMode.get() == AngleSmoothMode.SMART);
-    @CommonSetting("rotation.anglesmooth.pitch_max") private final NumberValue<Float> smartPitchMax =
-            visibleWhen(num("smartPitchMax", "smart_pitch_max", 70f, 1f, 180f), () -> usesRotationSettings() && rotationMode.get() == AngleSmoothMode.SMART);
-    @CommonSetting("rotation.anglesmooth.snap_threshold") private final NumberValue<Float> smartSnapThreshold =
-            visibleWhen(num("smartSnapThreshold", "smart_snap_threshold", 1.2f, 0.05f, 10.0f), () -> usesRotationSettings() && rotationMode.get() == AngleSmoothMode.SMART);
-    @CommonSetting("rotation.anglesmooth.jitter_yaw") private final NumberValue<Float> smartJitterYaw =
-            visibleWhen(num("smartJitterYaw", "smart_jitter_yaw", 0.8f, 0.0f, 6.0f), () -> usesRotationSettings() && rotationMode.get() == AngleSmoothMode.SMART);
-    @CommonSetting("rotation.anglesmooth.jitter_pitch") private final NumberValue<Float> smartJitterPitch =
-            visibleWhen(num("smartJitterPitch", "smart_jitter_pitch", 0.4f, 0.0f, 4.0f), () -> usesRotationSettings() && rotationMode.get() == AngleSmoothMode.SMART);
-    @CommonSetting("rotation.anglesmooth.decelerate_enabled") private final BooleanValue smartDecelerateEnabled =
-            visibleWhen(bool("smartDecelerateEnabled", "smart_decelerate_enabled", true), () -> usesRotationSettings() && rotationMode.get() == AngleSmoothMode.SMART);
-    @CommonSetting("rotation.anglesmooth.decelerate_angle") private final NumberValue<Float> smartDecelerateAngle =
-            visibleWhen(num("smartDecelerateAngle", "smart_decelerate_angle", 35.0f, 1.0f, 120.0f), () -> usesRotationSettings() && rotationMode.get() == AngleSmoothMode.SMART && smartDecelerateEnabled.get());
-    @CommonSetting("rotation.anglesmooth.decelerate_min_factor") private final NumberValue<Float> smartDecelerateMinFactor =
-            visibleWhen(num("smartDecelerateMinFactor", "smart_decelerate_min_factor", 0.22f, 0.05f, 1.0f), () -> usesRotationSettings() && rotationMode.get() == AngleSmoothMode.SMART && smartDecelerateEnabled.get());
+    @CommonSetting("rotation.anglesmooth.yaw_min") @SettingId("smart_yaw_min") private final NumberValue<Float> smartYawMin =
+            new NumberValue<Float>("smartYawMin", 70f, 1f, 180f).visibleWhen(() -> usesRotationSettings() && rotationMode.get() == AngleSmoothMode.SMART);
+    @CommonSetting("rotation.anglesmooth.yaw_max") @SettingId("smart_yaw_max") private final NumberValue<Float> smartYawMax =
+            new NumberValue<Float>("smartYawMax", 95f, 1f, 180f).visibleWhen(() -> usesRotationSettings() && rotationMode.get() == AngleSmoothMode.SMART);
+    @CommonSetting("rotation.anglesmooth.pitch_min") @SettingId("smart_pitch_min") private final NumberValue<Float> smartPitchMin =
+            new NumberValue<Float>("smartPitchMin", 45f, 1f, 180f).visibleWhen(() -> usesRotationSettings() && rotationMode.get() == AngleSmoothMode.SMART);
+    @CommonSetting("rotation.anglesmooth.pitch_max") @SettingId("smart_pitch_max") private final NumberValue<Float> smartPitchMax =
+            new NumberValue<Float>("smartPitchMax", 70f, 1f, 180f).visibleWhen(() -> usesRotationSettings() && rotationMode.get() == AngleSmoothMode.SMART);
+    @CommonSetting("rotation.anglesmooth.snap_threshold") @SettingId("smart_snap_threshold") private final NumberValue<Float> smartSnapThreshold =
+            new NumberValue<Float>("smartSnapThreshold", 1.2f, 0.05f, 10.0f).visibleWhen(() -> usesRotationSettings() && rotationMode.get() == AngleSmoothMode.SMART);
+    @CommonSetting("rotation.anglesmooth.jitter_yaw") @SettingId("smart_jitter_yaw") private final NumberValue<Float> smartJitterYaw =
+            new NumberValue<Float>("smartJitterYaw", 0.8f, 0.0f, 6.0f).visibleWhen(() -> usesRotationSettings() && rotationMode.get() == AngleSmoothMode.SMART);
+    @CommonSetting("rotation.anglesmooth.jitter_pitch") @SettingId("smart_jitter_pitch") private final NumberValue<Float> smartJitterPitch =
+            new NumberValue<Float>("smartJitterPitch", 0.4f, 0.0f, 4.0f).visibleWhen(() -> usesRotationSettings() && rotationMode.get() == AngleSmoothMode.SMART);
+    @CommonSetting("rotation.anglesmooth.decelerate_enabled") @SettingId("smart_decelerate_enabled") private final BooleanValue smartDecelerateEnabled =
+            new BooleanValue("smartDecelerateEnabled", true).visibleWhen(() -> usesRotationSettings() && rotationMode.get() == AngleSmoothMode.SMART);
+    @CommonSetting("rotation.anglesmooth.decelerate_angle") @SettingId("smart_decelerate_angle") private final NumberValue<Float> smartDecelerateAngle =
+            new NumberValue<Float>("smartDecelerateAngle", 35.0f, 1.0f, 120.0f).visibleWhen(() -> usesRotationSettings() && rotationMode.get() == AngleSmoothMode.SMART && smartDecelerateEnabled.get());
+    @CommonSetting("rotation.anglesmooth.decelerate_min_factor") @SettingId("smart_decelerate_min_factor") private final NumberValue<Float> smartDecelerateMinFactor =
+            new NumberValue<Float>("smartDecelerateMinFactor", 0.22f, 0.05f, 1.0f).visibleWhen(() -> usesRotationSettings() && rotationMode.get() == AngleSmoothMode.SMART && smartDecelerateEnabled.get());
     private final SmartAngleSmooth smartSmooth = new SmartAngleSmooth(
             smartYawMin, smartYawMax, smartPitchMin, smartPitchMax,
             smartSnapThreshold, smartJitterYaw, smartJitterPitch,
             smartDecelerateEnabled, smartDecelerateAngle, smartDecelerateMinFactor
     );
-    @CommonSetting("rotation.rotation_reset_ticks") private final NumberValue<Integer> rotationResetTicks =
-            visibleWhen(num("killauraRotationResetTicks", "rotation_reset_ticks", 2, 1, 20), this::usesRotationSettings);
-    @CommonSetting("rotation.rotation_reset_threshold") private final NumberValue<Float> rotationResetThreshold =
-            visibleWhen(num("killauraRotationResetThreshold", "rotation_reset_threshold", 2.0f, 0.1f, 15.0f), this::usesRotationSettings);
-    @CommonSetting("rotation.rotation_through_walls") private final BooleanValue rotationThroughWalls =
-            visibleWhen(bool("killauraRotationThroughWalls", "rotation_through_walls", false), this::usesRotationSettings);
+    @CommonSetting("rotation.rotation_reset_ticks") @SettingId("rotation_reset_ticks") private final NumberValue<Integer> rotationResetTicks =
+            new NumberValue<Integer>("killauraRotationResetTicks", 2, 1, 20).visibleWhen(this::usesRotationSettings);
+    @CommonSetting("rotation.rotation_reset_threshold") @SettingId("rotation_reset_threshold") private final NumberValue<Float> rotationResetThreshold =
+            new NumberValue<Float>("killauraRotationResetThreshold", 2.0f, 0.1f, 15.0f).visibleWhen(this::usesRotationSettings);
+    @CommonSetting("rotation.rotation_through_walls") @SettingId("rotation_through_walls") private final BooleanValue rotationThroughWalls =
+            new BooleanValue("killauraRotationThroughWalls", false).visibleWhen(this::usesRotationSettings);
     private final ClickScheduler clicker = new ClickScheduler(cpsMin.get(), cpsMax.get());
     private final PointTracker pointTracker = new PointTracker();
-    @CommonSetting("rotation.lazy_aim.enabled") private final BooleanValue lazyAimEnabled =
-            visibleWhen(bool("lazyAimEnabled", "lazy_aim_enabled", false), this::usesRotationSettings);
-    @CommonSetting("rotation.lazy_aim.threshold") private final NumberValue<Float> lazyAimThreshold =
-            visibleWhen(num("lazyAimThreshold", "lazy_aim_threshold", 1.8f, 0.1f, 10.0f), () -> usesRotationSettings() && lazyAimEnabled.get());
-    @CommonSetting("rotation.lazy_aim.follow_factor") private final NumberValue<Float> lazyAimFollowFactor =
-            visibleWhen(num("lazyAimFollowFactor", "lazy_aim_follow_factor", 0.65f, 0.1f, 2.0f), () -> usesRotationSettings() && lazyAimEnabled.get());
+    @CommonSetting("rotation.lazy_aim.enabled") @SettingId("lazy_aim_enabled") private final BooleanValue lazyAimEnabled =
+            new BooleanValue("lazyAimEnabled", false).visibleWhen(this::usesRotationSettings);
+    @CommonSetting("rotation.lazy_aim.threshold") @SettingId("lazy_aim_threshold") private final NumberValue<Float> lazyAimThreshold =
+            new NumberValue<Float>("lazyAimThreshold", 1.8f, 0.1f, 10.0f).visibleWhen(() -> usesRotationSettings() && lazyAimEnabled.get());
+    @CommonSetting("rotation.lazy_aim.follow_factor") @SettingId("lazy_aim_follow_factor") private final NumberValue<Float> lazyAimFollowFactor =
+            new NumberValue<Float>("lazyAimFollowFactor", 0.65f, 0.1f, 2.0f).visibleWhen(() -> usesRotationSettings() && lazyAimEnabled.get());
     private final LazyAimProcessor lazyAimProcessor = new LazyAimProcessor(lazyAimThreshold, lazyAimFollowFactor);
-    @CommonSetting("rotation.shake_aim.enabled") private final BooleanValue shakeAimEnabled =
-            visibleWhen(bool("shakeAimEnabled", "shake_aim_enabled", false), this::usesRotationSettings);
-    @CommonSetting("rotation.shake_aim.yaw_amplitude") private final NumberValue<Float> shakeAimYawAmplitude =
-            visibleWhen(num("shakeAimYawAmplitude", "shake_aim_yaw_amplitude", 0.6f, 0.0f, 5.0f), () -> usesRotationSettings() && shakeAimEnabled.get());
-    @CommonSetting("rotation.shake_aim.pitch_amplitude") private final NumberValue<Float> shakeAimPitchAmplitude =
-            visibleWhen(num("shakeAimPitchAmplitude", "shake_aim_pitch_amplitude", 0.3f, 0.0f, 3.0f), () -> usesRotationSettings() && shakeAimEnabled.get());
-    @CommonSetting("rotation.shake_aim.speed") private final NumberValue<Float> shakeAimSpeed =
-            visibleWhen(num("shakeAimSpeed", "shake_aim_speed", 0.25f, 0.01f, 2.0f), () -> usesRotationSettings() && shakeAimEnabled.get());
+    @CommonSetting("rotation.shake_aim.enabled") @SettingId("shake_aim_enabled") private final BooleanValue shakeAimEnabled =
+            new BooleanValue("shakeAimEnabled", false).visibleWhen(this::usesRotationSettings);
+    @CommonSetting("rotation.shake_aim.yaw_amplitude") @SettingId("shake_aim_yaw_amplitude") private final NumberValue<Float> shakeAimYawAmplitude =
+            new NumberValue<Float>("shakeAimYawAmplitude", 0.6f, 0.0f, 5.0f).visibleWhen(() -> usesRotationSettings() && shakeAimEnabled.get());
+    @CommonSetting("rotation.shake_aim.pitch_amplitude") @SettingId("shake_aim_pitch_amplitude") private final NumberValue<Float> shakeAimPitchAmplitude =
+            new NumberValue<Float>("shakeAimPitchAmplitude", 0.3f, 0.0f, 3.0f).visibleWhen(() -> usesRotationSettings() && shakeAimEnabled.get());
+    @CommonSetting("rotation.shake_aim.speed") @SettingId("shake_aim_speed") private final NumberValue<Float> shakeAimSpeed =
+            new NumberValue<Float>("shakeAimSpeed", 0.25f, 0.01f, 2.0f).visibleWhen(() -> usesRotationSettings() && shakeAimEnabled.get());
     private final ShakeAimProcessor shakeAimProcessor = new ShakeAimProcessor(
             shakeAimYawAmplitude, shakeAimPitchAmplitude, shakeAimSpeed
     );
-    private final TargetFilterValue toggles =
-            targetFilters("killaura_toggles", "toggles", targetFilterDefaults());
+    @CommonSetting("target") @SettingId("toggles") private final TargetFilterValue toggles =
+            targetFilterDefaults().build("killaura_toggles");
     private final SpookyAngleSmooth spookySmooth = new SpookyAngleSmooth();
     private LivingEntity currentTarget;
     private Vec3 lastAimPoint;

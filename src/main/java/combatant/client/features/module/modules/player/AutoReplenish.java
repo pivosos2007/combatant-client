@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.player;
 
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.features.module.Module;
@@ -40,16 +41,13 @@ public final class AutoReplenish extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final NumberValue<Integer> threshold = num("autoReplenishThreshold", "threshold", 16, 1, 63);
-    private final NumberValue<Integer> delayTicks = num("autoReplenishDelayTicks", "delay_ticks", 2, 1, 20);
-    private final BooleanValue refillEmpty = bool("autoReplenishRefillEmpty", "refill_empty", true);
-    private final BooleanValue stockPotions = bool("autoReplenishStockPotions", "stock_potions", false);
-    private final BooleanValue stockSoups = visibleWhen(
-            bool("autoReplenishStockSoups", "stock_soups", false), stockPotions::get);
-    private final NumberValue<Integer> potionTarget = visibleWhen(
-            num("autoReplenishPotionTarget", "potion_target", 4, 1, 9), stockPotions::get);
-    private final BooleanValue potionOnlyEmpty = visibleWhen(
-            bool("autoReplenishPotionOnlyEmpty", "potion_only_empty", true), stockPotions::get);
+    @SettingId("threshold") private final NumberValue<Integer> threshold = new NumberValue<Integer>("autoReplenishThreshold", 16, 1, 63);
+    @SettingId("delay_ticks") private final NumberValue<Integer> delayTicks = new NumberValue<Integer>("autoReplenishDelayTicks", 2, 1, 20);
+    @SettingId("refill_empty") private final BooleanValue refillEmpty = new BooleanValue("autoReplenishRefillEmpty", true);
+    @SettingId("stock_potions") private final BooleanValue stockPotions = new BooleanValue("autoReplenishStockPotions", false);
+    @SettingId("stock_soups") private final BooleanValue stockSoups = new BooleanValue("autoReplenishStockSoups", false).visibleWhen(stockPotions::get);
+    @SettingId("potion_target") private final NumberValue<Integer> potionTarget = new NumberValue<Integer>("autoReplenishPotionTarget", 4, 1, 9).visibleWhen(stockPotions::get);
+    @SettingId("potion_only_empty") private final BooleanValue potionOnlyEmpty = new BooleanValue("autoReplenishPotionOnlyEmpty", true).visibleWhen(stockPotions::get);
 
     private final ItemStack[] lastHotbar = new ItemStack[9];
     private ClientLevel level;
