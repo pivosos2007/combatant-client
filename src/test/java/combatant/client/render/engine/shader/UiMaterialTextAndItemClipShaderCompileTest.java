@@ -79,6 +79,11 @@ final class UiMaterialTextAndItemClipShaderCompileTest {
                             shaderc_vertex_shader, vulkan);
                     compile(resources, compiler, options, nativeId("clip_text_outline.vert"),
                             shaderc_vertex_shader, vulkan);
+                    Identifier glassVertId = nativeId("clip_glass.vert");
+                    assertFalse(CombatantShaderSources.load(resources, glassVertId).contains("#ifdef VULKAN"),
+                            glassVertId + " must not contain a Vulkan Y-flip branch");
+                    compile(resources, compiler, options, glassVertId,
+                            shaderc_vertex_shader, vulkan);
                     for (String transport : new String[]{"storage", "sampled"}) {
                         for (String family : new String[]{"rounded", "rounded_glow", "colored",
                                 "text_bitmap", "text_mask", "text_msdf", "text_outline"}) {

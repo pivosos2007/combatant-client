@@ -12,13 +12,14 @@ import com.mojang.renderpearl.backend.api.RenderPassBackend;
 import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
+import com.mojang.renderpearl.backend.vulkan.VulkanRenderPass;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.gen.Invoker;
 import org.spongepowered.asm.mixin.gen.Accessor;
 import combatant.client.mixininterface.IVulkanCommandEncoderAccess;
 import org.lwjgl.vulkan.VkRenderingInfo;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
@@ -30,8 +31,8 @@ import combatant.client.render.engine.rhi.backend.vulkan.util.VulkanUploadAlignm
 
 @Mixin(VulkanCommandEncoder.class)
 public abstract class VulkanCommandEncoderMixin implements IVulkanCommandEncoderAccess {
-    @Unique
-    private boolean combatant$renderPassActive;
+    @Shadow
+    private VulkanRenderPass currentRenderPass;
 
     @ModifyArg(
             method = "writeToTexture",
@@ -48,7 +49,7 @@ public abstract class VulkanCommandEncoderMixin implements IVulkanCommandEncoder
 
     @Override
     public boolean combatant$renderPassActive() {
-        return combatant$renderPassActive;
+        return currentRenderPass != null;
     }
 
     @Override
@@ -63,11 +64,6 @@ public abstract class VulkanCommandEncoderMixin implements IVulkanCommandEncoder
     private void combatant$beginVulkanRenderPassState(RenderPassDescriptor descriptor, CallbackInfoReturnable<RenderPassBackend> cir) {
         VulkanMsaaResolveBridge.beginRenderPass();
         VulkanRenderStateBridge.beginRenderPass(descriptor);
-    }
-
-    @Inject(method = "createRenderPass", at = @At("RETURN"))
-    private void combatant$markRenderPassActive(RenderPassDescriptor descriptor, CallbackInfoReturnable<RenderPassBackend> cir) {
-        combatant$renderPassActive = cir.getReturnValue() != null;
     }
 
 
@@ -94,7 +90,6 @@ public abstract class VulkanCommandEncoderMixin implements IVulkanCommandEncoder
 
     @Inject(method = "submitRenderPass", at = @At("TAIL"))
     private void combatant$endVulkanRenderPassState(CallbackInfo ci) {
-        combatant$renderPassActive = false;
         VulkanMsaaResolveBridge.finishRenderPass();
         VulkanRenderStateBridge.endRenderPass();
     }

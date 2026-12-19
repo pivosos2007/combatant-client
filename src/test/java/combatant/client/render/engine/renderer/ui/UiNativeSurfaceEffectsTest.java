@@ -6,6 +6,7 @@
  */
 package combatant.client.render.engine.renderer.ui;
 
+import combatant.client.mixininterface.IVulkanCommandEncoderAccess;
 import combatant.client.render.engine.rhi.resource.NativeMeshPipelineCache;
 import combatant.client.render.engine.rhi.shader.AdvancedCullMode;
 import combatant.client.render.engine.rhi.shader.AdvancedShaderBackend;
@@ -21,6 +22,22 @@ import static combatant.client.render.engine.renderer.ui.UiNativeClip.Family.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class UiNativeSurfaceEffectsTest {
+    @Test
+    void mojangRenderPassActiveGuardTracksEncoderState() {
+        var active = (IVulkanCommandEncoderAccess) Proxy.newProxyInstance(
+                IVulkanCommandEncoderAccess.class.getClassLoader(),
+                new Class<?>[]{IVulkanCommandEncoderAccess.class},
+                (proxy, method, args) -> method.getName().equals("combatant$renderPassActive"));
+        var inactive = (IVulkanCommandEncoderAccess) Proxy.newProxyInstance(
+                IVulkanCommandEncoderAccess.class.getClassLoader(),
+                new Class<?>[]{IVulkanCommandEncoderAccess.class},
+                (proxy, method, args) -> false);
+        assertTrue(UiNativeClip.isMojangRenderPassActive(active));
+        assertFalse(UiNativeClip.isMojangRenderPassActive(inactive));
+        assertFalse(UiNativeClip.isMojangRenderPassActive(new Object()));
+        assertFalse(UiNativeClip.isMojangRenderPassActive(null));
+    }
+
     @Test
     void allNativeClipFamiliesDisableBackFaceCulling() {
         for (var family : UiNativeClip.Family.values()) {

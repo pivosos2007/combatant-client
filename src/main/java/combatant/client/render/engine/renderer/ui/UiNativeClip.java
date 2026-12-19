@@ -280,6 +280,7 @@ final class UiNativeClip {
     static boolean appendBatch(CombatantRhi rhi, DrawBatch batch, GpuTextureView color, GpuTextureView underlay,
                                GlobalScissorState.Snapshot appliedScissor,
                                List<RhiGraphicsCommand> primary, List<RhiGraphicsCommand> replays) {
+        if (mojangVulkanRenderPassActive()) return false;
         Family family;
         if (batch.type == UiBatchDescriptors.TEXTURED) family = Family.TEXTURED;
         else if (batch.type == UiBatchDescriptors.TEXTURED_SHAPE) family = Family.TEXTURED_SHAPE;
@@ -392,6 +393,7 @@ final class UiNativeClip {
     static boolean appendText(CombatantRhi rhi, TextBatch batch, GpuTextureView color, GpuTextureView underlay,
                               GlobalScissorState.Snapshot appliedScissor,
                               List<RhiGraphicsCommand> primary, List<RhiGraphicsCommand> replays) {
+        if (mojangVulkanRenderPassActive()) return false;
         if (batch.font == null || batch.placement == null || !batch.placement.screenLike()) return false;
         RenderPipeline pipeline = batch.pipeline;
         Family family;
@@ -558,8 +560,23 @@ final class UiNativeClip {
 
     static boolean supportsNativeClip(CombatantRhi rhi) {
         if (rhi == null || rhi.advancedShaders() == AdvancedShaderBackend.UNSUPPORTED) return false;
+        if (mojangVulkanRenderPassActive()) return false;
         var caps = rhi.capabilities();
         return vulkan(caps) || glslAtLeast(caps.glslVersion(), 420);
+    }
+
+    static boolean mojangVulkanRenderPassActive() {
+        if (!combatant.client.render.engine.rhi.backend.vulkan.util.VulkanRenderStateBridge.vulkanBackendActive()) {
+            return false;
+        }
+        var device = com.mojang.blaze3d.systems.RenderSystem.tryGetDevice();
+        if (device == null) return false;
+        return isMojangRenderPassActive(device.createCommandEncoder());
+    }
+
+    static boolean isMojangRenderPassActive(Object commandEncoder) {
+        return commandEncoder instanceof combatant.client.mixininterface.IVulkanCommandEncoderAccess access
+                && access.combatant$renderPassActive();
     }
 
     static boolean supportsNativeStorage(CombatantRhi rhi) {
