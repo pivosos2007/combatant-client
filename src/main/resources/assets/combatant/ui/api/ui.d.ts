@@ -1311,3 +1311,33 @@ export type UiComponentModule<P extends object = Record<string, unknown>> = {
   meta?: Record<string, unknown>;
   render: UiRenderFunction<P>;
 };
+
+/** @internal Shared validation for sparse native flex factors. */
+export declare function normalizeFlexFactor(key: string, value: number | null | undefined): number | null | undefined;
+/** @internal Shared flex-basis normalization for node and layout authoring. */
+export declare function normalizeFlexBasis(value: UiInlineStyle["flexBasis"]): UiInlineStyle["flexBasis"];
+/** @internal Shared validation for sparse size, bounds and ratio authoring. */
+export declare function normalizeLayoutExtent(
+  key: "width" | "height" | "minWidth" | "minHeight" | "maxWidth" | "maxHeight" | "aspectRatio",
+  value: number | string | null | undefined
+): number | string | null | undefined;
+/** @internal Canonical scalar Grid wire field normalization shared with layout helpers. */
+export declare function normalizeGridValue(
+  key: "gridTemplateColumns" | "gridTemplateRows" | "gridRow" | "gridColumn" | "rowSpan" | "columnSpan",
+  value: number | string | null | undefined
+): number | string | null | undefined;
+/** @internal Attaches a library-owned authoring invariant to a normalized root, not a native capability. */
+export declare function guardComponentRoot<N extends UiNode, E>(
+  node: N, validate: (node: N, expected: E) => void, expected: E,
+  validateStyle?: (node: N, expected: E) => void
+): N;
+/** @internal Adds an invariant to a returned kit root without discarding its existing guard. */
+export declare function extendComponentRootGuard<N extends UiNode, E>(
+  node: N, validate: (node: N, expected: E) => void, expected: E
+): N;
+/** @internal Exact authored base key for a component with a direct native root. */
+export declare function componentBaseKey<P extends object, S extends string>(
+  component: UiSemanticComponent<P, S>, localKey?: string
+): string;
+/** @internal Tests a returned root's retained semantic chain, not descendants or key text. */
+export declare function hasNestedComponentType(node: UiNode, outerKey: string, type: string): boolean;

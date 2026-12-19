@@ -340,6 +340,11 @@ interface ArrayBufferConstructor {
   readonly prototype: ArrayBuffer;
 }
 declare var ArrayBuffer: ArrayBufferConstructor;
+interface Float32Array {
+  readonly length: number;
+  [index: number]: number;
+  set(array: ArrayLike<number>, offset?: number): void;
+}
 
 interface Set<T> {
   readonly size: number;
