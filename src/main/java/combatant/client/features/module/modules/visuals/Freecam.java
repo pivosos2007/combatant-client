@@ -67,6 +67,10 @@ public class Freecam extends Module {
         setDefaultBind("F4");
     }
 
+    public static net.minecraft.world.entity.player.Input sanitizeCameraInput() {
+        return new net.minecraft.world.entity.player.Input(false, false, false, false, false, false, false);
+    }
+
     public boolean isCameraInput() {
         return cameraInput;
     }
@@ -80,6 +84,7 @@ public class Freecam extends Module {
             return;
         }
 
+        cameraInput = true;
         speedScale = 1.0;
         prevPerspective = mc.options.getCameraType();
         mc.options.setCameraType(CameraType.FIRST_PERSON);

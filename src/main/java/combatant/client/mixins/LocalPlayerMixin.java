@@ -317,15 +317,7 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
 
         ((InputAccessor) this.input).setMovementVector(Vec2.ZERO);
 
-        boolean sneak = false;
-        boolean sprint = this.input.keyPresses.sprint();
-
-        this.input.keyPresses = new Input(
-                false, false, false, false,
-                false,
-                sneak,
-                sprint
-        );
+        this.input.keyPresses = Freecam.sanitizeCameraInput();
     }
 
     @Inject(
@@ -469,14 +461,7 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
 
     @Unique
     private boolean shouldFreezeNow() {
-        if (combatant$moduleFreezeRequested()) return true;
-        Freecam freecam = Modules.get(Freecam.class);
-        if (freecam == null || !freecam.freezePlayer() || !freecam.isCameraInput()) return false;
-        // Freecam keeps sending movement packets, so the server simulates every tick. Hold the player only where
-        // vanilla physics holds it too (standing with no horizontal motion), never in mid-air or mid-slide.
-        LocalPlayer self = (LocalPlayer) (Object) this;
-        Vec3 motion = self.getDeltaMovement();
-        return frozen || (self.onGround() && motion.x == 0.0 && motion.z == 0.0);
+        return combatant$moduleFreezeRequested();
     }
 
     /**

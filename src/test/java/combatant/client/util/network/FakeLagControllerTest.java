@@ -7,9 +7,12 @@
 
 package combatant.client.util.network;
 
+import combatant.client.events.impl.BlinkPacketEvent;
 import net.minecraft.network.protocol.common.ServerboundKeepAlivePacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.network.protocol.game.ClientboundSetHealthPacket;
+import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
+import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
@@ -59,5 +62,28 @@ class FakeLagControllerTest {
         FakeLagController.Config zero = new FakeLagController.Config(
                 2.0, 5.0, 0, 0, 250, FakeLagController.Mode.CONSTANT, EnumSet.noneOf(FakeLagController.FlushOn.class));
         assertEquals(0L, FakeLagController.randomDelay(zero));
+    }
+
+    @Test
+    void disabledControllerDoesNotFlushBlinkOnIncomingSafetyPackets() {
+        FakeLagController controller = new FakeLagController();
+        controller.setEnabled(false);
+        BlinkManager.INSTANCE.enqueueForTest(new PacketSnapshot(new ServerboundKeepAlivePacket(99L), TransferOrigin.OUTGOING, 0L));
+        int before = BlinkManager.INSTANCE.queueSizeForTest();
+        try {
+            controller.onBlinkPacket(new BlinkPacketEvent(
+                    new ClientboundSetHealthPacket(20.0f, 20, 5.0f), TransferOrigin.INCOMING));
+            assertEquals(before, BlinkManager.INSTANCE.queueSizeForTest(),
+                    "Disabled FakeLagController must not flush BlinkManager's outgoing queue");
+        } finally {
+            BlinkManager.INSTANCE.flush(TransferOrigin.OUTGOING);
+        }
+    }
+
+    @Test
+    void orderingSensitiveOutgoingPacketsAreDetectedForRecoilFlush() {
+        assertTrue(FakeLagController.isOrderingSensitiveOutgoingPacket(new ServerboundContainerClosePacket(0)));
+        assertTrue(FakeLagController.isOrderingSensitiveOutgoingPacket(new ServerboundSetCarriedItemPacket(1)));
+        assertFalse(FakeLagController.isOrderingSensitiveOutgoingPacket(new ServerboundKeepAlivePacket(1L)));
     }
 }

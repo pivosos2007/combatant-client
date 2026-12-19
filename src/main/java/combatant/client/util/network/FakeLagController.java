@@ -171,23 +171,28 @@ public final class FakeLagController {
         return false;
     }
 
+    static boolean isOrderingSensitiveOutgoingPacket(Packet<?> packet) {
+        return packet instanceof ServerboundContainerClickPacket
+                || packet instanceof ServerboundContainerClosePacket
+                || packet instanceof ServerboundSetCarriedItemPacket
+                || packet instanceof ServerboundPlayerCommandPacket;
+    }
+
     @EventHandler
     public void onBlinkPacket(BlinkPacketEvent event) {
-        if (event == null) {
+        if (event == null || !enabled) {
             return;
         }
 
         long now = System.currentTimeMillis();
         Packet<?> packet = event.getPacket();
         if (event.getOrigin() == TransferOrigin.INCOMING) {
-            // Safety recoil must fire even while this controller is disabled or no
-            // player is loaded; outgoing delay owned by Blink may still be holding packets.
             Minecraft mcIn = Minecraft.getInstance();
             LocalPlayer playerIn = mcIn != null ? mcIn.player : null;
             handleIncomingSafetyPacket(packet, playerIn != null ? playerIn.getId() : null, BlinkManager.INSTANCE, now);
             return;
         }
-        if (!enabled || event.getOrigin() != TransferOrigin.OUTGOING) {
+        if (event.getOrigin() != TransferOrigin.OUTGOING) {
             return;
         }
 
@@ -206,7 +211,9 @@ public final class FakeLagController {
             return;
         }
 
-        if (config.flushOn().stream().anyMatch(flushOn -> flushOn.test(packet)) || shouldPassOnSafetyPacket(packet, player)) {
+        if (config.flushOn().stream().anyMatch(flushOn -> flushOn.test(packet))
+                || shouldPassOnSafetyPacket(packet, player)
+                || isOrderingSensitiveOutgoingPacket(packet)) {
             recoilUntilMs = now + Math.max(0L, config.recoilTimeMs());
             return;
         }
