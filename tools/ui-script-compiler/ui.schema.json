@@ -1268,6 +1268,24 @@
     "bool": {"valueType": "boolean", "range": false, "units": ["VALUE"]}
   },
   "materialLightingSources": ["NONE", "CAPTURED_SCENE", "CURRENT_TARGET"],
+  "surfaceMaterials": {
+    "pathSegment": [
+      {"key": "key", "type": "string", "doc": ["Stable reconciliation key of the node on the exact owner path."]},
+      {"key": "type", "type": "UiNodeType", "doc": ["Exact lower-case native node kind on the owner path."]}
+    ],
+    "revisionType": "UiInt64",
+    "materialType": "UiMaterialMetadata"
+  },
+  "renderContext": [
+    {"key": "frame", "type": "UiInt64", "doc": ["Exact host frame counter (i64)."]},
+    {"key": "time", "type": "number", "doc": ["Host time value in seconds."]},
+    {"key": "delta", "type": "number", "doc": ["Delta time in seconds."]},
+    {"key": "width", "type": "number", "doc": ["Host surface width in logical UI units."]},
+    {"key": "height", "type": "number", "doc": ["Host surface height in logical UI units."]},
+    {"key": "props", "type": "UiSnapshot<P>", "doc": ["Detached plain snapshot props; treat recursively as read-only."]},
+    {"key": "surfaceMaterials", "type": "UiSurfaceMaterials", "optional": true,
+      "doc": ["Detached owner material metadata for this exact grant revision; distinct from any same-named props field. Absent on ordinary contexts; an explicitly bound empty grant set is present with entries: []. Informational only: never a resource handle, grant, capability or native override. Mutation affects only this invocation."]}
+  ],
   "mountedScalar": {
     "units": ["scalar", "px", "rad", "s"],
     "destinations": {"runtimeOpacity": "scalar", "intrinsicWidth": "px", "intrinsicHeight": "px"},

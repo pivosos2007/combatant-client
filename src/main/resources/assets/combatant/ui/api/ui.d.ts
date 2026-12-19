@@ -446,6 +446,46 @@ export type UiMaterialMetadata = Readonly<{
   parameters: readonly UiMaterialParameterMetadata[];
   defaultInputs: Readonly<{ lighting: "NONE" | "CAPTURED_SCENE" | "CURRENT_TARGET"; explicitBackdrop: boolean; materialTexture: boolean }>;
 }>;
+
+/** Exact node identity segment on the owner path; never a joined string or child index. */
+export type UiSurfaceMaterialPathSegment = Readonly<{
+  /** Stable reconciliation key of the node on the exact owner path. */
+  key: string;
+  /** Exact lower-case native node kind on the owner path. */
+  type: UiNodeType;
+}>;
+/** One owner-admitted material description; informational metadata only. */
+export type UiSurfaceMaterialEntry = Readonly<{
+  /** Root-to-node path including the root, preserving exact keys and native node kinds. */
+  path: readonly UiSurfaceMaterialPathSegment[];
+  /** Detached metadata from the current native definition; not a definition handle, lease or permission. */
+  material: UiMaterialMetadata;
+}>;
+/** Detached surface material metadata for one owner grant revision; never a resource grant. */
+export type UiSurfaceMaterials = Readonly<{
+  /** Exact positive owner revision (i64); values outside the safe integer range decode as bigint. */
+  revision: UiInt64;
+  /** Empty for an explicitly bound empty grant set; ordinary contexts omit surfaceMaterials entirely. */
+  entries: readonly UiSurfaceMaterialEntry[];
+}>;
+
+/** Per-render host inputs. Snapshot mutation is not a host state write or a mounted subscription. */
+export type UiRenderContext<P extends object = Record<string, unknown>> = Readonly<{
+  /** Exact host frame counter (i64). */
+  frame: UiInt64;
+  /** Host time value in seconds. */
+  time: number;
+  /** Delta time in seconds. */
+  delta: number;
+  /** Host surface width in logical UI units. */
+  width: number;
+  /** Host surface height in logical UI units. */
+  height: number;
+  /** Detached plain snapshot props; treat recursively as read-only. */
+  props: UiSnapshot<P>;
+  /** Detached owner material metadata for this exact grant revision; distinct from any same-named props field. Absent on ordinary contexts; an explicitly bound empty grant set is present with entries: []. Informational only: never a resource handle, grant, capability or native override. Mutation affects only this invocation. */
+  surfaceMaterials?: UiSurfaceMaterials;
+}>;
 // END GENERATED UI CONTRACT
 
 /** Asset kind name passed to UiAssetResolver and UiAssetRegistry. */
@@ -1343,22 +1383,6 @@ export type UiSnapshotValue = null | undefined | boolean | number | bigint | str
 /** A readonly view of authored snapshot fields, retaining tuple/union/optional information. */
 export type UiSnapshot<T> = T extends (...args: never[]) => unknown ? never
   : T extends object ? { readonly [K in keyof T]: UiSnapshot<T[K]> } : T;
-
-/** Per-render host inputs. Snapshot mutation is not a host state write or a mounted subscription. */
-export type UiRenderContext<P extends object = Record<string, unknown>> = Readonly<{
-  /** Exact host frame counter (i64). */
-  frame: UiInt64;
-  /** Host time value in seconds. */
-  time: number;
-  /** Delta time in seconds. */
-  delta: number;
-  /** Host surface width in logical UI units. */
-  width: number;
-  /** Host surface height in logical UI units. */
-  height: number;
-  /** Detached plain snapshot props; treat recursively as read-only. */
-  props: UiSnapshot<P>;
-}>;
 
 /** Synchronous script render function. Use ui.fragment to lower non-array iterables. */
 export type UiRenderFunction<P extends object = Record<string, unknown>> =
