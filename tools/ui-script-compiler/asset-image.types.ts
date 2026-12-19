@@ -16,13 +16,16 @@ const fallback: UiNode | string = assetImage.present(request, metadata, undefine
   const state: 'pending' | 'absent' | 'failed' | undefined = view?.availability;
   return `${state}:${width}`;
 });
+const head: UiNode = assetImage.present(request, metadata, {secondLayer:false, tint:'#FF123456'});
 // @ts-expect-error Raw texture handles are not image options.
 assetImage.present(request, metadata, {texture: 1});
+// @ts-expect-error Player-head second layer is a boolean switch.
+assetImage.present(request, metadata, {secondLayer:'yes'});
 // @ts-expect-error Unsupported sampling policy.
 assetImage.present(request, metadata, {sampling:'anisotropic'});
 // @ts-expect-error Alpha masking is boolean.
 assetImage.present(request, metadata, {alphaMask:1});
-void image; void fallback;
+void image; void fallback; void head;
 
 const gradient = paint.linear('#ffffff','#000000',45);
 assetImage.present(request,metadata,{alphaMask:true,gradient});
