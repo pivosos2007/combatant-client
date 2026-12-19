@@ -38,7 +38,7 @@ public final class BindCommand implements ClientCommand {
         }
         String key = ctx.arg(1);
         if (key == null) {
-            CommandOutput.send(module.getDisplayName() + " bind: " + module.toggleBind().get());
+            CommandOutput.send(module.getDisplayName() + " bind: " + module.toggleBind().serialized());
             return true;
         }
         String normalized = key.trim().toUpperCase(Locale.ROOT);
@@ -46,8 +46,9 @@ public final class BindCommand implements ClientCommand {
             CommandOutput.error("Unknown key or combo: " + key);
             return true;
         }
-        String serialized = InputKeyCatalog.serializeChord(InputKeyCatalog.parseChord(normalized).keys());
-        var result = module.toggleBind().set(serialized);
+        var chord = InputKeyCatalog.parseValidChord(normalized);
+        String serialized = InputKeyCatalog.serializeChord(chord.keys());
+        var result = module.toggleBind().set(chord);
         if (result.isRejected()) {
             CommandOutput.error("Could not bind " + module.getDisplayName() + ": " + result.reason());
             return true;
@@ -100,7 +101,7 @@ public final class BindCommand implements ClientCommand {
         }
         CommandOutput.send("Module binds: " + bound.size());
         for (Module module : bound) {
-            CommandOutput.send(module.getDisplayName() + " — " + module.toggleBind().get());
+            CommandOutput.send(module.getDisplayName() + " — " + module.toggleBind().serialized());
         }
     }
 }

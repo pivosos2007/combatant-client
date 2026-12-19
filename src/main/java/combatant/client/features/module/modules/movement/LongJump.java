@@ -151,7 +151,7 @@ public final class LongJump extends Module {
     }
 
     private boolean hasLaunchInput() {
-        return activation.get() == Activation.AUTO || !"NONE".equalsIgnoreCase(launchKey.get());
+        return activation.get() == Activation.AUTO || !launchKey.isNone();
     }
 
     /** A jump is not an attempt to use every installed boost. Only inspect relevant context. */

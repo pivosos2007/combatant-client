@@ -14,7 +14,6 @@ import combatant.client.config.model.Reason;
 import combatant.client.util.combat.protocol.CombatProtocolHeuristicSource;
 import combatant.client.config.values.*;
 import combatant.client.input.CombatantInput;
-import combatant.client.input.InputScope;
 import combatant.client.runtime.RuntimeGate;
 import combatant.client.runtime.error.ErrorHandler;
 import combatant.client.runtime.error.FailureIsolation;
@@ -677,7 +676,10 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
     }
 
     public void setDefaultBind(String keyName) {
-        toggleBind.set(keyName);
+        try {
+            toggleBind.set(combatant.client.input.InputKeyCatalog.parseValidChord(keyName));
+        } catch (IllegalArgumentException ignored) {
+        }
     }
 
     public boolean isShownInModuleList() {

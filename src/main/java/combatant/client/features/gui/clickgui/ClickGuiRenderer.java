@@ -26,6 +26,7 @@ import combatant.client.features.gui.preview.HudPreviewHost;
 import combatant.client.features.module.ModuleManager;
 import combatant.client.features.module.modules.misc.ClickGui;
 import combatant.client.input.InputAction;
+import combatant.client.input.InputChord;
 import combatant.client.input.InputKey;
 import combatant.client.input.InputKeyCatalog;
 import combatant.client.input.InputKeys;
@@ -498,7 +499,7 @@ public enum ClickGuiRenderer {
         if (waitingForKey) {
 
             if (key == InputKeys.ESCAPE) {
-                submitKeySelection((String) null);
+                submitKeySelection(InputChord.EMPTY);
                 finishKeyBind();
                 return true;
             }
@@ -1262,16 +1263,12 @@ public enum ClickGuiRenderer {
     }
 
     private static void submitKeySelection(Set<InputKey> keys) {
-        if (keys == null || keys.isEmpty()) {
-            submitKeySelection((String) null);
-            return;
-        }
-        submitKeySelection(InputKeyCatalog.serializeChord(keys));
+        submitKeySelection(keys == null || keys.isEmpty() ? InputChord.EMPTY : new InputChord(List.copyOf(keys)));
     }
 
-    private static void submitKeySelection(String combo) {
+    private static void submitKeySelection(InputChord chord) {
         if (keyBindOwner instanceof KeyBindSetting ks) {
-            ks.onKeySelected(combo);
+            ks.onKeySelected(chord);
         }
     }
 

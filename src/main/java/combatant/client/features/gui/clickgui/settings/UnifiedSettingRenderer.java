@@ -2251,7 +2251,7 @@ enum UnifiedSettingRenderer {
         UnifiedSettingsSkin.syncTheme();
         KeyBindSetting.UiState ui = setting.ui();
         String pending = ClickGuiRenderer.getPendingBindDisplay();
-        String display = ui.waiting ? (pending == null ? "..." : pending) : setting.getValue().get();
+        String display = ui.waiting ? (pending == null ? "..." : pending) : setting.getValue().serialized();
         String modeText = setting.mode() == null ? null : (setting.mode() == BindMode.HOLD ? "Hold" : "Press");
         if (modern()) {
             renderModernBindBase(setting, display, modeText, ui.waiting, x, y, w, mx, my, ui);
@@ -2273,7 +2273,7 @@ enum UnifiedSettingRenderer {
     static float getHeight(KeyBindSetting setting) {
         if (modern()) return UnifiedSettingsSkin.rowHeight();
         String modeText = setting.mode() == null ? null : (setting.mode() == BindMode.HOLD ? "Hold" : "Press");
-        return bindHeight(setting.ui().lastW, setting.getDisplayName(), setting.getValue().get(), modeText);
+        return bindHeight(setting.ui().lastW, setting.getDisplayName(), setting.getValue().serialized(), modeText);
     }
 
     private static void renderModernBindBase(Setting setting, String display, String modeText, boolean waiting,

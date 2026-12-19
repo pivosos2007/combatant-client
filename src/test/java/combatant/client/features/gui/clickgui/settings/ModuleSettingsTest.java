@@ -152,8 +152,8 @@ final class ModuleSettingsTest {
                     "probe_action", "V"
             ));
             assertEquals(Boolean.TRUE, module.getConfigValue("testPresentationFlag").get());
-            assertEquals("R", module.toggleBind().get());
-            assertEquals("V", module.action.get());
+            assertEquals("R", module.toggleBind().serialized());
+            assertEquals("V", module.action.serialized());
         } finally {
             for (ActionBind bind : module.getActionBinds()) bind.detach();
             module.toggleBind().detach();

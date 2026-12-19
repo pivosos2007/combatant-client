@@ -7,10 +7,12 @@
 
 package combatant.client.features.gui.clickgui.settings;
 
+import combatant.client.config.model.MutationResult;
 import combatant.client.config.values.ActionBind;
 import combatant.client.config.values.BindMode;
 import combatant.client.config.values.KeyBindValue;
 import combatant.client.features.gui.clickgui.sound.GuiSound;
+import combatant.client.input.InputChord;
 
 /**
  * Presentation-only bind row. All registry sync lives in ActionBind;
@@ -44,13 +46,8 @@ public class KeyBindSetting extends Setting {
 
     public ActionBind bind() { return bind; }
     public KeyBindValue getValue() { return bind.value(); }
-    public String get() { return bind.get(); }
     public BindMode mode() { return displayMode; }
     UiState ui() { return ui; }
-
-    public combatant.client.config.model.MutationResult setKeyByName(String name) {
-        return bind.set(name);
-    }
 
     @Override
     public String getTranslationKey() {
@@ -92,14 +89,14 @@ public class KeyBindSetting extends Setting {
         return SettingRendererBridge.getHeight(this);
     }
 
-    public void onKeySelected(String comboString) {
+    public void onKeySelected(InputChord chord) {
         boolean wasBound = !bind.value().isNone();
-        combatant.client.config.model.MutationResult result;
-        if (comboString == null || comboString.equalsIgnoreCase("NONE")) {
-            result = bind.set("NONE");
+        MutationResult result;
+        if (chord == null || chord.isEmpty()) {
+            result = bind.set(InputChord.EMPTY);
             if (result.isApplied()) GuiSound.BINDING_NULL.feedback();
         } else {
-            result = bind.set(comboString);
+            result = bind.set(chord);
             if (result.isApplied()) {
                 if (wasBound) {
                     GuiSound.BIND_RESET.feedback();

@@ -799,7 +799,7 @@ public final class BetterTooltips extends AbstractHudElement {
     }
 
     public String getShulkerPreviewBind() {
-        return shulkerPreviewHold.get();
+        return shulkerPreviewHold.serialized();
     }
 
     public int shulkerPreviewBgRgb() {

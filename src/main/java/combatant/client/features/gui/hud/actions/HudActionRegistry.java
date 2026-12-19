@@ -88,7 +88,7 @@ public final class HudActionRegistry {
                 if (state == null) continue;
                 HudAction info = action.annotation();
                 results.add(new Snapshot(module.name() + ":" + info.id(), info.label(),
-                        info.description(), bind.get(), info.icon(), state.stack(), module.isEnabled(),
+                        info.description(), bind.serialized(), info.icon(), state.stack(), module.isEnabled(),
                         state.available(), state.active(), state.aware(), state.cooldown(),
                         state.inProgress(), state.progress()));
             }

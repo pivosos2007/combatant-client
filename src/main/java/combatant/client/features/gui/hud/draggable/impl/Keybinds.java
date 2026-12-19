@@ -484,7 +484,7 @@ public final class Keybinds extends DraggableHudElement {
             String moduleIcon = iconFor(module.getCategory());
 
             if (module.toggleBind() != null && module.toggleBind().value() != null) {
-                String rawBind = module.toggleBind().get();
+                String rawBind = module.toggleBind().serialized();
                 if (rawBind != null && !rawBind.isBlank() && !"NONE".equalsIgnoreCase(rawBind)) {
                     rows.add(new Row(
                             module.name(),
@@ -498,7 +498,7 @@ public final class Keybinds extends DraggableHudElement {
 
             for (ActionBind action : module.getActionBinds()) {
                 if (action == null || !isLocalActionVisible(action)) continue;
-                String rawBind = action.get();
+                String rawBind = action.serialized();
                 if (rawBind == null || rawBind.isBlank() || "NONE".equalsIgnoreCase(rawBind)) continue;
 
                 String actionLabel = cleanActionLabel(action);

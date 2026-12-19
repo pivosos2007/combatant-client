@@ -11,6 +11,7 @@ import combatant.client.config.model.MutationResult;
 import combatant.client.config.model.Reason;
 import combatant.client.config.model.SettingFailure;
 import combatant.client.input.InputBindingRegistry;
+import combatant.client.input.InputChord;
 import combatant.client.input.InputScope;
 import combatant.client.runtime.RuntimeGate;
 import combatant.client.util.logging.DebugLog;
@@ -95,7 +96,7 @@ public final class ActionBind implements AutoCloseable {
             }
             throw new IllegalStateException("ActionBind already attached to " + this.handle.id());
         }
-        InputBindingRegistry.OwnedBinding acquired = registry.registerOwned(this, bindingId, value.chord());
+        InputBindingRegistry.OwnedBinding acquired = registry.registerOwned(this, bindingId, value.get());
         if (acquired == null) {
             DebugLog.info("[ActionBind] Binding id owned by another bind: %s", bindingId);
             return MutationResult.prohibited(Reason.of("bind.owned_by_another", bindingId));
@@ -142,7 +143,7 @@ public final class ActionBind implements AutoCloseable {
     private void sync() {
         InputBindingRegistry.OwnedBinding current = handle;
         if (current == null) return;
-        if (!current.replace(value.chord())) {
+        if (!current.replace(value.get())) {
             throw new IllegalStateException("Binding id owned by another bind: " + current.id());
         }
     }
@@ -154,7 +155,8 @@ public final class ActionBind implements AutoCloseable {
         return current != null ? current.id() : value.getName();
     }
     public String actionId() { return value.getName(); }
-    public String get() { return value.get(); }
+    public InputChord chord() { return value.get(); }
+    public String serialized() { return value.serialized(); }
     public String getName() { return value.getName(); }
     public boolean isNone() { return value.isNone(); }
 
@@ -163,13 +165,13 @@ public final class ActionBind implements AutoCloseable {
         return this;
     }
 
-    public MutationResult set(String chord) {
+    public MutationResult set(InputChord chord) {
         InputBindingRegistry.OwnedBinding current = handle;
-        if (current != null && !current.isAttached()) {
-            String canonical = null;
+        if (chord != null && current != null && !current.isAttached()) {
+            InputChord canonical = null;
             try {
                 canonical = KeyBindValue.canonical(chord);
-            } catch (IllegalArgumentException ignored) {
+            } catch (RuntimeException ignored) {
             }
             if (canonical == null || !canonical.equals(value.get())) {
                 return MutationResult.prohibited(Reason.of("bind.owned_by_another", current.id()));

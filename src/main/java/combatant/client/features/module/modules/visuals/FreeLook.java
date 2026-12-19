@@ -114,7 +114,7 @@ public final class FreeLook extends Module {
         boolean canUse = player != null
                 && mc.level != null
                 && (freecam == null || !freecam.isEnabled())
-                && !"NONE".equalsIgnoreCase(freeLookKey.get())
+                && !freeLookKey.isNone()
                 && freeLookKey.isHeld();
 
         if (canUse) {
