@@ -15,8 +15,10 @@ import combatant.client.render.engine.renderer.ui.runtime.core.UiVirtualViewport
 import combatant.client.render.engine.renderer.ui.runtime.core.UiPropLayoutDependency;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiTextRenderer;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiAlign;
+import combatant.client.render.engine.renderer.ui.runtime.style.UiAlignContent;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiDisplay;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiFlexDirection;
+import combatant.client.render.engine.renderer.ui.runtime.style.UiFlexWrap;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiJustify;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiGridTemplate;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiGridTrack;
@@ -37,6 +39,7 @@ import static combatant.client.render.engine.renderer.ui.runtime.layout.UiScroll
 public final class UiLayoutEngine {
     private final UiTextRenderer textRenderer;
     private final UiFlexAllocation flex = new UiFlexAllocation();
+    private final UiWrapLines wrapLines = new UiWrapLines();
     private final UiGridAllocation grid = new UiGridAllocation();
     private final UiGridPlacementArena gridPlacement = new UiGridPlacementArena();
     // Reused during the pre-assignment measurement batch. No recursion into assignment
@@ -100,6 +103,32 @@ public final class UiLayoutEngine {
             case END -> free;
             default -> 0.0f;
         };
+    }
+
+    private static float justifyLeading(UiJustify justify, float free, int count) {
+        if (count <= 0 || !(free > 0.0f)) return 0.0f;
+        return switch (justify) {
+            case CENTER -> free * 0.5f;
+            case END -> free;
+            case AROUND -> free / (2.0f * count);
+            case EVENLY -> free / (count + 1.0f);
+            default -> 0.0f;
+        };
+    }
+
+    private static float justifyExtraGap(UiJustify justify, float free, int count) {
+        if (count <= 1 || !(free > 0.0f)) return 0.0f;
+        return switch (justify) {
+            case BETWEEN -> free / (count - 1.0f);
+            case AROUND -> free / count;
+            case EVENLY -> free / (count + 1.0f);
+            default -> 0.0f;
+        };
+    }
+
+    private static boolean wrapsFlex(UiNode node, Flow flow) {
+        return (flow == Flow.ROW || flow == Flow.COLUMN) && node.type() != UiNodeType.VECTOR
+                && node.style().flexWrap() == UiFlexWrap.WRAP;
     }
 
     private static float absoluteRight(UiNode child) {
@@ -355,6 +384,7 @@ public final class UiLayoutEngine {
         UiVirtualViewport virtual = virtualLayout(node);
         if (virtual != null) return measureVirtual(node, virtual, fallbackTextRenderer, innerW, innerH, allocated, axes);
         if (flow == Flow.GRID) return gridLayout(node, fallbackTextRenderer, 0, 0, innerW, innerH, allocated, axes, false);
+        if (wrapsFlex(node, flow)) return measureWrappedChildren(node, fallbackTextRenderer, flow, innerW, innerH, allocated, axes);
         boolean scrollX = scrollsX(node), scrollY = scrollsY(node);
         float contentW = 0.0f;
         float contentH = 0.0f;
@@ -407,6 +437,56 @@ public final class UiLayoutEngine {
             }
         }
         return pack(contentW, contentH);
+    }
+
+    private long measureWrappedChildren(UiNode node, TextRenderer fallback,
+                                        Flow flow, float innerW, float innerH, boolean allocated, int axes) {
+        boolean row = flow == Flow.ROW;
+        boolean scrollX = scrollsX(node), scrollY = scrollsY(node);
+        UiStyle container = node.style();
+        float gap = container.gap(), lineGap = container.lineGap();
+        float capacity = row ? innerW : innerH;
+        boolean bounded = Float.isFinite(capacity);
+        float lineMain = 0.0f, lineCross = 0.0f, maxMain = 0.0f, totalCross = 0.0f;
+        int lineItems = 0, lines = 0;
+        for (UiNode child : node.children()) {
+            UiStyle style = child.style();
+            long measured = measureChild(child, fallback, flow, innerW, innerH, scrollX, scrollY, allocated, axes);
+            if (style.absolute()) continue;
+            float w = width(measured), h = height(measured);
+            if (flow == Flow.ROW) {
+                w = mainBasis(style, true, innerW, axes, w);
+                if (derivesCross(style, true, axes))
+                    h = ratioLinearCross(style, true, w, innerH, scrollY, axes);
+            } else {
+                h = mainBasis(style, false, innerH, axes, h);
+                if (derivesCross(style, false, axes))
+                    w = ratioLinearCross(style, false, h, innerW, scrollX, axes);
+            }
+            w += style.marginX();
+            h += style.marginY();
+            float main = row ? w : h, cross = row ? h : w;
+            if (lineItems > 0 && bounded && (double) lineMain + gap + main > capacity) {
+                maxMain = Math.max(maxMain, lineMain);
+                if (lines > 0) totalCross += lineGap;
+                totalCross += lineCross;
+                lines++;
+                lineMain = main;
+                lineCross = cross;
+                lineItems = 1;
+            } else {
+                if (lineItems > 0) lineMain += gap;
+                lineMain += main;
+                lineCross = Math.max(lineCross, cross);
+                lineItems++;
+            }
+        }
+        if (lineItems > 0) {
+            maxMain = Math.max(maxMain, lineMain);
+            if (lines > 0) totalCross += lineGap;
+            totalCross += lineCross;
+        }
+        return row ? pack(maxMain, totalCross) : pack(totalCross, maxMain);
     }
 
     private float measureRatioCross(UiNode node, TextRenderer fallback, Flow flow, float innerW, float innerH,
@@ -984,6 +1064,10 @@ public final class UiLayoutEngine {
 
     private void assignLinear(UiNode node, TextRenderer fallbackTextRenderer,
                               float x, float y, float viewportW, float viewportH, Flow flow, int axes) {
+        if (wrapsFlex(node, flow)) {
+            assignWrappedLinear(node, fallbackTextRenderer, x, y, viewportW, viewportH, flow, axes);
+            return;
+        }
         boolean row = flow == Flow.ROW;
         boolean scrollX = scrollsX(node), scrollY = scrollsY(node);
         int flowCount = 0;
@@ -1058,10 +1142,9 @@ public final class UiLayoutEngine {
                 node.state().setContentSize(naturalW, naturalH);
             }
             UiJustify justify = node.style().justify();
-            float cursor = (row ? x : y) + justifyOffset(justify, free);
-            float gap = justify == UiJustify.BETWEEN && flowCount > 1
-                    ? baseGap + free / (flowCount - 1) : baseGap;
-            UiAlign align = node.style().align();
+            float cursor = (row ? x : y) + justifyLeading(justify, free, flowCount);
+            float gap = baseGap + justifyExtraGap(justify, free, flowCount);
+            UiAlign containerAlign = node.style().align();
             slot = mark;
             for (UiNode child : node.children()) {
                 UiStyle style = child.style();
@@ -1072,6 +1155,7 @@ public final class UiLayoutEngine {
                 }
                 float main = flex.size(slot);
                 float crossBasis = flex.crossSize(slot++);
+                UiAlign align = style.alignSelf() != null ? style.alignSelf() : containerAlign;
                 boolean stretchCross = align == UiAlign.STRETCH && (row ? height == viewportH : width == viewportW);
                 boolean definiteAllocation = row ? width == viewportW : height == viewportH;
                 boolean ratioCross = derivesCross(style, row, axes);
@@ -1100,6 +1184,209 @@ public final class UiLayoutEngine {
         } finally {
             flex.close(mark);
         }
+    }
+
+    private void assignWrappedLinear(UiNode node, TextRenderer fallbackTextRenderer,
+                                     float x, float y, float viewportW, float viewportH, Flow flow, int axes) {
+        boolean row = flow == Flow.ROW;
+        UiStyle container = node.style();
+        boolean scrollX = scrollsX(node), scrollY = scrollsY(node);
+        float gap = container.gap(), lineGap = container.lineGap();
+        var children = node.children();
+        int flowCount = 0;
+        for (UiNode child : children) if (!child.style().absolute()) flowCount++;
+        int mark = flex.open(flowCount);
+        int lineMark = wrapLines.open(flowCount);
+        try {
+            float capacity = row ? viewportW : viewportH;
+            boolean bounded = Float.isFinite(capacity);
+            float lineMain = 0.0f, lineCross = 0.0f;
+            int lineStart = 0, lineCount = 0, lines = 0, flowIndex = 0;
+            float maxLineMain = 0.0f;
+            boolean ratioChildren = false;
+            for (UiNode child : children) {
+                UiStyle style = child.style();
+                if (style.absolute()) continue;
+                long measured = measureChild(child, fallbackTextRenderer, flow, viewportW, viewportH,
+                        scrollX, scrollY, true, axes);
+                float main = mainBasis(style, row, row ? viewportW : viewportH, axes,
+                        row ? width(measured) : height(measured));
+                float cross = row ? height(measured) : width(measured);
+                ratioChildren |= row && wrapsAllocatedText(child);
+                if (derivesCross(style, row, axes)) {
+                    ratioChildren = true;
+                    cross = ratioLinearCross(style, row, main, row ? viewportH : viewportW,
+                            row ? scrollY : scrollX, axes);
+                }
+                flex.prepare(mark + flowIndex, main, cross);
+                float outerMain = main + (row ? style.marginX() : style.marginY());
+                float outerCross = cross + (row ? style.marginY() : style.marginX());
+                if (lineCount > 0 && bounded && (double) lineMain + gap + outerMain > capacity) {
+                    wrapLines.line(lineMark + lines, lineStart, lineCount, lineMain, lineCross);
+                    maxLineMain = Math.max(maxLineMain, lineMain);
+                    lines++;
+                    lineStart = flowIndex;
+                    lineCount = 1;
+                    lineMain = outerMain;
+                    lineCross = outerCross;
+                } else {
+                    if (lineCount > 0) lineMain += gap;
+                    lineMain += outerMain;
+                    lineCross = Math.max(lineCross, outerCross);
+                    lineCount++;
+                }
+                flowIndex++;
+            }
+            if (lineCount > 0) {
+                wrapLines.line(lineMark + lines, lineStart, lineCount, lineMain, lineCross);
+                maxLineMain = Math.max(maxLineMain, lineMain);
+                lines++;
+            }
+            float naturalMain = maxLineMain;
+            float targetMain = row ? (scrollX ? Math.max(viewportW, naturalMain) : viewportW)
+                    : (scrollY ? Math.max(viewportH, naturalMain) : viewportH);
+            int childPos = 0;
+            for (int line = 0; line < lines; line++) {
+                int lineSlot = lineMark + line;
+                int start = wrapLines.start(lineSlot), count = wrapLines.count(lineSlot);
+                double delta = (double) targetMain - wrapLines.main(lineSlot);
+                boolean growing = delta >= 0.0;
+                for (int i = 0; i < count; i++) {
+                    childPos = nextFlowChild(children, childPos);
+                    UiNode child = children.get(childPos++);
+                    prepareFlexSlot(mark + start + i, child.style(), row, viewportW, viewportH, axes, growing);
+                }
+                float free = flex.solve(mark + start, count, delta);
+                wrapLines.free(lineSlot, free);
+            }
+            if (ratioChildren) {
+                childPos = 0;
+                for (int line = 0; line < lines; line++) {
+                    int lineSlot = lineMark + line;
+                    int start = wrapLines.start(lineSlot), count = wrapLines.count(lineSlot);
+                    float lineCrossFinal = 0.0f;
+                    for (int i = 0; i < count; i++) {
+                        childPos = nextFlowChild(children, childPos);
+                        UiNode child = children.get(childPos++);
+                        UiStyle style = child.style();
+                        int slot = mark + start + i;
+                        float cross = derivesCross(style, row, axes)
+                                ? ratioLinearCross(style, row, flex.size(slot),
+                                row ? viewportH : viewportW, row ? scrollY : scrollX, axes)
+                                : row && wrapsAllocatedText(child)
+                                    ? textRowCross(child, fallbackTextRenderer, flex.size(slot), viewportH, axes)
+                                    : flex.crossSize(slot);
+                        lineCrossFinal = Math.max(lineCrossFinal, cross + (row ? style.marginY() : style.marginX()));
+                    }
+                    wrapLines.cross(lineSlot, lineCrossFinal);
+                }
+            }
+            double totalCross = 0.0;
+            for (int line = 0; line < lines; line++) {
+                if (line > 0) totalCross += lineGap;
+                totalCross += wrapLines.cross(lineMark + line);
+            }
+            float naturalW = row ? naturalMain : (float) totalCross;
+            float naturalH = row ? (float) totalCross : naturalMain;
+            if (!Float.isFinite(naturalW) || !Float.isFinite(naturalH))
+                throw new IllegalArgumentException("Non-finite flow extent for UI node " + node.key());
+            node.state().setContentSize(naturalW, naturalH);
+            float width = scrollX ? Math.max(viewportW, naturalW) : viewportW;
+            float height = scrollY ? Math.max(viewportH, naturalH) : viewportH;
+            float freeCross = Math.max(0.0f, (row ? height : width) - (float) totalCross);
+            float crossOffset = 0.0f, extraPerLine = 0.0f, extraLineGap = 0.0f;
+            switch (container.alignContent()) {
+                case CENTER -> crossOffset = freeCross * 0.5f;
+                case END -> crossOffset = freeCross;
+                case STRETCH -> { if (lines > 0 && freeCross > 0.0f) extraPerLine = freeCross / lines; }
+                case BETWEEN -> { if (lines > 1 && freeCross > 0.0f) extraLineGap = freeCross / (lines - 1); }
+                case AROUND -> {
+                    if (lines > 0 && freeCross > 0.0f) {
+                        crossOffset = freeCross / (2.0f * lines);
+                        extraLineGap = freeCross / lines;
+                    }
+                }
+                case EVENLY -> {
+                    if (lines > 0 && freeCross > 0.0f) {
+                        crossOffset = freeCross / (lines + 1.0f);
+                        extraLineGap = freeCross / (lines + 1.0f);
+                    }
+                }
+                default -> { }
+            }
+            float crossCursor = (row ? y : x) + crossOffset;
+            for (int line = 0; line < lines; line++) {
+                int lineSlot = lineMark + line;
+                wrapLines.position(lineSlot, crossCursor);
+                crossCursor += wrapLines.cross(lineSlot) + extraPerLine + lineGap + extraLineGap;
+            }
+            UiJustify justify = container.justify();
+            UiAlign containerAlign = container.align();
+            boolean crossFitsViewport = row ? height == viewportH : width == viewportW;
+            boolean definiteMainAllocation = row ? targetMain == viewportW : targetMain == viewportH;
+            int lineCursor = 0;
+            flowIndex = 0;
+            float cursor = 0.0f, step = gap;
+            for (UiNode child : children) {
+                UiStyle style = child.style();
+                if (style.absolute()) {
+                    assignAbsolute(child, fallbackTextRenderer, x, y, viewportW, viewportH,
+                            measureChild(child, fallbackTextRenderer, flow, viewportW, viewportH,
+                                    scrollX, scrollY, true, axes), axes);
+                    continue;
+                }
+                while (lineCursor + 1 < lines
+                        && flowIndex >= wrapLines.start(lineMark + lineCursor) + wrapLines.count(lineMark + lineCursor)) {
+                    lineCursor++;
+                }
+                int lineSlot = lineMark + lineCursor;
+                int start = wrapLines.start(lineSlot), count = wrapLines.count(lineSlot);
+                if (flowIndex == start) {
+                    float free = wrapLines.free(lineSlot);
+                    cursor = (row ? x : y) + justifyLeading(justify, free, count);
+                    step = gap + justifyExtraGap(justify, free, count);
+                }
+                int slot = mark + flowIndex;
+                float main = flex.size(slot);
+                float crossBasis = flex.crossSize(slot);
+                float effectiveCross = wrapLines.cross(lineSlot) + extraPerLine;
+                float linePosition = wrapLines.position(lineSlot);
+                UiAlign align = style.alignSelf() != null ? style.alignSelf() : containerAlign;
+                boolean stretchCross = align == UiAlign.STRETCH && crossFitsViewport;
+                boolean ratioCross = derivesCross(style, row, axes);
+                int childAxes = linearChildAxes(style, row, axes, definiteMainAllocation, stretchCross && !ratioCross);
+                if (ratioCross && definite(childAxes, row)) childAxes = ratioAxes(style, childAxes);
+                if (row) {
+                    if (!ratioCross && wrapsAllocatedText(child)) {
+                        crossBasis = textRowCross(child, fallbackTextRenderer, main, viewportH, axes);
+                    }
+                    float cross = ratioCross
+                            ? ratioLinearCross(style, true, main, viewportH, scrollY, axes)
+                            : childHeight(child, effectiveCross, align, crossBasis, viewportH, axes);
+                    assign(child, fallbackTextRenderer, cursor + style.marginLeft(),
+                            alignedStart(linePosition + style.marginTop(), effectiveCross - style.marginY(), cross, align),
+                            main, cross, childAxes);
+                    cursor += main + style.marginX() + step;
+                } else {
+                    float cross = ratioCross
+                            ? ratioLinearCross(style, false, main, viewportW, scrollX, axes)
+                            : childWidth(child, effectiveCross, align, crossBasis, viewportW, axes);
+                    assign(child, fallbackTextRenderer,
+                            alignedStart(linePosition + style.marginLeft(), effectiveCross - style.marginX(), cross, align),
+                            cursor + style.marginTop(), cross, main, childAxes);
+                    cursor += main + style.marginY() + step;
+                }
+                flowIndex++;
+            }
+        } finally {
+            wrapLines.close(lineMark);
+            flex.close(mark);
+        }
+    }
+
+    private static int nextFlowChild(java.util.List<UiNode> children, int index) {
+        while (children.get(index).style().absolute()) index++;
+        return index;
     }
 
     private void assignStack(UiNode node, TextRenderer fallbackTextRenderer, float x, float y,

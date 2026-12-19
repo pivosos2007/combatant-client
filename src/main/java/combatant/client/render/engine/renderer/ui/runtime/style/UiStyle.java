@@ -32,9 +32,13 @@ public final class UiStyle {
     private final float marginRight;
     private final float marginBottom;
     private final float gap;
+    private final Float lineGap;
     private final float grow;
     private final float shrink;
     private final UiFlexBasis flexBasis;
+    private final UiFlexWrap flexWrap;
+    private final UiAlign alignSelf;
+    private final UiAlignContent alignContent;
     private final UiRelativeSizing relativeSizing;
     private final float aspectRatio;
     private final byte sizingPolicies;
@@ -100,9 +104,13 @@ public final class UiStyle {
         this.marginRight = builder.marginRight;
         this.marginBottom = builder.marginBottom;
         this.gap = builder.gap;
+        this.lineGap = builder.lineGap;
         this.grow = builder.grow;
         this.shrink = builder.shrink;
         this.flexBasis = builder.flexBasis;
+        this.flexWrap = builder.flexWrap;
+        this.alignSelf = builder.alignSelf;
+        this.alignContent = builder.alignContent;
         this.relativeSizing = builder.relativeSizing;
         this.aspectRatio = builder.aspectRatio;
         this.sizingPolicies = builder.sizingPolicies;
@@ -244,6 +252,11 @@ public final class UiStyle {
         return gap;
     }
 
+    /** Cross-axis spacing between wrap lines; falls back to the main-axis gap when unset. */
+    public float lineGap() {
+        return lineGap != null ? lineGap : gap;
+    }
+
     public float grow() {
         return grow;
     }
@@ -254,6 +267,13 @@ public final class UiStyle {
     }
 
     public UiFlexBasis flexBasis() { return flexBasis; }
+
+    public UiFlexWrap flexWrap() { return flexWrap; }
+
+    /** Per-item cross-axis override; null inherits the container's alignment. */
+    public UiAlign alignSelf() { return alignSelf; }
+
+    public UiAlignContent alignContent() { return alignContent; }
 
     public UiRelativeSizing relativeSizing() { return relativeSizing; }
 
@@ -525,9 +545,13 @@ public final class UiStyle {
         private float marginRight;
         private float marginBottom;
         private float gap;
+        private Float lineGap;
         private float grow;
         private float shrink;
         private UiFlexBasis flexBasis = UiFlexBasis.AUTO;
+        private UiFlexWrap flexWrap = UiFlexWrap.NOWRAP;
+        private UiAlign alignSelf;
+        private UiAlignContent alignContent = UiAlignContent.START;
         private UiRelativeSizing relativeSizing = UiRelativeSizing.NONE;
         private float aspectRatio;
         private byte sizingPolicies;
@@ -596,9 +620,13 @@ public final class UiStyle {
             this.marginRight = base.marginRight;
             this.marginBottom = base.marginBottom;
             this.gap = base.gap;
+            this.lineGap = base.lineGap;
             this.grow = base.grow;
             this.shrink = base.shrink;
             this.flexBasis = base.flexBasis;
+            this.flexWrap = base.flexWrap;
+            this.alignSelf = base.alignSelf;
+            this.alignContent = base.alignContent;
             this.relativeSizing = base.relativeSizing;
             this.aspectRatio = base.aspectRatio;
             this.sizingPolicies = base.sizingPolicies;
@@ -755,6 +783,28 @@ public final class UiStyle {
 
         public Builder gap(float gap) {
             this.gap = gap;
+            return this;
+        }
+
+        public Builder lineGap(float lineGap) {
+            if (!Float.isFinite(lineGap) || lineGap < 0.0f)
+                throw new IllegalArgumentException("Invalid flex line gap");
+            this.lineGap = lineGap == 0.0f ? 0.0f : lineGap;
+            return this;
+        }
+
+        public Builder flexWrap(UiFlexWrap flexWrap) {
+            this.flexWrap = flexWrap != null ? flexWrap : UiFlexWrap.NOWRAP;
+            return this;
+        }
+
+        public Builder alignSelf(UiAlign alignSelf) {
+            this.alignSelf = alignSelf;
+            return this;
+        }
+
+        public Builder alignContent(UiAlignContent alignContent) {
+            this.alignContent = alignContent != null ? alignContent : UiAlignContent.START;
             return this;
         }
 
