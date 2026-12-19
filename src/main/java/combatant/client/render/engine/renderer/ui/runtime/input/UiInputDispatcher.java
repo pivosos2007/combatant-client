@@ -634,7 +634,8 @@ public final class UiInputDispatcher {
                     UiControlEvent.Phase.UPDATE, x, y, session.button));
             case DRAG_UPDATE -> emitGesture(session, root, new UiControlEvent.Drag(
                     UiControlEvent.Phase.UPDATE, x, y, session.button));
-            case HOLD -> emitGesture(session, root, new UiControlEvent.Hold(x, y, session.button, gesture.elapsed(now)));
+            case HOLD, HOLD_REPEAT -> emitGesture(session, root,
+                    new UiControlEvent.Hold(x, y, session.button, gesture.elapsed(now)));
             case CANCEL -> { cancelControl(session); yield false; }
             case NONE -> !finalPosition || !gesture.dragging() || emitGesture(session, root,
                     new UiControlEvent.Drag(UiControlEvent.Phase.UPDATE, x, y, session.button));
