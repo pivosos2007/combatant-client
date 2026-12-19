@@ -62,6 +62,12 @@ public final class ConfigWriteScheduler {
     public static Sink fileSink() {
         return (path, document) -> {
             byte[] existing = AtomicFileStore.readIfExists(path);
+            if (existing == null || !document.isValid(existing)) {
+                byte[] backup = AtomicFileStore.readIfExists(AtomicFileStore.backupOf(path));
+                if (backup != null && document.isValid(backup)) {
+                    existing = backup;
+                }
+            }
             byte[] data = document.render(existing);
             if (!document.isValid(data)) throw new IllegalArgumentException("Invalid encoded config document");
             AtomicFileStore.write(path, data, document::isValid);

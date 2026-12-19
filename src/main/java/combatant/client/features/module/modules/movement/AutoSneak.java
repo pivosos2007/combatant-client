@@ -66,5 +66,9 @@ public final class AutoSneak extends Module {
         PACKET("packet");
 
         private final String id;
+    @Override
+    public String id() {
+        return id;
+    }
     }
 }

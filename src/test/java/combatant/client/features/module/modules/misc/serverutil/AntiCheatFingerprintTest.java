@@ -69,6 +69,18 @@ class AntiCheatFingerprintTest {
     }
 
     @Test
+    void idleTimeAfterLastPingDoesNotDiluteRate() {
+        AntiCheatFingerprint fp = new AntiCheatFingerprint();
+        Random r = new Random(7);
+        java.util.stream.IntStream.range(0, 25).forEach(i -> fp.observe(r.nextInt(60000) - 30000, i * 100L));
+        Verdict duringFlow = fp.verdict(2500);
+        assertEquals(Kind.RANDOM_ID_PINGS, duringFlow.kind());
+        Verdict longAfter = fp.verdict(120_000L);
+        assertEquals(Kind.RANDOM_ID_PINGS, longAfter.kind());
+        assertEquals(duringFlow.pingsPerSecond(), longAfter.pingsPerSecond(), 0.001);
+    }
+
+    @Test
     void silenceIsOnlyReportedAfterLongObservation() {
         AntiCheatFingerprint fp = new AntiCheatFingerprint();
         fp.begin(0L);

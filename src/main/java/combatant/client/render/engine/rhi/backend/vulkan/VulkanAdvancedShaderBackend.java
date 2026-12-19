@@ -701,7 +701,7 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
                     scissor.get(0).offset().set(0, 0);
                     scissor.get(0).extent().set(color0.getWidth(0), color0.getHeight(0));
                 } else {
-                    scissor.get(0).offset().set(clip.x(), clip.y());
+                    scissor.get(0).offset().set(clip.x(), clip.glY(color0.getHeight(0)));
                     scissor.get(0).extent().set(clip.width(), clip.height());
                 }
                 vkCmdSetScissor(commandBuffer, 0, scissor);

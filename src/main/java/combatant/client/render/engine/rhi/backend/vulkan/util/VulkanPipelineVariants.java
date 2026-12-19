@@ -40,9 +40,13 @@ public final class VulkanPipelineVariants {
         return VARIANT_COMPILATION.get();
     }
 
-    /** Called only after a successful base VulkanRenderPipeline.compile. */
+    /**
+     * Called only after a successful base VulkanRenderPipeline.compile. Pipelines compiled while the
+     * backend bridge is inactive are snapshotted too: a later multisampled pass still needs their
+     * CreateInfo, and the snapshot is released with the owning pipeline.
+     */
     public static synchronized void registerBase(VulkanRenderPipeline base, BackendRenderPipeline.CreateInfo info) {
-        if (base == null || info == null || compilingVariant() || !VulkanRenderStateBridge.vulkanBackendActive()) return;
+        if (base == null || info == null || compilingVariant()) return;
         List<SavedShader> shaders = new ArrayList<>(info.shaders().size());
         for (BackendRenderPipeline.CreateInfo.Shader shader : info.shaders()) {
             ByteBuffer bytes = shader.module().spv().duplicate();
@@ -69,7 +73,7 @@ public final class VulkanPipelineVariants {
         Entry entry = ENTRIES.get(base);
         int samples = VulkanRenderStateBridge.currentRenderPassSamples();
         if (samples == 1) return original;
-        if (entry == null) throw new IllegalStateException("No base pipeline snapshot for " + samples + "x MSAA");
+        if (entry == null) throw new VariantUnavailableException("No base pipeline snapshot for " + samples + "x MSAA");
         VulkanRenderPipeline cached = entry.variants.get(samples);
         if (cached != null && !cached.isClosed()) return cached;
 
@@ -93,6 +97,15 @@ public final class VulkanPipelineVariants {
             throw error; // Never bind a pipeline with incompatible sample counts.
         } finally {
             VARIANT_COMPILATION.remove();
+        }
+    }
+
+    /** A multisampled pass cannot bind this pipeline; callers may skip the draw and keep the batch. */
+    public static final class VariantUnavailableException extends IllegalStateException {
+        private static final long serialVersionUID = 1L;
+
+        VariantUnavailableException(String message) {
+            super(message);
         }
     }
 

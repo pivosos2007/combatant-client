@@ -6,12 +6,12 @@
  */
 
 package combatant.client.features.module.modules.movement;
+import combatant.client.config.CommonSetting;
 
-import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.BindMode;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.KeyBindValue;
-import combatant.client.features.gui.clickgui.settings.FunctionBindSetting;
+import combatant.client.config.values.ActionBind;
 import combatant.client.features.gui.hud.gauges.GaugeConnect;
 import combatant.client.features.gui.hud.gauges.GaugeRegistry;
 import combatant.client.events.impl.PacketEvent;
@@ -73,8 +73,7 @@ public final class EntityControl extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final EnumValue<Mode> mode = enumCommon("entityControlMode", "mode",
-            CommonSettingSchemas.MODE, Mode.NORMAL, Mode.values());
+    @CommonSetting("mode") private final EnumValue<Mode> mode = enumSetting("entityControlMode", "mode", Mode.NORMAL, Mode.values());
     private final BooleanValue rotate = bool("entityControlRotate", "rotate", true);
     private final BooleanValue airControl = bool("entityControlAirControl", "air_control", true);
     private final NumberValue<Double> jumpHeight = num("entityControlJumpHeight", "jump_height", 0.0D, 0.0D, 2.0D);
@@ -93,7 +92,7 @@ public final class EntityControl extends Module {
     private final NumberValue<Double> boatSpeed = visibleWhen(
             num("entityControlBoatSpeed", "boat_speed", 0.48D, 0.0D, 5.0D),
             () -> mode.get() == Mode.NORMAL && boatSteering.get() != BoatSteering.VANILLA);
-    private final FunctionBindSetting boostKey = action("boost_key",
+    private final ActionBind boostKey = action("boost_key",
             new KeyBindValue("entityControlBoatBoostKey", "NONE"), BindMode.HOLD);
     private final EnumValue<AnimalWater> animalWater = enumSetting("entityControlAnimalWater", "animal_water",
             AnimalWater.SURFACE, AnimalWater.values());
@@ -274,7 +273,7 @@ public final class EntityControl extends Module {
     }
 
     private boolean boostRequested() {
-        return "NONE".equalsIgnoreCase(boostKey.get()) || isActionHeld("boost_key");
+        return boostKey.isNone() || boostKey.isHeld();
     }
 
     private boolean boatMotionEnabled() {
@@ -345,6 +344,7 @@ public final class EntityControl extends Module {
             previousJumpDown = false;
             pendingWaterJump = false;
             waterJumpCooldown = 0;
+            fallGroundController.reset();
             return;
         }
 
@@ -354,6 +354,7 @@ public final class EntityControl extends Module {
             pendingWaterJump = false;
             waterJumpCooldown = 0;
             previousJumpDown = jumpDown;
+            fallGroundController.reset();
         } else {
             if (jumpDown && !previousJumpDown) pendingWaterJump = true;
             if (!jumpDown) pendingWaterJump = false;

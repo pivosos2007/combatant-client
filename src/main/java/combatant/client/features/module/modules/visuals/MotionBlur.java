@@ -5,6 +5,7 @@
  * Licensed under the GNU General Public License v3.0.
  */
 package combatant.client.features.module.modules.visuals;
+import java.util.List;
 
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
@@ -16,19 +17,18 @@ import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.features.module.Modules;
 import combatant.client.mixininterface.IMsaaTexture;
 import combatant.client.render.engine.core.CombatantRenderSystem;
-import combatant.client.render.engine.core.CombatantWorldMatrices;
 import combatant.client.render.engine.core.RenderPhase;
-import combatant.client.render.engine.depth.WorldSceneDepth;
 import combatant.client.render.engine.hdr.HdrScene;
+import combatant.client.render.engine.pipeline.postprocess.ScreenEffectPipelines;
 import combatant.client.render.engine.postprocess.PostProcessBackendResourceOwner;
 import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
 import combatant.client.render.engine.postprocess.PostProcessExecutionPolicy;
 import combatant.client.render.engine.postprocess.PostProcessPass;
 import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.postprocess.impl.TemporalMotionBlurBackend;
+import combatant.client.render.engine.renderer.FullScreenRenderer;
 import combatant.client.render.engine.rhi.CombatantRhi;
-import combatant.client.render.iris.IrisRuntime;
-import combatant.client.render.iris.IrisSceneDepth;
+import combatant.client.render.engine.uniform.impl.MotionBlurUniforms;
 import combatant.client.util.logging.DebugLog;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.phys.Vec3;
@@ -62,7 +62,7 @@ public final class MotionBlur extends Module implements PostProcessPass, PostPro
 
     @Override
     public boolean isActive() {
-        return isEnabled() && !backend.isComputeBlocked() && strength.get() > 0.0001f
+        return isEnabled() && strength.get() > 0.0001f
                 && mc != null && mc.player != null && mc.level != null;
     }
 
@@ -87,19 +87,28 @@ public final class MotionBlur extends Module implements PostProcessPass, PostPro
             return false;
         }
         var context = execution.context();
-        if (context.phase() != Phase.PRE_HAND || frame.phase() != RenderPhase.WORLD_POST_PRE_HAND) return false;
+        if (context.phase() != Phase.PRE_HAND || frame.phase() != RenderPhase.WORLD_POST_PRE_HAND) {
+            DebugLog.warnOnce("motion-blur-phase",
+                    "MotionBlur skipped: pass phase {} with frame phase {}", context.phase(), frame.phase());
+            return false;
+        }
         boolean hdrScene = HdrScene.active() && context.mainFramebuffer() == HdrScene.target();
-        if (!hdrScene && context.mainFramebuffer() != mc.gameRenderer.mainRenderTarget()) return false;
+        if (!hdrScene && context.mainFramebuffer() != mc.gameRenderer.mainRenderTarget()) {
+            DebugLog.warnOnce("motion-blur-framebuffer",
+                    "MotionBlur skipped: graph target is not the main render target or the HDR scene");
+            return false;
+        }
         if (!history.beginFrame(frame.frameId())) return false;
 
         // The graph publishes the matrices with its scene inputs. Do not mix in a later global capture.
         var matrices = context.worldMatrices();
         var storage = execution.destinationStorage();
+        boolean useCompute = storage != null && !backend.isComputeBlocked() && backend.supported(execution.rhi(), storage);
+        var destination = execution.destination();
         var cameraEntity = mc.getCameraEntity();
-        if (storage == null) {
-            DebugLog.warnOnce("motion-blur-storage-unavailable",
-                    "MotionBlur skipped: no storage destination (format={}, policy={})",
-                    context.mainColor().texture().getFormat(), PostProcessExecutionPolicy.current());
+        if (!useCompute && (destination == null || execution.source() == null)) {
+            DebugLog.warnOnce("motion-blur-destination-unavailable",
+                    "MotionBlur skipped: neither storage nor raster destination available");
             history.invalidate();
             return false;
         }
@@ -108,21 +117,15 @@ public final class MotionBlur extends Module implements PostProcessPass, PostPro
             history.invalidate();
             return false;
         }
-        // The graph also supports raster effects that can use the live attachment. Motion
-        // reconstruction specifically needs the world-stage depth, not the hand-stage fallback.
-        GpuTextureView worldDepth = WorldSceneDepth.mainDepthView();
-        GpuTextureView irisDepth = IrisRuntime.isShaderpackRendererActive() ? IrisSceneDepth.mainDepthView() : null;
-        if (context.mainDepth() != worldDepth && context.mainDepth() != irisDepth) {
-            DebugLog.warnOnce("motion-blur-world-depth-unavailable",
-                    "MotionBlur skipped: graph depth is not a valid world-stage snapshot");
-            history.invalidate();
-            return false;
-        }
+        // The graph already resolves the world-stage depth for this phase (Iris capture, world
+        // capture, or the main framebuffer before hands). Re-deriving that view here and matching
+        // it by identity disabled the module whenever the selection differed or a view instance
+        // was not shared, so only availability is checked.
         int width = context.width();
         int height = context.height();
         if (!sampledExtent(execution.source(), width, height)
                 || !sampledExtent(context.mainDepth(), width, height)
-                || storage.descriptor().width() != width || storage.descriptor().height() != height) {
+                || (useCompute && (storage.descriptor().width() != width || storage.descriptor().height() != height))) {
             DebugLog.warnOnce("motion-blur-input-extent",
                     "MotionBlur skipped: scene inputs do not match single-sample extent {}x{}", width, height);
             history.invalidate();
@@ -130,10 +133,6 @@ public final class MotionBlur extends Module implements PostProcessPass, PostPro
         }
         if (matrices == null || matrices.cameraPosition() == null || cameraEntity == null) {
             DebugLog.warnOnce("motion-blur-camera-unavailable", "MotionBlur skipped: primary camera capture unavailable");
-            history.invalidate();
-            return false;
-        }
-        if (!backend.supported(execution.rhi(), storage)) {
             history.invalidate();
             return false;
         }
@@ -154,24 +153,73 @@ public final class MotionBlur extends Module implements PostProcessPass, PostPro
         Matrix4f reprojectionProjection = current.reprojectionProjection(previous);
         Vec3 cameraDelta = matrices.cameraPosition().subtract(previous.matrices().cameraPosition());
 
+        if (useCompute) {
+            try {
+                backend.render(
+                        execution.rhi(), storage, execution.source(), context.mainDepth(),
+                        currentView, currentProjection, reprojectionView, reprojectionProjection, cameraDelta, true,
+                        strength.get(), maxPixels.get(), minMotionPixels.get(), shutterScale.get(), samples.get(),
+                        depthEdgeProtection.get());
+                history.capture(current);
+                PostProcessExecutionPolicy.logComputeActive("motion-blur", "Motion Blur");
+                return true;
+            } catch (Throwable t) {
+                if (backend.recordFailure(execution.rhi(), t)) {
+                    DebugLog.warnOnce("motion-blur-resource-ownership",
+                            "MotionBlur compute resource stale; falling back to raster pass", t);
+                } else {
+                    DebugLog.error("[Combatant] motion-vector MotionBlur compute path failed; falling back to raster pass", t);
+                }
+            }
+        }
+
+        if (destination == null) {
+            history.invalidate();
+            return false;
+        }
+        return renderRaster(execution, context.mainDepth(), destination, width, height,
+                current, currentView, currentProjection, reprojectionView, reprojectionProjection, cameraDelta, hdrScene);
+    }
+
+    private boolean renderRaster(
+            PostProcessExecutionContext execution,
+            GpuTextureView depthView,
+            GpuTextureView destination,
+            int width,
+            int height,
+            MotionBlurHistory.Frame current,
+            Matrix4f currentView,
+            Matrix4f currentProjection,
+            Matrix4f reprojectionView,
+            Matrix4f reprojectionProjection,
+            Vec3 cameraDelta,
+            boolean hdrScene
+    ) {
         try {
-            backend.render(
-                    execution.rhi(), storage, execution.source(), context.mainDepth(),
-                    currentView, currentProjection, reprojectionView, reprojectionProjection, cameraDelta, true,
-                    strength.get(), maxPixels.get(), minMotionPixels.get(), shutterScale.get(), samples.get(),
-                    depthEdgeProtection.get());
+            FullScreenRenderer.ensureInit();
+            Matrix4f invView = new Matrix4f(currentView).invert();
+            Matrix4f invProj = new Matrix4f(currentProjection).invert();
+            boolean zeroToOne = execution.rhi() != null && execution.rhi().capabilities().zeroToOneDepth();
+            MotionBlurUniforms.update(
+                    invView, invProj, reprojectionView, reprojectionProjection,
+                    (float) cameraDelta.x, (float) cameraDelta.y, (float) cameraDelta.z,
+                    width, height,
+                    strength.get(), maxPixels.get(), minMotionPixels.get(), shutterScale.get(),
+                    samples.get(), depthEdgeProtection.get(), zeroToOne);
+
+            var pipeline = hdrScene ? ScreenEffectPipelines.MOTION_BLUR_HDR : ScreenEffectPipelines.MOTION_BLUR;
+            FullScreenRenderer.begin("Combatant MotionBlur Raster")
+                    .attachment(destination)
+                    .pipeline(pipeline)
+                    .uniform("MotionBlurRaster", MotionBlurUniforms.get())
+                    .sampler("u_Texture", execution.source(), PostProcessManager.getSampler())
+                    .sampler("u_Depth", depthView, PostProcessManager.getSampler())
+                    .end();
             history.capture(current);
-            PostProcessExecutionPolicy.logComputeActive("motion-blur", "Motion Blur");
             return true;
         } catch (Throwable t) {
             history.invalidate();
-            if (backend.recordFailure(execution.rhi(), t)) {
-                DebugLog.warnOnce("motion-blur-resource-ownership",
-                        "MotionBlur skipped: stale backend resource; retry after a new history baseline", t);
-            } else {
-                DebugLog.error("[Combatant] motion-vector MotionBlur compute path failed; disabled for this backend session", t);
-            }
-            // No raster substitute and no ping-pong advance on a partial compute pass.
+            DebugLog.error("[Combatant] MotionBlur raster fallback failed", t);
             return false;
         }
     }

@@ -6,8 +6,9 @@
  */
 
 package combatant.client.features.module.modules.player;
+import java.util.List;
+import combatant.client.config.values.BooleanGroupValue;
 
-import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.BooleanValue;
 import java.util.LinkedHashMap;
 import combatant.client.events.EventHandler;
@@ -39,16 +40,10 @@ public final class NoEntityTrace extends Module {
     private final Minecraft mc = Minecraft.getInstance();
 
     private final BooleanValue always = bool("noEntityTraceAlways", "always", false);
-    private final BooleanMapValue itemTypes = group("noEntityTraceTypes", "item_types", defaultItemTypes());
+    private final BooleanGroupValue itemTypes = group("noEntityTraceTypes", "item_types", defaultItemTypes());
 
-    private static LinkedHashMap<String, Boolean> defaultItemTypes() {
-        LinkedHashMap<String, Boolean> defaults = new LinkedHashMap<>();
-        defaults.put("pickaxe", true);
-        defaults.put("axe", false);
-        defaults.put("shovel", false);
-        defaults.put("hoe", false);
-        defaults.put("blocks", true);
-        return defaults;
+    private static List<BooleanGroupValue.Member> defaultItemTypes() {
+        return List.of(BooleanGroupValue.Member.of("pickaxe", true), BooleanGroupValue.Member.of("axe", false), BooleanGroupValue.Member.of("shovel", false), BooleanGroupValue.Member.of("hoe", false), BooleanGroupValue.Member.of("blocks", true));
     }
 
     @EventHandler

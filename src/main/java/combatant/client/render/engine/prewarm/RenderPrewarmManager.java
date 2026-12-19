@@ -7,6 +7,8 @@
 
 package combatant.client.render.engine.prewarm;
 
+import combatant.client.config.values.PickerMode;
+
 import com.mojang.blaze3d.systems.RenderSystem;
 import combatant.client.addon.ClickGuiSectionManager;
 import combatant.client.events.Events;
@@ -21,12 +23,19 @@ import combatant.client.render.engine.renderer.ui.ItemBatchRenderer;
 import combatant.client.render.engine.renderer.ui.UiPbrTextureSets;
 import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
 import combatant.client.render.engine.svg.SvgMsdfRegistry;
+import combatant.client.render.engine.text.FontInfo;
 import combatant.client.render.engine.text.Fonts;
+import combatant.client.render.engine.ui.material.UiSurfaceMaterialSpec;
 import combatant.client.runtime.RuntimeGate;
 import combatant.client.util.logging.DebugLog;
 import combatant.client.util.resources.RenderResourceReadiness;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Deque;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
@@ -34,19 +43,23 @@ import net.minecraft.world.item.ItemStack;
 public enum RenderPrewarmManager {
     ;
 
-    private static final TextListSetting.PickerMode[] ITEM_ATLAS_WARM_MODES = {
-            TextListSetting.PickerMode.ITEMS,
-            TextListSetting.PickerMode.BLOCKS
+    private static final PickerMode[] ITEM_ATLAS_WARM_MODES = {
+            PickerMode.ITEMS,
+            PickerMode.BLOCKS
     };
     private static final int[] ITEM_ATLAS_WARM_LIMITS = {64, 32};
     private static final int ITEM_ATLAS_ITEMS_PER_TICK = Math.max(1,
             Integer.getInteger("combatant.render.prewarm.itemsPerTick", 1));
+    private static final int SVG_MSDF_PER_TICK = Math.max(1,
+            Integer.getInteger("combatant.render.prewarm.svgPerTick", 2));
 
     private static boolean pickerCatalogPending;
     private static boolean gpuLifecycleReady;
+    private static boolean cpuPrewarmPending;
     private static boolean gpuPrewarmPending;
     private static boolean materialDependenciesPending;
     private static String pendingGpuReason = "deferred";
+    private static final IncrementalPlan incrementalPlan = new IncrementalPlan(SVG_MSDF_PER_TICK);
     private static boolean gpuAtlasPending;
     private static int atlasWarmModeIndex;
     private static int atlasWarmCursor;
@@ -68,8 +81,16 @@ public enum RenderPrewarmManager {
 
         long startedNs = System.nanoTime();
 
-        ClickGuiSectionManager.prewarm();
-        UiScriptStats uiScripts = prewarmUiScripts();
+        UiScriptStats uiScripts;
+        if (gpuLifecycleReady) {
+            ClickGuiSectionManager.prewarm();
+            uiScripts = prewarmUiScripts();
+            cpuPrewarmPending = false;
+        } else {
+            // Defer section/script warmup until after startup resource reload + title screen.
+            cpuPrewarmPending = true;
+            uiScripts = new UiScriptStats(0, 0, 0);
+        }
 
         // Registry-backed picker catalogs are not safe during Fabric's client entrypoint: 26.2
         // binds Holder component sets later in startup. Keep them pending until BOTH the client
@@ -80,8 +101,9 @@ public enum RenderPrewarmManager {
         requestGpuPrewarm(reason);
 
         double elapsedMs = (System.nanoTime() - startedNs) / 1_000_000.0;
-        DebugLog.renderThread("[Combatant][Prewarm] %s: cpu phase; ui-scripts=%d changed, %d cached, %d errors; gpu=%s; deferred picker+item warmup armed (%.2f ms)",
-                reason, uiScripts.changed(), uiScripts.cached(), uiScripts.errors(),
+        DebugLog.renderThread("[Combatant][Prewarm] %s: cpu phase (%s); ui-scripts=%d changed, %d cached, %d errors; gpu=%s; deferred picker+item warmup armed (%.2f ms)",
+                reason, gpuLifecycleReady ? "immediate" : "deferred",
+                uiScripts.changed(), uiScripts.cached(), uiScripts.errors(),
                 gpuLifecycleReady ? "ready" : "waiting-for-client-started", elapsedMs);
     }
 
@@ -147,29 +169,7 @@ public enum RenderPrewarmManager {
         materialDependenciesPending = false;
         RenderPrewarmCollectEvent event = new RenderPrewarmCollectEvent("active visuals changed");
         Events.BUS.post(event);
-        prewarmMaterialSets(event);
-    }
-
-    private static int prewarmMaterialSets(RenderPrewarmCollectEvent event) {
-        for (Identifier shader : event.glassVisualShaders()) {
-            try {
-                UiGlassVisualPipelines.prewarm(shader);
-            } catch (RuntimeException failure) {
-                DebugLog.warnOnce("prewarm-glass-visual:" + shader,
-                        "Failed to precompile glass visual %s", shader, failure);
-            }
-        }
-        int materialSets = 0;
-        for (var mode : event.pbrMaterials()) {
-            try {
-                UiPbrTextureSets.resolve(mode);
-                materialSets++;
-            } catch (RuntimeException failure) {
-                DebugLog.warnOnce("prewarm-ui-pbr:" + mode,
-                        "Failed to prewarm UI PBR textures for %s", mode, failure);
-            }
-        }
-        return materialSets;
+        incrementalPlan.enqueueMaterials(event.glassVisualShaders(), event.pbrMaterials());
     }
 
     private static void runPendingGpuPrewarm() {
@@ -181,51 +181,36 @@ public enum RenderPrewarmManager {
 
         RenderPrewarmCollectEvent event = new RenderPrewarmCollectEvent(reason);
         Events.BUS.post(event);
-
-        int fonts = event.isEmpty() ? 0 : Fonts.prewarmRenderers(event.fonts(), event.fontAssets());
-        int svg = 0;
-        for (Identifier id : event.svgMsdfIcons()) {
-            try {
-                if (SvgMsdfRegistry.preload(id)) svg++;
-            } catch (RuntimeException failure) {
-                DebugLog.warnOnce("prewarm-svg:" + id, "Failed to prewarm SVG MSDF: %s", id, failure);
-            }
-        }
-
-        try {
-            ClickGuiRenderer.prewarmUiObjects();
-        } catch (RuntimeException failure) {
-            DebugLog.warnOnce("prewarm-clickgui-ui", "Failed to prewarm ClickGUI UI objects", failure);
-        }
-
-        // Collect expected PBR dependencies from the accessible core UI and from
-        // enabled module/HUD contributors. No screen-specific texture upload on draw.
-        // This runs only behind the device + published-resource lifecycle barrier.
-        int materialSets = prewarmMaterialSets(event);
-
-        try {
-            gpuAtlasPending = !ItemBatchRenderer.prewarmUiItemAtlas();
-        } catch (RuntimeException failure) {
-            gpuAtlasPending = true;
-            DebugLog.warnOnce("prewarm-ui-item-atlas", "Failed to prewarm UI item atlas", failure);
-        }
+        incrementalPlan.enqueueFull(
+                cpuPrewarmPending,
+                event.fonts(),
+                event.fontAssets(),
+                true,
+                event.svgMsdfIcons(),
+                event.glassVisualShaders(),
+                event.pbrMaterials());
+        cpuPrewarmPending = false;
 
         double elapsedMs = (System.nanoTime() - startedNs) / 1_000_000.0;
-        DebugLog.renderThread("[Combatant][Prewarm] %s: gpu phase; fonts=%d/%d svg-msdf=%d/%d (%.2f ms)",
-                reason, fonts, event.fonts().size(), svg, event.svgMsdfIcons().size(), elapsedMs);
-        DebugLog.renderThread("[Combatant][Prewarm] PBR texture sets ready=%d/%d, dynamic glass shaders=%d",
-                materialSets, event.pbrMaterials().size(), event.glassVisualShaders().size());
+        DebugLog.renderThread("[Combatant][Prewarm] %s: queued incremental gpu warmup; fonts=%d svg-msdf=%d pbr=%d glass=%d (%.2f ms)",
+                reason, event.fonts().size(), event.svgMsdfIcons().size(),
+                event.pbrMaterials().size(), event.glassVisualShaders().size(), elapsedMs);
     }
 
     /**
      * Called from END_CLIENT_TICK. GPU work remains on the render thread, but only one tiny slice
-     * is materialized per tick so a large item catalog cannot turn into another startup hitch.
+     * is materialized per tick so startup assets and item catalogs cannot hitch the title screen.
      */
     public static void pumpDeferred() {
         if (!RuntimeGate.canRunClientLogic() || !RenderSystem.isOnRenderThread()) return;
 
         runReadyWarmup();
         if (!warmupBarrierReady()) return;
+
+        if (incrementalPlan.hasWork()) {
+            incrementalPlan.step(LIVE_EXECUTOR);
+            return;
+        }
 
         if (gpuAtlasPending) {
             try {
@@ -245,7 +230,7 @@ public enum RenderPrewarmManager {
         if (atlasPopulationFailed || atlasWarmModeIndex >= ITEM_ATLAS_WARM_MODES.length) return;
 
         if (atlasWarmStacks.isEmpty()) {
-            TextListSetting.PickerMode mode = ITEM_ATLAS_WARM_MODES[atlasWarmModeIndex];
+            PickerMode mode = ITEM_ATLAS_WARM_MODES[atlasWarmModeIndex];
             List<PickerEntryData> entries = PickerCatalogFactory.completedEntries(mode);
             if (entries == null) return;
 
@@ -289,6 +274,7 @@ public enum RenderPrewarmManager {
             ItemBatchRenderer.onResourceReload();
         }
         resetDeferredItemAtlasWarmup();
+        incrementalPlan.clear();
     }
 
     private static void resetDeferredItemAtlasWarmup() {
@@ -315,5 +301,171 @@ public enum RenderPrewarmManager {
     }
 
     private record UiScriptStats(int changed, int cached, int errors) {
+    }
+
+    interface SliceExecutor {
+        void prewarmCpu();
+        void prewarmFonts(Set<FontInfo> fonts, Set<Enum<?>> fontAssets);
+        void prewarmClickGuiUiObjects();
+        void prewarmSvg(Identifier id);
+        void prewarmGlassShader(Identifier shader);
+        void prewarmPbrMaterial(UiSurfaceMaterialSpec.Mode mode);
+    }
+
+    private static final SliceExecutor LIVE_EXECUTOR = new SliceExecutor() {
+        @Override
+        public void prewarmCpu() {
+            ClickGuiSectionManager.prewarm();
+            prewarmUiScripts();
+        }
+
+        @Override
+        public void prewarmFonts(Set<FontInfo> fonts, Set<Enum<?>> fontAssets) {
+            if (!fonts.isEmpty() || !fontAssets.isEmpty()) {
+                Fonts.prewarmRenderers(fonts, fontAssets);
+            }
+        }
+
+        @Override
+        public void prewarmClickGuiUiObjects() {
+            try {
+                ClickGuiRenderer.prewarmUiObjects();
+            } catch (RuntimeException failure) {
+                DebugLog.warnOnce("prewarm-clickgui-ui", "Failed to prewarm ClickGUI UI objects", failure);
+            }
+        }
+
+        @Override
+        public void prewarmSvg(Identifier id) {
+            try {
+                SvgMsdfRegistry.preload(id);
+            } catch (RuntimeException failure) {
+                DebugLog.warnOnce("prewarm-svg:" + id, "Failed to prewarm SVG MSDF: %s", id, failure);
+            }
+        }
+
+        @Override
+        public void prewarmGlassShader(Identifier shader) {
+            try {
+                UiGlassVisualPipelines.prewarm(shader);
+            } catch (RuntimeException failure) {
+                DebugLog.warnOnce("prewarm-glass-visual:" + shader,
+                        "Failed to precompile glass visual %s", shader, failure);
+            }
+        }
+
+        @Override
+        public void prewarmPbrMaterial(UiSurfaceMaterialSpec.Mode mode) {
+            try {
+                UiPbrTextureSets.resolve(mode);
+            } catch (RuntimeException failure) {
+                DebugLog.warnOnce("prewarm-ui-pbr:" + mode,
+                        "Failed to prewarm UI PBR textures for %s", mode, failure);
+            }
+        }
+    };
+
+    /**
+     * Pure incremental warmup queue drained one small slice per tick so title-screen startup
+     * never blocks on synchronous font/SVG/PBR/shader compilation.
+     */
+    static final class IncrementalPlan {
+        private final int svgPerTick;
+        private boolean cpuPending;
+        private boolean fontsPending;
+        private Set<FontInfo> fonts = Set.of();
+        private Set<Enum<?>> fontAssets = Set.of();
+        private boolean clickGuiPending;
+        private final Deque<Identifier> svgQueue = new ArrayDeque<>();
+        private final Deque<Identifier> glassQueue = new ArrayDeque<>();
+        private final Deque<UiSurfaceMaterialSpec.Mode> pbrQueue = new ArrayDeque<>();
+
+        IncrementalPlan(int svgPerTick) {
+            this.svgPerTick = Math.max(1, svgPerTick);
+        }
+
+        void enqueueFull(boolean cpu,
+                         Collection<FontInfo> fonts,
+                         Collection<Enum<?>> fontAssets,
+                         boolean clickGui,
+                         Collection<Identifier> svgs,
+                         Collection<Identifier> glassShaders,
+                         Collection<UiSurfaceMaterialSpec.Mode> pbrMaterials) {
+            clear();
+            this.cpuPending = cpu;
+            this.fonts = fonts == null || fonts.isEmpty() ? Set.of() : Set.copyOf(new LinkedHashSet<>(fonts));
+            this.fontAssets = fontAssets == null || fontAssets.isEmpty() ? Set.of() : Set.copyOf(new LinkedHashSet<>(fontAssets));
+            this.fontsPending = !this.fonts.isEmpty() || !this.fontAssets.isEmpty();
+            this.clickGuiPending = clickGui;
+            if (svgs != null) this.svgQueue.addAll(svgs);
+            enqueueMaterials(glassShaders, pbrMaterials);
+        }
+
+        void enqueueMaterials(Collection<Identifier> glassShaders,
+                              Collection<UiSurfaceMaterialSpec.Mode> pbrMaterials) {
+            if (glassShaders != null) {
+                for (Identifier shader : glassShaders) {
+                    if (shader != null && !glassQueue.contains(shader)) glassQueue.add(shader);
+                }
+            }
+            if (pbrMaterials != null) {
+                for (UiSurfaceMaterialSpec.Mode mode : pbrMaterials) {
+                    if (mode != null && !pbrQueue.contains(mode)) pbrQueue.add(mode);
+                }
+            }
+        }
+
+        boolean hasWork() {
+            return cpuPending || fontsPending || clickGuiPending
+                    || !svgQueue.isEmpty() || !glassQueue.isEmpty() || !pbrQueue.isEmpty();
+        }
+
+        boolean step(SliceExecutor executor) {
+            if (cpuPending) {
+                cpuPending = false;
+                executor.prewarmCpu();
+                return true;
+            }
+            if (fontsPending) {
+                fontsPending = false;
+                Set<FontInfo> f = fonts;
+                Set<Enum<?>> fa = fontAssets;
+                fonts = Set.of();
+                fontAssets = Set.of();
+                executor.prewarmFonts(f, fa);
+                return true;
+            }
+            if (clickGuiPending) {
+                clickGuiPending = false;
+                executor.prewarmClickGuiUiObjects();
+                return true;
+            }
+            if (!svgQueue.isEmpty()) {
+                for (int i = 0; i < svgPerTick && !svgQueue.isEmpty(); i++) {
+                    executor.prewarmSvg(svgQueue.poll());
+                }
+                return true;
+            }
+            if (!glassQueue.isEmpty()) {
+                executor.prewarmGlassShader(glassQueue.poll());
+                return true;
+            }
+            if (!pbrQueue.isEmpty()) {
+                executor.prewarmPbrMaterial(pbrQueue.poll());
+                return true;
+            }
+            return false;
+        }
+
+        void clear() {
+            cpuPending = false;
+            fontsPending = false;
+            fonts = Set.of();
+            fontAssets = Set.of();
+            clickGuiPending = false;
+            svgQueue.clear();
+            glassQueue.clear();
+            pbrQueue.clear();
+        }
     }
 }

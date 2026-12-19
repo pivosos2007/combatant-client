@@ -5,7 +5,17 @@
  */
 package combatant.client.render.engine.scene.instance;
 
-/** Immutable per-view visibility/LOD snapshot exposed to diagnostics and submission code. */
+/**
+ * Immutable snapshot of a logical view category. A frame opening clears visibility
+ * without clearing previous LOD measurements. A true flag indicates a recorded visit,
+ * not confirmed draw submission.
+ *
+ * @param frameId frame identifier, or {@link Long#MIN_VALUE} before initialization
+ * @param visible whether an instance visit was recorded for the view state
+ * @param lodLevel retained level index, or -1 before selection
+ * @param projectedDiameterPixels last measured projected diameter in framebuffer pixels
+ * @param effectiveDiameterPixels last diameter after applying LOD bias, in framebuffer pixels
+ */
 public record SceneInstanceViewState(
         long frameId,
         boolean visible,

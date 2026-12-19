@@ -7,7 +7,7 @@
 
 package combatant.client.features.module.modules.visuals;
 
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.BooleanGroupValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
@@ -17,31 +17,31 @@ import combatant.client.features.module.Modules;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
 import combatant.client.util.item.RarityColorUtil;
-import java.util.LinkedHashMap;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Rarity;
 
 @ModuleInfo(id = "itemhighlight", displayName = "ItemHighlight", category = ModuleCategory.VISUALS,
         subcategory = ModuleSubcategory.COSMETIC, description = "module.itemhighlight.description")
 public final class ItemHighlight extends Module {
-    private final BooleanMapValue rarities = group("rarities", rarityDefaults());
-    private final BooleanMapValue surfaces = group("surfaces", surfaceDefaults());
+    private final BooleanGroupValue rarities = group("rarities", rarityDefaults());
+    private final BooleanGroupValue surfaces = group("surfaces", surfaceDefaults());
     private final NumberValue<Integer> opacity = num("opacity", 35, 0, 100);
     private final NumberValue<Float> radius = num("radius", 2f, 0f, 8f);
 
     public enum Surface { HOTBAR, EQUIPMENT, CONTAINERS }
 
-    private static Map<String, Boolean> rarityDefaults() {
-        Map<String, Boolean> result = new LinkedHashMap<>();
-        for (Rarity rarity : Rarity.values()) result.put(key(rarity), rarity != Rarity.COMMON);
+    private static List<BooleanGroupValue.Member> rarityDefaults() {
+        List<BooleanGroupValue.Member> result = new ArrayList<>();
+        for (Rarity rarity : Rarity.values()) result.add(BooleanGroupValue.Member.of(key(rarity), rarity != Rarity.COMMON));
         return result;
     }
 
-    private static Map<String, Boolean> surfaceDefaults() {
-        Map<String, Boolean> result = new LinkedHashMap<>();
-        for (Surface surface : Surface.values()) result.put(key(surface), true);
+    private static List<BooleanGroupValue.Member> surfaceDefaults() {
+        List<BooleanGroupValue.Member> result = new ArrayList<>();
+        for (Surface surface : Surface.values()) result.add(BooleanGroupValue.Member.of(key(surface), true));
         return result;
     }
 

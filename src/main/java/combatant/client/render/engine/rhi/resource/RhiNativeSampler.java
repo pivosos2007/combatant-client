@@ -47,7 +47,12 @@ import static org.lwjgl.vulkan.VK12.VK_SAMPLER_REDUCTION_MODE_MIN;
 import static org.lwjgl.vulkan.VK12.VK_SAMPLER_REDUCTION_MODE_MAX;
 import static org.lwjgl.vulkan.VK12.VK_STRUCTURE_TYPE_SAMPLER_REDUCTION_MODE_CREATE_INFO;
 
-/** Creates RenderPearl-owned native objects without modifying borrowed vanilla samplers. */
+/**
+ * Creates independently owned native samplers through RenderPearl without mutating borrowed
+ * vanilla samplers. The caller negotiates effective state against the sampled view first.
+ * Creation is render-thread/device confined by the caller; this class does not wait for GPU
+ * completion or own the returned handle's retirement.
+ */
 public final class RhiNativeSampler {
     private RhiNativeSampler() {}
 
@@ -68,6 +73,17 @@ public final class RhiNativeSampler {
         }
     }
 
+    /**
+     * Allocates one sampler for previously admitted effective state. Checks selected native
+     * restrictions but does not repeat view-specific negotiation or choose another fallback.
+     * @param device active device
+     * @param spec negotiated effective sampler state
+     * @param format sampled view's numeric format
+     * @return owned sampler; caller must arrange safe retirement
+     * @throws IllegalArgumentException if a checked format or bias constraint is violated
+     * @throws UnsupportedOperationException if a required native path is unavailable
+     * @throws IllegalStateException if required backend access or creation hooks are missing
+     */
     static GpuSampler create(GpuDevice device, RhiSamplerSpec spec, GpuFormat format) {
         Objects.requireNonNull(device, "device");
         Objects.requireNonNull(spec, "spec");
@@ -117,6 +133,12 @@ public final class RhiNativeSampler {
         }
     }
 
+    /**
+     * Reserves custom-border capacity before entering the synchronous constructor scope.
+     * The invocation hook consumes the configuration and the return hook transfers the budget
+     * obligation to the native sampler. Finally clears the thread-local scope and releases
+     * any untransferred reservation. Reentrant creation on the same thread is rejected.
+     */
     private static GpuSampler createVulkan(GpuDevice device, RhiSamplerSpec spec, BorderType borderType,
                                            RhiCustomBorderBudget budget) {
         if (VULKAN_CREATION.get() != null) throw new IllegalStateException("Reentrant native sampler creation");
@@ -136,6 +158,7 @@ public final class RhiNativeSampler {
         }
     }
 
+    /** Constructor-compatible subset; extended parameters are applied by the native path. */
     private static GpuSampler createBase(GpuDevice device, RhiSamplerSpec spec) {
         return device.createSampler(baseAddress(spec.u()), baseAddress(spec.v()),
                 baseFilter(spec.minification()), baseFilter(spec.magnification()), spec.maxAnisotropy(),
@@ -156,6 +179,11 @@ public final class RhiNativeSampler {
         return filter == RhiSamplerSpec.Filter.NEAREST ? FilterMode.NEAREST : FilterMode.LINEAR;
     }
 
+    /**
+     * Configures a newly owned GL sampler, not texture state or an existing shared sampler.
+     * Assumes prior capability admission. No explicit GL error polling is performed here;
+     * a Java exception and a driver error flag are not equivalent failure signals.
+     */
     private static void applyGl(int id, RhiSamplerSpec spec, BorderType border) {
         GL33C.glSamplerParameteri(id, GL11C.GL_TEXTURE_WRAP_S, glAddress(spec.u()));
         GL33C.glSamplerParameteri(id, GL11C.GL_TEXTURE_WRAP_T, glAddress(spec.v()));
@@ -321,7 +349,13 @@ public final class RhiNativeSampler {
         return spec.mipmaps() == RhiSamplerSpec.Mipmaps.DISABLED ? 0.25f : spec.lod().maxLevel();
     }
 
-    /** Called at the actual vkCreateSampler invocation, before the driver consumes the struct. */
+    /**
+     * Constructor invocation hook before vkCreateSampler. Outside a scoped native creation,
+     * returns the original struct unchanged. Within the scope, mutates it exactly once.
+     * @param info constructor-owned create info with a live native stack frame
+     * @return the same create info, with extended state applied when scoped
+     * @throws IllegalStateException if the scope was already consumed or a conflicting node exists
+     */
     public static VkSamplerCreateInfo configureVulkanCreation(VkSamplerCreateInfo info) {
         Creation creation = VULKAN_CREATION.get();
         if (creation == null) return info;
@@ -331,7 +365,12 @@ public final class RhiNativeSampler {
         return info;
     }
 
-    /** Called only by the sampler constructor's RETURN injection after vkCreateSampler succeeds. */
+    /**
+     * Constructor return hook after successful native creation. Transfers the reservation
+     * obligation exactly once; it does not reserve additional capacity.
+     * @return the budget to release at native sampler destruction, or null outside custom creation
+     * @throws IllegalStateException if configuration was not consumed or transfer already occurred
+     */
     public static RhiCustomBorderBudget claimVulkanCustomBorderBudget() {
         Creation creation = VULKAN_CREATION.get();
         if (creation == null || creation.budget == null) return null;
@@ -350,6 +389,12 @@ public final class RhiNativeSampler {
         };
     }
 
+    /**
+     * Mutates constructor-owned state and prepends required extension nodes to the existing
+     * pNext chain. Nodes use the current MemoryStack frame, which must remain live through
+     * vkCreateSampler. Duplicate managed node types are rejected; failure may leave scalar
+     * fields changed. This helper does not allocate or destroy a sampler.
+     */
     static void configureVulkanState(VkSamplerCreateInfo info, RhiSamplerSpec spec, BorderType borderType) {
         info.minFilter(vkFilter(spec.minification())).magFilter(vkFilter(spec.magnification()))
                 .addressModeU(vkAddress(spec.u())).addressModeV(vkAddress(spec.v())).addressModeW(vkAddress(spec.w()))

@@ -36,6 +36,7 @@ import combatant.client.features.module.ModuleSubcategory;
         category = ModuleCategory.COMBAT, subcategory = ModuleSubcategory.ATTACK,
         description = "module.macekill.description")
 public final class MaceKill extends Module {
+    private boolean pendingGroundReturn;
     private final Minecraft mc = Minecraft.getInstance();
     private final NumberValue<Integer> fallHeight =
             num("height", 22, 1, 170);
@@ -51,6 +52,15 @@ public final class MaceKill extends Module {
         if (!isHoldingMace()) return;
 
         doCrit();
+    }
+
+    @EventHandler
+    public void onPacketSendPost(PacketEvent.SendPost event) {
+        if (!pendingGroundReturn) return;
+        if (!(event.getPacket() instanceof ServerboundAttackPacket)) return;
+        pendingGroundReturn = false;
+        if (mc == null || mc.player == null) return;
+        sendPosition(mc.player.getX(), mc.player.getY(), mc.player.getZ(), mc.player.onGround());
     }
 
     private void doCrit() {
@@ -73,8 +83,8 @@ public final class MaceKill extends Module {
 
         // Teleport to the calculated height
         sendPosition(mc.player.getX(), mc.player.getY() + height, mc.player.getZ(), false);
-        // Ensure the player returns to ground state.
-        sendPosition(mc.player.getX(), mc.player.getY(), mc.player.getZ(), false);
+        // Return packet is queued from SendPost so the attack packet precedes it on the wire.
+        pendingGroundReturn = true;
     }
 
     private void sendOnGroundOnly(boolean onGround) {

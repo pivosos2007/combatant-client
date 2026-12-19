@@ -26,6 +26,43 @@ class UiScriptInputDeltaIntegrationTest {
     }
 
     @Test
+    void surfaceMetadataIsFreshEvenWhenTheTypedPropsBaseHasNoChanges() throws Exception {
+        var id = UiScriptModuleId.of("combatant:test/input_delta_surface.js");
+        var module = UiScriptModuleLoader.load(new UiScriptModuleLoader.SourceSet(Map.of(id, """
+                export function render(ctx) {
+                  const surface = ctx.surfaceMaterials;
+                  const out = String(ctx.props.surfaceMaterials) + ':' +
+                    (surface ? String(surface.revision) + ':' + surface.entries[0].material.id : 'absent');
+                  if (surface) surface.entries[0].material.id = 'authored mutation';
+                  return {type:'text', text:out};
+                }
+                """)), id);
+        var source = new UiScriptDataStore(new UiScriptDataStore.Schema(
+                new UiScriptDataStore.Field("surfaceMaterials", VALUE)));
+        try (var update = source.begin(0)) {
+            update.setValue(0, "source field");
+            update.commit();
+        }
+        var props = UiProps.fromDetachedSnapshot(source.snapshot());
+        var entries = List.of(Map.of("material", Map.of("id", "test:family")));
+        var a = Map.<String, Object>of("revision", 9007199254740993L, "entries", entries);
+        var b = Map.<String, Object>of("revision", 9007199254740994L, "entries", entries);
+        try (var engine = new JavetUiEngine(); var instance = engine.openInstance()) {
+            var first = instance.renderForOwner(module, new UiScriptRenderContext(1, 0, 0, 100, 100, props, a), true);
+            assertEquals("source field:9007199254740993:test:family", text(first));
+            assertTrue(instance.completeOwnerRender(first, true));
+            var second = instance.renderForOwner(module, new UiScriptRenderContext(2, 0, 0, 100, 100, props, b), true);
+            assertEquals("source field:9007199254740994:test:family", text(second));
+            assertFalse(instance.completeOwnerRender(second, false));
+            var retry = instance.renderForOwner(module, new UiScriptRenderContext(3, 0, 0, 100, 100, props, b), false);
+            assertEquals("source field:9007199254740994:test:family", text(retry));
+            assertTrue(instance.completeOwnerRender(retry, true));
+            assertEquals("source field:absent", text(instance.render(module,
+                    new UiScriptRenderContext(4, 0, 0, 100, 100, props))));
+        }
+    }
+
+    @Test
     void typedInputsStayPrivateAcrossTrackedCallsFailuresAndOwnerRejection() throws Exception {
         var id = UiScriptModuleId.of("combatant:test/input_delta.js");
         var module = UiScriptModuleLoader.load(new UiScriptModuleLoader.SourceSet(Map.of(id, """

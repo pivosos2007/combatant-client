@@ -7,6 +7,9 @@
 
 package combatant.client.features.module.modules.player;
 
+import combatant.client.config.values.PickerMode;
+
+import combatant.client.config.values.ActionBind;
 import combatant.client.config.values.BindMode;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
@@ -86,13 +89,11 @@ public final class AutoPotion extends Module {
     private final SetValue potions = textList(
             "autoPotionPotions",
             "potions",
-            TextListSetting.PickerMode.POTIONS,
+            PickerMode.POTIONS,
             defaultPotions()
     );
-    private final KeyBindValue semiKey = visibleWhen(
-            bind("autoPotionSemiKey", "semi_key", "NONE", BindMode.PRESS),
-            () -> mode.get() == Mode.SEMI_AUTO
-    );
+    private final ActionBind semiKey = bind("autoPotionSemiKey", "semi_key", "NONE", BindMode.PRESS)
+            .visibleWhen(() -> mode.get() == Mode.SEMI_AUTO);
     private final NumberValue<Integer> refreshSeconds = visibleWhen(
             num("autoPotionRefreshSeconds", "refresh_seconds", 10, 1, 120),
             () -> mode.get() == Mode.AUTO

@@ -18,6 +18,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.block.SupportType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
@@ -166,9 +167,13 @@ public enum ScaffoldTargetFinder {
             BlockState supportState = world.getBlockState(interactedPos);
             if (targetMode == TargetMode.PLACE_AT_NEIGHBOR && supportState.canBeReplaced()) continue;
 
-            Vec3 targetPositionOnBlock = centerOfFace(interactedPos, direction);
+            var supportShape = supportState.getShape(world, interactedPos, CollisionContext.of(player));
+            if (supportShape.isEmpty()) continue;
+            AABB supportBounds = supportShape.bounds().move(interactedPos);
+            Vec3 targetPositionOnBlock = centerOfFace(supportBounds, direction);
 
-            if (!considerFacingAwayFaces && pointsAwayFromPlayer(eyePos, targetPositionOnBlock, direction)) {
+            if (!considerFacingAwayFaces
+                    && ScaffoldPlacementGeometry.outwardDistance(eyePos, direction, supportBounds) * -1.0 > 0.0) {
                 continue;
             }
             if (faceFilter != null && !faceFilter.test(interactedPos, direction)) continue;
@@ -262,17 +267,36 @@ public enum ScaffoldTargetFinder {
                 && state.isFaceSturdy(player.level(), pos, Direction.UP, SupportType.CENTER);
     }
 
-    private static boolean pointsAwayFromPlayer(Vec3 eyePos, Vec3 hitVec, Direction direction) {
-        Vec3 delta = eyePos.subtract(hitVec);
-        Vec3 normal = new Vec3(direction.getStepX(), direction.getStepY(), direction.getStepZ());
-        return delta.normalize().dot(normal) < 0.0;
+    private static boolean canBeReplacedWith(
+            LocalPlayer player,
+            BlockPos pos,
+            ItemStack stack,
+            BlockState state
+    ) {
+        if (player == null || stack == null || state == null) {
+            return false;
+        }
+
+        BlockPlaceContext context = new BlockPlaceContext(
+                player.level(),
+                player,
+                InteractionHand.MAIN_HAND,
+                stack,
+                new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false)
+        );
+        return state.canBeReplaced(context);
     }
 
-    private static Vec3 centerOfFace(BlockPos pos, Direction side) {
-        double x = pos.getX() + 0.5 + side.getStepX() * 0.5;
-        double y = pos.getY() + 0.5 + side.getStepY() * 0.5;
-        double z = pos.getZ() + 0.5 + side.getStepZ() * 0.5;
-        return new Vec3(x, y, z);
+    private static Vec3 centerOfFace(AABB bounds, Direction side) {
+        double cx = (bounds.minX + bounds.maxX) * 0.5;
+        double cy = (bounds.minY + bounds.maxY) * 0.5;
+        double cz = (bounds.minZ + bounds.maxZ) * 0.5;
+        if (side == Direction.DOWN) return new Vec3(cx, bounds.minY, cz);
+        if (side == Direction.UP) return new Vec3(cx, bounds.maxY, cz);
+        if (side == Direction.NORTH) return new Vec3(cx, cy, bounds.minZ);
+        if (side == Direction.SOUTH) return new Vec3(cx, cy, bounds.maxZ);
+        if (side == Direction.WEST) return new Vec3(bounds.minX, cy, cz);
+        return new Vec3(bounds.maxX, cy, cz);
     }
 
     private static double directionalSupportDistance(Vec3 point, Direction direction) {

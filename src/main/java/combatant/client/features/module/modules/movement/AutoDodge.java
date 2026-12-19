@@ -12,6 +12,7 @@
  */
 
 package combatant.client.features.module.modules.movement;
+import combatant.client.config.values.BooleanGroupValue;
 
 import combatant.client.util.screen.ClientScreen;
 import net.minecraft.client.Minecraft;
@@ -45,7 +46,6 @@ import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
-import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
@@ -94,7 +94,7 @@ public final class AutoDodge extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final BooleanMapValue threats = group("autododgeThreats", defaultThreats());
+    private final BooleanGroupValue threats = group("autododgeThreats", defaultThreats());
     private final NumberValue<Double> range = num("autododgeRange", 24.0, 4.0, 96.0);
     private final NumberValue<Integer> maxTicks = num("autododgeMaxTicks", 80, 10, 120);
     private final NumberValue<Integer> maxThreats = num("autododgeMaxThreats", 24, 1, 96);
@@ -121,15 +121,8 @@ public final class AutoDodge extends Module {
     private boolean dodgedThisTick;
     private int lastDodgeAge = -1;
 
-    private static Map<String, Boolean> defaultThreats() {
-        Map<String, Boolean> defaults = new LinkedHashMap<>();
-        defaults.put(THREAT_ARROW, true);
-        defaults.put(THREAT_TRIDENT, true);
-        defaults.put(THREAT_FIREBALL, true);
-        defaults.put(THREAT_WIND_CHARGE, true);
-        defaults.put(THREAT_SHULKER_BULLET, true);
-        defaults.put(THREAT_POTION, false);
-        return defaults;
+    private static List<BooleanGroupValue.Member> defaultThreats() {
+        return List.of(BooleanGroupValue.Member.of(THREAT_ARROW, true), BooleanGroupValue.Member.of(THREAT_TRIDENT, true), BooleanGroupValue.Member.of(THREAT_FIREBALL, true), BooleanGroupValue.Member.of(THREAT_WIND_CHARGE, true), BooleanGroupValue.Member.of(THREAT_SHULKER_BULLET, true), BooleanGroupValue.Member.of(THREAT_POTION, false));
     }
 
     @Override

@@ -372,8 +372,7 @@ public final class ScaffoldFacePositionFactory {
         if (player == null) {
             return 0.0;
         }
-        Vec3 localPlayerPos = player.position().subtract(player.blockPosition().getX(), player.blockPosition().getY(), player.blockPosition().getZ());
-        return point.distanceToSqr(localPlayerPos);
+        return point.distanceToSqr(eyePos);
     }
 
     public enum Mode implements EnumValue.IdProvider {

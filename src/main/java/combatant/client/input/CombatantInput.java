@@ -9,7 +9,7 @@ package combatant.client.input;
 public final class CombatantInput {
     private static final InputState STATE = new InputState();
     private static final InputFocus FOCUS = new InputFocus();
-    private static final InputBindingRegistry BINDINGS = new InputBindingRegistry(STATE);
+    private static final InputBindingRegistry BINDINGS = new InputBindingRegistry(STATE, FOCUS);
     private static final InputRouter ROUTER = new InputRouter(STATE, BINDINGS);
 
     private CombatantInput() {

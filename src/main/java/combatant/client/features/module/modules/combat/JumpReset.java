@@ -50,14 +50,14 @@ public final class JumpReset extends Module {
     private volatile boolean pendingJump;
     private volatile boolean packetHit;
     private boolean handledThisHurt;
-    private int lastJumpTick = Integer.MIN_VALUE;
+    private int lastJumpTick = -1000000;
 
     @Override
     public void onDisable() {
         pendingJump = false;
         packetHit = false;
         handledThisHurt = false;
-        lastJumpTick = Integer.MIN_VALUE;
+        lastJumpTick = -1000000;
     }
 
     /** Netty thread: only records that an upward knockback packet arrived; the checks run on the client thread. */

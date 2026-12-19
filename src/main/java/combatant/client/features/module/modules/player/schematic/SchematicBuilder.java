@@ -255,6 +255,7 @@ public final class SchematicBuilder extends Module {
 
     @Override
     public void onDisable() {
+        InventorySwap.INSTANCE.cancelQueuedInventoryActions(this);
         reset();
         state.setMissingMaterials(List.of());
         status = Status.IDLE;
@@ -1432,7 +1433,17 @@ public final class SchematicBuilder extends Module {
             ItemStack stack = slot.getItem();
             if (stack.isEmpty() || !needed.contains(stack.getItem())) continue;
             if (!hasRoomFor(player.getInventory(), stack)) break;
-            mc.gameMode.handleContainerInput(menu.containerId, i, 0, ContainerInput.QUICK_MOVE, player);
+            int expectedContainerId = menu.containerId;
+            int slotId = i;
+            InventorySwap.INSTANCE.command(this, combatant.client.util.player.inventory.InventoryActionKind.INVENTORY_CLICK, () -> {
+                LocalPlayer current = mc.player;
+                if (current == null || current.containerMenu == null
+                        || current.containerMenu.containerId != expectedContainerId
+                        || slotId < 0 || slotId >= current.containerMenu.slots.size()) return;
+                ItemStack currentStack = current.containerMenu.slots.get(slotId).getItem();
+                if (currentStack.isEmpty()) return;
+                InventorySwap.INSTANCE.quickMove(slotId);
+            });
             containerClickCooldown = ContainerPacing.spacing(delay.get(), cautiousPacing());
             return;
         }

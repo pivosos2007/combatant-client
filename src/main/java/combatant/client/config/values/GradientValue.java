@@ -6,6 +6,8 @@
  */
 package combatant.client.config.values;
 
+import combatant.client.config.model.LoadResult;
+
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -121,29 +123,29 @@ public final class GradientValue extends ConfigValue<GradientValue.Spec> {
     }
 
     /** Invalid or incomplete persisted values leave the entire current snapshot untouched. */
-    @Override public void fromJson(Object json) {
+    @Override public LoadResult fromJson(Object json) {
         if (!(json instanceof Map<?, ?> map) || !map.keySet().equals(Set.of("enabled", "angleDegrees", "stops"))
                 || !(map.get("enabled") instanceof Boolean enabled)
-                || !(map.get("stops") instanceof List<?> rows) || rows.size() < 2 || rows.size() > constraints.maxStops()) return;
+                || !(map.get("stops") instanceof List<?> rows) || rows.size() < 2 || rows.size() > constraints.maxStops()) return LoadResult.ignored();
         Float angle = number(map.get("angleDegrees"), 360.0);
-        if (angle == null) return;
+        if (angle == null) return LoadResult.ignored();
         var stops = new ArrayList<Stop>(rows.size());
         Spec next;
         try {
             for (Object raw : rows) {
                 if (!(raw instanceof Map<?, ?> row) || !row.keySet().equals(Set.of("id", "position", "color"))
-                        || !(row.get("id") instanceof String id) || !(row.get("color") instanceof String literal)) return;
+                        || !(row.get("id") instanceof String id) || !(row.get("color") instanceof String literal)) return LoadResult.ignored();
                 Float position = number(row.get("position"), 1.0);
                 var color = ColorValue.Semantic.parse(literal, constraints.supportsAlpha());
-                if (position == null || color == null) return;
+                if (position == null || color == null) return LoadResult.ignored();
                 stops.add(new Stop(id, position, color));
             }
             next = prepare(new Spec(enabled, angle, stops));
         } catch (IllegalArgumentException invalid) {
             // The old snapshot remains authoritative on any malformed row or invalid order.
-            return;
+            return LoadResult.ignored();
         }
-        if (next != null) set(next);
+        return next != null ? applyLoaded(next) : LoadResult.ignored();
     }
 
     private static Float number(Object raw, double max) {

@@ -7,6 +7,10 @@
 
 package combatant.client.config.values;
 
+import combatant.client.config.model.LoadResult;
+import combatant.client.config.model.MutationResult;
+import combatant.client.config.model.Reason;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -38,6 +42,7 @@ public final class ColorListValue extends ItemIdSetValue {
 
     public ColorListValue(String name, Set<String> defaults, ColorValue fallback) {
         super(name, defaults);
+        overrides = new LinkedHashMap();
         if (fallback == null) throw new IllegalArgumentException("fallback colour is required");
         this.fallback = fallback;
     }
@@ -73,28 +78,61 @@ public final class ColorListValue extends ItemIdSetValue {
         return (own != null ? own : fallback).get();
     }
 
-    public void setOverride(String id, String hex) {
+    public MutationResult setOverride(String id, String hex) {
+        MutationResult gate = editGate();
+        if (gate != null) return gate;
         String key = normalizeStatic(id);
-        if (key == null || hex == null || !value.contains(key)) return;
-        ColorValue nextColor = newColor(hex);
+        if (key == null || hex == null || !value.contains(key)) {
+            return MutationResult.invalid(Reason.of("value.invalid", getName(), String.valueOf(id)));
+        }
         ColorValue own = overrides.get(key);
-        if (own != null && own.get().equals(nextColor.get())) return;
-        var next = new LinkedHashMap<>(overrides);
-        next.put(key, nextColor);
-        publish(value, next);
+        if (own == null) {
+            overrides.put(key, newColor(hex));
+            invalidateCaches();
+            String incident = changed();
+            return incident != null
+                    ? MutationResult.failedAfterMutation(Reason.of("value.observer_failed", getName(), incident), incident)
+                    : MutationResult.applied();
+        }
+        String before = own.get();
+        own.set(hex);
+        if (!Objects.equals(before, own.get())) {
+            invalidateCaches();
+            String incident = changed();
+            return incident != null
+                    ? MutationResult.failedAfterMutation(Reason.of("value.observer_failed", getName(), incident), incident)
+                    : MutationResult.applied();
+        }
+        return MutationResult.unchanged();
     }
 
-    public void clearOverride(String id) {
+    public MutationResult clearOverride(String id) {
+        MutationResult gate = editGate();
+        if (gate != null) return gate;
         String key = normalizeStatic(id);
-        if (key == null || !overrides.containsKey(key)) return;
-        var next = new LinkedHashMap<>(overrides);
-        next.remove(key);
-        publish(value, next);
+        if (key != null && overrides.remove(key) != null) {
+            invalidateCaches();
+            String incident = changed();
+            return incident != null
+                    ? MutationResult.failedAfterMutation(Reason.of("value.observer_failed", getName(), incident), incident)
+                    : MutationResult.applied();
+        }
+        return MutationResult.unchanged();
     }
 
     /** Drops every explicit colour so all entries follow the default again. */
-    public void clearOverrides() {
-        if (!overrides.isEmpty()) publish(value, Map.of());
+    public MutationResult clearOverrides() {
+        MutationResult gate = editGate();
+        if (gate != null) return gate;
+        if (!overrides.isEmpty()) {
+            overrides.clear();
+            invalidateCaches();
+            String incident = changed();
+            return incident != null
+                    ? MutationResult.failedAfterMutation(Reason.of("value.observer_failed", getName(), incident), incident)
+                    : MutationResult.applied();
+        }
+        return MutationResult.unchanged();
     }
 
     private ColorValue newColor(String hex) {
@@ -104,13 +142,24 @@ public final class ColorListValue extends ItemIdSetValue {
     }
 
     @Override
-    public void set(Set<String> v) {
-        if (v == value) return;
-        Set<String> ids = normalizedIds(v);
-        if (sameOrder(value, ids)) return;
-        var next = new LinkedHashMap<>(overrides);
-        next.keySet().retainAll(ids);
-        publish(ids, next);
+    public MutationResult set(Set<String> v) {
+        MutationResult gate = editGate();
+        if (gate != null) return gate;
+        LinkedHashSet<String> normalized = normalizeCopy(v);
+        boolean overridesChanged = overrides.keySet().retainAll(normalized);
+        if (!Objects.equals(get(), normalized)) {
+            MutationResult result = super.set(normalized);
+            invalidateCaches();
+            return result;
+        }
+        if (overridesChanged) {
+            invalidateCaches();
+            String incident = changed();
+            return incident != null
+                    ? MutationResult.failedAfterMutation(Reason.of("value.observer_failed", getName(), incident), incident)
+                    : MutationResult.applied();
+        }
+        return MutationResult.unchanged();
     }
 
     /** A null override inherits the independent fallback model. */
@@ -132,7 +181,9 @@ public final class ColorListValue extends ItemIdSetValue {
      * Rejects duplicate normalized IDs and invalid colour literals before changing any field.
      * RGB overrides accept six hex digits; alpha-capable overrides also accept eight.
      */
-    public void replaceEntries(List<Entry> entries) {
+    public MutationResult replaceEntries(List<Entry> entries) {
+        MutationResult gate = editGate();
+        if (gate != null) return gate;
         Objects.requireNonNull(entries);
         Set<String> ids = new LinkedHashSet<>();
         Map<String, ColorValue> colors = new LinkedHashMap<>();
@@ -149,7 +200,7 @@ public final class ColorListValue extends ItemIdSetValue {
                 colors.put(id, newColor(color));
             }
         }
-        publish(Collections.unmodifiableSet(ids), colors);
+        return publish(Collections.unmodifiableSet(ids), colors);
     }
 
     /** Null override inherits the independent fallback; explicit white is not inheritance. */
@@ -219,9 +270,11 @@ public final class ColorListValue extends ItemIdSetValue {
 
     /** Replaces only the list, retaining the independently owned fallback. A semantically unchanged
      * explicit override keeps its stored literal, including legacy RGBA channel order. */
-    public void replaceColorEntries(List<ColorEntry> proposal) {
+    public MutationResult replaceColorEntries(List<ColorEntry> proposal) {
+        MutationResult gate = editGate();
+        if (gate != null) return gate;
         List<ColorEntry> entries = prepareColorEntries(proposal);
-        if (entries == null) throw new IllegalArgumentException("Invalid color-list proposal");
+        if (entries == null) return MutationResult.invalid(Reason.of("value.invalid", getName(), "Invalid color-list proposal"));
         boolean alpha = supportsAlpha();
         var ids = new LinkedHashSet<String>();
         var colors = new LinkedHashMap<String, ColorValue>();
@@ -236,20 +289,38 @@ public final class ColorListValue extends ItemIdSetValue {
                 colors.put(entry.id(), newColor(color.literal(alpha)));
             }
         }
-        publish(Collections.unmodifiableSet(ids), colors);
+        return publish(Collections.unmodifiableSet(ids), colors);
     }
 
-    private void publish(Set<String> ids, Map<String, ColorValue> next) {
-        boolean sameIds = sameOrder(value, ids);
-        if (sameIds && sameOverrides(next)) return;
-        Map<String, ColorValue> snapshot = next.isEmpty() ? Map.of() : Collections.unmodifiableMap(next);
-        overrides = snapshot;
-        if (!sameIds) value = ids;
+    @Override
+    protected void writeValue(Set next) {
+        value = next;
+        overrides.keySet().retainAll(next);
+        invalidateCaches();
+    }
+
+    private void invalidateCaches() {
         entrySnapshot = null;
         semanticEntries = null;
         semanticEntriesRead = false;
         editorSnapshot = null;
-        changed();
+    }
+
+    private MutationResult publish(Set<String> ids, Map<String, ColorValue> next) {
+        boolean sameIds = sameOrder(value, ids);
+        if (sameIds && sameOverrides(next)) return MutationResult.unchanged();
+        Map<String, ColorValue> snapshot = next.isEmpty() ? Map.of() : Collections.unmodifiableMap(next);
+        overrides = new LinkedHashMap(next);
+        if (!sameIds) value = new LinkedHashSet(ids);
+        entrySnapshot = null;
+        semanticEntries = null;
+        semanticEntriesRead = false;
+        editorSnapshot = null;
+        String incident = notifyChanged();
+        if (incident != null) {
+            return MutationResult.failedAfterMutation(Reason.of("value.observer_failed", getName(), incident), incident);
+        }
+        return MutationResult.applied();
     }
 
     private boolean sameOverrides(Map<String, ColorValue> next) {
@@ -279,7 +350,13 @@ public final class ColorListValue extends ItemIdSetValue {
     }
 
     @Override
-    public void fromJson(Object json) {
+    public LoadResult fromJson(Object json) {
+        checkOwnerThread();
+        if (disposed()) return LoadResult.failed(Reason.of("value.disposed", getName()), null);
+        if (!combatant.client.config.model.SettingFailure.canRun(this)) {
+            Reason reason = combatant.client.config.model.SettingFailure.healthReason(this);
+            return LoadResult.failed(reason != null ? reason : Reason.of("value.unhealthy", getName()), null);
+        }
         LinkedHashSet<String> ids = new LinkedHashSet<>();
         Map<String, String> colors = new LinkedHashMap<>();
         if (json instanceof List<?> list) {
@@ -303,12 +380,32 @@ public final class ColorListValue extends ItemIdSetValue {
                 if (e.getValue() instanceof String c && !c.isBlank()) colors.put(id, c);
             }
         } else {
-            return;
+            return LoadResult.ignored();
         }
-        Map<String, ColorValue> next = new LinkedHashMap<>();
-        for (Map.Entry<String, String> e : colors.entrySet()) {
-            next.put(e.getKey(), newColor(e.getValue()));
+        Map<String, String> previousColors = new LinkedHashMap<>();
+        for (Map.Entry<String, ColorValue> e : overrides.entrySet()) {
+            previousColors.put(e.getKey(), e.getValue().get());
         }
-        publish(Collections.unmodifiableSet(ids), next);
+        Map<String, ColorValue> parsedOverrides = new LinkedHashMap<>();
+        Map<String, String> nextColors = new LinkedHashMap<>();
+        try {
+            for (Map.Entry<String, String> e : colors.entrySet()) {
+                ColorValue color = newColor(e.getValue());
+                parsedOverrides.put(e.getKey(), color);
+                nextColors.put(e.getKey(), color.get());
+            }
+        } catch (RuntimeException ex) {
+            return LoadResult.invalid(Reason.of("value.invalid", getName(), String.valueOf(ex.getMessage())));
+        }
+        boolean idsChanged = !Objects.equals(get(), ids);
+        value = ids;
+        overrides.clear();
+        overrides.putAll(parsedOverrides);
+        if (idsChanged || !previousColors.equals(nextColors)) {
+            invalidateCaches();
+            changed();
+            return LoadResult.applied();
+        }
+        return LoadResult.unchanged();
     }
 }

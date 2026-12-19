@@ -6,12 +6,12 @@
  */
 
 package combatant.client.features.module.modules.combat;
+import combatant.client.config.CommonSetting;
 
 import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.util.target.hud.TargetHudStatus;
 
 import combatant.client.render.engine.text.BuiltinFontCatalog;
-import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.*;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.RotationUpdateEvent;
@@ -75,184 +75,64 @@ import java.util.concurrent.ConcurrentHashMap;
 public class AutoAnchor extends Module implements WorldRenderContributions.PostEffectOverlay {
     private static final int ROTATION_PRIORITY = 34;
     private static final long DAMAGE_RESET_MS = 1000L;
-    private static final long PENDING_ANCHOR_PLACE_CONFIRM_TIMEOUT_MS = 2500L;
-    private static final long PENDING_ANCHOR_ACTION_CONFIRM_TIMEOUT_MS = 750L;
+    private static final long CLOCK_ORIGIN_NANOS = System.nanoTime();
+    private static final long UNSET_MS = -1L;
     private static final double TEXT_Y_OFFSET = 0.10;
     private static final double TEXT_WORLD_SCALE = 0.025;
     private static final double TEXT_SCALE = 1.0;
     private static final double TEXT_GAP_SCALE = 1.0;
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final BooleanValue placeEnabled = boolCommon("autoanchorPlace", CommonSettingSchemas.PLACE, true);
-    private final BooleanValue explodeEnabled = boolCommon("autoanchorExplode", CommonSettingSchemas.EXPLODE, true);
-    private final EnumValue<Timing> timing = enumCommon("autoanchorTiming", "timing", CommonSettingSchemas.TIMING, Timing.NORMAL);
-    private final NumberValue<Integer> calcDelay = numCommon("autoanchorCalcDelay", "calc_delay", CommonSettingSchemas.CALC_DELAY, 100, 0, 500);
-    private final NumberValue<Integer> placeDelay = numCommon(
-            "autoanchorPlaceDelay",
-            "place_delay",
-            CommonSettingSchemas.PLACEMENT_DELAY,
-            0,
-            0,
-            1000
-    );
-    private final NumberValue<Integer> lowPlaceDelay = numCommon("autoanchorLowPlaceDelay", "low_place_delay", CommonSettingSchemas.LOW_PLACE_DELAY, 550, 0, 1000);
-    private final NumberValue<Integer> explodeDelay = numCommon(
-            "autoanchorExplodeDelay",
-            "explode_delay",
-            CommonSettingSchemas.PLACEMENT_BREAK_DELAY,
-            0,
-            0,
-            1000
-    );
-    private final NumberValue<Integer> lowExplodeDelay = numCommon("autoanchorLowExplodeDelay", "low_explode_delay", CommonSettingSchemas.LOW_EXPLODE_DELAY, 550, 0, 1000);
-    private final NumberValue<Float> placeRange = numCommon(
-            "autoanchorPlaceRange",
-            "place_range",
-            CommonSettingSchemas.PLACEMENT_RANGE,
-            5.0f,
-            1.0f,
-            6.0f
-    );
-    private final NumberValue<Float> wallRange = numCommon(
-            "autoanchorWallRange",
-            "wall_range",
-            CommonSettingSchemas.PLACEMENT_WALL_RANGE,
-            3.5f,
-            0.0f,
-            6.0f
-    );
-    private final EnumValue<AutoAnchorPlacementMode> placementMode = enumCommon(
-            "autoanchorPlacementMode",
-            "placement_mode",
-            CommonSettingSchemas.PLACEMENT_MODE,
-            AutoAnchorPlacementMode.DEFAULT,
-            AutoAnchorPlacementMode.values()
-    );
-    private final BooleanValue airPlace = boolCommon("autoanchorAirPlace", "air_place", CommonSettingSchemas.AIR_PLACE, false);
-    private final NumberValue<Float> targetRange = numCommon(
-            "autoanchorTargetRange",
-            "target_range",
-            CommonSettingSchemas.COMBAT_RANGE,
-            10.0f,
-            1.0f,
-            15.0f
-    );
-    private final BooleanMapValue targetToggles =
-            targetFilters("autoanchorTargets", "targets", CommonSettingSchemas.TARGET_FILTERS.defaults(), false);
-    private final EnumValue<TargetingUtil.TargetPriority> priority = enumCommon(
-            "autoanchorPriority",
-            "priority",
-            CommonSettingSchemas.COMBAT_PRIORITY,
-            TargetingUtil.TargetPriority.DISTANCE,
-            TargetingUtil.TargetPriority.values()
-    );
-    private final NumberValue<Float> minDamage = numCommon("autoanchorMinDamage", "min_damage", CommonSettingSchemas.MIN_DAMAGE, 6.0f, 0.0f, 36.0f);
-    private final NumberValue<Float> faceplaceHealth = numCommon("autoanchorFaceplaceHealth", "faceplace_health", CommonSettingSchemas.FACEPLACE_HEALTH, 5.0f, 0.0f, 36.0f);
-    private final NumberValue<Float> maxSelfDamage = numCommon("autoanchorMaxSelfDamage", "max_self_damage", CommonSettingSchemas.MAX_SELF_DAMAGE, 10.0f, 0.0f, 36.0f);
-    private final NumberValue<Integer> predictTicks = numCommon(
-            "autoanchorPredictTicks",
-            "predict_ticks",
-            CommonSettingSchemas.PLACEMENT_PREDICTION,
-            3,
-            0,
-            20
-    );
-    private final NumberValue<Integer> selfPredictTicks = numCommon("autoanchorSelfPredictTicks", "self_predict_ticks", CommonSettingSchemas.SELF_PREDICT_TICKS, 3, 0, 20);
-    private final BooleanValue unsafeDimensionOnly = boolCommon("autoanchorUnsafeDimensionOnly", "unsafe_dimension_only", CommonSettingSchemas.UNSAFE_DIMENSION_ONLY, true);
-    private final BooleanValue pauseMining = boolCommon("autoanchorPauseMining", "pause_mining", CommonSettingSchemas.PAUSE_MINING, true);
-    private final BooleanValue pauseEating = boolCommon("autoanchorPauseEating", "pause_eating", CommonSettingSchemas.PAUSE_EATING, true);
-    private final NumberValue<Float> pauseHealth = numCommon(
-            "autoanchorPauseHealth",
-            "pause_health",
-            CommonSettingSchemas.PLAYER_HEALTH_THRESHOLD,
-            8.0f,
-            0.0f,
-            20.0f
-    );
-    private final EnumValue<InventorySearchScope> swapScope = enumCommon(
-            "autoanchorSwapScope",
-            "swap_scope",
-            CommonSettingSchemas.INVENTORY_SEARCH_SCOPE,
-            InventorySearchScope.FULL,
-            InventorySearchScope.values()
-    );
-    private final EnumValue<InventorySwapVisibility> swapVisibility = enumCommon(
-            "autoanchorSwapVisibility",
-            "swap_visibility",
-            CommonSettingSchemas.INVENTORY_SWAP_VISIBILITY,
-            InventorySwapVisibility.SILENT,
-            InventorySwapVisibility.values()
-    );
-    private final BooleanValue restoreItem = boolCommon(
-            "autoanchorRestoreItem",
-            "restore_item",
-            CommonSettingSchemas.INVENTORY_RESTORE_ITEM,
-            true
-    );
-    private final ModeValue attackMode = modeCommon(
-            "autoanchorAttackMode",
-            "attack_mode",
-            CommonSettingSchemas.COMBAT_ATTACK_MODE,
-            CombatRotationModeUtil.MODE_ROTATIONS,
-            CombatRotationModeUtil.MODE_ROTATIONS,
-            CombatRotationModeUtil.MODE_NO_ROTATIONS
-    );
+    @CommonSetting("place") private final BooleanValue placeEnabled = bool("autoanchorPlace", true);
+    @CommonSetting("explode") private final BooleanValue explodeEnabled = bool("autoanchorExplode", true);
+    @CommonSetting("timing") private final EnumValue<Timing> timing = enumSetting("autoanchorTiming", "timing", Timing.NORMAL);
+    @CommonSetting("calc_delay") private final NumberValue<Integer> calcDelay = num("autoanchorCalcDelay", "calc_delay", 100, 0, 500);
+    @CommonSetting({"placement.delay", "place_delay"}) private final NumberValue<Integer> placeDelay = num("autoanchorPlaceDelay", "place_delay", 0, 0, 1000);
+    @CommonSetting("low_place_delay") private final NumberValue<Integer> lowPlaceDelay = num("autoanchorLowPlaceDelay", "low_place_delay", 550, 0, 1000);
+    @CommonSetting({"placement.break_delay", "break_delay", "explode_delay"}) private final NumberValue<Integer> explodeDelay = num("autoanchorExplodeDelay", "explode_delay", 0, 0, 1000);
+    @CommonSetting("low_explode_delay") private final NumberValue<Integer> lowExplodeDelay = num("autoanchorLowExplodeDelay", "low_explode_delay", 550, 0, 1000);
+    @CommonSetting({"placement.range", "place_range"}) private final NumberValue<Float> placeRange = num("autoanchorPlaceRange", "place_range", 5.0f, 1.0f, 6.0f);
+    @CommonSetting({"placement.wall_range", "wall_range"}) private final NumberValue<Float> wallRange = num("autoanchorWallRange", "wall_range", 3.5f, 0.0f, 6.0f);
+    @CommonSetting({"placement.mode", "placement_mode"}) private final EnumValue<AutoAnchorPlacementMode> placementMode = enumSetting("autoanchorPlacementMode", "placement_mode", AutoAnchorPlacementMode.DEFAULT, AutoAnchorPlacementMode.values());
+    @CommonSetting("air_place") private final BooleanValue airPlace = bool("autoanchorAirPlace", "air_place", false);
+    @CommonSetting({"combat.range", "target_range", "range"}) private final NumberValue<Float> targetRange = num("autoanchorTargetRange", "target_range", 10.0f, 1.0f, 15.0f);
+    private final TargetFilterValue targetToggles =
+            targetFilters("autoanchorTargets", "targets", false);
+    @CommonSetting("combat.priority") private final EnumValue<TargetingUtil.TargetPriority> priority = enumSetting("autoanchorPriority", "priority", TargetingUtil.TargetPriority.DISTANCE, TargetingUtil.TargetPriority.values());
+    @CommonSetting("min_damage") private final NumberValue<Float> minDamage = num("autoanchorMinDamage", "min_damage", 6.0f, 0.0f, 36.0f);
+    @CommonSetting("faceplace_health") private final NumberValue<Float> faceplaceHealth = num("autoanchorFaceplaceHealth", "faceplace_health", 5.0f, 0.0f, 36.0f);
+    @CommonSetting("max_self_damage") private final NumberValue<Float> maxSelfDamage = num("autoanchorMaxSelfDamage", "max_self_damage", 10.0f, 0.0f, 36.0f);
+    @CommonSetting({"placement.prediction", "predict_ticks"}) private final NumberValue<Integer> predictTicks = num("autoanchorPredictTicks", "predict_ticks", 3, 0, 20);
+    @CommonSetting("self_predict_ticks") private final NumberValue<Integer> selfPredictTicks = num("autoanchorSelfPredictTicks", "self_predict_ticks", 3, 0, 20);
+    @CommonSetting("unsafe_dimension_only") private final BooleanValue unsafeDimensionOnly = bool("autoanchorUnsafeDimensionOnly", "unsafe_dimension_only", true);
+    @CommonSetting("pause_mining") private final BooleanValue pauseMining = bool("autoanchorPauseMining", "pause_mining", true);
+    @CommonSetting("pause_eating") private final BooleanValue pauseEating = bool("autoanchorPauseEating", "pause_eating", true);
+    @CommonSetting({"player.health_threshold", "pause_health", "health_threshold"}) private final NumberValue<Float> pauseHealth = num("autoanchorPauseHealth", "pause_health", 8.0f, 0.0f, 20.0f);
+    @CommonSetting({"inventory.search_scope", "swap_scope"}) private final EnumValue<InventorySearchScope> swapScope = enumSetting("autoanchorSwapScope", "swap_scope", InventorySearchScope.FULL, InventorySearchScope.values());
+    @CommonSetting({"inventory.swap_visibility", "swap_visibility"}) private final EnumValue<InventorySwapVisibility> swapVisibility = enumSetting("autoanchorSwapVisibility", "swap_visibility", InventorySwapVisibility.SILENT, InventorySwapVisibility.values());
+    @CommonSetting({"inventory.restore_item", "restore_item"}) private final BooleanValue restoreItem = bool("autoanchorRestoreItem", "restore_item", true);
+    @CommonSetting("combat.attack_mode") private final ModeValue attackMode = modeSetting("autoanchorAttackMode", "attack_mode", CombatRotationModeUtil.MODE_ROTATIONS, CombatRotationModeUtil.MODE_ROTATIONS, CombatRotationModeUtil.MODE_NO_ROTATIONS);
 
-    private final EnumValue<MovementCorrection> movementCorrection = visibleWhen(enumCommon(
-            "autoanchorMovementCorrection",
-            "movement_correction",
-            CommonSettingSchemas.PLACEMENT_MOVEMENT_CORRECTION,
-            MovementCorrection.SILENT,
-            MovementCorrection.values()
-    ), this::usesRotationSettings);
-    private final NumberValue<Integer> rotationResetTicks = visibleWhen(numCommon(
-            "autoanchorRotationResetTicks",
-            "rotation_reset_ticks",
-            CommonSettingSchemas.ROTATION_RESET_TICKS,
-            1,
-            1,
-            20
-    ), this::usesRotationSettings);
-    private final NumberValue<Float> rotationResetThreshold = visibleWhen(numCommon(
-            "autoanchorRotationResetThreshold",
-            "rotation_reset_threshold",
-            CommonSettingSchemas.ROTATION_RESET_THRESHOLD,
-            2.0f,
-            0.1f,
-            15.0f
-    ), this::usesRotationSettings);
-    private final BooleanValue renderEnabled = boolCommon(
-            "autoanchorRender",
-            "render",
-            CommonSettingSchemas.PLACEMENT_RENDER,
-            true
-    );
-    private final EnumValue<RenderMode> renderMode = enumCommon(
-            "autoanchorRenderMode",
-            "render_mode",
-            CommonSettingSchemas.PLACEMENT_RENDER_MODE,
-            RenderMode.FADE,
-            RenderMode.values()
-    );
-    private final BooleanValue renderSelfDamage = boolCommon("autoanchorRenderSelfDamage", CommonSettingSchemas.RENDER_SELF_DAMAGE, true);
-    private final BooleanValue drawDamage = boolCommon("autoanchorRenderDamage", CommonSettingSchemas.RENDER_DAMAGE, true);
-    private final RGBAColorValue fillColor = common(color("autoanchorFillColor", "#5A285AFF"), CommonSettingSchemas.FILL_COLOR);
-    private final RGBAColorValue lineColor = common(color("autoanchorLineColor", "#FFAA55FF"), CommonSettingSchemas.LINE_COLOR);
-    private final NumberValue<Float> lineWidth = numCommon("autoanchorLineWidth", CommonSettingSchemas.LINE_WIDTH, 2.0f, 1.0f, 6.0f);
-    private final RGBAColorValue textColor = common(color("autoanchorTextColor", "#FFFFFFFF"), CommonSettingSchemas.TEXT_COLOR);
-    private final NumberValue<Float> billboardSize = visibleWhen(numCommon(
-            "autoanchorBillboardSize", "billboard_size", CommonSettingSchemas.BILLBOARD_SIZE, 0.72f, 0.35f, 1.50f),
+    @CommonSetting({"placement.movement_correction", "rotation.movement_correction", "movement_correction"}) private final EnumValue<MovementCorrection> movementCorrection = visibleWhen(enumSetting("autoanchorMovementCorrection", "movement_correction", MovementCorrection.SILENT, MovementCorrection.values()), this::usesRotationSettings);
+    @CommonSetting("rotation.rotation_reset_ticks") private final NumberValue<Integer> rotationResetTicks = visibleWhen(num("autoanchorRotationResetTicks", "rotation_reset_ticks", 1, 1, 20), this::usesRotationSettings);
+    @CommonSetting("rotation.rotation_reset_threshold") private final NumberValue<Float> rotationResetThreshold = visibleWhen(num("autoanchorRotationResetThreshold", "rotation_reset_threshold", 2.0f, 0.1f, 15.0f), this::usesRotationSettings);
+    @CommonSetting({"placement.render", "render"}) private final BooleanValue renderEnabled = bool("autoanchorRender", "render", true);
+    @CommonSetting({"placement.render_mode", "render_mode"}) private final EnumValue<RenderMode> renderMode = enumSetting("autoanchorRenderMode", "render_mode", RenderMode.FADE, RenderMode.values());
+    @CommonSetting("render_self_damage") private final BooleanValue renderSelfDamage = bool("autoanchorRenderSelfDamage", true);
+    @CommonSetting("render_damage") private final BooleanValue drawDamage = bool("autoanchorRenderDamage", true);
+    @CommonSetting("fill_color") private final RGBAColorValue fillColor = color("autoanchorFillColor", "#5A285AFF");
+    @CommonSetting("line_color") private final RGBAColorValue lineColor = color("autoanchorLineColor", "#FFAA55FF");
+    @CommonSetting("line_width") private final NumberValue<Float> lineWidth = num("autoanchorLineWidth", 2.0f, 1.0f, 6.0f);
+    @CommonSetting("text_color") private final RGBAColorValue textColor = color("autoanchorTextColor", "#FFFFFFFF");
+    @CommonSetting("billboard_size") private final NumberValue<Float> billboardSize = visibleWhen(num("autoanchorBillboardSize", "billboard_size", 0.72f, 0.35f, 1.50f),
             drawDamage::get);
-    private final BooleanValue billboardDynamicScale = visibleWhen(boolCommon(
-            "autoanchorBillboardDynamicScale", "billboard_dynamic_scale", CommonSettingSchemas.BILLBOARD_DYNAMIC_SCALE, true),
+    @CommonSetting("billboard_dynamic_scale") private final BooleanValue billboardDynamicScale = visibleWhen(bool("autoanchorBillboardDynamicScale", "billboard_dynamic_scale", true),
             drawDamage::get);
-    private final NumberValue<Float> billboardDynamicScaleCoefficient = visibleWhen(numCommon(
-            "autoanchorBillboardDynamicScaleCoefficient", "billboard_dynamic_scale_coefficient",
-            CommonSettingSchemas.BILLBOARD_DYNAMIC_SCALE_COEFFICIENT, 0.25f, 0.0f, 1.0f),
+    @CommonSetting("billboard_dynamic_scale_coefficient") private final NumberValue<Float> billboardDynamicScaleCoefficient = visibleWhen(num("autoanchorBillboardDynamicScaleCoefficient", "billboard_dynamic_scale_coefficient", 0.25f, 0.0f, 1.0f),
             () -> drawDamage.get() && billboardDynamicScale.get());
-    private final NumberValue<Integer> slideDelay = visibleWhen(numCommon("autoanchorSlideDelay", CommonSettingSchemas.SLIDE_DELAY, 200, 1, 1000),
+    @CommonSetting("slide_delay") private final NumberValue<Integer> slideDelay = visibleWhen(num("autoanchorSlideDelay", 200, 1, 1000),
             () -> renderMode.get() == RenderMode.SLIDE);
-    private final NumberValue<Integer> fadeTime = visibleWhen(numCommon("autoanchorFadeTime", CommonSettingSchemas.FADE_TIME, 500, 100, 2000),
+    @CommonSetting("fade_time") private final NumberValue<Integer> fadeTime = visibleWhen(num("autoanchorFadeTime", 500, 100, 2000),
             () -> renderMode.get() == RenderMode.FADE);
 
     private final AutoAnchorPlanner planner = new AutoAnchorPlanner();
@@ -267,10 +147,10 @@ public class AutoAnchor extends Module implements WorldRenderContributions.PostE
     private BlockPos bestPosition;
     private int renderTick;
     private int renderStartTick;
-    private long lastPlaceMs;
-    private long lastExplodeMs;
-    private long lastDamageUpdateMs;
-    private long lastCalcMs;
+    private long lastPlaceMs = UNSET_MS;
+    private long lastExplodeMs = UNSET_MS;
+    private long lastDamageUpdateMs = UNSET_MS;
+    private long lastCalcMs = UNSET_MS;
     private BlockPos pendingAnchorPos;
     /** Owner-thread identity of the world and player that own the current combat cycle. */
     private LocalPlayer cyclePlayer;
@@ -278,8 +158,8 @@ public class AutoAnchor extends Module implements WorldRenderContributions.PostE
     /** Invalidates callbacks on cancellation or replacement, including reuse of the same block and phase. */
     private long pendingAnchorRevision;
     private boolean interactionInProgress;
-    private PendingAnchorPhase pendingAnchorPhase;
-    private long pendingAnchorActionMs;
+    private AutoAnchorPhase pendingAnchorPhase;
+    private long pendingAnchorActionMs = UNSET_MS;
     private int lastInteractionTick = Integer.MIN_VALUE;
     private float renderDamage;
     private float renderSelfDamageValue;
@@ -298,15 +178,16 @@ public class AutoAnchor extends Module implements WorldRenderContributions.PostE
     public void onDisable() {
         resetState();
         RotationManager.INSTANCE.clear(this);
+        InventorySwap.INSTANCE.releaseHotbar(this);
         TargetManager.clear(this);
     }
 
     @Override
     public void onTick() {
-        if (!isEnabled()) return;
+        if (!isEnabled() || !mc.isSameThread() || !bindCombatContext()) return;
         renderTick++;
         purgeExpiredRenderPositions();
-        if (System.currentTimeMillis() - lastDamageUpdateMs > DAMAGE_RESET_MS && renderPositions.isEmpty()) {
+        if (elapsedMs(nowMs(), lastDamageUpdateMs) > DAMAGE_RESET_MS && renderPositions.isEmpty()) {
             renderDamage = 0.0f;
             renderSelfDamageValue = 0.0f;
         }
@@ -317,16 +198,10 @@ public class AutoAnchor extends Module implements WorldRenderContributions.PostE
         if (event.getType() != RotationUpdateEvent.Type.PRE) {
             return;
         }
-        if (!isEnabled() || !mc.isSameThread()) return;
-        bindCombatContext();
+        if (!isEnabled() || !mc.isSameThread() || !bindCombatContext()) return;
         // Lease expiry may send the slot restore, which must precede this tick's movement packet.
         InventorySwap.INSTANCE.tick();
-
-        if (mc.player == null || mc.level == null || mc.gameMode == null) {
-            clearCombatState();
-            TargetManager.clear(this);
-            return;
-        }
+        if (!isEnabled() || !bindCombatContext()) return;
 
         LivingEntity selected = findCombatTarget();
         if (selected != target) {
@@ -334,25 +209,15 @@ public class AutoAnchor extends Module implements WorldRenderContributions.PostE
             RotationManager.INSTANCE.clear(this);
             bestPlace = null;
             bestExplode = null;
-            lastCalcMs = 0L;
+            lastCalcMs = UNSET_MS;
         }
         target = selected;
         TargetManager.publish(this, target, TargetManager.Source.MODULE, 750);
         updateCandidates();
 
-        if (timing.get() == Timing.NORMAL) {
+        if (timing.get() == Timing.NORMAL || timing.get() == Timing.SEQUENTIAL) {
             runCombatCycle();
         }
-    }
-
-    @EventHandler(priority = -24)
-    private void onRotationUpdatePost(RotationUpdateEvent event) {
-        if (event.getType() != RotationUpdateEvent.Type.POST) {
-            return;
-        }
-        if (!isEnabled() || !mc.isSameThread() || timing.get() != Timing.SEQUENTIAL) return;
-        bindCombatContext();
-        runCombatCycle();
     }
 
     /** Clears reservations before Minecraft replaces the world, even without an intervening null level. */
@@ -360,19 +225,33 @@ public class AutoAnchor extends Module implements WorldRenderContributions.PostE
     private void onWorldChange(WorldChangeEvent event) {
         resetState();
         RotationManager.INSTANCE.clear(this);
+        InventorySwap.INSTANCE.releaseHotbar(this);
         TargetManager.clear(this);
     }
 
-    /** Rebinds local state when the player is replaced within the same level (for example on respawn). */
-    private void bindCombatContext() {
-        if (cyclePlayer == mc.player && cycleLevel == mc.level) return;
-        resetState();
-        cyclePlayer = mc.player;
-        cycleLevel = mc.level;
-        RotationManager.INSTANCE.clear(this);
-        TargetManager.clear(this);
+    /**
+     * Binds a usable player/level pair on the client thread. Invalid contexts
+     * discard all reservations and candidate snapshots, including render markers.
+     * Same-level player replacement is a new context.
+     *
+     * @return whether the current context can run the combat cycle
+     */
+    private boolean bindCombatContext() {
+        LocalPlayer player = mc.player;
+        ClientLevel level = mc.level;
+        boolean valid = player != null && level != null && player.level() == level && mc.gameMode != null;
+        if (valid && cyclePlayer == player && cycleLevel == level) return true;
+        if (cyclePlayer != null || cycleLevel != null || valid) {
+            resetState();
+            RotationManager.INSTANCE.clear(this);
+            InventorySwap.INSTANCE.releaseHotbar(this);
+            TargetManager.clear(this);
+        }
+        if (!valid) return false;
+        cyclePlayer = player;
+        cycleLevel = level;
+        return true;
     }
-
     @Override
     public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         if (!isEnabled() || mc.player == null || mc.level == null) return;
@@ -385,13 +264,13 @@ public class AutoAnchor extends Module implements WorldRenderContributions.PostE
         if (target == null || shouldPause()) {
             bestPlace = null;
             bestExplode = null;
-            lastCalcMs = 0L;
+            lastCalcMs = UNSET_MS;
             return;
         }
 
-        long now = System.currentTimeMillis();
+        long now = nowMs();
         long delay = Math.max(0, calcDelay.get());
-        if (delay > 0L && now - lastCalcMs < delay) {
+        if (delay > 0L && elapsedMs(now, lastCalcMs) < delay) {
             return;
         }
         lastCalcMs = now;
@@ -421,7 +300,7 @@ public class AutoAnchor extends Module implements WorldRenderContributions.PostE
 
     private void runCombatCycle() {
         if (!isEnabled() || !mc.isSameThread()) return;
-        if (target == null || !target.isAlive() || target.level() != mc.level || shouldPause()) {
+        if (target == null || !target.isAlive() || target.isRemoved() || target.level() != mc.level || shouldPause()) {
             clearPendingAnchor();
             RotationManager.INSTANCE.clear(this);
             return;
@@ -433,14 +312,14 @@ public class AutoAnchor extends Module implements WorldRenderContributions.PostE
 
         if (explodeEnabled.get() && bestExplode != null && hasExplodeDelayElapsed()) {
             beginPendingAnchor(bestExplode, bestExplode.charges() > 0
-                    ? PendingAnchorPhase.DETONATING
-                    : PendingAnchorPhase.CHARGING);
+                    ? AutoAnchorPhase.DETONATING
+                    : AutoAnchorPhase.CHARGING);
             continuePendingAnchorCycle();
             return;
         }
 
         if (placeEnabled.get() && bestPlace != null && hasPlaceDelayElapsed()) {
-            beginPendingAnchor(bestPlace, PendingAnchorPhase.PLACING);
+            beginPendingAnchor(bestPlace, AutoAnchorPhase.PLACING);
             continuePendingAnchorCycle();
             return;
         }
@@ -457,12 +336,15 @@ public class AutoAnchor extends Module implements WorldRenderContributions.PostE
     private void executeWithRotation(AutoAnchorData data, Runnable action) {
         if (data == null || action == null || mc.player == null) return;
         long revision = ++pendingAnchorRevision;
-        PendingAnchorPhase phase = pendingAnchorPhase;
+        AutoAnchorPhase phase = pendingAnchorPhase;
         LivingEntity expectedTarget = target;
+        Timing expectedTiming = timing.get();
+        boolean expectedRotations = usesRotationSettings();
         Runnable guarded = () -> {
             if (!mc.isSameThread() || interactionInProgress || target != expectedTarget
+                    || timing.get() != expectedTiming || usesRotationSettings() != expectedRotations
                     || !matchesPendingAction(revision, data.pos(), phase) || shouldPause()) return;
-            if (phase == PendingAnchorPhase.PLACING ? !placeEnabled.get() : !explodeEnabled.get()) return;
+            if (phase == AutoAnchorPhase.PLACING ? !placeEnabled.get() : !explodeEnabled.get()) return;
             interactionInProgress = true;
             try {
                 action.run();
@@ -470,7 +352,7 @@ public class AutoAnchor extends Module implements WorldRenderContributions.PostE
                 interactionInProgress = false;
             }
         };
-        if (!usesRotationSettings()) {
+        if (!expectedRotations) {
             RotationManager.INSTANCE.clear(this);
             guarded.run();
             return;
@@ -490,19 +372,39 @@ public class AutoAnchor extends Module implements WorldRenderContributions.PostE
     }
 
     /** Tests reservation identity without treating a render or damage snapshot as authority. */
-    private boolean matchesPendingAction(long revision, BlockPos pos, PendingAnchorPhase phase) {
-        return isEnabled() && cyclePlayer != null && cyclePlayer == mc.player
-                && cycleLevel != null && cycleLevel == mc.level && target != null
-                && target.isAlive() && target.level() == cycleLevel
+    private boolean matchesPendingAction(long revision, BlockPos pos, AutoAnchorPhase phase) {
+        return mc.isSameThread() && isEnabled() && cyclePlayer != null && cyclePlayer == mc.player
+                && cycleLevel != null && cycleLevel == mc.level && cyclePlayer.level() == cycleLevel
+                && target != null && target.isAlive() && !target.isRemoved() && target.level() == cycleLevel
                 && revision == pendingAnchorRevision && phase != null && pendingAnchorPhase == phase
                 && pos != null && pos.equals(pendingAnchorPos);
+    }
+
+    /**
+     * Final admission at the block-use boundary, after any synchronous inventory
+     * selection and temporary item-use release. Reserves cadence before calling
+     * vanilla because even a non-consuming result may have sent a packet.
+     * A denied admission does not consume the block-interaction cadence.
+     */
+    private boolean admitInteraction(long revision, BlockPos pos, AutoAnchorPhase phase,
+                                     BlockHitResult hit, BlockState expectedState) {
+        if (!matchesPendingAction(revision, pos, phase) || shouldPause()) return false;
+        boolean placing = phase == AutoAnchorPhase.PLACING;
+        if (placing ? !placeEnabled.get() || !hasPlaceDelayElapsed()
+                : !explodeEnabled.get() || !hasExplodeDelayElapsed()) return false;
+        if (!cycleLevel.getBlockState(pos).equals(expectedState) || !canInteractThisTick(hit)) return false;
+        lastInteractionTick = cyclePlayer.tickCount;
+        long now = nowMs();
+        if (placing) lastPlaceMs = now;
+        else lastExplodeMs = now;
+        return true;
     }
 
     private void placeReservedAnchor(AutoAnchorData data) {
         if (data == null || data.pos() == null || data.existingAnchor() || !hasPlaceDelayElapsed() || shouldPause()) {
             return;
         }
-        if (!data.pos().equals(pendingAnchorPos) || pendingAnchorPhase != PendingAnchorPhase.PLACING) {
+        if (!data.pos().equals(pendingAnchorPos) || pendingAnchorPhase != AutoAnchorPhase.PLACING) {
             return;
         }
         if (target == null) {
@@ -516,180 +418,98 @@ public class AutoAnchor extends Module implements WorldRenderContributions.PostE
             return;
         }
         if (refreshed.existingAnchor()) {
-            pendingAnchorPhase = refreshed.charges() > 0 ? PendingAnchorPhase.DETONATING : PendingAnchorPhase.CHARGING;
-            pendingAnchorActionMs = 0L;
+            setPendingPhase(refreshed.charges() > 0 ? AutoAnchorPhase.DETONATING : AutoAnchorPhase.CHARGING);
             return;
         }
 
         if (!canInteractThisTick(refreshed.hitResult())) return;
         long revision = pendingAnchorRevision;
-        boolean placed = AutoAnchorActionUtil.placeAnchor(
+        BlockState expectedState = cycleLevel.getBlockState(data.pos());
+        AutoAnchorActionUtil.Outcome outcome = AutoAnchorActionUtil.placeAnchor(
                 mc,
                 this,
                 refreshed.hitResult(),
                 swapScope.get(),
                 swapVisibility.get(),
-                restoreItem.get()
+                restoreItem.get(),
+                () -> admitInteraction(revision, data.pos(), AutoAnchorPhase.PLACING,
+                        refreshed.hitResult(), expectedState)
         );
-        if (!placed || !matchesPendingAction(revision, data.pos(), PendingAnchorPhase.PLACING)) return;
-        lastInteractionTick = mc.player.tickCount;
-
-        long now = System.currentTimeMillis();
-        lastPlaceMs = now;
-        pendingAnchorActionMs = now;
-        pendingAnchorPhase = PendingAnchorPhase.WAITING_FOR_ANCHOR;
+        if (outcome != AutoAnchorActionUtil.Outcome.CONSUMED
+                || !matchesPendingAction(revision, data.pos(), AutoAnchorPhase.PLACING)) return;
+        setPendingPhase(AutoAnchorPhase.WAITING_FOR_ANCHOR);
         markPlaced(refreshed);
     }
 
     /**
-     * Advances a reserved cell using observed block state. Waiting phases are local
-     * observations with retry deadlines, not authoritative server acknowledgements.
+     * Advances a reservation from observed local block state and elapsed time.
+     * The pure phase reducer cannot send interactions; at most one action is
+     * submitted here. Waiting is not a server acknowledgement, and a timed-out
+     * active retry must pass a new evaluation and the normal admission gates.
+     *
      * @return true while the reservation owns this combat cycle
      */
     private boolean continuePendingAnchorCycle() {
-        if (pendingAnchorPos == null || pendingAnchorPhase == null) {
-            return false;
-        }
+        if (pendingAnchorPos == null || pendingAnchorPhase == null) return false;
         if (mc.player == null || mc.level == null) {
             clearPendingAnchor();
             return false;
         }
         if (shouldPause()) {
+            clearPendingAnchor();
             RotationManager.INSTANCE.clear(this);
             return true;
         }
 
-        long now = System.currentTimeMillis();
         BlockState state = mc.level.getBlockState(pendingAnchorPos);
-        boolean anchorPresent = state.is(Blocks.RESPAWN_ANCHOR);
-        int charges = anchorPresent ? getAnchorCharges(state) : 0;
-
-        if (anchorPresent && (pendingAnchorPhase == PendingAnchorPhase.PLACING
-                || pendingAnchorPhase == PendingAnchorPhase.WAITING_FOR_ANCHOR)) {
-            pendingAnchorPhase = charges > 0 ? PendingAnchorPhase.DETONATING : PendingAnchorPhase.CHARGING;
-            pendingAnchorActionMs = 0L;
-        }
-
-        if (!anchorPresent && (pendingAnchorPhase == PendingAnchorPhase.CHARGING
-                || pendingAnchorPhase == PendingAnchorPhase.WAITING_FOR_CHARGE
-                || pendingAnchorPhase == PendingAnchorPhase.DETONATING
-                || pendingAnchorPhase == PendingAnchorPhase.WAITING_FOR_DETONATION)) {
+        boolean present = state.is(Blocks.RESPAWN_ANCHOR);
+        int charges = present ? getAnchorCharges(state) : 0;
+        AutoAnchorPhase next = pendingAnchorPhase.observe(present, charges, elapsedMs(nowMs(), pendingAnchorActionMs));
+        if (next == null) {
             clearPendingAnchor();
+            RotationManager.INSTANCE.clear(this);
             return false;
         }
+        if (next != pendingAnchorPhase) setPendingPhase(next);
 
-        boolean placing = pendingAnchorPhase == PendingAnchorPhase.PLACING
-                || pendingAnchorPhase == PendingAnchorPhase.WAITING_FOR_ANCHOR;
+        boolean placing = pendingAnchorPhase.isPlacement();
         if (placing ? !placeEnabled.get() : !explodeEnabled.get()) {
             clearPendingAnchor();
             RotationManager.INSTANCE.clear(this);
             return false;
         }
+        if (pendingAnchorPhase.isWaiting()) {
+            RotationManager.INSTANCE.clear(this);
+            return true;
+        }
 
-        switch (pendingAnchorPhase) {
-            case PLACING -> {
-                AutoAnchorData data = resolvePendingPlaceData();
-                if (data == null) {
-                    clearPendingAnchor();
-                    return false;
-                }
-                if (hasPlaceDelayElapsed()) {
-                    executeWithRotation(data, () -> placeReservedAnchor(data));
-                } else {
-                    RotationManager.INSTANCE.clear(this);
-                }
-                return true;
-            }
-            case WAITING_FOR_ANCHOR -> {
-                if (anchorPresent) {
-                    pendingAnchorPhase = charges > 0 ? PendingAnchorPhase.DETONATING : PendingAnchorPhase.CHARGING;
-                    pendingAnchorActionMs = 0L;
-                    return continuePendingAnchorCycle();
-                }
-                if (now - pendingAnchorActionMs >= PENDING_ANCHOR_PLACE_CONFIRM_TIMEOUT_MS) {
-                    clearPendingAnchor();
-                    return false;
-                }
-                RotationManager.INSTANCE.clear(this);
-                return true;
-            }
-            case CHARGING -> {
-                if (!anchorPresent) {
-                    clearPendingAnchor();
-                    return false;
-                }
-                AutoAnchorData data = resolvePendingAnchorData(pendingAnchorPos);
-                if (data == null) {
-                    clearPendingAnchor();
-                    RotationManager.INSTANCE.clear(this);
-                    return false;
-                }
-                if (data.charges() > 0) {
-                    pendingAnchorPhase = PendingAnchorPhase.DETONATING;
-                    pendingAnchorActionMs = 0L;
-                    return continuePendingAnchorCycle();
-                }
-                if (hasExplodeDelayElapsed()) {
-                    executeWithRotation(data, () -> chargeReservedAnchor(data));
-                } else {
-                    RotationManager.INSTANCE.clear(this);
-                }
-                return true;
-            }
-            case WAITING_FOR_CHARGE -> {
-                if (!anchorPresent) {
-                    clearPendingAnchor();
-                    return false;
-                }
-                if (charges > 0) {
-                    pendingAnchorPhase = PendingAnchorPhase.DETONATING;
-                    pendingAnchorActionMs = 0L;
-                    return continuePendingAnchorCycle();
-                }
-                if (now - pendingAnchorActionMs >= PENDING_ANCHOR_ACTION_CONFIRM_TIMEOUT_MS) {
-                    pendingAnchorPhase = PendingAnchorPhase.CHARGING;
-                    pendingAnchorActionMs = 0L;
-                    return continuePendingAnchorCycle();
-                }
-                RotationManager.INSTANCE.clear(this);
-                return true;
-            }
-            case DETONATING -> {
-                if (!anchorPresent) {
-                    clearPendingAnchor();
-                    return false;
-                }
-                AutoAnchorData data = resolvePendingAnchorData(pendingAnchorPos);
-                if (data == null) {
-                    clearPendingAnchor();
-                    RotationManager.INSTANCE.clear(this);
-                    return false;
-                }
-                if (data.charges() <= 0) {
-                    pendingAnchorPhase = PendingAnchorPhase.CHARGING;
-                    pendingAnchorActionMs = 0L;
-                    return continuePendingAnchorCycle();
-                }
-                if (explodeEnabled.get() && hasExplodeDelayElapsed()) {
-                    executeWithRotation(data, () -> detonateReservedAnchor(data));
-                } else {
-                    RotationManager.INSTANCE.clear(this);
-                }
-                return true;
-            }
-            case WAITING_FOR_DETONATION -> {
-                if (!anchorPresent) {
-                    clearPendingAnchor();
-                    return false;
-                }
-                if (now - pendingAnchorActionMs >= PENDING_ANCHOR_ACTION_CONFIRM_TIMEOUT_MS) {
-                    pendingAnchorPhase = PendingAnchorPhase.DETONATING;
-                    pendingAnchorActionMs = 0L;
-                    return continuePendingAnchorCycle();
-                }
-                RotationManager.INSTANCE.clear(this);
-                return true;
-            }
+        AutoAnchorData data = placing ? resolvePendingPlaceData() : resolvePendingAnchorData(pendingAnchorPos);
+        if (data == null) {
+            clearPendingAnchor();
+            RotationManager.INSTANCE.clear(this);
+            return false;
+        }
+
+        // If a fresh evaluation sees a different phase, invalidate the old plan
+        // and let the next cycle observe the new state instead of recursing.
+        AutoAnchorPhase evaluatedPhase = data.existingAnchor()
+                ? (data.charges() > 0 ? AutoAnchorPhase.DETONATING : AutoAnchorPhase.CHARGING)
+                : AutoAnchorPhase.PLACING;
+        if (evaluatedPhase != pendingAnchorPhase) {
+            setPendingPhase(evaluatedPhase);
+            RotationManager.INSTANCE.clear(this);
+            return true;
+        }
+
+        if (placing ? !hasPlaceDelayElapsed() : !hasExplodeDelayElapsed()) {
+            RotationManager.INSTANCE.clear(this);
+            return true;
+        }
+        switch (evaluatedPhase) {
+            case PLACING -> executeWithRotation(data, () -> placeReservedAnchor(data));
+            case CHARGING -> executeWithRotation(data, () -> chargeReservedAnchor(data));
+            case DETONATING -> executeWithRotation(data, () -> detonateReservedAnchor(data));
+            default -> throw new IllegalStateException("Expected an active anchor phase");
         }
         return true;
     }
@@ -709,69 +529,69 @@ public class AutoAnchor extends Module implements WorldRenderContributions.PostE
 
     private void chargeReservedAnchor(AutoAnchorData data) {
         if (data == null || data.pos() == null || !hasExplodeDelayElapsed() || shouldPause()) return;
-        if (!data.pos().equals(pendingAnchorPos) || pendingAnchorPhase != PendingAnchorPhase.CHARGING) return;
+        if (!data.pos().equals(pendingAnchorPos) || pendingAnchorPhase != AutoAnchorPhase.CHARGING) return;
 
         AutoAnchorData refreshed = resolvePendingAnchorData(data.pos());
         if (refreshed == null || refreshed.charges() != 0) return;
         BlockHitResult anchorHit = refreshed.hitResult();
         if (!canInteractThisTick(anchorHit)) return;
         long revision = pendingAnchorRevision;
-        boolean charged = AutoAnchorActionUtil.chargeAnchor(
+        BlockState expectedState = cycleLevel.getBlockState(data.pos());
+        AutoAnchorActionUtil.Outcome outcome = AutoAnchorActionUtil.chargeAnchor(
                 mc,
+                this,
                 anchorHit,
                 swapScope.get(),
                 swapVisibility.get(),
-                restoreItem.get()
+                restoreItem.get(),
+                () -> admitInteraction(revision, data.pos(), AutoAnchorPhase.CHARGING, anchorHit, expectedState)
         );
-        if (!charged || !matchesPendingAction(revision, data.pos(), PendingAnchorPhase.CHARGING)) return;
-        lastInteractionTick = mc.player.tickCount;
-
-        long now = System.currentTimeMillis();
-        lastExplodeMs = now;
-        pendingAnchorActionMs = now;
-        pendingAnchorPhase = PendingAnchorPhase.WAITING_FOR_CHARGE;
+        if (outcome != AutoAnchorActionUtil.Outcome.CONSUMED
+                || !matchesPendingAction(revision, data.pos(), AutoAnchorPhase.CHARGING)) return;
+        setPendingPhase(AutoAnchorPhase.WAITING_FOR_CHARGE);
         markPlaced(refreshed);
     }
 
     private void detonateReservedAnchor(AutoAnchorData data) {
         if (data == null || !hasExplodeDelayElapsed() || shouldPause()) return;
-        if (!data.pos().equals(pendingAnchorPos) || pendingAnchorPhase != PendingAnchorPhase.DETONATING) return;
+        if (!data.pos().equals(pendingAnchorPos) || pendingAnchorPhase != AutoAnchorPhase.DETONATING) return;
 
         AutoAnchorData refreshed = resolvePendingAnchorData(data.pos());
         if (refreshed == null || refreshed.charges() <= 0) return;
         BlockHitResult anchorHit = refreshed.hitResult();
         if (!canInteractThisTick(anchorHit)) return;
         long revision = pendingAnchorRevision;
-        boolean detonated = AutoAnchorActionUtil.detonateAnchor(
+        BlockState expectedState = cycleLevel.getBlockState(data.pos());
+        AutoAnchorActionUtil.Outcome outcome = AutoAnchorActionUtil.detonateAnchor(
                 mc,
+                this,
                 anchorHit,
                 swapScope.get(),
                 swapVisibility.get(),
-                restoreItem.get()
+                restoreItem.get(),
+                () -> admitInteraction(revision, data.pos(), AutoAnchorPhase.DETONATING, anchorHit, expectedState)
         );
-        if (!detonated || !matchesPendingAction(revision, data.pos(), PendingAnchorPhase.DETONATING)) return;
-        lastInteractionTick = mc.player.tickCount;
-
-        long now = System.currentTimeMillis();
-        lastExplodeMs = now;
-        pendingAnchorActionMs = now;
-        pendingAnchorPhase = PendingAnchorPhase.WAITING_FOR_DETONATION;
+        if (outcome != AutoAnchorActionUtil.Outcome.CONSUMED
+                || !matchesPendingAction(revision, data.pos(), AutoAnchorPhase.DETONATING)) return;
+        setPendingPhase(AutoAnchorPhase.WAITING_FOR_DETONATION);
         markPlaced(refreshed);
     }
 
-    private void beginPendingAnchor(AutoAnchorData data, PendingAnchorPhase phase) {
+    private void beginPendingAnchor(AutoAnchorData data, AutoAnchorPhase phase) {
         if (data == null || data.pos() == null || phase == null) return;
         if (pendingAnchorPos != null && !pendingAnchorPos.equals(data.pos())) {
             return;
         }
-        if (pendingAnchorPos == null) {
-            pendingAnchorActionMs = 0L;
-        }
-        ++pendingAnchorRevision;
         pendingAnchorPos = data.pos().immutable();
-        pendingAnchorPhase = phase;
+        setPendingPhase(phase);
     }
 
+    /** Changes phase and invalidates callbacks from the preceding phase or retry. */
+    private void setPendingPhase(AutoAnchorPhase phase) {
+        ++pendingAnchorRevision;
+        pendingAnchorPhase = phase;
+        pendingAnchorActionMs = phase.isWaiting() ? nowMs() : UNSET_MS;
+    }
 
     private int getAnchorCharges(BlockState state) {
         if (state == null || !state.hasProperty(RespawnAnchorBlock.CHARGE)) {
@@ -780,45 +600,62 @@ public class AutoAnchor extends Module implements WorldRenderContributions.PostE
         return state.getValue(RespawnAnchorBlock.CHARGE);
     }
 
+    /**
+     * Releases the reservation and invalidates matching scan hints. The next
+     * PRE scan must reconsider the abandoned cell before it can be selected again.
+     */
     private void clearPendingAnchor() {
+        BlockPos previous = pendingAnchorPos;
         ++pendingAnchorRevision;
         pendingAnchorPos = null;
         pendingAnchorPhase = null;
-        pendingAnchorActionMs = 0L;
+        pendingAnchorActionMs = UNSET_MS;
+        if (previous != null) {
+            if (bestPlace != null && previous.equals(bestPlace.pos())) bestPlace = null;
+            if (bestExplode != null && previous.equals(bestExplode.pos())) bestExplode = null;
+            lastCalcMs = UNSET_MS;
+        }
     }
 
     private boolean shouldPause() {
         if (mc.player == null || mc.level == null || mc.gameMode == null) return true;
         if (unsafeDimensionOnly.get() && mc.level.dimension() == Level.NETHER) return true;
         if (pauseMining.get() && mc.gameMode.isDestroying()) return true;
-        if (pauseEating.get()
-                && mc.player.isUsingItem()
-                && FoodUtil.isFood(mc.player.getUseItem())
-                && !RubberHandUseUtil.canBypassCurrentUse(mc)) return true;
+        if (mc.player.isUsingItem() && !RubberHandUseUtil.canBypassCurrentUse(mc)) return true;
         return mc.player.getHealth() + mc.player.getAbsorptionAmount() < pauseHealth.get();
     }
 
+    /** Process-local monotonic milliseconds; never an epoch timestamp or a persisted value. */
+    private static long nowMs() {
+        return (System.nanoTime() - CLOCK_ORIGIN_NANOS) / 1_000_000L;
+    }
+
+    /** An unset reference is immediately elapsed, including at the first tick after reset. */
+    private static long elapsedMs(long now, long since) {
+        return since == UNSET_MS ? Long.MAX_VALUE : Math.max(0L, now - since);
+    }
+
     private boolean hasPlaceDelayElapsed() {
-        return System.currentTimeMillis() - lastPlaceMs >= Math.max(0, lowDamageMode ? lowPlaceDelay.get() : placeDelay.get());
+        return getPlaceDelayRemainingMs() == 0L;
     }
 
     private boolean hasExplodeDelayElapsed() {
-        return System.currentTimeMillis() - lastExplodeMs >= Math.max(0, lowDamageMode ? lowExplodeDelay.get() : explodeDelay.get());
+        return getExplodeDelayRemainingMs() == 0L;
     }
 
     private long getPlaceDelayRemainingMs() {
-        return Math.max(0L, Math.max(0, lowDamageMode ? lowPlaceDelay.get() : placeDelay.get()) - (System.currentTimeMillis() - lastPlaceMs));
+        return Math.max(0L, Math.max(0, lowDamageMode ? lowPlaceDelay.get() : placeDelay.get()) - elapsedMs(nowMs(), lastPlaceMs));
     }
 
     private long getExplodeDelayRemainingMs() {
-        return Math.max(0L, Math.max(0, lowDamageMode ? lowExplodeDelay.get() : explodeDelay.get()) - (System.currentTimeMillis() - lastExplodeMs));
+        return Math.max(0L, Math.max(0, lowDamageMode ? lowExplodeDelay.get() : explodeDelay.get()) - elapsedMs(nowMs(), lastExplodeMs));
     }
 
     private void setRenderCandidate(AutoAnchorData data) {
         bestPosition = data.pos();
         renderDamage = Math.max(0.0f, data.damage());
         renderSelfDamageValue = Math.max(0.0f, data.selfDamage());
-        lastDamageUpdateMs = System.currentTimeMillis();
+        lastDamageUpdateMs = nowMs();
     }
 
     private void markPlaced(AutoAnchorData data) {
@@ -830,7 +667,7 @@ public class AutoAnchor extends Module implements WorldRenderContributions.PostE
             renderPos = pos;
         }
         setRenderCandidate(data);
-        renderPositions.put(pos, System.currentTimeMillis());
+        renderPositions.put(pos, nowMs());
     }
 
     private void renderPlacement(Renderer3D renderer, float tickDelta) {
@@ -863,7 +700,7 @@ public class AutoAnchor extends Module implements WorldRenderContributions.PostE
     }
 
     private void renderFade(Renderer3D renderer) {
-        long now = System.currentTimeMillis();
+        long now = nowMs();
         int lifetime = Math.max(1, fadeTime.get());
         List<Map.Entry<BlockPos, Long>> entries = new ArrayList<>(renderPositions.entrySet());
         for (Map.Entry<BlockPos, Long> entry : entries) {
@@ -962,7 +799,7 @@ public class AutoAnchor extends Module implements WorldRenderContributions.PostE
     }
 
     private void purgeExpiredRenderPositions() {
-        long now = System.currentTimeMillis();
+        long now = nowMs();
         long lifetime = Math.max(1, fadeTime.get());
         renderPositions.entrySet().removeIf(entry -> now - entry.getValue() > lifetime);
     }
@@ -1046,13 +883,15 @@ public class AutoAnchor extends Module implements WorldRenderContributions.PostE
     }
 
 
-    /** The place range, capped at the block interaction range the server measures clicks against. */
+    /** The place range, capped slightly inside the block interaction range the server measures clicks against. */
     private float effPlaceRange() {
-        return mc.player == null ? placeRange.get() : Math.min(placeRange.get(), (float) mc.player.blockInteractionRange());
+        if (mc.player == null) return placeRange.get();
+        float cap = Math.max(1.0f, (float) (mc.player.blockInteractionRange() - 0.15));
+        return Math.min(placeRange.get(), cap);
     }
 
     private float effWallRange() {
-        return wallRange.get();
+        return Math.min(wallRange.get(), effPlaceRange());
     }
 
     private boolean effAirPlace() {
@@ -1067,11 +906,14 @@ public class AutoAnchor extends Module implements WorldRenderContributions.PostE
         return effUsesRotations();
     }
     /**
-     * One block interaction per tick, and only while the rotation the server has received hits the clicked block
+     * One admitted block interaction per tick, and only while the rotation the server has received hits the clicked block
      * (Grim RotationPlace/MultiPlace) from the side of the clicked face (Grim PositionPlace).
      */
     private boolean canInteractThisTick(BlockHitResult hit) {
         if (mc.player == null || hit == null) return false;
+        if (mc.player.tickCount < lastInteractionTick) {
+            lastInteractionTick = Integer.MIN_VALUE;
+        }
         if (lastInteractionTick == mc.player.tickCount) return false;
         if (!BlockInteractionPipeline.serverLookMeetsCube(mc.player, hit.getBlockPos(), effPlaceRange())) return false;
         return FaceVisibility.isVisible(mc.player, hit.getBlockPos(), hit.getDirection());
@@ -1082,20 +924,6 @@ public class AutoAnchor extends Module implements WorldRenderContributions.PostE
         if (main.isEmpty()) return "";
         if (!renderSelfDamage.get() || renderSelfDamageValue <= 0.0f) return main;
         return main + " / " + ExplosionRenderUtil.formatDamage(renderSelfDamageValue);
-    }
-
-    private void clearCombatState() {
-        target = null;
-        bestPlace = null;
-        bestExplode = null;
-        bestPosition = null;
-        clearPendingAnchor();
-        lastInteractionTick = Integer.MIN_VALUE;
-        RotationManager.INSTANCE.clear(this);
-        lastScanned = 0;
-        lastCandidates = 0;
-        lastSafeCandidates = 0;
-        lastSelfDamageRejects = 0;
     }
 
     private void resetState() {
@@ -1109,10 +937,10 @@ public class AutoAnchor extends Module implements WorldRenderContributions.PostE
         bestPosition = null;
         renderTick = 0;
         renderStartTick = 0;
-        lastPlaceMs = 0L;
-        lastExplodeMs = 0L;
-        lastDamageUpdateMs = 0L;
-        lastCalcMs = 0L;
+        lastPlaceMs = UNSET_MS;
+        lastExplodeMs = UNSET_MS;
+        lastDamageUpdateMs = UNSET_MS;
+        lastCalcMs = UNSET_MS;
         lastInteractionTick = Integer.MIN_VALUE;
         clearPendingAnchor();
         renderDamage = 0.0f;
@@ -1200,15 +1028,6 @@ public class AutoAnchor extends Module implements WorldRenderContributions.PostE
     private enum Timing {
         NORMAL,
         SEQUENTIAL
-    }
-
-    private enum PendingAnchorPhase {
-        PLACING,
-        WAITING_FOR_ANCHOR,
-        CHARGING,
-        WAITING_FOR_CHARGE,
-        DETONATING,
-        WAITING_FOR_DETONATION
     }
 
     private enum RenderMode {

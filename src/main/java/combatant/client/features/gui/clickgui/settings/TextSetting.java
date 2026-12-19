@@ -39,6 +39,19 @@ public class TextSetting extends Setting implements TextEditorOwner {
         this.value = value;
     }
 
+    @Override
+    public void refreshFromValue() {
+        UiState ui = this.ui;
+        ui.editing = false;
+        ui.editBuffer = "";
+        ui.editCursor = 0;
+        ui.editSelection.clear();
+        ui.errorAnim = 0f;
+        ui.textScroll = 0f;
+        ui.cursorBlink = 0f;
+        if (mouseSelectionOwner == this) mouseSelectionOwner = null;
+    }
+
     private static String normalizeSingleLine(String text) {
         if (text == null) return "";
         String normalized = text.replace("\r\n", "\n").replace('\r', '\n');
@@ -115,8 +128,7 @@ public class TextSetting extends Setting implements TextEditorOwner {
     @Override
     public void applyEditorText(String rawText) {
         String next = normalizeSingleLine(rawText);
-        value.set(next);
-        if (getParent() != null) getParent().saveConfig();
+        if (value.set(next).isApplied() && getParent() != null) getParent().saveConfig();
     }
 
     @Override

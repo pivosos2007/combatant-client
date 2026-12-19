@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.visuals;
+import java.util.List;
 
 import combatant.client.render.engine.world.WorldRenderContributions;
 import com.mojang.blaze3d.pipeline.TextureTarget;
@@ -96,11 +97,11 @@ public class ReimaginedVisual extends Module implements PostProcessPass, PostPro
     private static final String IRIS_SHADER_SKYBOX_REASON_FALLBACK = "Iris is loaded; ReimaginedVisual shader skybox is not used.";
     private static final String IRIS_DOF_REASON_KEY = "setting.reimaginedvisual.depth_of_field.iris_blocked";
     private static final String IRIS_DOF_REASON_FALLBACK = "Iris shaderpack pipeline is active.";
-    private static final Map<String, Boolean> DEFAULT_EFFECTS = createDefaultEffects();
+    private static final List<BooleanGroupValue.Member> DEFAULT_EFFECTS = createDefaultEffects();
     private final Matrix4f dofProjection = new Matrix4f();
     private TextureTarget dofFocusTarget;
     private final DepthOfFieldComputeBackend dofComputeBackend = new DepthOfFieldComputeBackend();
-    private final BooleanMapValue effects = group(
+    private final BooleanGroupValue effects = group(
             "reimaginedVisualEffects",
             SETTING_EFFECTS,
             DEFAULT_EFFECTS
@@ -331,12 +332,8 @@ public class ReimaginedVisual extends Module implements PostProcessPass, PostPro
     private boolean dofFocusResolveSupported = true;
     private boolean dofComputeSupported = true;
 
-    private static Map<String, Boolean> createDefaultEffects() {
-        LinkedHashMap<String, Boolean> defaults = new LinkedHashMap<>();
-        defaults.put(EFFECT_SHADER_SKY, true);
-        defaults.put(EFFECT_DEPTH_OF_FIELD, false);
-        defaults.put(EFFECT_PROCEDURAL_RAIN, false);
-        return defaults;
+    private static List<BooleanGroupValue.Member> createDefaultEffects() {
+        return List.of(BooleanGroupValue.Member.of(EFFECT_SHADER_SKY, true), BooleanGroupValue.Member.of(EFFECT_DEPTH_OF_FIELD, false), BooleanGroupValue.Member.of(EFFECT_PROCEDURAL_RAIN, false));
     }
 
     private static ReimaginedVisual module() {

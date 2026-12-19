@@ -98,6 +98,13 @@ public final class UiScriptMaterials {
     /** Local material lowering for an already admitted detached node. */
     static <T extends UiMaterialSpec.Content> UiNodeSpec projectBackgroundNode(UiAssetRegistry registry,
             UiMaterialContract.Admission<T> admission, UiNodeSpec root, Object declaration) {
+        return projectBackgroundNode(registry, admission, root, declaration, null);
+    }
+
+    /** Local lowering using the resource authority captured before deferred dispatch. */
+    static <T extends UiMaterialSpec.Content> UiNodeSpec projectBackgroundNode(UiAssetRegistry registry,
+            UiMaterialContract.Admission<T> admission, UiNodeSpec root, Object declaration,
+            UiRetainedMaterial.ResourceGrants resourceGrants) {
         Objects.requireNonNull(registry, "document registry");
         Objects.requireNonNull(admission, "owner admission");
         switch (root.type()) {
@@ -108,7 +115,7 @@ public final class UiScriptMaterials {
             throw new IllegalArgumentException("Conflicting material background route");
         }
         var instance = instantiate(admission, declaration);
-        var binding = new UiRetainedMaterial<>(registry, admission, instance);
+        var binding = new UiRetainedMaterial<>(registry, admission, instance, resourceGrants);
         var props = new HashMap<>(root.props().values());
         props.put("backgroundMaterial", binding);
         return new UiNodeSpec(root.key(), root.type(), new UiProps(props), root.style(), root.styleClass(),

@@ -38,11 +38,17 @@ import java.util.Set;
  *
  * <p>Persistent entries are reused by logical key, transient entries by allocation ID,
  * subject to descriptor compatibility. Multiple logical keys may resolve to the same
- * allocation. Logical content validity is separate from allocation existence and GPU
- * completion. Removed allocations are transferred to the shared retirement queue.
+ * allocation. Unlike the frame-target pools, transient allocations stay installed across
+ * frame boundaries when the plan remains compatible; beginning a frame only clears their
+ * logical production flags. Reuse requires externally ordered GPU access, not a per-allocation
+ * completion test. The compiled graph controls alias lifetimes and barrier placement.
+ * Removed allocations are transferred to the shared retirement queue.
  *
- * <p>Use from the owning render thread; synchronization of the maps does not grant
- * cross-thread GPU access or protect handles after they are returned.
+ * <p>Use from the owning render thread; only materialization checks the thread explicitly.
+ * Synchronization of the maps does not grant cross-thread GPU access or protect handles
+ * after they are returned. The supplied RHI and current RenderSystem device must refer
+ * to the same backend lifetime; scope ownership compares the RHI object identity, not
+ * native device generation.
  */
 public final class FrameGraphPhysicalResourcePool implements AutoCloseable {
     private final FrameResourceRetirementQueue retirementQueue;
@@ -64,9 +70,17 @@ public final class FrameGraphPhysicalResourcePool implements AutoCloseable {
      *
      * <p>Stages compatible entries and newly created allocations before publishing
      * the scope. If staging fails, the previous bindings and validity are unchanged;
-     * unpublished allocations are queued for retirement. A logical key retains its
-     * validity only if it still resolves to the same physical entry. The caller must
-     * release a scope on its owning backend before using another RHI identity.
+     * the successfully recorded unpublished allocations are queued for retirement. This
+     * recovery assumes retirement enqueue succeeds. After staging succeeds the new scope
+     * is published before superseded entries are retired; a failure in that retirement
+     * phase does not roll back publication.
+     *
+     * <p>A logical key retains its validity only if it still resolves to the same physical
+     * entry. This is a bookkeeping rule, not validation of the new alias intervals or
+     * contents. Persistent allocations use the first logical key in their allocation
+     * plan; the compiler must provide the intended one-key persistent mapping and
+     * nonoverlapping transient alias intervals. Release a scope on its owning backend
+     * before using another RHI identity.
      *
      * @param scopeToken non-null graph identity, compared by reference
      * @param plan the non-null compiled physical plan
@@ -157,7 +171,8 @@ public final class FrameGraphPhysicalResourcePool implements AutoCloseable {
      *
      * @param scopeToken graph identity
      * @param logical resource key
-     * @return the bound allocation, or {@code null} if either lookup fails
+     * @return the bound allocation, or {@code null} if either lookup fails; its allocation
+     *         ID and descriptor reflect creation, not necessarily the current plan's ID or label
      */
     public synchronized FrameGraphPhysicalResource resolve(Object scopeToken, FrameGraphResourceKey logical) {
         Scope scope = scopes.get(scopeToken);
@@ -171,7 +186,8 @@ public final class FrameGraphPhysicalResourcePool implements AutoCloseable {
      *
      * @param scopeToken graph identity
      * @param logical resource key
-     * @return whether the scope records the key as valid; not a GPU fence or alias hazard check
+     * @return whether the scope records the key as valid; not a GPU fence, liveness or alias
+     *         hazard check. Alias invalidation is performed by the graph executor.
      */
     public synchronized boolean valid(Object scopeToken, FrameGraphResourceKey logical) {
         Scope scope = scopes.get(scopeToken);
@@ -180,7 +196,11 @@ public final class FrameGraphPhysicalResourcePool implements AutoCloseable {
 
     /**
      * Records a logical resource as produced without submitting work or waiting for it.
-     * An absent scope or null key is ignored. External keys need no physical binding.
+     * The graph executor calls this after a pass callback returns for its declared non-external
+     * writes. This operation does not inspect attachments, establish a barrier or invalidate
+     * other logical keys sharing the allocation. An absent scope or null key is ignored.
+     * External keys need no physical binding, although normal graph execution does not
+     * mark their writes through this method.
      *
      * @param scopeToken graph identity
      * @param logical resource produced by the caller
@@ -207,7 +227,11 @@ public final class FrameGraphPhysicalResourcePool implements AutoCloseable {
         if (scope != null && logical != null) scope.valid.remove(logical);
     }
 
-    /** Clears transient production flags in all registered scopes without releasing allocations. */
+    /**
+     * Clears transient production flags in all registered scopes without releasing allocations.
+     * Persistent and external flags are not cleared by this method.
+     * This is a logical frame boundary, not a wait for prior-frame GPU work.
+     */
     public synchronized void beginFrame() {
         for (Scope scope : scopes.values()) {
             scope.valid.removeIf(resource -> resource.lifetime() == FrameGraphResourceLifetime.TRANSIENT);
@@ -217,7 +241,8 @@ public final class FrameGraphPhysicalResourcePool implements AutoCloseable {
     /**
      * Removes all registered scopes and queues their distinct physical allocations
      * for retirement. All logical bindings and recorded validity are discarded.
-     * Does not wait for GPU completion or close the retirement queue.
+     * Does not wait for GPU completion or close the retirement queue. The owner must stop
+     * recording uses of removed allocations and seal retirement behind their last GPU use.
      */
     public synchronized void invalidateAll() {
         for (Scope scope : scopes.values()) retireAll(scope);
@@ -226,6 +251,9 @@ public final class FrameGraphPhysicalResourcePool implements AutoCloseable {
 
     /**
      * Removes a graph scope and retires its allocations once per distinct entry.
+     * The scope is removed before retirement is enqueued; if enqueueing fails, another
+     * release by the same token cannot recover the removed scope. Previously borrowed
+     * handles cease to be usable through the graph even if native destruction has not occurred.
      *
      * @param scopeToken graph identity; an unregistered token has no effect
      */
@@ -247,7 +275,8 @@ public final class FrameGraphPhysicalResourcePool implements AutoCloseable {
      * Creates one owned allocation using the selected descriptor kind. Ordinary
      * textures obtain a view from the current RenderSystem device; storage resources
      * are created through the supplied RHI, preserving the buffer upload policy.
-     * Both must refer to the same backend.
+     * Both must refer to the same backend. Descriptor compatibility is not a device
+     * feature or native sample-count check.
      * No initial logical content validity is established here.
      */
     private Entry create(FrameGraphPhysicalPlan.PhysicalAllocationPlan allocation, CombatantRhi rhi) {
@@ -351,6 +380,7 @@ public final class FrameGraphPhysicalResourcePool implements AutoCloseable {
         final Set<FrameGraphResourceKey> valid = new HashSet<>();
     }
 
+    /** Owns one physical resource; all keys bound to this entry share its lifetime. */
     private record Entry(FrameGraphPhysicalResource resource) {
     }
 

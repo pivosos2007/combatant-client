@@ -12,12 +12,10 @@ import com.mojang.renderpearl.api.commands.RenderPass;
 /**
  * Backend-neutral pending scissor for Combatant immediate/RHI submissions.
  *
- * <p>The stored rectangle uses the same framebuffer-space convention that
- * vanilla {@code GuiRenderer} passes to {@link RenderPass#enableScissor}:
- * X is left, Y is already converted from top-left UI coordinates to the
- * framebuffer scissor origin expected by Blaze3D. Do not add a Vulkan-specific
- * second Y conversion here; Blaze3D's RenderPass abstraction owns that backend
- * detail.</p>
+ * <p>The stored rectangle uses bottom-left framebuffer coordinates matching
+ * {@link combatant.client.render.helpers.ScissorFunction}. Both OpenGL and
+ * RenderPearl's bottom-up Vulkan {@code mainRenderTarget} share this origin,
+ * so {@link #applyTo} passes bottom-left Y directly to {@link RenderPass#enableScissor}.</p>
  */
 public final class GlobalScissorState {
     private static int x;
@@ -179,8 +177,13 @@ public final class GlobalScissorState {
             return true;
         }
 
-        pass.enableScissor(sx1, sy1, sw, sh);
+        int passY = ay1 + resolvePassScissorY(sy1 - ay1, sh, renderArea.height(), false);
+        pass.enableScissor(sx1, passY, sw, sh);
         return true;
+    }
+
+    static int resolvePassScissorY(int bottomLeftY, int height, int renderAreaHeight, boolean vulkan) {
+        return bottomLeftY;
     }
 
     public record Snapshot(int x, int y, int width, int height) {

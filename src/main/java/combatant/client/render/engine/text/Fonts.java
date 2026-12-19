@@ -207,6 +207,24 @@ public enum Fonts {
     /** Catalog metadata may be read from a published snapshot; renderer access remains render-thread-owned. */
     public static List<FontFamily> families() { return catalog.families(); }
     public static long generation() { return generation + typographyRevision(); }
+    /**
+     * Drops every renderer created against the previous backend generation.
+     * Glyph atlas pages never migrate between registries, so cached renderers
+     * would keep drawing textures owned by the retired device. Physical
+     * textures and meshes remain owned by the old backend teardown; this
+     * method only prevents stale handles from crossing into the new backend.
+     * Renderers are recreated lazily by {@link #rendererExact} on the new backend.
+     */
+    public static void onBackendChanged() {
+        renderers.clear();
+        contextualRenderers.clear();
+        fallbackCoverage.clear();
+        failedRenderers.clear();
+        resolvedFaces.clear();
+        textFaces.clear();
+        defaultRenderer = null;
+        generation++;
+    }
     public static long typographyRevision() {
         if (selectedFace == null) return 0;
         VisualConfig config = VisualConfig.get();

@@ -7,6 +7,8 @@
 
 package combatant.client.features.gui.clickgui.settings;
 
+import combatant.client.config.values.PickerMode;
+
 import java.util.List;
 import combatant.client.render.engine.text.Fonts;
 import combatant.client.config.values.BindMode;
@@ -220,7 +222,7 @@ enum UnifiedSettingRenderer {
         if (modern()) {
             if (!UnifiedSettingsSkin.inside(mx, my, ui.lastX, ui.lastY, ui.lastW, ui.lastH)) return;
         } else if (!UnifiedSettingsSkin.inside(mx, my, ui.lastX, ui.lastY, ui.lastW, ui.lastH)) return;
-        setting.set(!setting.get());
+        if (!setting.set(!setting.get()).isApplied()) return;
         GuiSound.booleanFeedback(setting.get());
         if (setting.getParent() != null) setting.getParent().saveConfig();
     }
@@ -798,7 +800,11 @@ enum UnifiedSettingRenderer {
             if (sliderInteger(setting)) parsed = Math.round(parsed);
             else parsed = roundSliderNumber(setting.value(), parsed, 3);
             N next = setting.value().castToType(parsed);
-            setting.value().set(next);
+            var result = setting.value().set(next);
+            if (result.isRejected()) {
+                pulseSliderError(ui);
+                return;
+            }
             ui.exitText = ui.editBuffer;
             ui.exitWidth = ui.valueW;
             ui.editing = false;
@@ -806,7 +812,7 @@ enum UnifiedSettingRenderer {
             ui.editCursor = 0;
             ui.editSelection.clear();
             ui.editScrollX = 0f;
-            if (save && setting.getParent() != null) setting.getParent().saveConfig();
+            if (save && result.isApplied() && setting.getParent() != null) setting.getParent().saveConfig();
         } catch (Throwable ignored) {
             pulseSliderError(ui);
         }
@@ -968,8 +974,9 @@ enum UnifiedSettingRenderer {
         N current = setting.value().get();
         N next = setting.value().castToType(nextRaw);
         if (Double.compare(current.doubleValue(), next.doubleValue()) != 0) {
-            setting.value().set(next);
-            GuiSound.SLIDER_MOVE.feedback();
+            if (setting.value().set(next).isApplied()) {
+                GuiSound.SLIDER_MOVE.feedback();
+            }
         }
     }
 
@@ -1020,11 +1027,10 @@ enum UnifiedSettingRenderer {
             float oy = ui.baseY + opt.y();
             if (!UnifiedSettingsSkin.inside(mx, my, ox - m(2f, 2f), oy - m(1f, 1f), opt.w() + m(4f, 4f), m(16f, 8f)))
                 continue;
-            String before = setting.selectedId();
-            setting.selectId(opt.getId());
-            if (!opt.getId().equals(before)) GuiSound.CHANGE_MODE.feedback();
-            if (setting.onChange() != null) setting.onChange().run();
-            if (setting.getParent() != null) setting.getParent().saveConfig();
+            if (setting.selectId(opt.getId()).isApplied()) {
+                GuiSound.CHANGE_MODE.feedback();
+                if (setting.getParent() != null) setting.getParent().saveConfig();
+            }
             return;
         }
     }
@@ -1129,7 +1135,8 @@ enum UnifiedSettingRenderer {
         int count = ids.size();
         long fontGeneration = Fonts.generation();
         if (Float.isFinite(ui.lastLayoutW) && Math.abs(ui.lastLayoutW - width) <= 0.5f
-                && ui.layoutFontGeneration == fontGeneration && ui.layoutOptionIds.equals(ids)) return;
+                && ui.layoutFontGeneration == fontGeneration && ui.layoutOptionIds.equals(ids)
+                && ui.layoutLanguageGeneration == Setting.languageGeneration()) return;
         ui.optionLayouts.clear();
         TextRenderer font = UnifiedSettingsSkin.fontMedium();
         float size = m(17f, 6.5f);
@@ -1153,6 +1160,7 @@ enum UnifiedSettingRenderer {
         ui.layoutOptionCount = count;
         ui.layoutOptionIds = List.copyOf(ids);
         ui.layoutFontGeneration = fontGeneration;
+        ui.layoutLanguageGeneration = Setting.languageGeneration();
     }
 
     static void render(GroupSetting setting, float x, float y, float w, float mx, float my) {
@@ -1358,7 +1366,8 @@ enum UnifiedSettingRenderer {
         int count = visible.size();
         int optionsHash = visible.hashCode();
         if (Float.isFinite(ui.lastLayoutW) && Math.abs(ui.lastLayoutW - width) <= 0.5f
-                && ui.layoutOptionCount == count && ui.layoutOptionsHash == optionsHash)
+                && ui.layoutOptionCount == count && ui.layoutOptionsHash == optionsHash
+                && ui.layoutLanguageGeneration == Setting.languageGeneration())
             return;
         ui.optionLayouts.clear();
         TextRenderer font = UnifiedSettingsSkin.fontMedium();
@@ -1381,6 +1390,7 @@ enum UnifiedSettingRenderer {
         ui.lastLayoutW = width;
         ui.layoutOptionCount = count;
         ui.layoutOptionsHash = optionsHash;
+        ui.layoutLanguageGeneration = Setting.languageGeneration();
         ui.hoverAnims.keySet().removeIf(key -> !alive.contains(key));
         ui.selectAnims.keySet().removeIf(key -> !alive.contains(key));
     }
@@ -1943,7 +1953,7 @@ enum UnifiedSettingRenderer {
             return;
         }
         if (!UnifiedSettingsSkin.inside(mx, my, ui.lastButtonX, ui.lastButtonY, ui.lastButtonW, ui.lastButtonH)) return;
-        if (setting.getPickerMode() == TextListSetting.PickerMode.TEXT) {
+        if (setting.getPickerMode() == PickerMode.TEXT) {
             ClickGuiRenderer.openTextEditor(setting, setting.getDisplayName(), setting.getEditorText(), ui.lastButtonX, ui.lastButtonY, ui.lastButtonW);
         } else {
             ClickGuiRenderer.openPicker(setting, setting.getDisplayName(), setting.getPickerMode());
@@ -2039,7 +2049,7 @@ enum UnifiedSettingRenderer {
     }
 
     private static float modernTextListWidth(TextListSetting setting, float w) {
-        boolean textPicker = setting.getPickerMode() == TextListSetting.PickerMode.TEXT;
+        boolean textPicker = setting.getPickerMode() == PickerMode.TEXT;
         int count = setting.getValueSet().size();
         String summary = textPicker ? (count == 1 ? "1 entry" : count + " entries") : "Select";
         TextRenderer font = UnifiedSettingsSkin.fontSemibold();
@@ -2063,7 +2073,7 @@ enum UnifiedSettingRenderer {
         ui.lastW = w;
         boolean stacked = modernTextListStacked(setting, w);
         float rowH = stacked ? UnifiedSettingsSkin.modernMetric(58.3f, 55f) : UnifiedSettingsSkin.rowHeight();
-        boolean textPicker = setting.getPickerMode() == TextListSetting.PickerMode.TEXT;
+        boolean textPicker = setting.getPickerMode() == PickerMode.TEXT;
         int count = setting.getValueSet().size();
         String action = textPicker ? (count == 1 ? "1 entry" : count + " entries") : "Select";
         String iconName = textPicker ? "clipboard" : "ellipsis";
@@ -2113,7 +2123,7 @@ enum UnifiedSettingRenderer {
     }
 
     private static boolean isInlineTextList(TextListSetting setting) {
-        return setting.getPickerMode() == TextListSetting.PickerMode.TEXT && setting.isSingleLine();
+        return setting.getPickerMode() == PickerMode.TEXT && setting.isSingleLine();
     }
 
     private static float inlineTextListHeight() {
@@ -2166,10 +2176,10 @@ enum UnifiedSettingRenderer {
         String raw = ui.editBuffer == null ? "" : ui.editBuffer.trim();
         java.util.LinkedHashSet<String> next = new java.util.LinkedHashSet<>();
         if (!raw.isEmpty()) next.add(setting.normalizeEntry(raw));
-        setting.value().set(next);
+        var result = setting.value().set(next);
         ui.editing = false;
         ui.editSelection.clear();
-        if (save && setting.getParent() != null) setting.getParent().saveConfig();
+        if (save && result.isApplied() && setting.getParent() != null) setting.getParent().saveConfig();
     }
 
     private static void setTextListCursorFromMouse(TextListSetting setting, float mx, boolean shift) {
@@ -2241,11 +2251,12 @@ enum UnifiedSettingRenderer {
         KeyBindSetting.UiState ui = setting.ui();
         String pending = ClickGuiRenderer.getPendingBindDisplay();
         String display = ui.waiting ? (pending == null ? "..." : pending) : setting.getValue().get();
+        String modeText = setting.mode() == null ? null : (setting.mode() == BindMode.HOLD ? "Hold" : "Press");
         if (modern()) {
-            renderModernBindBase(setting, display, null, ui.waiting, x, y, w, mx, my, ui);
+            renderModernBindBase(setting, display, modeText, ui.waiting, x, y, w, mx, my, ui);
             return;
         }
-        renderBindBase(setting, display, null, ui.waiting, x, y, w, mx, my, ui);
+        renderBindBase(setting, display, modeText, ui.waiting, x, y, w, mx, my, ui);
     }
 
     // Key binds
@@ -2260,34 +2271,8 @@ enum UnifiedSettingRenderer {
 
     static float getHeight(KeyBindSetting setting) {
         if (modern()) return UnifiedSettingsSkin.rowHeight();
-        return bindHeight(setting.ui().lastW, setting.getDisplayName(), setting.getValue().get(), null);
-    }
-
-    static void render(FunctionBindSetting setting, float x, float y, float w, float mx, float my) {
-        UnifiedSettingsSkin.syncTheme();
-        FunctionBindSetting.UiState ui = setting.ui();
-        String pending = ClickGuiRenderer.getPendingBindDisplay();
-        String display = ui.waiting ? (pending == null ? "..." : pending) : setting.get();
-        String modeText = setting.mode() == BindMode.HOLD ? "Hold" : "Press";
-        if (modern()) {
-            renderModernBindBase(setting, display, modeText, ui.waiting, x, y, w, mx, my, ui);
-            return;
-        }
-        renderBindBase(setting, display, modeText, ui.waiting, x, y, w, mx, my, ui);
-    }
-
-    static void mouseClicked(FunctionBindSetting setting, double mx, double my, int button) {
-        if (button != combatant.client.input.InputKeys.MOUSE_LEFT) return;
-        FunctionBindSetting.UiState ui = setting.ui();
-        if (!UnifiedSettingsSkin.inside(mx, my, ui.lastBx, ui.lastBy, ui.lastBw, ui.lastBh)) return;
-        ui.waiting = true;
-        ClickGuiRenderer.beginKeyBind(setting);
-    }
-
-    static float getHeight(FunctionBindSetting setting) {
-        if (modern()) return UnifiedSettingsSkin.rowHeight();
-        String modeText = setting.mode() == BindMode.HOLD ? "Hold" : "Press";
-        return bindHeight(setting.ui().lastW, setting.getDisplayName(), setting.get(), modeText);
+        String modeText = setting.mode() == null ? null : (setting.mode() == BindMode.HOLD ? "Hold" : "Press");
+        return bindHeight(setting.ui().lastW, setting.getDisplayName(), setting.getValue().get(), modeText);
     }
 
     private static void renderModernBindBase(Setting setting, String display, String modeText, boolean waiting,
@@ -2338,9 +2323,6 @@ enum UnifiedSettingRenderer {
         }
 
         if (uiObj instanceof KeyBindSetting.UiState ui) {
-            ui.lastX = x; ui.lastY = y; ui.lastW = w; ui.lastH = rowH;
-            ui.lastBx = bx; ui.lastBy = by; ui.lastBw = boxW; ui.lastBh = boxH;
-        } else if (uiObj instanceof FunctionBindSetting.UiState ui) {
             ui.lastX = x; ui.lastY = y; ui.lastW = w; ui.lastH = rowH;
             ui.lastBx = bx; ui.lastBy = by; ui.lastBw = boxW; ui.lastBh = boxH;
         }
@@ -2463,15 +2445,6 @@ enum UnifiedSettingRenderer {
             ui.lastBy = chipY;
             ui.lastBw = chipW;
             ui.lastBh = chipH;
-        } else if (uiObj instanceof FunctionBindSetting.UiState ui) {
-            ui.lastX = x;
-            ui.lastY = y;
-            ui.lastW = w;
-            ui.lastH = rowH;
-            ui.lastBx = chipX;
-            ui.lastBy = chipY;
-            ui.lastBw = chipW;
-            ui.lastBh = chipH;
         }
     }
 
@@ -2481,20 +2454,12 @@ enum UnifiedSettingRenderer {
             ui.hoverAnim = ScalarInterpolation.stepByRateIeee(ui.hoverAnim, hover ? 1f : 0f, dt, 12f);
             return ui.hoverAnim;
         }
-        if (uiObj instanceof FunctionBindSetting.UiState ui) {
-            ui.hoverAnim = ScalarInterpolation.stepByRateIeee(ui.hoverAnim, hover ? 1f : 0f, dt, 12f);
-            return ui.hoverAnim;
-        }
         return hover ? 1f : 0f;
     }
 
     private static float bindWaitAnim(Object uiObj, boolean waiting) {
         float dt = FastFps.frameTiming().frameDeltaSeconds();
         if (uiObj instanceof KeyBindSetting.UiState ui) {
-            ui.waitAnim = ScalarInterpolation.stepByRateIeee(ui.waitAnim, waiting ? 1f : 0f, dt, 14f);
-            return ui.waitAnim;
-        }
-        if (uiObj instanceof FunctionBindSetting.UiState ui) {
             ui.waitAnim = ScalarInterpolation.stepByRateIeee(ui.waitAnim, waiting ? 1f : 0f, dt, 14f);
             return ui.waitAnim;
         }
@@ -2656,11 +2621,13 @@ enum UnifiedSettingRenderer {
             return;
         }
         if (UnifiedSettingsSkin.inside(mx, my, ui.rnbX, ui.rnbY, ui.rnbW, ui.rnbH)) {
-            value.set(value.isRainbow() ? value.rainbowFallbackHex() : value.toRainbowValue());
+            var result = value.set(value.isRainbow() ? value.rainbowFallbackHex() : value.toRainbowValue());
             syncColorFromValue(ui, value);
             clearColorFocus(ui);
-            GuiSound.COLOR_SELECT.feedback();
-            if (setting.getParent() != null) setting.getParent().saveConfig();
+            if (result.isApplied()) {
+                GuiSound.COLOR_SELECT.feedback();
+                if (setting.getParent() != null) setting.getParent().saveConfig();
+            }
             return;
         }
         if (value.isRainbow()) return;
@@ -3660,16 +3627,16 @@ enum UnifiedSettingRenderer {
         applyColor(value, ((value.supportsAlpha() ? ui.alpha : 255) << 24) | (ui.red << 16) | (ui.green << 8) | ui.blue);
     }
 
-    private static void applyColor(ColorValue value, int argb) {
+    private static combatant.client.config.model.MutationResult applyColor(ColorValue value, int argb) {
         if (value.supportsAlpha())
-            value.set(String.format("#%02X%02X%02X%02X", (argb >>> 24) & 0xFF, (argb >>> 16) & 0xFF, (argb >>> 8) & 0xFF, argb & 0xFF));
-        else value.set(String.format("#%02X%02X%02X", (argb >>> 16) & 0xFF, (argb >>> 8) & 0xFF, argb & 0xFF));
+            return value.set(String.format("#%02X%02X%02X%02X", (argb >>> 24) & 0xFF, (argb >>> 16) & 0xFF, (argb >>> 8) & 0xFF, argb & 0xFF));
+        else return value.set(String.format("#%02X%02X%02X", (argb >>> 16) & 0xFF, (argb >>> 8) & 0xFF, argb & 0xFF));
     }
 
     private static void pasteColor(ColorSetting setting, ColorValue value) {
-        applyColor(value, ClickGuiRenderer.getColorClipboard());
+        var result = applyColor(value, ClickGuiRenderer.getColorClipboard());
         syncColorFromValue(setting.ui(), value);
-        if (setting.getParent() != null) setting.getParent().saveConfig();
+        if (result.isApplied() && setting.getParent() != null) setting.getParent().saveConfig();
     }
 
     private static boolean colorDragActive(ColorSetting.UiState ui) {
@@ -4230,11 +4197,10 @@ enum UnifiedSettingRenderer {
         int index = (int) Math.floor((my - ui.popupContentY + ui.popupScroll) / Math.max(1f, itemH));
         if (index < 0 || index >= setting.optionIds().size()) return true;
         String id = setting.optionIds().get(index);
-        String before = setting.selectedId();
-        setting.selectId(id);
-        if (!id.equals(before)) GuiSound.CHANGE_MODE.feedback();
-        if (setting.onChange() != null) setting.onChange().run();
-        if (setting.getParent() != null) setting.getParent().saveConfig();
+        if (setting.selectId(id).isApplied()) {
+            GuiSound.CHANGE_MODE.feedback();
+            if (setting.getParent() != null) setting.getParent().saveConfig();
+        }
         host.requestClose();
         return true;
     }

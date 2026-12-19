@@ -12,7 +12,6 @@ import combatant.client.config.values.GradientValue;
 import combatant.client.config.values.ItemIdSetValue;
 import combatant.client.config.values.ItemCooldownRulesValue;
 import combatant.client.config.values.SetValue;
-import combatant.client.config.values.BooleanMapValue;
 import combatant.client.render.engine.renderer.ui.runtime.action.UiSettingBinding;
 import combatant.client.render.engine.renderer.ui.runtime.action.UiSettingEditCommand;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiComponentIdentity;
@@ -197,7 +196,7 @@ public final class UiScriptSettingControls implements AutoCloseable {
 
     /** Availability covers the whole snapshot; changed options must pass both the model constraint
      * and this explicit native write policy. Partial read visibility is not admitted. */
-    public record BooleanGroupDeclaration(BooleanMapValue model, BooleanSupplier available,
+    public record BooleanGroupDeclaration(ConfigValue model, BooleanSupplier available,
             BooleanSupplier writable, Predicate<String> optionWritable, UiScriptSettingInput.InputMode mode,
             Consumer<UiSettingEditCommand.Reply> replies) implements CatalogEntry {
         public BooleanGroupDeclaration {
@@ -207,7 +206,7 @@ public final class UiScriptSettingControls implements AutoCloseable {
             Objects.requireNonNull(mode);
             Objects.requireNonNull(replies);
             Objects.requireNonNull(optionWritable);
-            if (!model.supportsAtomicUiEdits()) {
+            if (!UiSettingBinding.supportsBooleanGroupModel(model)) {
                 throw new IllegalArgumentException("Group model does not support atomic UI edits");
             }
         }
@@ -448,6 +447,33 @@ public final class UiScriptSettingControls implements AutoCloseable {
 
     boolean ownsRenderSource(UiScriptSources.ReadView source) {
         return renderProjection != null && renderProjection.view() == source;
+    }
+
+    /**
+     * Revalidates the sampled aggregate and borrowed application records at native admission.
+     * The aggregate's field revisions alone cannot prove that a producer has not published
+     * again since the refresh. Only JS-observed fields (or every field for pending writers)
+     * are relevant. Null fields grant no application record.
+     *
+     * <p>Do not refresh the aggregate or invoke model/setting callbacks here: reconciliation
+     * may be holding provisional component fields. Setting slots are synchronized separately
+     * after the terminal lane acknowledgement.</p>
+     */
+    boolean acceptsPublishedRender(UiScriptSources.ReadView source, UiScriptDataStore.Snapshot observed,
+            List<UiScriptDependencies.Dependency> dependencies, boolean exact) {
+        checkThread();
+        if (closed || !owner.isActive() || !ownsRenderSource(source) || observed == null) return false;
+        var keys = renderKeys;
+        var sources = renderApplicationSources;
+        if (!source.acceptsPublishedMountedPublication(observed, dependencies, exact)
+                || closed || !ownsRenderSource(source)) return false;
+        var fields = UiScriptDependencies.fieldReadSet(observed.schema(), exact ? null : dependencies).fields;
+        for (int field : fields) {
+            if (sources[field] == null || observed.isNull(field)) continue;
+            if (!(observed.get(keys[field]) instanceof UiScriptDataStore.Snapshot child)
+                    || !sources[field].isPublished(child)) return false;
+        }
+        return !closed && owner.isActive() && ownsRenderSource(source);
     }
 
     private void refreshRenderSource(UiScriptSources.Registration source, UiScriptDataStore.Snapshot previous) {

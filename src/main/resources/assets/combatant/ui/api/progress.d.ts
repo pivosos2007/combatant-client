@@ -29,6 +29,13 @@ export type UiRadialProgress = UiProgressPaint & Readonly<{ size: number; thickn
   | { fraction: null; sample?: UiProgressArcSample }
 );
 
+/** Independent owner-sampled progress; keys remain stable when segments reorder. */
+export type UiSegmentedProgressItem = Readonly<{ key: string; fraction: number; fill?: string }>;
+export type UiSegmentedProgress = Readonly<{
+  key: string; width: number; height: number; gap?: number;
+  track: string; fill: string; segments: readonly UiSegmentedProgressItem[];
+}>;
+
 export declare const progress: Readonly<{
   /** Clipped display projection; null denotes indeterminate. Equal bounds give zero. */
   project(value: number | null, min?: number, max?: number): UiProgressProjection;
@@ -37,4 +44,7 @@ export declare const progress: Readonly<{
   linear(options: UiLinearProgress): UiNode;
   /** Native arc paint with stable keys. A sample is not a timeline, timer or playback handle. */
   radial(options: UiRadialProgress): UiNode;
+  /** Equal logical slots; 1–1024 segments, normalized fractions and finite native extents.
+   * No input ownership, time advancement or model edits. */
+  segmented(options: UiSegmentedProgress): UiNode;
 }>;

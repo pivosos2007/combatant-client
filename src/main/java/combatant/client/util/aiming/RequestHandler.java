@@ -27,7 +27,7 @@ public final class RequestHandler<T> {
 
     private final PriorityBlockingQueue<Request<T>> activeRequests =
             new PriorityBlockingQueue<>(11, Comparator.comparingInt((Request<T> req) -> req.priority).reversed());
-    private int currentTick = 0;
+    private long currentTick = 0L;
 
     private static boolean isProviderRunning(Object provider) {
         return !(provider instanceof Module module) || module.isEnabled();
@@ -39,14 +39,16 @@ public final class RequestHandler<T> {
 
     /**
      * Replaces the current request from the same provider identity.
-     * The request's remaining duration is converted to an absolute expiry
-     * against the current tick, so do not resubmit the same Request instance.
+     * Expiry is recomputed from the request's immutable duration, so
+     * resubmitting the same Request instance restarts its full duration.
      */
     public void request(Request<T> request) {
         if (request == null) return;
 
         activeRequests.removeIf(existing -> existing.provider == request.provider);
-        request.expiresIn += currentTick;
+        long duration = Math.max(0L, request.expiresIn);
+        request.expiresAt = (currentTick > Long.MAX_VALUE - duration)
+                ? Long.MAX_VALUE : currentTick + duration;
         activeRequests.add(request);
     }
 
@@ -56,7 +58,7 @@ public final class RequestHandler<T> {
      */
     public Request<T> getActiveRequest() {
         Request<T> top = activeRequests.peek();
-        while (top != null && (top.expiresIn <= currentTick || !isProviderRunning(top.provider))) {
+        while (top != null && (top.expiresAt <= currentTick || !isProviderRunning(top.provider))) {
             activeRequests.poll();
             top = activeRequests.peek();
         }
@@ -75,7 +77,7 @@ public final class RequestHandler<T> {
 
     public void clear() {
         activeRequests.clear();
-        currentTick = 0;
+        currentTick = 0L;
     }
 
     public boolean clear(Object provider) {
@@ -89,7 +91,8 @@ public final class RequestHandler<T> {
         private final int priority;
         private final Object provider;
         private final T value;
-        private int expiresIn;
+        private final int expiresIn;
+        private long expiresAt;
 
         public Request(int expiresIn, int priority, Object provider, T value) {
             this.expiresIn = expiresIn;

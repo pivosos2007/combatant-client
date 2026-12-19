@@ -10,6 +10,7 @@ package combatant.client.features.module.modules.movement;
 import combatant.client.util.time.TimerController;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.protocol.common.ClientboundPingPacket;
+import net.minecraft.network.protocol.common.ServerboundPongPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.util.Mth;
@@ -28,6 +29,11 @@ import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.input.CombatantInput;
 import combatant.client.input.InputScope;
 import combatant.client.util.player.MovementUtil;
+import combatant.client.runtime.RuntimeGate;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Queue;
 
 @ModuleInfo(
         id = "timer",
@@ -66,9 +72,8 @@ public class Timer extends Module {
             visibleWhen(num("speed", 2.0, 0.1, 10.0), () -> mode.get() != Mode.SHIFT);
     private final NumberValue<Integer> shiftTicks =
             visibleWhen(num("shift_ticks", 10, 1, 40), () -> mode.get() == Mode.SHIFT);
-    private final KeyBindValue boostKey =
-            visibleWhen(bind("boost_key", "NONE", BindMode.HOLD),
-                    () -> mode.get() == Mode.GRIM || mode.get() == Mode.VULCAN);
+    private final ActionBind boostKey = bind("boost_key", "NONE", BindMode.HOLD)
+            .visibleWhen(() -> mode.get() == Mode.GRIM || mode.get() == Mode.VULCAN);
     private final EnumValue<OnFlag> onFlag =
             enumMode("on_flag", OnFlag.RESET, OnFlag.values());
     private long cancelTime;
@@ -82,10 +87,17 @@ public class Timer extends Module {
         return Mth.clamp(energy, 0f, 1f);
     }
 
+    public static float sanitizeTimerSpeed(float speed) {
+        return Float.isFinite(speed) ? Mth.clamp(speed, 0.1f, 20.0f) : 1.0f;
+    }
+
     public static float getTickTimer() {
-        float controllerTimer = TimerController.getTimerSpeed();
-        if (tickTimer != 1f) return tickTimer;
-        return externalTickTimer == 1f ? controllerTimer : externalTickTimer;
+        if (!RuntimeGate.canRunClientLogic()) {
+            return 1f;
+        }
+        float controllerTimer = sanitizeTimerSpeed(TimerController.getTimerSpeed());
+        if (tickTimer != 1f) return sanitizeTimerSpeed(tickTimer);
+        return externalTickTimer == 1f ? controllerTimer : sanitizeTimerSpeed(externalTickTimer);
     }
 
     public static void setExternalTickTimer(float timer) {
@@ -104,6 +116,43 @@ public class Timer extends Module {
     public static void clearExternalTickTimer() {
         externalTickTimer = 1f;
         TimerController.clear(Timer.class);
+    }
+
+    // GRIM ping ids whose pongs were withheld while charging energy. They must still be answered:
+    // a ping that is never ponged is an unanswered transaction, not a delayed one.
+    private final Queue<Integer> heldPongs = new ArrayDeque<>();
+
+    private void flushHeldPongs() {
+        List<Integer> held;
+        synchronized (heldPongs) {
+            if (heldPongs.isEmpty()) {
+                return;
+            }
+            held = new ArrayList<>(heldPongs);
+            heldPongs.clear();
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.getConnection() == null) {
+            return;
+        }
+        for (int id : held) {
+            mc.getConnection().send(new ServerboundPongPacket(id));
+        }
+    }
+
+    private void flushOneHeldPong() {
+        Integer id;
+        synchronized (heldPongs) {
+            id = heldPongs.poll();
+        }
+        if (id == null) {
+            return;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.getConnection() == null) {
+            return;
+        }
+        mc.getConnection().send(new ServerboundPongPacket(id));
     }
 
     @Override
@@ -129,7 +178,11 @@ public class Timer extends Module {
 
     @Override
     public void onDisable() {
+        flushHeldPongs();
         GaugeRegistry.removeOwner("timer");
+        CombatantInput.bindings().unbind(boostBindingName());
+        lastBoostCombo = "NONE";
+        cancelTime = 0L;
         lastGaugeFill = Float.NaN;
         lastGaugeMode = null;
         lastGaugeChangeNanos = 0L;
@@ -200,15 +253,21 @@ public class Timer extends Module {
     private void tickModes() {
         ensureBoostBind();
 
+        if (mode.get() != Mode.GRIM) {
+            flushHeldPongs();
+        } else {
+            flushOneHeldPong();
+        }
+
         switch (mode.get()) {
-            case NORMAL -> tickTimer = speed.get().floatValue();
+            case NORMAL -> tickTimer = sanitizeTimerSpeed(speed.get().floatValue());
             case MATRIX -> {
                 if (!MovementUtil.isMoving()) {
                     tickTimer = 1f;
                     return;
                 }
 
-                tickTimer = Math.max(speed.get().floatValue(), 1f);
+                tickTimer = sanitizeTimerSpeed(Math.max(speed.get().floatValue(), 1f));
 
                 float drain = timerEnergyCost(Mode.MATRIX);
                 if (energy > 0f && energy >= drain) {
@@ -224,7 +283,8 @@ public class Timer extends Module {
                     return;
                 }
 
-                tickTimer = Math.max(speed.get().floatValue(), 1f);
+                flushHeldPongs();
+                tickTimer = sanitizeTimerSpeed(Math.max(speed.get().floatValue(), 1f));
                 energy = Mth.clamp(energy - drain, 0f, 1f);
             }
             case SHIFT -> tickTimer = 1f;
@@ -240,7 +300,7 @@ public class Timer extends Module {
                 boolean canBoost = held && !setbackRecent && kMax > 0 && vulcanFastCount < kMax;
 
                 if (canBoost) {
-                    tickTimer = Math.max(s, 1f);
+                    tickTimer = sanitizeTimerSpeed(Math.max(s, 1f));
                     vulcanEvalWindow(true);
                 } else {
                     tickTimer = 1f;
@@ -258,10 +318,11 @@ public class Timer extends Module {
     @EventHandler
     public void onPacketReceive(PacketEvent.Receive e) {
         if (mode.get() == Mode.GRIM) {
-            if (e.getPacket() instanceof ClientboundPingPacket && getSetbackAge() > 2000L) {
+            if (e.getPacket() instanceof ClientboundPingPacket ping && getSetbackAge() > 2000L) {
                 if (System.currentTimeMillis() - cancelTime > 25000L) {
                     cancelTime = System.currentTimeMillis();
                     energy = 0f;
+                    flushHeldPongs();
                     return;
                 }
 
@@ -269,10 +330,14 @@ public class Timer extends Module {
                     energy = Mth.clamp(energy + 0.005f, 0f, 1f);
                 }
 
+                synchronized (heldPongs) {
+                    heldPongs.add(ping.getId());
+                }
                 e.cancel();
             }
         }
         if (e.getPacket() instanceof ClientboundPlayerPositionPacket) {
+            flushHeldPongs();
             lastSetbackTime = System.currentTimeMillis();
             if (mode.get() == Mode.VULCAN) {
                 // A server correction invalidates the locally tracked sample window.
@@ -305,6 +370,7 @@ public class Timer extends Module {
                 && (mode.get() == Mode.GRIM)) {
             Minecraft mc = Minecraft.getInstance();
             if (mc != null && mc.player != null && velo.id() == mc.player.getId()) {
+                flushHeldPongs();
                 tickTimer = 1f;
                 energy = 0f;
                 lastSetbackTime = System.currentTimeMillis();

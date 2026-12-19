@@ -87,19 +87,28 @@ public enum ModuleManager {
                 (phase, failure) -> FailureIsolation.reportModule(module, phase, failure));
         try {
             if (module instanceof OwnerScope.Participant participant) participant.attachTo(owner);
+            owners.put(module, owner);
+            modules.add(module);
+            byId.put(normalizedId, module);
+            byType.put(type, module);
+            rebuildSnapshots();
+            Events.BUS.register(module, module, module::isEnabled,
+                    (phase, cause) -> FailureIsolation.reportModule(module, phase, cause),
+                    FailureBoundary.ISOLATE);
+            combatant.client.util.target.hud.TargetHudStatusRegistry.register(module);
+            ModuleListInfoResolver.prepare(module);
         } catch (RuntimeException failure) {
+            owners.remove(module);
+            modules.remove(module);
+            byId.remove(normalizedId, module);
+            byType.remove(type, module);
+            try { Events.BUS.unregister(module); }
+            catch (RuntimeException cleanup) { if (cleanup != failure) failure.addSuppressed(cleanup); }
+            rebuildSnapshots();
             try { owner.close(); }
             catch (RuntimeException cleanup) { if (cleanup != failure) failure.addSuppressed(cleanup); }
             throw failure;
         }
-        owners.put(module, owner);
-        modules.add(module);
-        byId.put(normalizedId, module);
-        byType.put(type, module);
-        rebuildSnapshots();
-        Events.BUS.register(module);
-        combatant.client.util.target.hud.TargetHudStatusRegistry.register(module);
-        ModuleListInfoResolver.prepare(module);
     }
 
     /** Client-thread lookup of the registered module lifetime, independent of graphics. */
@@ -114,6 +123,8 @@ public enum ModuleManager {
         for (Module module : modules) {
             OwnerScope owner = owners.remove(module);
             if (owner == null) continue;
+            try { module.releaseOwnerResources(); }
+            catch (RuntimeException error) { DebugLog.error("Module resource cleanup failed: " + module.name(), error); }
             try { owner.close(); }
             catch (RuntimeException error) { DebugLog.error("Module owner cleanup failed: " + module.name(), error); }
         }
@@ -208,7 +219,7 @@ public enum ModuleManager {
                 if (m instanceof RuntimeControlModule) continue;
                 if (CombatantInput.bindings().consumePress(m.name(), InputScope.GAME)) {
                     setSuppressToggleSound(soundSuppressedThisPass);
-                    try { m.toggleFromKeybind(); }
+                    try { m.toggle(ModuleActivationSource.KEYBIND); }
                     catch (RuntimeException e) { FailureIsolation.reportModule(m, "keybind", e); }
                     soundSuppressedThisPass = true;
                 }

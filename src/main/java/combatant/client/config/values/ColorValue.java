@@ -7,6 +7,7 @@
 
 package combatant.client.config.values;
 
+import combatant.client.config.model.MutationResult;
 import java.util.HexFormat;
 
 public interface ColorValue {
@@ -49,7 +50,7 @@ public interface ColorValue {
 
     String get();
 
-    void set(String value);
+    MutationResult set(String value);
 
     int getArgb();
 

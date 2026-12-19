@@ -10,6 +10,7 @@ package combatant.client.mixins;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import combatant.client.automation.AutomationRuntime;
 import combatant.client.features.gui.mainmenu.CombatantProxyManagerScreen;
 import combatant.client.util.screen.ClientScreen;
@@ -23,7 +24,6 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import combatant.client.features.gui.chat.BetterChatRenderer;
 import combatant.client.features.gui.clickgui.ClickGuiRenderer;
@@ -181,24 +181,28 @@ public class MouseHandlerMixin {
         }
     }
 
-    @Redirect(
+    @WrapOperation(
             method = "turnPlayer",
             at = @At(
                     value = "INVOKE",
                     target = "Lnet/minecraft/client/player/LocalPlayer;turn(DD)V"
             )
     )
-    private void freecam$look(LocalPlayer player, double dx, double dy) {
-        Freecam fc = Modules.get(Freecam.class);
-        FreeLook freeLook = Modules.get(FreeLook.class);
-
+    private void freecam$look(LocalPlayer player, double dx, double dy, Operation<Void> original) {
         if (!RuntimeGate.canRunClientLogic()) {
-            player.turn(dx, dy);
+            original.call(player, dx, dy);
             return;
         }
 
+        Freecam fc = Modules.get(Freecam.class);
+        FreeLook freeLook = Modules.get(FreeLook.class);
+
         if (fc != null && fc.isEnabled() && fc.isCameraInput()) {
             Minecraft mc = Minecraft.getInstance();
+            if (mc == null || mc.options == null) {
+                original.call(player, dx, dy);
+                return;
+            }
 
             double sens = mc.options.sensitivity().get();
             double f = sens * 0.6 + 0.2;
@@ -225,7 +229,7 @@ public class MouseHandlerMixin {
             aimAssist.onManualMouseTurn(dx, dy);
         }
         AutomationRuntime.INSTANCE.onManualMouseTurn(dx, dy);
-        player.turn(dx, dy);
+        original.call(player, dx, dy);
     }
 
     @ModifyExpressionValue(

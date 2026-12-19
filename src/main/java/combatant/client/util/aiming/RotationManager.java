@@ -32,6 +32,8 @@ import combatant.client.mixininterface.ILocalPlayer;
 import combatant.client.mixins.accessors.EntityInvoker;
 import combatant.client.util.aiming.data.Rotation;
 import combatant.client.util.aiming.features.MovementCorrection;
+import combatant.client.runtime.RuntimeGate;
+import java.lang.ref.WeakReference;
 
 /**
  * Rotation manager adapted from LiquidBounce.
@@ -51,8 +53,12 @@ public final class RotationManager {
     private int smoothReturnTicks;
 
     private Rotation actualServerRotation = Rotation.ZERO;
-    private Rotation theoreticalServerRotation = Rotation.ZERO;
     private int lastLifecycleAge = Integer.MIN_VALUE;
+    private WeakReference<Object> lastLifecyclePlayer;
+    private int useItemLockTick = Integer.MIN_VALUE;
+    private WeakReference<Object> useItemLockPlayer;
+    private float useItemLockYaw;
+    private float useItemLockPitch;
 
     private RotationManager() {
     }
@@ -303,6 +309,9 @@ public final class RotationManager {
         previousRotation = null;
         smoothReturnActive = false;
         smoothReturnTicks = 0;
+        lastLifecycleAge = Integer.MIN_VALUE;
+        lastLifecyclePlayer = null;
+        clearUseItemRotationLock();
     }
 
     public void clear(Object provider) {
@@ -357,6 +366,7 @@ public final class RotationManager {
 
     @EventHandler
     public void onSync(EventSync e) {
+        if (!RuntimeGate.canRunClientLogic()) return;
         RotationTarget activeRotationTarget = getActiveRotationTarget();
         if (activeRotationTarget == null || currentRotation == null) return;
 
@@ -365,6 +375,7 @@ public final class RotationManager {
 
     @EventHandler(priority = 100)
     public void onVelocityStrafe(PlayerVelocityStrafe event) {
+        if (!RuntimeGate.canRunClientLogic()) return;
         RotationTarget active = getActiveRotationTarget();
         if (active == null) return;
         if (active.movementCorrection == MovementCorrection.OFF) {
@@ -393,11 +404,14 @@ public final class RotationManager {
             rot = new Rotation(move.getYRot(0.0f), move.getXRot(0.0f), true);
         } else if (packet instanceof ServerboundUseItemPacket use) {
             rot = new Rotation(use.yRot(), use.xRot(), true);
+            LocalPlayer p = player();
+            if (p != null) {
+                recordUseItemRotationLock(p, p.tickCount, use.yRot(), use.xRot());
+            }
         }
 
         if (rot != null) {
             actualServerRotation = rot;
-            theoreticalServerRotation = rot;
         }
     }
 
@@ -406,14 +420,39 @@ public final class RotationManager {
         if (!(e.getPacket() instanceof net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket packet))
             return;
         Rotation rot = new Rotation(packet.change().yRot(), packet.change().xRot(), true);
-        theoreticalServerRotation = rot;
         actualServerRotation = rot;
+    }
+
+    void syncLifecyclePlayer(Object playerIdentity, float playerYaw, float playerPitch) {
+        if (playerIdentity == null) {
+            lastLifecycleAge = Integer.MIN_VALUE;
+            lastLifecyclePlayer = null;
+            clearUseItemRotationLock();
+            return;
+        }
+        Object tracked = lastLifecyclePlayer != null ? lastLifecyclePlayer.get() : null;
+        if (playerIdentity != tracked) {
+            clear();
+            Rotation reset = new Rotation(
+                    Float.isFinite(playerYaw) ? playerYaw : 0.0f,
+                    Float.isFinite(playerPitch) ? Mth.clamp(playerPitch, -90.0f, 90.0f) : 0.0f,
+                    true
+            );
+            actualServerRotation = reset;
+            lastLifecyclePlayer = new WeakReference<>(playerIdentity);
+        }
     }
 
     public void runTickLifecycle() {
         LocalPlayer player = player();
         if (player == null) {
-            lastLifecycleAge = Integer.MIN_VALUE;
+            syncLifecyclePlayer(null, 0.0f, 0.0f);
+            return;
+        }
+        syncLifecyclePlayer(player, player.getYRot(), player.getXRot());
+
+        if (!RuntimeGate.canRunClientLogic()) {
+            setCurrentRotation(null);
             return;
         }
 
@@ -425,5 +464,51 @@ public final class RotationManager {
         Events.BUS.post(new RotationUpdateEvent(RotationUpdateEvent.Type.PRE));
         update();
         Events.BUS.post(new RotationUpdateEvent(RotationUpdateEvent.Type.POST));
+    }
+
+    /**
+     * Resolves the unwrapped packet yaw matching {@code LocalPlayerMixin.combatant$eventSyncYaw},
+     * preventing GrimAC {@code BadPacketsJ} yaw mismatch between {@code USE_ITEM} and {@code MOVE_PLAYER}.
+     */
+    public float resolvePacketYaw(float fallbackYaw) {
+        Rotation rotation = currentRotation;
+        if (rotation == null) return fallbackYaw;
+        Rotation server = actualServerRotation;
+        float referenceYaw = (server != null && server != Rotation.ZERO) ? server.yaw() : fallbackYaw;
+        return RotationUtil.withFixedYaw(rotation.yaw(), referenceYaw);
+    }
+
+    /**
+     * Resolves the clamped packet pitch matching {@code LocalPlayerMixin.combatant$eventSyncPitch}.
+     */
+    public float resolvePacketPitch() {
+        Rotation rotation = currentRotation;
+        return rotation != null ? Mth.clamp(rotation.pitch(), -90.0f, 90.0f) : 0.0f;
+    }
+
+    public void recordUseItemRotationLock(Object playerIdentity, int tickCount, float yaw, float pitch) {
+        if (playerIdentity == null) return;
+        this.useItemLockPlayer = new WeakReference<>(playerIdentity);
+        this.useItemLockTick = tickCount;
+        this.useItemLockYaw = yaw;
+        this.useItemLockPitch = pitch;
+    }
+
+    public boolean hasUseItemRotationLock(LocalPlayer player) {
+        if (player == null || useItemLockPlayer == null) return false;
+        return useItemLockPlayer.get() == player && useItemLockTick == player.tickCount;
+    }
+
+    public float useItemLockYaw() {
+        return useItemLockYaw;
+    }
+
+    public float useItemLockPitch() {
+        return useItemLockPitch;
+    }
+
+    public void clearUseItemRotationLock() {
+        this.useItemLockTick = Integer.MIN_VALUE;
+        this.useItemLockPlayer = null;
     }
 }

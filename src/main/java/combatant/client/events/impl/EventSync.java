@@ -13,7 +13,7 @@ import lombok.Getter;
 /**
  * Runs before the local player submits position/rotation packets.
  * Listeners can override the submitted yaw and pitch or cancel the send.
- * Post-actions execute in registration order after an uncancelled send returns.
+ * Post-actions execute in handler dispatch order after an uncancelled send returns.
  */
 public class EventSync extends Event {
     @Getter

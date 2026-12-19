@@ -91,7 +91,7 @@ public abstract class SodiumDefaultFluidRendererMixin {
         combatant.client.render.sodium.fluid.FluidSurfaceContext.Entry context = combatant.client.render.sodium.fluid.FluidSurfaceContext.current();
         if (context == null || quad == null) return;
 
-        TextureAtlasSprite sprite = quad.getSprite();
+        TextureAtlasSprite sprite = quad.sodium$getSprite();
         MaterialClassification classification = context.classification();
         MaterialSurfaceDescriptor descriptor = MaterialRegistry.global().resolve(sprite, classification);
         int mapMask = MaterialRegistry.global().gpuPresenceMask(descriptor);

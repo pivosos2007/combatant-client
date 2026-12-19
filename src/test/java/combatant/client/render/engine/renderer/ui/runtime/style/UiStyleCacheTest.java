@@ -42,4 +42,27 @@ class UiStyleCacheTest {
             UiThemeRegistry.setCurrent(original);
         }
     }
+
+    @Test
+    void evictsLeastRecentlyUsedEntriesAtMaxCapacity() {
+        UiStyleCache cache = new UiStyleCache(2);
+        cache.resolve("p-1");
+        cache.resolve("p-2");
+        assertEquals(2, cache.misses());
+        assertEquals(0, cache.hits());
+
+        // Touch "p-1" so "p-2" becomes the eldest entry.
+        cache.resolve("p-1");
+        assertEquals(1, cache.hits());
+
+        // Adding "p-3" evicts "p-2", keeping "p-1".
+        cache.resolve("p-3");
+        assertEquals(3, cache.misses());
+        cache.resolve("p-1");
+        assertEquals(2, cache.hits());
+
+        // "p-2" was evicted, so resolving it misses again.
+        cache.resolve("p-2");
+        assertEquals(4, cache.misses());
+    }
 }

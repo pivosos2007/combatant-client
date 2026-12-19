@@ -9,6 +9,7 @@ package combatant.client.features.gui.clickgui.settings;
 
 import combatant.client.config.values.ColorListValue;
 import combatant.client.config.values.ColorValue;
+import combatant.client.config.values.PickerMode;
 import combatant.client.config.values.RGBAColorValue;
 import combatant.client.config.values.RGBColorValue;
 import combatant.client.features.gui.clickgui.ClickGuiRenderer;
@@ -92,6 +93,12 @@ public final class ColorListSetting extends TextListSetting implements PickerDet
     @Override
     public void load(Object o) {
         super.load(o);
+        editors.clear();
+        resolved.clear();
+    }
+
+    @Override
+    public void refreshFromValue() {
         editors.clear();
         resolved.clear();
     }
@@ -487,8 +494,9 @@ public final class ColorListSetting extends TextListSetting implements PickerDet
         void sync(String id) {
             String current = value.get();
             if (!current.equals(synced)) {
-                colors.setOverride(id, current);
-                dirty = true;
+                if (colors.setOverride(id, current).isApplied()) {
+                    dirty = true;
+                }
             }
             String target = colors.hexFor(id);
             if (!target.equals(current) && !setting.ui().busy()) {

@@ -36,10 +36,10 @@ public final class InventoryMover {
     public static boolean toOffhand(Object owner, int inventorySlot, Predicate<ItemStack> stillValid, Runnable after) {
         if (inventorySlot < 0 || inventorySlot >= 36) return false;
         if (InventorySlotLocks.blocks(InventorySlotLocks.OFFHAND, owner)) return false;
-        int screenSlot = InventorySwap.mapInventoryToScreenSlot(inventorySlot);
-        if (screenSlot < 0) return false;
         return InventorySwap.INSTANCE.command(owner, InventoryActionKind.INVENTORY_CLICK, () -> {
             if (!sourceValid(inventorySlot, stillValid)) return;
+            int screenSlot = InventorySwap.mapInventoryToScreenSlot(inventorySlot);
+            if (screenSlot < 0) return;
             if (InventorySwap.INSTANCE.clickSwap(screenSlot, OFFHAND_BUTTON) && after != null) after.run();
         });
     }
@@ -53,12 +53,12 @@ public final class InventoryMover {
                                        Predicate<ItemStack> stillValid, Runnable after) {
         if (hotbarSlot < 0 || hotbarSlot > 8 || inventorySlot < 0 || inventorySlot >= 36
                 || inventorySlot == hotbarSlot) return false;
-        int source = InventorySwap.mapInventoryToScreenSlot(inventorySlot);
-        int target = InventorySwap.mapHotbarToScreenSlot(hotbarSlot);
-        if (source < 0 || target < 0) return false;
         return InventorySwap.INSTANCE.command(owner, InventoryActionKind.INVENTORY_CLICK, () -> {
             LocalPlayer player = Minecraft.getInstance().player;
             if (player == null || !sourceValid(inventorySlot, stillValid)) return;
+            int source = InventorySwap.mapInventoryToScreenSlot(inventorySlot);
+            int target = InventorySwap.mapHotbarToScreenSlot(hotbarSlot);
+            if (source < 0 || target < 0) return;
             ItemStack source1 = player.getInventory().getItem(inventorySlot);
             ItemStack current = player.getInventory().getItem(hotbarSlot);
             boolean merging = merge && !current.isEmpty() && ItemStack.isSameItemSameComponents(source1, current);
@@ -75,11 +75,11 @@ public final class InventoryMover {
      */
     public static boolean exchangeWithHotbar(Object owner, int hotbarSlot, int inventorySlot, Runnable after) {
         if (hotbarSlot < 0 || hotbarSlot > 8 || inventorySlot < 9 || inventorySlot >= 36) return false;
-        int target = InventorySwap.mapInventoryToScreenSlot(inventorySlot);
-        if (target < 0) return false;
         return InventorySwap.INSTANCE.command(owner, InventoryActionKind.INVENTORY_CLICK, () -> {
             LocalPlayer player = Minecraft.getInstance().player;
             if (player == null) return;
+            int target = InventorySwap.mapInventoryToScreenSlot(inventorySlot);
+            if (target < 0) return;
             boolean nothingToMove = player.getInventory().getItem(hotbarSlot).isEmpty()
                     && player.getInventory().getItem(inventorySlot).isEmpty();
             if ((nothingToMove || InventorySwap.INSTANCE.clickSwap(target, hotbarSlot)) && after != null) after.run();

@@ -16,7 +16,9 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.chunk.LevelChunk;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.BooleanGroupValue;
+import java.util.ArrayList;
+import java.util.List;
 import combatant.client.config.values.NumberValue;
 
 import combatant.client.util.finder.ChunkBlocks;
@@ -44,17 +46,17 @@ public final class SusChunkScanner {
     private static final int MAX_COLUMN = 40;
 
     private final NumberValue<Integer> sensitivity;
-    private final BooleanMapValue signals;
+    private final BooleanGroupValue signals;
 
-    public SusChunkScanner(NumberValue<Integer> sensitivity, BooleanMapValue signals) {
+    public SusChunkScanner(NumberValue<Integer> sensitivity, BooleanGroupValue signals) {
         this.sensitivity = sensitivity;
         this.signals = signals;
     }
 
-    public static Map<String, Boolean> defaultSignals() {
-        Map<String, Boolean> defaults = new LinkedHashMap<>();
+    public static List<BooleanGroupValue.Member> defaultSignals() {
+        List<BooleanGroupValue.Member> defaults = new ArrayList<>();
         for (Signal signal : Signal.values()) {
-            defaults.put(signal.id, signal != Signal.GLOW);
+            defaults.add(BooleanGroupValue.Member.of(signal.id, signal != Signal.GLOW));
         }
         return defaults;
     }

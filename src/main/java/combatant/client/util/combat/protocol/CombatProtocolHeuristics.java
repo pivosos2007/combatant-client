@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
@@ -34,20 +35,12 @@ public final class CombatProtocolHeuristics {
     private CombatProtocolHeuristics() {
     }
 
-    public static LinkedHashMap<String, Boolean> defaultSourceToggles() {
-        LinkedHashMap<String, Boolean> defaults = new LinkedHashMap<>();
-        for (CombatProtocolHeuristicSource source : CombatProtocolHeuristicSource.values()) {
-            defaults.put(source.key(), source == CombatProtocolHeuristicSource.BOSSBAR);
-        }
-        return defaults;
-    }
-
-    public Optional<Boolean> resolveLegacy(Map<String, Boolean> sourceToggles) {
+    public Optional<Boolean> resolveLegacy(Predicate<CombatProtocolHeuristicSource> enabledSources) {
         long now = System.currentTimeMillis();
         synchronized (lock) {
             Signal best = null;
             for (CombatProtocolHeuristicSource source : CombatProtocolHeuristicSource.values()) {
-                if (!sourceEnabled(sourceToggles, source)) continue;
+                if (enabledSources == null || !enabledSources.test(source)) continue;
                 Signal signal = signals.get(source);
                 if (signal == null || now - signal.timeMs > SIGNAL_TTL_MS) continue;
                 if (best == null || signal.timeMs > best.timeMs) {
@@ -58,8 +51,8 @@ public final class CombatProtocolHeuristics {
         }
     }
 
-    public boolean resolveLegacyOrDefault(Map<String, Boolean> sourceToggles, boolean fallbackLegacy) {
-        return resolveLegacy(sourceToggles).orElse(fallbackLegacy);
+    public boolean resolveLegacyOrDefault(Predicate<CombatProtocolHeuristicSource> enabledSources, boolean fallbackLegacy) {
+        return resolveLegacy(enabledSources).orElse(fallbackLegacy);
     }
 
     @EventHandler
@@ -119,10 +112,6 @@ public final class CombatProtocolHeuristics {
         )));
         if (legacy == modern) return null;
         return legacy;
-    }
-
-    private static boolean sourceEnabled(Map<String, Boolean> toggles, CombatProtocolHeuristicSource source) {
-        return toggles != null && Boolean.TRUE.equals(toggles.get(source.key()));
     }
 
     private static String normalize(String raw) {

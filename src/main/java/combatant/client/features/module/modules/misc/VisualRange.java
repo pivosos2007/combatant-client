@@ -6,8 +6,8 @@
  */
 
 package combatant.client.features.module.modules.misc;
+import combatant.client.config.values.BooleanGroupValue;
 
-import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.features.map.location.PlayerLocationService;
@@ -57,16 +57,8 @@ public final class VisualRange extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final BooleanMapValue events = group("visualRangeEvents", "events", new LinkedHashMap<>() {{
-        put("enter", true);
-        put("leave", true);
-    }});
-    private final BooleanMapValue targets = group("visualRangeTargets", "targets", new LinkedHashMap<>() {{
-        put("friends", false);
-        put("enemies", true);
-        put("staff", true);
-        put("others", true);
-    }});
+    private final BooleanGroupValue events = group("visualRangeEvents", "events", List.of(BooleanGroupValue.Member.of("enter", true), BooleanGroupValue.Member.of("leave", true)));
+    private final BooleanGroupValue targets = group("visualRangeTargets", "targets", List.of(BooleanGroupValue.Member.of("friends", false), BooleanGroupValue.Member.of("enemies", true), BooleanGroupValue.Member.of("staff", true), BooleanGroupValue.Member.of("others", true)));
     private final BooleanValue mapPreWarning = bool("visualRangeMapPreWarning", "map_pre_warning", true);
     private final NumberValue<Double> mapWarningDistance = num("visualRangeMapWarningDistance", "map_warning_distance", 192.0D, 32.0D, 2048.0D);
     private final NumberValue<Double> preVisualLead = num("visualRangePreVisualLead", "pre_visual_lead", 32.0D, 0.0D, 256.0D);

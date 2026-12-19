@@ -10,6 +10,7 @@ import combatant.client.render.engine.renderer.ui.runtime.asset.UiAssetRegistry;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiComponent;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNodeSpec;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiProps;
+import combatant.client.render.engine.renderer.ui.runtime.render.UiRetainedMaterial;
 import combatant.client.render.engine.ui.material.UiMaterialContract;
 import combatant.client.render.engine.ui.material.UiMaterialSpec;
 
@@ -80,6 +81,13 @@ public final class UiScriptSurface {
     /** Local lowering for the keyed tree route; never traverses or consumes child declarations. */
     static <T extends UiMaterialSpec.Content> UiNodeSpec projectNode(UiAssetRegistry registry,
             UiMaterialContract.Admission<T> admission, UiNodeSpec root) {
+        return projectNode(registry, admission, root, null);
+    }
+
+    /** Local lowering with the same grant revision's resource authority, when deferred. */
+    static <T extends UiMaterialSpec.Content> UiNodeSpec projectNode(UiAssetRegistry registry,
+            UiMaterialContract.Admission<T> admission, UiNodeSpec root,
+            UiRetainedMaterial.ResourceGrants resourceGrants) {
         Objects.requireNonNull(registry, "document registry");
         Objects.requireNonNull(admission, "owner admission").requireCurrent();
         boolean material = root.metadata().containsKey("overrides");
@@ -95,7 +103,7 @@ public final class UiScriptSurface {
         }
         var blurred = UiScriptBackdropBlur.projectNode(root);
         var painted = material ? UiScriptMaterials.projectBackgroundNode(registry, admission,
-                root, root.metadata().get("overrides")) : root;
+                root, root.metadata().get("overrides"), resourceGrants) : root;
         UiNodeSpec result;
         if (!material) result = blurred;
         else if (!blur) result = painted;

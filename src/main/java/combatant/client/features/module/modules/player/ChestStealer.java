@@ -7,6 +7,8 @@
 
 package combatant.client.features.module.modules.player;
 
+import combatant.client.config.values.PickerMode;
+
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.ItemIdSetValue;
@@ -58,7 +60,7 @@ public final class ChestStealer extends Module {
     private final EnumValue<FilterMode> filterMode =
             enumSetting("chestStealerFilterMode", "filter_mode", FilterMode.ALL, FilterMode.values());
     private final ItemIdSetValue filterItems = visibleWhen(
-            itemList("chestStealerFilterItems", "filter_items", TextListSetting.PickerMode.ITEMS),
+            itemList("chestStealerFilterItems", "filter_items", PickerMode.ITEMS),
             () -> filterMode.get() != FilterMode.ALL);
 
     private long tickCounter;
@@ -75,6 +77,7 @@ public final class ChestStealer extends Module {
 
     @Override
     public void onDisable() {
+        InventorySwap.INSTANCE.cancelQueuedInventoryActions(this);
         resetState();
     }
 
@@ -179,7 +182,7 @@ public final class ChestStealer extends Module {
         long expectedGeneration = generation;
         pendingAction = true;
         boolean accepted = InventorySwap.INSTANCE.command(
-                null,
+                this,
                 InventoryActionKind.INVENTORY_CLICK,
                 () -> {
                     try {
@@ -190,7 +193,7 @@ public final class ChestStealer extends Module {
                         if (menu.containerId != containerId || slotId < 0 || slotId >= menu.slots.size()) return;
                         Slot slot = menu.slots.get(slotId);
                         if (slot == null || !slot.hasItem() || slot.getItem().isEmpty()) return;
-                        InventorySwap.INSTANCE.quickMove(slotId);
+                        if (!InventorySwap.INSTANCE.quickMove(slotId)) return;
                     } finally {
                         if (generation == expectedGeneration) {
                             pendingAction = false;
@@ -206,7 +209,7 @@ public final class ChestStealer extends Module {
         long expectedGeneration = generation;
         pendingAction = true;
         boolean accepted = InventorySwap.INSTANCE.command(
-                null,
+                this,
                 InventoryActionKind.INVENTORY_CLOSE,
                 () -> {
                     try {

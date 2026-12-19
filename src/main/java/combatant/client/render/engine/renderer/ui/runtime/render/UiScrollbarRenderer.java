@@ -22,7 +22,7 @@ final class UiScrollbarRenderer {
         if (metrics == null) return;
         long now = System.nanoTime();
         long timeoutMs = Math.max(0L, Math.round(node.props().number("scrollbarVisibilityMs", 1100.0f)));
-        boolean recent = node.state().lastScrollInteractionNanos() > 0L
+        boolean recent = node.state().hasScrollInteraction()
                 && now - node.state().lastScrollInteractionNanos() <= timeoutMs * 1_000_000L;
         float visibleTarget = (recent || node.state().scrollbarHovered() || node.state().scrollbarDragging()) ? 1.0f : 0.0f;
         boolean reduced = node.environment(UiEnvironment.REDUCED_MOTION);

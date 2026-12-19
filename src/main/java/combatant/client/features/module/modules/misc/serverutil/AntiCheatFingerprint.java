@@ -79,7 +79,10 @@ public final class AntiCheatFingerprint {
 
     public Verdict verdict(long nowMs) {
         if (startMs < 0L) return new Verdict(Kind.UNKNOWN, Confidence.NONE, 0, 0.0);
-        double seconds = Math.max(0.001, (Math.max(lastMs, nowMs) - startMs) / 1000.0);
+        // Rate is measured over the window in which pings were observed; idle time after the
+        // last ping must not dilute it, or identical evidence would change kind over time.
+        long windowEndMs = total == 0 ? nowMs : lastMs;
+        double seconds = Math.max(0.001, (windowEndMs - startMs) / 1000.0);
         double rate = total / seconds;
 
         if (total == 0) {

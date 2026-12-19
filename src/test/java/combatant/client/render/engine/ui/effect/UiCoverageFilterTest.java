@@ -28,14 +28,16 @@ final class UiCoverageFilterTest {
     }
 
     @Test
-    void directLimitIsPhysicalAndNeverSilentlyClamped() {
-        assertEquals(32f, new UiCoverageFilter(16f, -16f).resolve(200, 200, 100f, 100f).radiusX());
+    void supportsWideGaussianAndMorphologyWithoutClamping() {
+        assertEquals(new UiCoverageFilter.PixelSupport(80f, 60f, -66f, -49.5f),
+                new UiCoverageFilter(40f, -33f).resolve(200, 150, 100f, 100f));
+        assertDoesNotThrow(() -> new UiCoverageFilter.PixelSupport(1024f, 0f, -256f, 256f));
         assertThrows(IllegalArgumentException.class,
-                () -> new UiCoverageFilter(16.01f, 0f).resolve(200, 200, 100f, 100f));
+                () -> new UiCoverageFilter(512.01f, 0f).resolve(200, 200, 100f, 100f));
         assertThrows(IllegalArgumentException.class,
-                () -> new UiCoverageFilter(0f, -17f).resolve(200, 200, 100f, 100f));
+                () -> new UiCoverageFilter(0f, -129f).resolve(200, 200, 100f, 100f));
         assertThrows(IllegalArgumentException.class,
-                () -> new UiCoverageFilter.PixelSupport(0f, 0f, 0f, 33f));
+                () -> new UiCoverageFilter.PixelSupport(0f, 0f, 0f, 257f));
     }
 
     @Test

@@ -155,30 +155,38 @@ public enum CombatantRenderSystem {
 
         rhi = next;
         backendKind = desired;
-        try {
-            SeeInvisiblesVisualDepth.releaseResources();
-            EntityDepthLayer.releaseResources();
-            PreTranslucentDepth.releaseResources();
-            WorldSceneDepth.reset();
-            ItemBatchRenderer.releaseBackendResources(previous.resources());
-            combatant.client.render.engine.renderer.ui.impl.UiClimateField.release();
-            UiBlurResources.onBackendChanged();
-            PostProcessManager.releaseBackendResources(previous);
-            ModelGpuResidencyManager.global().releaseBackend(previous);
-            IrisRuntime.releaseImportedGeometryBackend(previous);
-            combatant.client.render.engine.rig.gpu.RigGpuMeshCache.global().releaseBackend(previous);
-            previous.close();
-        } catch (Throwable t) {
-            DebugLog.warnOnChange(
-                    "combatant.rhi.backend.old.close.failed",
-                    previousKind + "|" + desired + "|" + t.getClass().getSimpleName(),
-                    "[CombatantRHI] old backend close failed during switch %s -> %s: %s: %s",
-                    previousKind,
-                    desired,
-                    t.getClass().getSimpleName(),
-                    t.getMessage()
-            );
-        }
+        combatant.client.render.engine.rhi.RhiDrawSupport.runAllIsolated("backend-switch",
+                combatant.client.render.engine.rhi.RhiDrawSupport.step(
+                        "SeeInvisiblesVisualDepth", SeeInvisiblesVisualDepth::releaseResources),
+                combatant.client.render.engine.rhi.RhiDrawSupport.step(
+                        "EntityDepthLayer", EntityDepthLayer::releaseResources),
+                combatant.client.render.engine.rhi.RhiDrawSupport.step(
+                        "PreTranslucentDepth", PreTranslucentDepth::releaseResources),
+                combatant.client.render.engine.rhi.RhiDrawSupport.step(
+                        "WorldSceneDepth", WorldSceneDepth::reset),
+                combatant.client.render.engine.rhi.RhiDrawSupport.step(
+                        "ItemBatchRenderer", () -> ItemBatchRenderer.releaseBackendResources(previous.resources())),
+                combatant.client.render.engine.rhi.RhiDrawSupport.step(
+                        "UiClimateField", combatant.client.render.engine.renderer.ui.impl.UiClimateField::release),
+                combatant.client.render.engine.rhi.RhiDrawSupport.step(
+                        "UiBlurResources", UiBlurResources::onBackendChanged),
+                combatant.client.render.engine.rhi.RhiDrawSupport.step(
+                        "PostProcessManager", () -> PostProcessManager.releaseBackendResources(previous)),
+                combatant.client.render.engine.rhi.RhiDrawSupport.step(
+                        "ModelGpuResidencyManager", () -> ModelGpuResidencyManager.global().releaseBackend(previous)),
+                combatant.client.render.engine.rhi.RhiDrawSupport.step(
+                        "IrisRuntime", () -> IrisRuntime.releaseImportedGeometryBackend(previous)),
+                combatant.client.render.engine.rhi.RhiDrawSupport.step(
+                        "RigGpuMeshCache", () -> combatant.client.render.engine.rig.gpu.RigGpuMeshCache.global().releaseBackend(previous)),
+                combatant.client.render.engine.rhi.RhiDrawSupport.step(
+                        "UNIFORMS", UNIFORMS::close),
+                combatant.client.render.engine.rhi.RhiDrawSupport.step(
+                        "Fonts", combatant.client.render.engine.text.Fonts::onBackendChanged),
+                combatant.client.render.engine.rhi.RhiDrawSupport.step(
+                        "previousRhi", () -> {
+                            if (previous != null) previous.close();
+                        })
+        );
         DebugLog.renderThreadOnChange(
                 "combatant.rhi.backend",
                 backendKind,
@@ -527,22 +535,42 @@ public enum CombatantRenderSystem {
     public static void shutdown() {
         if (!initialized) return;
         prepareForShutdown();
+        final CombatantRhi activeRhi = rhi;
         try {
-            PostProcessManager.shutdownForRuntime();
-            SeeInvisiblesVisualDepth.releaseResources();
-            EntityDepthLayer.releaseResources();
-            PreTranslucentDepth.releaseResources();
-            WorldSceneDepth.reset();
-            ItemBatchRenderer.releaseBackendResources(rhi.resources());
-            TextRenderSystem.releaseShapingStorage();
-            combatant.client.render.engine.renderer.ui.impl.UiClimateField.release();
-            UiBlurResources.onBackendChanged();
-            PostProcessManager.releaseBackendResources(rhi);
-            ModelGpuResidencyManager.global().releaseBackend(rhi);
-            IrisRuntime.releaseImportedGeometryBackend(rhi);
-            combatant.client.render.engine.rig.gpu.RigGpuMeshCache.global().releaseBackend(rhi);
-            UNIFORMS.close();
-            rhi.close();
+            combatant.client.render.engine.rhi.RhiDrawSupport.runAllIsolated("shutdown",
+                    combatant.client.render.engine.rhi.RhiDrawSupport.step(
+                            "PostProcessManagerShutdown", PostProcessManager::shutdownForRuntime),
+                    combatant.client.render.engine.rhi.RhiDrawSupport.step(
+                            "SeeInvisiblesVisualDepth", SeeInvisiblesVisualDepth::releaseResources),
+                    combatant.client.render.engine.rhi.RhiDrawSupport.step(
+                            "EntityDepthLayer", EntityDepthLayer::releaseResources),
+                    combatant.client.render.engine.rhi.RhiDrawSupport.step(
+                            "PreTranslucentDepth", PreTranslucentDepth::releaseResources),
+                    combatant.client.render.engine.rhi.RhiDrawSupport.step(
+                            "WorldSceneDepth", WorldSceneDepth::reset),
+                    combatant.client.render.engine.rhi.RhiDrawSupport.step(
+                            "ItemBatchRenderer", () -> ItemBatchRenderer.releaseBackendResources(activeRhi.resources())),
+                    combatant.client.render.engine.rhi.RhiDrawSupport.step(
+                            "TextRenderSystem", TextRenderSystem::releaseShapingStorage),
+                    combatant.client.render.engine.rhi.RhiDrawSupport.step(
+                            "UiClimateField", combatant.client.render.engine.renderer.ui.impl.UiClimateField::release),
+                    combatant.client.render.engine.rhi.RhiDrawSupport.step(
+                            "UiBlurResources", UiBlurResources::onBackendChanged),
+                    combatant.client.render.engine.rhi.RhiDrawSupport.step(
+                            "PostProcessManager", () -> PostProcessManager.releaseBackendResources(activeRhi)),
+                    combatant.client.render.engine.rhi.RhiDrawSupport.step(
+                            "ModelGpuResidencyManager", () -> ModelGpuResidencyManager.global().releaseBackend(activeRhi)),
+                    combatant.client.render.engine.rhi.RhiDrawSupport.step(
+                            "IrisRuntime", () -> IrisRuntime.releaseImportedGeometryBackend(activeRhi)),
+                    combatant.client.render.engine.rhi.RhiDrawSupport.step(
+                            "RigGpuMeshCache", () -> combatant.client.render.engine.rig.gpu.RigGpuMeshCache.global().releaseBackend(activeRhi)),
+                    combatant.client.render.engine.rhi.RhiDrawSupport.step(
+                            "UNIFORMS", UNIFORMS::close),
+                    combatant.client.render.engine.rhi.RhiDrawSupport.step(
+                            "rhi", () -> {
+                                if (activeRhi != null) activeRhi.close();
+                            })
+            );
         } finally {
             initialized = false;
             currentContext = null;

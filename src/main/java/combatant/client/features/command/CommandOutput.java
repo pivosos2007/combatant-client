@@ -13,6 +13,7 @@ import combatant.client.features.gui.chat.actions.ChatMessageActions;
 import combatant.client.features.gui.chat.actions.MessageActionRegistry;
 import combatant.client.features.theme.Themes;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 
@@ -76,12 +77,22 @@ public enum CommandOutput {
         if (text == null) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.gui == null || mc.gui.hud == null) return;
+        ChatComponent chat = mc.gui.hud.getChat();
+        if (chat == null) return;
 
         Tone resolvedTone = tone == null ? Tone.INFO : tone;
         Component formatted = mark(format(text, resolvedTone), resolvedTone);
         if (context != null) ChatMessageActions.bind(formatted, context.token());
         remember(formatted, resolvedTone);
-        mc.gui.hud.getChat().addClientSystemMessage(formatted);
+        if (mc.isSameThread()) {
+            chat.addClientSystemMessage(formatted);
+        } else {
+            mc.execute(() -> {
+                if (mc.gui != null && mc.gui.hud != null && mc.gui.hud.getChat() != null) {
+                    mc.gui.hud.getChat().addClientSystemMessage(formatted);
+                }
+            });
+        }
     }
 
     public static boolean isCombatantMessage(Component text) {

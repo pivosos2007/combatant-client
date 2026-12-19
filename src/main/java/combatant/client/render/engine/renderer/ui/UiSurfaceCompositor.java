@@ -16,6 +16,7 @@ import combatant.client.render.engine.core.ViewportContext;
 import combatant.client.render.engine.pipeline.ui.UiCompositePipelines;
 import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.renderer.ui.effect.UiSurfaceEffectPipelines;
+import combatant.client.render.engine.renderer.ui.blend.UiBackdropBlendMode;
 import combatant.client.render.engine.rhi.FullscreenDrawCommand;
 import combatant.client.render.engine.rhi.RhiColorReplay;
 import combatant.client.render.engine.rhi.RhiDrawCommand;
@@ -23,6 +24,7 @@ import combatant.client.render.engine.rhi.resource.TransientTargetDescriptor;
 import combatant.client.render.engine.rhi.scissor.GlobalScissorState;
 import combatant.client.render.engine.ui.effect.UiBloom;
 import combatant.client.render.engine.ui.effect.UiCompositeSpec;
+import combatant.client.render.engine.ui.effect.UiContentBlur;
 import combatant.client.render.engine.ui.effect.UiCompositeSpec.AlphaEncoding;
 import combatant.client.render.engine.ui.effect.UiCoverageFilter;
 import combatant.client.render.engine.ui.effect.UiSpatialEffect;
@@ -49,6 +51,9 @@ public final class UiSurfaceCompositor {
     private static final UiIsolatedSourceStack SOURCES = new UiIsolatedSourceStack();
     private static final int EMISSION_PRESENT = 1 << 4;
     private static final double MAX_GROUP_LIGHT_ENERGY = 256.0;
+    /** Source-over operation used for ordinary runs that must attenuate previously emitted light. */
+    private static final UiCompositeSpec DIRECT_GROUP_BLEND = new UiCompositeSpec(
+            new UiCompositeSpec.Blend(UiBackdropBlendMode.NORMAL, 1f), 1f);
 
     private UiSurfaceCompositor() {}
 
@@ -189,7 +194,7 @@ public final class UiSurfaceCompositor {
      */
     public static void compositeScope(Destination primary, @Nullable Destination replay,
                                       UiCompositeSpec spec, Consumer<Destination> producer) {
-        compositeScope(primary, replay, spec, producer, null, 0, List.of(), null, false);
+        compositeScope(primary, replay, spec, producer, null, 0, List.of(), null, false, null);
     }
 
     /**
@@ -210,7 +215,7 @@ public final class UiSurfaceCompositor {
         Objects.requireNonNull(filter, "filter");
         Objects.requireNonNull(spec, "spec");
         if ((argb >>> 24) == 0 || spec.identity()) return;
-        compositeScope(primary, replay, spec, producer, filter, argb, List.of(), null, false);
+        compositeScope(primary, replay, spec, producer, filter, argb, List.of(), null, false, null);
     }
 
     /** Composites one isolated source with shadow layers and independent linear light.
@@ -231,7 +236,7 @@ public final class UiSurfaceCompositor {
                                              List<UiSpatialEffect> layers, @Nullable UiBloom bloom) {
         var active = List.copyOf(layers).stream().filter(UiSpatialEffect::active).toList();
         compositeScope(primary, replay, spec, producer, null, 0, active,
-                bloom != null && bloom.active() ? bloom : null, false);
+                bloom != null && bloom.active() ? bloom : null, false, null);
     }
 
     /** Opt-in nested transport scope. The producer receives a paired source and may compose
@@ -245,13 +250,58 @@ public final class UiSurfaceCompositor {
                                                List<UiSpatialEffect> layers, @Nullable UiBloom bloom) {
         var active = List.copyOf(layers).stream().filter(UiSpatialEffect::active).toList();
         compositeScope(primary, replay, spec, producer, null, 0, active,
-                bloom != null && bloom.active() ? bloom : null, true);
+                bloom != null && bloom.active() ? bloom : null, true, null);
+    }
+
+    /**
+     * Filters only the isolated producer's premultiplied color before group composition.
+     * Closing blur may animate the radius and strength independently of group opacity.
+     * Local source clipping is part of the input; enclosing clipping is applied once to output.
+     * No scene capture is sampled by the filter, and the producer cannot transport light into
+     * the unpaired source. Inactive blur preserves ordinary group composition.
+     * @param primary destination at the painter-order boundary
+     * @param replay optional independent destination
+     * @param spec final group blend and opacity
+     * @param producer synchronous isolated source writer
+     * @param blur content filter parameters
+     */
+    public static void compositeContentBlurScope(Destination primary, @Nullable Destination replay,
+                                                 UiCompositeSpec spec, Consumer<Destination> producer,
+                                                 UiContentBlur blur) {
+        Objects.requireNonNull(blur, "blur");
+        compositeContentBlurScope(primary, replay, spec, producer, blur, List.of(), null, false);
+    }
+
+    /**
+     * Composites a group after local spatial layers, inherited energy and bloom have been
+     * evaluated, then filters its final color and, if present, independent energy with the
+     * same radius and strength fields. The parent clip and group opacity apply only after
+     * filtering. When transport is requested, the producer receives a paired source and
+     * must observe the ordered write contract of {@link #compositeTransportScope}.
+     * @param primary destination at the ordered boundary
+     * @param replay optional independent destination
+     * @param spec final group blend and opacity
+     * @param producer synchronous isolated source writer
+     * @param blur shared filter for the completed group
+     * @param layers local shadow and glow layers in authoring order
+     * @param bloom optional local bloom
+     * @param transportSource whether to allocate an independent plane for incoming child light
+     * @throws IllegalArgumentException if the light or destination layout is not admitted
+     */
+    public static void compositeContentBlurScope(Destination primary, @Nullable Destination replay,
+                                                 UiCompositeSpec spec, Consumer<Destination> producer,
+                                                 UiContentBlur blur, List<UiSpatialEffect> layers,
+                                                 @Nullable UiBloom bloom, boolean transportSource) {
+        Objects.requireNonNull(blur, "blur");
+        var active = List.copyOf(layers).stream().filter(UiSpatialEffect::active).toList();
+        compositeScope(primary, replay, spec, producer, null, 0, active,
+                bloom != null && bloom.active() ? bloom : null, transportSource, blur.active() ? blur : null);
     }
 
     private static void compositeScope(Destination primary, @Nullable Destination replay,
                                        UiCompositeSpec spec, Consumer<Destination> producer,
                                        @Nullable UiCoverageFilter filter, int argb, List<UiSpatialEffect> spatial,
-                                       @Nullable UiBloom bloom, boolean transportSource) {
+                                       @Nullable UiBloom bloom, boolean transportSource, @Nullable UiContentBlur contentBlur) {
         requireExecution();
         Objects.requireNonNull(spec, "spec");
         Objects.requireNonNull(producer, "producer");
@@ -261,13 +311,14 @@ public final class UiSurfaceCompositor {
         if (parentClip.active()) parentClip.requireViewport(requireCoverageViewport(primary.view()));
         Destination distinctReplay = replay;
         parentClip.withUnclipped(() -> compositeScopeUnclipped(primary, distinctReplay, spec,
-                producer, filter, argb, spatial, bloom, transportSource, parentClip));
+                producer, filter, argb, spatial, bloom, transportSource, parentClip, contentBlur));
     }
 
     private static void compositeScopeUnclipped(Destination primary, @Nullable Destination replay,
                                                 UiCompositeSpec spec, Consumer<Destination> producer,
                                                 @Nullable UiCoverageFilter filter, int argb, List<UiSpatialEffect> spatial,
-                                                @Nullable UiBloom bloom, boolean transportSource, UiSpatialClip parentClip) {
+                                                @Nullable UiBloom bloom, boolean transportSource, UiSpatialClip parentClip,
+                                                @Nullable UiContentBlur contentBlur) {
         requirePairedOperation(primary, replay, spec);
         if (transportSource) requireExteriorDestinations(primary, replay, spec);
         boolean exterior = primary.carriesExteriorLight() && (replay == null || replay.carriesExteriorLight());
@@ -275,6 +326,7 @@ public final class UiSurfaceCompositor {
         validateEmissionContract(layers, exterior, spec);
         validateBloomContract(bloom, exterior, spec);
         UiCoverageFilter.PixelSupport bloomSupport = resolveBloom(primary.view(), bloom);
+        UiContentBlur.Resolved contentSupport = resolveContentBlur(primary.view(), contentBlur);
         UiCoverageFilter.PixelSupport support = null;
         if (filter != null) {
             var viewport = requireCoverageViewport(primary.view());
@@ -345,6 +397,31 @@ public final class UiSurfaceCompositor {
                 var second = effectTarget(primary, replay, UiBloomPass.descriptor(width, height, 1));
                 emission = UiBloomPass.render(original, source, emission, first, second, bloom, bloomSupport);
             }
+            if (contentSupport != null) {
+                if (!contentSupport.equals(resolveContentBlur(primary.view(), contentBlur)))
+                    throw new IllegalStateException("Content blur viewport changed during isolated recording");
+                // Acquire both sets before filtering either plane. Distinct format-specific keys
+                // keep the filtered color live while the same kernel is applied to linear energy.
+                var colorScratch = contentBlurTargets(primary, replay, source, contentBlur);
+                var energyScratch = emission == null ? List.<GpuTextureView>of()
+                        : contentBlurTargets(primary, replay, emission, contentBlur);
+                if (emission != null) {
+                    UiSpatialLayers.requireEmissionLayout(source, emission);
+                    for (var colorTarget : colorScratch) {
+                        if (!RhiColorReplay.canSample(colorTarget, emission))
+                            throw new IllegalArgumentException("Color blur scratch aliases energy");
+                        for (var energyTarget : energyScratch)
+                            if (!RhiColorReplay.canSample(colorTarget, energyTarget))
+                                throw new IllegalArgumentException("Color and energy blur scratch alias");
+                    }
+                    for (var energyTarget : energyScratch)
+                        if (!RhiColorReplay.canSample(energyTarget, source))
+                            throw new IllegalArgumentException("Energy blur scratch aliases color");
+                }
+                source = UiContentBlurPass.render(source, colorScratch, contentBlur, contentSupport);
+                if (emission != null)
+                    emission = UiContentBlurPass.render(emission, energyScratch, contentBlur, contentSupport);
+            }
             GpuTextureView clipMask = null;
             if (parentClip.active()) {
                 var viewport = requireCoverageViewport(primary.view());
@@ -400,6 +477,14 @@ public final class UiSurfaceCompositor {
         requireCoverageViewport(primary.view());
     }
 
+    /** Resolves the logical field and physical support before allocating or recording a source. */
+    private static @Nullable UiContentBlur.Resolved resolveContentBlur(GpuTextureView destination,
+                                                                      @Nullable UiContentBlur blur) {
+        if (blur == null || !blur.active()) return null;
+        var viewport = requireCoverageViewport(destination);
+        return blur.resolve(destination.getWidth(0), destination.getHeight(0), viewport.width(), viewport.height());
+    }
+
     private static @Nullable UiCoverageFilter.PixelSupport resolveBloom(GpuTextureView destination,
                                                                         @Nullable UiBloom bloom) {
         if (bloom == null || !bloom.active()) return null;
@@ -420,6 +505,16 @@ public final class UiSurfaceCompositor {
         if (viewport == null || !UiNativeClip.compatibleTarget(destination, viewport, null))
             throw new IllegalArgumentException("Filtered coverage requires a compatible screen destination");
         return viewport;
+    }
+
+    /** Acquires frame-owned slots for one plane; no energy slots exist for a color-only group. */
+    private static List<GpuTextureView> contentBlurTargets(Destination primary, @Nullable Destination replay,
+                                                           GpuTextureView plane, UiContentBlur blur) {
+        int count = UiContentBlurPass.scratchCount(blur);
+        var scratch = new ArrayList<GpuTextureView>(count);
+        for (int slot = 0; slot < count; slot++) scratch.add(effectTarget(primary, replay,
+                UiContentBlurPass.descriptor(plane.getWidth(0), plane.getHeight(0), slot, plane.texture().getFormat())));
+        return scratch;
     }
 
     private static GpuTextureView coverageTarget(Destination primary, @Nullable Destination replay,
@@ -499,6 +594,30 @@ public final class UiSurfaceCompositor {
         }
         compositeOne(stream, source, sourceEncoding, primary, spec, emission, transport, clipMask);
         if (replay != null) compositeOne(stream, source, sourceEncoding, replay, spec, emission, transport, clipMask);
+    }
+
+    /**
+     * Appends an ordered source-independent run to the current source lease. Before incoming
+     * light, the run writes directly into the source. Afterwards a normal isolated child
+     * attenuates the existing energy by its actual coverage through the paired compositor.
+     * No recorder is invoked twice, and the original source is never sampled by its draws.
+     * @param destination exact current borrowed premultiplied source pair
+     * @param recorder synchronous detached CPU recording
+     * @throws IllegalArgumentException if the destination is not the active source contract
+     */
+    static void appendIsolatedDirect(Destination destination, Consumer<OrderedUiBatcher> recorder) {
+        requireExecution();
+        Objects.requireNonNull(destination, "destination");
+        Objects.requireNonNull(recorder, "recorder");
+        if (destination.encoding() != AlphaEncoding.PREMULTIPLIED || !SOURCES.isCurrent(destination.view()))
+            throw new IllegalArgumentException("Expected current isolated source");
+        SOURCES.requireDestinationPair(destination);
+        if (SOURCES.directWritable(destination)) {
+            CombatantRenderSystem.ui().drawIsolatedDirect(destination, recorder);
+        } else {
+            compositeScope(destination, null, DIRECT_GROUP_BLEND,
+                    source -> CombatantRenderSystem.ui().drawIsolatedDirect(source, recorder));
+        }
     }
 
     static void requireActiveSource(Destination destination) {

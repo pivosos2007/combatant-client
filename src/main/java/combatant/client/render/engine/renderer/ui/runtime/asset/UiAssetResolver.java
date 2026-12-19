@@ -44,12 +44,27 @@ public final class UiAssetResolver {
 
     /** Includes pending/absent/failed metadata for layout and resource invalidation consumers. */
     public UiAssetRef resolveReference(UiProps props) {
+        return resolveReference(props, null);
+    }
+
+    /**
+     * Resolves metadata for the exact owner-selected registration, without legacy or built-in fallback.
+     * A null registration retains the ordinary resolver contract; a non-null one requires the
+     * original registry and request. Does not acquire a GPU lease.
+     *
+     * @param props original detached provider request
+     * @param expected exact registration, or null for ordinary resolution
+     * @return metadata or null if missing, foreign or replaced
+     */
+    public UiAssetRef resolveReference(UiProps props, UiAssetRegistry.Registration expected) {
         if (props == null) return null;
         String type = props.string("assetType", props.string("kind", "texture"));
         String id = props.string("asset", props.string("id", ""));
         if (id.isBlank()) return null;
         float width = number(props.get("intrinsicWidth"), 16.0f);
         float height = number(props.get("intrinsicHeight"), width);
+        if (expected != null)
+            return registry == null ? null : registry.resolveScoped(expected, props, type, id, width, height);
         if (registry != null) {
             UiAssetRef dynamic = registry.resolve(props, type, id, width, height);
             if (dynamic != null) return dynamic;

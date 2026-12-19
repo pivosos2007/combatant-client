@@ -7,6 +7,8 @@
 
 package combatant.client.features.module.modules.player;
 
+import combatant.client.config.values.PickerMode;
+
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.ItemIdSetValue;
@@ -55,7 +57,7 @@ public class AutoArmor extends Module {
     private final EnumValue<Mode> mode =
             enumSetting("autoArmorMode", SETTING_MODE, Mode.AUTO, Mode.values());
     private final ItemIdSetValue armorItems =
-            visibleWhen(itemList("armor_items", SETTING_ARMOR_ITEMS, TextListSetting.PickerMode.EQUIPPABLE_ARMOR),
+            visibleWhen(itemList("armor_items", SETTING_ARMOR_ITEMS, PickerMode.EQUIPPABLE_ARMOR),
                     () -> mode.get() == Mode.WHITELIST);
     private final EnumValue<ProtectionFocus> protectionFocus =
             enumSetting("autoArmorProtectionFocus", "protection_focus", ProtectionFocus.BALANCED, ProtectionFocus.values());
@@ -133,18 +135,25 @@ public class AutoArmor extends Module {
     }
 
     private boolean quickMoveInventorySlot(int inventorySlot) {
-        int screenSlot = InventorySwap.mapInventoryToScreenSlot(inventorySlot);
-        return screenSlot >= 0 && InventorySwap.INSTANCE.quickMoveSlot(screenSlot, this);
+        return InventorySwap.INSTANCE.command(this, combatant.client.util.player.inventory.InventoryActionKind.INVENTORY_CLICK, () -> {
+            int screenSlot = InventorySwap.mapInventoryToScreenSlot(inventorySlot);
+            if (screenSlot < 0) return;
+            InventorySwap.INSTANCE.quickMove(screenSlot);
+        });
     }
 
     private boolean quickMoveArmorSlot(EquipmentSlot slot) {
         return InventorySwap.INSTANCE.quickMoveSlot(armorScreenSlot(slot), this);
     }
 
-    /** No room to take the worn piece off: exchange the two stacks with the pickup swap. */
+    /** No room to take the worn piece off: exchange the two stacks (1-click SWAP for hotbar, pickupSwap otherwise). */
     private boolean swapIntoArmorSlot(int inventorySlot, EquipmentSlot slot) {
-        int from = InventorySwap.mapInventoryToScreenSlot(inventorySlot);
-        return from >= 0 && InventorySwap.INSTANCE.swapScreenSlots(from, armorScreenSlot(slot), this);
+        int armorSlot = armorScreenSlot(slot);
+        return InventorySwap.INSTANCE.command(this, combatant.client.util.player.inventory.InventoryActionKind.INVENTORY_CLICK, () -> {
+            int from = InventorySwap.mapInventoryToScreenSlot(inventorySlot);
+            if (from < 0) return;
+            InventorySwap.INSTANCE.swapScreenSlotsNow(from, armorSlot);
+        });
     }
 
     /** Best wearable piece for {@code slot} in the inventory (0-35), or -1. Only real armor (or a wanted elytra). */
@@ -278,7 +287,7 @@ public class AutoArmor extends Module {
         }
 
         @Override
-        public String getId() {
+        public String id() {
             return id;
         }
     }

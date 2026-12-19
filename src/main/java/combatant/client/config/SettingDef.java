@@ -7,16 +7,15 @@
 
 package combatant.client.config;
 
-import combatant.client.config.common.CommonSettingSchema;
+import combatant.client.config.model.Reason;
 import combatant.client.config.values.*;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
-
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
+// @CommonSetting lives in this package (combatant.client.config); no import needed.
 
 /**
  * GUI-neutral setting descriptor. UI layer can build actual widgets from these.
@@ -28,9 +27,7 @@ public final class SettingDef {
     private final String id;
     private final ConfigValue<?> value;
     private final BindMode bindMode;
-    private final TextListSetting.PickerMode pickerMode;
-    private Supplier<Boolean> visibility;
-    private Supplier<String> unavailableReason;
+    private final PickerMode pickerMode;
     private final List<String> commonI18nKeys = new ArrayList<>();
     private boolean i18nNameEnabled = true;
     private boolean i18nOptionsEnabled = true;
@@ -46,7 +43,7 @@ public final class SettingDef {
                        String id,
                        ConfigValue<?> value,
                        BindMode bindMode,
-                       TextListSetting.PickerMode pickerMode) {
+                       PickerMode pickerMode) {
         this.kind = kind;
         this.id = id;
         this.value = value;
@@ -116,7 +113,7 @@ public final class SettingDef {
 
     public static SettingDef textList(String id,
                                       SetValue value,
-                                      TextListSetting.PickerMode pickerMode) {
+                                      PickerMode pickerMode) {
         return new SettingDef(Kind.TEXT_LIST, id, value, null, pickerMode);
     }
 
@@ -125,7 +122,7 @@ public final class SettingDef {
     }
 
     public static SettingDef textList(SetValue value,
-                                      TextListSetting.PickerMode pickerMode) {
+                                      PickerMode pickerMode) {
         return new SettingDef(Kind.TEXT_LIST, value.getName(), value, null, pickerMode);
     }
 
@@ -135,7 +132,7 @@ public final class SettingDef {
 
     public static SettingDef textList(String id,
                                       ItemIdSetValue value,
-                                      TextListSetting.PickerMode pickerMode) {
+                                      PickerMode pickerMode) {
         return new SettingDef(Kind.TEXT_LIST, id, value, null, pickerMode);
     }
 
@@ -144,13 +141,13 @@ public final class SettingDef {
     }
 
     public static SettingDef textList(ItemIdSetValue value,
-                                      TextListSetting.PickerMode pickerMode) {
+                                      PickerMode pickerMode) {
         return new SettingDef(Kind.TEXT_LIST, value.getName(), value, null, pickerMode);
     }
 
     public static SettingDef colorList(String id,
                                        ColorListValue value,
-                                       TextListSetting.PickerMode pickerMode) {
+                                       PickerMode pickerMode) {
         return new SettingDef(Kind.COLOR_LIST, id, value, null, pickerMode);
     }
 
@@ -162,19 +159,19 @@ public final class SettingDef {
         return new SettingDef(Kind.COOLDOWN_RULES, value.getName(), value);
     }
 
-    public static SettingDef protocolHeuristics(String id, BooleanMapValue value) {
+    public static SettingDef protocolHeuristics(String id, FlagSetValue<?> value) {
         return new SettingDef(Kind.PROTOCOL_HEURISTICS, id, value);
     }
 
-    public static SettingDef protocolHeuristics(BooleanMapValue value) {
+    public static SettingDef protocolHeuristics(FlagSetValue<?> value) {
         return new SettingDef(Kind.PROTOCOL_HEURISTICS, value.getName(), value);
     }
 
-    public static SettingDef group(String id, BooleanMapValue value) {
+    public static SettingDef group(String id, FlagSetValue<?> value) {
         return new SettingDef(Kind.GROUP, id, value);
     }
 
-    public static SettingDef group(BooleanMapValue value) {
+    public static SettingDef group(FlagSetValue<?> value) {
         return new SettingDef(Kind.GROUP, value.getName(), value);
     }
 
@@ -194,8 +191,27 @@ public final class SettingDef {
         return new SettingDef(Kind.BIND, value.getName(), value, BindMode.PRESS);
     }
 
+    /** Infers a def from a value's type; used by annotation scanning in Module. */
+    public static SettingDef infer(String id, ConfigValue value) {
+        if (value instanceof BooleanValue v) return bool(id, v);
+        if (value instanceof NumberValue v) return number(id, v);
+        if (value instanceof ModeValue v) return mode(id, v);
+        if (value instanceof EnumValue v) return mode(id, v);
+        if (value instanceof RGBAColorValue v) return color(id, v);
+        if (value instanceof RGBColorValue v) return colorNoAlpha(id, v);
+        if (value instanceof StringValue v) return text(id, v);
+        if (value instanceof ItemCooldownRulesValue v) return cooldownRules(id, v);
+        if (value instanceof ColorListValue v) return colorList(id, v, null);
+        if (value instanceof ItemIdSetValue v) return textList(id, v);
+        if (value instanceof SetValue v) return textList(id, v);
+        if (value instanceof KeyBindValue v) return bind(id, v);
+        if (value instanceof FlagSetValue v) return group(id, v);
+        return null;
+    }
+
     public static void applyI18nAnnotations(Object owner, Iterable<SettingDef> defs) {
         if (owner == null || defs == null) return;
+        if (defs instanceof java.util.Collection<?> c && c.isEmpty()) return;
 
         Map<ConfigValue<?>, SettingDef> defsByValue = new IdentityHashMap<>();
         for (SettingDef def : defs) {
@@ -206,10 +222,12 @@ public final class SettingDef {
         if (defsByValue.isEmpty()) return;
 
         Class<?> type = owner.getClass();
-        while (type != null && type != Object.class) {
+        while (type != null && type != Object.class
+                && type != combatant.client.features.module.Module.class) {
             for (Field field : type.getDeclaredFields()) {
                 DisableSettingI18n annotation = field.getAnnotation(DisableSettingI18n.class);
-                if (annotation == null) continue;
+                CommonSetting commonSetting = field.getAnnotation(CommonSetting.class);
+                if (annotation == null && commonSetting == null) continue;
                 if (!ConfigValue.class.isAssignableFrom(field.getType())) continue;
 
                 boolean accessible = field.canAccess(owner);
@@ -220,7 +238,14 @@ public final class SettingDef {
                     if (field.get(owner) instanceof ConfigValue<?> value) {
                         SettingDef def = defsByValue.get(value);
                         if (def != null) {
-                            def.disableI18n(annotation.name(), annotation.options());
+                            if (annotation != null) {
+                                def.disableI18n(annotation.name(), annotation.options());
+                            }
+                            if (commonSetting != null) {
+                                for (String key : commonSetting.value()) {
+                                    def.common(key);
+                                }
+                            }
                         }
                     }
                 } catch (Throwable ignored) {
@@ -257,16 +282,8 @@ public final class SettingDef {
         return bindMode;
     }
 
-    public TextListSetting.PickerMode pickerMode() {
+    public PickerMode pickerMode() {
         return pickerMode;
-    }
-
-    public Supplier<Boolean> visibility() {
-        return visibility;
-    }
-
-    public Supplier<String> unavailableReason() {
-        return unavailableReason;
     }
 
     public String commonI18nKey() {
@@ -286,7 +303,52 @@ public final class SettingDef {
     }
 
     public SettingDef visibleWhen(Supplier<Boolean> supplier) {
-        this.visibility = supplier;
+        if (value != null) {
+            value.visibleWhen(() -> supplier == null || Boolean.TRUE.equals(supplier.get()));
+        }
+        return this;
+    }
+
+    public SettingDef editableWhen(Supplier<Boolean> blocked, Reason refusal) {
+        if (value != null && blocked != null) {
+            value.editableWhen(() -> Boolean.TRUE.equals(blocked.get()), refusal);
+        }
+        return this;
+    }
+
+    public SettingDef editableWhen(Supplier<Boolean> blocked, Supplier<Reason> refusalSupplier) {
+        if (value != null && blocked != null) {
+            value.editableWhen(() -> Boolean.TRUE.equals(blocked.get()), refusalSupplier);
+        }
+        return this;
+    }
+
+    public SettingDef applicableWhen(Supplier<Boolean> applicable, Reason inapplicableReason) {
+        if (value != null) {
+            value.applicableWhen(() -> applicable == null || Boolean.TRUE.equals(applicable.get()), inapplicableReason);
+        }
+        return this;
+    }
+
+    public SettingDef unavailableWhen(Supplier<Boolean> supplier, Reason reason) {
+        if (value != null) {
+            if (supplier == null) {
+                value.applicableWhen(() -> true, reason);
+            } else {
+                value.unavailableWhen(() -> Boolean.TRUE.equals(supplier.get()), reason);
+            }
+        }
+        return this;
+    }
+
+    public SettingDef unavailableWhenReason(Supplier<Boolean> supplier, Supplier<Reason> reason) {
+        if (value != null) {
+            if (supplier == null) {
+                value.applicableWhen(() -> true, null);
+            } else {
+                value.unavailableWhenReason(() -> Boolean.TRUE.equals(supplier.get()), reason);
+            }
+        }
         return this;
     }
 
@@ -295,26 +357,13 @@ public final class SettingDef {
     }
 
     public SettingDef unavailableWhen(Supplier<Boolean> supplier, Supplier<String> reason) {
-        if (supplier == null) {
-            this.unavailableReason = null;
-            return this;
+        if (value != null) {
+            if (supplier == null) {
+                value.availableWhen(() -> true, reason);
+            } else {
+                value.unavailableWhen(() -> Boolean.TRUE.equals(supplier.get()), reason);
+            }
         }
-        this.unavailableReason = () -> {
-            boolean unavailable;
-            try {
-                unavailable = supplier.get();
-            } catch (Exception ignored) {
-                unavailable = false;
-            }
-            if (!unavailable) {
-                return null;
-            }
-            try {
-                return reason == null ? "" : reason.get();
-            } catch (Exception ignored) {
-                return "";
-            }
-        };
         return this;
     }
 
@@ -323,24 +372,18 @@ public final class SettingDef {
     }
 
     public SettingDef availableWhen(Supplier<Boolean> supplier, Supplier<String> reasonWhenUnavailable) {
-        if (supplier == null) {
-            this.unavailableReason = null;
-            return this;
+        if (value != null) {
+            if (supplier == null) {
+                value.availableWhen(() -> true, reasonWhenUnavailable);
+            } else {
+                value.availableWhen(() -> Boolean.TRUE.equals(supplier.get()), reasonWhenUnavailable);
+            }
         }
-        return unavailableWhen(() -> !supplier.get(), reasonWhenUnavailable);
+        return this;
     }
 
     public SettingDef common(String key) {
         addCommonKey(key);
-        return this;
-    }
-
-    public SettingDef common(CommonSettingSchema schema) {
-        if (schema != null) {
-            for (String key : schema.commonI18nKeys()) {
-                addCommonKey(key);
-            }
-        }
         return this;
     }
 

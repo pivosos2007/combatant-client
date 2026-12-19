@@ -9,7 +9,6 @@ package combatant.client.input;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -18,6 +17,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class InputKeyCatalog {
     private static final Map<String, InputKey> BY_NAME = new HashMap<>();
     private static final Map<PhysicalId, InputKey> BY_PHYSICAL = new HashMap<>();
+    private static final List<String> CANONICAL_NAMES;
     // SDL physical scancodes and mouse buttons are small integer ranges.
     private static final InputKey[] KEYBOARD_BY_CODE = new InputKey[512];
     private static final InputKey[] MOUSE_BY_CODE = new InputKey[16];
@@ -115,6 +115,11 @@ public final class InputKeyCatalog {
         alias("KEY.KEYBOARD.KEYPAD.EQUAL", "KP_EQUAL");
         alias("KEY.KEYBOARD.KEYPAD.MULTIPLY", "KP_MULTIPLY");
         alias("KEY.KEYBOARD.KEYPAD.SUBTRACT", "KP_SUBTRACT");
+        CANONICAL_NAMES = BY_PHYSICAL.values().stream()
+                .map(InputKey::canonicalName)
+                .distinct()
+                .sorted()
+                .toList();
     }
 
     private InputKeyCatalog() {
@@ -156,6 +161,10 @@ public final class InputKeyCatalog {
         if (key != null) BY_NAME.put(normalize(alias), key);
     }
 
+    public static List<String> canonicalNames() {
+        return CANONICAL_NAMES;
+    }
+
     public static InputKey keyboardEvent(int physicalKey, int shortcutKey) {
         InputKey known = physicalKey >= 0 && physicalKey < KEYBOARD_BY_CODE.length
                 ? KEYBOARD_BY_CODE[physicalKey]
@@ -165,7 +174,10 @@ public final class InputKeyCatalog {
     }
 
     public static InputKey mouseEvent(int button) {
-        InputKey known = button >= 0 && button < MOUSE_BY_CODE.length
+        if (button <= 0) {
+            return new InputKey(button, button, InputDevice.MOUSE, "UNKNOWN");
+        }
+        InputKey known = button < MOUSE_BY_CODE.length
                 ? MOUSE_BY_CODE[button]
                 : BY_PHYSICAL.get(new PhysicalId(InputDevice.MOUSE, button));
         return known != null ? known : new InputKey(button, button, InputDevice.MOUSE, "MOUSE_" + button);
@@ -180,8 +192,12 @@ public final class InputKeyCatalog {
         if (known != null) return known;
         if (normalized.startsWith("SCANCODE_")) {
             Integer value = parseInteger(normalized.substring("SCANCODE_".length()));
-            if (value != null && value >= 0) {
-                return new InputKey(value, value, InputDevice.KEYBOARD, "UNKNOWN");
+            if (value != null && value > 0) {
+                InputKey physicalKnown = value < KEYBOARD_BY_CODE.length
+                        ? KEYBOARD_BY_CODE[value]
+                        : BY_PHYSICAL.get(new PhysicalId(InputDevice.KEYBOARD, value));
+                if (physicalKnown != null) return physicalKnown;
+                return new InputKey(value, value, InputDevice.KEYBOARD, "SCANCODE_" + value);
             }
         }
         return null;
@@ -221,13 +237,14 @@ public final class InputKeyCatalog {
 
     public static String serializeChord(Iterable<InputKey> keys) {
         if (keys == null) return "NONE";
-        LinkedHashSet<InputKey> unique = new LinkedHashSet<>();
-        keys.forEach(key -> {
-            if (key != null && !key.canonicalName().equals("UNKNOWN")) unique.add(key);
-        });
+        Map<PhysicalId, InputKey> unique = new LinkedHashMap<>();
+        for (InputKey key : keys) {
+            if (key == null || key.physicalKey() <= 0 || key.canonicalName().equals("UNKNOWN")) continue;
+            unique.putIfAbsent(new PhysicalId(key.device(), key.physicalKey()), key);
+        }
         if (unique.isEmpty()) return "NONE";
 
-        List<InputKey> sorted = new ArrayList<>(unique);
+        List<InputKey> sorted = new ArrayList<>(unique.values());
         sorted.sort((left, right) -> {
             int rank = Integer.compare(sortRank(left), sortRank(right));
             return rank != 0 ? rank : left.canonicalName().compareTo(right.canonicalName());

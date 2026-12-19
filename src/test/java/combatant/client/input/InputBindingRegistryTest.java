@@ -118,4 +118,56 @@ class InputBindingRegistryTest {
         assertTrue(registry.consumePress("mouse", InputScope.GAME));
         assertFalse(registry.consumePress("key", InputScope.GAME));
     }
+
+    @Test
+    void invalidPartialChordsRejectedByIsChordHeldAndIsBound() {
+        registry.bind("ctrl", "LEFT_CTRL");
+        key("LEFT_CTRL", InputAction.PRESS, GAME);
+
+        assertTrue(registry.isChordHeld("LEFT_CTRL", InputScope.GAME));
+        assertTrue(registry.isBound("LEFT_CTRL"));
+
+        assertFalse(registry.isChordHeld("LEFT_CTRL+INVALID", InputScope.GAME));
+        assertFalse(registry.isChordHeld("LEFT_CTRL+INVALID", InputScope.GLOBAL));
+        assertFalse(registry.isBound("LEFT_CTRL+INVALID"));
+    }
+
+    @Test
+    void clearPendingPressesDrainsQueuesWhilePreservingHeldState() {
+        registry.bind("action", "A");
+        key("A", InputAction.PRESS, GAME);
+        assertTrue(registry.hasPendingGamePress());
+
+        registry.clearPendingPresses();
+
+        assertFalse(registry.hasPendingGamePress());
+        assertFalse(registry.consumePress("action", InputScope.GAME));
+        assertFalse(registry.consumePress("action", InputScope.GLOBAL));
+        assertTrue(registry.isHeld("action", InputScope.GAME));
+
+        // Repeat or unrelated focus update while still held must NOT re-synthesize a press.
+        key("A", InputAction.REPEAT, GAME);
+        assertFalse(registry.hasPendingGamePress());
+
+        // Releasing and pressing again triggers normally.
+        key("A", InputAction.RELEASE, GAME);
+        key("A", InputAction.PRESS, GAME);
+        assertTrue(registry.consumePress("action", InputScope.GAME));
+    }
+
+    @Test
+    void nullGuardsOnRegistryAndInputRouterDoNotThrow() {
+        assertFalse(registry.consumePress(null, InputScope.GAME));
+        assertFalse(registry.consumePress("action", null));
+        assertFalse(registry.isHeld(null, InputScope.GAME));
+        assertFalse(registry.isHeld("action", null));
+        assertFalse(registry.isChordHeld("A", null));
+        assertDoesNotThrow(() -> registry.onFocusChanged(null));
+        assertDoesNotThrow(() -> registry.onStateChanged(null, GAME));
+        assertDoesNotThrow(() -> registry.onStateChanged(InputKeyCatalog.fromName("A"), null));
+
+        InputRouter router = new InputRouter(state, registry);
+        assertNull(router.route((combatant.client.input.event.InputButtonEvent) null));
+        assertNull(router.route((combatant.client.events.Event) null));
+    }
 }

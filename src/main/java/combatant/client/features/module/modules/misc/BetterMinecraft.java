@@ -6,8 +6,9 @@
  */
 
 package combatant.client.features.module.modules.misc;
+import java.util.List;
+import combatant.client.config.values.BooleanGroupValue;
 
-import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
@@ -28,14 +29,10 @@ public final class BetterMinecraft extends Module {
     private final BooleanValue hideRecipeBook = bool("hide_recipe_book", true);
     private final BooleanValue tablistRelations = bool("tablist_relations", true);
 
-    private final BooleanMapValue animations = group("animations", animationDefaults());
+    private final BooleanGroupValue animations = group("animations", animationDefaults());
 
-    private static Map<String, Boolean> animationDefaults() {
-        Map<String, Boolean> defaults = new LinkedHashMap<>();
-        defaults.put("tab", true);
-        defaults.put("chat", true);
-        defaults.put("inventory", true);
-        return defaults;
+    private static List<BooleanGroupValue.Member> animationDefaults() {
+        return List.of(BooleanGroupValue.Member.of("tab", true), BooleanGroupValue.Member.of("chat", true), BooleanGroupValue.Member.of("inventory", true));
     }
 
     public boolean isInventoryAnimationEnabled() {

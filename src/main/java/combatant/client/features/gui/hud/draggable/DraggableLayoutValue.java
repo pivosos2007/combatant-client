@@ -7,6 +7,7 @@
 
 package combatant.client.features.gui.hud.draggable;
 
+import combatant.client.config.model.LoadResult;
 import combatant.client.config.values.ConfigValue;
 import combatant.client.features.gui.hud.HudAnchorX;
 import combatant.client.features.gui.hud.HudAnchorY;
@@ -15,6 +16,7 @@ import combatant.client.features.gui.hud.WidgetAnchorSide;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Per-element draggable layout value stored inside element config.
@@ -44,18 +46,21 @@ public final class DraggableLayoutValue extends ConfigValue<DraggableLayoutValue
     }
 
     @Override
-    public void fromJson(Object json) {
-        if (json == null) {
-            value = null;
-            return;
-        }
+    public LoadResult fromJson(Object json) {
+        State next = parse(json);
+        if (Objects.equals(value, next)) return LoadResult.unchanged();
+        value = next;
+        changed();
+        return LoadResult.applied();
+    }
+
+    /** Unparseable or absent data keeps the current state. */
+    private State parse(Object json) {
+        if (json == null) return null;
         if (json instanceof List<?> list && list.size() >= 2) {
             Double x = toNumber(list.get(0));
             Double y = toNumber(list.get(1));
-            if (x != null && y != null) {
-                value = State.simple(x.floatValue(), y.floatValue());
-            }
-            return;
+            return x != null && y != null ? State.simple(x.floatValue(), y.floatValue()) : value;
         }
         if (json instanceof Map<?, ?> data) {
             float x = readFloat(data.get("x"), 0f);
@@ -74,8 +79,9 @@ public final class DraggableLayoutValue extends ConfigValue<DraggableLayoutValue
             float pox = readFloat(data.get("pox"), 0f);
             float poy = readFloat(data.get("poy"), 0f);
             boolean logical = "logical".equalsIgnoreCase(readString(data.get("space")));
-            value = new State(x, y, ax, ay, parent, side, pox, poy, logical);
+            return new State(x, y, ax, ay, parent, side, pox, poy, logical);
         }
+        return value;
     }
 
     private Double toNumber(Object v) {

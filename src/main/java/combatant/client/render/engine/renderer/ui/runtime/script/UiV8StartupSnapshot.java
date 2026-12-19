@@ -24,6 +24,9 @@ final class UiV8StartupSnapshot {
     private UiV8StartupSnapshot() { }
 
     static synchronized PreparedRuntime createRuntime(AutoCloseable owner) throws JavetException {
+        if (JavetRuntimeBootstrap.isShuttingDown()) {
+            throw new IllegalStateException("Javet runtime is shutting down");
+        }
         if (!disabled && snapshot == null) initialize();
         if (snapshot != null) {
             JavetScriptSession session = null;
@@ -48,12 +51,14 @@ final class UiV8StartupSnapshot {
     }
 
     private static void initialize() {
+        if (JavetRuntimeBootstrap.isShuttingDown()) return;
         try {
             synchronized (JavetRuntimeBootstrap.class) {
                 JavetRuntimeBootstrap.installNativeLoader();
                 V8RuntimeOptions options = new V8RuntimeOptions();
                 options.setCreateSnapshotEnabled(true);
                 try (V8Runtime runtime = V8Host.getV8Instance().createV8Runtime(options)) {
+                    JavetRuntimeBootstrap.markNativeUsed();
                     JavetUiEngine.installCore(runtime);
                     byte[] created = runtime.createSnapshot();
                     if (created == null || created.length == 0) {

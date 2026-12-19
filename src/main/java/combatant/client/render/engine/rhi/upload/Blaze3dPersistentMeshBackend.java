@@ -20,20 +20,34 @@ import java.util.IdentityHashMap;
 import java.util.Set;
 
 /**
- * Persistent mesh storage backed by Mojang GPU buffers.
+ * Render-thread registry of persistent mesh owners backed by the active device's GPU buffers.
  *
- * <p>This class contains no OpenGL or Vulkan calls. Mojang's active {@code Device}
- * creates the native buffer for the selected backend, so Combatant gets one residency contract for
- * GL and Vulkan instead of two asset upload implementations.</p>
+ * <p>Each successful upload creates separate vertex and index buffers, then registers
+ * the owning mesh by identity. The draw handle borrows those buffers; the caller must
+ * keep the mesh owner live until its last draw has been recorded. Closing a mesh
+ * directly removes it from the registry on successful native cleanup. Neither individual
+ * release nor backend shutdown waits for GPU completion; the enclosing resource
+ * lifecycle must order destruction on the owning device.</p>
  */
 public final class Blaze3dPersistentMeshBackend implements PersistentMeshBackend {
     private final RhiStats stats;
     private final Set<PersistentGpuMesh> live = Collections.newSetFromMap(new IdentityHashMap<>());
 
+    /**
+     * Creates a registry with no allocated meshes.
+     * @param stats shared RHI upload counters, required for successful upload
+     */
     public Blaze3dPersistentMeshBackend(RhiStats stats) {
         this.stats = stats;
     }
 
+    /**
+     * {@inheritDoc}
+     * <p>Creates buffers from the remaining payload bytes in duplicate source views. If setup
+     * fails, attempts to close already allocated buffers. A failed vertex-buffer close
+     * can mask the original failure and skip index-buffer cleanup; this is not an
+     * all-or-nothing resource transaction.
+     */
     @Override
     public PersistentGpuMesh upload(String label, ByteBuffer vertices, int vertexStride,
                                     ByteBuffer indices, int indexCount, IndexType indexType) {
@@ -92,13 +106,24 @@ public final class Blaze3dPersistentMeshBackend implements PersistentMeshBackend
         }
     }
 
-    /** Releases one allocation and removes it from backend shutdown ownership. */
+    /**
+     * Removes an allocation from shutdown tracking before calling its close method.
+     * The caller must pass a mesh owned by this backend; no membership check is
+     * performed. A failed close is no longer tracked by this backend.
+     * @param mesh owned persistent mesh, or {@code null} for no operation
+     */
     public void release(PersistentGpuMesh mesh) {
         if (mesh == null) return;
         live.remove(mesh);
         mesh.close();
     }
 
+    /**
+     * {@inheritDoc}
+     * <p>Iterates a snapshot because successful mesh closes remove themselves from
+     * the identity set. The first thrown close failure stops the traversal; unvisited
+     * entries remain tracked. The owner must prevent new submissions during shutdown.
+     */
     @Override
     public void close() {
         for (PersistentGpuMesh mesh : live.toArray(PersistentGpuMesh[]::new)) {

@@ -13,6 +13,7 @@ import combatant.client.render.engine.shader.UiShaderMaterialContract.Slot;
 import net.minecraft.resources.Identifier;
 import java.util.ArrayList;
 import java.util.Arrays;
+import combatant.client.render.engine.renderer.ui.runtime.asset.UiAssetRegistry;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiAssetTextureAccess;
 import java.util.List;
 import java.util.Objects;
@@ -126,19 +127,38 @@ public final class UiShaderMaterialSpec implements UiMaterialSpec.Content {
      * any input is unavailable or belongs to another document. No partial instance or GPU lease
      * escapes. Retain the original deferred spec for the next presentation, not this snapshot. */
     public UiShaderMaterialSpec bindTextures(UiAssetTextureAccess access) {
+        return bindTextures(access, null);
+    }
+
+    /**
+     * Binds each deferred texture to the exact scoped registration admitted by the document
+     * owner, in the shader's texture slot order. No replacement provider is resolved when
+     * a registration has changed. Readiness and content revisions still resolve per recording;
+     * this acquires no GPU lease. A null registration list retains ordinary binding.
+     *
+     * @param access native document texture access
+     * @param registrations exact borrowed registrations in texture order, or null
+     * @return bound CPU material or null on rejection, without a partial result
+     * @throws IllegalArgumentException for a registration count mismatch
+     */
+    public UiShaderMaterialSpec bindTextures(UiAssetTextureAccess access,
+                                             List<UiAssetRegistry.Registration> registrations) {
         Objects.requireNonNull(access, "texture access");
+        if (registrations != null && registrations.size() != textures.size())
+            throw new IllegalArgumentException("Material texture registration count mismatch");
         if (textures.isEmpty()) return this;
         var registry = Objects.requireNonNull(access.registry(), "texture registry");
         // Reject foreign bound inputs before invoking any deferred metadata provider.
         for (var input : textures) {
-            if (input.isBound() && (input.access() != access || input.registry() != registry)) return null;
+            if (input.isBound() && (registrations != null || input.access() != access || input.registry() != registry)) return null;
         }
         if (texturesBound) return access.registry() == registry ? this : null;
 
         ArrayList<UiMaterialTextureInput> resolved = null;
         for (int i = 0; i < textures.size(); i++) {
             var original = textures.get(i);
-            var bound = original.bind(access, registry);
+            var registration = registrations == null ? null : Objects.requireNonNull(registrations.get(i), "registration");
+            var bound = original.bind(access, registry, registration);
             if (bound == null) return null;
             if (bound != original && resolved == null) resolved = new ArrayList<>(textures);
             if (resolved != null) resolved.set(i, bound);

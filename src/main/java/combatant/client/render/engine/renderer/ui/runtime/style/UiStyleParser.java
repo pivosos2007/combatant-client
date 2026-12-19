@@ -20,7 +20,8 @@ import java.util.Locale;
 public final class UiStyleParser {
     private static float number(String value, float fallback) {
         try {
-            return Float.parseFloat(value);
+            float parsed = Float.parseFloat(value);
+            return Float.isFinite(parsed) ? parsed : fallback;
         } catch (NumberFormatException ignored) {
             return fallback;
         }

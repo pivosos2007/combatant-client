@@ -110,4 +110,43 @@ function radial({ key, size, thickness, fraction, track, fill, sample }) {
     arc('value', start, start + sweep, Math.fround(start) === Math.fround(start + sweep) ? '#00000000' : valuePaint)] });
 }
 
-export const progress = Object.freeze({ project, surface, linear, radial });
+/**
+ * Fixed logical allocation for passive, independently sampled segments.
+ * All geometry is in one native stack; keys identify segments, not their positions.
+ */
+function segmented({ key, width, height, gap = 0, track, fill, segments }) {
+  keyOf(key);
+  width = extent(width, 'width');
+  height = extent(height, 'height');
+  gap = extent(gap, 'gap', true);
+  if (!Array.isArray(segments) || segments.length < 1 || segments.length > 1024) {
+    throw new RangeError('Segmented progress requires 1–1024 segments.');
+  }
+  const available = width - gap * (segments.length - 1);
+  if (available <= 0) throw new RangeError('Progress gaps leave no segment extent.');
+  const trackPaint = color.normalize(track), fillPaint = color.normalize(fill);
+  const seen = new Set(), children = [];
+  const count = segments.length;
+  for (let i = 0; i < count; i++) {
+    const segment = segments[i];
+    if (!segment || typeof segment !== 'object' || Array.isArray(segment)) throw new TypeError('Invalid progress segment.');
+    const id = keyOf(segment.key);
+    if (seen.has(id)) throw new TypeError('Duplicate progress segment key.');
+    seen.add(id);
+    const fraction = unit(segment.fraction);
+    const x = Math.fround(available * (i / count) + gap * i);
+    const right = Math.fround(available * ((i + 1) / count) + gap * i);
+    const w = right - x;
+    if (!(w > 0) || right > width) throw new RangeError('Progress segment collapses at native precision.');
+    const fillWidth = Math.fround(w * fraction);
+    const prefix = id.length + ':' + id;
+    const rect = (suffix, rectWidth, paint) => ui.roundedRect({ key: prefix + suffix,
+      x, y: 0, w: rectWidth, h: height, radius: Math.min(rectWidth, height) / 2,
+      fill: paint, interactive: false });
+    children.push(rect(':track', w, trackPaint),
+      rect(':fill', fillWidth, segment.fill === undefined ? fillPaint : color.normalize(segment.fill)));
+  }
+  return surface({ key, width, height, children });
+}
+
+export const progress = Object.freeze({ project, surface, linear, radial, segmented });

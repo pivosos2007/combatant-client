@@ -49,17 +49,18 @@ final class UiBoxRenderer {
                 UiNode owner = UiReactiveVisual.stateSource(node);
                 if (owner != null) {
                     long start = owner.state().rippleStartNanos();
-                    if (start > 0L) {
+                    if (owner.state().rippleActive()) {
                         long now = System.nanoTime();
                         float elapsedMs = Math.max(0f, (now - start) / 1_000_000f);
                         long release = owner.state().rippleReleaseNanos();
+                        boolean released = owner.state().rippleReleased();
                         // Material Web: 450ms grow, at least 225ms before fade.
                         float growth = Math.min(1f, elapsedMs / 450f);
                         float eased = 1f - (float) Math.pow(1f - growth, 2.5);
-                        float releaseAge = release > 0L
+                        float releaseAge = released
                                 ? Math.max(0f, (now - Math.max(release, start + 225_000_000L)) / 1_000_000f)
                                 : 0f;
-                        float visible = release > 0L ? Math.max(0f, 1f - releaseAge / 180f) : 1f;
+                        float visible = released ? Math.max(0f, 1f - releaseAge / 180f) : 1f;
                         if (visible > 0.001f) {
                             float px = Math.max(0f, Math.min(bounds.width(),
                                     context.renderLength(owner.state().rippleLocalX())));

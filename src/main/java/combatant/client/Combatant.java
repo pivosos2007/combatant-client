@@ -47,6 +47,7 @@ import combatant.client.util.combat.SprintController;
 import combatant.client.util.combat.VulcanReachController;
 import combatant.client.util.combat.protocol.CombatProtocolHeuristics;
 import combatant.client.util.entity.simulation.BoatSimulationCache;
+import combatant.client.util.logging.DebugLog;
 import combatant.client.util.media.MediaSessionService;
 import combatant.client.util.network.BacktrackController;
 import combatant.client.util.network.BlinkManager;
@@ -63,7 +64,43 @@ import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 
+import java.util.List;
+import java.util.Objects;
+
 public class Combatant implements ClientModInitializer {
+    private static final java.util.concurrent.atomic.AtomicBoolean CONFIG_SHUTDOWN_HOOK_REGISTERED =
+            new java.util.concurrent.atomic.AtomicBoolean();
+
+    private static void registerConfigShutdownHook() {
+        if (!CONFIG_SHUTDOWN_HOOK_REGISTERED.compareAndSet(false, true)) {
+            return;
+        }
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> runShutdownSteps(List.of(
+                new ShutdownStep("config.shutdownHook.flushServerBindings",
+                        combatant.client.config.profile.ConfigServerBindings.INSTANCE::flushActive),
+                new ShutdownStep("config.shutdownHook.flushScheduled",
+                        combatant.client.config.ConfigSerializer::flushScheduledOnly)
+        )), "Combatant-ConfigShutdownHook"));
+    }
+
+    record ShutdownStep(String name, Runnable action) {
+        ShutdownStep {
+            Objects.requireNonNull(name, "name");
+            Objects.requireNonNull(action, "action");
+        }
+    }
+
+    static void runShutdownSteps(List<ShutdownStep> steps) {
+        for (ShutdownStep step : steps) {
+            try {
+                step.action().run();
+            } catch (Error err) {
+                throw err;
+            } catch (Throwable t) {
+                DebugLog.error("Client shutdown step failed: %s", t, step.name());
+            }
+        }
+    }
 
     private static void registerRuntimeLifecycle() {
         AddonManager.registerRuntimeLifecycle();
@@ -167,6 +204,33 @@ public class Combatant implements ClientModInitializer {
                 combatant.client.config.ConfigSerializer.flushPending();
             }
         });
+        ClientRuntime.registerParticipant(new RuntimeShutdownParticipant() {
+            @Override
+            public String id() {
+                return "input";
+            }
+
+            @Override
+            public void shutdown(RuntimeShutdownContext context) {
+                if (context.jarReplacement()) {
+                    CombatantInput.clearState();
+                } else {
+                    CombatantInput.bindings().clearPendingPresses();
+                }
+                CombatantTextInputBridge.clear();
+            }
+        });
+        ClientRuntime.registerResumeParticipant(new RuntimeResumeParticipant() {
+            @Override
+            public String id() {
+                return "input";
+            }
+
+            @Override
+            public void resume(String reason) {
+                CombatantInput.bindings().clearPendingPresses();
+            }
+        });
     }
 
     @Override
@@ -181,23 +245,28 @@ public class Combatant implements ClientModInitializer {
         CommandManager.init();
         MediaSessionService.get().init();
         ClientLifecycleEvents.CLIENT_STARTED.register(client -> RenderPrewarmManager.onClientStarted());
+        registerConfigShutdownHook();
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
             // Stop all Combatant callbacks before native-backed subsystems begin one-way shutdown.
             // Minecraft can still extract one final GUI frame while disconnecting.
             // beginShutdown certifies the owning GPU before stopping GPU-backed services.
-            ClientRuntime.beginShutdown("client stopping");
-            try {
-                ModuleManager.closeOwnerScopes();
-                combatant.client.config.ConfigSerializer.flushPending();
-                combatant.client.render.engine.renderer.ui.UiPbrTextureSets.close();
-                MediaSessionService.get().shutdown();
-                JavetRuntimeBootstrap.shutdown();
-                MapLocationRuntime.get().shutdown();
-                HeuristicRuntime.get().shutdown();
-                MapLinkRuntime.get().shutdown();
-            } finally {
-                CombatantRenderSystem.shutdown();
-            }
+            runShutdownSteps(List.of(
+                    new ShutdownStep("runtime.beginShutdown", () -> ClientRuntime.beginShutdown("client stopping")),
+                    new ShutdownStep("config.flushServerBindings",
+                            combatant.client.config.profile.ConfigServerBindings.INSTANCE::flushActive),
+                    new ShutdownStep("config.flushPending", combatant.client.config.ConfigSerializer::flushPending),
+                    new ShutdownStep("modules.closeOwnerScopes", ModuleManager::closeOwnerScopes),
+                    new ShutdownStep("events.clear", Events.BUS::clear),
+                    new ShutdownStep("ui.closePbrTextureSets",
+                            combatant.client.render.engine.renderer.ui.UiPbrTextureSets::close),
+                    new ShutdownStep("media.shutdown", () -> MediaSessionService.get().shutdown()),
+                    new ShutdownStep("javet.shutdown", JavetRuntimeBootstrap::shutdown),
+                    new ShutdownStep("mapLocation.shutdown", () -> MapLocationRuntime.get().shutdown()),
+                    new ShutdownStep("heuristic.shutdown", () -> HeuristicRuntime.get().shutdown()),
+                    new ShutdownStep("mapLink.shutdown", () -> MapLinkRuntime.get().shutdown()),
+                    new ShutdownStep("render.shutdown", CombatantRenderSystem::shutdown),
+                    new ShutdownStep("runtime.markDead", () -> ClientRuntime.markDead("client stopped"))
+            ));
         });
 
         combatant.client.runtime.discovery.ClientServices.start();

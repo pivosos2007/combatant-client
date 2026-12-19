@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.visuals;
+import java.util.List;
 
 import combatant.client.config.values.*;
 import combatant.client.features.theme.Themes;
@@ -80,26 +81,8 @@ public class WorldTweaks extends Module {
     private final RGBColorValue fogColor =
             visibleWhen(colorNoAlpha("worldTweaksFogColor", SETTING_FOG_COLOR, "#A900FF"),
                     () -> fogControlEnabled.get() && fogModifyEnabled.get() && !isThemeFogColor());
-    private final BooleanMapValue liquidToggles = visibleWhen(group(
-            "noFogLiquids",
-            SETTING_LIQUID_FOG,
-            new LinkedHashMap<>() {{
-                put("Water", true);
-                put("Lava", true);
-                put("Powder snow", true);
-            }}
-    ), fogControlEnabled::get);
-    private final BooleanMapValue atmosphericToggles = visibleWhen(group(
-            "noFogAtmospheric",
-            SETTING_ATMOSPHERIC_FOG,
-            new LinkedHashMap<>() {{
-                put("Overworld", true);
-                put("Nether", true);
-                put("End", true);
-                put("Distance fog", true);
-                put("Weather fog", true);
-            }}
-    ), fogControlEnabled::get);
+    private final BooleanGroupValue liquidToggles = visibleWhen(group("noFogLiquids", SETTING_LIQUID_FOG, List.of(BooleanGroupValue.Member.of("Water", true), BooleanGroupValue.Member.of("Lava", true), BooleanGroupValue.Member.of("Powder snow", true))), fogControlEnabled::get);
+    private final BooleanGroupValue atmosphericToggles = visibleWhen(group("noFogAtmospheric", SETTING_ATMOSPHERIC_FOG, List.of(BooleanGroupValue.Member.of("Overworld", true), BooleanGroupValue.Member.of("Nether", true), BooleanGroupValue.Member.of("End", true), BooleanGroupValue.Member.of("Distance fog", true), BooleanGroupValue.Member.of("Weather fog", true))), fogControlEnabled::get);
     private final NumberValue<Integer> distanceBlocks =
             visibleWhen(num("noFogDistanceBlocks", SETTING_DISTANCE_BLOCKS, 1024, 32, 8192),
                     () -> fogControlEnabled.get() && atmosphericToggles.get("Distance fog"));
@@ -111,14 +94,7 @@ public class WorldTweaks extends Module {
     private final ModeValue weatherMode =
             visibleWhen(modeSetting("weatherMode", SETTING_WEATHER_MODE, "CLEAR", "CLEAR", "RAIN", "THUNDER"),
                     weatherControlEnabled::get);
-    private final BooleanMapValue skyToggles = group(
-            "worldTweaksSky",
-            SETTING_SKY,
-            new LinkedHashMap<>() {{
-                put("Sky color", false);
-                put("Sky gradient", false);
-            }}
-    );
+    private final BooleanGroupValue skyToggles = group("worldTweaksSky", SETTING_SKY, List.of(BooleanGroupValue.Member.of("Sky color", false), BooleanGroupValue.Member.of("Sky gradient", false)));
     private final ModeValue skyColorMode =
             visibleWhen(modeSetting("worldTweaksSkyColorMode", SETTING_SKY_COLOR_MODE,
                     "Custom", "Custom", "Theme"),

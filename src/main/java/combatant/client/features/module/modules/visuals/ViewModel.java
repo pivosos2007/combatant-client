@@ -7,6 +7,8 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.config.values.PickerMode;
+
 import combatant.client.features.gui.preview.WorldRequiredVisualPreview;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
@@ -27,6 +29,7 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
+import combatant.client.util.FastFps;
 
 @ModuleInfo(id = "viewmodel", displayName = "ViewModel", category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.COSMETIC,
         description = "module.viewmodel.description")
@@ -80,7 +83,7 @@ public class ViewModel extends Module {
     private final BooleanValue miniAll =
             bool("mini_all_items", SETTING_MINI_ALL, false);
     private final ItemIdSetValue miniItems =
-            visibleWhen(itemList("mini_items", SETTING_MINI_ITEMS, TextListSetting.PickerMode.ITEMS),
+            visibleWhen(itemList("mini_items", SETTING_MINI_ITEMS, PickerMode.ITEMS),
                     () -> !miniAll.get());
     private final NumberValue<Float> miniScale =
             num("mini_scale", SETTING_MINI_SCALE, 0.65f, 0.05f, 2.0f);
@@ -116,12 +119,12 @@ public class ViewModel extends Module {
     public final ModeValue spinAxis =
             visibleWhen(modeSetting("anim_spin_axis", SETTING_ANIM_SPIN_AXIS, "Y", "X", "Y", "Z"), () -> isBasicMode() && swingEnabled.get() && continuousSpin.get());
     public final NumberValue<Float> equipLowering = visibleWhen(num("equip_lowering_factor", SETTING_EQUIP_LOWERING, 1.0f, 0.0f, 2.0f), () -> isBasicMode() && swingEnabled.get());
-    private final BooleanValue swingAll = visibleWhen(bool("swing_all_items", SETTING_SWING_ALL, false), () -> isBasicMode() && swingEnabled.get());
+    private final BooleanValue swingAll = visibleWhen(bool("swing_all_items", SETTING_SWING_ALL, true), () -> isBasicMode() && swingEnabled.get());
     private final ItemIdSetValue swingItems =
-            visibleWhen(itemList("swing_items", SETTING_SWING_ITEMS, TextListSetting.PickerMode.ITEMS),
+            visibleWhen(itemList("swing_items", SETTING_SWING_ITEMS, PickerMode.ITEMS),
                     () -> isBasicMode() && swingEnabled.get() && !swingAll.get());
     private final ItemIdSetValue rotationBypassItems =
-            visibleWhen(itemList("rotation_bypass_items", SETTING_ROTATION_BYPASS_ITEMS, TextListSetting.PickerMode.ITEMS), () -> isBasicMode() && swingEnabled.get());
+            visibleWhen(itemList("rotation_bypass_items", SETTING_ROTATION_BYPASS_ITEMS, PickerMode.ITEMS), () -> isBasicMode() && swingEnabled.get());
     private final BooleanValue smoothRunLowering =
             visibleWhen(bool("smooth_run_lowering", SETTING_SMOOTH_RUN_LOWERING, false), this::isBasicMode);
     private final NumberValue<Float> smoothRunLoweringAmount =
@@ -278,6 +281,10 @@ public class ViewModel extends Module {
     @Override
     public void onFrame(float tickDelta) {
         syncBackend();
+        if (isBasicModeActive() && swingEnabled.get() && continuousSpin.get()) {
+            float dt = Math.max(0.0f, FastFps.frameTiming().frameDeltaSeconds());
+            currentSpin = (currentSpin + dt * 60.0f * spinSpeed.get() * 0.5f) % 360.0f;
+        }
     }
 
     public boolean shouldRenderHmiHoldingHands() {
@@ -343,8 +350,32 @@ public class ViewModel extends Module {
         return miniItems.get().contains(id);
     }
 
+    public boolean isSwingEnabled() {
+        return swingEnabled.get();
+    }
+
+    public int scaleSwingDuration(int originalTicks) {
+        return scaleSwingDuration(originalTicks, animSpeed.get());
+    }
+
+    static int scaleSwingDuration(int originalTicks, float speed) {
+        if (originalTicks <= 0 || !Float.isFinite(speed) || speed <= 0.0f) {
+            return originalTicks;
+        }
+        return Math.max(1, Math.round(originalTicks / speed));
+    }
+
+    static float newModeEndPitch(float progress) {
+        return progress > 0.8f ? 10.0f * Mth.sin((progress - 0.8f) / 0.2f * (float) Math.PI) : 0.0f;
+    }
+
     public boolean shouldSwing(ItemStack st) {
         if (!isBasicModeActive()) return false;
+        return shouldSwingItem(st);
+    }
+
+    boolean shouldSwingItem(ItemStack st) {
+        if (!isBasicMode()) return false;
         if (!swingEnabled.get()) return false;
         if (swingAll.get()) return true;
         if (st == null || st.isEmpty()) return false;
@@ -375,34 +406,24 @@ public class ViewModel extends Module {
      * SWING ANIMATIONS (custom baked)
      * -------------------------------------------- */
 
-    public void applySwingAnimation(float swingProg, PoseStack ms, HumanoidArm arm) {
-
-        if (arm == HumanoidArm.LEFT) return;
-        if (mc.player == null) return;
-
-        ItemStack st = mc.player.getMainHandItem();
+    public void applySwingAnimation(float swingProg, PoseStack ms, HumanoidArm arm, ItemStack st) {
+        if (mc.player == null || st == null) return;
         if (!shouldSwing(st)) return;
 
-        float speed = animSpeed.get();
+        applySwingPose(animMode.get(), swingProg, animStrength.get(), continuousSpin.get(),
+                spinAxis.get(), currentSpin, ms, arm);
+    }
+
+    static void applySwingPose(String mode, float swingProg, float power, boolean applySpin,
+                               String spinAxisName, float spinDegrees, PoseStack ms, HumanoidArm arm) {
+        float dir = arm == HumanoidArm.RIGHT ? 1.0f : -1.0f;
         float progress = Mth.clamp(swingProg, 0.0f, 1.0f);
-        float animProgress = speed >= 1.0f
-                ? Mth.clamp(progress * speed, 0.0f, 1.0f)
-                : progress; // keep full swing so slow speeds don't get cut at cooldown end
-        float anim = Mth.sin(animProgress * (float) Math.PI);
-        float sin1 = Mth.sin(animProgress * animProgress * (float) Math.PI);
-        float sin2 = Mth.sin(Mth.sqrt(animProgress) * (float) Math.PI);
-        float power = animStrength.get();
+        float anim = Mth.sin(progress * (float) Math.PI);
+        float sin1 = Mth.sin(progress * progress * (float) Math.PI);
+        float sin2 = Mth.sin(Mth.sqrt(progress) * (float) Math.PI);
         float scale = 1.0f;
 
-        ms.translate(swingX.get(), swingY.get(), swingZ.get());
-
-        boolean applySpin = continuousSpin.get();
-        if (applySpin) {
-            currentSpin += spinSpeed.get() * 0.5f;
-            if (currentSpin > 360.0f) currentSpin -= 360.0f;
-        }
-
-        switch (animMode.get()) {
+        switch (mode) {
             case "SmoothVanilla": {
                 ms.scale(scale, scale, scale);
                 ms.translate(0.0, -0.2f * anim, 0.0);
@@ -413,8 +434,8 @@ public class ViewModel extends Module {
             case "SwipeBackDown": {
                 ms.scale(scale, scale, scale);
                 ms.translate(0.0, 0.1, -0.1);
-                ms.rotateDegrees(Axis.YP, 60.0f);
-                ms.rotateDegrees(Axis.ZP, -60.0f);
+                ms.rotateDegrees(Axis.YP, 60.0f * dir);
+                ms.rotateDegrees(Axis.ZP, -60.0f * dir);
                 ms.translate(0.0, -0.3f * anim, 0.0);
                 break;
             }
@@ -422,9 +443,9 @@ public class ViewModel extends Module {
             case "Swipe Back": {
                 ms.scale(scale, scale, scale);
                 ms.translate(0.0, 0.1, -0.1);
-                ms.rotateDegrees(Axis.YP, 60.0f);
-                ms.rotateDegrees(Axis.ZP, -60.0f);
-                ms.rotateDegrees(Axis.YP, sin2 * sin1 * -5.0f);
+                ms.rotateDegrees(Axis.YP, 60.0f * dir);
+                ms.rotateDegrees(Axis.ZP, -60.0f * dir);
+                ms.rotateDegrees(Axis.YP, sin2 * sin1 * -5.0f * dir);
                 ms.rotateDegrees(Axis.XP, -10.0f - power * 10.0f * anim);
                 ms.rotateDegrees(Axis.XP, -60.0f);
                 break;
@@ -432,14 +453,14 @@ public class ViewModel extends Module {
 
             case "New": {
                 ms.scale(scale * (1.0f + 0.1f * sin2), scale, scale);
-                ms.translate(0.2, 0.1, -0.2);
+                ms.translate(0.2 * dir, 0.1, -0.2);
                 ms.rotateDegrees(Axis.XP, 60.0f);
                 float swingAngle = -120.0f - power * 10.0f * anim;
                 ms.rotateDegrees(Axis.XP, swingAngle);
-                ms.rotateDegrees(Axis.YP, 30.0f * sin2);
-                ms.rotateDegrees(Axis.ZP, 15.0f * sin2);
+                ms.rotateDegrees(Axis.YP, 30.0f * sin2 * dir);
+                ms.rotateDegrees(Axis.ZP, 15.0f * sin2 * dir);
                 if (progress > 0.8f) {
-                    ms.rotateDegrees(Axis.XP, 10.0f * (progress - 0.8f) * 5.0f);
+                    ms.rotateDegrees(Axis.XP, newModeEndPitch(progress));
                 }
                 break;
             }
@@ -447,40 +468,40 @@ public class ViewModel extends Module {
             case "Block Down": {
                 ms.scale(scale, scale, scale);
                 ms.translate(0.0, 0.1, -0.1);
-                ms.translate(0.5, -0.1, 0.0);
+                ms.translate(0.5 * dir, -0.1, 0.0);
                 ms.rotateDegrees(Axis.XP, sin2 * -9.0f);
-                ms.translate(-0.5, 0.1, 0.0);
-                ms.translate(0.5, -0.1, 0.0);
-                ms.rotateDegrees(Axis.YP, sin2 * -18.0f);
-                ms.translate(-0.5, 0.1, 0.0);
-                ms.rotateDegrees(Axis.YP, 50.0f);
+                ms.translate(-0.5 * dir, 0.1, 0.0);
+                ms.translate(0.5 * dir, -0.1, 0.0);
+                ms.rotateDegrees(Axis.YP, sin2 * -18.0f * dir);
+                ms.translate(-0.5 * dir, 0.1, 0.0);
+                ms.rotateDegrees(Axis.YP, 50.0f * dir);
                 ms.rotateDegrees(Axis.XP, -90.0f);
-                ms.rotateDegrees(Axis.YP, 50.0f);
+                ms.rotateDegrees(Axis.YP, 50.0f * dir);
                 break;
             }
 
             case "Back": {
                 ms.scale(scale, scale, scale);
-                ms.translate(0.4, 0.1, -0.5);
-                ms.rotateDegrees(Axis.YP, 90.0f);
-                ms.rotateDegrees(Axis.ZP, -60.0f);
+                ms.translate(0.4 * dir, 0.1, -0.5);
+                ms.rotateDegrees(Axis.YP, 90.0f * dir);
+                ms.rotateDegrees(Axis.ZP, -60.0f * dir);
                 ms.rotateDegrees(Axis.XP, -90.0f - power * 10.0f * anim);
                 break;
             }
 
             case "7": {
                 ms.scale(scale, scale, scale);
-                ms.rotateDegrees(Axis.YP, 15.0f * anim);
-                ms.rotateDegrees(Axis.ZP, -50.0f * anim);
+                ms.rotateDegrees(Axis.YP, 15.0f * anim * dir);
+                ms.rotateDegrees(Axis.ZP, -50.0f * anim * dir);
                 ms.rotateDegrees(Axis.XP, (-10.0f - power) * anim);
                 break;
             }
 
             case "Block": {
                 ms.scale(scale, scale, scale);
-                ms.translate(0.4, 0.0, -0.5);
-                ms.rotateDegrees(Axis.YP, 90.0f);
-                ms.rotateDegrees(Axis.ZP, -30.0f);
+                ms.translate(0.4 * dir, 0.0, -0.5);
+                ms.rotateDegrees(Axis.YP, 90.0f * dir);
+                ms.rotateDegrees(Axis.ZP, -30.0f * dir);
                 ms.rotateDegrees(Axis.XP, -90.0f - power * 10.0f * anim);
                 break;
             }
@@ -488,27 +509,27 @@ public class ViewModel extends Module {
             case "Forward": {
                 ms.scale(scale, scale, scale);
                 ms.rotateDegrees(Axis.XP, -90.0f);
-                ms.rotateDegrees(Axis.ZP, 90.0f);
+                ms.rotateDegrees(Axis.ZP, 90.0f * dir);
                 ms.rotateDegrees(Axis.XP, -1.35f);
-                ms.rotateDegrees(Axis.YP, 90.0f);
+                ms.rotateDegrees(Axis.YP, 90.0f * dir);
                 ms.rotateDegrees(Axis.XP, 50.0f);
-                ms.rotateDegrees(Axis.YP, -30.0f);
-                ms.translate(0.2, 0.5, 1.3);
-                ms.translate(0.9f * anim, 0.2f + 0.35f * anim, 0.3f * anim);
-                ms.rotateDegrees(Axis.YP, anim * 50.0f);
-                ms.rotateDegrees(Axis.ZP, anim * -20.0f);
+                ms.rotateDegrees(Axis.YP, -30.0f * dir);
+                ms.translate(0.2 * dir, 0.5, 1.3);
+                ms.translate(0.9f * anim * dir, 0.2f + 0.35f * anim, 0.3f * anim);
+                ms.rotateDegrees(Axis.YP, anim * 50.0f * dir);
+                ms.rotateDegrees(Axis.ZP, anim * -20.0f * dir);
                 break;
             }
 
             case "Glide": {
                 ms.scale(scale, scale, scale);
                 ms.rotateDegrees(Axis.XP, -90.0f);
-                ms.rotateDegrees(Axis.ZP, 90.0f);
+                ms.rotateDegrees(Axis.ZP, 90.0f * dir);
                 ms.rotateDegrees(Axis.XP, -1.35f);
-                ms.rotateDegrees(Axis.YP, 90.0f);
+                ms.rotateDegrees(Axis.YP, 90.0f * dir);
                 ms.rotateDegrees(Axis.XP, 50.0f);
-                ms.rotateDegrees(Axis.YP, -30.0f);
-                ms.translate(0.2, 0.5, 1.3);
+                ms.rotateDegrees(Axis.YP, -30.0f * dir);
+                ms.translate(0.2 * dir, 0.5, 1.3);
                 ms.translate(0.0, 0.7f * anim + 0.2, -0.7f * anim);
                 ms.rotateDegrees(Axis.XP, anim * -70.0f);
                 break;
@@ -517,20 +538,20 @@ public class ViewModel extends Module {
             case "Tap": {
                 ms.scale(scale, scale, scale);
                 ms.rotateDegrees(Axis.XP, -60.0f);
-                ms.rotateDegrees(Axis.ZP, 60.0f);
+                ms.rotateDegrees(Axis.ZP, 60.0f * dir);
                 ms.rotateDegrees(Axis.XP, -0.9f);
-                ms.rotateDegrees(Axis.YP, 60.0f);
-                ms.translate(0.6, 0.0, 1.0);
-                ms.translate(0.4f * anim, 0.0, 0.0);
+                ms.rotateDegrees(Axis.YP, 60.0f * dir);
+                ms.translate(0.6 * dir, 0.0, 1.0);
+                ms.translate(0.4f * anim * dir, 0.0, 0.0);
                 break;
             }
 
             case "Blocking": {
                 ms.scale(scale, scale, scale);
                 ms.rotateDegrees(Axis.XP, -90.0f);
-                ms.rotateDegrees(Axis.ZP, 90.0f);
-                ms.rotateDegrees(Axis.YP, 40.0f);
-                ms.rotateDegrees(Axis.ZP, -20.0f);
+                ms.rotateDegrees(Axis.ZP, 90.0f * dir);
+                ms.rotateDegrees(Axis.YP, 40.0f * dir);
+                ms.rotateDegrees(Axis.ZP, -20.0f * dir);
                 ms.translate(0.0, 0.3, 0.9);
                 ms.translate(0.0, 0.6f * anim, -0.6f * anim);
                 ms.rotateDegrees(Axis.XP, anim * -45.0f);
@@ -540,10 +561,10 @@ public class ViewModel extends Module {
             case "Touch": {
                 ms.scale(scale, scale, scale);
                 ms.rotateDegrees(Axis.XP, -90.0f);
-                ms.rotateDegrees(Axis.ZP, 90.0f);
+                ms.rotateDegrees(Axis.ZP, 90.0f * dir);
                 ms.rotateDegrees(Axis.XP, -1.35f);
-                ms.rotateDegrees(Axis.YP, 90.0f);
-                ms.translate(-0.3, 0.0, 1.3);
+                ms.rotateDegrees(Axis.YP, 90.0f * dir);
+                ms.translate(-0.3 * dir, 0.0, 1.3);
                 ms.translate(0.0, 0.0, 0.2f * anim);
                 ms.rotateDegrees(Axis.XP, anim * 15.0f);
                 break;
@@ -554,14 +575,14 @@ public class ViewModel extends Module {
                 float rotate = 35.0f;
                 ms.translate(0.0, 0.0, -0.3f * anim);
                 ms.rotateDegrees(Axis.XP, anim * -rotate);
-                ms.rotateDegrees(Axis.ZP, anim * rotate);
+                ms.rotateDegrees(Axis.ZP, anim * rotate * dir);
                 break;
             }
 
             case "Spin": {
                 ms.scale(scale, scale, scale);
                 ms.translate(0.0, 0.1, -0.2);
-                ms.rotateDegrees(Axis.YP, anim * 360.0f * power);
+                ms.rotateDegrees(Axis.YP, anim * 360.0f * power * dir);
                 ms.rotateDegrees(Axis.XP, 45.0f);
                 break;
             }
@@ -570,7 +591,7 @@ public class ViewModel extends Module {
                 ms.scale(scale, scale, scale);
                 ms.translate(0.0, -0.2, 0.0);
                 float rotation = (System.currentTimeMillis() % 2000L) / 2000.0f * 360.0f * power;
-                ms.rotateDegrees(Axis.ZP, rotation);
+                ms.rotateDegrees(Axis.ZP, rotation * dir);
                 ms.translate(0.0, 0.3, 0.0);
                 break;
             }
@@ -585,8 +606,8 @@ public class ViewModel extends Module {
             case "Circle": {
                 ms.scale(scale, scale, scale);
                 float circleProgress = progress * 2.0f * (float) Math.PI;
-                ms.translate(Math.sin(circleProgress) * 0.5f * power, Math.cos(circleProgress) * 0.3 * power, 0.0);
-                ms.rotateDegrees(Axis.ZP, anim * 180.0f);
+                ms.translate(Math.sin(circleProgress) * 0.5f * power * dir, Math.cos(circleProgress) * 0.3 * power, 0.0);
+                ms.rotateDegrees(Axis.ZP, anim * 180.0f * dir);
                 break;
             }
 
@@ -613,15 +634,15 @@ public class ViewModel extends Module {
             case "Flip": {
                 ms.scale(scale, scale, scale);
                 float angle = anim * 180.0f * power;
-                ms.rotateDegrees(Axis.ZP, angle);
+                ms.rotateDegrees(Axis.ZP, angle * dir);
                 ms.translate(0.0, 0.0, -0.3f * anim);
                 break;
             }
 
             case "Side": {
                 ms.scale(scale, scale, scale);
-                ms.translate(0.4f * anim, 0.0, -0.2f * anim);
-                ms.rotateDegrees(Axis.YP, -60.0f * anim);
+                ms.translate(0.4f * anim * dir, 0.0, -0.2f * anim);
+                ms.rotateDegrees(Axis.YP, -60.0f * anim * dir);
                 break;
             }
 
@@ -634,8 +655,8 @@ public class ViewModel extends Module {
 
             case "Hammer": {
                 ms.scale(scale, scale, scale);
-                ms.translate(0.3, 0.3, -0.3);
-                ms.rotateDegrees(Axis.ZP, 30.0f);
+                ms.translate(0.3 * dir, 0.3, -0.3);
+                ms.rotateDegrees(Axis.ZP, 30.0f * dir);
                 ms.rotateDegrees(Axis.XP, -120.0f * anim);
                 break;
             }
@@ -650,7 +671,7 @@ public class ViewModel extends Module {
             case "Arc": {
                 ms.scale(scale, scale, scale);
                 float a = anim * 90.0f;
-                ms.rotateDegrees(Axis.YP, a);
+                ms.rotateDegrees(Axis.YP, a * dir);
                 ms.rotateDegrees(Axis.XP, -a);
                 break;
             }
@@ -665,7 +686,7 @@ public class ViewModel extends Module {
             case "Shake": {
                 ms.scale(scale, scale, scale);
                 float s = (float) Math.sin((System.currentTimeMillis() % 200L) / 200.0f * Math.PI * 2.0f) * 5.0f;
-                ms.rotateDegrees(Axis.ZP, s);
+                ms.rotateDegrees(Axis.ZP, s * dir);
                 break;
             }
 
@@ -677,7 +698,7 @@ public class ViewModel extends Module {
 
             case "Slash": {
                 ms.scale(scale, scale, scale);
-                ms.rotateDegrees(Axis.YP, 90.0f);
+                ms.rotateDegrees(Axis.YP, 90.0f * dir);
                 ms.rotateDegrees(Axis.XP, -120.0f * anim);
                 break;
             }
@@ -698,10 +719,11 @@ public class ViewModel extends Module {
 
             case "Smooth": {
                 ms.scale(scale, scale, scale);
-                float s = Mth.sqrt(progress);
-                float back = Mth.sin(s * (float) Math.PI) * 25.0f * power;
-                float down = Mth.sin(progress * (float) Math.PI) * -55.0f * power;
-                ms.rotateDegrees(Axis.XP, back + down);
+                float strength = power / 5.0f;
+                ms.translate(-0.18f * sin2 * strength * dir, -0.14f * anim * strength, -0.22f * sin2 * strength);
+                ms.rotateDegrees(Axis.YP, (45.0f * sin2 - 15.0f * sin1) * strength * dir);
+                ms.rotateDegrees(Axis.ZP, (-25.0f * sin2) * strength * dir);
+                ms.rotateDegrees(Axis.XP, (-65.0f * anim + 15.0f * sin1) * strength);
                 break;
             }
 
@@ -712,10 +734,10 @@ public class ViewModel extends Module {
         }
 
         if (applySpin) {
-            switch (spinAxis.get()) {
-                case "X" -> ms.rotateDegrees(Axis.XP, currentSpin);
-                case "Z" -> ms.rotateDegrees(Axis.ZP, currentSpin);
-                default -> ms.rotateDegrees(Axis.YP, currentSpin);
+            switch (spinAxisName) {
+                case "X" -> ms.rotateDegrees(Axis.XP, spinDegrees);
+                case "Z" -> ms.rotateDegrees(Axis.ZP, spinDegrees * dir);
+                default -> ms.rotateDegrees(Axis.YP, spinDegrees * dir);
             }
         }
     }

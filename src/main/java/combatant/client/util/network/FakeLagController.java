@@ -46,23 +46,30 @@ public final class FakeLagController {
     private volatile boolean enabled;
     private Config config = Config.defaults();
     private long nextDelayMs = randomDelay(config);
-    private long recoilUntilMs;
+    private volatile long recoilUntilMs;
     private boolean enemyNearby;
 
-    private FakeLagController() {
+    FakeLagController() {
     }
 
-    private static boolean shouldPassOnSafetyPacket(Packet<?> packet, LocalPlayer player) {
+    static boolean shouldPassOnSafetyPacket(Packet<?> packet, Integer localPlayerId) {
+        if (packet == null) {
+            return false;
+        }
         if (packet instanceof ClientboundPlayerPositionPacket || packet instanceof ServerboundResourcePackPacket) {
             return true;
         }
         if (packet instanceof ClientboundSetEntityMotionPacket(int id, Vec3 movement)) {
-            return id == player.getId() && movement != Vec3.ZERO;
+            return localPlayerId != null && id == localPlayerId && movement != null && movement.lengthSqr() > 0.0;
         }
         if (packet instanceof ClientboundExplodePacket explosion) {
-            return explosion.playerKnockback().isPresent() && explosion.playerKnockback().get() != Vec3.ZERO;
+            return explosion.playerKnockback().map(v -> v.lengthSqr() > 0.0).orElse(false);
         }
         return packet instanceof ClientboundSetHealthPacket;
+    }
+
+    private static boolean shouldPassOnSafetyPacket(Packet<?> packet, LocalPlayer player) {
+        return shouldPassOnSafetyPacket(packet, player != null ? player.getId() : null);
     }
 
     private static boolean isConsumable(ItemStack stack) {
@@ -71,11 +78,15 @@ public final class FakeLagController {
     }
 
     private static LivingEntity findEnemy(Minecraft mc, double minRange, double maxRange) {
-        if (mc == null || mc.level == null || mc.player == null) {
+        if (mc == null || mc.level == null || mc.player == null
+                || !Double.isFinite(minRange) || !Double.isFinite(maxRange)) {
             return null;
         }
         double safeMin = Math.max(0.0, Math.min(minRange, maxRange));
         double safeMax = Math.max(safeMin, Math.max(minRange, maxRange));
+        if (!Double.isFinite(safeMax)) {
+            return null;
+        }
         AABB box = mc.player.getBoundingBox().inflate(safeMax);
         double minRangeSq = safeMin * safeMin;
         double maxRangeSq = safeMax * safeMax;
@@ -83,7 +94,7 @@ public final class FakeLagController {
         double bestDist = Double.MAX_VALUE;
         for (Entity entity : mc.level.getEntities(mc.player, box, e -> e instanceof LivingEntity)) {
             LivingEntity living = (LivingEntity) entity;
-            if (!TargetingUtil.isValidCombatTarget(living)) {
+            if (!TargetingUtil.isHostileCombatCandidate(living)) {
                 continue;
             }
             double dist = TargetingUtil.distanceToEntityBoxSq(mc.player.getEyePosition(), living);
@@ -95,10 +106,10 @@ public final class FakeLagController {
         return best;
     }
 
-    private static long randomDelay(Config config) {
+    static long randomDelay(Config config) {
         int min = Math.max(0, Math.min(config.minDelayMs(), config.maxDelayMs()));
         int max = Math.max(min, Math.max(config.minDelayMs(), config.maxDelayMs()));
-        return ThreadLocalRandom.current().nextInt(min, max + 1);
+        return ThreadLocalRandom.current().nextLong(min, (long) max + 1L);
     }
 
     public boolean isEnabled() {
@@ -145,9 +156,43 @@ public final class FakeLagController {
         enemyNearby = findEnemy(mc, config.minRange(), config.maxRange()) != null;
     }
 
+    long recoilUntilMsForTest() {
+        return recoilUntilMs;
+    }
+
+    boolean handleIncomingSafetyPacket(Packet<?> packet, Integer localPlayerId, BlinkManager blinkManager, long nowMs) {
+        if (shouldPassOnSafetyPacket(packet, localPlayerId)) {
+            recoilUntilMs = nowMs + Math.max(0L, config.recoilTimeMs());
+            if (blinkManager != null) {
+                blinkManager.flush(TransferOrigin.OUTGOING);
+            }
+            return true;
+        }
+        return false;
+    }
+
+    static boolean isOrderingSensitiveOutgoingPacket(Packet<?> packet) {
+        return packet instanceof ServerboundContainerClickPacket
+                || packet instanceof ServerboundContainerClosePacket
+                || packet instanceof ServerboundSetCarriedItemPacket
+                || packet instanceof ServerboundPlayerCommandPacket;
+    }
+
     @EventHandler
     public void onBlinkPacket(BlinkPacketEvent event) {
-        if (!enabled || event.getOrigin() != TransferOrigin.OUTGOING) {
+        if (event == null || !enabled) {
+            return;
+        }
+
+        long now = System.currentTimeMillis();
+        Packet<?> packet = event.getPacket();
+        if (event.getOrigin() == TransferOrigin.INCOMING) {
+            Minecraft mcIn = Minecraft.getInstance();
+            LocalPlayer playerIn = mcIn != null ? mcIn.player : null;
+            handleIncomingSafetyPacket(packet, playerIn != null ? playerIn.getId() : null, BlinkManager.INSTANCE, now);
+            return;
+        }
+        if (event.getOrigin() != TransferOrigin.OUTGOING) {
             return;
         }
 
@@ -157,19 +202,19 @@ public final class FakeLagController {
             return;
         }
 
-        long now = System.currentTimeMillis();
         if (now < recoilUntilMs) {
             return;
         }
 
-        if (BlinkManager.INSTANCE.isAboveTime(nextDelayMs)) {
+        if (BlinkManager.INSTANCE.isAboveTime(nextDelayMs, TransferOrigin.OUTGOING)) {
             nextDelayMs = randomDelay(config);
             return;
         }
 
-        Packet<?> packet = event.getPacket();
-        if (config.flushOn().stream().anyMatch(flushOn -> flushOn.test(packet)) || shouldPassOnSafetyPacket(packet, player)) {
-            recoilUntilMs = now + config.recoilTimeMs();
+        if (config.flushOn().stream().anyMatch(flushOn -> flushOn.test(packet))
+                || shouldPassOnSafetyPacket(packet, player)
+                || isOrderingSensitiveOutgoingPacket(packet)) {
+            recoilUntilMs = now + Math.max(0L, config.recoilTimeMs());
             return;
         }
 

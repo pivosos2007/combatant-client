@@ -131,4 +131,20 @@ class HudDragAnchoringTest {
         float twoSteps = HudDragOverlay.approach(HudDragOverlay.approach(0, 100, 0.1f, 0.02f), 100, 0.1f, 0.02f);
         assertEquals(oneStep, twoSteps, 0.0001f);
     }
+
+    @Test
+    void dragOverlayFinishAndTransformWithoutBeginDoNotThrowNpe() throws Exception {
+        HudDragOverlay overlay = new HudDragOverlay();
+        Widget widget = new Widget("orphan", 25, 40, 60, 20);
+
+        overlay.finish(25, 40);
+        assertSame(combatant.client.render.engine.renderer.RenderWarp.IDENTITY, overlay.widgetTransform(widget));
+
+        // Even if lastUpdate is non-zero when inactive and root is null, advance/widgetTransform stays safe.
+        Field lastUpdateField = HudDragOverlay.class.getDeclaredField("lastUpdate");
+        lastUpdateField.setAccessible(true);
+        lastUpdateField.setLong(overlay, System.nanoTime() - 10_000_000L);
+        assertSame(combatant.client.render.engine.renderer.RenderWarp.IDENTITY, overlay.widgetTransform(widget));
+        assertNull(overlay.root());
+    }
 }

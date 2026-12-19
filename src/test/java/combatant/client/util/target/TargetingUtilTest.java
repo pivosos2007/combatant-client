@@ -68,4 +68,27 @@ class TargetingUtilTest {
         assertNull(TargetingUtil.selectPreferredTarget(
                 List.of(), "stale-aura", "stale-previous", candidate -> true));
     }
+
+    @Test
+    void fovBoundaryIsInclusiveAndInvalidInputsFailClosed() {
+        assertTrue(TargetingUtil.isWithinFov(45.0, 90.0f));
+        assertFalse(TargetingUtil.isWithinFov(45.1, 90.0f));
+        assertTrue(TargetingUtil.isWithinFov(0.0, 90.0f));
+        assertTrue(TargetingUtil.isWithinFov(170.0, 180.0f));
+        assertTrue(TargetingUtil.isWithinFov(10.0, 720.0f));
+        assertFalse(TargetingUtil.isWithinFov(Double.NaN, 90.0f));
+        assertFalse(TargetingUtil.isWithinFov(-1.0, 90.0f));
+        assertFalse(TargetingUtil.isWithinFov(10.0, 0.0f));
+        assertFalse(TargetingUtil.isWithinFov(10.0, Float.NaN));
+        assertFalse(TargetingUtil.isWithinFov(10.0, -90.0f));
+    }
+
+    @Test
+    void sortKeyMapsNaNAndNegativeInfinityToPositiveInfinity() {
+        assertEquals(Double.POSITIVE_INFINITY, TargetingUtil.sanitizeSortKey(Double.NaN));
+        assertEquals(Double.POSITIVE_INFINITY, TargetingUtil.sanitizeSortKey(Double.NEGATIVE_INFINITY));
+        assertEquals(Double.POSITIVE_INFINITY, TargetingUtil.sanitizeSortKey(Double.POSITIVE_INFINITY));
+        assertEquals(5.5, TargetingUtil.sanitizeSortKey(5.5));
+        assertEquals(-3.0, TargetingUtil.sanitizeSortKey(-3.0));
+    }
 }

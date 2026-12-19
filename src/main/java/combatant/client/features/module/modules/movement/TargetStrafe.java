@@ -243,17 +243,29 @@ public final class TargetStrafe extends Module {
     private enum StrafeMode implements EnumValue.IdProvider {
         MATRIX("Matrix"), GRIM("Grim");
         private final String id;
+    @Override
+    public String id() {
+        return id;
+    }
     }
 
     @Getter @RequiredArgsConstructor
     private enum PointType implements EnumValue.IdProvider {
         CUBE("Cube"), CENTER("Center"), CIRCLE("Circle");
         private final String id;
+    @Override
+    public String id() {
+        return id;
+    }
     }
 
     @Getter @RequiredArgsConstructor
     private enum DirectionMode implements EnumValue.IdProvider {
         CLOCKWISE("Clockwise"), COUNTERCLOCKWISE("Counterclockwise"), RANDOM("Random");
         private final String id;
+    @Override
+    public String id() {
+        return id;
+    }
     }
 }

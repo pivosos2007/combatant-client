@@ -118,6 +118,10 @@ final class HudDragOverlay {
         landingY = approach(landingY, targetY, 0.1f, dt);
         alpha = approach(alpha, active ? 1 : 0, 0.04f, dt);
         if (!active) {
+            if (root == null) {
+                clear();
+                return;
+            }
             displayX = approach(displayX, root.getX(), 0.08f, dt);
             displayY = approach(displayY, root.getY(), 0.08f, dt);
             if (alpha <= 0.01f && Math.hypot(displayX - root.getX(), displayY - root.getY()) < 0.05) clear();

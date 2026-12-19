@@ -12,8 +12,10 @@ import de.marhali.json5.*;
 import combatant.client.runtime.discovery.CombatantIndex;
 import combatant.client.runtime.time.MonotonicClock;
 import net.minecraft.client.Minecraft;
+import combatant.client.config.model.LoadResult;
+
 import combatant.client.config.subsystem.ConfigSubsystem;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.FlagSetValue;
 import combatant.client.config.values.ConfigValue;
 import combatant.client.features.gui.hud.AbstractHudElement;
 import combatant.client.features.gui.hud.HudGlobalConfig;
@@ -38,7 +40,9 @@ import java.util.*;
 public enum ConfigSerializer {
     ;
 
-    private static final Path CONFIG_DIR = ConfigPaths.root();
+    private static Path configDir() {
+        return ConfigPaths.root();
+    }
     private static final long SAVE_DEBOUNCE_MS = 220L;
     private static final long CAPTURE_QUIET_NANOS = TimeUnit.MILLISECONDS.toNanos(SAVE_DEBOUNCE_MS);
     private static final long CAPTURE_MAX_NANOS = TimeUnit.SECONDS.toNanos(1);
@@ -66,32 +70,44 @@ public enum ConfigSerializer {
 
     @SuppressWarnings("unused")
     public static void loadAll() {
+        List<String> classNames;
         try {
-            for (String className : CombatantIndex.classNames(CombatantIndex.Kind.CONFIG, "combatant.client")) {
+            classNames = CombatantIndex.classNames(CombatantIndex.Kind.CONFIG, "combatant.client");
+        } catch (Exception e) {
+            DebugLog.error("ConfigSerializer.loadAll failed", e);
+            return;
+        }
+        for (String className : classNames) {
+            try {
                 Class<?> cls = Class.forName(className, false, ConfigSerializer.class.getClassLoader());
                 ConfigObject inst = singletonConfigObjectFor(cls);
                 if (inst != null && !(inst instanceof ConfigAggregate)) {
                     load(inst);
                 }
+            } catch (Exception e) {
+                DebugLog.error("ConfigSerializer.loadAll failed for %s", e, className);
             }
-
-        } catch (Exception e) {
-            DebugLog.error("ConfigSerializer.loadAll failed", e);
         }
     }
 
     public static void saveAll() {
+        List<String> classNames;
         try {
-            for (String className : CombatantIndex.classNames(CombatantIndex.Kind.CONFIG, "combatant.client")) {
+            classNames = CombatantIndex.classNames(CombatantIndex.Kind.CONFIG, "combatant.client");
+        } catch (Exception e) {
+            DebugLog.error("ConfigSerializer.saveAll failed", e);
+            return;
+        }
+        for (String className : classNames) {
+            try {
                 Class<?> cls = Class.forName(className, false, ConfigSerializer.class.getClassLoader());
                 ConfigObject inst = singletonConfigObjectFor(cls);
                 if (inst != null && !(inst instanceof ConfigAggregate)) {
                     save(inst);
                 }
+            } catch (Exception e) {
+                DebugLog.error("ConfigSerializer.saveAll failed for %s", e, className);
             }
-
-        } catch (Exception e) {
-            DebugLog.error("ConfigSerializer.saveAll failed", e);
         }
     }
 
@@ -147,7 +163,8 @@ public enum ConfigSerializer {
 
     private static void capturePending(boolean force) {
         if (!hasDirtyCaptures) return;
-        if (!Minecraft.getInstance().isSameThread())
+        Minecraft mc = Minecraft.getInstance();
+        if (mc != null && !mc.isSameThread())
             throw new IllegalStateException("Config snapshot requires the client owner thread");
         Map<Path, DirtyCapture> batch = null;
         synchronized (CAPTURE_LOCK) {
@@ -215,28 +232,56 @@ public enum ConfigSerializer {
         return sanitizeConfigName(name);
     }
 
-    private static String sanitizeConfigName(String name) {
+    static String sanitizeConfigName(String name) {
         if (name == null) return "config";
         String base = name.trim().toLowerCase(Locale.ROOT);
         if (base.isEmpty()) return "config";
         StringBuilder out = new StringBuilder(base.length());
         for (int i = 0; i < base.length(); i++) {
             char c = base.charAt(i);
-            if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.') {
+            if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-') {
                 out.append(c);
+            } else if (c == '.') {
+                if (!out.isEmpty() && out.charAt(out.length() - 1) != '.') {
+                    out.append('.');
+                }
             } else {
                 out.append('_');
             }
         }
-        return out.toString();
+        int end = out.length();
+        while (end > 0 && out.charAt(end - 1) == '.') {
+            end--;
+        }
+        int start = 0;
+        while (start < end && out.charAt(start) == '.') {
+            start++;
+        }
+        String sanitized = start < end ? out.substring(start, end) : "";
+        if (sanitized.isEmpty()) return "config";
+        int dot = sanitized.indexOf('.');
+        String stem = dot >= 0 ? sanitized.substring(0, dot) : sanitized;
+        if (isWindowsReservedDevice(stem)) {
+            sanitized = "_" + sanitized;
+        }
+        return sanitized;
+    }
+
+    private static boolean isWindowsReservedDevice(String stem) {
+        return switch (stem) {
+            case "con", "prn", "aux", "nul",
+                 "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9",
+                 "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9" -> true;
+            default -> false;
+        };
     }
 
     private static Path namedJsonFile(String configName) {
-        return CONFIG_DIR.resolve(sanitizeConfigName(configName) + ".json");
+        return configDir().resolve(sanitizeConfigName(configName) + ".json");
     }
 
     private static Path namedJson5File(String configName) {
-        return CONFIG_DIR.resolve(sanitizeConfigName(configName) + ".json5");
+        return configDir().resolve(sanitizeConfigName(configName) + ".json5");
     }
 
     private static ConfigSubsystem subsystemOf(ConfigObject obj) {
@@ -254,7 +299,7 @@ public enum ConfigSerializer {
         if (obj instanceof Module module && module.getCategory() != null) {
             category = sanitizeConfigName(module.getCategory().name());
         }
-        return CONFIG_DIR.resolve("modules")
+        return configDir().resolve("modules")
                 .resolve(category)
                 .resolve(configNameOf(obj) + ".json");
     }
@@ -263,12 +308,12 @@ public enum ConfigSerializer {
         Path subsystem = subsystemFile(obj, ".json");
         if (subsystem != null) return subsystem;
         if (obj instanceof DraggableHudElement) {
-            return CONFIG_DIR.resolve("hud")
+            return configDir().resolve("hud")
                     .resolve("draggable")
                     .resolve(configNameOf(obj) + ".json");
         }
         if (obj instanceof AbstractHudElement) {
-            return CONFIG_DIR.resolve("hud")
+            return configDir().resolve("hud")
                     .resolve("nondraggable")
                     .resolve(configNameOf(obj) + ".json");
         }
@@ -324,22 +369,25 @@ public enum ConfigSerializer {
             }
 
             boolean usedLegacyAlias = false;
+            boolean rejected = false;
             for (ConfigValue<?> v : obj.getConfigValues()) {
                 JsonLookup lookup = findJsonElement(obj, root, v.getName());
                 if (lookup.element() != null) {
-                    v.fromJson(unwrapJsonElement(lookup.element()));
-                    usedLegacyAlias |= lookup.alias();
-                } else if (v instanceof BooleanMapValue group) {
+                    boolean ok = applyJsonValue(obj, v, unwrapJsonElement(lookup.element()), path);
+                    rejected |= !ok;
+                    if (ok && lookup.alias()) usedLegacyAlias = true;
+                } else if (v instanceof FlagSetValue<?> group) {
                     Map<String, Boolean> migrated = group.migrateLegacy(key -> unwrapJsonElement(root.get(key)));
                     if (migrated != null) {
-                        group.fromJson(migrated);
-                        usedLegacyAlias = true;
+                        boolean ok = applyJsonValue(obj, group, migrated, path);
+                        rejected |= !ok;
+                        if (ok) usedLegacyAlias = true;
                     }
                 }
             }
 
-            module.syncSettingsAfterLoad();
-            if (usedLegacyAlias) {
+            module.syncSettingsFromValues();
+            if (usedLegacyAlias && !rejected) {
                 requestSave(obj);
             }
 
@@ -384,19 +432,8 @@ public enum ConfigSerializer {
             JsonElement parsed = GSON.fromJson(txt, JsonElement.class);
             if (!(parsed instanceof JsonObject root)) return;
 
-            boolean missing = false;
-            boolean usedLegacyAlias = false;
-            for (ConfigValue<?> v : obj.getConfigValues()) {
-                JsonLookup lookup = findJsonElement(obj, root, v.getName());
-                if (lookup.element() != null) {
-                    v.fromJson(unwrapJsonElement(lookup.element()));
-                    usedLegacyAlias |= lookup.alias();
-                } else {
-                    missing = true;
-                }
-            }
-
-            if (missing || usedLegacyAlias) {
+            ApplyOutcome outcome = applyJsonObjectOutcome(obj, root, path);
+            if (outcome.shouldScheduleSave()) {
                 requestSave(obj);
             }
 
@@ -448,22 +485,12 @@ public enum ConfigSerializer {
 
             Map<String, Json5Element> map = root.asMap();
 
-            boolean missing = false;
-            boolean usedLegacyAlias = false;
-            for (ConfigValue<?> v : obj.getConfigValues()) {
-                Json5Lookup lookup = findJson5Element(obj, map, v.getName());
-                if (lookup.element() != null) {
-                    v.fromJson(unwrapJson5(lookup.element()));
-                    usedLegacyAlias |= lookup.alias();
-                } else {
-                    missing = true;
-                }
-            }
+            ApplyOutcome outcome = applyJson5MapOutcome(obj, map, path);
 
             if (obj instanceof Module module) {
-                module.syncSettingsAfterLoad();
+                module.syncSettingsFromValues();
             }
-            if (missing || usedLegacyAlias) {
+            if (outcome.shouldScheduleSave()) {
                 requestSave(obj);
             }
 
@@ -499,8 +526,9 @@ public enum ConfigSerializer {
             for (ConfigValue<?> value : obj.getConfigValues()) {
                 JsonLookup lookup = findJsonElement(obj, root, value.getName());
                 if (lookup.element() == null) continue;
-                value.fromJson(unwrapJsonElement(lookup.element()));
-                loaded = true;
+                if (applyJsonValue(obj, value, unwrapJsonElement(lookup.element()), path)) {
+                    loaded = true;
+                }
             }
             if (loaded) DebugLog.config("Config legacy source loaded: %s", path.toAbsolutePath());
             return loaded;
@@ -520,8 +548,9 @@ public enum ConfigSerializer {
             for (ConfigValue<?> value : obj.getConfigValues()) {
                 Json5Lookup lookup = findJson5Element(obj, map, value.getName());
                 if (lookup.element() == null) continue;
-                value.fromJson(unwrapJson5(lookup.element()));
-                loaded = true;
+                if (applyJsonValue(obj, value, unwrapJson5(lookup.element()), path)) {
+                    loaded = true;
+                }
             }
             if (loaded) DebugLog.config("Config legacy source loaded: %s", path.toAbsolutePath());
             return loaded;
@@ -553,10 +582,82 @@ public enum ConfigSerializer {
         return JsonLookup.missing();
     }
 
+    static void applyJsonObject(ConfigObject obj, JsonObject root, Path path) {
+        applyJsonObjectOutcome(obj, root, path);
+    }
+
+    static void applyJson5Map(ConfigObject obj, Map<String, Json5Element> map, Path path) {
+        applyJson5MapOutcome(obj, map, path);
+    }
+
+    static void applyJson5Text(ConfigObject obj, String json5Text, Path path) {
+        Json5Element parsed = JSON5.parse(json5Text);
+        if (parsed instanceof Json5Object root) {
+            applyJson5MapOutcome(obj, root.asMap(), path);
+        }
+    }
+
+    static ApplyOutcome applyJsonObjectOutcome(ConfigObject obj, JsonObject root, Path path) {
+        boolean missing = false;
+        boolean usedLegacyAlias = false;
+        boolean rejected = false;
+        for (ConfigValue<?> v : obj.getConfigValues()) {
+            JsonLookup lookup = findJsonElement(obj, root, v.getName());
+            if (lookup.element() != null) {
+                boolean ok = applyJsonValue(obj, v, unwrapJsonElement(lookup.element()), path);
+                rejected |= !ok;
+                if (ok && lookup.alias()) usedLegacyAlias = true;
+            } else {
+                missing = true;
+            }
+        }
+        return new ApplyOutcome(missing, usedLegacyAlias, rejected);
+    }
+
+    private static ApplyOutcome applyJson5MapOutcome(ConfigObject obj, Map<String, Json5Element> map, Path path) {
+        boolean missing = false;
+        boolean usedLegacyAlias = false;
+        boolean rejected = false;
+        for (ConfigValue<?> v : obj.getConfigValues()) {
+            Json5Lookup lookup = findJson5Element(obj, map, v.getName());
+            if (lookup.element() != null) {
+                boolean ok = applyJsonValue(obj, v, unwrapJson5(lookup.element()), path);
+                rejected |= !ok;
+                if (ok && lookup.alias()) usedLegacyAlias = true;
+            } else {
+                missing = true;
+            }
+        }
+        return new ApplyOutcome(missing, usedLegacyAlias, rejected);
+    }
+
+    private static boolean applyJsonValue(ConfigObject obj, ConfigValue<?> v, Object raw, Path path) {
+        try {
+            LoadResult result = v.fromJson(raw);
+            if (result.status() == LoadResult.Status.INVALID || result.status() == LoadResult.Status.FAILED) {
+                DebugLog.config("Rejected persisted value %s#%s from %s: %s",
+                        obj.getClass().getSimpleName(), v.getName(),
+                        path == null ? "<memory>" : path.toAbsolutePath(), result.reason());
+                return false;
+            }
+            return true;
+        } catch (RuntimeException e) {
+            DebugLog.error("Failed to load config value %s#%s from %s", e,
+                    obj.getClass().getSimpleName(), v.getName(), path == null ? "<memory>" : path.toAbsolutePath());
+            return false;
+        }
+    }
+
+    record ApplyOutcome(boolean missing, boolean usedLegacyAlias, boolean rejected) {
+        boolean shouldScheduleSave() {
+            return (missing || usedLegacyAlias) && !rejected;
+        }
+    }
+
     private static Json5Lookup findJson5Element(ConfigObject obj, Map<String, Json5Element> map, String valueName) {
         if (map == null || valueName == null) return Json5Lookup.missing();
         Json5Element direct = map.get(valueName);
-        if (direct != null) {
+        if (direct != null && !direct.isJson5Null()) {
             return new Json5Lookup(direct, false);
         }
         if (obj instanceof ConfigValueAliasProvider provider) {
@@ -565,7 +666,7 @@ public enum ConfigSerializer {
                 for (String alias : aliases) {
                     if (alias == null || alias.isBlank()) continue;
                     Json5Element legacy = map.get(alias);
-                    if (legacy != null) {
+                    if (legacy != null && !legacy.isJson5Null()) {
                         return new Json5Lookup(legacy, true);
                     }
                 }
@@ -698,17 +799,20 @@ public enum ConfigSerializer {
 
     private static void saveNow(ConfigObject obj) {
         Path path = fileOf(obj);
+        DirtyCapture expected;
         synchronized (CAPTURE_LOCK) {
-            DirtyCapture expected = dirty.get(path);
-            PendingWrite write = buildWrite(obj);
-            if (write == null) {
-                requestSave(obj);
-                return;
-            }
+            expected = dirty.get(path);
+        }
+        PendingWrite write = buildWrite(obj);
+        if (write == null) {
+            requestSave(obj);
+            return;
+        }
+        synchronized (CAPTURE_LOCK) {
             if (dirty.get(path) == expected) dirty.remove(path);
             hasDirtyCaptures = !dirty.isEmpty();
-            SCHEDULER.writeNow(write.path(), write.document());
         }
+        SCHEDULER.writeNow(write.path(), write.document());
     }
 
     /** Captures pending model state on its owner thread, then flushes the detached documents. */
@@ -717,6 +821,15 @@ public enum ConfigSerializer {
         SCHEDULER.flushAll();
         int remaining = pendingSaveCount();
         if (remaining > 0) DebugLog.error("Config flush left %d dirty or failed snapshots", remaining);
+    }
+
+    /** Flushes already-scheduled detached documents synchronously from any thread (e.g. JVM shutdown hook). */
+    public static void flushScheduledOnly() {
+        SCHEDULER.flushAll();
+    }
+
+    static void scheduleDocumentForTest(Path path, ConfigDocument document) {
+        SCHEDULER.schedule(path, document);
     }
 
     public static int pendingSaveCount() {

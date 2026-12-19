@@ -6,6 +6,8 @@
  */
 
 package combatant.client.features.module.modules.movement;
+import java.util.List;
+import combatant.client.config.values.BooleanGroupValue;
 
 import combatant.client.events.impl.SlimeStepEvent;
 
@@ -24,7 +26,6 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.Vec2;
-import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
@@ -51,7 +52,8 @@ import java.util.Map;
 public class NoStun extends Module {
     @EventHandler
     private void onSlimeStep(SlimeStepEvent event) {
-        if (isFunctionEnabled(fnEnvBlocks()) && isEnvBlockEnabled(envSlime())) event.cancel();
+        if (allowsClientMovementOverride(mode.get())
+                && isFunctionEnabled(fnEnvBlocks()) && isEnvBlockEnabled(envSlime())) event.cancel();
     }
 
 
@@ -86,9 +88,9 @@ public class NoStun extends Module {
     private final Minecraft mc = Minecraft.getInstance();
     private final EnumValue<Mode> mode =
             enumSetting("noStunMode", SETTING_MODE, Mode.NORMAL, Mode.values());
-    private final BooleanMapValue functions =
+    private final BooleanGroupValue functions =
             group("noStunFunctions", SETTING_FUNCTIONS, defaultFunctions());
-    private final BooleanMapValue envBlocks =
+    private final BooleanGroupValue envBlocks =
             visibleWhen(group("noStunEnvBlocks", SETTING_ENV_BLOCKS, defaultEnvBlocks()), () -> functions.get(FN_ENV_BLOCKS));
     private final NumberValue<Double> vulcan297WebRatio =
             visibleWhen(num("noStunVulcan297WebRatio", SETTING_VULCAN_WEB_RATIO, 0.35, 0.0, 1.0),
@@ -96,7 +98,7 @@ public class NoStun extends Module {
     private final NumberValue<Double> vulcan297SoulSandRatio =
             visibleWhen(num("noStunVulcan297SoulSandRatio", SETTING_VULCAN_SOUL_RATIO, 0.35, 0.0, 1.0),
                     () -> functions.get(FN_ENV_BLOCKS) && envBlocks.get(ENV_SOUL) && isVulcan297());
-    private final BooleanMapValue debuffs =
+    private final BooleanGroupValue debuffs =
             visibleWhen(group("noStunDebuffs", SETTING_DEBUFFS, defaultDebuffs()), () -> functions.get(FN_DEBUFFS));
     private final NumberValue<Double> eatSpeed =
             visibleWhen(num("noStunEatSpeed", SETTING_EAT_SPEED, 0.0, 0.0, 1.0), () -> functions.get(FN_USE_SPEED));
@@ -148,30 +150,16 @@ public class NoStun extends Module {
         return ENV_BERRY;
     }
 
-    private static Map<String, Boolean> defaultFunctions() {
-        Map<String, Boolean> m = new LinkedHashMap<>();
-        m.put(FN_USE_SPEED, true);
-        m.put(FN_ENV_BLOCKS, true);
-        m.put(FN_NO_HURT_STUN, true);
-        m.put(FN_DEBUFFS, true);
-        return m;
+    private static List<BooleanGroupValue.Member> defaultFunctions() {
+        return List.of(BooleanGroupValue.Member.of(FN_USE_SPEED, true), BooleanGroupValue.Member.of(FN_ENV_BLOCKS, true), BooleanGroupValue.Member.of(FN_NO_HURT_STUN, true), BooleanGroupValue.Member.of(FN_DEBUFFS, true));
     }
 
-    private static Map<String, Boolean> defaultEnvBlocks() {
-        Map<String, Boolean> m = new LinkedHashMap<>();
-        m.put(ENV_WEB, true);
-        m.put(ENV_HONEY, true);
-        m.put(ENV_SLIME, true);
-        m.put(ENV_BERRY, true);
-        m.put(ENV_SOUL, true);
-        return m;
+    private static List<BooleanGroupValue.Member> defaultEnvBlocks() {
+        return List.of(BooleanGroupValue.Member.of(ENV_WEB, true), BooleanGroupValue.Member.of(ENV_HONEY, true), BooleanGroupValue.Member.of(ENV_SLIME, true), BooleanGroupValue.Member.of(ENV_BERRY, true), BooleanGroupValue.Member.of(ENV_SOUL, true));
     }
 
-    private static Map<String, Boolean> defaultDebuffs() {
-        Map<String, Boolean> m = new LinkedHashMap<>();
-        m.put(DEBUFF_SLOWNESS, true);
-        m.put(DEBUFF_BLINDNESS, true);
-        return m;
+    private static List<BooleanGroupValue.Member> defaultDebuffs() {
+        return List.of(BooleanGroupValue.Member.of(DEBUFF_SLOWNESS, true), BooleanGroupValue.Member.of(DEBUFF_BLINDNESS, true));
     }
 
     @EventHandler
@@ -184,7 +172,7 @@ public class NoStun extends Module {
     @EventHandler
     private void onItemUseInputVector(ItemUseInputVectorEvent event) {
         LocalPlayer player = event.getPlayer();
-        if (!isEnabled() || !functions.get(FN_USE_SPEED) || player == null
+        if (!isEnabled() || !allowsClientMovementOverride(mode.get()) || !functions.get(FN_USE_SPEED) || player == null
                 || !player.isUsingItem() || player.isPassenger()) return;
 
         float multiplier = 1.0F + getEatSpeed01() * 4.0F;
@@ -208,7 +196,14 @@ public class NoStun extends Module {
 
     @EventHandler
     private void onGameTick(GameTickEvent event) {
-        if (!isEnabled() || !isVulcan297() || mc.player == null || mc.level == null) {
+        if (!isEnabled() || mc.player == null || mc.level == null) {
+            GaugeRegistry.removeOwner("nostun");
+            resetVulcan297WebBudget();
+            resetVulcan297SlownessSpeedEBuffer();
+            return;
+        }
+
+        if (!isVulcan297()) {
             GaugeRegistry.removeOwner("nostun");
             resetVulcan297WebBudget();
             resetVulcan297SlownessSpeedEBuffer();
@@ -264,6 +259,19 @@ public class NoStun extends Module {
         resetVulcan297SlownessSpeedEBuffer();
     }
 
+    public boolean isGrim() {
+        return mode.get() == Mode.GRIM;
+    }
+
+    /**
+     * GrimAC predicts item-use, cobweb, slime/honey/soul-sand and slowness movement exactly, so any
+     * client-side override produces a prediction offset (Simulation/NoSlow). Grim mode therefore keeps
+     * vanilla movement for those states and sends no extra action packets.
+     */
+    public static boolean allowsClientMovementOverride(Mode mode) {
+        return mode != Mode.GRIM;
+    }
+
     public boolean isFunctionEnabled(String key) {
         return functions.get(key);
     }
@@ -289,7 +297,8 @@ public class NoStun extends Module {
     }
 
     public double getMovementSpeedAttributeWithoutSlowness(Player player, double original) {
-        if (!isEnabled() || !isLocalPlayer(player) || !functions.get(FN_DEBUFFS) || !debuffs.get(DEBUFF_SLOWNESS)) {
+        if (!isEnabled() || !allowsClientMovementOverride(mode.get()) || !isLocalPlayer(player)
+                || !functions.get(FN_DEBUFFS) || !debuffs.get(DEBUFF_SLOWNESS)) {
             return original;
         }
 
@@ -468,7 +477,8 @@ public class NoStun extends Module {
     }
 
     public boolean shouldCancelSlowMovement(BlockState state) {
-        if (!isEnabled() || state == null || !functions.get(FN_ENV_BLOCKS)) {
+        if (!isEnabled() || state == null || !functions.get(FN_ENV_BLOCKS)
+                || !allowsClientMovementOverride(mode.get())) {
             return false;
         }
         if (state.is(Blocks.COBWEB) && envBlocks.get(ENV_WEB)) {
@@ -485,7 +495,8 @@ public class NoStun extends Module {
     }
 
     public Float getSlipperinessOverride(Block block, float vanilla) {
-        if (!isEnabled() || block == null || !functions.get(FN_ENV_BLOCKS)) {
+        if (!isEnabled() || block == null || !functions.get(FN_ENV_BLOCKS)
+                || !allowsClientMovementOverride(mode.get())) {
             return null;
         }
 
@@ -500,7 +511,8 @@ public class NoStun extends Module {
     }
 
     public Float getVelocityMultiplierOverride(Block block, float vanilla) {
-        if (!isEnabled() || block == null || !functions.get(FN_ENV_BLOCKS)) {
+        if (!isEnabled() || block == null || !functions.get(FN_ENV_BLOCKS)
+                || !allowsClientMovementOverride(mode.get())) {
             return null;
         }
 
@@ -518,7 +530,8 @@ public class NoStun extends Module {
     }
 
     public float getSoulSandVelocityMultiplier(float vanilla) {
-        if (!isEnabled() || !functions.get(FN_ENV_BLOCKS) || !envBlocks.get(ENV_SOUL)) {
+        if (!isEnabled() || !allowsClientMovementOverride(mode.get())
+                || !functions.get(FN_ENV_BLOCKS) || !envBlocks.get(ENV_SOUL)) {
             return vanilla;
         }
         if (isVulcan297()) {
@@ -528,11 +541,22 @@ public class NoStun extends Module {
     }
 
     private boolean shouldBlockWebJump() {
-        return isEnabled()
-                && functions.get(FN_ENV_BLOCKS)
-                && envBlocks.get(ENV_WEB)
-                && mc.player != null
-                && isInsideWeb(mc.player);
+        return shouldBlockWebJump(
+                isEnabled(),
+                mode.get(),
+                functions.get(FN_ENV_BLOCKS),
+                envBlocks.get(ENV_WEB),
+                mc.player != null && isInsideWeb(mc.player)
+        );
+    }
+
+    static boolean shouldBlockWebJump(boolean enabled, Mode mode, boolean envBlocksEnabled,
+                                      boolean webEnabled, boolean insideWeb) {
+        return enabled
+                && mode == Mode.VULCAN_297
+                && envBlocksEnabled
+                && webEnabled
+                && insideWeb;
     }
 
     private boolean shouldMakeWebSolidWhileGliding(BlockState state, BlockPos pos) {
@@ -612,6 +636,7 @@ public class NoStun extends Module {
 
     public enum Mode {
         NORMAL,
-        VULCAN_297
+        VULCAN_297,
+        GRIM
     }
 }

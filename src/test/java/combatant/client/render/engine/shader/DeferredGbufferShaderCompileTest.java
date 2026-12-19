@@ -24,6 +24,13 @@ final class DeferredGbufferShaderCompileTest {
 
     @Test
     void compilesOpaqueAndCutoutCaptureForBothBackends() throws Exception {
+        String rawVsh = Files.readString(Path.of(
+                "src/main/resources/assets/combatant/shaders/sodium/block_layer_opaque.vsh"));
+        assertTrue(rawVsh.contains("(_vert_position + translation) - u_CameraOffset"),
+                "block_layer_opaque.vsh must subtract u_CameraOffset for Sodium 0.9.4 camera-relative coordinates");
+        assertFalse(rawVsh.contains("USE_FOG"),
+                "block_layer_opaque.vsh must not gate fog/fade on removed Sodium USE_FOG macro");
+
         long compiler = shaderc_compiler_initialize();
         long options = shaderc_compile_options_initialize();
         assertNotEquals(0L, compiler);
@@ -36,27 +43,31 @@ final class DeferredGbufferShaderCompileTest {
                 shaderc_compile_options_set_target_env(options,
                         vulkan ? shaderc_target_env_vulkan : shaderc_target_env_opengl,
                         vulkan ? shaderc_env_version_vulkan_1_2 : shaderc_env_version_opengl_4_5);
-                for (boolean capture : new boolean[] {false, true}) {
-                    for (boolean cutout : new boolean[] {false, true}) {
-                        for (String extension : new String[] {"vsh", "fsh"}) {
-                            String source = expand(Files.readString(Path.of(
-                                    "src/main/resources/assets/combatant/shaders/sodium/block_layer_opaque." + extension)));
-                            source = source.replace("#version 330 core", "#version 460 core");
-                            int headerEnd = source.indexOf('\n') + 1;
-                            String defines = "#define USE_FOG\n#define USE_VERTEX_COMPRESSION\n";
-                            if (capture) defines += "#define COMBATANT_DEFERRED_GBUFFER\n";
-                            if (cutout) defines += "#define ALPHA_CUTOUT 0.1\n";
-                            source = source.substring(0, headerEnd) + defines + source.substring(headerEnd);
-                            String label = extension + ": vulkan=" + vulkan + ", capture=" + capture + ", cutout=" + cutout;
-                            long result = shaderc_compile_into_spv(compiler, source,
-                                    extension.equals("vsh") ? shaderc_vertex_shader : shaderc_fragment_shader,
-                                    label, "main", options);
-                            assertNotEquals(0L, result);
-                            try {
-                                assertEquals(shaderc_compilation_status_success, shaderc_result_get_compilation_status(result),
-                                        label + ": " + shaderc_result_get_error_message(result));
-                            } finally {
-                                shaderc_result_release(result);
+                for (boolean sphericalFog : new boolean[] {false, true}) {
+                    for (boolean capture : new boolean[] {false, true}) {
+                        for (boolean cutout : new boolean[] {false, true}) {
+                            for (String extension : new String[] {"vsh", "fsh"}) {
+                                String source = expand(Files.readString(Path.of(
+                                        "src/main/resources/assets/combatant/shaders/sodium/block_layer_opaque." + extension)));
+                                source = source.replace("#version 330 core", "#version 460 core");
+                                int headerEnd = source.indexOf('\n') + 1;
+                                String defines = "#define USE_VERTEX_COMPRESSION\n";
+                                if (sphericalFog) defines += "#define USE_SPHERICAL_FOG\n";
+                                if (capture) defines += "#define COMBATANT_DEFERRED_GBUFFER\n";
+                                if (cutout) defines += "#define ALPHA_CUTOUT 0.1\n";
+                                source = source.substring(0, headerEnd) + defines + source.substring(headerEnd);
+                                String label = extension + ": vulkan=" + vulkan + ", sphericalFog=" + sphericalFog
+                                        + ", capture=" + capture + ", cutout=" + cutout;
+                                long result = shaderc_compile_into_spv(compiler, source,
+                                        extension.equals("vsh") ? shaderc_vertex_shader : shaderc_fragment_shader,
+                                        label, "main", options);
+                                assertNotEquals(0L, result);
+                                try {
+                                    assertEquals(shaderc_compilation_status_success, shaderc_result_get_compilation_status(result),
+                                            label + ": " + shaderc_result_get_error_message(result));
+                                } finally {
+                                    shaderc_result_release(result);
+                                }
                             }
                         }
                     }
@@ -108,6 +119,8 @@ final class DeferredGbufferShaderCompileTest {
 
     @Test
     void compilesRuntimeSourcesOnNativeOpenGl() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeTrue(Boolean.getBoolean("combatant.test.nativeGl"),
+                "Native OpenGL driver validation requires -Dcombatant.test.nativeGl=true on a host with an OpenGL 4.6 display/driver");
         assertTrue(SDL_InitSubSystem(SDL_INIT_VIDEO), SDL_GetError());
         long window = 0;
         long context = 0;
@@ -115,6 +128,7 @@ final class DeferredGbufferShaderCompileTest {
             SDL_GL_ResetAttributes();
             assertTrue(SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4), SDL_GetError());
             assertTrue(SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 6), SDL_GetError());
+            assertTrue(SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE), SDL_GetError());
             window = SDL_CreateWindow("Deferred shader validation", 16, 16, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
             assertNotEquals(0L, window, SDL_GetError());
             context = SDL_GL_CreateContext(window);
@@ -123,7 +137,7 @@ final class DeferredGbufferShaderCompileTest {
             org.lwjgl.opengl.GL.createCapabilities();
             System.out.println("Native shader validation: " + org.lwjgl.opengl.GL11.glGetString(org.lwjgl.opengl.GL11.GL_RENDERER));
             try (var files = Files.walk(Path.of("src/dev/resources/assets/combatant/shaders"))) {
-                for (Path path : files.filter(p -> p.toString().endsWith(".comp") || p.toString().endsWith(".frag")).toList()) {
+                for (Path path : files.filter(p -> p.toString().endsWith(".comp") || p.toString().endsWith(".frag")).sorted().toList()) {
                     boolean compute = path.toString().endsWith(".comp");
                     int shader = org.lwjgl.opengl.GL20.glCreateShader(compute
                             ? org.lwjgl.opengl.GL43.GL_COMPUTE_SHADER : org.lwjgl.opengl.GL20.GL_FRAGMENT_SHADER);

@@ -7,7 +7,9 @@
 
 package combatant.client.util.combat.protocol;
 
-public enum CombatProtocolHeuristicSource {
+import combatant.client.config.values.FlagSetValue;
+
+public enum CombatProtocolHeuristicSource implements FlagSetValue.Flag {
     MESSAGES("messages"),
     OVERLAY("overlay"),
     BOSSBAR("bossbar");
@@ -20,5 +22,15 @@ public enum CombatProtocolHeuristicSource {
 
     public String key() {
         return key;
+    }
+
+    @Override
+    public String settingId() {
+        return key;
+    }
+
+    @Override
+    public boolean defaultEnabled() {
+        return this == BOSSBAR;
     }
 }

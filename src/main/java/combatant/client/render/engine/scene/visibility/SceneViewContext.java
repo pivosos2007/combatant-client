@@ -16,11 +16,11 @@ import org.joml.Matrix4fc;
 import org.joml.Vector4f;
 
 /**
- * Immutable, view-aware visibility/LOD input snapshot.
- *
- * <p>PRIMARY uses stable non-jittered matrices. TAA jitter is excluded so it cannot
- * produce culling or LOD flicker. Section visibility is a coarse optimization and is separately
- * capability-gated from fine frustum/projection work.</p>
+ * View-specific inputs for scene visibility and projected-size estimation. Matrices are
+ * copied at construction and on access. The section provider is a borrowed live service,
+ * not a snapshot of its visibility results; use it on the owning render path.
+ * PRIMARY prefers the unjittered render projection for size estimates and the frustum
+ * projection for culling. Their availability is separate from section-provider admission.
  */
 public final class SceneViewContext {
     private final long frameId;
@@ -67,6 +67,17 @@ public final class SceneViewContext {
                 : new SceneFrustum(this.viewMatrix, this.frustumProjectionMatrix, this.cameraPosition, zeroToOneDepth);
     }
 
+    /**
+     * Builds the primary context from the frame snapshot. Stable inputs require a world
+     * matrix snapshot with a camera origin and a finite derived frustum view-projection.
+     * Camera/identity matrices are fallback values, not evidence that stable culling is
+     * available. Section visibility is requested independently.
+     *
+     * @param frame non-null frame context
+     * @param capabilities active backend capabilities; null selects negative-one-to-one clip depth
+     * @return primary view context for the frame
+     * @throws IllegalArgumentException if frame is null
+     */
     public static SceneViewContext primary(RenderFrameContext frame, RhiCapabilities capabilities) {
         if (frame == null) throw new IllegalArgumentException("render frame context is required");
         var matrices = frame.worldMatrices();
@@ -104,8 +115,20 @@ public final class SceneViewContext {
     }
 
     /**
-     * Explicit factory for shaderpack shadow/reflection/probe adapters. Section visibility is off by
-     * default because PRIMARY Sodium occlusion must not be reused for another view.
+     * Builds a non-primary context with caller-provided matrices, treated as stable without
+     * validating their finiteness. Section visibility is disabled; primary occlusion results
+     * must not be reused for an unrelated view.
+     *
+     * @param frameId rendering frame identifier
+     * @param type non-primary view category; null selects DEBUG
+     * @param cameraPosition world-space origin; null selects zero
+     * @param viewMatrix non-null transform of camera-relative positions into view space
+     * @param projectionMatrix non-null clip projection, also used to extract the frustum
+     * @param viewportWidth framebuffer pixel width, clamped to at least one
+     * @param viewportHeight framebuffer pixel height, clamped to at least one
+     * @param zeroToOneDepth whether clip Z lies in [0, w] rather than [-w, w]
+     * @return secondary view context
+     * @throws IllegalArgumentException if type is PRIMARY
      */
     public static SceneViewContext secondary(long frameId,
                                               SceneViewType type,
@@ -126,6 +149,13 @@ public final class SceneViewContext {
         );
     }
 
+    /**
+     * Returns a context with the same view inputs and frustum but a different borrowed
+     * section provider. The caller must ensure the provider belongs to this view.
+     *
+     * @param provider provider for this view; null or ALWAYS_VISIBLE disables section rejection
+     * @return new context sharing the existing frustum
+     */
     public SceneViewContext withSectionVisibility(VisibilityProvider provider) {
         return new SceneViewContext(
                 frameId, type, cameraPosition, viewMatrix, projectionMatrix, frustumProjectionMatrix,
@@ -134,28 +164,84 @@ public final class SceneViewContext {
         );
     }
 
+    /**
+     * Returns the frame identifier associated with this view.
+     */
     public long frameId() { return frameId; }
+    /**
+     * Returns the logical view category, not a unique identifier for a camera or probe.
+     */
     public SceneViewType type() { return type; }
+    /**
+     * Returns the world-space origin subtracted before applying the view matrix.
+     */
     public Vec3 cameraPosition() { return cameraPosition; }
+    /**
+     * Returns an independent copy of the camera-relative view matrix.
+     */
     public Matrix4f viewMatrix() { return new Matrix4f(viewMatrix); }
+    /**
+     * Returns an independent copy of the projection used by the projected-size estimate.
+     */
     public Matrix4f projectionMatrix() { return new Matrix4f(projectionMatrix); }
+    /**
+     * Returns an independent copy of the projection used for frustum extraction.
+     */
     public Matrix4f frustumProjectionMatrix() { return new Matrix4f(frustumProjectionMatrix); }
+    /**
+     * Returns the framebuffer width in pixels, at least one.
+     */
     public int viewportWidth() { return viewportWidth; }
+    /**
+     * Returns the framebuffer height in pixels, at least one.
+     */
     public int viewportHeight() { return viewportHeight; }
+    /**
+     * Returns the clip-depth convention used for plane extraction, independent of reverse-Z.
+     */
     public boolean zeroToOneDepth() { return zeroToOneDepth; }
+    /**
+     * Returns the stable-input admission flag, not proof that every projection is valid.
+     */
     public boolean stableProjectionAvailable() { return stableProjectionAvailable; }
+    /**
+     * Returns the borrowed provider; its results are not frozen by this context.
+     */
     public VisibilityProvider sectionVisibilityProvider() { return sectionVisibilityProvider; }
+    /**
+     * Returns the section-visibility request flag; the service separately checks the provider.
+     */
     public boolean sectionVisibilityEnabled() { return sectionVisibilityEnabled; }
+    /**
+     * Returns the extracted frustum, which may be based on fallback matrices. Use
+     * isInStableFrustum to honor the stable-input admission flag.
+     */
     public SceneFrustum frustum() { return frustum; }
 
+    /**
+     * Tests the world-space box against the stable frustum. An unavailable stable projection
+     * passes the test; a null box also passes the underlying frustum check.
+     *
+     * @param box world-space bounds, possibly null
+     * @return false only if the stable frustum rejects the box
+     */
     public boolean isInStableFrustum(AABB box) {
         return !stableProjectionAvailable || frustum.isVisible(box);
     }
 
     /**
-     * FOV/projection-aware projected sphere radius in framebuffer pixels. This is intentionally
-     * exposed by the view contract for the next LOD/tiny-object policy CUT; callers do not need to
-     * recover FOV from a game option or assume a perspective projection.
+     * Estimates the projected radius using the larger horizontal/vertical diagonal projection
+     * scale divided by the absolute homogeneous w of the sphere center. Supports ordinary
+     * perspective and orthographic projections but is not a conservative silhouette bound.
+     * Does not test whether the center lies in front of the camera or inside the frustum.
+     *
+     * @param worldX sphere center X in world units
+     * @param worldY sphere center Y in world units
+     * @param worldZ sphere center Z in world units
+     * @param radius world-space radius; negative finite values are clamped to zero
+     * @return estimated radius in framebuffer pixels; positive infinity if stable projection
+     *         is unavailable or center w is non-finite or too small; other non-finite inputs
+     *         or arithmetic overflow may produce a non-finite result
      */
     public float projectedSphereRadiusPixels(double worldX, double worldY, double worldZ, double radius) {
         if (!stableProjectionAvailable) return Float.POSITIVE_INFINITY;
@@ -176,6 +262,16 @@ public final class SceneViewContext {
         return (float) (Math.max(0.0, radius) * pixelsPerUnit);
     }
 
+    /**
+     * Returns twice the estimated radius, with the same coordinate, validity and approximation
+     * contract as {@link #projectedSphereRadiusPixels(double, double, double, double)}.
+     *
+     * @param worldX world-space center X
+     * @param worldY world-space center Y
+     * @param worldZ world-space center Z
+     * @param radius world-space radius
+     * @return estimated diameter in framebuffer pixels
+     */
     public float projectedSphereDiameterPixels(double worldX, double worldY, double worldZ, double radius) {
         return projectedSphereRadiusPixels(worldX, worldY, worldZ, radius) * 2.0f;
     }

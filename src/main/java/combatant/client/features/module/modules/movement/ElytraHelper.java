@@ -91,10 +91,13 @@ public class ElytraHelper extends Module {
     private LocalPlayer fireworkHudPlayer;
     private int lastFireworkGlideTick = Integer.MIN_VALUE;
 
+    private final combatant.client.config.values.ActionBind swapElytraBind =
+            action(ACTION_SWAP_ELYTRA, "R");
+    private final combatant.client.config.values.ActionBind useFireworkBind =
+            action(ACTION_USE_FIREWORK, "F");
+
     {
         setDefaultBind("LEFT_CTRL+R");
-        addAction(ACTION_SWAP_ELYTRA, "R");
-        addAction(ACTION_USE_FIREWORK, "F");
     }
 
     @HudAction(id = ACTION_SWAP_ELYTRA, label = "Elytra", description = "Swap equipped chest item", icon = "arrow-left-right")
@@ -144,11 +147,11 @@ public class ElytraHelper extends Module {
 
         LocalPlayer player = client.player;
 
-        if (isActionPressedOnce(ACTION_SWAP_ELYTRA) && !swapLock) {
+        if (swapElytraBind.isPressedOnce() && !swapLock) {
             swapLock = true;
             swapChest();
         }
-        if (!isActionHeld(ACTION_SWAP_ELYTRA)) {
+        if (!swapElytraBind.isHeld()) {
             swapLock = false;
         }
 
@@ -163,9 +166,9 @@ public class ElytraHelper extends Module {
             tickAutoTakeoff(player);
         }
 
-        if (isActionPressedOnce(ACTION_USE_FIREWORK)) {
+        if (useFireworkBind.isPressedOnce()) {
             handleFireworkOrTakeoff(player);
-        } else if (isActionHeld(ACTION_USE_FIREWORK) && player.isFallFlying() && canQueueManualFirework(player, false)) {
+        } else if (useFireworkBind.isHeld() && player.isFallFlying() && canQueueManualFirework(player, false)) {
             queueFireworkUse();
         }
         if (isRecastActive()) {
@@ -177,6 +180,7 @@ public class ElytraHelper extends Module {
 
     @Override
     public void onDisable() {
+        InventorySwap.INSTANCE.cancelQueuedInventoryActions(this);
         if (client == null) return;
         InventorySwap.INSTANCE.releaseHotbar(this);
         queuedJump = false;
@@ -443,14 +447,15 @@ public class ElytraHelper extends Module {
     }
 
     private void swapInventoryWithChest(LocalPlayer player, int invSlot) {
-        var handler = player.inventoryMenu;
-        if (handler == null) return;
-
-        int syncId = handler.containerId;
+        if (player == null || player.inventoryMenu == null) return;
         int chestScreenSlot = 6;
-        int invScreenSlot = InventorySwap.mapInventoryToScreenSlot(invSlot);
-
-        client.execute(() -> InventorySwap.INSTANCE.swapScreenSlots(invScreenSlot, chestScreenSlot));
+        InventorySwap.INSTANCE.command(this, combatant.client.util.player.inventory.InventoryActionKind.INVENTORY_CLICK, () -> {
+            LocalPlayer current = client.player;
+            if (current == null || current.containerMenu != current.inventoryMenu) return;
+            int invScreenSlot = InventorySwap.mapInventoryToScreenSlot(invSlot);
+            if (invScreenSlot < 0) return;
+            InventorySwap.INSTANCE.swapScreenSlotsNow(invScreenSlot, chestScreenSlot);
+        });
     }
 
     private ItemStack getChestStack(LocalPlayer player) {

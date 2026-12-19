@@ -23,10 +23,19 @@ import java.util.*;
 // TODO: Preserve theme persistence and change notification as the authoritative source for design token invalidation.
 final class ThemeStore {
 
-    private static final Path LEGACY_FILE = ConfigPaths.root().resolve("clickgui_themes.json");
-    private static final Path THEME_ROOT = ConfigPaths.root().resolve("themes");
-    private static final Path CUSTOM_DIR = THEME_ROOT.resolve("custom");
-    private static final Path STATE_FILE = THEME_ROOT.resolve("state.json");
+    private static Path safeConfigRoot() {
+        try {
+            return ConfigPaths.root();
+        } catch (IllegalStateException | LinkageError unavailable) {
+            return null;
+        }
+    }
+
+    private static final Path CONFIG_ROOT = safeConfigRoot();
+    private static final Path LEGACY_FILE = CONFIG_ROOT == null ? null : CONFIG_ROOT.resolve("clickgui_themes.json");
+    private static final Path THEME_ROOT = CONFIG_ROOT == null ? null : CONFIG_ROOT.resolve("themes");
+    private static final Path CUSTOM_DIR = THEME_ROOT == null ? null : THEME_ROOT.resolve("custom");
+    private static final Path STATE_FILE = THEME_ROOT == null ? null : THEME_ROOT.resolve("state.json");
     private static final Gson GSON = new GsonBuilder()
             .setPrettyPrinting()
             .disableHtmlEscaping()
@@ -225,13 +234,15 @@ final class ThemeStore {
         if (key.isBlank()) return false;
         boolean removed = customThemes.removeIf(entry -> entry.getId().equals(key));
         if (!removed) return false;
-        try {
-            Path file = customFile(key);
-            ConfigSerializer.discardPendingWrite(file);
-            Files.deleteIfExists(file);
-            Files.deleteIfExists(AtomicFileStore.backupOf(file));
-        } catch (IOException e) {
-            DebugLog.error("ClickGuiThemeStore: delete custom theme failed", e);
+        Path file = customFile(key);
+        if (file != null) {
+            try {
+                ConfigSerializer.discardPendingWrite(file);
+                Files.deleteIfExists(file);
+                Files.deleteIfExists(AtomicFileStore.backupOf(file));
+            } catch (IOException e) {
+                DebugLog.error("ClickGuiThemeStore: delete custom theme failed", e);
+            }
         }
         if (key.equals(currentId)) currentId = Themes.THEME_CLASSIC;
         rebuildMergedIndex();
@@ -252,7 +263,7 @@ final class ThemeStore {
     }
 
     private String loadCurrentId() {
-        String stateText = ConfigSerializer.readJsonRecovering(STATE_FILE);
+        String stateText = STATE_FILE == null ? null : ConfigSerializer.readJsonRecovering(STATE_FILE);
         if (stateText != null) {
             try {
                 JsonElement parsed = JsonParser.parseString(stateText);
@@ -264,7 +275,7 @@ final class ThemeStore {
                 DebugLog.error("ClickGuiThemeStore: state load failed", e);
             }
         }
-        if (Files.exists(LEGACY_FILE)) {
+        if (LEGACY_FILE != null && Files.exists(LEGACY_FILE)) {
             try {
                 JsonElement parsed = JsonParser.parseString(Files.readString(LEGACY_FILE));
                 if (parsed != null && parsed.isJsonObject()) {
@@ -279,7 +290,7 @@ final class ThemeStore {
 
     private void loadCustomThemes() {
         customThemes.clear();
-        if (!Files.isDirectory(CUSTOM_DIR)) return;
+        if (CUSTOM_DIR == null || !Files.isDirectory(CUSTOM_DIR)) return;
         try (var stream = Files.list(CUSTOM_DIR)) {
             stream.filter(path -> Files.isRegularFile(path) && path.getFileName().toString().endsWith(".json"))
                     .sorted()
@@ -304,7 +315,7 @@ final class ThemeStore {
     }
 
     private void migrateLegacyCustomThemes() {
-        if (!Files.exists(LEGACY_FILE)) return;
+        if (LEGACY_FILE == null || !Files.exists(LEGACY_FILE)) return;
         boolean changed = false;
         try {
             JsonElement parsed = JsonParser.parseString(Files.readString(LEGACY_FILE));
@@ -329,7 +340,7 @@ final class ThemeStore {
 
 
     private void retireLegacyFile() {
-        if (!Files.exists(LEGACY_FILE)) return;
+        if (LEGACY_FILE == null || !Files.exists(LEGACY_FILE)) return;
         try {
             Files.deleteIfExists(LEGACY_FILE);
             saveState();
@@ -451,17 +462,20 @@ final class ThemeStore {
     }
 
     private void saveState() {
+        if (STATE_FILE == null) return;
         JsonObject root = new JsonObject();
         root.addProperty("current", currentId);
         ConfigSerializer.requestJsonWrite(STATE_FILE, GSON.toJson(root) + "\n");
     }
 
     private void saveCustomFile(Themes.ThemeEntry entry) {
-        ConfigSerializer.requestJsonWrite(customFile(entry.getId()), GSON.toJson(entryToJson(entry)) + "\n");
+        Path file = customFile(entry.getId());
+        if (file == null) return;
+        ConfigSerializer.requestJsonWrite(file, GSON.toJson(entryToJson(entry)) + "\n");
     }
 
     private Path customFile(String id) {
-        return CUSTOM_DIR.resolve(ConfigProfileStorage.sanitizeFileName(id) + ".json");
+        return CUSTOM_DIR == null ? null : CUSTOM_DIR.resolve(ConfigProfileStorage.sanitizeFileName(id) + ".json");
     }
 
     static JsonObject entryToJson(Themes.ThemeEntry entry) {

@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.visuals;
+import combatant.client.config.CommonSetting;
 
 import combatant.client.render.engine.world.WorldRenderContributions;
 import net.minecraft.client.Minecraft;
@@ -20,7 +21,6 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
-import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
@@ -77,14 +77,8 @@ public class BlockHighlight extends Module implements WorldRenderContributions.T
                     "outline_color",
                     "#66FFFFFF"
             ), this::hasTargetGlow);
-    private final EnumValue<ColorMode> outlineColorMode =
-            visibleWhen(enumCommon(
-                    "outline_color_mode",
-                    "outline_color_mode",
-                    CommonSettingSchemas.RENDER_COLOR_MODE,
-                    ColorMode.STATIC,
-                    ColorMode.values()
-            ), this::hasTargetGlow);
+    @CommonSetting({"render.color_mode", "color_mode"}) private final EnumValue<ColorMode> outlineColorMode =
+            visibleWhen(enumSetting("outline_color_mode", "outline_color_mode", ColorMode.STATIC, ColorMode.values()), this::hasTargetGlow);
     private final RGBAColorValue outlineColor2 =
             visibleWhen(color(
                     "outline_color2",

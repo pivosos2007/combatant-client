@@ -7,6 +7,8 @@
 
 package combatant.client.features.module.modules.misc;
 
+import combatant.client.config.values.PickerMode;
+
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.ItemIdSetValue;
 import combatant.client.config.values.NumberValue;
@@ -19,6 +21,8 @@ import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.notification.NotificationChannels;
 import combatant.client.notification.ClientNotificationChannel;
 import combatant.client.notification.NotificationMessage;
+import combatant.client.util.player.inventory.InventoryActionKind;
+import combatant.client.util.player.inventory.InventorySwap;
 import combatant.client.util.server.AuctionMenuParser;
 import combatant.client.util.server.ServerContainerMenus;
 import combatant.client.util.text.ServerChat;
@@ -51,7 +55,7 @@ public final class OrderDropper extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final ItemIdSetValue items = itemList("orderDropperItems", "items", TextListSetting.PickerMode.ITEMS);
+    private final ItemIdSetValue items = itemList("orderDropperItems", "items", PickerMode.ITEMS);
     private final NumberValue<Integer> actionDelay = num("orderDropperDelay", "action_delay_ticks", 4, 1, 100);
     private final BooleanValue fulfill = bool("orderDropperFulfill", "fulfill_orders", false);
     private final StringValue orderCommand = text("orderDropperCommand", "order_command", "order");
@@ -88,6 +92,7 @@ public final class OrderDropper extends Module {
 
     @Override
     public void onDisable() {
+        InventorySwap.INSTANCE.cancelQueuedInventoryActions(this);
         if (handled > 0) NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(OrderDropper.class, NotificationMessage.Severity.INFO, I18n.get("notification.orderdropper.summary", handled)));
     }
 
@@ -181,14 +186,27 @@ public final class OrderDropper extends Module {
     /** Throws the first listed whole stack found in the given menu's inventory (or chest) slots. */
     private void dropFrom(AbstractContainerMenu menu, LocalPlayer player) {
         boolean chest = menu != player.inventoryMenu;
+        int expectedContainerId = menu.containerId;
         for (Slot slot : menu.slots) {
             boolean eligible = chest
                     ? ServerContainerMenus.isMenuSlot(slot)
                     : slot.container instanceof Inventory && slot.getContainerSlot() < MAIN_SLOTS;
             if (!eligible || !slot.hasItem() || !matches(slot.getItem())) continue;
-            handled += slot.getItem().getCount();
-            mc.gameMode.handleContainerInput(menu.containerId, slot.index, 1, ContainerInput.THROW, player);
-            nextActionTick = ticks + actionDelay.get();
+            int slotId = slot.index;
+            if (InventorySwap.INSTANCE.command(this, InventoryActionKind.INVENTORY_CLICK, () -> {
+                LocalPlayer currentPlayer = mc.player;
+                if (currentPlayer == null || currentPlayer.containerMenu == null) return;
+                AbstractContainerMenu currentMenu = currentPlayer.containerMenu;
+                if (currentMenu.containerId != expectedContainerId || slotId < 0 || slotId >= currentMenu.slots.size()) return;
+                Slot currentSlot = currentMenu.slots.get(slotId);
+                if (currentSlot == null || !currentSlot.hasItem() || !matches(currentSlot.getItem())) return;
+                int count = currentSlot.getItem().getCount();
+                if (InventorySwap.INSTANCE.throwSlot(slotId)) {
+                    handled += count;
+                }
+            })) {
+                nextActionTick = ticks + actionDelay.get();
+            }
             return;
         }
     }

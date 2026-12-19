@@ -7,78 +7,75 @@
 
 package combatant.client.features.gui.clickgui.settings;
 
-import combatant.client.config.SettingOwner;
+import combatant.client.config.values.ActionBind;
+import combatant.client.config.values.BindMode;
 import combatant.client.config.values.KeyBindValue;
-import combatant.client.input.CombatantInput;
 import combatant.client.features.gui.clickgui.sound.GuiSound;
 
-// TODO: Bind existing key configuration to UiKeybindField using Combatant input. Preserve clear, cancel, conflict and bind-mode semantics without a separate capture implementation.
+/**
+ * Presentation-only bind row. All registry sync lives in ActionBind;
+ * this presenter only renders and forwards capture results into the value.
+ */
 public class KeyBindSetting extends Setting {
 
-    private final KeyBindValue value;
+    private final ActionBind bind;
+    private final BindMode displayMode;
+    private final boolean moduleToggle;
     private final UiState ui = new UiState();
 
     public KeyBindSetting(KeyBindValue value) {
-        super(value.getName(), value);
-        this.value = value;
-
-        if (!value.isNone()) {
-            CombatantInput.bindings().bind(bindingName(), value.get());
-        }
+        this(value.getName(), new ActionBind(value, BindMode.PRESS), null, false);
     }
 
-    public KeyBindValue getValue() {
-        return value;
+    public KeyBindSetting(String id, KeyBindValue value, BindMode mode) {
+        this(id, new ActionBind(value, mode), mode, false);
     }
 
-    UiState ui() {
-        return ui;
+    public KeyBindSetting(String id, ActionBind bind) {
+        this(id, bind, bind.mode(), false);
     }
 
-    private String bindingName() {
-        return getParent() != null ? getParent().name() : value.getName();
+    public KeyBindSetting(String id, ActionBind bind, BindMode displayMode, boolean moduleToggle) {
+        super(id, bind.value());
+        this.bind = bind;
+        this.displayMode = displayMode;
+        this.moduleToggle = moduleToggle;
     }
 
-    @Override
-    public void setParent(SettingOwner owner) {
-        super.setParent(owner);
-        // re-register under module name once parent is known
-        CombatantInput.bindings().unbind(value.getName());
-        if (!value.isNone()) {
-            CombatantInput.bindings().bind(bindingName(), value.get());
-        }
-    }
+    public ActionBind bind() { return bind; }
+    public KeyBindValue getValue() { return bind.value(); }
+    public String get() { return bind.get(); }
+    public BindMode mode() { return displayMode; }
+    UiState ui() { return ui; }
 
-    public void setKeyByName(String name) {
-        value.set(name);
-        CombatantInput.bindings().unbind(bindingName());
-        if (!value.isNone()) {
-            CombatantInput.bindings().bind(bindingName(), name);
-        }
+    public combatant.client.config.model.MutationResult setKeyByName(String name) {
+        return bind.set(name);
     }
 
     @Override
     public String getTranslationKey() {
-        return "setting.module.bind";
+        return moduleToggle ? "setting.module.bind" : super.getTranslationKey();
     }
-    // ========================== CONFIG ============================ //
+
+    @Override
+    protected String getTranslationId() {
+        return bind.value().getName();
+    }
 
     @Override
     public Object save() {
-        return value.toJson();
+        return bind.value().toJson();
     }
 
     @Override
     public void load(Object o) {
-        value.fromJson(o);
-
-        CombatantInput.bindings().unbind(bindingName());
-
-        if (!value.isNone())
-            CombatantInput.bindings().bind(bindingName(), value.get());
+        bind.value().fromJson(o);
     }
 
-    // =============================== UI ================================ //
+    @Override
+    public void refreshFromValue() {
+        // ActionBind subscription syncs the registry; nothing to do here.
+    }
 
     @Override
     public void render(float x, float y, float w, float mx, float my) {
@@ -96,25 +93,24 @@ public class KeyBindSetting extends Setting {
     }
 
     public void onKeySelected(String comboString) {
-        String previous = value.get();
-        boolean wasBound = previous != null && !previous.equalsIgnoreCase("NONE");
-        CombatantInput.bindings().unbind(bindingName());
-
+        boolean wasBound = !bind.value().isNone();
+        combatant.client.config.model.MutationResult result;
         if (comboString == null || comboString.equalsIgnoreCase("NONE")) {
-            value.set("NONE");
-            GuiSound.BINDING_NULL.feedback();
+            result = bind.set("NONE");
+            if (result.isApplied()) GuiSound.BINDING_NULL.feedback();
         } else {
-            value.set(comboString.toUpperCase());
-            CombatantInput.bindings().bind(bindingName(), comboString);
-            if (wasBound) {
-                GuiSound.BIND_RESET.feedback();
-            } else {
-                GuiSound.BINDING.feedback();
+            result = bind.set(comboString);
+            if (result.isApplied()) {
+                if (wasBound) {
+                    GuiSound.BIND_RESET.feedback();
+                } else {
+                    GuiSound.BINDING.feedback();
+                }
             }
         }
 
         ui.waiting = false;
-        if (getParent() != null) getParent().saveConfig();
+        if (result.isApplied() && getParent() != null) getParent().saveConfig();
     }
 
     static final class UiState {
@@ -132,8 +128,9 @@ public class KeyBindSetting extends Setting {
         String[] layoutLines = new String[]{""};
         float layoutLineH = 0f;
         float layoutLabelY = 0f;
+        float layoutMarkerY = 0f;
         float layoutBoxY = 0f;
-        float layoutRowH = 46f;
+        float layoutRowH = 54f;
         float layoutBoxW = 36f;
         float layoutTextW = 0f;
     }

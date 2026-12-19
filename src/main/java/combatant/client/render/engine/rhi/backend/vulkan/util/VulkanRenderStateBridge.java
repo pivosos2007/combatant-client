@@ -25,6 +25,37 @@ import static org.lwjgl.vulkan.VK12.*;
 public enum VulkanRenderStateBridge {
     ;
 
+    public enum StencilMode {
+        DISABLED,
+        WRITE,
+        RESTORE,
+        TEST
+    }
+
+    public static boolean forceDisableStencil() {
+        return runtimeStencilDisabled;
+    }
+
+    public static String stencilDisableReason() {
+        return runtimeStencilDisableReason;
+    }
+
+    public static void disableStencilAfterFailure(String reason, Throwable t) {
+        runtimeStencilDisabled = true;
+        runtimeStencilDisableReason = reason == null ? "runtime-failure" : reason;
+        stencilMode = StencilMode.DISABLED;
+        stencilReference = 0;
+        stencilCompareReference = 0;
+        stencilClearRequested = false;
+        currentRenderPassStencilAttachment = false;
+        String key = runtimeStencilDisableReason + "|" + (t == null ? "null" : t.getClass().getSimpleName());
+        DebugLog.errorOnChange("shapeclip.vulkan.disabled.after.failure", key,
+                "[ShapeClip/Vulkan] disabling stencil after failure: reason=%s error=%s: %s",
+                runtimeStencilDisableReason,
+                t == null ? "none" : t.getClass().getSimpleName(),
+                t == null ? "" : t.getMessage());
+    }
+
     public static boolean forceDisableMsaa() {
         return runtimeMsaaDisabled;
     }
@@ -49,6 +80,13 @@ public enum VulkanRenderStateBridge {
     private static volatile int currentRenderPassSamples = 1;
     private static volatile boolean runtimeMsaaDisabled;
     private static volatile String runtimeMsaaDisableReason = "none";
+    private static volatile StencilMode stencilMode = StencilMode.DISABLED;
+    private static volatile int stencilReference;
+    private static volatile int stencilCompareReference;
+    private static volatile boolean stencilClearRequested;
+    private static volatile boolean currentRenderPassStencilAttachment;
+    private static volatile boolean runtimeStencilDisabled;
+    private static volatile String runtimeStencilDisableReason = "none";
     private static volatile int supportedFramebufferSampleCounts = VK_SAMPLE_COUNT_1_BIT;
     private static volatile int supportedDepthResolveModes;
     private static volatile boolean independentResolveNone;
@@ -61,6 +99,13 @@ public enum VulkanRenderStateBridge {
         vulkanBackendActive = active;
         if (!active) {
             currentRenderPassSamples = 1;
+            stencilMode = StencilMode.DISABLED;
+            stencilReference = 0;
+            stencilCompareReference = 0;
+            stencilClearRequested = false;
+            currentRenderPassStencilAttachment = false;
+            runtimeStencilDisabled = false;
+            runtimeStencilDisableReason = "none";
             runtimeMsaaDisabled = false;
             runtimeMsaaDisableReason = "none";
         }
@@ -169,10 +214,12 @@ public enum VulkanRenderStateBridge {
         if (!vulkanBackendActive) return;
         int samples = validateAndGetSamples(descriptor);
         currentRenderPassSamples = samples;
+        currentRenderPassStencilAttachment = !forceDisableStencil() && stencilAttachmentRequiredForNextPass();
     }
 
     public static void endRenderPass() {
         currentRenderPassSamples = 1;
+        currentRenderPassStencilAttachment = false;
     }
 
     public static int samplesFor(@Nullable RenderPassDescriptor descriptor) {
@@ -223,6 +270,72 @@ public enum VulkanRenderStateBridge {
             return Math.max(1, texture.combatant$getSamples());
         }
         return 1;
+    }
+
+    public static void setStencilMode(StencilMode mode, int reference, int compareReference) {
+        if (forceDisableStencil()) {
+            stencilMode = StencilMode.DISABLED;
+            stencilReference = 0;
+            stencilCompareReference = 0;
+            stencilClearRequested = false;
+            currentRenderPassStencilAttachment = false;
+            return;
+        }
+        stencilMode = mode == null ? StencilMode.DISABLED : mode;
+        stencilReference = clampStencilReference(reference);
+        stencilCompareReference = clampStencilReference(compareReference);
+    }
+
+    public static void requestStencilClear() {
+        if (forceDisableStencil()) return;
+        stencilClearRequested = true;
+    }
+
+    public static boolean consumeStencilClearRequested() {
+        if (forceDisableStencil()) {
+            stencilClearRequested = false;
+            return false;
+        }
+        boolean requested = stencilClearRequested;
+        stencilClearRequested = false;
+        return requested;
+    }
+
+    private static boolean stencilAttachmentRequiredForNextPass() {
+        if (forceDisableStencil()) return false;
+        return stencilMode != StencilMode.DISABLED || stencilClearRequested;
+    }
+
+    public static boolean currentRenderPassNeedsStencilAttachment() {
+        return vulkanBackendActive && !forceDisableStencil() && currentRenderPassStencilAttachment;
+    }
+
+    public static void markCurrentRenderPassStencilAttachment(boolean attached) {
+        currentRenderPassStencilAttachment = vulkanBackendActive && !forceDisableStencil() && attached;
+    }
+
+    public static boolean currentRenderPassHasStencilAttachment() {
+        return vulkanBackendActive && !forceDisableStencil() && currentRenderPassStencilAttachment;
+    }
+
+    public static StencilMode stencilMode() {
+        return stencilMode;
+    }
+
+    public static int stencilReference() {
+        return stencilReference;
+    }
+
+    public static int stencilCompareReference() {
+        return stencilCompareReference;
+    }
+
+    public static int dynamicStencilReference() {
+        return stencilCompareReference;
+    }
+
+    private static int clampStencilReference(int value) {
+        return Math.max(0, Math.min(255, value));
     }
 
 }

@@ -55,7 +55,7 @@ public class PvpCooldowns extends Module {
     );
     private final BooleanValue blockDisconnect = bool("pvpcd_block_disconnect", "block_disconnect", true);
 
-    private final BooleanMapValue stateSources = group(
+    private final BooleanGroupValue stateSources = group(
             "pvpcd_state_sources",
             "state_sources",
             defaultStateSources()
@@ -64,56 +64,56 @@ public class PvpCooldowns extends Module {
     private final SetValue chatGivePatterns = visibleWhen(textList(
             "pvpcd_chat_give_patterns",
             "chat_give_patterns",
-            TextListSetting.PickerMode.TEXT,
+            PickerMode.TEXT,
             PvpChatParser.defaultGivePatterns()
     ), () -> sourceEnabled("chat") || sourceEnabled("game_message"));
 
     private final SetValue chatReceivePatterns = visibleWhen(textList(
             "pvpcd_chat_receive_patterns",
             "chat_receive_patterns",
-            TextListSetting.PickerMode.TEXT,
+            PickerMode.TEXT,
             PvpChatParser.defaultReceivePatterns()
     ), () -> sourceEnabled("chat") || sourceEnabled("game_message"));
 
     private final SetValue chatActivePatterns = visibleWhen(textList(
             "pvpcd_chat_active_patterns",
             "chat_active_patterns",
-            TextListSetting.PickerMode.TEXT,
+            PickerMode.TEXT,
             PvpChatParser.defaultActivePatterns()
     ), () -> sourceEnabled("chat") || sourceEnabled("game_message"));
 
     private final SetValue chatExitPatterns = visibleWhen(textList(
             "pvpcd_chat_exit_patterns",
             "chat_exit_patterns",
-            TextListSetting.PickerMode.TEXT,
+            PickerMode.TEXT,
             PvpChatParser.defaultExitPatterns()
     ), () -> sourceEnabled("chat") || sourceEnabled("game_message"));
 
     private final SetValue overlayActivePatterns = visibleWhen(textList(
             "pvpcd_overlay_active_patterns",
             "overlay_active_patterns",
-            TextListSetting.PickerMode.TEXT,
+            PickerMode.TEXT,
             PvpOverlayParser.defaultActivePatterns()
     ), () -> sourceEnabled("overlay"));
 
     private final SetValue overlayExitPatterns = visibleWhen(textList(
             "pvpcd_overlay_exit_patterns",
             "overlay_exit_patterns",
-            TextListSetting.PickerMode.TEXT,
+            PickerMode.TEXT,
             PvpOverlayParser.defaultExitPatterns()
     ), () -> sourceEnabled("overlay"));
 
     private final SetValue tabActivePatterns = visibleWhen(textList(
             "pvpcd_tab_active_patterns",
             "tab_active_patterns",
-            TextListSetting.PickerMode.TEXT,
+            PickerMode.TEXT,
             PvpOverlayParser.defaultActivePatterns()
     ), () -> sourceEnabled("tab"));
 
     private final SetValue tabExitPatterns = visibleWhen(textList(
             "pvpcd_tab_exit_patterns",
             "tab_exit_patterns",
-            TextListSetting.PickerMode.TEXT,
+            PickerMode.TEXT,
             PvpOverlayParser.defaultExitPatterns()
     ), () -> sourceEnabled("tab"));
 
@@ -135,13 +135,8 @@ public class PvpCooldowns extends Module {
         setting(SettingDef.cooldownRules("cooldown_rules", itemRules).visibleWhen(localRulesEnabled::get));
     }
 
-    private static Map<String, Boolean> defaultStateSources() {
-        Map<String, Boolean> defaults = new LinkedHashMap<>();
-        defaults.put("chat", true);
-        defaults.put("game_message", true);
-        defaults.put("overlay", true);
-        defaults.put("tab", true);
-        return defaults;
+    private static List<BooleanGroupValue.Member> defaultStateSources() {
+        return List.of(BooleanGroupValue.Member.of("chat", true), BooleanGroupValue.Member.of("game_message", true), BooleanGroupValue.Member.of("overlay", true), BooleanGroupValue.Member.of("tab", true));
     }
 
     private static Map<String, ItemCooldownRulesValue.Rule> defaultItemRules() {

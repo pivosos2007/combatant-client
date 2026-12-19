@@ -13,6 +13,8 @@
 
 package combatant.client.features.module.modules.movement;
 
+import combatant.client.config.values.PickerMode;
+
 import combatant.client.util.screen.ClientScreen;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -25,13 +27,14 @@ import net.minecraft.network.protocol.game.ClientboundContainerClosePacket;
 import net.minecraft.network.protocol.game.ServerboundContainerClickPacket;
 import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
 import net.minecraft.world.entity.player.Input;
-import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.player.XCarry;
+import combatant.client.util.player.inventory.InventorySwap;
 import combatant.client.util.player.inventory.PacketWindow;
 import net.minecraft.world.inventory.InventoryMenu;
 import combatant.client.config.values.BooleanValue;
+import combatant.client.config.values.BooleanGroupValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.SetValue;
 import combatant.client.events.EventHandler;
@@ -70,6 +73,7 @@ public class InventoryMove extends Module {
 
     private static final long STOP_TIMEOUT_MS = 100L;
     private static final long RESUME_DELAY_MS = 40L;
+    private static final int MAX_HELD_CLICKS = 32;
     private static final String TOGGLE_JUMP = "Jump";
     private static final String TOGGLE_SNEAK = "Sneak";
     private static final String TOGGLE_SPRINT = "Sprint";
@@ -78,13 +82,13 @@ public class InventoryMove extends Module {
     private final BooleanValue cancelServerClose =
             visibleWhen(bool("cancel_server_close", true), () -> mode.get() == Mode.GRIM);
     private final BooleanValue textFieldDisablesMovement = bool("text_fields_disable", true);
-    private final BooleanMapValue movementToggles = group("movement_toggles", defaultMovementToggles());
+    private final BooleanGroupValue movementToggles = group("movement_toggles", defaultMovementToggles());
     // A false section entry disables movement; Map and Schematics default to false.
-    private final BooleanMapValue clickGuiSections = group("clickgui_sections", defaultClickGuiSections());
+    private final BooleanGroupValue clickGuiSections = group("clickgui_sections", defaultClickGuiSections());
     private final SetValue allowedScreens =
-            textList("allowed_screens", "allowed_screens", TextListSetting.PickerMode.SCREENS_WITHOUT_CLICK_GUI, defaultAllowedScreens());
+            textList("allowed_screens", "allowed_screens", PickerMode.SCREENS_WITHOUT_CLICK_GUI, defaultAllowedScreens());
     private final SetValue blockedScreens =
-            textList("blocked_screens", "blocked_screens", TextListSetting.PickerMode.SCREENS_WITHOUT_CLICK_GUI, defaultBlockedScreens());
+            textList("blocked_screens", "blocked_screens", PickerMode.SCREENS_WITHOUT_CLICK_GUI, defaultBlockedScreens());
     private final NumberValue<Integer> screenSlowdown = num("screen_slowdown", "screen_slowdown", 0, 0, 90);
     private final List<ServerboundContainerClickPacket> heldPackets = new ArrayList<>();
     private GrimPhase grimPhase = GrimPhase.IDLE;
@@ -94,6 +98,7 @@ public class InventoryMove extends Module {
     private boolean allowClosePacket = false;
     private boolean movementBlocked = false;
     private boolean closeOnMove = false;
+    private boolean suppressedServerClose = false;
 
     /**
      * Movement multiplier applied while a screen that allows movement is open (1.0 = untouched). Vanilla slows
@@ -115,22 +120,20 @@ public class InventoryMove extends Module {
         return screens;
     }
 
-    private static java.util.Map<String, Boolean> defaultClickGuiSections() {
-        java.util.LinkedHashMap<String, Boolean> choices = new java.util.LinkedHashMap<>();
-        choices.put("Modules", true);
-        choices.put("Settings", true);
-        choices.put("Map", false);
-        choices.put("Schematics", false);
-        choices.put("Litematica", false);
-        return choices;
+    private static java.util.List<BooleanGroupValue.Member> defaultClickGuiSections() {
+        return java.util.List.of(
+                BooleanGroupValue.Member.of("Modules", true),
+                BooleanGroupValue.Member.of("Settings", true),
+                BooleanGroupValue.Member.of("Map", false),
+                BooleanGroupValue.Member.of("Schematics", false),
+                BooleanGroupValue.Member.of("Litematica", false));
     }
 
-    private static java.util.Map<String, Boolean> defaultMovementToggles() {
-        java.util.LinkedHashMap<String, Boolean> toggles = new java.util.LinkedHashMap<>();
-        toggles.put(TOGGLE_JUMP, true);
-        toggles.put(TOGGLE_SNEAK, true);
-        toggles.put(TOGGLE_SPRINT, true);
-        return toggles;
+    private static java.util.List<BooleanGroupValue.Member> defaultMovementToggles() {
+        return java.util.List.of(
+                BooleanGroupValue.Member.of(TOGGLE_JUMP, true),
+                BooleanGroupValue.Member.of(TOGGLE_SNEAK, true),
+                BooleanGroupValue.Member.of(TOGGLE_SPRINT, true));
     }
 
     private static Set<String> defaultBlockedScreens() {
@@ -163,7 +166,17 @@ public class InventoryMove extends Module {
             ScreenCatalog.registerSeen(ClientScreen.current());
         }
 
-        if (mc.player == null) return;
+        if (mc.player == null) {
+            // Nothing to replay into; a stale click flushed after a rejoin is rejected by the server
+            // after the client already applied it, so drop the session state instead of holding it.
+            heldPackets.clear();
+            resetGrimState();
+            return;
+        }
+
+        if (ClientScreen.current() == null) {
+            suppressedServerClose = false;
+        }
 
         if (mode.get() == Mode.NORMAL) {
             tickNormal();
@@ -258,6 +271,11 @@ public class InventoryMove extends Module {
         Packet<?> packet = event.getPacket();
         if (packet instanceof ClientboundContainerClosePacket close && close.getContainerId() == 0) {
             event.cancel();
+            // The server ended this session. Held clicks can never be replayed successfully, and
+            // dropping them leaves the already-applied client changes as ghost items, so send them
+            // now and stop buffering until the screen is opened again.
+            suppressedServerClose = true;
+            flushHeldPackets();
         }
     }
 
@@ -397,7 +415,16 @@ public class InventoryMove extends Module {
                 && grimPhase != GrimPhase.CLOSING;
     }
 
+    public boolean hasHeldClicks() {
+        return !heldPackets.isEmpty();
+    }
+
     private boolean shouldBufferClickPacket(ServerboundContainerClickPacket packet) {
+        // Never buffer automated InventorySwap clicks — doing so desyncs sentWindowClicks and causes ghost items.
+        if (InventorySwap.INSTANCE.isInternalSwap()) return false;
+        // Buffering is only safe while the server still owns this session and the replay stays
+        // bounded; otherwise the click is sent so the server can reject it and resync the client.
+        if (suppressedServerClose || heldPackets.size() >= MAX_HELD_CLICKS) return false;
         return shouldManageCurrentHandledScreen()
                 && packet.containerId() == syncId(ClientScreen.current())
                 && (!heldPackets.isEmpty() || hasGrimInventoryMovementRisk() || grimPhase == GrimPhase.STOPPING);
@@ -458,6 +485,9 @@ public class InventoryMove extends Module {
     }
 
     private void resetGrimState() {
+        // Clicks in the buffer were already applied client-side; dropping them silently leaves
+        // ghost items, so they are sent before the state is cleared.
+        flushHeldPackets();
         heldPackets.clear();
         grimPhase = GrimPhase.IDLE;
         phaseStartedAt = 0L;
@@ -466,6 +496,7 @@ public class InventoryMove extends Module {
         allowClosePacket = false;
         movementBlocked = false;
         closeOnMove = false;
+        suppressedServerClose = false;
     }
 
     private void applyMovementForCurrentScreen(boolean canMove) {

@@ -12,6 +12,8 @@
  */
 
 package combatant.client.features.module.modules.movement;
+import combatant.client.config.values.BooleanGroupValue;
+import combatant.client.config.CommonSetting;
 
 import combatant.client.events.impl.*;
 import combatant.client.util.screen.ClientScreen;
@@ -28,6 +30,7 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.network.Connection;
 import net.minecraft.network.PacketListener;
 import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.common.ClientboundKeepAlivePacket;
 import net.minecraft.network.protocol.common.ClientboundPingPacket;
 import net.minecraft.network.protocol.common.ServerboundPongPacket;
 import net.minecraft.network.protocol.game.*;
@@ -47,8 +50,6 @@ import net.minecraft.world.level.block.*;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
-import combatant.client.config.common.CommonSettingSchemas;
-import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
@@ -103,8 +104,8 @@ public final class Velocity extends Module {
     private static final String VULCAN_EXEMPT_SWEET_BERRIES = "sweet_berries";
     private static final String VULCAN_EXEMPT_NETHERITE_ARMOR = "netherite_armor";
     private final Minecraft mc = Minecraft.getInstance();
-    private final EnumValue<Mode> mode =
-            enumCommon("velocityMode", "velocity_mode", CommonSettingSchemas.VELOCITY_MODE, Mode.MODIFY, Mode.values());
+    @CommonSetting({"velocity_mode", "mode"}) private final EnumValue<Mode> mode =
+            enumSetting("velocityMode", "velocity_mode", Mode.MODIFY, Mode.values());
     private final NumberValue<Integer> delay = visibleWhen(num("velocityDelay", "delay", 0, 0, 40), this::supportsIncomingVelocity);
     private final NumberValue<Integer> pauseOnFlag = num("velocityPauseOnFlag", "pause_on_flag", 0, 0, 20);
     private final NumberValue<Float> modifyHorizontal = visibleWhen(num("velocityModifyHorizontal", "modify_horizontal", 0.0f, -1.0f, 1.0f), () -> mode.get() == Mode.MODIFY);
@@ -131,7 +132,6 @@ public final class Velocity extends Module {
     private final BooleanValue lagJumpReset = visibleWhen(bool("velocityLagJumpReset", "lag_jump_reset", false), () -> mode.get() == Mode.LAG);
     private final NumberValue<Float> dexlandHReduce = visibleWhen(num("velocityDexlandHReduce", "dexland_h_reduce", 0.3f, 0.0f, 1.0f), () -> mode.get() == Mode.DEXLAND);
     private final NumberValue<Integer> dexlandAttacksToWork = visibleWhen(num("velocityDexlandAttacksToWork", "dexland_attacks_to_work", 4, 1, 10), () -> mode.get() == Mode.DEXLAND);
-    private final BooleanValue grim2344AlternativeBypass = visibleWhen(bool("velocityGrim2344AlternativeBypass", "grim2344_alternative_bypass", true), () -> mode.get() == Mode.GRIM_2344);
     private final NumberValue<Float> aacReduce = visibleWhen(num("velocityAACReduce", "aac_reduce", 0.62f, 0.0f, 1.0f), () -> mode.get() == Mode.AAC_442);
     private final BooleanValue intaveReduceOnAttack = visibleWhen(bool("velocityIntaveReduceOnAttack", "intave_reduce_on_attack", true), () -> mode.get() == Mode.INTAVE);
     private final NumberValue<Float> intaveReduceFactor = visibleWhen(num("velocityIntaveReduceFactor", "intave_reduce_factor", 0.6f, 0.6f, 1.0f), () -> mode.get() == Mode.INTAVE);
@@ -143,7 +143,7 @@ public final class Velocity extends Module {
     private final BooleanValue intaveRandomize = visibleWhen(bool("velocityIntaveRandomize", "intave_randomize", false), () -> mode.get() == Mode.INTAVE);
     private final NumberValue<Integer> intaveRandomDelayTicks = visibleWhen(num("velocityIntaveRandomDelayTicks", "intave_random_delay_ticks", 5, 0, 10), () -> mode.get() == Mode.INTAVE);
     private final NumberValue<Float> vulcan297ExemptRatio = visibleWhen(num("velocityVulcan297ExemptRatio", "vulcan297_exempt_ratio", 0.0f, 0.0f, 1.0f), this::isVulcan297Mode);
-    private final BooleanMapValue vulcan297Exempts = visibleWhen(group("velocityVulcan297Exempts", "vulcan297_exempts", vulcan297ExemptDefaults()), this::isVulcan297Mode);
+    private final BooleanGroupValue vulcan297Exempts = visibleWhen(group("velocityVulcan297Exempts", "vulcan297_exempts", vulcan297ExemptDefaults()), this::isVulcan297Mode);
     private final Queue<DelayedPacket> delayedPackets = new ArrayDeque<>();
     private Connection delayedConnection;
     private int pause;
@@ -175,26 +175,11 @@ public final class Velocity extends Module {
     private int intaveDelayCounter;
     private int vulcan297WindBurstPendingTicks;
     private int vulcan297WindBurstProtectTicks;
+    private int grim2371DelayTicks;
+    private static final int GRIM_2371_MAX_DELAY_TICKS = 5;
 
-    private static Map<String, Boolean> vulcan297ExemptDefaults() {
-        Map<String, Boolean> defaults = new LinkedHashMap<>();
-        defaults.put(VULCAN_EXEMPT_LIQUID, true);
-        defaults.put(VULCAN_EXEMPT_FROZEN, true);
-        defaults.put(VULCAN_EXEMPT_FALL_DAMAGE, true);
-        defaults.put(VULCAN_EXEMPT_WEB, true);
-        defaults.put(VULCAN_EXEMPT_VOID, true);
-        defaults.put(VULCAN_EXEMPT_SLOW_FALLING, true);
-        defaults.put(VULCAN_EXEMPT_TRAPDOOR, true);
-        defaults.put(VULCAN_EXEMPT_SOUL_SAND, true);
-        defaults.put(VULCAN_EXEMPT_SLIME, true);
-        defaults.put(VULCAN_EXEMPT_FLIGHT, true);
-        defaults.put(VULCAN_EXEMPT_VEHICLE, true);
-        defaults.put(VULCAN_EXEMPT_ELYTRA, true);
-        defaults.put(VULCAN_EXEMPT_FENCE, true);
-        defaults.put(VULCAN_EXEMPT_WALL, true);
-        defaults.put(VULCAN_EXEMPT_SWEET_BERRIES, true);
-        defaults.put(VULCAN_EXEMPT_NETHERITE_ARMOR, true);
-        return defaults;
+    private static List<BooleanGroupValue.Member> vulcan297ExemptDefaults() {
+        return List.of(BooleanGroupValue.Member.of(VULCAN_EXEMPT_LIQUID, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_FROZEN, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_FALL_DAMAGE, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_WEB, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_VOID, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_SLOW_FALLING, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_TRAPDOOR, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_SOUL_SAND, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_SLIME, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_FLIGHT, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_VEHICLE, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_ELYTRA, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_FENCE, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_WALL, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_SWEET_BERRIES, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_NETHERITE_ARMOR, true));
     }
 
     @Override
@@ -205,6 +190,7 @@ public final class Velocity extends Module {
     @Override
     public void onDisable() {
         BlinkManager.INSTANCE.flush(TransferOrigin.INCOMING);
+        flushDelayedPackets();
         resetState();
     }
 
@@ -257,7 +243,8 @@ public final class Velocity extends Module {
         if (mode.get() == Mode.LAG
                 && lagShouldLag
                 && event.getOrigin() == TransferOrigin.INCOMING
-                && !(event.getPacket() instanceof ClientboundPingPacket)) {
+                && !(event.getPacket() instanceof ClientboundPingPacket)
+                && !(event.getPacket() instanceof ClientboundKeepAlivePacket)) {
             event.setAction(BlinkManager.Action.QUEUE);
             return;
         }
@@ -265,7 +252,9 @@ public final class Velocity extends Module {
         if (mode.get() == Mode.GRIM_2371
                 && !grim2371WaitForUpdate
                 && grim2371Delay
-                && event.getOrigin() == TransferOrigin.INCOMING) {
+                && event.getOrigin() == TransferOrigin.INCOMING
+                && !(event.getPacket() instanceof ClientboundPingPacket)
+                && !(event.getPacket() instanceof ClientboundKeepAlivePacket)) {
             event.setAction(BlinkManager.Action.QUEUE);
         }
     }
@@ -615,6 +604,7 @@ public final class Velocity extends Module {
 
         if (grim2371HitResult != null) {
             grim2371Delay = false;
+            grim2371DelayTicks = 0;
             BlinkManager.INSTANCE.flush(TransferOrigin.INCOMING);
 
             if (mc.gameMode != null) {
@@ -634,6 +624,15 @@ public final class Velocity extends Module {
             grim2371WaitForUpdate = true;
             grim2371HitResult = null;
             grim2371NeedClick = false;
+        } else if (grim2371Delay) {
+            if (++grim2371DelayTicks > GRIM_2371_MAX_DELAY_TICKS) {
+                grim2371Delay = false;
+                grim2371DelayTicks = 0;
+                grim2371NeedClick = false;
+                BlinkManager.INSTANCE.flush(TransferOrigin.INCOMING);
+            }
+        } else {
+            grim2371DelayTicks = 0;
         }
 
         if (grim2371WaitForUpdate && ++grim2371FreezeTicks > 20) {
@@ -652,10 +651,7 @@ public final class Velocity extends Module {
 
         if (isLocalPlayerVelocity(packet) && grim2344CanCancel) {
             event.cancel();
-            int repeats = grim2344AlternativeBypass.get() ? 4 : 1;
-            for (int i = 0; i < repeats; i++) {
-                sendFullMovePacket(player());
-            }
+            sendFullMovePacket(player());
             sendStopDestroyBlock(player());
             grim2344CanCancel = false;
         }
@@ -856,6 +852,26 @@ public final class Velocity extends Module {
         return velocity.x == 0.0 && velocity.y == 0.0 && velocity.z == 0.0;
     }
 
+    // Delayed packets were already received from the server; dropping them on disable would leave
+    // the server's motion state applied to a player that never saw it. Deliver them like processDelayedPackets does.
+    private void flushDelayedPackets() {
+        Connection current = mc.getConnection() != null ? mc.getConnection().getConnection() : null;
+        if (mc.player == null || mc.level == null || current == null || current != delayedConnection) {
+            delayedPackets.clear();
+            delayedConnection = null;
+            return;
+        }
+        DelayedPacket delayed;
+        while ((delayed = delayedPackets.poll()) != null) {
+            PacketEvent.Receive packetEvent = new PacketEvent.Receive(delayed.packet, false);
+            Events.BUS.post(packetEvent);
+            if (!packetEvent.isCancelled()) {
+                handleIncomingPacket(delayed.packet);
+            }
+        }
+        delayedConnection = null;
+    }
+
     private void processDelayedPackets() {
         Connection current = mc.getConnection() != null ? mc.getConnection().getConnection() : null;
         if (mc.player == null || mc.level == null || current == null || current != delayedConnection) {
@@ -1041,6 +1057,7 @@ public final class Velocity extends Module {
         dexlandCount = 0;
         grim2371CancelNextVelocity = false;
         grim2371Delay = false;
+        grim2371DelayTicks = 0;
         grim2371NeedClick = false;
         grim2371WaitForPing = false;
         grim2371WaitForUpdate = false;
@@ -1075,6 +1092,10 @@ public final class Velocity extends Module {
         VULCAN_297("vulcan_297");
 
         private final String id;
+    @Override
+    public String id() {
+        return id;
+    }
     }
 
     private enum Filter {

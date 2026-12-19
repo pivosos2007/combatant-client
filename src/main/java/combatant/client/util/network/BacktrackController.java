@@ -87,12 +87,16 @@ public final class BacktrackController {
     }
 
     private static LivingEntity findEnemy(Minecraft mc, double minRange, double maxRange) {
-        if (mc == null || mc.level == null || mc.player == null) {
+        if (mc == null || mc.level == null || mc.player == null
+                || !Double.isFinite(minRange) || !Double.isFinite(maxRange)) {
             return null;
         }
 
         double safeMin = Math.max(0.0, Math.min(minRange, maxRange));
         double safeMax = Math.max(safeMin, Math.max(minRange, maxRange));
+        if (!Double.isFinite(safeMax)) {
+            return null;
+        }
         AABB searchBox = mc.player.getBoundingBox().inflate(safeMax);
         double minRangeSq = safeMin * safeMin;
         double maxRangeSq = safeMax * safeMax;
@@ -101,7 +105,7 @@ public final class BacktrackController {
         double bestDist = Double.MAX_VALUE;
         for (Entity entity : mc.level.getEntities(mc.player, searchBox, e -> e instanceof LivingEntity)) {
             LivingEntity living = (LivingEntity) entity;
-            if (!TargetingUtil.isValidCombatTarget(living)) {
+            if (!TargetingUtil.isHostileCombatCandidate(living)) {
                 continue;
             }
 
@@ -119,15 +123,21 @@ public final class BacktrackController {
         if (mc == null || mc.player == null || entity == null || position == null) {
             return Double.MAX_VALUE;
         }
+        Vec3 entityPos = entity.position();
+        if (entityPos == null
+                || !Double.isFinite(position.x) || !Double.isFinite(position.y) || !Double.isFinite(position.z)
+                || !Double.isFinite(entityPos.x) || !Double.isFinite(entityPos.y) || !Double.isFinite(entityPos.z)) {
+            return Double.MAX_VALUE;
+        }
 
-        AABB movedBox = entity.getBoundingBox().move(position.subtract(entity.position()));
+        AABB movedBox = entity.getBoundingBox().move(position.subtract(entityPos));
         return TargetingUtil.distanceToBoxSq(mc.player.getEyePosition(), movedBox);
     }
 
-    private static int randomBetween(int a, int b) {
-        int min = Math.max(0, Math.min(a, b));
-        int max = Math.max(min, Math.max(a, b));
-        return ThreadLocalRandom.current().nextInt(min, max + 1);
+    static int randomBetween(int a, int b) {
+        long min = Math.max(0L, Math.min((long) a, (long) b));
+        long max = Math.max(min, Math.max((long) a, (long) b));
+        return (int) Math.min(Integer.MAX_VALUE, ThreadLocalRandom.current().nextLong(min, max + 1L));
     }
 
     public boolean isEnabled() {
@@ -231,6 +241,14 @@ public final class BacktrackController {
             } else if (target != null || hasQueuedIncoming()) {
                 clear(true);
             }
+        } else if (target != null) {
+            if (!(target instanceof LivingEntity living)
+                    || target.isRemoved()
+                    || !living.isAlive()
+                    || living.level() != mc.level
+                    || !TargetingUtil.isHostileCombatCandidate(living)) {
+                clear(true);
+            }
         }
 
         boolean hadQueuedIncoming = hasQueuedIncoming();
@@ -287,11 +305,16 @@ public final class BacktrackController {
             return;
         }
 
-        Vec3 nextTargetPos = getPacketTargetPosition(packet, currentTarget);
+        Vec3 nextTargetPos = peekPacketTargetPosition(packet, currentTarget);
         if (nextTargetPos == null) {
             event.setAction(BlinkManager.Action.PASS);
             return;
         }
+
+        // Advance the delta base on every consumed peek, including FLUSH: the
+        // packet moves the entity to nextTargetPos either way, and the next
+        // relative delta must decode from there.
+        delayedPosition.setBase(nextTargetPos);
 
         if (boxedDistanceSq(currentTarget, nextTargetPos) < boxedDistanceSq(currentTarget, currentTarget.position())) {
             event.setAction(BlinkManager.Action.FLUSH);
@@ -309,6 +332,11 @@ public final class BacktrackController {
         if (handlePackets && !clearOnly) {
             BlinkManager.INSTANCE.flush(TransferOrigin.INCOMING);
         } else if (clearOnly) {
+            BlinkManager.INSTANCE.flush(snapshot ->
+                    snapshot.origin() == TransferOrigin.INCOMING
+                            && (snapshot.packet() instanceof ClientboundPingPacket
+                            || snapshot.packet() instanceof ClientboundKeepAlivePacket)
+            );
             BlinkManager.INSTANCE.getPacketQueue().removeIf(snapshot -> snapshot.origin() == TransferOrigin.INCOMING);
         }
 
@@ -346,13 +374,25 @@ public final class BacktrackController {
 
     private boolean shouldBacktrack(LivingEntity entity) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc == null || mc.player == null || !TargetingUtil.isValidCombatTarget(entity)) {
+        if (mc == null || mc.player == null || !TargetingUtil.isHostileCombatCandidate(entity)) {
+            return false;
+        }
+        double minRange = config.minRange();
+        double maxRange = config.maxRange();
+        if (!Double.isFinite(minRange) || !Double.isFinite(maxRange)) {
+            return false;
+        }
+        double safeMin = Math.max(0.0, Math.min(minRange, maxRange));
+        double safeMax = Math.max(safeMin, Math.max(minRange, maxRange));
+        if (!Double.isFinite(safeMax)) {
             return false;
         }
 
         long now = System.currentTimeMillis();
-        boolean inRange = boxedDistanceSq(entity, entity.position()) >= config.minRange() * config.minRange()
-                && boxedDistanceSq(entity, entity.position()) <= config.maxRange() * config.maxRange();
+        double distSq = boxedDistanceSq(entity, entity.position());
+        boolean inRange = Double.isFinite(distSq)
+                && distSq >= safeMin * safeMin
+                && distSq <= safeMax * safeMax;
         if (inRange) {
             trackingBufferUntilMs = now + config.trackingBufferMs();
         }
@@ -376,16 +416,14 @@ public final class BacktrackController {
         return BlinkManager.INSTANCE.getPacketQueue().stream().anyMatch(snapshot -> snapshot.origin() == TransferOrigin.INCOMING);
     }
 
-    private Vec3 getPacketTargetPosition(Packet<?> packet, Entity target) {
+    private Vec3 peekPacketTargetPosition(Packet<?> packet, Entity target) {
         Minecraft mc = Minecraft.getInstance();
         if (target == null || mc == null || mc.level == null) {
             return null;
         }
 
         if (packet instanceof ClientboundMoveEntityPacket entityPacket && isTargetEntityPacket(entityPacket, target, mc) && entityPacket.hasPosition()) {
-            Vec3 pos = entityPacket.getPositionDelta().decode(delayedPosition).endPosition();
-            delayedPosition.setBase(pos);
-            return pos;
+            return entityPacket.getPositionDelta().decode(delayedPosition).endPosition();
         }
         if (packet instanceof ClientboundTeleportEntityPacket positionPacket && positionPacket.id() == target.getId()) {
             PositionMoveRotation current = new PositionMoveRotation(
@@ -394,14 +432,10 @@ public final class BacktrackController {
                     target.getYRot(),
                     target.getXRot()
             );
-            Vec3 pos = PositionMoveRotation.calculateAbsolute(current, positionPacket.change(), positionPacket.relatives()).position();
-            delayedPosition.setBase(pos);
-            return pos;
+            return PositionMoveRotation.calculateAbsolute(current, positionPacket.change(), positionPacket.relatives()).position();
         }
         if (packet instanceof ClientboundEntityPositionSyncPacket syncPacket && syncPacket.id() == target.getId()) {
-            Vec3 pos = syncPacket.position().endPosition();
-            delayedPosition.setBase(pos);
-            return pos;
+            return syncPacket.position().endPosition();
         }
         return null;
     }

@@ -7,6 +7,8 @@
 
 package combatant.client.features.module.modules.misc;
 
+import combatant.client.config.values.PickerMode;
+
 import net.minecraft.network.chat.Component;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.SetValue;
@@ -33,11 +35,11 @@ public class MessageFilter extends Module {
 
     private final BooleanValue chatEnabled = bool("filter_chat", SETTING_FILTER_CHAT, false);
 
-    private final SetValue chatFilters = textList("chat_filters", SETTING_CHAT_FILTERS, TextListSetting.PickerMode.TEXT);
+    private final SetValue chatFilters = textList("chat_filters", SETTING_CHAT_FILTERS, PickerMode.TEXT);
 
     private final BooleanValue hudEnabled = bool("filter_hud", SETTING_FILTER_HUD, false);
 
-    private final SetValue hudFilters = textList("hud_filters", SETTING_HUD_FILTERS, TextListSetting.PickerMode.TEXT);
+    private final SetValue hudFilters = textList("hud_filters", SETTING_HUD_FILTERS, PickerMode.TEXT);
 
     public boolean shouldHideChat(Component message) {
         return isEnabled() && chatEnabled.get() && matches(message, chatFilters.get());

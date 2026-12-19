@@ -11,6 +11,7 @@ import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import combatant.client.render.engine.rhi.upload.Blaze3dFrameFence;
 import combatant.client.render.engine.rhi.upload.FrameFencedReuse;
+import combatant.client.util.logging.DebugLog;
 
 import java.util.*;
 
@@ -38,7 +39,7 @@ public final class FramebufferPool implements AutoCloseable {
             Long.getLong("combatant.rhi.transientBytes", 256L * 1024L * 1024L)
     );
     private final Map<String, TextureTarget> persistent = new HashMap<>();
-    private final Map<String, Queue<TextureTarget>> temporary = new HashMap<>();
+    private final TemporaryTargetRegistry<TextureTarget> temporaryTargets = new TemporaryTargetRegistry<>();
     private final Map<String, FrameTransient> frameTransient = new HashMap<>();
     private final FrameFencedReuse<FrameTransient> awaitingReuse = new FrameFencedReuse<>();
     private final Map<String, Queue<TextureTarget>> availableTransient = new HashMap<>();
@@ -142,12 +143,12 @@ public final class FramebufferPool implements AutoCloseable {
      */
     public TextureTarget borrowTemporary(FramebufferDescriptor descriptor) {
         String key = descriptor.tempKey();
-        Queue<TextureTarget> queue = temporary.computeIfAbsent(key, ignored -> new ArrayDeque<>());
-        TextureTarget fb = queue.poll();
+        TextureTarget fb = temporaryTargets.poll(key);
         if (fb == null) {
             fb = new TextureTarget(descriptor.name(), descriptor.width(), descriptor.height(), descriptor.colorFormat(), descriptor.depth() ? GpuFormat.D32_FLOAT : null);
             registerTarget(fb, descriptor);
             creates++;
+            temporaryTargets.recordBorrowed(fb, key);
         } else if (fb.width != descriptor.width() || fb.height != descriptor.height()) {
             retireTarget(fb);
             fb = new TextureTarget(descriptor.name(), descriptor.width(), descriptor.height(),
@@ -158,7 +159,6 @@ public final class FramebufferPool implements AutoCloseable {
         } else {
             memory.activate(fb);
         }
-        borrowedKeys.put(fb, key);
         borrows++;
         return fb;
     }
@@ -174,16 +174,10 @@ public final class FramebufferPool implements AutoCloseable {
      */
     public void releaseTemporary(TextureTarget framebuffer, String owner) {
         if (framebuffer == null) return;
-        String key = borrowedKeys.remove(framebuffer);
-        if (key == null) {
-            throw new IllegalArgumentException("Framebuffer was not borrowed from this pool: " + owner);
+        String fallbackKey = "unknown|" + framebuffer.width + "x" + framebuffer.height + "|" + (owner == null ? "unknown" : owner);
+        if (temporaryTargets.release(framebuffer, fallbackKey)) {
+            releases++;
         }
-        if (invalidatedBorrows.remove(framebuffer)) retireTarget(framebuffer);
-        else {
-            memory.releaseBorrow(framebuffer);
-            temporary.computeIfAbsent(key, ignored -> new ArrayDeque<>()).add(framebuffer);
-        }
-        releases++;
     }
 
     /**
@@ -399,14 +393,7 @@ public final class FramebufferPool implements AutoCloseable {
      * Retires available temporary and frame targets and marks outstanding ordinary borrows for retirement on return.
      */
     public void closeTemporary() {
-        for (Queue<TextureTarget> queue : temporary.values()) {
-            while (!queue.isEmpty()) {
-                TextureTarget fb = queue.poll();
-                retireTarget(fb);
-            }
-        }
-        temporary.clear();
-        invalidatedBorrows.addAll(borrowedKeys.keySet());
+        temporaryTargets.closeAll(this::destroyTargetSafely);
         closeFrameTransients();
     }
 
@@ -414,32 +401,52 @@ public final class FramebufferPool implements AutoCloseable {
      * Detaches live, pending, sealed and idle frame targets into the owning retirement path.
      */
     private void closeFrameTransients() {
-        for (FrameTransient allocation : frameTransient.values()) {
-            retireTarget(allocation.target);
-        }
-        frameTransient.clear();
-        awaitingReuse.discard(allocation -> retireTarget(allocation.target));
-        for (Queue<TextureTarget> queue : availableTransient.values()) {
-            while (!queue.isEmpty()) {
-                TextureTarget target = queue.poll();
-                retireTarget(target);
+        try {
+            for (FrameTransient allocation : frameTransient.values()) {
+                destroyTargetSafely(allocation.target);
             }
+            for (Queue<TextureTarget> queue : availableTransient.values()) {
+                while (!queue.isEmpty()) {
+                    destroyTargetSafely(queue.poll());
+                }
+            }
+        } finally {
+            frameTransient.clear();
+            availableTransient.clear();
+            transientLru.clear();
+            availableTransientKeys.clear();
+            idleHdrSinceFrame.clear();
+            idleTransientBytes = 0L;
         }
-        availableTransient.clear();
-        transientLru.clear();
-        availableTransientKeys.clear();
-        idleHdrSinceFrame.clear();
-        idleTransientBytes = 0L;
     }
 
     /**
      * Removes every persistent binding and queues its target for deferred destruction.
      */
     public void closePersistent() {
-        for (TextureTarget fb : persistent.values()) {
-            retireTarget(fb);
+        try {
+            for (TextureTarget fb : persistent.values()) {
+                destroyTargetSafely(fb);
+            }
+        } finally {
+            persistent.clear();
         }
-        persistent.clear();
+    }
+
+    private void destroyTargetSafely(TextureTarget target) {
+        if (target == null) return;
+        leakTracker.release(target);
+        try {
+            target.destroyBuffers();
+        } catch (RuntimeException t) {
+            DebugLog.warnOnChange(
+                    "combatant.rhi.fbpool.destroy.failed",
+                    t.getClass().getSimpleName() + "|" + t.getMessage(),
+                    "[CombatantRHI] failed to destroy framebuffer target: {}: {}",
+                    t.getClass().getSimpleName(),
+                    t.getMessage()
+            );
+        }
     }
 
     /**
@@ -480,8 +487,7 @@ public final class FramebufferPool implements AutoCloseable {
      * Returns the number of ordinary borrowed/available and live, fenced or idle frame targets, excluding retired targets.
      */
     public int temporaryCount() {
-        int total = borrowedKeys.size();
-        for (Queue<TextureTarget> queue : temporary.values()) total += queue.size();
+        int total = temporaryTargets.queuedCount();
         for (Queue<TextureTarget> queue : availableTransient.values()) total += queue.size();
         total += frameTransient.size() + awaitingReuse.size();
         return total;

@@ -64,7 +64,25 @@ public final class BindCommand implements ClientCommand {
             }
             return modules;
         }
-        if (argIndex == 2) return List.of("NONE", "R", "V", "LEFT_CTRL+R");
+        if (argIndex == 2) {
+            if (token == null || token.isBlank()) {
+                return List.of("NONE", "R", "V", "LEFT_CTRL+R");
+            }
+            String upper = token.trim().toUpperCase(Locale.ROOT);
+            int plus = upper.lastIndexOf('+');
+            String prefix = plus >= 0 ? upper.substring(0, plus + 1) : "";
+            String part = plus >= 0 ? upper.substring(plus + 1) : upper;
+            java.util.ArrayList<String> matches = new java.util.ArrayList<>();
+            if (plus < 0 && "NONE".startsWith(part)) {
+                matches.add("NONE");
+            }
+            for (String canonical : InputKeyCatalog.canonicalNames()) {
+                if (part.isEmpty() || canonical.startsWith(part)) {
+                    matches.add(prefix + canonical);
+                }
+            }
+            return matches;
+        }
         return List.of();
     }
 

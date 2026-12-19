@@ -10,7 +10,7 @@ import combatant.client.config.values.BindMode;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.KeyBindValue;
-import combatant.client.features.gui.clickgui.settings.FunctionBindSetting;
+import combatant.client.config.values.ActionBind;
 import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.RotationUpdateEvent;
@@ -58,7 +58,7 @@ public final class AutoHitCrystal extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final FunctionBindSetting activationKey = action("activation_key", new KeyBindValue("autoHitCrystalKey", "NONE"), BindMode.HOLD);
+    private final ActionBind activationKey = action("activation_key", new KeyBindValue("autoHitCrystalKey", "NONE"), BindMode.HOLD);
     private final EnumValue<Mode> mode = enumSetting("autoHitCrystalMode", "mode", Mode.SINGLE, Mode.values());
     private final NumberValue<Integer> obsidianDelay = num("autoHitCrystalObsidianDelay", "obsidian_delay", 0, 0, 10);
     private final NumberValue<Integer> placeDelay = num("autoHitCrystalPlaceDelay", "place_delay", 0, 0, 10);
@@ -239,9 +239,19 @@ public final class AutoHitCrystal extends Module {
                 crystal.getBoundingBox()) > reach * reach) {
             return; // Out of reach of the position the server last saw; wait.
         }
-        if (switchBack.get()) restoreSlot();
+        if (switchBack.get() && originalSlot >= 0 && originalSlot < 9
+                && InventorySwap.INSTANCE.clientSelectedSlot() != originalSlot) {
+            restoreSlot();
+            if (!InventorySwap.INSTANCE.attackSlotReady()) {
+                return;
+            }
+        }
+        if (!InventorySwap.INSTANCE.attackSlotReady()) {
+            return;
+        }
         mc.gameMode.attack(player, crystal);
         AttackUtil.swingMainHand(player);
+        originalSlot = -1;
         finishCycle(player);
     }
 
@@ -310,7 +320,7 @@ public final class AutoHitCrystal extends Module {
     }
 
     private boolean keyHeld() {
-        return !"NONE".equalsIgnoreCase(activationKey.get()) && isActionHeld("activation_key");
+        return !activationKey.isNone() && activationKey.isHeld();
     }
 
     private enum State {

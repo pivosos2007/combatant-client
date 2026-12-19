@@ -102,11 +102,14 @@ public final class Vulcan297JesusController {
     /** Pure math for the per-tick surface movement budget. */
     public static HorizontalMovement limitHorizontalDisplacement(double usedX, double usedZ,
                                                                 double requestedX, double requestedZ) {
-        HorizontalMovement requested = new HorizontalMovement(requestedX, requestedZ);
-        if (!Double.isFinite(usedX) || !Double.isFinite(usedZ)
-                || !Double.isFinite(requestedX) || !Double.isFinite(requestedZ)) {
-            return requested;
+        if (!Double.isFinite(requestedX) || !Double.isFinite(requestedZ)) {
+            return new HorizontalMovement(0.0D, 0.0D);
         }
+        if (!Double.isFinite(usedX) || !Double.isFinite(usedZ)) {
+            usedX = 0.0D;
+            usedZ = 0.0D;
+        }
+        HorizontalMovement requested = new HorizontalMovement(requestedX, requestedZ);
         double movingSq = requestedX * requestedX + requestedZ * requestedZ;
         if (movingSq < 1.0E-16D) return requested;
 

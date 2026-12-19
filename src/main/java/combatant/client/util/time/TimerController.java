@@ -16,6 +16,9 @@ package combatant.client.util.time;
 import net.minecraft.util.Mth;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.GameTickEvent;
+import combatant.client.features.module.Module;
+import combatant.client.features.module.Modules;
+import combatant.client.runtime.RuntimeGate;
 
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -82,6 +85,16 @@ public final class TimerController {
         return Mth.clamp(timerSpeed, 0.1f, 20.0f);
     }
 
+    private static boolean isProviderActive(Object provider) {
+        Module module = null;
+        if (provider instanceof Module instance) {
+            module = instance;
+        } else if (provider instanceof Class<?> type && Module.class.isAssignableFrom(type)) {
+            module = Modules.get((Class<? extends Module>) type);
+        }
+        return module == null || module.isEnabled();
+    }
+
     /** Advances all lifetimes once; the event payload is unused. */
     @EventHandler(priority = 10000)
     public void onTick(GameTickEvent event) {
@@ -124,8 +137,15 @@ public final class TimerController {
      * @return the winning multiplier, or 1 when no requests remain
      */
     public synchronized float activeTimerSpeed() {
+        if (!RuntimeGate.canRunClientLogic()) {
+            return 1.0f;
+        }
         Request best = null;
-        for (Request request : requests.values()) {
+        for (Map.Entry<Object, Request> entry : requests.entrySet()) {
+            if (!isProviderActive(entry.getKey())) {
+                continue;
+            }
+            Request request = entry.getValue();
             if (best == null
                     || request.priority > best.priority
                     || (request.priority == best.priority && request.sequence > best.sequence)) {
@@ -135,10 +155,15 @@ public final class TimerController {
         return best != null ? best.timerSpeed : 1.0f;
     }
 
-    private synchronized void tick() {
+    synchronized void tick() {
         Iterator<Map.Entry<Object, Request>> iterator = requests.entrySet().iterator();
         while (iterator.hasNext()) {
             Map.Entry<Object, Request> entry = iterator.next();
+            if (!isProviderActive(entry.getKey())) {
+                // Skip without removing: isEnabled() is transiently false while a
+                // module recovers from FAILED/QUARANTINED state; its request resumes.
+                continue;
+            }
             Request request = entry.getValue();
             request.remainingTicks--;
             if (request.remainingTicks <= 0) {

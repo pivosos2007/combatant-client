@@ -6,6 +6,9 @@
  */
 
 package combatant.client.features.module.modules.combat;
+import combatant.client.config.values.BooleanGroupValue;
+import combatant.client.config.CommonSetting;
+import java.util.List;
 
 import combatant.client.util.combat.AttackUtil;
 import combatant.client.util.combat.SprintController;
@@ -22,9 +25,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.AABB;
-import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.BooleanValue;
-import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
@@ -43,6 +44,10 @@ import combatant.client.mixins.accessors.ServerboundMovePlayerPacketAccessor;
 import combatant.client.util.click.ClickScheduler;
 import combatant.client.util.click.AttackPressing;
 import combatant.client.util.target.TargetManager;
+import combatant.client.util.aiming.RotationManager;
+import combatant.client.util.aiming.RotationUtil;
+import combatant.client.util.aiming.data.Rotation;
+import net.minecraft.util.Mth;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -69,29 +74,12 @@ public final class Criticals extends Module {
                     Mode.JUMP,
                     Mode.values()
             );
-    private final EnumValue<SelectionMode> selectionMode =
-            enumCommon(
-                    "selection_mode",
-                    "selection_mode",
-                    CommonSettingSchemas.COMBAT_CRITICALS,
-                    SelectionMode.SMART,
-                    SelectionMode.values()
-            );
-    private final BooleanValue whenSprinting =
-            boolCommon(
-                    "when_sprinting",
-                    "when_sprinting",
-                    CommonSettingSchemas.COMBAT_WHEN_SPRINTING,
-                    false
-            );
-    private final EnumValue<StopSprintingMode> stopSprintingMode =
-            visibleWhen(enumCommon(
-                    "stop_sprinting_mode",
-                    "stop_sprinting_mode",
-                    CommonSettingSchemas.COMBAT_STOP_SPRINTING,
-                    StopSprintingMode.LEGIT,
-                    StopSprintingMode.values()
-            ), whenSprinting::get);
+    @CommonSetting("combat.criticals") private final EnumValue<SelectionMode> selectionMode =
+            enumSetting("selection_mode", "selection_mode", SelectionMode.SMART, SelectionMode.values());
+    @CommonSetting("combat.when_sprinting") private final BooleanValue whenSprinting =
+            bool("when_sprinting", "when_sprinting", false);
+    @CommonSetting("combat.stop_sprinting") private final EnumValue<StopSprintingMode> stopSprintingMode =
+            visibleWhen(enumSetting("stop_sprinting_mode", "stop_sprinting_mode", StopSprintingMode.LEGIT, StopSprintingMode.values()), whenSprinting::get);
     private final NumberValue<Float> jumpHeight =
             visibleWhen(num(
                     "jump_height",
@@ -100,15 +88,8 @@ public final class Criticals extends Module {
                     0.1f,
                     0.42f
             ), () -> mode.get() == Mode.JUMP);
-    private final NumberValue<Float> jumpRange =
-            visibleWhen(numCommon(
-                    "jump_range",
-                    "range",
-                    CommonSettingSchemas.COMBAT_RANGE,
-                    4.0f,
-                    1.0f,
-                    6.0f
-            ), () -> mode.get() == Mode.JUMP || mode.get() == Mode.NO_GROUND || usesSprintStopTargeting());
+    @CommonSetting({"combat.range", "target_range", "range"}) private final NumberValue<Float> jumpRange =
+            visibleWhen(num("jump_range", "range", 4.0f, 1.0f, 6.0f), () -> mode.get() == Mode.JUMP || mode.get() == Mode.NO_GROUND || usesSprintStopTargeting());
     private final BooleanValue optimizeForCooldown =
             visibleWhen(bool(
                     "optimize_for_cooldown",
@@ -150,18 +131,14 @@ public final class Criticals extends Module {
                     0.0f,
                     10.0f
             ), () -> mode.get() == Mode.TIMER);
-    private final BooleanMapValue vulcan297Modes = visibleWhen(group(
-            "criticalsVulcan297Modes", "vulcan297_modes", Map.of(VULCAN_MAIN, true, VULCAN_EXEMPTS, true)),
+    private final BooleanGroupValue vulcan297Modes = visibleWhen(group("criticalsVulcan297Modes", "vulcan297_modes", List.of(BooleanGroupValue.Member.of(VULCAN_MAIN, true), BooleanGroupValue.Member.of(VULCAN_EXEMPTS, true))),
             () -> mode.get() == Mode.VULCAN_297);
-    private final BooleanMapValue vulcan297Exempts = visibleWhen(group(
+    private final BooleanGroupValue vulcan297Exempts = visibleWhen(group(
             "criticalsVulcan297Exempts", "vulcan297_exempts", vulcan297ExemptDefaults()),
             () -> mode.get() == Mode.VULCAN_297 && vulcan297Modes.get(VULCAN_EXEMPTS));
 
-    private static Map<String, Boolean> vulcan297ExemptDefaults() {
-        Map<String, Boolean> defaults = new LinkedHashMap<>();
-        defaults.put(EXEMPT_SLOW_FALLING, true);
-        defaults.put(EXEMPT_LEVITATION, true);
-        return defaults;
+    private static List<BooleanGroupValue.Member> vulcan297ExemptDefaults() {
+        return List.of(BooleanGroupValue.Member.of(EXEMPT_SLOW_FALLING, true), BooleanGroupValue.Member.of(EXEMPT_LEVITATION, true));
     }
 
     private Mode killAuraModeOverride;
@@ -467,8 +444,8 @@ public final class Criticals extends Module {
 
         if (getMode() == Mode.NO_GROUND && event.getPacket() instanceof ServerboundMovePlayerPacket move) {
             LocalPlayer player = currentPlayer();
-            // Keep grounded movement packets intact when no jump has been requested.
-            if (player != null && (!player.onGround() || lastJumpInputAge == player.tickCount)) {
+            // A grounded packet matches client state; only a stale onGround=true packet sent while airborne is corrected.
+            if (player != null && !player.onGround()) {
                 ((ServerboundMovePlayerPacketAccessor) move).combatant$setOnGround(false);
             }
         }
@@ -808,18 +785,34 @@ public final class Criticals extends Module {
                     onGround,
                     player.horizontalCollision
             );
-            case FULL -> new ServerboundMovePlayerPacket.PosRot(
-                    player.getX(),
-                    player.getY() + yOffset,
-                    player.getZ(),
-                    player.getYRot(),
-                    player.getXRot(),
-                    onGround,
-                    player.horizontalCollision
-            );
+            case FULL -> {
+                Rotation sent = sentRotation(player);
+                Rotation server = RotationManager.INSTANCE.getServerRotation();
+                float yaw = sent.yaw();
+                if (server != null && server != Rotation.ZERO) {
+                    yaw = RotationUtil.withFixedYaw(yaw, server.yaw());
+                }
+                yield new ServerboundMovePlayerPacket.PosRot(
+                        player.getX(),
+                        player.getY() + yOffset,
+                        player.getZ(),
+                        yaw,
+                        Mth.clamp(sent.pitch(), -90.0f, 90.0f),
+                        onGround,
+                        player.horizontalCollision
+                );
+            }
         };
 
         mc.getConnection().send(packet);
+    }
+
+    private Rotation sentRotation(LocalPlayer player) {
+        Rotation current = RotationManager.INSTANCE.getCurrentRotation();
+        if (current != null) return current;
+        Rotation server = RotationManager.INSTANCE.getServerRotation();
+        if (server != null && server != Rotation.ZERO) return server;
+        return new Rotation(player.getYRot(), player.getXRot(), true);
     }
 
     private boolean isAttackAlreadyPrepared(LocalPlayer player, Entity target) {

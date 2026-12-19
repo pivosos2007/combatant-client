@@ -27,6 +27,7 @@ import combatant.client.util.aiming.features.MovementCorrection;
 import combatant.client.util.aiming.raytrace.RotationRaytrace;
 import combatant.client.util.block.interaction.FaceVisibility;
 import combatant.client.util.combat.AttackUtil;
+import combatant.client.util.player.inventory.InventorySwap;
 
 /** Breaks end crystals that sit where a wall block has to go. */
 public final class CrystalClearer {
@@ -93,6 +94,7 @@ public final class CrystalClearer {
 
     private void attack(Minecraft mc, LocalPlayer player, EndCrystal crystal, double reach, int delayTicks) {
         if (mc.gameMode == null || player.isUsingItem() || !crystal.isAlive() || crystal.isRemoved()) return;
+        if (!InventorySwap.INSTANCE.attackSlotReady()) return;
         Rotation rotation = RotationManager.INSTANCE.getCurrentRotation();
         if (rotation == null) return;
         Vec3 eyes = FaceVisibility.serverEyePosition(player);

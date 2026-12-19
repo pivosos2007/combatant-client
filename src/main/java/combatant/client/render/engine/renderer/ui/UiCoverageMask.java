@@ -14,6 +14,7 @@ import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.rhi.FullscreenDrawCommand;
 import combatant.client.render.engine.rhi.RhiColorReplay;
 import combatant.client.render.engine.rhi.resource.TransientTargetDescriptor;
+import combatant.client.render.engine.ui.effect.UiCoverageFilter;
 import combatant.client.render.engine.ui.effect.UiCoverageFilter.PixelSupport;
 import combatant.client.render.engine.uniform.ShaderUniformBindings;
 
@@ -26,7 +27,7 @@ import combatant.client.render.engine.uniform.ShaderUniformBindings;
 final class UiCoverageMask {
     private static final ShaderUniformBindings.Block BLOCK = ShaderUniformBindings.block("UICoverageFilter");
     private static final ShaderUniformBindings.Writer WRITER = BLOCK.writer();
-    private static final int EXTRACT = 0, DILATE = 1, ERODE = 2, GAUSSIAN = 3, TINT = 4;
+    private static final int EXTRACT = 0, DILATE = 1, ERODE = 2, GAUSSIAN = 3, TINT = 4, REDUCE = 5, EXPAND = 6;
 
     private UiCoverageMask() {}
 
@@ -68,10 +69,23 @@ final class UiCoverageMask {
             };
             if (amount == 0f) continue;
             int mode = morphology ? (amount > 0f ? DILATE : ERODE) : GAUSSIAN;
-            pass(current, next, sampler, mode, vertical, Math.abs(amount), 0);
-            var swap = current;
-            current = next;
-            next = swap;
+            float remaining = Math.abs(amount);
+            // Integer morphology windows compose exactly. Only the last window may be fractional.
+            do {
+                float part = morphology ? Math.min(remaining, UiCoverageFilter.MAX_DIRECT_SUPPORT) : remaining;
+                if (!morphology && part > UiCoverageFilter.MAX_DIRECT_SUPPORT) {
+                    UiMultiscaleFilter.render(current, next, part, vertical, (operation, input, output, parameter) ->
+                            pass(input, output, sampler, switch (operation) {
+                                case REDUCE -> REDUCE;
+                                case GAUSSIAN -> GAUSSIAN;
+                                case EXPAND -> EXPAND;
+                            }, vertical, parameter, 0));
+                } else pass(current, next, sampler, mode, vertical, part, 0);
+                var swap = current;
+                current = next;
+                next = swap;
+                remaining -= part;
+            } while (remaining > 0f);
         }
         return current;
     }

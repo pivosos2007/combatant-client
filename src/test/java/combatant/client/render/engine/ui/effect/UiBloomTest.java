@@ -29,12 +29,14 @@ final class UiBloomTest {
     }
 
     @Test
-    void sharesPhysicalGaussianSupportAndRejectsOversizeRatherThanClamping() {
+    void sharesPhysicalGaussianSupportIncludingReducedScale() {
         var bloom = new UiBloom(0.5f, 0.1f, 4.25f, 1f);
         assertEquals(new UiCoverageFilter(4.25f, 0f).resolve(320, 180, 160f, 60f),
                 bloom.resolve(320, 180, 160f, 60f));
         assertEquals(new UiCoverageFilter.PixelSupport(8.5f, 12.75f, 0f, 0f),
                 bloom.resolve(320, 180, 160f, 60f));
-        assertThrows(IllegalArgumentException.class, () -> bloom.resolve(320, 180, 40f, 60f));
+        assertEquals(new UiCoverageFilter.PixelSupport(34f, 12.75f, 0f, 0f),
+                bloom.resolve(320, 180, 40f, 60f));
+        assertThrows(IllegalArgumentException.class, () -> bloom.resolve(320, 180, 1f, 60f));
     }
 }

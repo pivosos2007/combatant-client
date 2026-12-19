@@ -39,6 +39,7 @@ public final class FailureRegistry {
     private static final int MAX_TRACE_CHARS = 262_144;
     private final IdentityHashMap<Object, Failure> active = new IdentityHashMap<>();
     private final LinkedHashMap<Long, Failure> history = new LinkedHashMap<>();
+    private volatile boolean hasActiveFailures;
     private long nextId;
 
     public synchronized Failure report(Object key, Scope scope, String owner, String component,
@@ -55,7 +56,7 @@ public final class FailureRegistry {
             publish(key, repeated);
             return new Report(repeated, false);
         }
-        if (previous != null) history.put(previous.id(), previous.withState(State.QUARANTINED));
+        if (previous != null) recordHistory(previous.withState(State.QUARANTINED));
         StringWriter buffer = new StringWriter();
         cause.printStackTrace(new PrintWriter(buffer));
         String trace = buffer.toString();
@@ -71,7 +72,12 @@ public final class FailureRegistry {
         return new Report(failure, true);
     }
 
-    public synchronized Failure snapshot(Object key) { return active.get(key); }
+    public Failure snapshot(Object key) {
+        if (!hasActiveFailures) return null;
+        synchronized (this) {
+            return active.get(key);
+        }
+    }
     public synchronized Failure byId(long id) {
         Failure historical = history.get(id);
         if (historical != null) return historical;
@@ -80,14 +86,25 @@ public final class FailureRegistry {
         return null;
     }
     public synchronized List<Failure> history() { return List.copyOf(new ArrayList<>(history.values())); }
-    public synchronized boolean blocked(Object key) {
-        Failure failure = active.get(key);
-        return failure != null && failure.blocked();
+    public boolean blocked(Object key) {
+        if (!hasActiveFailures) return false;
+        synchronized (this) {
+            Failure failure = active.get(key);
+            return failure != null && failure.blocked();
+        }
     }
-    public synchronized boolean healthy(Object key) { return !active.containsKey(key); }
-    public synchronized boolean current(Object key, long id) {
-        Failure failure = active.get(key);
-        return failure != null && failure.id() == id;
+    public boolean healthy(Object key) {
+        if (!hasActiveFailures) return true;
+        synchronized (this) {
+            return !active.containsKey(key);
+        }
+    }
+    public boolean current(Object key, long id) {
+        if (!hasActiveFailures) return false;
+        synchronized (this) {
+            Failure failure = active.get(key);
+            return failure != null && failure.id() == id;
+        }
     }
     public synchronized Failure quarantine(Object key) { return transition(key, State.FAILED, State.QUARANTINED); }
     public synchronized Failure beginRecovery(Object key) { return transition(key, State.QUARANTINED, State.RECOVERING); }
@@ -95,16 +112,22 @@ public final class FailureRegistry {
     public synchronized boolean recovered(Object key) {
         Failure failure = active.get(key);
         if (failure == null || failure.state() != State.RECOVERING) return false;
-        history.put(failure.id(), failure.withState(State.HEALTHY));
+        recordHistory(failure.withState(State.HEALTHY));
         active.remove(key);
+        hasActiveFailures = !active.isEmpty();
         return true;
     }
     public synchronized Failure forget(Object key) {
         Failure failure = active.remove(key);
-        if (failure != null) history.put(failure.id(), failure);
+        hasActiveFailures = !active.isEmpty();
+        if (failure != null) recordHistory(failure);
         return failure;
     }
-    public synchronized void clear() { active.clear(); history.clear(); }
+    public synchronized void clear() {
+        active.clear();
+        hasActiveFailures = false;
+        history.clear();
+    }
 
     private Failure transition(Object key, State from, State to) {
         Failure failure = active.get(key);
@@ -115,6 +138,10 @@ public final class FailureRegistry {
     }
     private void publish(Object key, Failure failure) {
         active.put(key, failure);
+        hasActiveFailures = true;
+        recordHistory(failure);
+    }
+    private void recordHistory(Failure failure) {
         history.put(failure.id(), failure);
         while (history.size() > MAX_HISTORY) history.remove(history.keySet().iterator().next());
     }

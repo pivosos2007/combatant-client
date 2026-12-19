@@ -12,6 +12,7 @@ import combatant.client.runtime.OwnerScope;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -49,20 +50,37 @@ public final class NotificationRegistry implements AutoCloseable {
         return registration;
     }
 
-    synchronized boolean publish(Class<? extends NotificationChannelType> type, Enum<?> key, NotificationMessage message) {
+    boolean publish(Class<? extends NotificationChannelType> type, Enum<?> key, NotificationMessage message) {
+        Objects.requireNonNull(type, "type");
         Objects.requireNonNull(message, "message");
         if (message.lifetime() == NotificationMessage.Lifetime.UNTIL_REMOVED && key == null)
             throw new IllegalArgumentException("Persistent notifications require a typed key");
+        List<NotificationCollector> targets;
+        synchronized (this) {
+            if (closed) return false;
+            Set<NotificationCollector> instances = registration(type).instances;
+            if (instances.isEmpty()) return false;
+            targets = new ArrayList<>(instances);
+        }
         boolean delivered = false;
-        for (NotificationCollector collector : registration(type).instances) {
+        for (NotificationCollector collector : targets) {
             delivered |= collector.route(key, message);
         }
         return delivered;
     }
 
-    synchronized boolean remove(Class<? extends NotificationChannelType> type, Class<?> source, Enum<?> key) {
+    boolean remove(Class<? extends NotificationChannelType> type, Class<?> source, Enum<?> key) {
+        Objects.requireNonNull(type, "type");
+        Objects.requireNonNull(source, "source");
+        List<NotificationCollector> targets;
+        synchronized (this) {
+            if (closed) return false;
+            Set<NotificationCollector> instances = registration(type).instances;
+            if (instances.isEmpty()) return false;
+            targets = new ArrayList<>(instances);
+        }
         boolean removed = false;
-        for (NotificationCollector collector : registration(type).instances) {
+        for (NotificationCollector collector : targets) {
             removed |= collector.removeRouted(source, key);
         }
         return removed;
@@ -80,6 +98,7 @@ public final class NotificationRegistry implements AutoCloseable {
 
     /** Invalidates handles for the selected scope while retaining definitions for the next scope. */
     public void reset(NotificationChannelDefinition.Scope scope) {
+        Objects.requireNonNull(scope, "scope");
         ArrayList<NotificationCollector> instances = new ArrayList<>();
         synchronized (this) {
             for (Registration registration : registrations.values()) {
@@ -128,7 +147,17 @@ public final class NotificationRegistry implements AutoCloseable {
                     synchronized (NotificationRegistry.this) { instances.remove(instance); }
                 });
                 instances.add(collector);
-                return owner.own(collector);
+                try {
+                    return owner.own(collector);
+                } catch (RuntimeException | Error ex) {
+                    instances.remove(collector);
+                    try {
+                        collector.close();
+                    } catch (Throwable cleanup) {
+                        if (cleanup != ex) ex.addSuppressed(cleanup);
+                    }
+                    throw ex;
+                }
             }
         }
 

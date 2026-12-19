@@ -14,12 +14,14 @@ import java.nio.ByteOrder;
 import java.util.List;
 import java.util.Map;
 
-/** Protocol 1 request. Schema 3 is a full context; schema 4 supports a private typed input base. */
+/** Protocol 1 request. Schemas 3/4 are ordinary full/typed contexts; 5/6 add detached surface metadata. */
 final class UiScriptPacket implements JavetScriptSession.NativeInput {
     static final int MAGIC = 0x31495543;
     static final int VERSION = 1;
     static final int CONTEXT_SCHEMA = 3; // context plus acknowledged result revision
     static final int TYPED_CONTEXT_SCHEMA = 4;
+    static final int SURFACE_CONTEXT_SCHEMA = 5;
+    static final int TYPED_SURFACE_CONTEXT_SCHEMA = 6;
     static final int MAX_RETAINED_INPUT_BYTES = 256 * 1024;
     static final int MAX_RETAINED_INPUT_VALUES = 16_384;
     static final int MAX_RETAINED_INPUT_FIELDS = 4096;
@@ -80,20 +82,35 @@ final class UiScriptPacket implements JavetScriptSession.NativeInput {
         try {
             props = context.props().isDetachedSnapshot() ? context.props().values()
                     : UiScriptSnapshot.capture(context.props().values());
+            boolean surface = context.surfaceMaterials() != null;
+            schema = surface ? SURFACE_CONTEXT_SCHEMA : CONTEXT_SCHEMA;
             if (props instanceof UiScriptDataStore.Snapshot snapshot) {
                 // The source validated its complete encoded size before publishing the revision.
-                size = snapshot.packetBytes();
+                long metadataBytes = 0;
+                int metadataValues = 0;
+                if (surface) {
+                    position = values = 0;
+                    bound = MAX_BYTES;
+                    value(context.surfaceMaterials(), 0);
+                    metadataBytes = position;
+                    metadataValues = values;
+                }
+                long fullSize = snapshot.packetBytes() + metadataBytes;
+                long fullValues = (long) snapshot.logicalValues() + metadataValues;
+                if (fullSize > MAX_BYTES || fullValues > MAX_VALUES)
+                    throw new IllegalArgumentException("UI packet surface input limit exceeded");
+                size = (int) fullSize;
                 if (retained != null && size <= MAX_RETAINED_INPUT_BYTES
-                        && snapshot.logicalValues() <= MAX_RETAINED_INPUT_VALUES
+                        && fullValues <= MAX_RETAINED_INPUT_VALUES
                         && snapshot.size() <= MAX_RETAINED_INPUT_FIELDS) {
-                    schema = TYPED_CONTEXT_SCHEMA;
+                    schema = surface ? TYPED_SURFACE_CONTEXT_SCHEMA : TYPED_CONTEXT_SCHEMA;
                     UiScriptDataStore.Snapshot previous = retained.snapshot;
                     if (previous != null && retained.revision == baseRevision && baseRevision != 0
                             && retained.generation == generation && retained.instance == instance
                             && snapshot.sameWireShape(previous)) {
                         if (changedOrdinals.length < snapshot.size()) changedOrdinals = new int[snapshot.size()];
                         int count = snapshot.collectDelta(previous, changedOrdinals);
-                        int deltaSize = EMPTY_CONTEXT_BYTES - 1;
+                        int deltaSize = EMPTY_CONTEXT_BYTES - 1 + (int) metadataBytes;
                         for (int i = 0; i < count; i++) {
                             deltaSize += Integer.BYTES + snapshot.wireValueBytes(changedOrdinals[i]);
                         }
@@ -120,7 +137,7 @@ final class UiScriptPacket implements JavetScriptSession.NativeInput {
 
     void confirmInput(InputBase retained) {
         retained.clear();
-        if (schema == TYPED_CONTEXT_SCHEMA) {
+        if (schema == TYPED_CONTEXT_SCHEMA || schema == TYPED_SURFACE_CONTEXT_SCHEMA) {
             retained.snapshot = (UiScriptDataStore.Snapshot) props;
             retained.generation = generation;
             retained.instance = instance;
@@ -172,7 +189,8 @@ final class UiScriptPacket implements JavetScriptSession.NativeInput {
     }
 
     private void payload() {
-        // Context payload fields: frame:i64, time:f64, delta:f64, width:f32, height:f32, props:record.
+        // Context payload fields: frame:i64, time:f64, delta:f64, width:f32, height:f32,
+        // props (full or delta), then a complete metadata record for surface schemas.
         i64(context.frame());
         i64(Double.doubleToRawLongBits(context.time()));
         i64(Double.doubleToRawLongBits(context.delta()));
@@ -188,6 +206,7 @@ final class UiScriptPacket implements JavetScriptSession.NativeInput {
                 snapshot.writePacket(ordinal, this, 1);
             }
         }
+        if (context.surfaceMaterials() != null) value(context.surfaceMaterials(), 0);
     }
 
     /** Measures a detached field at its root-record depth without retaining the value.
@@ -327,9 +346,10 @@ final class UiScriptPacket implements JavetScriptSession.NativeInput {
               const total = getU32(view, 8, true);
               const revision = getI64(view, 40, true), ack = getI64(view, 32, true);
               const schema = getU16(view, 6, true), inputRevision = getI64(view, 56, true);
-              const typed = schema === %d;
+              const typed = schema === %d || schema === %d;
+              const surface = schema === %d || schema === %d;
               if (getU32(view, 0, true) !== %d || getU16(view, 4, true) !== %d ||
-                  (!typed && schema !== %d) || total < %d || total > capacity ||
+                  (!typed && !surface && schema !== %d) || total < %d || total > capacity ||
                   getU32(view, 12, true) !== 1 || getI64(view, 16, true) !== expectedGeneration ||
                   getI64(view, 24, true) !== expectedInstance || ack < 0n || ack >= revision || ack > packetRevision ||
                   revision <= packetRevision || getU32(view, 48, true) !== %d ||
@@ -455,21 +475,37 @@ final class UiScriptPacket implements JavetScriptSession.NativeInput {
                     encoded += length - lengths[ordinal]; lengths[ordinal] = length;
                   }
                 }
-                if (logical > maxValues || encoded > maxBytes || p !== total) fail();
+                if (logical > maxValues || encoded > maxBytes) fail();
                 props = inputSetPrototype({}, null);
                 for (let i = 0; i < keys.length; i++) props[keys[i]] = copyInput(slots[i]);
                 inputSetPrototype(props, inputObjectPrototype);
                 nextBase = {keys, slots, counts, lengths, logical, encoded};
               }
+              // Surface metadata is complete even in a props delta. Never retain or
+              // expose a reference to the private props base from this record.
+              let surfaceMaterials;
+              if (surface) {
+                const before = values, start = p;
+                const metadata = read(0);
+                if (!metadata || typeof metadata !== 'object' || isArray(metadata)) fail();
+                if (typed) {
+                  if (nextBase.logical + values - before > %d ||
+                      nextBase.encoded + p - start > %d) fail();
+                  surfaceMaterials = copyInput(metadata);
+                } else surfaceMaterials = metadata;
+              }
               if (p !== total) fail();
               inputBase = nextBase;
               packetRevision = revision;
               acknowledgedResultRevision = ack;
-              return {frame, time, delta, width, height, props};
+              return surface ? {frame, time, delta, width, height, props, surfaceMaterials}
+                             : {frame, time, delta, width, height, props};
             }
-            """, HEADER_BYTES, MAX_BYTES, TYPED_CONTEXT_SCHEMA, MAGIC, VERSION, CONTEXT_SCHEMA, HEADER_BYTES,
+            """, HEADER_BYTES, MAX_BYTES, TYPED_CONTEXT_SCHEMA, TYPED_SURFACE_CONTEXT_SCHEMA,
+            SURFACE_CONTEXT_SCHEMA, TYPED_SURFACE_CONTEXT_SCHEMA, MAGIC, VERSION, CONTEXT_SCHEMA, HEADER_BYTES,
             HEADER_BYTES, HEADER_BYTES, HEADER_BYTES, MAX_RETAINED_INPUT_VALUES, MAX_VALUES, MAX_DEPTH,
             NULL, UNDEFINED, FALSE, TRUE, I8, I16, I32, I64, F32, F64, STRING, ARRAY,
             RECORD, BIGINT, MAX_BIGINT_DECIMAL_CHARS,
-            MAX_RETAINED_INPUT_BYTES, MAX_RETAINED_INPUT_VALUES, MAX_RETAINED_INPUT_FIELDS, RECORD);
+            MAX_RETAINED_INPUT_BYTES, MAX_RETAINED_INPUT_VALUES, MAX_RETAINED_INPUT_FIELDS, RECORD,
+            MAX_RETAINED_INPUT_VALUES, MAX_RETAINED_INPUT_BYTES);
 }

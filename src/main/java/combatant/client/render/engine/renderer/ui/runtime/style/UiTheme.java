@@ -53,7 +53,6 @@ public final class UiTheme {
 
     public int color(String name, int fallback) {
         if (name == null || name.isBlank()) return fallback;
-        int color = colors.getInt(name);
-        return color != Integer.MIN_VALUE ? color : fallback;
+        return colors.containsKey(name) ? colors.getInt(name) : fallback;
     }
 }

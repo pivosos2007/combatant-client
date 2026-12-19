@@ -39,7 +39,20 @@ import static org.lwjgl.vulkan.VK12.VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_MINMA
 import static org.lwjgl.vulkan.EXTFilterCubic.VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_CUBIC_BIT_EXT;
 import static org.lwjgl.vulkan.VK11.vkGetPhysicalDeviceImageFormatProperties2;
 
-/** Limits of the active logical device and the actual sampled texture format. */
+/**
+ * Snapshot of sampler limits and feature admission for the active device and sampled view.
+ * This is neither a sampler allocation nor a reservation of native custom-border capacity.
+ * Requery after device or view changes; the value carries no device identity.
+ * @param maxAnisotropy maximum admitted anisotropy factor, at least one
+ * @param maxLodBias finite nonnegative absolute LOD bias limit in mip levels
+ * @param linearFiltering whether the sampled format admits linear filtering
+ * @param depthComparison whether the format admits depth-only comparison
+ * @param reductionSupport device and format admission for MIN/MAX reduction
+ * @param cubicSupport device, format and view admission for cubic filtering
+ * @param mirrorClamp whether mirror-clamp addressing is enabled
+ * @param customBorderSupport device, format and view admission, not remaining budget
+ * @param selectableCubicWeights whether nondefault cubic weights are admitted
+ */
 public record RhiSamplerCapabilities(int maxAnisotropy, float maxLodBias, boolean linearFiltering,
                                      boolean depthComparison, ReductionSupport reductionSupport, CubicSupport cubicSupport,
                                      boolean mirrorClamp, CustomBorderSupport customBorderSupport, boolean selectableCubicWeights) {
@@ -80,6 +93,18 @@ public record RhiSamplerCapabilities(int maxAnisotropy, float maxLodBias, boolea
         this(maxAnisotropy, maxLodBias, linearFiltering, depthComparison, ReductionSupport.DEVICE_UNAVAILABLE);
     }
 
+    /**
+     * Queries the current backend during resource preparation. The caller supplies a live,
+     * already validated sampled view belonging to the active device and render thread.
+     * Vulkan uses optimal-tiling features and enabled logical-device capabilities; GL uses
+     * internal-format queries where available and conservative format rules otherwise.
+     * No ownership is transferred and no native sampler is created.
+     * @param device active device
+     * @param sampledView validated sampled view
+     * @return view-specific capability snapshot
+     * @throws IllegalStateException if required backend access or a Vulkan query fails
+     * @throws UnsupportedOperationException if Vulkan sampling or the backend is unsupported
+     */
     static RhiSamplerCapabilities query(GpuDevice device, GpuTextureView sampledView) {
         GpuTexture texture = sampledView.texture();
         if (!(device instanceof FrontendGpuDeviceAccessor accessor))
@@ -147,18 +172,25 @@ public record RhiSamplerCapabilities(int maxAnisotropy, float maxLodBias, boolea
         return texture.getDepthOrLayers() == 1 && (texture.usage() & GpuTexture.USAGE_CUBEMAP_COMPATIBLE) == 0;
     }
 
+    /** Admits custom borders only for enabled RGBA8_UNORM ordinary 2D views; no budget is reserved. */
     static CustomBorderSupport customBorderSupport(boolean enabled, GpuFormat format, boolean view2D) {
         if (!enabled) return CustomBorderSupport.DEVICE_UNAVAILABLE;
         return format == GpuFormat.RGBA8_UNORM && view2D
                 ? CustomBorderSupport.SUPPORTED : CustomBorderSupport.FORMAT_OR_VIEW_UNSUPPORTED;
     }
 
+    /** Prefers EXT over IMG when both are enabled; EXT view restrictions then apply. */
     static VulkanCubicPath vkCubicPath(boolean extEnabled, boolean imgEnabled) {
         if (extEnabled) return VulkanCubicPath.EXT;
         if (imgEnabled) return VulkanCubicPath.IMG;
         return VulkanCubicPath.NONE;
     }
 
+    /**
+     * For EXT, checks the actual image usage and 2D view type in addition to the format bit.
+     * The query assumes the inspected RenderPearl image creation parameters. A format rejection
+     * is a capability result; other Vulkan errors propagate instead of selecting a fallback.
+     */
     private static CubicSupport queryVkCubic(IVulkanBackendInfo vk, VulkanCubicPath path,
                                               GpuTextureView sampledView, GpuTexture texture,
                                               int features, MemoryStack stack) {
@@ -194,6 +226,7 @@ public record RhiSamplerCapabilities(int maxAnisotropy, float maxLodBias, boolea
                 ? CubicSupport.SUPPORTED : CubicSupport.FORMAT_OR_VIEW_UNSUPPORTED;
     }
 
+    /** Requires enabled MIN/MAX support and its own format feature, independently of linear filtering. */
     static ReductionSupport vkReductionSupport(boolean enabled, int features, GpuFormat format) {
         if (!enabled) return ReductionSupport.DEVICE_UNAVAILABLE;
         // MIN/MAX needs its own format feature, not SAMPLED_IMAGE_FILTER_LINEAR_BIT.
@@ -201,6 +234,10 @@ public record RhiSamplerCapabilities(int maxAnisotropy, float maxLodBias, boolea
                 ? ReductionSupport.SUPPORTED : ReductionSupport.FORMAT_UNSUPPORTED;
     }
 
+    /**
+     * Distinguishes missing extension from unsupported format. Without the ARB query,
+     * only the conservative single-channel filterable 2D color subset is admitted.
+     */
     static ReductionSupport glReductionSupport(boolean extension, boolean queried, int support,
                                                 GpuFormat format, boolean cube) {
         if (!extension) return ReductionSupport.DEVICE_UNAVAILABLE;

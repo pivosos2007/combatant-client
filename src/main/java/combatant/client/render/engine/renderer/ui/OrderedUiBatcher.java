@@ -894,14 +894,28 @@ public final class OrderedUiBatcher {
                     GpuSampler blurSourceSampler = (uiUnderlayScene || capturedScene || currentTargetScene)
                             ? PostProcessManager.getSampler()
                             : batch.sampler;
-                    UiRect blurBounds = blurBoundsFor(batch);
-                    int blurPassCalls = currentTargetScene
-                            ? prepareOrderedTargetBlur(mc, blurSourceView, blurSourceSampler, screenW, screenH, uiScale,
-                                    batch.blurQuality, batch.blurOffsetPx, blurBounds)
-                            : prepareSharedBlur(mc, blurSourceView, blurSourceSampler, screenW, screenH, uiScale,
-                                    batch.blurQuality, batch.blurOffsetPx, blurBounds);
-                    GpuTextureView preparedBlur = matchingSharedBlurView(blurSourceView, blurSourceSampler);
-                    GpuSampler preparedSampler = matchingSharedBlurSampler(blurSourceView, blurSourceSampler);
+                    int blurPassCalls;
+                    GpuTextureView preparedBlur;
+                    GpuSampler preparedSampler;
+                    var spatial = batch.backdropRequest.spatialBackdrop();
+                    if (spatial != null) {
+                        if (blurSourceSampler == null) continue;
+                        var prepared = UiSpatialBackdropPass.prepare(blurSourceView, mainColorView,
+                                secondaryReplayView, spatial, capturedScene);
+                        if (prepared == null) continue;
+                        preparedBlur = prepared.view();
+                        preparedSampler = blurSourceSampler;
+                        blurPassCalls = prepared.draws();
+                    } else {
+                        UiRect blurBounds = blurBoundsFor(batch);
+                        blurPassCalls = currentTargetScene
+                                ? prepareOrderedTargetBlur(mc, blurSourceView, blurSourceSampler, screenW, screenH, uiScale,
+                                        batch.blurQuality, batch.blurOffsetPx, blurBounds)
+                                : prepareSharedBlur(mc, blurSourceView, blurSourceSampler, screenW, screenH, uiScale,
+                                        batch.blurQuality, batch.blurOffsetPx, blurBounds);
+                        preparedBlur = matchingSharedBlurView(blurSourceView, blurSourceSampler);
+                        preparedSampler = matchingSharedBlurSampler(blurSourceView, blurSourceSampler);
+                    }
                     if (preparedSampler != null && UiSceneResources.canSample(mainColorView, preparedBlur)) {
                         if (stream.appendPreparedBlur(batch, mainColorView, preparedBlur, preparedSampler)) {
                             drawCalls += blurPassCalls;

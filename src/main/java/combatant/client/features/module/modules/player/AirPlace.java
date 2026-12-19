@@ -32,6 +32,8 @@ import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.renderer.Renderer3D;
+import combatant.client.util.block.interaction.BlockInteractionPipeline;
+import combatant.client.util.block.interaction.FaceVisibility;
 
 @ModuleInfo(
         id = "airplace",
@@ -58,10 +60,10 @@ public class AirPlace extends Module implements WorldRenderContributions.Contrib
     private int sequence = 0;
     private boolean prevUsePressed = false;
 
-    {
-        addAction("increase_distance", "KP_ADD", BindMode.PRESS);
-        addAction("decrease_distance", "KP_SUBTRACT", BindMode.PRESS);
-    }
+    private final combatant.client.config.values.ActionBind increaseDistanceBind =
+            action("increase_distance", "KP_ADD", BindMode.PRESS);
+    private final combatant.client.config.values.ActionBind decreaseDistanceBind =
+            action("decrease_distance", "KP_SUBTRACT", BindMode.PRESS);
 
     private static void addFilledBox(Renderer3D renderer, AABB box, int argb) {
         int a = (argb >>> 24) & 0xFF;
@@ -203,11 +205,17 @@ public class AirPlace extends Module implements WorldRenderContributions.Contrib
 
         if (mc.player.connection == null) return;
 
+        // The named UP face sits at lastPos.y + 1: a cursor inside the cell is off the face,
+        // and a face whose plane the eyes are behind at either measured position is hidden.
+        if (!FaceVisibility.isVisible(player, lastPos, Direction.UP)) return;
+
         Vec3 hitVec = new Vec3(
                 lastPos.getX() + 0.5,
-                lastPos.getY() + 0.5,
+                lastPos.getY() + 1.0,
                 lastPos.getZ() + 0.5
         );
+
+        if (!BlockInteractionPipeline.pointWithinReach(player, hitVec, player.blockInteractionRange())) return;
 
         BlockHitResult hit = new BlockHitResult(
                 hitVec, Direction.UP, lastPos, false
@@ -232,11 +240,11 @@ public class AirPlace extends Module implements WorldRenderContributions.Contrib
         double step = 1.0;
         boolean changed = false;
 
-        if (isActionPressedOnce("increase_distance")) {
+        if (increaseDistanceBind.isPressedOnce()) {
             distanceValue.set(distanceValue.castToType(Math.min(6.0, distanceValue.get() + step)));
             changed = true;
         }
-        if (isActionPressedOnce("decrease_distance")) {
+        if (decreaseDistanceBind.isPressedOnce()) {
             distanceValue.set(distanceValue.castToType(Math.max(3.0, distanceValue.get() - step)));
             changed = true;
         }

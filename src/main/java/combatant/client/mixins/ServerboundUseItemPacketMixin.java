@@ -17,7 +17,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import combatant.client.util.aiming.RotationManager;
-import combatant.client.util.aiming.data.Rotation;
 
 @Mixin(ServerboundUseItemPacket.class)
 public class ServerboundUseItemPacketMixin {
@@ -34,12 +33,12 @@ public class ServerboundUseItemPacketMixin {
 
     @Inject(method = "<init>(Lnet/minecraft/world/InteractionHand;IFF)V", at = @At("RETURN"))
     private void combatant$applyRotation(InteractionHand hand, int sequence, float yaw, float pitch, CallbackInfo ci) {
-        Rotation rotation = RotationManager.INSTANCE.getCurrentRotation();
-        if (rotation == null) {
+        RotationManager manager = RotationManager.INSTANCE;
+        if (manager.getCurrentRotation() == null) {
             return;
         }
 
-        this.yRot = rotation.yaw();
-        this.xRot = rotation.pitch();
+        this.yRot = manager.resolvePacketYaw(yaw);
+        this.xRot = manager.resolvePacketPitch();
     }
 }

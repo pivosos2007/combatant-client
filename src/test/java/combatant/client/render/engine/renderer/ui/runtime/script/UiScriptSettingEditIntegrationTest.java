@@ -269,7 +269,9 @@ class UiScriptSettingEditIntegrationTest {
              var owner = new combatant.client.runtime.OwnerScope(getClass(),
                      combatant.client.runtime.OwnerScope.Lifetime.DOCUMENT, () -> true)) {
             long rev = acknowledge(instance, module);
-            var model = new combatant.client.config.values.BooleanMapValue("group", Map.of("a", false, "b", false));
+            var model = new combatant.client.config.values.BooleanGroupValue("group", java.util.List.of(
+                    combatant.client.config.values.BooleanGroupValue.Member.of("a", false),
+                    combatant.client.config.values.BooleanGroupValue.Member.of("b", false)));
             var binding = UiSettingBinding.openBooleanGroup(owner, model, () -> true, () -> true, key -> true);
             long id = binding.readCommands().bindingId();
             var input = context(Map.of("op", "apply", "binding", id, "sequence", 1L, "operand", 0L,
@@ -327,7 +329,9 @@ class UiScriptSettingEditIntegrationTest {
         try (var engine = new JavetUiEngine(); var instance = engine.openInstance()) {
             runtime.setTree(UiNodeSpec.node("@component:5:Group:1:g:", UiNodeType.BUTTON, UiStyle.DEFAULT));
             var node = runtime.root();
-            var model = new combatant.client.config.values.BooleanMapValue("group", Map.of("a", false, "b", false));
+            var model = new combatant.client.config.values.BooleanGroupValue("group", java.util.List.of(
+                    combatant.client.config.values.BooleanGroupValue.Member.of("a", false),
+                    combatant.client.config.values.BooleanGroupValue.Member.of("b", false)));
             var binding = UiSettingBinding.openBooleanGroup(node.componentIdentities().getFirst().owner(), model, () -> true, () -> true, key -> true);
             var receipt = new AtomicReference<UiSettingEditCommand.Reply>();
             binding.registerMountedCommands(runtime.actions(), node.componentIdentities().getFirst(), "edit", receipt::set);

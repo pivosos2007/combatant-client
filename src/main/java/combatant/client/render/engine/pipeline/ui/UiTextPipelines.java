@@ -42,7 +42,7 @@ public final class UiTextPipelines {
             .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
             .withDepthWrite(false)
             .withBlend(BlendFunction.TRANSLUCENT)
-            .withCull(true)
+            .withCull(false)
             .build();
 
     @PipelineRegister
@@ -56,7 +56,7 @@ public final class UiTextPipelines {
             .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
             .withDepthWrite(false)
             .withBlend(BlendFunction.TRANSLUCENT)
-            .withCull(true)
+            .withCull(false)
             .build();
 
     @PipelineRegister
@@ -70,7 +70,7 @@ public final class UiTextPipelines {
             .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
             .withDepthWrite(false)
             .withBlend(BlendFunction.TRANSLUCENT)
-            .withCull(true)
+            .withCull(false)
             .build();
 
     @PipelineRegister
@@ -84,7 +84,7 @@ public final class UiTextPipelines {
             .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
             .withDepthWrite(false)
             .withBlend(BlendFunction.TRANSLUCENT)
-            .withCull(true)
+            .withCull(false)
             .build();
 
     @PipelineRegister
@@ -97,7 +97,7 @@ public final class UiTextPipelines {
             .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
             .withDepthWrite(false)
             .withBlend(BlendFunction.TRANSLUCENT)
-            .withCull(true)
+            .withCull(false)
             .build();
 
     @PipelineRegister
@@ -111,7 +111,7 @@ public final class UiTextPipelines {
             .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
             .withDepthWrite(false)
             .withBlend(BlendFunction.TRANSLUCENT)
-            .withCull(true)
+            .withCull(false)
             .build();
 
     @PipelineRegister
@@ -125,7 +125,7 @@ public final class UiTextPipelines {
             .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
             .withDepthWrite(false)
             .withBlend(BlendFunction.TRANSLUCENT)
-            .withCull(true)
+            .withCull(false)
             .build();
 
     @PipelineRegister
@@ -139,7 +139,7 @@ public final class UiTextPipelines {
             .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
             .withDepthWrite(false)
             .withBlend(BlendFunction.TRANSLUCENT)
-            .withCull(true)
+            .withCull(false)
             .build();
 
     @PipelineRegister
@@ -153,7 +153,7 @@ public final class UiTextPipelines {
             .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
             .withDepthWrite(false)
             .withBlend(BlendFunction.TRANSLUCENT)
-            .withCull(true)
+            .withCull(false)
             .build();
 
     @PipelineRegister
@@ -167,7 +167,7 @@ public final class UiTextPipelines {
             .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
             .withDepthWrite(false)
             .withBlend(BlendFunction.TRANSLUCENT)
-            .withCull(true)
+            .withCull(false)
             .build();
 
     @PipelineRegister
@@ -181,7 +181,7 @@ public final class UiTextPipelines {
             .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
             .withDepthWrite(false)
             .withBlend(BlendFunction.TRANSLUCENT)
-            .withCull(true)
+            .withCull(false)
             .build();
 
     @PipelineRegister
@@ -196,7 +196,7 @@ public final class UiTextPipelines {
             .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
             .withDepthWrite(false)
             .withBlend(BlendFunction.TRANSLUCENT)
-            .withCull(true)
+            .withCull(false)
             .build();
 
     @PipelineRegister
@@ -211,7 +211,7 @@ public final class UiTextPipelines {
             .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
             .withDepthWrite(false)
             .withBlend(BlendFunction.TRANSLUCENT)
-            .withCull(true)
+            .withCull(false)
             .build();
 
     @PipelineRegister
@@ -226,7 +226,7 @@ public final class UiTextPipelines {
             .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
             .withDepthWrite(false)
             .withBlend(BlendFunction.TRANSLUCENT)
-            .withCull(true)
+            .withCull(false)
             .build();
 
     private static Identifier shader(String path) {

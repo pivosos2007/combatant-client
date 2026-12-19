@@ -30,8 +30,13 @@ class UiScriptInputDeltaTest {
     }
 
     private static ByteBuffer encode(Map<String, Object> values, InputBase base, long ack, long rev, boolean confirm) {
+        return encode(values, base, ack, rev, confirm, null);
+    }
+
+    private static ByteBuffer encode(Map<String, Object> values, InputBase base, long ack, long rev,
+                                     boolean confirm, Map<String, Object> metadata) {
         var packet = new UiScriptPacket();
-        var ctx = new UiScriptRenderContext(rev, 0.125, 0.01, 320, 240, UiProps.fromDetachedSnapshot(values));
+        var ctx = new UiScriptRenderContext(rev, 0.125, 0.01, 320, 240, UiProps.fromDetachedSnapshot(values), metadata);
         packet.prepareForLane(ctx, 1, 2, ack, rev, base);
         base.clear();
         try {
@@ -84,6 +89,30 @@ class UiScriptInputDeltaTest {
         try (var update = other.begin(1)) { update.setInt(0, 5); update.commit(); }
         encode(other.snapshot(), base, 6, 7, true);
         assertEquals(0, encode(old, base, 7, 8, true).getLong(56));
+    }
+
+    @Test
+    void surfaceMetadataIsCompleteInFullAndDeltaWithoutReplacingTypedProps() {
+        var source = store(32);
+        var base = new InputBase();
+        var props = source.snapshot();
+        var a = Map.<String, Object>of("revision", 9007199254740993L, "entries", java.util.List.of());
+        var b = Map.<String, Object>of("revision", 9007199254740994L, "entries", java.util.List.of());
+        var first = encode(props, base, 0, 1, true, a);
+        assertEquals(TYPED_SURFACE_CONTEXT_SCHEMA, first.getShort(6));
+        assertEquals(RECORD, first.get(props.packetBytes()));
+        assertEquals(0, first.getLong(56));
+        var delta = encode(props, base, 1, 2, true, b);
+        assertEquals(TYPED_SURFACE_CONTEXT_SCHEMA, delta.getShort(6));
+        assertEquals(1, delta.getLong(56));
+        assertEquals(0, delta.getInt(96));
+        assertEquals(RECORD, delta.get(100));
+        assertEquals(first.limit() - props.packetBytes(), delta.limit() - 100);
+        assertEquals(TYPED_CONTEXT_SCHEMA, encode(props, base, 2, 3, true).getShort(6));
+        assertEquals(SURFACE_CONTEXT_SCHEMA, encode(Map.of("ordinary", 1), base, 3, 4, true, a).getShort(6));
+        var large = Map.<String, Object>of("revision", 3L, "entries", java.util.List.of("x".repeat(MAX_RETAINED_INPUT_BYTES)));
+        assertEquals(SURFACE_CONTEXT_SCHEMA, encode(props, base, 4, 5, true, large).getShort(6));
+        assertEquals(0, encode(props, base, 5, 6, true, a).getLong(56));
     }
 
     @Test

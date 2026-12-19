@@ -320,7 +320,8 @@ public abstract class ItemInHandRendererMixin {
 
         if (!viewModel.isBasicModeActive() || viewModel.mc.player == null) return;
 
-        ItemStack stack = viewModel.mc.player.getMainHandItem();
+        var player = viewModel.mc.player;
+        ItemStack stack = arm == player.getMainArm() ? player.getMainHandItem() : player.getOffhandItem();
         if (!viewModel.shouldSwing(stack))
             return;
 
@@ -330,7 +331,7 @@ public abstract class ItemInHandRendererMixin {
         // Cancel vanilla swing entirely
         ci.cancel();
 
-        viewModel.applySwingAnimation(swingProgress, ms, arm);
+        viewModel.applySwingAnimation(swingProgress, ms, arm, stack);
     }
 }
 

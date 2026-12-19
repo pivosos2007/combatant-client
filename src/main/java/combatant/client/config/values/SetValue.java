@@ -7,6 +7,9 @@
 
 package combatant.client.config.values;
 
+import combatant.client.config.model.LoadResult;
+import combatant.client.config.model.MutationResult;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
@@ -43,16 +46,16 @@ public class SetValue extends ConfigValue<Set<String>> {
     }
 
     @Override
-    public void set(Set<String> v) {
-        if (v == value) return;
-        publish(copyEntries(v));
+    protected Set<String> normalizeValue(Set<String> candidate) {
+        return Collections.unmodifiableSet(copyEntries(candidate));
     }
 
     /** Adds one exact string to the native model; null and existing entries are no-ops. */
     public final boolean addEntry(String entry) {
         requireNativeModel();
         if (entry == null || value.contains(entry)) return false;
-        var next = new LinkedHashSet<>(value);
+        if (editGate() != null) return false;
+        var next = new LinkedHashSet(value);
         next.add(entry);
         publish(next);
         return true;
@@ -62,7 +65,8 @@ public class SetValue extends ConfigValue<Set<String>> {
     public final boolean removeEntry(String entry) {
         requireNativeModel();
         if (entry == null || !value.contains(entry)) return false;
-        var next = new LinkedHashSet<>(value);
+        if (editGate() != null) return false;
+        var next = new LinkedHashSet(value);
         next.remove(entry);
         publish(next);
         return true;
@@ -73,13 +77,13 @@ public class SetValue extends ConfigValue<Set<String>> {
     }
 
     /** Takes ownership of a detached candidate before notifying synchronous observers. */
-    private void publish(LinkedHashSet<String> next) {
+    private void publish(LinkedHashSet next) {
         if (sameOrder(value, next)) return;
         value = Collections.unmodifiableSet(next);
         changed();
     }
 
-    private static boolean sameOrder(Set<String> before, Set<String> after) {
+    private static boolean sameOrder(Set before, Set after) {
         if (before.size() != after.size()) return false;
         var left = before.iterator();
         var right = after.iterator();
@@ -89,19 +93,45 @@ public class SetValue extends ConfigValue<Set<String>> {
         return true;
     }
 
+    /** Order-sensitive replacement: a pure reorder is a change and publishes once. */
+    @Override
+    public MutationResult set(Set<String> candidate) {
+        MutationResult gate = editGate();
+        if (gate != null) return gate;
+        var next = Collections.unmodifiableSet(copyEntries(candidate));
+        if (sameOrder(value, next)) return MutationResult.unchanged();
+        writeValue(next);
+        String incident = changed();
+        return incident != null
+                ? MutationResult.failedAfterMutation(combatant.client.config.model.Reason.of("value.observer_failed", getName(), incident), incident)
+                : MutationResult.applied();
+    }
+
     @Override
     public Object toJson() {
         return new ArrayList<>(value);
     }
 
     @Override
-    public void fromJson(Object json) {
-        if (json instanceof List<?> list) {
-            var copy = new LinkedHashSet<String>();
-            for (Object entry : list) {
-                if (entry instanceof String text) copy.add(text);
-            }
-            set(copy);
+    public LoadResult fromJson(Object json) {
+        checkOwnerThread();
+        if (disposed()) return LoadResult.failed(combatant.client.config.model.Reason.of("value.disposed", getName()), null);
+        if (!combatant.client.config.model.SettingFailure.canRun(this)) {
+            var reason = combatant.client.config.model.SettingFailure.healthReason(this);
+            return LoadResult.failed(reason != null ? reason : combatant.client.config.model.Reason.of("value.unhealthy", getName()), null);
         }
+        if (!(json instanceof List<?> list)) return LoadResult.ignored();
+        LinkedHashSet<String> copy = new LinkedHashSet<>();
+        for (Object o : list) {
+            if (o instanceof String s) copy.add(s);
+        }
+        var next = Collections.unmodifiableSet(copy);
+        if (sameOrder(value, next)) return LoadResult.unchanged();
+        writeValue(next);
+        String incident = notifyChanged();
+        if (incident != null) {
+            return LoadResult.failedAfterMutation(combatant.client.config.model.Reason.of("value.observer_failed", getName(), incident), incident);
+        }
+        return LoadResult.applied();
     }
 }

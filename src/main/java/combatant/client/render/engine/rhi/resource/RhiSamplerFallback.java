@@ -15,6 +15,9 @@ import java.util.Set;
 public final class RhiSamplerFallback {
     private RhiSamplerFallback() {}
 
+    /**
+     * Explicit semantic or quality changes made during negotiation. Each encountered reason must be permitted.
+     */
     public enum Reason {
         ANISOTROPY_LIMIT, LOD_BIAS_LIMIT, FORMAT_FILTERING, UNINITIALIZED_MIPS, MIN_LOD_OUTSIDE_VIEW,
         REDUCTION_DEVICE, REDUCTION_FORMAT, CUBIC_DEVICE, CUBIC_FORMAT_OR_VIEW, MIRROR_CLAMP_DEVICE, CUBIC_WEIGHTS_DEVICE
@@ -22,28 +25,75 @@ public final class RhiSamplerFallback {
 
     /** Each allowed loss is explicit. Mirror-clamp loss is separate from QUALITY; border colors are never substituted. */
     public record Policy(Set<Reason> allowed) {
+        /**
+         * No descriptor degradation is permitted. Allocation can still fail.
+         */
         public static final Policy EXACT = new Policy(Set.of());
+        /**
+         * Only an anisotropy limit reduction is permitted.
+         */
         public static final Policy ANISOTROPY_ONLY = new Policy(Set.of(Reason.ANISOTROPY_LIMIT));
         // Averaging can invalidate a conservative min/max result. Changing a retained cubic kernel also requires explicit permission.
+        /**
+         * Allows listed filtering/LOD losses, but not mirror-clamp loss, min/max reduction changes
+         * or substitution of a retained cubic kernel. Custom border and comparison remain exact.
+         */
         public static final Policy QUALITY = new Policy(Set.of(Reason.ANISOTROPY_LIMIT, Reason.LOD_BIAS_LIMIT,
                 Reason.FORMAT_FILTERING, Reason.UNINITIALIZED_MIPS, Reason.MIN_LOD_OUTSIDE_VIEW,
                 Reason.CUBIC_DEVICE, Reason.CUBIC_FORMAT_OR_VIEW));
 
+        /**
+         * Snapshots the allowed-reason set.
+         * @throws NullPointerException if the set or any element is null
+         */
         public Policy {
             allowed = Set.copyOf(allowed);
         }
     }
 
+    /**
+     * Negotiated logical state, before native allocation. Reasons report the encountered
+     * permitted losses, not driver errors or a proof that a native object exists. The public
+     * constructor snapshots the set but does not independently verify the negotiation.
+     * @param requested original requested descriptor
+     * @param effective resulting descriptor
+     * @param reasons immutable set of reported losses
+     */
     public record Resolution(RhiSamplerSpec requested, RhiSamplerSpec effective, Set<Reason> reasons) {
+        /**
+         * Requires both descriptors and copies the reason set.
+         * @throws NullPointerException if either descriptor, the set or an element is null
+         */
         public Resolution {
             Objects.requireNonNull(requested, "requested");
             Objects.requireNonNull(effective, "effective");
             reasons = Set.copyOf(reasons);
         }
 
+        /**
+         * Returns whether any degradation reason was recorded.
+         */
         public boolean degraded() { return !reasons.isEmpty(); }
     }
 
+    /**
+     * Negotiates one sampled view against a capability snapshot. Applies permitted changes in
+     * order: addressing, reduction, cubic mode/kernel, mip initialization, ordinary filtering,
+     * anisotropy, bias and minimum LOD. A single request can require multiple permissions.
+     * Comparison and custom border values are never replaced. Maximum LOD is not trimmed to
+     * view length here; the minimum may be reduced. This operation neither allocates a sampler
+     * nor probes actual image initialization, device affinity or budget availability.
+     *
+     * @param requested validated logical sampler request
+     * @param chain caller-provided initialization classification for this view
+     * @param viewLevels positive count of accessible view levels, not the underlying texture count
+     * @param capabilities active-device and sampled-view capability snapshot
+     * @param policy explicitly allowed losses
+     * @return original and effective descriptors with all recorded reasons
+     * @throws NullPointerException if a required reference is null
+     * @throws IllegalArgumentException if comparison or custom border is unsupported, the view is
+     *         empty, a required loss is forbidden, or the effective descriptor is invalid
+     */
     public static Resolution resolve(RhiSamplerSpec requested, SamplerCache.MipChain chain, int viewLevels,
                                      RhiSamplerCapabilities capabilities, Policy policy) {
         Objects.requireNonNull(requested, "requested");
@@ -140,10 +190,17 @@ public final class RhiSamplerFallback {
         return new Resolution(requested, effective, reasons);
     }
 
+    /**
+     * Replaces only mirror-clamp-to-edge with clamp-to-edge; leaves other axes unchanged.
+     */
     private static RhiSamplerSpec.Address mirrorClampFallback(RhiSamplerSpec.Address address) {
         return address == RhiSamplerSpec.Address.MIRROR_CLAMP_TO_EDGE ? RhiSamplerSpec.Address.CLAMP_TO_EDGE : address;
     }
 
+    /**
+     * Records one encountered loss only when explicitly permitted.
+     * @throws IllegalArgumentException if the policy forbids the loss
+     */
     private static void require(Policy policy, EnumSet<Reason> reasons, Reason reason) {
         if (!policy.allowed().contains(reason))
             throw new IllegalArgumentException("Native sampler fallback not permitted: " + reason);

@@ -7,6 +7,8 @@
 
 package combatant.client.features.module.modules.misc;
 
+import combatant.client.config.values.PickerMode;
+
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.profile.ConfigServerBindings;
 import combatant.client.config.values.SetValue;
@@ -50,7 +52,7 @@ public final class AutoAuth extends Module {
     private final Minecraft mc = Minecraft.getInstance();
 
     private final StringValue password = text("autoAuthPassword", "password", "").sensitive();
-    private final SetValue trustedServers = textList("autoAuthTrustedServers", "trusted_servers", TextListSetting.PickerMode.TEXT);
+    private final SetValue trustedServers = textList("autoAuthTrustedServers", "trusted_servers", PickerMode.TEXT);
     private final BooleanValue autoRegister = bool("autoAuthRegister", "auto_register", false);
     private final NumberValue<Integer> delayTicks = num("autoAuthDelayTicks", "delay_ticks", 20, 0, 200);
     private final NumberValue<Integer> maxAttempts = num("autoAuthMaxAttempts", "max_attempts", 2, 1, 5);

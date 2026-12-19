@@ -43,7 +43,8 @@ public final class AutoCrystalInteractionUtil {
      * {@code face}. This is the test GrimAC's RotationPlace runs against the rotation the server last saw.
      */
     public static boolean rayEntersFace(Vec3 eye, Vec3 direction, BlockPos pos, Direction face, double range) {
-        if (eye == null || direction == null || pos == null || face == null) {
+        if (!isFinite(eye) || !isFinite(direction) || pos == null || face == null
+                || !Double.isFinite(range) || range <= 0.0) {
             return false;
         }
         BlockHitResult hit = AABB.clip(List.of(new AABB(0, 0, 0, 1, 1, 1)), eye, eye.add(direction.scale(range)), pos);
@@ -55,10 +56,40 @@ public final class AutoCrystalInteractionUtil {
 
     /** Whether a ray from {@code eye} along {@code direction} reaches {@code box} within {@code range}. */
     public static boolean rayHitsBox(Vec3 eye, Vec3 direction, AABB box, double range) {
-        if (eye == null || direction == null || box == null) {
+        if (!isFinite(eye) || !isFinite(direction) || box == null
+                || !Double.isFinite(range) || range <= 0.0) {
             return false;
         }
         return box.contains(eye) || box.clip(eye, eye.add(direction.scale(range))).isPresent();
+    }
+
+    /**
+     * Validates that a block-interact hit vector is finite, lies within {@code [0, 1]} relative to {@code pos},
+     * and sits on the declared {@code face} plane (GrimAC FabricatedPlace / Vulcan BadPackets 5).
+     */
+    public static boolean isValidHitVecOnFace(BlockPos pos, Direction face, Vec3 hitVec) {
+        if (pos == null || face == null || !isFinite(hitVec)) {
+            return false;
+        }
+        double rx = hitVec.x - pos.getX();
+        double ry = hitVec.y - pos.getY();
+        double rz = hitVec.z - pos.getZ();
+        double eps = 1.0E-4;
+        if (rx < -eps || rx > 1.0 + eps || ry < -eps || ry > 1.0 + eps || rz < -eps || rz > 1.0 + eps) {
+            return false;
+        }
+        return switch (face) {
+            case DOWN -> Math.abs(ry) <= eps;
+            case UP -> Math.abs(ry - 1.0) <= eps;
+            case NORTH -> Math.abs(rz) <= eps;
+            case SOUTH -> Math.abs(rz - 1.0) <= eps;
+            case WEST -> Math.abs(rx) <= eps;
+            case EAST -> Math.abs(rx - 1.0) <= eps;
+        };
+    }
+
+    private static boolean isFinite(Vec3 v) {
+        return v != null && Double.isFinite(v.x) && Double.isFinite(v.y) && Double.isFinite(v.z);
     }
 
     public static Vec3 crystalVec(BlockPos pos) {

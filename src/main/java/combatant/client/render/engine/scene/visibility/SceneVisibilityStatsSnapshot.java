@@ -5,7 +5,18 @@
  */
 package combatant.client.render.engine.scene.visibility;
 
-/** Logical visibility counters shared by GL/Vulkan. */
+/**
+ * Immutable snapshot of logical traversal counters, not GPU occlusion or draw statistics.
+ * Counts accumulate over traversal calls in the same frame and may include early-stopped work.
+ *
+ * @param sectionsTested occupied section cells reached, including cells visited without an active provider
+ * @param sectionsRejected provider rejections of cells and large-record bounds; can exceed sectionsTested
+ * @param recordsConsidered candidates reaching the fine stage, including frustum rejections
+ * @param duplicateSectionRecordsSuppressed repeated section memberships skipped within traversals
+ * @param largeRecordsConsidered unique large-record visits in section-based traversals, before provider rejection
+ * @param frustumRejected fine-stage candidates rejected by the stable frustum
+ * @param recordsVisible candidates forwarded to visitors, including the record at an early stop
+ */
 public record SceneVisibilityStatsSnapshot(
         long sectionsTested,
         long sectionsRejected,
@@ -15,5 +26,6 @@ public record SceneVisibilityStatsSnapshot(
         long frustumRejected,
         long recordsVisible
 ) {
+    /** All counters zero, for callers without a recorded traversal. */
     public static final SceneVisibilityStatsSnapshot EMPTY = new SceneVisibilityStatsSnapshot(0, 0, 0, 0, 0, 0, 0);
 }

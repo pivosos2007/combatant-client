@@ -85,10 +85,10 @@ public class WindJump extends Module {
     private int nextAllowedUseTick = 0;
     private int lastJumpAge = Integer.MIN_VALUE;
 
-    {
-        addAction(ACTION_WINDJUMP, "LEFT_ALT");
-        addAction(ACTION_WINDTHROW, "LEFT_ALT+X");
-    }
+    private final combatant.client.config.values.ActionBind windJumpBind =
+            action(ACTION_WINDJUMP, "LEFT_ALT");
+    private final combatant.client.config.values.ActionBind windThrowBind =
+            action(ACTION_WINDTHROW, "LEFT_ALT+X");
 
     @combatant.client.features.gui.hud.actions.HudAction(id = ACTION_WINDJUMP,
             label = "Wind Jump", description = "Jump using a wind charge", icon = "wind")
@@ -138,17 +138,22 @@ public class WindJump extends Module {
         if (!isEnabled()) return;
 
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.gameMode == null) return;
+        if (mc.player == null || mc.gameMode == null) {
+            pendingUse = null;
+            nextAllowedUseTick = 0;
+            lastJumpAge = Integer.MIN_VALUE;
+            return;
+        }
 
         LocalPlayer player = mc.player;
-        boolean windthrowHeld = isActionHeld(ACTION_WINDTHROW);
+        boolean windthrowHeld = windThrowBind.isHeld();
 
         if (processHeldWindJump(player)) {
             return;
         }
 
         // WindThrow on press
-        if (isActionPressedOnce(ACTION_WINDTHROW)) {
+        if (windThrowBind.isPressedOnce()) {
             performWindThrow(player, false, 0.0);
         }
 
@@ -181,7 +186,7 @@ public class WindJump extends Module {
         if (mc.player == null || mc.gameMode == null) return;
 
         LocalPlayer player = mc.player;
-        if (!player.isFallFlying() || !isActionHeld(ACTION_WINDJUMP)) return;
+        if (!player.isFallFlying() || !windJumpBind.isHeld()) return;
 
         if (getWindChargeHand(player) == null) return;
 
@@ -220,7 +225,7 @@ public class WindJump extends Module {
     }
 
     private boolean processHeldWindJump(LocalPlayer player) {
-        if (player == null || !isActionHeld(ACTION_WINDJUMP)) {
+        if (player == null || !windJumpBind.isHeld()) {
             return false;
         }
 
@@ -247,7 +252,7 @@ public class WindJump extends Module {
 
     @EventHandler(priority = -1000)
     private void onMovementInput(MovementInputEvent event) {
-        if (!isEnabled() || !isActionHeld(ACTION_WINDJUMP)) return;
+        if (!isEnabled() || !windJumpBind.isHeld()) return;
 
         LocalPlayer player = Minecraft.getInstance().player;
         if (canStartHeldWindJump(player)) {
@@ -312,7 +317,7 @@ public class WindJump extends Module {
             }
             player.setYRot(yaw);
             player.setXRot(pitch);
-            InteractionResult result = manager.useItem(player, use.hand());
+            InteractionResult result = InventorySwap.INSTANCE.useItem(use.hand());
             if (!result.consumesAction()) return;
             player.swing(use.hand(), player.getItemInHand(use.hand()).getInteractAnimation(), false);
             nextAllowedUseTick = player.tickCount + WIND_CHARGE_COOLDOWN_TICKS;
@@ -701,6 +706,10 @@ public class WindJump extends Module {
         LEGIT("LEGIT");
 
         private final String id;
+    @Override
+    public String id() {
+        return id;
+    }
     }
 
     private record UseSource(InteractionHand hand, int sourceScreenSlot, int targetScreenSlot, int hotbarSlot) {

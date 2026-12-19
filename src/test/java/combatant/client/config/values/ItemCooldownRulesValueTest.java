@@ -97,7 +97,7 @@ class ItemCooldownRulesValueTest {
             duplicates.put(A, FIRST);
             duplicates.put(" GOLDEN_APPLE ", SECOND);
             assertNull(prepareRules(duplicates));
-            assertThrows(IllegalArgumentException.class, () -> model.set(duplicates));
+            assertTrue(model.set(duplicates).isRejected());
             assertNull(prepareRules(Map.of("minecraft:bad id", FIRST)));
             assertNull(prepareRules(Map.of(C, new Rule(true, 3601, 1, 0,
                     Scope.ALWAYS, Trigger.CONSUME_FINISH, UseBlockMode.NONE))));
@@ -112,7 +112,7 @@ class ItemCooldownRulesValueTest {
             assertNull(prepareRules(Map.of(C, new Rule(true, 1, 1, 0,
                     Scope.ALWAYS, Trigger.CONSUME_FINISH, (UseBlockMode) null))));
             assertNull(prepareRules(Map.of(C, "not a rule")));
-            assertThrows(IllegalArgumentException.class, () -> model.set(null));
+            assertTrue(model.set(null).isRejected());
             assertSame(original, model.get());
             assertEquals(0L, model.revision());
         }
@@ -207,7 +207,8 @@ class ItemCooldownRulesValueTest {
         assertEquals(new Rule(false, 60, 1, 0, Scope.PVP_ONLY,
                 Trigger.TOTEM_POP, UseBlockMode.COOLDOWN), model.getRule(B));
         model.fromJson("malformed");
-        assertEquals(defaults(), model.get());
-        assertEquals(2L, model.revision());
+        assertEquals(1L, model.revision());
+        assertEquals(new Rule(true, 3600, 1, 12, Scope.PVP_GRACE,
+                Trigger.CONSUME_FINISH, UseBlockMode.WINDOW), model.getRule(A));
     }
 }

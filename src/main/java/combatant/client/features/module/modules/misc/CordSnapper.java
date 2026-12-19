@@ -53,14 +53,16 @@ public final class CordSnapper extends Module {
     private final BooleanValue say = bool("cordSnapperSay", "send_to_server_chat", false);
     private final StringValue sayPrefix = visibleWhen(text("cordSnapperSayPrefix", "say_prefix", ""), say::get);
 
+    private final combatant.client.config.values.ActionBind snapBind =
+            action(ACTION_SNAP, "NONE");
+
     public CordSnapper() {
-        action(ACTION_SNAP, "NONE");
     }
 
     @Override
     public void onTick() {
         if (!isEnabled()) return;
-        if (!isActionPressedOnce(ACTION_SNAP)) return;
+        if (!snapBind.isPressedOnce()) return;
         LocalPlayer player = mc.player;
         if (player == null || mc.level == null || combatant.client.util.screen.ClientScreen.current() != null) return;
 

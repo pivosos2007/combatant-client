@@ -7,7 +7,6 @@
 package combatant.client.features.gui.hud;
 
 import combatant.client.config.SettingDef;
-import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.ConfigValue;
 import combatant.client.config.values.NumberValue;
@@ -100,8 +99,8 @@ public final class HudGlassSettings {
 
     private List<SettingDef> createSettings() {
         return List.of(
-                SettingDef.bool(customize).common(CommonSettingSchemas.HUD_GLASS_CUSTOMIZE),
-                SettingDef.number(themeBlend).common(CommonSettingSchemas.HUD_GLASS_THEME_BLEND)
+                SettingDef.bool(customize).common("hud_glass.customize"),
+                SettingDef.number(themeBlend).common("hud_glass.theme_blend")
                         .visibleWhen(customize::get),
                 numberDefinition(refraction, "refraction"),
                 numberDefinition(chromatic, "chromatic"),
@@ -119,13 +118,13 @@ public final class HudGlassSettings {
                 numberDefinition(filmThickness, "film_thickness"),
                 numberDefinition(filmStrength, "film_strength"),
                 numberDefinition(coating, "reactive_coating"),
-                SettingDef.bool(specular).common(CommonSettingSchemas.HUD_GLASS_SPECULAR)
+                SettingDef.bool(specular).common("hud_glass.specular")
                         .visibleWhen(customize::get));
     }
 
     private SettingDef numberDefinition(NumberValue<Float> value, String key) {
         return SettingDef.number(value)
-                .common(CommonSettingSchemas.hudGlass(key)).visibleWhen(customize::get);
+                .common("hud_glass." + key).visibleWhen(customize::get);
     }
 
     public List<SettingDef> settings() {

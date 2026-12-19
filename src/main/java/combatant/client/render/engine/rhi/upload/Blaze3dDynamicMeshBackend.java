@@ -21,21 +21,26 @@ import java.util.Objects;
 import java.util.function.Supplier;
 
 /**
- * Production dynamic mesh upload path built on Blaze3D GPU buffers.
- * <p>
- * This backend does not use immediate uploads as the normal implementation. It owns GPU vertex/index arenas,
- * suballocates transient meshes inside those arenas, adjusts INT indices by arena-relative base vertex, and retires
- * used arenas behind one shared frame fence at {@link #framePresented()}.
- * <p>
- * Important properties:
- * - no per-mesh GpuBuffer allocation in the normal path;
- * - no MappableRingBuffer#getBlocking() as the normal path;
- * - no RenderSystem.flipFrame cleanup fan-out;
- * - spill arenas are GPU buffers too; there is no per-mesh immediate-upload fallback.
+ * Render-thread dynamic mesh allocator backed by shared Blaze3D vertex/index buffers.
+ *
+ * <p>Each upload reserves byte ranges within an arena. Index values stay mesh-local
+ * (INT indices); the draw handle selects the arena-relative base vertex and first
+ * index. Callers borrow the ranges for the current frame only and must flush pending
+ * mapped or staged writes before recording a draw that consumes them.
+ *
+ * <p>Persistent arenas are allocated lazily. Used arenas are reclaimed only after
+ * their frame fence completes. If no reusable arena fits, the backend grows the persistent ring up
+ * to its configured count or creates a spill arena. Spill buffers are destroyed
+ * after reclamation rather than retained. There is no separate per-mesh buffer fallback.
+ * The persistent-mapping capability is sampled when the first arena is created and
+ * retained for this backend lifetime; it does not imply runtime device migration.
  */
 public final class Blaze3dDynamicMeshBackend implements DynamicMeshBackend {
+    /** Configured per-arena vertex capacity in bytes, used for persistent arenas and as a spill minimum. */
     private static final int DEFAULT_VERTEX_ARENA_BYTES = Integer.getInteger("combatant.rhi.vertexArenaBytes", 32 * 1024 * 1024);
+    /** Configured per-arena index capacity in bytes, used for persistent arenas and as a spill minimum. */
     private static final int DEFAULT_INDEX_ARENA_BYTES = Integer.getInteger("combatant.rhi.indexArenaBytes", 8 * 1024 * 1024);
+    /** Configured persistent arena count; the effective limit is at least two. Does not limit spills. */
     private static final int DEFAULT_PERSISTENT_ARENAS = Integer.getInteger("combatant.rhi.meshArenas", 3);
 
     private final RhiStats stats;
@@ -54,11 +59,25 @@ public final class Blaze3dDynamicMeshBackend implements DynamicMeshBackend {
     private boolean persistentMappedWrites;
     private int persistentArenaSequence;
 
+    /**
+     * Creates a lazy backend bound to the owning render resource lifecycle.
+     * The presentation fence is created through the active device's command encoder.
+     *
+     * @param stats shared non-null RHI counters
+     * @param resources non-null manager whose pending frame resources share the fence
+     */
     public Blaze3dDynamicMeshBackend(RhiStats stats, RenderResourceManager resources) {
         this(stats, resources, () -> new Blaze3dFrameFence(
                 RenderSystem.getDevice().createCommandEncoder().createFence()));
     }
 
+    /**
+     * Supplies a fence factory separately for the frame retirement boundary.
+     * @param stats shared non-null RHI counters
+     * @param resources non-null frame resource manager
+     * @param frameFenceFactory non-null factory returning a live fence with one owned
+     *                          reference covering the arenas and pending resources
+     */
     Blaze3dDynamicMeshBackend(RhiStats stats, RenderResourceManager resources,
                              Supplier<Blaze3dFrameFence> frameFenceFactory) {
         this.stats = Objects.requireNonNull(stats);
@@ -66,13 +85,25 @@ public final class Blaze3dDynamicMeshBackend implements DynamicMeshBackend {
         this.frameFenceFactory = Objects.requireNonNull(frameFenceFactory);
     }
 
+    /** Rounds a capacity up to a power-of-two byte multiple; the caller must keep the sum in int range. */
     private static int align(int value, int alignment) {
         return (value + alignment - 1) & -alignment;
     }
 
+    /**
+     * A persistent arena selected for the next allocation.
+     * @param arena idle or newly created arena admitted to the current frame
+     * @param reused whether it came from the existing persistent list
+     */
     private record ArenaSelection(Blaze3dMeshArena arena, boolean reused) {
     }
 
+    /**
+     * {@inheritDoc}
+     * <p>A failed write or draw-handle validation after arena reservation does not
+     * roll back its cursors. The reserved ranges remain occupied until retirement.
+     * The returned handle is not proof that its pending writes have been flushed.
+     */
     @Override
     public GpuMeshHandle upload(MeshBuilder mesh) {
         {
@@ -109,6 +140,7 @@ public final class Blaze3dDynamicMeshBackend implements DynamicMeshBackend {
         }
     }
 
+    /** Resolves the write path once and creates the first persistent arena on demand. */
     private void ensurePersistentArenas() {
         if (persistentArenasCreated) return;
         if (!persistentMappedWritesResolved) {
@@ -142,6 +174,15 @@ public final class Blaze3dDynamicMeshBackend implements DynamicMeshBackend {
         return arena;
     }
 
+    /**
+     * Selects an arena with room for both payloads and registers a new selection as
+     * active before reserving its ranges. The current arena is preferred while it fits.
+     *
+     * @param vertexBytes vertex payload size in bytes
+     * @param indexBytes INT-index payload size in bytes
+     * @param vertexStride bytes per vertex
+     * @return arena borrowed for the current frame
+     */
     private Blaze3dMeshArena selectArena(int vertexBytes, int indexBytes, int vertexStride) {
         if (currentArena != null && currentArena.canAllocate(vertexBytes, indexBytes, vertexStride)) {
             return currentArena;
@@ -161,6 +202,11 @@ public final class Blaze3dDynamicMeshBackend implements DynamicMeshBackend {
         return currentArena;
     }
 
+    /**
+     * Polls retired arenas without waiting, then selects an inactive compatible arena
+     * or grows the persistent ring if the request fits its standard capacities.
+     * @return a selection, or {@code null} if a spill is needed
+     */
     private ArenaSelection findAvailablePersistentArena(int vertexBytes, int indexBytes, int vertexStride) {
         reclaimRetired(false);
         for (Blaze3dMeshArena arena : persistentArenas) {
@@ -182,6 +228,11 @@ public final class Blaze3dDynamicMeshBackend implements DynamicMeshBackend {
         return null;
     }
 
+    /**
+     * Creates a nonpersistent arena with each capacity at least its configured minimum.
+     * Larger vertex and index requests are rounded to 1 MiB and 256 KiB respectively.
+     * This rounding assumes representable int capacities; it is not device-limit admission.
+     */
     private Blaze3dMeshArena createSpillArena(int vertexBytes, int indexBytes) {
         int vertexCapacity = Math.max(DEFAULT_VERTEX_ARENA_BYTES, align(vertexBytes, 1024 * 1024));
         int indexCapacity = Math.max(DEFAULT_INDEX_ARENA_BYTES, align(indexBytes, 256 * 1024));
@@ -223,6 +274,13 @@ public final class Blaze3dDynamicMeshBackend implements DynamicMeshBackend {
         DynamicMeshWrites.flushPending();
     }
 
+    /**
+     * {@inheritDoc}
+     * <p>Flushes writes before obtaining the shared fence. Active arenas are transferred
+     * one at a time, then the pending resource manager work is sealed. This is not a
+     * transactional publication: a failure can leave a partially retired active list
+     * or a partially sealed resource manager. No GPU wait is issued by this hook.
+     */
     @Override
     public void framePresented() {
         DynamicMeshWrites.flushPending();
@@ -250,6 +308,11 @@ public final class Blaze3dDynamicMeshBackend implements DynamicMeshBackend {
         reclaimRetired(true);
     }
 
+    /**
+     * Polls each retired arena and keeps incomplete entries in the list. Completed
+     * persistent arenas become available again; completed spills are closed after removal.
+     * @param countCompleted whether to count successful completion polls in presentation statistics
+     */
     private void reclaimRetired(boolean countCompleted) {
         Iterator<Blaze3dMeshArena> it = retiredArenas.iterator();
         while (it.hasNext()) {
@@ -265,10 +328,18 @@ public final class Blaze3dDynamicMeshBackend implements DynamicMeshBackend {
         }
     }
 
+    /** Returns the last logical frame identifier passed to beginFrame, not a GPU fence index. */
     public long frameId() {
         return frameId;
     }
 
+    /**
+     * {@inheritDoc}
+     * <p>Flushes pending writes before closing the active, retired and persistent lists.
+     * Persistent entries can occur in more than one list; the arena guards already
+     * closed buffers. A failure aborts the remaining traversal. This method does not
+     * quiesce submissions; terminal synchronization belongs to the enclosing RHI.
+     */
     @Override
     public void close() {
         DynamicMeshWrites.flushPending();

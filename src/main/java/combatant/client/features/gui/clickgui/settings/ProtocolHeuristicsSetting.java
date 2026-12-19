@@ -7,7 +7,9 @@
 
 package combatant.client.features.gui.clickgui.settings;
 
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.PickerMode;
+
+import combatant.client.config.values.FlagSetValue;
 import combatant.client.config.values.ConfigValue;
 import combatant.client.config.values.SetValue;
 import combatant.client.features.gui.clickgui.ClickGuiRenderer;
@@ -18,21 +20,20 @@ import combatant.client.features.gui.clickgui.ClickGuiRenderer;
  */
 // TODO: Expose existing heuristic source settings through a reusable editor action and bound selection controls; keep protocol evaluation and serialization outside the view. + Redesign visually
 public final class ProtocolHeuristicsSetting extends TextListSetting {
-    private final BooleanMapValue sources;
+    private final FlagSetValue<?> sources;
 
-    public ProtocolHeuristicsSetting(String name, BooleanMapValue sources) {
+    public ProtocolHeuristicsSetting(String name, FlagSetValue<?> sources) {
         super(name, new SetValue(name + "_editor_placeholder"), PickerMode.TEXT);
         this.sources = sources;
     }
 
-    public BooleanMapValue sources() {
+    public FlagSetValue<?> sources() {
         return sources;
     }
 
     public void setSourceEnabled(String key, boolean enabled) {
         if (sources == null || key == null) return;
-        sources.set(key, enabled);
-        if (getParent() != null) getParent().saveConfig();
+        if (sources.set(key, enabled).isApplied() && getParent() != null) getParent().saveConfig();
     }
 
     @Override

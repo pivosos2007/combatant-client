@@ -7,6 +7,8 @@
 
 package combatant.client.features.module.modules.misc;
 
+import combatant.client.config.values.PickerMode;
+
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.ModeValue;
 import combatant.client.config.values.NumberValue;
@@ -65,7 +67,7 @@ public final class AutoLeave extends Module {
     private final BooleanValue staffTrigger = bool("autoLeaveStaff", "staff_trigger", true);
     private final BooleanValue chatTrigger = bool("autoLeaveChat", "chat_trigger", false);
     private final SetValue chatKeywords = visibleWhen(
-            textList("autoLeaveChatKeywords", "chat_keywords", TextListSetting.PickerMode.TEXT), chatTrigger::get);
+            textList("autoLeaveChatKeywords", "chat_keywords", PickerMode.TEXT), chatTrigger::get);
     private final ModeValue action = modeSetting("autoLeaveAction", "action", "disconnect", "disconnect", "hub", "spawn");
     private final NumberValue<Integer> graceTicks = num("autoLeaveGraceTicks", "grace_ticks", 60, 0, 600);
     private final BooleanValue disableAfter = bool("autoLeaveDisableAfter", "disable_after", true);

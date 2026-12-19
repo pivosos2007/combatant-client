@@ -249,20 +249,6 @@ enum SettingRendererBridge {
         return SettingsImplementations.active().height(setting);
     }
 
-    static void render(FunctionBindSetting setting, float x, float y, float w, float mx, float my) {
-        SettingsImplementations.active().render(setting, x, y, w, mx, my);
-        renderUnavailable(setting, x, y, w, mx, my);
-    }
-
-    static void mouseClicked(FunctionBindSetting setting, double mx, double my, int button) {
-        if (!setting.isAvailable()) return;
-        SettingsImplementations.active().mouseClicked(setting, mx, my, button);
-    }
-
-    static float getHeight(FunctionBindSetting setting) {
-        return SettingsImplementations.active().height(setting);
-    }
-
     private static void renderUnavailable(Setting setting, float x, float y, float w, float mx, float my) {
         String reason = setting.getUnavailableReason();
         if (reason.isEmpty()) {

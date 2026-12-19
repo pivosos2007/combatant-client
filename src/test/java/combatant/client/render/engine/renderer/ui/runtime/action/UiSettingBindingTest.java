@@ -7,6 +7,7 @@
 package combatant.client.render.engine.renderer.ui.runtime.action;
 
 import combatant.client.config.values.BooleanValue;
+import combatant.client.config.model.MutationResult;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.RGBColorValue;
 import combatant.client.config.values.RGBAColorValue;
@@ -252,7 +253,7 @@ class UiSettingBindingTest {
 
     @Test void failedSetterIsReportedWithoutRetryOrPretendRollback() {
         var model = new BooleanValue("toggle", false) {
-            @Override public void set(Boolean next) {
+            @Override public MutationResult set(Boolean next) {
                 super.set(next);
                 throw new IllegalStateException("post-publication failure");
             }

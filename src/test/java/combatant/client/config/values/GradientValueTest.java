@@ -57,7 +57,7 @@ class GradientValueTest {
         var extra = new Spec(true, 0f, List.of(stop("a", 0f, -1, false), stop("b", .5f, -1, false), stop("c", 1f, -1, false)));
         for (var invalid : List.of(alpha, rainbow, extra)) {
             assertNull(value.prepare(invalid));
-            assertThrows(IllegalArgumentException.class, () -> value.set(invalid));
+            assertTrue(value.set(invalid).isRejected());
             assertSame(before, value.get());
             assertEquals(0L, value.revision());
         }

@@ -6,8 +6,9 @@
  */
 package combatant.client.render.engine.renderer.ui.runtime.action;
 
-import combatant.client.config.common.impl.TargetFilters;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.BooleanGroupValue;
+import combatant.client.config.values.FlagSetValue;
+import combatant.client.config.values.TargetFilterFlag;
 import combatant.client.config.values.TargetFilterValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNodeSpec;
@@ -39,16 +40,22 @@ class UiBooleanGroupTransactionTest {
         return new OwnerScope(UiBooleanGroupTransactionTest.class, OwnerScope.Lifetime.DOCUMENT, () -> true);
     }
 
+    private static BooleanGroupValue group(String name, Map<String, Boolean> defaults) {
+        return new BooleanGroupValue(name, defaults.entrySet().stream()
+                .map(e -> BooleanGroupValue.Member.of(e.getKey(), e.getValue()))
+                .toList());
+    }
+
     @Test void allModelMutationPathsPublishWholeImmutableSnapshots() throws Exception {
         var defaults = pair(false, false);
-        var model = new BooleanMapValue("options", defaults);
+        var model = group("options", defaults);
         defaults.put("a", true);
-        var initial = model.getAll();
+        var initial = model.snapshotById();
         assertEquals(pair(false, false), initial);
         assertThrows(UnsupportedOperationException.class, () -> model.get().put("a", true));
         assertThrows(UnsupportedOperationException.class, () -> model.getAll().entrySet().iterator().next().setValue(true));
         var seen = new ArrayList<Map<String, Boolean>>();
-        try (var subscription = model.subscribe(rev -> seen.add(model.getAll()))) {
+        try (var subscription = model.subscribe(rev -> seen.add(model.snapshotById()))) {
             var replacement = pair(true, true);
             model.set(replacement);
             replacement.put("a", false);
@@ -73,7 +80,7 @@ class UiBooleanGroupTransactionTest {
             runtime.setTree(UiNodeSpec.node("@component:5:Group:1:g:", UiNodeType.BUTTON, UiStyle.DEFAULT));
             var node = runtime.root();
             var component = node.componentIdentities().getFirst();
-            var model = new BooleanMapValue("options", pair(false, false));
+            var model = group("options", pair(false, false));
             var binding = UiSettingBinding.openBooleanGroup(component.owner(), model, () -> true, () -> true, key -> true);
             var sink = new AtomicReference<UiSettingEditCommand.Reply>();
             binding.registerMountedCommands(runtime.actions(), component, "edit", sink::set);
@@ -110,7 +117,7 @@ class UiBooleanGroupTransactionTest {
 
     @Test void atomicGroupApplyPublishesOnceAndRejectsStaleReplayOrActiveEdit() throws Exception {
         try (var scope = owner()) {
-            var model = new BooleanMapValue("options", pair(false, false));
+            var model = group("options", pair(false, false));
             var binding = UiSettingBinding.openBooleanGroup(scope, model, () -> true, () -> true, key -> true);
             long id = binding.readCommands().bindingId();
             var observed = new ArrayList<Map<String, Boolean>>();
@@ -146,7 +153,7 @@ class UiBooleanGroupTransactionTest {
             runtime.setTree(UiNodeSpec.node("@component:5:Group:1:g:", UiNodeType.BUTTON, UiStyle.DEFAULT));
             var node = runtime.root();
             var component = node.componentIdentities().getFirst();
-            var model = new BooleanMapValue("options", pair(false, false));
+            var model = group("options", pair(false, false));
             var binding = UiSettingBinding.openBooleanGroup(component.owner(), model, () -> true, () -> true, key -> true);
             var checks = new java.util.concurrent.atomic.AtomicInteger();
             var replies = new ArrayList<UiSettingEditCommand.Reply>();
@@ -170,7 +177,7 @@ class UiBooleanGroupTransactionTest {
 
     @Test void invalidShapeAndExternalMutationInvalidateTheDraft() {
         try (var scope = owner()) {
-            var model = new BooleanMapValue("options", pair(false, false));
+            var model = group("options", pair(false, false));
             var binding = UiSettingBinding.openBooleanGroup(scope, model, () -> true, () -> true, key -> true);
             long id = binding.readCommands().bindingId();
             assertEquals(BEGUN, binding.execute(new UiSettingEditCommand.Begin(id, 1, 0)).result());
@@ -194,7 +201,7 @@ class UiBooleanGroupTransactionTest {
 
     @Test void permissionRevocationWrongKindsAndSubclassSemanticsFailClosed() {
         try (var scope = owner()) {
-            var model = new BooleanMapValue("options", pair(false, false));
+            var model = group("options", pair(false, false));
             var writable = new AtomicBoolean(true);
             var binding = UiSettingBinding.openBooleanGroup(scope, model, () -> true, writable::get, key -> true);
             var edit = binding.begin(0);
@@ -213,39 +220,40 @@ class UiBooleanGroupTransactionTest {
                     new UiSettingEditCommand.BooleanGroup(pair(true, true)))).result());
             assertEquals(NO_PREVIEW, scalar.execute(new UiSettingEditCommand.Commit(id, 3, 1)).result());
             assertThrows(IllegalArgumentException.class, () -> UiSettingBinding.openBooleanGroup(scope,
-                    new BooleanMapValue("subclass", pair(false, false)) { }, () -> true, () -> true, key -> true));
+                    new FlagSetValue<>("subclass", List.of(BooleanGroupValue.Member.of("a", false),
+                            BooleanGroupValue.Member.of("b", false))) { }, () -> true, () -> true, key -> true));
             assertThrows(IllegalArgumentException.class, () -> new UiSettingEditCommand.BooleanGroup(Map.of("", true)));
         }
     }
 
     @Test void fixedTargetFiltersPublishTheSameEffectiveAndPersistedValues() throws Exception {
-        var model = new TargetFilterValue("targets", Map.of(TargetFilters.PLAYERS_ONLY, false,
-                TargetFilters.MOBS_ONLY, true), true);
-        assertTrue(model.getAll().get(TargetFilters.PLAYERS_ONLY));
-        assertFalse(model.getAll().get(TargetFilters.MOBS_ONLY));
-        assertFalse(model.isOptionWritable(TargetFilters.PLAYERS_ONLY));
-        assertFalse(model.isOptionWritable(TargetFilters.MOBS_ONLY));
+        var model = new TargetFilterValue("targets", Map.of(TargetFilterFlag.PLAYERS_ONLY, false,
+                TargetFilterFlag.MOBS_ONLY, true), true);
+        assertTrue(model.getAll().get(TargetFilterFlag.PLAYERS_ONLY.settingId()));
+        assertFalse(model.getAll().get(TargetFilterFlag.MOBS_ONLY.settingId()));
+        assertNotNull(model.memberDisabledReason(TargetFilterFlag.PLAYERS_ONLY));
+        assertNotNull(model.memberDisabledReason(TargetFilterFlag.MOBS_ONLY));
         var seen = new ArrayList<Map<String, Boolean>>();
         try (var listener = model.subscribe(ignored -> seen.add(model.getAll()))) {
-            model.set(TargetFilters.PLAYERS_ONLY, false);
-            model.set(TargetFilters.MOBS_ONLY, true);
+            model.set(TargetFilterFlag.PLAYERS_ONLY, false);
+            model.set(TargetFilterFlag.MOBS_ONLY, true);
             assertEquals(0L, model.revision());
             var candidate = new LinkedHashMap<>(model.getAll());
-            candidate.put(TargetFilters.PLAYERS_ONLY, false);
-            candidate.put(TargetFilters.MOBS_ONLY, true);
-            candidate.put(TargetFilters.VISIBLE_ONLY, true);
+            candidate.put(TargetFilterFlag.PLAYERS_ONLY.settingId(), false);
+            candidate.put(TargetFilterFlag.MOBS_ONLY.settingId(), true);
+            candidate.put(TargetFilterFlag.VISIBLE_ONLY.settingId(), true);
             model.set(candidate);
             assertEquals(1L, model.revision());
             assertEquals(List.of(model.getAll()), seen);
-            assertTrue(model.get(TargetFilters.VISIBLE_ONLY));
-            assertTrue(model.get(TargetFilters.PLAYERS_ONLY));
-            assertFalse(model.get(TargetFilters.MOBS_ONLY));
+            assertTrue(model.get(TargetFilterFlag.VISIBLE_ONLY));
+            assertTrue(model.get(TargetFilterFlag.PLAYERS_ONLY));
+            assertFalse(model.get(TargetFilterFlag.MOBS_ONLY));
             assertEquals(model.getAll(), model.toJson());
-            model.fromJson(Map.of(TargetFilters.PLAYERS_ONLY, false, TargetFilters.MOBS_ONLY, true));
+            model.fromJson(Map.of(TargetFilterFlag.PLAYERS_ONLY.settingId(), false, TargetFilterFlag.MOBS_ONLY.settingId(), true));
             assertEquals(2L, model.revision());
-            assertTrue(model.getAll().get(TargetFilters.PLAYERS_ONLY));
-            assertFalse(model.getAll().get(TargetFilters.MOBS_ONLY));
-            assertFalse(model.get(TargetFilters.VISIBLE_ONLY));
+            assertTrue(model.getAll().get(TargetFilterFlag.PLAYERS_ONLY.settingId()));
+            assertFalse(model.getAll().get(TargetFilterFlag.MOBS_ONLY.settingId()));
+            assertFalse(model.get(TargetFilterFlag.VISIBLE_ONLY));
             assertEquals(2, seen.size());
         }
     }
@@ -256,23 +264,23 @@ class UiBooleanGroupTransactionTest {
             var binding = UiSettingBinding.openBooleanGroup(scope, model, () -> true, () -> true, key -> true);
             long id = binding.readCommands().bindingId();
             var candidate = new LinkedHashMap<>(model.getAll());
-            candidate.put(TargetFilters.PLAYERS_ONLY, false);
-            candidate.put(TargetFilters.VISIBLE_ONLY, true);
+            candidate.put(TargetFilterFlag.PLAYERS_ONLY.settingId(), false);
+            candidate.put(TargetFilterFlag.VISIBLE_ONLY.settingId(), true);
             assertEquals(READ_ONLY, binding.execute(new UiSettingEditCommand.Apply(id, 1, 0,
                     new UiSettingEditCommand.BooleanGroup(candidate))).result());
             assertEquals(0L, model.revision());
-            assertFalse(model.get(TargetFilters.VISIBLE_ONLY));
-            candidate.put(TargetFilters.PLAYERS_ONLY, true);
+            assertFalse(model.get(TargetFilterFlag.VISIBLE_ONLY));
+            candidate.put(TargetFilterFlag.PLAYERS_ONLY.settingId(), true);
             assertEquals(COMMITTED, binding.execute(new UiSettingEditCommand.Apply(id, 2, 0,
                     new UiSettingEditCommand.BooleanGroup(candidate))).result());
-            assertTrue(model.get(TargetFilters.VISIBLE_ONLY));
+            assertTrue(model.get(TargetFilterFlag.VISIBLE_ONLY));
             assertEquals(1L, model.revision());
         }
     }
 
     @Test void changedOptionPolicyIsRecheckedBeforeCommitAndUnchangedKeysNeedNoWritePermission() {
         try (var scope = owner()) {
-            var model = new BooleanMapValue("options", pair(false, false));
+            var model = group("options", pair(false, false));
             var allowB = new AtomicBoolean(true);
             var binding = UiSettingBinding.openBooleanGroup(scope, model, () -> true, () -> true,
                     key -> !"b".equals(key) || allowB.get());
@@ -295,7 +303,7 @@ class UiBooleanGroupTransactionTest {
 
     @Test void reentrantModelChangeDuringOptionCheckRejectsOldProposal() {
         try (var scope = owner()) {
-            var model = new BooleanMapValue("options", pair(false, false));
+            var model = group("options", pair(false, false));
             var binding = UiSettingBinding.openBooleanGroup(scope, model, () -> true, () -> true, key -> {
                 model.set("b", true);
                 return true;

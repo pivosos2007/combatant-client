@@ -27,15 +27,15 @@ final class CoalescedMeshStaging {
                 || offset > Integer.MAX_VALUE - bytes) {
             throw new IllegalArgumentException("Invalid staged mesh upload range");
         }
-        if (firstOffset < 0) {
-            firstOffset = offset;
-            endOffset = offset;
-        }
-        if (offset < endOffset) {
+        int base = firstOffset < 0 ? offset : firstOffset;
+        if (hasPending() && offset < endOffset) {
             throw new IllegalStateException("Mesh arena staging ranges must be monotonic and non-overlapping");
         }
-        int required = offset + bytes - firstOffset;
+        int required = offset + bytes - base;
         ensureCapacity(required);
+        if (firstOffset < 0) {
+            firstOffset = offset;
+        }
         ByteBuffer destination = storage.duplicate();
         destination.position(offset - firstOffset);
         destination.put(source.duplicate());
@@ -46,6 +46,11 @@ final class CoalescedMeshStaging {
         return firstOffset >= 0;
     }
 
+    void clear() {
+        firstOffset = -1;
+        endOffset = 0;
+    }
+
     /** Returns the number of GPU write calls emitted (zero or one). */
     int drain(BiConsumer<Integer, ByteBuffer> upload) {
         if (!hasPending()) return 0;
@@ -54,10 +59,12 @@ final class CoalescedMeshStaging {
         ByteBuffer contents = storage.duplicate();
         contents.position(0);
         contents.limit(length);
-        upload.accept(start, contents);
-        firstOffset = -1;
-        endOffset = 0;
-        return 1;
+        try {
+            upload.accept(start, contents);
+            return 1;
+        } finally {
+            clear();
+        }
     }
 
     private void ensureCapacity(int required) {
@@ -67,7 +74,7 @@ final class CoalescedMeshStaging {
             capacity = capacity > Integer.MAX_VALUE / 2 ? required : capacity * 2;
         }
         ByteBuffer expanded = ByteBuffer.allocateDirect(capacity);
-        if (storage != null) {
+        if (storage != null && hasPending()) {
             ByteBuffer previous = storage.duplicate();
             previous.clear();
             previous.limit(endOffset - firstOffset);

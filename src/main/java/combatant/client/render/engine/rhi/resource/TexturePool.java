@@ -8,6 +8,7 @@
 package combatant.client.render.engine.rhi.resource;
 
 import com.mojang.renderpearl.api.textures.GpuTexture;
+import combatant.client.util.logging.DebugLog;
 
 import java.util.Collections;
 import java.util.IdentityHashMap;

@@ -32,6 +32,24 @@ class UiScriptDependencyValuesTest {
     }
 
     @Test
+    void surfaceDependenciesAreContextReadsNotPropsSubscriptions() {
+        var props = Map.of("surfaceMaterials", "user field");
+        var a = new UiScriptDependencies.Inputs(7, 0, 0, 100, 100, props,
+                Map.of("revision", 9007199254740993L, "entries", List.of()));
+        var b = new UiScriptDependencies.Inputs(7, 0, 0, 100, 100, props,
+                Map.of("revision", 9007199254740994L, "entries", List.of()));
+        var ordinary = new UiScriptDependencies.Inputs(7, 0, 0, 100, 100, props);
+        assertFalse(UiScriptDependencies.samePayload(a, b));
+        assertFalse(UiScriptDependencies.equivalent(List.of(new UiScriptDependencies.Dependency(
+                "value", List.of("surfaceMaterials", "revision"))), a, b));
+        assertTrue(UiScriptDependencies.equivalent(List.of(new UiScriptDependencies.Dependency(
+                "value", List.of("props", "surfaceMaterials"))), a, b));
+        assertFalse(UiScriptDependencies.equivalent(List.of(new UiScriptDependencies.Dependency(
+                "has", List.of("surfaceMaterials"))), a, ordinary));
+        assertFalse(UiScriptDependencies.equivalent(null, a, b));
+    }
+
+    @Test
     void primitiveArraysAndTypedVectorsCompareWithoutChangingJsNumericSemantics() {
         int[] values = new int[10_000];
         var builder = new UiScriptValueVector.Builder(values.length);

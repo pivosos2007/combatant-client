@@ -1134,6 +1134,7 @@ apply from: "gradle/geardiff.gradle"
 
 processResources {
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    exclude "assets/combatant/**/README.md"
     dependsOn tasks.named("generateSvgMsdf")
     dependsOn tasks.named("unpackJavetNatives")
     from(javetNativeGeneratedResources)

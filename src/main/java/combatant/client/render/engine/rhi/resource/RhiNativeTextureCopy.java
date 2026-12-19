@@ -23,22 +23,51 @@ import org.lwjgl.vulkan.VkImageCopy;
 
 import static org.lwjgl.vulkan.VK10.*;
 
-/** Copies an admitted color region into unpublished standalone storage on the active encoder. */
+/**
+ * Records equal-format region copies into unpublished standalone storage on the active encoder.
+ * Admission of bounds, usages, initialized source contents and lifetime belongs to the resident
+ * texture owner. Failure can leave a partially recorded destination; no path waits for completion.
+ */
 final class RhiNativeTextureCopy {
+    /** Copy-image operation or same-format framebuffer blit for a nonzero source base mip. */
     enum GlPath { COPY_IMAGE, FRAMEBUFFER }
 
     private RhiNativeTextureCopy() {}
 
+    /**
+     * Checks the underlying view range and the requested prefix without overflowing an end index.
+     * @param base zero-based mip in the underlying source texture
+     * @param viewLevels number of levels exposed by the view
+     * @param textureLevels number of levels in the underlying texture
+     * @param requestedLevels number of levels selected from the start of the view
+     * @return whether both ranges are nonempty and fit
+     */
     static boolean validRange(int base, int viewLevels, int textureLevels, int requestedLevels) {
         return base >= 0 && base < textureLevels && viewLevels > 0
                 && viewLevels <= textureLevels - base && requestedLevels > 0 && requestedLevels <= viewLevels;
     }
 
+    /**
+     * Selects copy-image only when a core or extension capability and the entry point are present.
+     * Selection does not establish format-specific copy success.
+     */
     static GlPath glPath(boolean core43, boolean arbCopyImage, long copyImageAddress) {
         return (core43 || arbCopyImage) && copyImageAddress != 0L ? GlPath.COPY_IMAGE : GlPath.FRAMEBUFFER;
     }
 
-    /** Source and destination are already pinned/admitted by the resident owner; no open render pass. */
+    /**
+     * Copies the selected source-view prefix to consecutive destination mips starting at zero.
+     * A zero source base delegates to the frontend encoder; a nonzero base requires a native
+     * cross-mip path. The source and destination have already been admitted and retained by
+     * the caller. This method neither consumes a pin nor closes either texture.
+     * @param encoder current encoder outside a render pass
+     * @param source admitted source texture
+     * @param destination fresh destination texture of the same format
+     * @param sourceBase first underlying source mip
+     * @param plan source-view-relative regions in texels
+     * @throws IllegalStateException if recording state is invalid or native operation checks fail
+     * @throws UnsupportedOperationException if no cross-mip path is available
+     */
     static void copy(FrontendCommandEncoder encoder, GpuTexture source, GpuTexture destination,
                      int sourceBase, RhiTextureCopyPlan plan) {
         if (encoder.isInRenderPass()) throw new IllegalStateException("Resident copy inside render pass");
@@ -58,6 +87,10 @@ final class RhiNativeTextureCopy {
         }
     }
 
+    /**
+     * Uses copy-image where available, otherwise a same-format framebuffer blit.
+     * A driver error does not trigger a retry with a different path.
+     */
     private static void copyGl(GlTexture source, GlTexture destination, int sourceBase, RhiTextureCopyPlan plan) {
         checkGlError("before cross-mip copy");
         var caps = GL.getCapabilities();
@@ -75,6 +108,12 @@ final class RhiNativeTextureCopy {
         checkGlError("after cross-mip copy");
     }
 
+    /**
+     * Copies each region without scaling through temporary read/draw framebuffer names.
+     * Actual framebuffer bindings and the affected scissor enable are restored on exit under
+     * normal native calls. No callback may interleave; this is not a general GL state scope.
+     * If cleanup itself throws, subsequent cleanup operations are not guaranteed to execute.
+     */
     private static void copyGlFramebuffer(GlTexture source, GlTexture destination,
                                           int sourceBase, RhiTextureCopyPlan plan) {
         int oldRead = GL11C.glGetInteger(GL30C.GL_READ_FRAMEBUFFER_BINDING);
@@ -116,6 +155,7 @@ final class RhiNativeTextureCopy {
         }
     }
 
+    /** Changes scissor index zero on indexed contexts, otherwise the nonindexed enable. */
     private static void setScissor(boolean indexed, boolean enabled) {
         if (indexed) {
             if (enabled) GL30C.glEnablei(GL11C.GL_SCISSOR_TEST, 0);
@@ -126,11 +166,17 @@ final class RhiNativeTextureCopy {
         }
     }
 
+    /** Consumes one GL error and rejects the operation if it is nonzero. */
     private static void checkGlError(String operation) {
         int error = GL11C.glGetError();
         if (error != GL11C.GL_NO_ERROR) throw new IllegalStateException("OpenGL error " + error + " " + operation);
     }
 
+    /**
+     * Records one color-copy region per mip for array layer zero, using GENERAL for both images.
+     * The existing encoder barrier surrounds the copy; ordering assumes the current RenderPearl
+     * layout and submission contract. This method does not handle queue-family transfers.
+     */
     private static void copyVulkan(VulkanGpuTexture source, VulkanGpuTexture destination,
                                    IVulkanCommandEncoderAccess access, int sourceBase, RhiTextureCopyPlan plan) {
         var commands = access.combatant$commandBuffer();

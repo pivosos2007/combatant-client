@@ -6,11 +6,11 @@
  */
 
 package combatant.client.features.module.modules.combat;
+import combatant.client.config.values.TargetFilterValue;
+import combatant.client.config.values.TargetFilterFlag;
+import combatant.client.config.CommonSetting;
 
 import combatant.client.render.engine.world.WorldRenderContributions;
-import combatant.client.config.common.CommonSettingSchemas;
-import combatant.client.config.common.impl.TargetFilters;
-import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
@@ -39,6 +39,7 @@ import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.List;
 
 @ModuleInfo(
@@ -51,12 +52,10 @@ import java.util.List;
 public final class AutoWeb extends Module implements WorldRenderContributions.Contributor {
 
     private final Minecraft mc = Minecraft.getInstance();
-    private final NumberValue<Double> range = numCommon(
-            "autoWebRange", "range", CommonSettingSchemas.COMBAT_RANGE, 4.5D, 1.0D, 6.0D);
-    private final NumberValue<Double> wallRange = numCommon(
-            "autoWebWallRange", "wall_range", CommonSettingSchemas.COMBAT_WALL_RANGE, 3.0D, 0.0D, 6.0D);
+    @CommonSetting({"combat.range", "target_range", "range"}) private final NumberValue<Double> range = num("autoWebRange", "range", 4.5D, 1.0D, 6.0D);
+    @CommonSetting("combat.wall_range") private final NumberValue<Double> wallRange = num("autoWebWallRange", "wall_range", 3.0D, 0.0D, 6.0D);
     private final NumberValue<Double> enemyRange = num("autoWebEnemyRange", "enemy_range", 5.0D, 2.0D, 10.0D);
-    private final BooleanMapValue targetFilters =
+    private final TargetFilterValue targetFilters =
             targetFilters("autoWebTargets", "targets", targetDefaults(), true);
     private final NumberValue<Double> predictTicks = num("autoWebPredictTicks", "predict_ticks", 1.0D, 0.0D, 5.0D);
     private final BooleanValue placeAtHead = bool("autoWebPlaceAtHead", "place_at_head", true);
@@ -67,8 +66,7 @@ public final class AutoWeb extends Module implements WorldRenderContributions.Co
     private final BooleanValue render = bool("autoWebRender", "render", true);
     private final RGBAColorValue fillColor = color("autoWebFillColor", "fill_color", "#FFFFFF44");
     private final RGBAColorValue lineColor = color("autoWebLineColor", "line_color", "#CCCCCCFF");
-    private final NumberValue<Float> lineWidth = numCommon(
-            "autoWebLineWidth", "line_width", CommonSettingSchemas.LINE_WIDTH, 2.0F, 1.0F, 6.0F);
+    @CommonSetting("line_width") private final NumberValue<Float> lineWidth = num("autoWebLineWidth", "line_width", 2.0F, 1.0F, 6.0F);
 
     private final BlockPlacer blockPlacer = new BlockPlacer(
             this, 10,
@@ -229,15 +227,8 @@ public final class AutoWeb extends Module implements WorldRenderContributions.Co
                 && blockItem.getBlock() == Blocks.COBWEB;
     }
 
-    private static LinkedHashMap<String, Boolean> targetDefaults() {
-        LinkedHashMap<String, Boolean> defaults = new LinkedHashMap<>();
-        defaults.put(TargetFilters.IGNORE_FRIENDS, true);
-        defaults.put(TargetFilters.IGNORE_STAFF, true);
-        defaults.put(TargetFilters.IGNORE_ENEMIES, false);
-        defaults.put(TargetFilters.IGNORE_NAKED, false);
-        defaults.put(TargetFilters.IGNORE_MARKED, true);
-        defaults.put(TargetFilters.VISIBLE_ONLY, false);
-        return defaults;
+    private static Map<TargetFilterFlag, Boolean> targetDefaults() {
+        return Map.ofEntries(Map.entry(TargetFilterFlag.IGNORE_FRIENDS, true), Map.entry(TargetFilterFlag.IGNORE_STAFF, true), Map.entry(TargetFilterFlag.IGNORE_ENEMIES, false), Map.entry(TargetFilterFlag.IGNORE_NAKED, false), Map.entry(TargetFilterFlag.IGNORE_MARKED, true), Map.entry(TargetFilterFlag.VISIBLE_ONLY, false));
     }
 
     @Override

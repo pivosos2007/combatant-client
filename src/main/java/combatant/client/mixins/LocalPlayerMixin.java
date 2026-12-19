@@ -317,15 +317,7 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
 
         ((InputAccessor) this.input).setMovementVector(Vec2.ZERO);
 
-        boolean sneak = false;
-        boolean sprint = this.input.keyPresses.sprint();
-
-        this.input.keyPresses = new Input(
-                false, false, false, false,
-                false,
-                sneak,
-                sprint
-        );
+        this.input.keyPresses = Freecam.sanitizeCameraInput();
     }
 
     @Inject(
@@ -469,14 +461,7 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
 
     @Unique
     private boolean shouldFreezeNow() {
-        if (combatant$moduleFreezeRequested()) return true;
-        Freecam freecam = Modules.get(Freecam.class);
-        if (freecam == null || !freecam.freezePlayer() || !freecam.isCameraInput()) return false;
-        // Freecam keeps sending movement packets, so the server simulates every tick. Hold the player only where
-        // vanilla physics holds it too (standing with no horizontal motion), never in mid-air or mid-slide.
-        LocalPlayer self = (LocalPlayer) (Object) this;
-        Vec3 motion = self.getDeltaMovement();
-        return frozen || (self.onGround() && motion.x == 0.0 && motion.z == 0.0);
+        return combatant$moduleFreezeRequested();
     }
 
     /**
@@ -519,6 +504,7 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
             combatant$eventPostAction = null;
         }
         combatant$activeSyncEvent = null;
+        RotationManager.INSTANCE.clearUseItemRotationLock();
     }
 
     @ModifyExpressionValue(
@@ -530,6 +516,11 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
     )
     private float combatant$eventSyncYaw(float original) {
         combatant$updateVisualBodyYaw();
+
+        LocalPlayer self = (LocalPlayer) (Object) this;
+        if (RotationManager.INSTANCE.hasUseItemRotationLock(self)) {
+            return RotationManager.INSTANCE.useItemLockYaw();
+        }
 
         EventSync event = combatant$activeSyncEvent;
         boolean overridden = event != null && event.hasRotationOverride();
@@ -551,6 +542,11 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
             )
     )
     private float combatant$eventSyncPitch(float original) {
+        LocalPlayer self = (LocalPlayer) (Object) this;
+        if (RotationManager.INSTANCE.hasUseItemRotationLock(self)) {
+            return RotationManager.INSTANCE.useItemLockPitch();
+        }
+
         EventSync event = combatant$activeSyncEvent;
         if (event != null && event.hasRotationOverride()) return Mth.clamp(event.getPitch(), -90.0f, 90.0f);
 
@@ -665,7 +661,13 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
             if (player.hurtTime == 0) {
                 lastInput = player.input.keyPresses;
             } else if (lastInput != null) {
-                player.input.keyPresses = lastInput;
+                net.minecraft.world.entity.player.Input restored = lastInput;
+                if (ns.isGrim() && player.isUsingItem() && restored.sprint()) {
+                    restored = new net.minecraft.world.entity.player.Input(
+                            restored.forward(), restored.backward(), restored.left(), restored.right(),
+                            restored.jump(), restored.shift(), false);
+                }
+                player.input.keyPresses = restored;
             }
         }
 

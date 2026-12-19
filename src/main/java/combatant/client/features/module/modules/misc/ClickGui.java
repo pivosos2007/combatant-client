@@ -6,13 +6,14 @@
  */
 
 package combatant.client.features.module.modules.misc;
+import java.util.List;
+import combatant.client.config.values.BooleanGroupValue;
 
 import combatant.client.config.DisableSettingI18n;
 import combatant.client.config.SettingDef;
 import combatant.client.events.impl.RenderPrewarmCollectEvent;
 import combatant.client.events.EventHandler;
 import combatant.client.features.gui.hud.HudClimateSurface;
-import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.ModeValue;
 import combatant.client.config.values.NumberValue;
@@ -40,7 +41,7 @@ public class ClickGui extends Module {
     private static boolean suppressScreenClose = false;
 
     @DisableSettingI18n(name = false, options = true)
-    private final BooleanMapValue guiSoundToggles = group("gui_sounds", defaultGuiSounds());
+    private final BooleanGroupValue guiSoundToggles = group("gui_sounds", defaultGuiSounds());
     private final NumberValue<Double> guiSoundVolume = num("gui_sound_volume", 0.75, 0.0, 2.0);
     /** ClickGUI weather optics are independent of Customize Glass. Off by default. */
     private final BooleanValue environmentalEffects = new BooleanValue("environmental_effects", false);
@@ -94,30 +95,8 @@ public class ClickGui extends Module {
         suppressScreenClose = suppress;
     }
 
-    private static Map<String, Boolean> defaultGuiSounds() {
-        Map<String, Boolean> out = new LinkedHashMap<>();
-        out.put("button", true);
-        out.put("buttonyes", true);
-        out.put("boolean_on", true);
-        out.put("boolean_off", true);
-        out.put("guibinding", true);
-        out.put("guibindingnull", true);
-        out.put("guibindingstart", true);
-        out.put("guibindreset", true);
-        out.put("guichangemode", true);
-        out.put("gui_open", true);
-        out.put("gui_close", true);
-        out.put("guicoloropen", true);
-        out.put("guicolorselect", true);
-        out.put("guihover", true);
-        out.put("guimodulehover", true);
-        out.put("moduleopen", true);
-        out.put("moduleclose", true);
-        out.put("moduleonopen", true);
-        out.put("moduleonclose", true);
-        out.put("guiscroll", true);
-        out.put("guislidermove", true);
-        return out;
+    private static List<BooleanGroupValue.Member> defaultGuiSounds() {
+        return List.of(BooleanGroupValue.Member.of("button", true), BooleanGroupValue.Member.of("buttonyes", true), BooleanGroupValue.Member.of("boolean_on", true), BooleanGroupValue.Member.of("boolean_off", true), BooleanGroupValue.Member.of("guibinding", true), BooleanGroupValue.Member.of("guibindingnull", true), BooleanGroupValue.Member.of("guibindingstart", true), BooleanGroupValue.Member.of("guibindreset", true), BooleanGroupValue.Member.of("guichangemode", true), BooleanGroupValue.Member.of("gui_open", true), BooleanGroupValue.Member.of("gui_close", true), BooleanGroupValue.Member.of("guicoloropen", true), BooleanGroupValue.Member.of("guicolorselect", true), BooleanGroupValue.Member.of("guihover", true), BooleanGroupValue.Member.of("guimodulehover", true), BooleanGroupValue.Member.of("moduleopen", true), BooleanGroupValue.Member.of("moduleclose", true), BooleanGroupValue.Member.of("moduleonopen", true), BooleanGroupValue.Member.of("moduleonclose", true), BooleanGroupValue.Member.of("guiscroll", true), BooleanGroupValue.Member.of("guislidermove", true));
     }
 
     @Override

@@ -8,8 +8,9 @@
 package combatant.client.util.target;
 
 import combatant.client.config.values.EnumValue;
-import combatant.client.config.values.BooleanMapValue;
-import combatant.client.config.common.impl.TargetFilters;
+import combatant.client.config.values.TargetFilterFlag;
+import combatant.client.config.values.TargetFilterValue;
+import combatant.client.config.values.TargetFilters;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -32,7 +33,9 @@ import combatant.client.util.player.PlayerHealthResolver;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Predicate;
 
 /**
@@ -69,12 +72,61 @@ public enum TargetingUtil {
         return target;
     }
 
+    public static boolean isValidRange(double range) {
+        return Double.isFinite(range) && range > 0.0;
+    }
+
+    public static boolean isWithinFov(double angleDegrees, float fovDegrees) {
+        if (!Double.isFinite(angleDegrees) || angleDegrees < 0.0) {
+            return false;
+        }
+        if (fovDegrees >= 180f) {
+            return true;
+        }
+        if (!Float.isFinite(fovDegrees) || fovDegrees <= 0f) {
+            return false;
+        }
+        return angleDegrees <= fovDegrees * 0.5;
+    }
+
+    public static double sanitizeSortKey(double key) {
+        return Double.isNaN(key) || key == Double.NEGATIVE_INFINITY ? Double.POSITIVE_INFINITY : key;
+    }
+
+    public static boolean isHostilePlayerCategory(CategoryType category) {
+        return category != null
+                && category != CategoryType.FRIEND
+                && category != CategoryType.STAFF
+                && category != CategoryType.BEDWARS_SELF;
+    }
+
+    public static boolean isHostileCombatCandidate(LivingEntity living) {
+        if (!isValidCombatTarget(living) || AntiBot.shouldIgnore(living)) {
+            return false;
+        }
+        if (living instanceof Player player) {
+            return isHostilePlayerCategory(CategoryRules.determine(player.getGameProfile().name()));
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc != null && mc.player != null) {
+            return disposition(living, mc.player) != TargetFilters.Disposition.FRIENDLY;
+        }
+        return true;
+    }
+
     public static List<LivingEntity> findTargets(Minecraft mc, TargetingSettings settings) {
         if (mc == null || mc.level == null || mc.player == null || mc.getConnection() == null || settings == null) return List.of();
         if (!mc.player.isAlive() || mc.player.isRemoved() || mc.player.isSpectator()) return List.of();
 
         double range = settings.range();
+        if (!isValidRange(range)) return List.of();
         Vec3 center = mc.player.position();
+        Vec3 eyes = mc.player.getEyePosition();
+        if (center == null || eyes == null
+                || !Double.isFinite(center.x) || !Double.isFinite(center.y) || !Double.isFinite(center.z)
+                || !Double.isFinite(eyes.x) || !Double.isFinite(eyes.y) || !Double.isFinite(eyes.z)) {
+            return List.of();
+        }
         AABB search = new AABB(
                 center.x - range, center.y - range, center.z - range,
                 center.x + range, center.y + range, center.z + range
@@ -82,29 +134,30 @@ public enum TargetingUtil {
 
         List<Entity> entities = mc.level.getEntities(mc.player, search, e -> e instanceof LivingEntity);
         List<LivingEntity> out = new ArrayList<>();
+        double maxDistSq = range * range;
+        float fov = settings.fov();
 
         for (Entity e : entities) {
             LivingEntity living = (LivingEntity) e;
             if (!matchesFilters(mc, living, settings.filters())) continue;
             if (settings.visibleOnly() && !mc.player.hasLineOfSight(living)) continue;
 
-            double distSq = distanceToEntityBoxSq(mc.player.getEyePosition(), living);
-            if (distSq > range * range) continue;
+            double distSq = distanceToEntityBoxSq(eyes, living);
+            if (!Double.isFinite(distSq) || distSq > maxDistSq) continue;
 
-            float fov = settings.fov();
-            if (fov < 180f) {
+            if (fov < 180f || !Float.isFinite(fov) || fov <= 0f) {
                 float angle = RotationUtil.directionAngleTo(mc.player, living);
-                if (angle > fov * 0.5f) continue;
+                if (!isWithinFov(angle, fov)) continue;
             }
 
             out.add(living);
         }
 
-        out.sort(buildComparator(settings.priority(), mc));
+        sortTargets(out, settings.priority(), mc);
         return out;
     }
 
-    public static boolean matchesFilters(Minecraft mc, LivingEntity living, BooleanMapValue filters) {
+    public static boolean matchesFilters(Minecraft mc, LivingEntity living, TargetFilterValue filters) {
         if (mc == null || mc.player == null || filters == null || living == mc.player
                 || !isValidCombatTarget(living) || AntiBot.shouldIgnore(living)) return false;
         var id = BuiltInRegistries.ENTITY_TYPE.getKey(living.getType());
@@ -151,24 +204,30 @@ public enum TargetingUtil {
                 && player.getItemBySlot(EquipmentSlot.FEET).isEmpty();
     }
 
-    private static Comparator<LivingEntity> buildComparator(TargetPriority priority, Minecraft mc) {
-        if (priority == null) priority = TargetPriority.DISTANCE;
-        switch (priority) {
-            case HEALTH:
-                return Comparator.comparingDouble(PlayerHealthResolver::totalHealth);
-            case HURT_TIME:
-                return Comparator.comparingInt(e -> e.hurtTime);
-            case ANGLE:
-                return Comparator.comparingDouble(e -> RotationUtil.directionAngleTo(mc.player, e));
-            case AGE:
-                return Comparator.comparingInt(e -> -e.tickCount);
-            case DISTANCE:
-            default:
-                return Comparator.comparingDouble(e -> distanceToEntityBoxSq(mc.player.getEyePosition(), e));
+    static void sortTargets(List<LivingEntity> targets, TargetPriority priority, Minecraft mc) {
+        if (targets == null || targets.size() <= 1) {
+            return;
         }
+        TargetPriority resolved = priority != null ? priority : TargetPriority.DISTANCE;
+        Map<LivingEntity, Double> keys = new IdentityHashMap<>(targets.size());
+        Vec3 eyes = mc != null && mc.player != null ? mc.player.getEyePosition() : null;
+        for (LivingEntity target : targets) {
+            double rawKey = switch (resolved) {
+                case HEALTH -> PlayerHealthResolver.totalHealth(target);
+                case HURT_TIME -> target.hurtTime;
+                case ANGLE -> mc != null && mc.player != null ? RotationUtil.directionAngleTo(mc.player, target) : Double.POSITIVE_INFINITY;
+                case AGE -> -(double) target.tickCount;
+                case DISTANCE -> eyes != null ? distanceToEntityBoxSq(eyes, target) : Double.POSITIVE_INFINITY;
+            };
+            keys.put(target, sanitizeSortKey(rawKey));
+        }
+        targets.sort(Comparator.comparingDouble(entity -> keys.getOrDefault(entity, Double.POSITIVE_INFINITY)));
     }
 
     public static double distanceToEntityBoxSq(Vec3 from, Entity e) {
+        if (from == null || e == null) {
+            return Double.MAX_VALUE;
+        }
         AABB box = e.getBoundingBox();
         return boxDistanceSq(box, from);
     }
@@ -178,6 +237,12 @@ public enum TargetingUtil {
     }
 
     private static double boxDistanceSq(AABB box, Vec3 p) {
+        if (box == null || p == null
+                || !Double.isFinite(p.x) || !Double.isFinite(p.y) || !Double.isFinite(p.z)
+                || !Double.isFinite(box.minX) || !Double.isFinite(box.minY) || !Double.isFinite(box.minZ)
+                || !Double.isFinite(box.maxX) || !Double.isFinite(box.maxY) || !Double.isFinite(box.maxZ)) {
+            return Double.MAX_VALUE;
+        }
         double dx = 0.0;
         if (p.x < box.minX) dx = box.minX - p.x;
         else if (p.x > box.maxX) dx = p.x - box.maxX;
@@ -190,7 +255,8 @@ public enum TargetingUtil {
         if (p.z < box.minZ) dz = box.minZ - p.z;
         else if (p.z > box.maxZ) dz = p.z - box.maxZ;
 
-        return dx * dx + dy * dy + dz * dz;
+        double distSq = dx * dx + dy * dy + dz * dz;
+        return Double.isFinite(distSq) ? distSq : Double.MAX_VALUE;
     }
 
     public enum TargetPriority implements EnumValue.IdProvider {
@@ -215,12 +281,12 @@ public enum TargetingUtil {
     public record TargetingSettings(
             double range,
             float fov,
-            BooleanMapValue filters,
+            TargetFilterValue filters,
             boolean visibleOnly,
             TargetPriority priority
     ) {
-        public TargetingSettings(double range, float fov, BooleanMapValue filters, TargetPriority priority) {
-            this(range, fov, filters, filters.get(TargetFilters.VISIBLE_ONLY), priority);
+        public TargetingSettings(double range, float fov, TargetFilterValue filters, TargetPriority priority) {
+            this(range, fov, filters, filters.get(TargetFilterFlag.VISIBLE_ONLY), priority);
         }
 
         public TargetingSettings(double range, float fov, boolean playersOnly, boolean ignoreFriends,
@@ -230,16 +296,10 @@ public enum TargetingUtil {
                     ignoreNaked, ignoreEntities), visibleOnly, priority);
         }
 
-        private static BooleanMapValue legacyFilters(boolean playersOnly, boolean ignoreFriends,
+        private static TargetFilterValue legacyFilters(boolean playersOnly, boolean ignoreFriends,
                                                     boolean ignoreStaff, boolean ignoreEnemies,
                                                     boolean ignoreNaked, boolean ignoreEntities) {
-            BooleanMapValue filters = new BooleanMapValue("targets", new TargetFilters().defaults());
-            filters.set(TargetFilters.PLAYERS_ONLY, playersOnly);
-            filters.set(TargetFilters.IGNORE_FRIENDS, ignoreFriends);
-            filters.set(TargetFilters.IGNORE_STAFF, ignoreStaff);
-            filters.set(TargetFilters.IGNORE_ENEMIES, ignoreEnemies);
-            filters.set(TargetFilters.IGNORE_NAKED, ignoreNaked);
-            filters.set(TargetFilters.IGNORE_MARKED, ignoreEntities);
+            TargetFilterValue filters = new TargetFilterValue("targets", java.util.Map.of(TargetFilterFlag.PLAYERS_ONLY, playersOnly, TargetFilterFlag.IGNORE_FRIENDS, ignoreFriends, TargetFilterFlag.IGNORE_STAFF, ignoreStaff, TargetFilterFlag.IGNORE_ENEMIES, ignoreEnemies, TargetFilterFlag.IGNORE_NAKED, ignoreNaked, TargetFilterFlag.IGNORE_MARKED, ignoreEntities), false);
             return filters;
         }
     }

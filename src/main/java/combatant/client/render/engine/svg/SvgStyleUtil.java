@@ -53,8 +53,8 @@ enum SvgStyleUtil {
         String value = rawValue.trim();
         int currentColor = style.currentColor;
         switch (key) {
-            case "fill" -> style.fill = parsePaint(value, currentColor);
-            case "stroke" -> style.stroke = parsePaint(value, currentColor);
+            case "fill" -> applyPaint(style, true, value, currentColor);
+            case "stroke" -> applyPaint(style, false, value, currentColor);
             case "stroke-width" -> style.strokeWidth = Math.max(0.0f, (float) parseLength(value, style.strokeWidth));
             case "stroke-linecap" -> style.lineCap = switch (value.toLowerCase(Locale.ROOT)) {
                 case "round" -> BasicStroke.CAP_ROUND;
@@ -83,6 +83,29 @@ enum SvgStyleUtil {
             }
             default -> {
             }
+        }
+    }
+
+    /** Preserves case-sensitive local paint-server IDs and optional solid fallback. */
+    private static void applyPaint(SvgStyle style, boolean fill, String value, int currentColor) {
+        if ("inherit".equalsIgnoreCase(value)) return;
+        String id = null;
+        Integer color;
+        if (value.regionMatches(true, 0, "url(", 0, 4)) {
+            int end = value.indexOf(')', 4);
+            id = end < 0 ? "" : value.substring(4, end).trim();
+            if (id.length() >= 2 && ((id.startsWith("\"") && id.endsWith("\""))
+                    || (id.startsWith("'") && id.endsWith("'")))) id = id.substring(1, id.length() - 1).trim();
+            // The empty sentinel is an unresolved/unsupported server, never an external fetch.
+            id = id.startsWith("#") && id.length() > 1 ? id.substring(1) : "";
+            color = end < 0 ? null : parsePaint(value.substring(end + 1), currentColor);
+        } else color = parsePaint(value, currentColor);
+        if (fill) {
+            style.fill = color;
+            style.fillGradient = id;
+        } else {
+            style.stroke = color;
+            style.strokeGradient = id;
         }
     }
 
@@ -241,7 +264,7 @@ enum SvgStyleUtil {
         return digit * 17;
     }
 
-    private static Integer parsePaint(String raw, int currentColor) {
+    static Integer parsePaint(String raw, int currentColor) {
         String v = raw.trim().toLowerCase(Locale.ROOT);
         if (v.isEmpty() || "none".equals(v) || v.startsWith("url(")) return null;
         if ("currentcolor".equals(v)) return currentColor;

@@ -9,6 +9,7 @@ package combatant.client.features.gui.clickgui.settings;
 
 import combatant.client.config.values.ConfigValue;
 import combatant.client.config.values.ItemIdSetValue;
+import combatant.client.config.values.PickerMode;
 import combatant.client.util.text.TextSelection;
 
 import java.util.Arrays;
@@ -39,6 +40,17 @@ public class TextListSetting extends Setting implements TextEditorOwner {
 
     ConfigValue<Set<String>> value() {
         return value;
+    }
+
+    @Override
+    public void refreshFromValue() {
+        UiState ui = this.ui;
+        ui.editing = false;
+        ui.editBuffer = "";
+        ui.editCursor = 0;
+        ui.editSelection.clear();
+        ui.fieldErrorAnim = 0f;
+        ui.cursorBlink = 0f;
     }
 
     UiState ui() {
@@ -83,8 +95,7 @@ public class TextListSetting extends Setting implements TextEditorOwner {
                 .map(this::normalizeEntry)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
 
-        value.set(parsed);
-        if (getParent() != null) getParent().saveConfig();
+        if (value.set(parsed).isApplied() && getParent() != null) getParent().saveConfig();
     }
 
     public Set<String> getValueSet() {
@@ -94,8 +105,9 @@ public class TextListSetting extends Setting implements TextEditorOwner {
     }
 
     public void setValueSet(Set<String> next) {
-        value.set(next == null ? new LinkedHashSet<>() : next);
-        if (getParent() != null) getParent().saveConfig();
+        if (value.set(next == null ? new LinkedHashSet<>() : next).isApplied() && getParent() != null) {
+            getParent().saveConfig();
+        }
     }
 
     public PickerMode getPickerMode() {
@@ -122,22 +134,6 @@ public class TextListSetting extends Setting implements TextEditorOwner {
     @Override
     public boolean isSingleLine() {
         return false;
-    }
-
-    public enum PickerMode {
-        TEXT,
-        SCREENS,
-        SCREENS_WITHOUT_CLICK_GUI,
-        BLOCKS,
-        ITEMS,
-        POTIONS,
-        EQUIPPABLE_ARMOR,
-        ENCHANTMENTS,
-        ALL,
-        SOUNDS,
-        LIVING_ENTITIES,
-        ENTITIES,
-        PARTICLES
     }
 
     static final class UiState {

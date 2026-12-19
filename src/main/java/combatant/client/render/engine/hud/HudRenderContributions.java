@@ -37,6 +37,7 @@ import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.resources.Identifier;
 
@@ -210,7 +211,20 @@ public final class HudRenderContributions {
         );
     }
 
+    private static final HudAnchor[] FALLBACK_HUD_ANCHORS = {
+            HudAnchor.FIRST,
+            HudAnchor.BEFORE_MISC_OVERLAYS,
+            HudAnchor.AFTER_MISC_OVERLAYS,
+            HudAnchor.BEFORE_HOTBAR,
+            HudAnchor.AFTER_BOSS_BAR,
+            HudAnchor.BEFORE_DEMO_TIMER,
+            HudAnchor.BEFORE_CHAT,
+            HudAnchor.AFTER_SUBTITLES,
+            HudAnchor.LAST
+    };
+
     private static void renderAtAnchor(HudAnchor phase, GuiGraphicsExtractor ctx, DeltaTracker tickCounter) {
+        UiDeferredScheduler.markHudExtracted();
         if (ClickGuiRenderer.suppressesBackgroundRendering()) return;
         if (!RuntimeGate.canRunHud()) return;
         UiLayer layer = deferredLayerForHudAnchor(phase);
@@ -218,6 +232,31 @@ public final class HudRenderContributions {
             appendHudDeferredMarker(layer, ctx);
             DraggableHudElementRegistry.renderNativeHudOverlays(phase, ctx);
         }
+    }
+
+    /**
+     * Fallback extraction for frames where a HUD-caching mod (e.g. Gnetum) skips
+     * {@code Hud.extractRenderState} and blits a cached vanilla HUD FBO instead.
+     * Runs inside {@code GameRenderer.extract} before {@code UiDeferredScheduler.endExtractFrame()}
+     * so all Combatant HUD and 2D ESP layers still record and replay cleanly every frame.
+     */
+    public static void extractFallbackIfHudSkipped(Minecraft mc, DeltaTracker tickCounter) {
+        if (UiDeferredScheduler.hadHudExtractionThisFrame()) return;
+        if (mc == null || mc.level == null || mc.player == null) return;
+        if (mc.gui != null && mc.gui.hud != null && mc.gui.hud.isHidden()) return;
+        if (ClickGuiRenderer.suppressesBackgroundRendering()) return;
+        if (!RuntimeGate.canRunHud()) return;
+
+        GuiGraphicsExtractor scratch = new GuiGraphicsExtractor(
+                mc,
+                new net.minecraft.client.renderer.state.gui.GuiRenderState(),
+                0,
+                0
+        );
+        for (HudAnchor anchor : FALLBACK_HUD_ANCHORS) {
+            renderHudEngine(anchor, deferredLayerForHudAnchor(anchor), scratch, tickCounter);
+        }
+        renderHudAfterHotbarInternal(scratch, tickCounter, false);
     }
 
     private static boolean renderHudEngine(HudAnchor phase,
@@ -379,6 +418,11 @@ public final class HudRenderContributions {
     }
 
     private static void renderHudAfterHotbar(GuiGraphicsExtractor ctx, DeltaTracker tickCounter) {
+        UiDeferredScheduler.markHudExtracted();
+        renderHudAfterHotbarInternal(ctx, tickCounter, true);
+    }
+
+    private static void renderHudAfterHotbarInternal(GuiGraphicsExtractor ctx, DeltaTracker tickCounter, boolean appendMarker) {
         if (ClickGuiRenderer.suppressesBackgroundRendering()) return;
         if (!RuntimeGate.canRunHud()) return;
         boolean swapTooltipWork = SwapTooltip.hasWork();
@@ -421,7 +465,9 @@ public final class HudRenderContributions {
                 ViewportContext.end(ctx);
             }
         });
-        appendHudDeferredMarker(layer, ctx);
+        if (appendMarker) {
+            appendHudDeferredMarker(layer, ctx);
+        }
     }
 
     private static void appendHudDeferredMarker(UiLayer layer, GuiGraphicsExtractor ctx) {

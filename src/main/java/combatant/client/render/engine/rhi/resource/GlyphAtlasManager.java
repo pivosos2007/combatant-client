@@ -44,6 +44,11 @@ public final class GlyphAtlasManager {
         return page;
     }
 
+    public void unregisterPage(Texture texture) {
+        GlyphAtlasPage page = pages.remove(texture);
+        if (page != null) registeredTextureBytes -= page.bytes;
+    }
+
     public boolean isClosed() { return closed; }
 
     /** Pins a registered live page without allocating a separate lease object. */

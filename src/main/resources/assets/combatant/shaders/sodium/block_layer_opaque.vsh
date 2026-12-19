@@ -127,18 +127,16 @@ void main() {
     fadeFactor = 1.0;
 
     vec3 translation = u_RegionOffset + _get_draw_translation(_draw_id);
-    vec3 position = _vert_position + translation;
+    vec3 position = (_vert_position + translation) - u_CameraOffset;
     position += vegetationDisplacement(position);
     vec4 viewPosition = u_ModelViewMatrix * vec4(position, 1.0);
 
-#ifdef USE_FOG
     v_FragDistance = getFragDistance(position);
 
     int chunkId = int(_draw_id);
     int chunkFade = texelFetch(u_SectionTimeInfo, int((u_RegionID * 256u) + uint(chunkId))).r;
     float fade = clamp(float(u_CurrentTime - chunkFade) * u_FadePeriodInv, 0.0, 1.0);
     fadeFactor = (chunkFade < 0) ? 1.0 : fade;
-#endif
 
     gl_Position = u_ProjectionMatrix * viewPosition;
 #ifdef COMBATANT_DIRECTIONAL_SHADOW_DISTORTION

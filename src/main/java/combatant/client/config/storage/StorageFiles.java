@@ -78,13 +78,13 @@ public final class StorageFiles {
      * @throws IOException if path checking, reading or property decoding fails
      */
     public static Properties read(Path file) throws IOException {
-        checked(file);
+        Path target = checked(file);
         Properties properties = new Properties();
-        if (exists(file)) {
-            try (var input = Files.newInputStream(file, NOFOLLOW_LINKS)) {
+        if (exists(target)) {
+            try (var input = Files.newInputStream(target, NOFOLLOW_LINKS)) {
                 properties.load(input);
             } catch (IllegalArgumentException e) {
-                throw new IOException("Invalid storage metadata: " + file, e);
+                throw new IOException("Invalid storage metadata: " + target, e);
             }
         }
         return properties;
@@ -100,11 +100,11 @@ public final class StorageFiles {
      * @throws IOException if path checking, serialization, replacement, synchronization or cleanup fails
      */
     public static void write(Path file, Properties properties) throws IOException {
-        checked(file);
-        Files.createDirectories(file.getParent());
+        Path target = checked(file);
+        Files.createDirectories(target.getParent());
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         properties.store(bytes, "Combatant storage metadata");
-        Path temporary = Files.createTempFile(file.getParent(), ".combatant-metadata-", ".tmp");
+        Path temporary = Files.createTempFile(target.getParent(), ".combatant-metadata-", ".tmp");
         try {
             try (FileChannel channel = FileChannel.open(temporary, WRITE, NOFOLLOW_LINKS)) {
                 ByteBuffer buffer = ByteBuffer.wrap(bytes.toByteArray());
@@ -112,8 +112,8 @@ public final class StorageFiles {
                 channel.force(true);
             }
             // Do not downgrade to a non-atomic replacement of the authoritative root pointer.
-            Files.move(temporary, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            forceDirectory(file.getParent());
+            Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            forceDirectory(target.getParent());
         } finally {
             Files.deleteIfExists(temporary);
         }
@@ -141,15 +141,15 @@ public final class StorageFiles {
      * @throws IOException if path checking, opening or lock acquisition fails, including an overlapping lock
      */
     public static Lease lock(Path file) throws IOException {
-        checked(file);
-        FileChannel channel = FileChannel.open(file, CREATE, WRITE, NOFOLLOW_LINKS);
+        Path target = checked(file);
+        FileChannel channel = FileChannel.open(target, CREATE, WRITE, NOFOLLOW_LINKS);
         try {
             FileLock lock = channel.tryLock();
-            if (lock == null) throw new IOException("Storage is already in use: " + file);
+            if (lock == null) throw new IOException("Storage is already in use: " + target);
             return new Lease(channel, lock);
         } catch (IOException | OverlappingFileLockException e) {
             channel.close();
-            throw new IOException("Cannot exclusively lock storage: " + file, e);
+            throw new IOException("Cannot exclusively lock storage: " + target, e);
         }
     }
 

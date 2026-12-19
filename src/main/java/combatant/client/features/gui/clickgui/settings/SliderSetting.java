@@ -23,6 +23,21 @@ public class SliderSetting<N extends Number> extends Setting {
         this.value = value;
     }
 
+    @Override
+    public void refreshFromValue() {
+        UiState ui = this.ui;
+        ui.dragging = false;
+        ui.editing = false;
+        ui.editBuffer = "";
+        ui.editCursor = 0;
+        ui.editSelection.clear();
+        ui.errorAnim = 0f;
+        ui.exitText = "";
+        ui.exitWidth = 0f;
+        ui.editScrollX = 0f;
+        ui.cursorBlink = 0f;
+    }
+
     NumberValue<N> value() {
         return value;
     }

@@ -25,7 +25,7 @@ public final class ErrorTestCommand implements ClientCommand {
         if (probe == null) { CommandOutput.warning(FailureText.tr("dev.not_registered")); return true; }
         String action = ctx.arg(0);
         if (action == null) {
-            if (!probe.isEnabled()) probe.setEnabledManual(true);
+            if (!probe.isEnabled()) probe.setEnabled(true);
             probe.runScenario("event");
             return true;
         }

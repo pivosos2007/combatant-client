@@ -41,6 +41,7 @@ public final class UiDeferredScheduler {
 
     private static Lifecycle lifecycle = Lifecycle.IDLE;
     private static boolean deferredItemsPrepared;
+    private static boolean hudExtractedThisFrame;
     private static UiLayer forcedLayer;
 
     // Deferred ordered replay installs the submit scissor directly on the GPU device. It no
@@ -87,6 +88,7 @@ public final class UiDeferredScheduler {
         releaseSubmits(RECORDING);
         RECORDING.clear();
         deferredItemsPrepared = false;
+        hudExtractedThisFrame = false;
         java.util.Arrays.fill(RECORDED_HUD_WORK, false);
         java.util.Arrays.fill(MARKED_HUD_WORK, false);
         lifecycle = Lifecycle.RECORDING;
@@ -107,6 +109,7 @@ public final class UiDeferredScheduler {
         DRAINING.clear();
         ITEM_PREPARATION_BATCHES.clear();
         deferredItemsPrepared = false;
+        hudExtractedThisFrame = false;
         java.util.Arrays.fill(RECORDED_HUD_WORK, false);
         java.util.Arrays.fill(MARKED_HUD_WORK, false);
         lifecycle = Lifecycle.IDLE;
@@ -358,6 +361,14 @@ public final class UiDeferredScheduler {
         }
         MARKED_HUD_WORK[index] = true;
         return true;
+    }
+
+    public static void markHudExtracted() {
+        hudExtractedThisFrame = true;
+    }
+
+    public static boolean hadHudExtractionThisFrame() {
+        return hudExtractedThisFrame;
     }
 
     public static boolean shouldDefer() {

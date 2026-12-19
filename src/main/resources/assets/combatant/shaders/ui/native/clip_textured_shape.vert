@@ -23,11 +23,7 @@ layout(location = 4) out vec4 v_Params;
 
 void main() {
     vec2 clip = (Position - uLayer.xy) / max(uLayer.zw, vec2(1.0)) * 2.0 - 1.0;
-#ifdef VULKAN
-    gl_Position = vec4(clip, 0.0, 1.0);
-#else
     gl_Position = vec4(clip.x, -clip.y, 0.0, 1.0);
-#endif
     // Keep clip W at one: Local.xy and UV0 carry the existing inverse-W interpolation contract.
     float invW = abs(Local.z) > 0.000001 ? Local.z : 1.0;
     v_TexCoord = UV0 * invW;

@@ -121,18 +121,28 @@ final class UiVirtualWindowBinding {
         return runtime.trySetVirtualTree(owner, ticket, root, overscan, admission);
     }
 
-    /** Checks the reconciled row roots before publishing the replacement index. */
+    /**
+     * Validates the exact detached window and publishes its owner-projected native candidate
+     * in the existing virtual index transaction. Projection changes only surface properties,
+     * not the detached row keys or virtual geometry contract. The runtime validates the
+     * actual reconciled rows again before publishing the index.
+     *
+     * @param ticket current requested window
+     * @param root exact detached worker root
+     * @param surface owner projection of that root, or null for a plain detached candidate
+     * @param admission read-only candidate veto, including any surface input policies
+     * @param transfer optional terminal scalar receipt transfer; null for an ordinary commit
+     * @return true on native commit; false on admission denial
+     * @throws IllegalArgumentException if the window or projection is not current
+     */
     boolean tryPublishCandidate(UiVirtualViewport.Window ticket, UiNodeSpec root,
-            java.util.function.Predicate<UiNode> admission) {
+            UiScriptSurfaceTree.Prepared surface, java.util.function.Predicate<UiNode> admission,
+            java.util.function.Predicate<UiNode> transfer) {
         if (!accepts(ticket, root)) throw new IllegalArgumentException("Virtual result does not match the live requested window");
-        return runtime.trySetVirtualTreeCandidate(owner, ticket, root, overscan, admission);
-    }
-
-    /** Same owner-side ticket validation, with the reserved scalar batch as the terminal veto. */
-    boolean tryPublishPreparedScalars(UiVirtualViewport.Window ticket, UiNodeSpec root,
-            java.util.function.Predicate<UiNode> admission, java.util.function.Predicate<UiNode> transfer) {
-        if (!accepts(ticket, root)) throw new IllegalArgumentException("Virtual result does not match the live requested window");
-        return runtime.trySetVirtualTreeWithPreparedScalars(owner, ticket, root, overscan, admission, transfer);
+        var nativeRoot = surface == null ? root : surface.rootFor(root);
+        return transfer == null
+                ? runtime.trySetVirtualTreeCandidate(owner, ticket, nativeRoot, overscan, admission)
+                : runtime.trySetVirtualTreeWithPreparedScalars(owner, ticket, nativeRoot, overscan, admission, transfer);
     }
 
     /** Deterministically rejected current source candidates can be released without touching the live index. */

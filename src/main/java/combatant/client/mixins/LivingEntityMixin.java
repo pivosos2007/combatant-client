@@ -56,6 +56,7 @@ import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.combat.PvpCooldowns;
 import combatant.client.features.module.modules.combat.TPSSync;
 import combatant.client.features.module.modules.movement.NoStun;
+import combatant.client.features.module.modules.visuals.ViewModel;
 import combatant.client.features.module.modules.movement.Timer;
 import combatant.client.features.module.modules.visuals.NoRender;
 import combatant.client.features.module.modules.visuals.WorldTweaks;
@@ -461,6 +462,19 @@ public abstract class LivingEntityMixin {
         PlayerStepEvent event = new PlayerStepEvent(original);
         Events.BUS.post(event);
         return event.getHeight();
+    }
+
+    @ModifyReturnValue(method = "getModifiedSwingDuration", at = @At("RETURN"))
+    private int combatant$scaleSwingDuration(int original) {
+        LivingEntity self = (LivingEntity) (Object) this;
+        Minecraft client = Minecraft.getInstance();
+        if (client == null || self != client.player) return original;
+
+        ViewModel viewModel = Modules.get(ViewModel.class);
+        if (viewModel == null || !viewModel.isBasicModeActive() || !viewModel.isSwingEnabled()) {
+            return original;
+        }
+        return viewModel.scaleSwingDuration(original);
     }
 
 }

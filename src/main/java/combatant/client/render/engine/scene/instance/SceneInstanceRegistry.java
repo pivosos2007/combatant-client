@@ -19,8 +19,10 @@ import net.minecraft.world.phys.AABB;
 import org.joml.Matrix4fc;
 
 /**
- * Maintains world-instance state and delegates visibility queries to shared scene services.
- * Immutable mesh and texture resources are not owned by this registry.
+ * Render-thread-owned registry of world instances and their frame-history state.
+ * Delegates spatial membership and visibility to paired scene services. The registry owns
+ * instance lifetime, not the asset data or GPU resources referenced by instances. Traversal
+ * operates on live records; callbacks must not mutate membership or re-enter traversal.
  */
 public final class SceneInstanceRegistry {
     private static final SceneLodProfile SINGLE_LOD = new SceneLodProfile(new float[0], 0.10f);
@@ -39,6 +41,14 @@ public final class SceneInstanceRegistry {
     private long spatialUpdates;
     private long discontinuities;
 
+    /**
+     * Creates a registry using shared spatial and visibility services. The caller must supply
+     * a visibility service backed by the same spatial registry; the pairing is not checked.
+     *
+     * @param spatial non-null spatial registry
+     * @param visibility non-null visibility service
+     * @throws IllegalArgumentException if either service is null
+     */
     public SceneInstanceRegistry(SceneSpatialRegistry spatial, SceneVisibilityService visibility) {
         if (spatial == null) throw new IllegalArgumentException("spatial registry is required");
         if (visibility == null) throw new IllegalArgumentException("visibility service is required");
@@ -47,8 +57,11 @@ public final class SceneInstanceRegistry {
     }
 
     /**
-     * Switches world ownership synchronously. World identity is by reference, matching Minecraft's
-     * level lifecycle. Stale instance references become closed and cannot silently re-register.
+     * Switches world ownership when the supplied identity reference differs. Existing instances
+     * are closed and the shared spatial registry is switched to the new world. Resets the
+     * frame identifier and open flag; counters reset on the next distinct frame opening.
+     *
+     * @param identity world identity reference, possibly null
      */
     public void beginWorld(Object identity) {
         if (worldIdentity == identity) return;
@@ -59,7 +72,12 @@ public final class SceneInstanceRegistry {
         frameOpen = false;
     }
 
-    /** Advances previous transforms exactly once per rendered frame and clears per-view visibility. */
+    /**
+     * Opens a frame for a different identifier, resetting counters and advancing instance
+     * history. Repeating the current identifier is a no-op even if that frame was ended.
+     *
+     * @param nextFrameId identifier assigned by the rendering lifecycle
+     */
     public void beginFrame(long nextFrameId) {
         if (frameId == nextFrameId) return;
         frameId = nextFrameId;
@@ -72,13 +90,32 @@ public final class SceneInstanceRegistry {
         for (SceneAssetInstance<?> instance : instances.values()) instance.beginFrame(nextFrameId);
     }
 
-    /** Marks the end of render ownership so tick/update work between frames cannot overwrite motion history. */
+    /**
+     * Ends the matching frame and clears active spawn and motion-cut flags on live instances.
+     * Ordinary between-frame transform updates no longer advance the frame-history matrix.
+     *
+     * @param completedFrameId frame identifier; a mismatch is ignored
+     */
     public void endFrame(long completedFrameId) {
         if (frameId != completedFrameId) return;
         frameOpen = false;
         for (SceneAssetInstance<?> instance : instances.values()) instance.endFrame(completedFrameId);
     }
 
+    /**
+     * Creates a live instance, attaches its world bounds to the spatial registry and opens
+     * its current frame state if a frame is already open. The asset remains caller-owned.
+     *
+     * @param <T> asset data type
+     * @param asset non-null asset reference
+     * @param localBounds finite, non-inverted asset-local bounds
+     * @param worldTransform finite local-to-world matrix, copied; null selects identity
+     * @param drawClass semantic draw class; null selects CUSTOM
+     * @param lodProfile LOD thresholds; null selects one level
+     * @return registry-owned live instance; close it to unregister
+     * @throws NullPointerException if the asset is null
+     * @throws IllegalArgumentException if the transform or bounds are invalid
+     */
     public <T> SceneAssetInstance<T> register(T asset,
                                                AABB localBounds,
                                                Matrix4fc worldTransform,
@@ -95,13 +132,28 @@ public final class SceneInstanceRegistry {
         return instance;
     }
 
+    /**
+     * Registers an instance with CUSTOM classification and a single LOD level.
+     *
+     * @param <T> asset data type
+     * @param asset non-null asset reference
+     * @param localBounds finite, non-inverted asset-local bounds
+     * @param worldTransform finite local-to-world matrix, or null for identity
+     * @return registry-owned live instance
+     */
     public <T> SceneAssetInstance<T> register(T asset, AABB localBounds, Matrix4fc worldTransform) {
         return register(asset, localBounds, worldTransform, SceneDrawClass.CUSTOM, SINGLE_LOD);
     }
 
     /**
-     * Cheap candidate traversal. With SECTION_ONLY this performs only section/cell rejection and
-     * payload filtering: no per-object frustum projection or LOD projection math is executed.
+     * Visits owned, live candidates surviving the requested visibility filters, opening the
+     * view's frame if needed. Does not resolve LOD or publish per-instance visibility state.
+     * With SECTION_ONLY, no per-instance frustum or LOD computation is requested.
+     *
+     * @param view view context; null performs no traversal
+     * @param mode requested filters; null selects SECTION_AND_FRUSTUM
+     * @param visitor synchronous callback; null performs no traversal
+     * @return true if traversal completes or is skipped, false if the visitor stops it
      */
     public boolean visitCandidates(SceneViewContext view,
                                    SceneVisibilityMode mode,
@@ -115,7 +167,16 @@ public final class SceneInstanceRegistry {
         });
     }
 
-    /** Traverses visible asset instances and resolves screen-space LOD only for survivors. */
+    /**
+     * Visits owned, live instances surviving the requested filters, opening the view's frame
+     * if needed. Updates LOD, visibility and counters before each callback. These updates
+     * remain applied when a callback stops traversal or throws.
+     *
+     * @param view view context; null performs no traversal
+     * @param mode requested filters; null selects SECTION_AND_FRUSTUM
+     * @param visitor synchronous callback; null performs no traversal
+     * @return true if traversal completes or is skipped, false if the visitor stops it
+     */
     public boolean visitVisible(SceneViewContext view,
                                 SceneVisibilityMode mode,
                                 SceneInstanceVisitor visitor) {
@@ -124,7 +185,14 @@ public final class SceneInstanceRegistry {
         return visibility.visitVisible(view, mode, record -> visitSpatialRecord(view, record, visitor));
     }
 
-    /** Traverses live instances of one semantic draw class without world-space culling. */
+    /**
+     * Visits live instances with the exact draw class without spatial filtering, frame opening
+     * or LOD/visibility publication. Order is unspecified.
+     *
+     * @param drawClass required class; null performs no traversal
+     * @param visitor synchronous callback; null performs no traversal
+     * @return true if traversal completes or is skipped, false if the visitor stops it
+     */
     public boolean visitDrawClass(SceneDrawClass drawClass, SceneInstanceCandidateVisitor visitor) {
         if (drawClass == null || visitor == null) return true;
         for (SceneAssetInstance<?> instance : instances.values()) {
@@ -134,6 +202,12 @@ public final class SceneInstanceRegistry {
         return true;
     }
 
+    /**
+     * Returns the live registered instance, or null if its identifier is absent.
+     *
+     * @param instanceId registry-local instance identifier
+     * @return registered instance reference or null
+     */
     public SceneAssetInstance<?> instance(long instanceId) {
         return instances.get(instanceId);
     }
@@ -143,9 +217,20 @@ public final class SceneInstanceRegistry {
     }
 
     public int size() { return instances.size(); }
+    /**
+     * Returns the last opened frame identifier, or {@link Long#MIN_VALUE} after initialization or world reset.
+     */
     public long frameId() { return frameId; }
+    /**
+     * Returns the current world identity reference, possibly null.
+     */
     public Object worldIdentity() { return worldIdentity; }
 
+    /**
+     * Copies current instance counts and accumulated frame counters without running a visibility query.
+     *
+     * @return immutable snapshot; counters can include work outside an open frame
+     */
     public SceneInstanceStatsSnapshot statsSnapshot() {
         return new SceneInstanceStatsSnapshot(
                 instances.size(), frameId, visibleVisits, lodChanges,
@@ -153,6 +238,10 @@ public final class SceneInstanceRegistry {
         );
     }
 
+    /**
+     * Closes all owned instances and resets local world/frame state. Does not clear unrelated
+     * spatial records, reset the shared spatial world identity, or reset counters immediately.
+     */
     public void clear() {
         clearInstances();
         worldIdentity = null;
@@ -162,13 +251,35 @@ public final class SceneInstanceRegistry {
 
     boolean frameOpen() { return frameOpen; }
 
-    void onTransformChanged(SceneAssetInstance<?> instance, boolean discontinuity) {
-        if (instance == null || instance.isClosed() || !instances.containsKey(instance.instanceId())) return;
+    /**
+     * Updates the owned spatial registration before the instance publishes a changed transform.
+     * Admission failures leave counters unchanged. Index allocation failures are not rolled back.
+     *
+     * @param instance live registered instance owned by this registry
+     * @param bounds candidate world-space bounds
+     * @param discontinuity whether the changed transform requests a motion cut
+     * @throws IllegalStateException if the instance or its spatial registration is not owned
+     * @throws IllegalArgumentException if spatial bounds are rejected
+     */
+    void updateSpatialBounds(SceneAssetInstance<?> instance, AABB bounds, boolean discontinuity) {
+        if (instance == null || instance.isClosed() || instances.get(instance.instanceId()) != instance) {
+            throw new IllegalStateException("Scene instance is not registered");
+        }
+        long handle = instance.spatialHandle();
+        SceneSpatialRecord record = spatial.record(handle);
+        if (record == null || record.payload() != instance || !spatial.updateBounds(handle, bounds)) {
+            throw new IllegalStateException("Scene instance spatial registration is missing");
+        }
         transformUpdates++;
+        spatialUpdates++;
         if (discontinuity) discontinuities++;
-        if (spatial.updateBounds(instance.spatialHandle(), instance.worldBounds())) spatialUpdates++;
     }
 
+    /**
+     * Removes the owned instance by identifier and detaches its spatial membership.
+     *
+     * @param instance instance from this owner; null is ignored
+     */
     void unregister(SceneAssetInstance<?> instance) {
         if (instance == null) return;
         SceneAssetInstance<?> owned = instances.remove(instance.instanceId());
@@ -180,6 +291,10 @@ public final class SceneInstanceRegistry {
         owned.disposeWithoutOwnerCallback(spatial);
     }
 
+    /**
+     * Filters foreign payloads and instances, then publishes per-view LOD and visibility before
+     * invoking the callback. A rejected record does not stop traversal.
+     */
     private boolean visitSpatialRecord(SceneViewContext view,
                                        SceneSpatialRecord record,
                                        SceneInstanceVisitor visitor) {
@@ -196,6 +311,9 @@ public final class SceneInstanceRegistry {
         return visitor.visit(instance, instance.viewState(view.type()));
     }
 
+    /**
+     * Removes registry entries before disposing their instances, avoiding callbacks into this map.
+     */
     private void clearInstances() {
         if (instances.isEmpty()) return;
         SceneAssetInstance<?>[] copy = new SceneAssetInstance<?>[instances.size()];
@@ -205,6 +323,13 @@ public final class SceneInstanceRegistry {
         for (SceneAssetInstance<?> instance : copy) instance.disposeWithoutOwnerCallback(spatial);
     }
 
+    /**
+     * Allocates a positive identifier absent from the live map, wrapping past the signed long
+     * range to one. Identifiers are not globally unique across registries.
+     *
+     * @return unused registry-local identifier
+     * @throws IllegalStateException if all positive identifiers are occupied
+     */
     private long allocateInstanceId() {
         long start = nextInstanceId;
         do {

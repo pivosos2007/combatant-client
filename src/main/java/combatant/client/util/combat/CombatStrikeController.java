@@ -14,6 +14,7 @@ import net.minecraft.world.entity.LivingEntity;
 import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.combat.AttributeSwap;
 import combatant.client.features.module.modules.movement.Sprint;
+import combatant.client.mixins.accessors.LocalPlayerAccessor;
 import combatant.client.util.click.AttackPressing;
 import combatant.client.util.click.ClickScheduler;
 
@@ -76,8 +77,13 @@ public final class CombatStrikeController {
         boolean shouldReset = allowSprintReset
                 && resolvedMode != SprintResetMode.NONE
                 && shouldResetSprintForAttack(mc);
-        if (shouldReset && !prepareSprintForAttack(mc, target, resolvedMode)) {
-            return false;
+        boolean stoppedServerSprint = false;
+        if (shouldReset) {
+            if (resolvedMode == SprintResetMode.PACKET) {
+                stoppedServerSprint = AttackUtil.sendStopSprintingIfNeeded(mc, mc.player);
+            } else if (!prepareSprintForAttack(mc, target, resolvedMode)) {
+                return false;
+            }
         }
 
         boolean attacked = executeAttacksInternal(mc, target, clickCount, legacyProtocol, false);
@@ -92,7 +98,10 @@ public final class CombatStrikeController {
             }
         }
         if (shouldReset) {
-            restoreSprintAfterAttack(mc, resolvedMode, true);
+            boolean shouldRestore = resolvedMode == SprintResetMode.PACKET
+                    ? stoppedServerSprint && attacked
+                    : true;
+            restoreSprintAfterAttack(mc, resolvedMode, shouldRestore);
         }
         return attacked;
     }
@@ -165,7 +174,7 @@ public final class CombatStrikeController {
             case DEFAULT -> true;
             case LEGIT -> SprintController.INSTANCE.prepareLegitAttack(mc, mc.player, 2);
             case PACKET -> {
-                AttackUtil.sendStopSprinting(mc, mc.player);
+                AttackUtil.sendStopSprintingIfNeeded(mc, mc.player);
                 yield true;
             }
             case NONE -> true;
@@ -200,10 +209,15 @@ public final class CombatStrikeController {
                 // LEGIT sprint restoration is handled through normal input after the temporary block expires.
             }
             case PACKET -> {
-                if (mc.getConnection() != null) {
+                if (mc.getConnection() != null
+                        && !SprintController.INSTANCE.isWireServerSprinting()
+                        && !SprintController.INSTANCE.isSprintBlocked()) {
                     mc.getConnection().send(
                             new ServerboundPlayerCommandPacket(mc.player, ServerboundPlayerCommandPacket.Action.START_SPRINTING)
                     );
+                    if (mc.player instanceof LocalPlayerAccessor accessor) {
+                        accessor.combatant$setLastSprinting(true);
+                    }
                 }
             }
         }

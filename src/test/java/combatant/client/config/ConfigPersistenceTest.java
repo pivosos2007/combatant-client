@@ -17,6 +17,7 @@ import combatant.client.config.profile.ConfigProfileEntry;
 import combatant.client.config.profile.ConfigProfileMeta;
 import combatant.client.config.profile.ConfigProfileSnapshot;
 import combatant.client.config.profile.ConfigProfileType;
+import combatant.client.config.storage.StorageFiles;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -27,6 +28,7 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -200,5 +202,51 @@ class ConfigPersistenceTest {
         // a later save must also not rotate the corrupt primary over the good backup
         AtomicFileStore.write(f, b("{\"v\":3}"), OBJ);
         assertEquals("{\"v\":1}", s(AtomicFileStore.backupOf(f)));
+    }
+
+    @Test
+    void backToBackQuarantinesCreateDistinctFiles() throws IOException {
+        Path f = dir.resolve("multi.json");
+        for (int i = 0; i < 4; i++) {
+            Files.writeString(f, "{corrupt-" + i);
+            AtomicFileStore.ReadResult res = AtomicFileStore.readRecovering(f, OBJ);
+            assertEquals(AtomicFileStore.Origin.UNUSABLE, res.origin());
+            assertFalse(Files.exists(f));
+        }
+        try (var list = Files.list(dir)) {
+            long quarantined = list
+                    .filter(p -> p.getFileName().toString().contains(AtomicFileStore.CORRUPT_INFIX))
+                    .count();
+            assertEquals(4, quarantined);
+        }
+    }
+
+    @Test
+    void fileSinkPreservesUnknownFieldsFromBackupWhenPrimaryIsCorrupt() throws IOException {
+        Path f = dir.resolve("recover-addon.json");
+        AtomicFileStore.write(f, b("{\"known\":1,\"addonExtra\":{\"nested\":42}}"), OBJ);
+        AtomicFileStore.write(f, b("{\"known\":2,\"addonExtra\":{\"nested\":42}}"), OBJ); // .bak has addonExtra
+        Files.writeString(f, "{corrupt primary");
+
+        ConfigWriteScheduler sched = new ConfigWriteScheduler(10, ConfigWriteScheduler.fileSink());
+        sched.writeNow(f, ConfigDocument.json(GSON, "{\"known\":3}", Set.of()));
+
+        var root = ConfigDocument.parseObject(Files.readAllBytes(f));
+        assertNotNull(root);
+        assertEquals(3, root.get("known").getAsInt());
+        assertEquals(42, root.getAsJsonObject("addonExtra").get("nested").getAsInt());
+    }
+
+    @Test
+    void storageFilesWriteAndReadUseValidatedAbsolutePath() throws IOException {
+        Path relative = Path.of("combatant-storage-write-test-" + Long.toHexString(System.nanoTime()) + ".properties");
+        try {
+            Properties properties = new Properties();
+            properties.setProperty("schema", "1");
+            StorageFiles.write(relative, properties);
+            assertEquals("1", StorageFiles.read(relative).getProperty("schema"));
+        } finally {
+            Files.deleteIfExists(relative);
+        }
     }
 }

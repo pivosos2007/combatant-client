@@ -144,10 +144,10 @@ public final class SchematicProjection extends Module implements WorldRenderCont
     private Renderer3D.DepthMode frameDepth;
     private boolean frameThroughWalls;
 
-    {
-        addAction(ACTION_LAYER_UP, "PAGE_UP", BindMode.PRESS);
-        addAction(ACTION_LAYER_DOWN, "PAGE_DOWN", BindMode.PRESS);
-    }
+    private final combatant.client.config.values.ActionBind layerUpBind =
+            action(ACTION_LAYER_UP, "PAGE_UP", BindMode.PRESS);
+    private final combatant.client.config.values.ActionBind layerDownBind =
+            action(ACTION_LAYER_DOWN, "PAGE_DOWN", BindMode.PRESS);
 
     @Override
     public void onEnable() {
@@ -189,8 +189,8 @@ public final class SchematicProjection extends Module implements WorldRenderCont
             state.setLayerMode(appliedMode);
         }
         state.setRangeSize(layerRange.get());
-        if (isActionPressedOnce(ACTION_LAYER_UP)) state.stepLayer(1);
-        if (isActionPressedOnce(ACTION_LAYER_DOWN)) state.stepLayer(-1);
+        if (layerUpBind.isPressedOnce()) state.stepLayer(1);
+        if (layerDownBind.isPressedOnce()) state.stepLayer(-1);
 
         int budget = scanPerTick.get();
         state.tickDiff(mc, budget / 2, budget - budget / 2);

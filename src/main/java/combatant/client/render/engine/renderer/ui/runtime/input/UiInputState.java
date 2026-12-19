@@ -14,10 +14,10 @@ import combatant.client.render.engine.renderer.ui.runtime.action.UiActionRegistr
 public final class UiInputState {
     private UiNode hoveredNode;
     private UiNode pressedNode;
+    private int pressedButton = -1;
     private UiNode focusedNode;
     private UiNode scrollOwner;
     private UiNode scrollbarHoverNode;
-    private int pressedButton = -1;
     private String pressedAction;
     private CapturedAction pressedRegistration;
     private boolean scrollbarPressed;
@@ -28,6 +28,10 @@ public final class UiInputState {
 
     public UiNode pressedNode() {
         return pressedNode;
+    }
+
+    public int pressedButton() {
+        return pressedButton;
     }
 
     public UiNode focusedNode() {
@@ -55,6 +59,10 @@ public final class UiInputState {
         pressedRegistration = null;
     }
 
+    public void setPressedButton(int pressedButton) {
+        this.pressedButton = pressedButton;
+    }
+
     void beginPress(UiNode node, int button, String action, CapturedAction registration) {
         setPressedNode(node);
         pressedButton = button;
@@ -62,7 +70,6 @@ public final class UiInputState {
         pressedRegistration = registration;
     }
 
-    int pressedButton() { return pressedButton; }
     String pressedAction() { return pressedAction; }
     CapturedAction pressedRegistration() { return pressedRegistration; }
 

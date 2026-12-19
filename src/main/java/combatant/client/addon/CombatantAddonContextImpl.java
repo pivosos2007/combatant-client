@@ -23,6 +23,7 @@ import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
 import combatant.client.features.gui.hud.nondraggable.StaticHudElementRegistry;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
+import combatant.client.features.module.ModuleManager;
 import combatant.client.features.module.ModuleSubcategoryRegistry;
 import combatant.client.render.engine.pipeline.CombatantRenderPipelines;
 import combatant.client.render.engine.postprocess.PostProcessPass;
@@ -92,9 +93,20 @@ final class CombatantAddonContextImpl implements CombatantAddonContext {
 
     private void registerModuleInternal(Module module, String subcategoryId) {
         if (module == null) return;
+        String moduleName = module.name();
+        if (isRegistered(module)) {
+            registration.issue(AddonIssue.Severity.WARNING,
+                    "Module registration failed",
+                    moduleName + " (already registered)");
+            return;
+        }
         module.postInit();
-        registration.modules.add(module.name());
-        AddonManager.noteModuleOwner(addonId(), module.name());
+        if (!isRegistered(module)) {
+            registration.issue(AddonIssue.Severity.WARNING, "Module registration failed", moduleName);
+            return;
+        }
+        registration.modules.add(moduleName);
+        AddonManager.noteModuleOwner(addonId(), moduleName);
 
         if (subcategoryId != null && !subcategoryId.isBlank()
                 && !ModuleSubcategoryRegistry.assignAddonModule(addonId(), module, subcategoryId)) {
@@ -102,6 +114,13 @@ final class CombatantAddonContextImpl implements CombatantAddonContext {
                     "Module subcategory assignment failed",
                     module.name() + " -> " + subcategoryId);
         }
+    }
+
+    private static boolean isRegistered(Module module) {
+        for (Module registered : ModuleManager.getModules()) {
+            if (registered == module) return true;
+        }
+        return false;
     }
 
     @Override

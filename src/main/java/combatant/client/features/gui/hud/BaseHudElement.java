@@ -10,8 +10,8 @@ package combatant.client.features.gui.hud;
 import combatant.client.render.engine.hud.HudRenderSpace;
 import combatant.client.render.engine.hud.HudPlacement;
 import combatant.client.config.*;
+import combatant.client.input.CombatantInput;
 import combatant.client.config.values.*;
-import combatant.client.config.common.CommonSettingSchema;
 import combatant.client.events.impl.RenderPrewarmCollectEvent;
 import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.features.gui.hud.script.HudScriptLayouts;
@@ -181,31 +181,33 @@ public abstract class BaseHudElement implements JsonConfigObject, ConfigNameProv
     }
 
     protected final SetValue textList(String configName) {
-        return textList(configName, configName, TextListSetting.PickerMode.ALL);
+        return textList(configName, configName, PickerMode.ALL);
     }
 
-    protected final SetValue textList(String configName, String settingId, TextListSetting.PickerMode pickerMode) {
+    protected final SetValue textList(String configName, String settingId, PickerMode pickerMode) {
         SetValue value = new SetValue(configName);
         declare(value, SettingDef.textList(settingId, value, pickerMode));
         return value;
     }
 
-    protected final KeyBindValue bind(String configName, String def, BindMode mode) {
+    protected final ActionBind bind(String configName, String def, BindMode mode) {
         return bind(configName, configName, def, mode);
     }
 
-    protected final KeyBindValue bind(String configName, String settingId, String def, BindMode mode) {
+    protected final ActionBind bind(String configName, String settingId, String def, BindMode mode) {
         KeyBindValue value = new KeyBindValue(configName, def);
         declare(value, SettingDef.bind(settingId, value, mode));
-        return value;
+        ActionBind bind = new ActionBind(value, mode, () -> combatant.client.runtime.RuntimeGate.canRunHud() && isEnabled());
+        bind.attach(CombatantInput.bindings(), id + ":" + configName);
+        return bind;
     }
 
-    protected final BooleanMapValue group(String configName, Map<String, Boolean> defaults) {
-        return group(configName, configName, defaults);
+    protected final BooleanGroupValue group(String configName, List<BooleanGroupValue.Member> members) {
+        return group(configName, configName, members);
     }
 
-    protected final BooleanMapValue group(String configName, String settingId, Map<String, Boolean> defaults) {
-        BooleanMapValue value = new BooleanMapValue(configName, defaults);
+    protected final BooleanGroupValue group(String configName, String settingId, List<BooleanGroupValue.Member> members) {
+        BooleanGroupValue value = new BooleanGroupValue(configName, members);
         declare(value, SettingDef.group(settingId, value));
         return value;
     }
@@ -223,12 +225,6 @@ public abstract class BaseHudElement implements JsonConfigObject, ConfigNameProv
         if (def != null && commonI18nKey != null && !commonI18nKey.isBlank()) {
             def.common(commonI18nKey);
         }
-        return value;
-    }
-
-    protected final <V extends ConfigValue<?>> V common(V value, CommonSettingSchema schema) {
-        SettingDef def = settingDefsByValue.get(value);
-        if (def != null && schema != null) def.common(schema);
         return value;
     }
 

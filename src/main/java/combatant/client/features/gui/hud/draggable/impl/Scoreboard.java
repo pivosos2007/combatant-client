@@ -6,10 +6,10 @@
  */
 
 package combatant.client.features.gui.hud.draggable.impl;
+import combatant.client.config.CommonSetting;
 
 import combatant.client.render.engine.hud.HudRenderSpace;
 import combatant.client.render.engine.hud.HudPlacement;
-import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.*;
 import combatant.client.events.impl.RenderPrewarmCollectEvent;
 import combatant.client.features.gui.hud.HudElementRegister;
@@ -97,9 +97,9 @@ public final class Scoreboard extends DraggableHudElement {
     private final Minecraft mc = Minecraft.getInstance();
     private final HudGlobalConfig hud = HudGlobalConfig.get();
 
-    private final ModeValue surfaceMaterial =
-            common(mode("scoreboard_surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS), CommonSettingSchemas.HUD_SURFACE_MATERIAL);
-    private final KeyBindValue toggleBind =
+    @CommonSetting("hud_surface_material") private final ModeValue surfaceMaterial =
+            mode("scoreboard_surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS);
+    private final ActionBind toggleBind =
             bind("toggle_bind", "Э", BindMode.PRESS);
     private final NumberValue<Double> scale =
             num("scoreboard_scale", 1.93, 0.5, 5.0);

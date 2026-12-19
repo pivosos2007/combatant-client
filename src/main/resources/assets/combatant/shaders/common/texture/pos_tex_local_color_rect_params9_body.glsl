@@ -48,11 +48,7 @@ layout(location = 14) out vec4 v_Params11;
 void main() {
 #ifdef COMBATANT_CLIP_NATIVE_COORDS
     vec2 clip = (Position - uLayer.xy) / max(uLayer.zw, vec2(1.0)) * 2.0 - 1.0;
-#ifdef VULKAN
-    gl_Position = vec4(clip, 0.0, 1.0);
-#else
     gl_Position = vec4(clip.x, -clip.y, 0.0, 1.0);
-#endif
 #else
     gl_Position = u_Proj * u_ModelView * vec4(Position, 0.0, 1.0);
 #endif

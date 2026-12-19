@@ -44,9 +44,17 @@ public abstract class RelationCommand implements ClientCommand {
         if (action.equalsIgnoreCase("clear")) {
             SetValue model = model(relations);
             int count = model.get().size();
-            model.set(Set.of());
-            save(relations);
-            CommandOutput.success("Cleared " + count + ' ' + singular() + " entries.");
+            var clearResult = model.set(Set.of());
+            if (clearResult.isRejected()) {
+                CommandOutput.error("Could not clear " + singular() + " entries.");
+                return true;
+            }
+            if (clearResult.isApplied()) {
+                save(relations);
+                CommandOutput.success("Cleared " + count + ' ' + singular() + " entries.");
+            } else {
+                CommandOutput.warning("No " + singular() + " entries to clear.");
+            }
             return true;
         }
 

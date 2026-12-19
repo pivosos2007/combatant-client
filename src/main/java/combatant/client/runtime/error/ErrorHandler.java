@@ -10,6 +10,7 @@ import combatant.client.runtime.error.FailureRegistry.Scope;
 import combatant.client.runtime.error.FailureRegistry.State;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Failure state machine and identity-keyed registry only.
@@ -27,7 +28,7 @@ public final class ErrorHandler {
     public static Failure byId(long id) { return REGISTRY.byId(id); }
     public static List<Failure> history() { return REGISTRY.history(); }
     public static boolean blocked(Object key) { return key != null && REGISTRY.blocked(key); }
-    public static boolean isRecovering(Object key) { return RECOVERING_OWNER.get() == key; }
+    public static boolean isRecovering(Object key) { return key != null && RECOVERING_OWNER.get() == key; }
     public static boolean canRun(Object key) {
         Failure f = failure(key);
         return f == null || (f.state() == State.RECOVERING && isRecovering(key));
@@ -77,10 +78,16 @@ public final class ErrorHandler {
         Objects.requireNonNull(key, "key");
         Object previous = RECOVERING_OWNER.get();
         if (previous != null) throw new IllegalStateException("Nested recovery transaction");
-        if (failure(key) == null || failure(key).state() != State.RECOVERING)
+        Failure current = failure(key);
+        if (current == null || current.state() != State.RECOVERING)
             throw new IllegalStateException("Recovery has not begun");
         RECOVERING_OWNER.set(key);
-        return () -> RECOVERING_OWNER.remove();
+        AtomicBoolean closed = new AtomicBoolean();
+        return () -> {
+            if (closed.compareAndSet(false, true) && RECOVERING_OWNER.get() == key) {
+                RECOVERING_OWNER.remove();
+            }
+        };
     }
     /** Removal is reserved for an unregistered or explicitly reset, inactive owner. */
     public static Failure unregister(Object key) {

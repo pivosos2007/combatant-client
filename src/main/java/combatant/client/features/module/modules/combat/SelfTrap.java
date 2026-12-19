@@ -6,9 +6,9 @@
  */
 
 package combatant.client.features.module.modules.combat;
+import combatant.client.config.CommonSetting;
 
 import combatant.client.render.engine.world.WorldRenderContributions;
-import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
@@ -60,46 +60,33 @@ public final class SelfTrap extends Module implements WorldRenderContributions.C
 
     private final Minecraft mc = Minecraft.getInstance();
     private final EnumValue<Mode> mode = enumSetting("selfTrapMode", "mode", Mode.HEAD, Mode.values());
-    private final EnumValue<BlockPriority> blockPriority = enumCommon(
-            "selfTrapBlockPriority", "block_priority",
-            CommonSettingSchemas.SHELL_BLOCK_PRIORITY, BlockPriority.ANY, BlockPriority.values());
-    // Rotating places one cell per tick (one rotation per movement packet); only rotation-free placing batches.
-    private final NumberValue<Integer> blocksPerTick = visibleWhen(numCommon(
-            "selfTrapBlocksPerTick", "blocks_per_tick", CommonSettingSchemas.SHELL_BLOCKS_PER_TICK, 4, 1, 8),
+    @CommonSetting("shell.block_priority") private final EnumValue<BlockPriority> blockPriority = enumSetting("selfTrapBlockPriority", "block_priority", BlockPriority.ANY, BlockPriority.values());
+    @CommonSetting("shell.blocks_per_tick") // Rotating places one cell per tick (one rotation per movement packet); only rotation-free placing batches.
+    private final NumberValue<Integer> blocksPerTick = visibleWhen(num("selfTrapBlocksPerTick", "blocks_per_tick", 4, 1, 8),
             () -> this.rotation.get() == PlacementRotationMode.NO_ROTATION);
-    private final BooleanValue dynamicHitbox = boolCommon(
-            "selfTrapDynamicHitbox", "dynamic_hitbox", CommonSettingSchemas.SHELL_DYNAMIC_HITBOX, true);
-    private final BooleanValue support = boolCommon("selfTrapSupport", "support", CommonSettingSchemas.SHELL_SUPPORT, true);
-    private final BooleanValue attackCrystals = boolCommon(
-            "selfTrapAttackCrystals", "attack_crystals", CommonSettingSchemas.SHELL_ATTACK_CRYSTALS, true);
-    private final NumberValue<Integer> crystalDelay = visibleWhen(
-            numCommon("selfTrapCrystalDelay", "crystal_delay",
-                    CommonSettingSchemas.SHELL_CRYSTAL_DELAY, 0, 0, 10),
+    @CommonSetting("shell.dynamic_hitbox") private final BooleanValue dynamicHitbox = bool("selfTrapDynamicHitbox", "dynamic_hitbox", true);
+    @CommonSetting("shell.support") private final BooleanValue support = bool("selfTrapSupport", "support", true);
+    @CommonSetting("shell.attack_crystals") private final BooleanValue attackCrystals = bool("selfTrapAttackCrystals", "attack_crystals", true);
+    @CommonSetting("shell.crystal_delay") private final NumberValue<Integer> crystalDelay = visibleWhen(
+            num("selfTrapCrystalDelay", "crystal_delay", 0, 0, 10),
             attackCrystals::get);
-    private final BooleanValue placeWhileUsing = boolCommon(
-            "selfTrapPlaceWhileUsing", "place_while_using", CommonSettingSchemas.SHELL_PLACE_WHILE_USING, false);
-    private final NumberValue<Integer> swapBackDelay = numCommon(
-            "selfTrapSwapBackDelay", "swap_back_delay", CommonSettingSchemas.SHELL_SWAP_BACK_DELAY, 0, 0, 10);
+    @CommonSetting("shell.place_while_using") private final BooleanValue placeWhileUsing = bool("selfTrapPlaceWhileUsing", "place_while_using", false);
+    @CommonSetting("shell.swap_back_delay") private final NumberValue<Integer> swapBackDelay = num("selfTrapSwapBackDelay", "swap_back_delay", 0, 0, 10);
     private final BooleanValue disableOnJump = bool("selfTrapDisableOnJump", "disable_on_jump", true);
-    private final BooleanValue disableInAir = boolCommon(
-            "selfTrapDisableInAir", "disable_in_air", CommonSettingSchemas.SHELL_DISABLE_IN_AIR, false);
+    @CommonSetting("shell.disable_in_air") private final BooleanValue disableInAir = bool("selfTrapDisableInAir", "disable_in_air", false);
     private final BooleanValue autoDisable = bool("selfTrapAutoDisable", "auto_disable", false);
-    private final BooleanValue warnNoBlocks = boolCommon(
-            "selfTrapWarnNoBlocks", "warn_no_blocks", CommonSettingSchemas.SHELL_WARN_NO_BLOCKS, true);
+    @CommonSetting("shell.warn_no_blocks") private final BooleanValue warnNoBlocks = bool("selfTrapWarnNoBlocks", "warn_no_blocks", true);
     private final EnumValue<PlacementRotationMode> rotation = enumSetting(
             "selfTrapRotation", "rotation", PlacementRotationMode.NORMAL, PlacementRotationMode.values());
     private final EnumValue<MovementCorrection> movementCorrection = enumSetting(
             "selfTrapMovementCorrection", "movement_correction", MovementCorrection.SILENT, MovementCorrection.values());
-    private final NumberValue<Double> range = numCommon(
-            "selfTrapRange", "range", CommonSettingSchemas.COMBAT_RANGE, 4.5D, 1.0D, 6.0D);
-    private final NumberValue<Double> wallRange = numCommon(
-            "selfTrapWallRange", "wall_range", CommonSettingSchemas.COMBAT_WALL_RANGE, 3.0D, 0.0D, 6.0D);
+    @CommonSetting({"combat.range", "target_range", "range"}) private final NumberValue<Double> range = num("selfTrapRange", "range", 4.5D, 1.0D, 6.0D);
+    @CommonSetting("combat.wall_range") private final NumberValue<Double> wallRange = num("selfTrapWallRange", "wall_range", 3.0D, 0.0D, 6.0D);
     private final NumberValue<Integer> delay = num("selfTrapDelay", "delay", 0, 0, 10);
     private final BooleanValue render = bool("selfTrapRender", "render", true);
     private final RGBAColorValue fillColor = color("selfTrapFillColor", "fill_color", "#285A9C44");
     private final RGBAColorValue lineColor = color("selfTrapLineColor", "line_color", "#55AAFFFF");
-    private final NumberValue<Float> lineWidth = numCommon(
-            "selfTrapLineWidth", "line_width", CommonSettingSchemas.LINE_WIDTH, 2.0F, 1.0F, 6.0F);
+    @CommonSetting("line_width") private final NumberValue<Float> lineWidth = num("selfTrapLineWidth", "line_width", 2.0F, 1.0F, 6.0F);
 
     private final BlockPlacer blockPlacer = new BlockPlacer(
             this, 10,

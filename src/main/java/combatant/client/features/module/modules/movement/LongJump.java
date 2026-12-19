@@ -5,15 +5,16 @@
  * Licensed under the GNU General Public License v3.0.
  */
 package combatant.client.features.module.modules.movement;
+import java.util.List;
+import combatant.client.config.values.BooleanGroupValue;
 
 import combatant.client.config.values.BindMode;
-import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.KeyBindValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.PacketEvent;
 import combatant.client.events.impl.PlayerCollisionRestitutionEvent;
-import combatant.client.features.gui.clickgui.settings.FunctionBindSetting;
+import combatant.client.config.values.ActionBind;
 import combatant.client.features.gui.hud.gauges.GaugeConnect;
 import combatant.client.features.gui.hud.gauges.GaugeRegistry;
 import combatant.client.notification.NotificationChannels;
@@ -57,9 +58,9 @@ public final class LongJump extends Module {
     private static final String BOOST_WATER = "water";
 
     private final Minecraft mc = Minecraft.getInstance();
-    private final BooleanMapValue boosts = group("longjumpBoosts", "boosts", defaultBoosts());
+    private final BooleanGroupValue boosts = group("longjumpBoosts", "boosts", defaultBoosts());
     private final EnumValue<Activation> activation = enumSetting("activation", "activation", Activation.AUTO, Activation.values());
-    private final FunctionBindSetting launchKey = action("launch_key",
+    private final ActionBind launchKey = action("launch_key",
             new KeyBindValue("longJumpLaunchKey", "NONE"), BindMode.PRESS);
     { launchKey.visibleWhen(() -> activation.get() == Activation.BIND); }
     private final Vulcan297LongJumpController controller = new Vulcan297LongJumpController();
@@ -73,13 +74,8 @@ public final class LongJump extends Module {
     private LocalPlayer previousPlayer;
     private ClientLevel previousLevel;
 
-    private static Map<String, Boolean> defaultBoosts() {
-        Map<String, Boolean> defaults = new LinkedHashMap<>();
-        defaults.put(BOOST_SLIME, true);
-        defaults.put(BOOST_SHULKER, true);
-        defaults.put(BOOST_BOAT, true);
-        defaults.put(BOOST_WATER, false);
-        return defaults;
+    private static List<BooleanGroupValue.Member> defaultBoosts() {
+        return List.of(BooleanGroupValue.Member.of(BOOST_SLIME, true), BooleanGroupValue.Member.of(BOOST_SHULKER, true), BooleanGroupValue.Member.of(BOOST_BOAT, true), BooleanGroupValue.Member.of(BOOST_WATER, false));
     }
 
     @ModuleListInfoProvider

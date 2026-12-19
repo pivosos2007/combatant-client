@@ -39,9 +39,14 @@ public final class UiScriptDependencies {
 
     public record Dependency(String kind, List<String> path) {}
 
-    record Inputs(long frame, double time, double delta, float width, float height, Map<String, ?> props) {
+    record Inputs(long frame, double time, double delta, float width, float height, Map<String, ?> props,
+                  Map<String, Object> surfaceMaterials) {
+        Inputs(long frame, double time, double delta, float width, float height, Map<String, ?> props) {
+            this(frame, time, delta, width, height, props, null);
+        }
+
         static Inputs from(UiScriptRenderContext ctx) {
-            return new Inputs(ctx.frame(), ctx.time(), ctx.delta(), ctx.width(), ctx.height(), ctx.props().values());
+            return new Inputs(ctx.frame(), ctx.time(), ctx.delta(), ctx.width(), ctx.height(), ctx.props().values(), ctx.surfaceMaterials());
         }
     }
 
@@ -158,7 +163,8 @@ public final class UiScriptDependencies {
         return previous != null && current != null
                 && Float.floatToIntBits(previous.width()) == Float.floatToIntBits(current.width())
                 && Float.floatToIntBits(previous.height()) == Float.floatToIntBits(current.height())
-                && equalValues(previous.props(), current.props(), 0);
+                && equalValues(previous.props(), current.props(), 0)
+                && equalValues(previous.surfaceMaterials(), current.surfaceMaterials(), 0);
     }
 
     static boolean equivalent(List<Dependency> deps, Inputs previous, Inputs current) {
@@ -169,7 +175,8 @@ public final class UiScriptDependencies {
                     && Double.doubleToLongBits(previous.delta) == Double.doubleToLongBits(current.delta)
                     && Float.floatToIntBits(previous.width) == Float.floatToIntBits(current.width)
                     && Float.floatToIntBits(previous.height) == Float.floatToIntBits(current.height)
-                    && equalValues(previous.props, current.props, 0);
+                    && equalValues(previous.props, current.props, 0)
+                    && equalValues(previous.surfaceMaterials, current.surfaceMaterials, 0);
         }
         if (deps.isEmpty()) return true;
         if (deps instanceof TrackedDependencies tracked
@@ -279,6 +286,7 @@ public final class UiScriptDependencies {
             case "width" -> out.primitive(F32, Float.floatToRawIntBits(source.width));
             case "height" -> out.primitive(F32, Float.floatToRawIntBits(source.height));
             case "props" -> out.object(source.props);
+            case "surfaceMaterials" -> out.object(source.surfaceMaterials != null ? source.surfaceMaterials : MISSING);
             default -> out.object(MISSING);
         }
         for (int i = 1; i < path.size() && out.present(); i++) {

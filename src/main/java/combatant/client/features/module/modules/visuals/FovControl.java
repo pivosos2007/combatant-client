@@ -6,8 +6,9 @@
  */
 
 package combatant.client.features.module.modules.visuals;
+import combatant.client.config.values.BooleanGroupValue;
+import java.util.List;
 
-import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.features.module.Module;
@@ -39,19 +40,7 @@ public class FovControl extends Module {
     private final NumberValue<Float> shrinkScale =
             num("fovControlShrinkScale", SETTING_SHRINK_SCALE, 1.0f, 0.0f, 2.0f);
 
-    private final BooleanMapValue toggles = group(
-            "fovControlToggles",
-            SETTING_DISABLE_FACTORS,
-            new LinkedHashMap<>() {{
-                put("Sprint", false);
-                put("Speed effects", false);
-                put("Slowness effects", false);
-                put("Flying", false);
-                put("Bow", false);
-                put("Spyglass", false);
-                put("Fluid", false);
-            }}
-    );
+    private final BooleanGroupValue toggles = group("fovControlToggles", SETTING_DISABLE_FACTORS, List.of(BooleanGroupValue.Member.of("Sprint", false), BooleanGroupValue.Member.of("Speed effects", false), BooleanGroupValue.Member.of("Slowness effects", false), BooleanGroupValue.Member.of("Flying", false), BooleanGroupValue.Member.of("Bow", false), BooleanGroupValue.Member.of("Spyglass", false), BooleanGroupValue.Member.of("Fluid", false)));
 
     public boolean useCustomFov() {
         return isEnabled() && useCustomFov.get();

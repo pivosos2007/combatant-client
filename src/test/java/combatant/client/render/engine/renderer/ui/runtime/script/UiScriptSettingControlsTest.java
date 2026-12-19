@@ -421,6 +421,50 @@ class UiScriptSettingControlsTest {
         } finally { runtime.releaseDocument(); cached.reset(); }
     }
 
+    @Test void publishedCatalogChecksBorrowedRecordsWithoutRefreshingTheAggregate() throws Exception {
+        var cached = new CachedUiScriptRuntime();
+        try (var services = new OwnerScope(UiScriptSources.class, OwnerScope.Lifetime.CLIENT, () -> true);
+             var owner = owner();
+             var firstOwner = new OwnerScope(String.class, OwnerScope.Lifetime.DOCUMENT, () -> true);
+             var secondOwner = new OwnerScope(Long.class, OwnerScope.Lifetime.DOCUMENT, () -> true)) {
+            new UiScriptSources().start(services);
+            var schema = new UiScriptDataStore.Schema(new UiScriptDataStore.Field("id", UiScriptDataStore.Kind.LONG));
+            var first = UiScriptSources.register(firstOwner, schema);
+            var second = UiScriptSources.register(secondOwner, schema);
+            try (var update = first.begin(first.view().snapshot().revision())) { update.setLong(0, 7L); update.commit(); }
+            try (var update = second.begin(second.view().snapshot().revision())) { update.setLong(0, 8L); update.commit(); }
+            var catalog = UiScriptSettingControls.open(owner, cached, "catalog", handle(), Map.of(),
+                    Map.of("a", first.view(), "b", second.view()));
+            var view = catalog.renderSource();
+            var observed = view.snapshot();
+            var a = List.of(new UiScriptDependencies.Dependency("value", List.of("props", "a", "id")));
+            var b = List.of(new UiScriptDependencies.Dependency("value", List.of("props", "b", "id")));
+            assertTrue(catalog.acceptsPublishedRender(view, observed, a, false));
+            assertTrue(catalog.acceptsPublishedRender(view, observed, b, true));
+            assertFalse(catalog.acceptsPublishedRender(first.view(), observed, a, false));
+
+            try (var update = second.begin(second.view().snapshot().revision())) { update.setLong(0, 9L); update.commit(); }
+            // The aggregate itself has not refreshed, so its original exact receipt still matches.
+            assertTrue(view.acceptsPublishedMountedPublication(observed, b, true));
+            assertTrue(catalog.acceptsPublishedRender(view, observed, a, false));
+            assertFalse(catalog.acceptsPublishedRender(view, observed, b, false));
+            assertFalse(catalog.acceptsPublishedRender(view, observed, a, true));
+            assertTrue(view.acceptsPublishedMountedPublication(observed, b, true)); // no implicit refresh
+            var latest = view.snapshot();
+            assertTrue(catalog.acceptsPublishedRender(view, latest, b, true));
+
+            first.close();
+            assertTrue(view.acceptsPublishedMountedPublication(latest, a, true));
+            assertFalse(catalog.acceptsPublishedRender(view, latest, a, false));
+            assertTrue(catalog.acceptsPublishedRender(view, latest, b, false));
+            var redacted = view.snapshot();
+            assertNull(redacted.get("a"));
+            assertTrue(catalog.acceptsPublishedRender(view, redacted, a, true));
+            catalog.close();
+            assertFalse(catalog.acceptsPublishedRender(view, redacted, a, true));
+        } finally { cached.reset(); }
+    }
+
     @Test void laterRefreshCannotRepublishRetiredEarlierApplicationSource() throws Exception {
         var cached = new CachedUiScriptRuntime();
         try (var services = new OwnerScope(UiScriptSources.class, OwnerScope.Lifetime.CLIENT, () -> true);
@@ -609,7 +653,9 @@ class UiScriptSettingControlsTest {
         try (var services = new OwnerScope(UiScriptSources.class, OwnerScope.Lifetime.CLIENT, () -> true);
              var owner = owner()) {
             new UiScriptSources().start(services);
-            var model = new combatant.client.config.values.BooleanMapValue("group", Map.of("a", false, "b", true));
+            var model = new combatant.client.config.values.BooleanGroupValue("group", java.util.List.of(
+                    combatant.client.config.values.BooleanGroupValue.Member.of("a", false),
+                    combatant.client.config.values.BooleanGroupValue.Member.of("b", true)));
             var declaration = new UiScriptSettingControls.BooleanGroupDeclaration(model, () -> true, () -> true, key -> true,
                     UiScriptSettingInput.InputMode.CLICK, ignored -> fail("Unexpected write"));
             var catalog = UiScriptSettingControls.open(owner, cached, "catalog", handle(),
@@ -643,7 +689,9 @@ class UiScriptSettingControlsTest {
         try (var services = new OwnerScope(UiScriptSources.class, OwnerScope.Lifetime.CLIENT, () -> true);
              var owner = owner()) {
             new UiScriptSources().start(services);
-            var model = new combatant.client.config.values.BooleanMapValue("group", Map.of("a", false, "b", false));
+            var model = new combatant.client.config.values.BooleanGroupValue("group", java.util.List.of(
+                    combatant.client.config.values.BooleanGroupValue.Member.of("a", false),
+                    combatant.client.config.values.BooleanGroupValue.Member.of("b", false)));
             var binding = combatant.client.render.engine.renderer.ui.runtime.action.UiSettingBinding.openBooleanGroup(
                     owner, model, () -> true, () -> true, key -> true);
             try (var state = new UiScriptSettingState(owner, binding)) {
@@ -668,8 +716,8 @@ class UiScriptSettingControlsTest {
              var owner = owner()) {
             new UiScriptSources().start(services);
             var model = new combatant.client.config.values.TargetFilterValue("targets", Map.of(), true);
-            String locked = combatant.client.config.common.impl.TargetFilters.PLAYERS_ONLY;
-            String restricted = combatant.client.config.common.impl.TargetFilters.VISIBLE_ONLY;
+            String locked = combatant.client.config.values.TargetFilterFlag.PLAYERS_ONLY.settingId();
+            String restricted = combatant.client.config.values.TargetFilterFlag.VISIBLE_ONLY.settingId();
             var declaration = new UiScriptSettingControls.BooleanGroupDeclaration(model, () -> true, () -> true,
                     key -> !restricted.equals(key), UiScriptSettingInput.InputMode.CLICK, ignored -> fail("Unexpected write"));
             var binding = declaration.bind(owner, declaration.available(), declaration.writable());
@@ -680,7 +728,7 @@ class UiScriptSettingControlsTest {
                 var permissions = (Map<?, ?>) before.get("optionAccess");
                 assertEquals("MODEL_READ_ONLY", permissions.get(locked));
                 assertEquals("HOST_READ_ONLY", permissions.get(restricted));
-                assertEquals("WRITABLE", permissions.get(combatant.client.config.common.impl.TargetFilters.IGNORE_FRIENDS));
+                assertEquals("WRITABLE", permissions.get(combatant.client.config.values.TargetFilterFlag.IGNORE_FRIENDS.settingId()));
                 var candidate = new java.util.LinkedHashMap<>(model.getAll());
                 candidate.put(restricted, true);
                 long id = binding.readCommands().bindingId();
@@ -702,7 +750,9 @@ class UiScriptSettingControlsTest {
             new UiScriptSources().start(services);
             var allowB = new java.util.concurrent.atomic.AtomicBoolean(true);
             var groupWritable = new java.util.concurrent.atomic.AtomicBoolean(true);
-            var model = new combatant.client.config.values.BooleanMapValue("options", Map.of("a", false, "b", true));
+            var model = new combatant.client.config.values.BooleanGroupValue("options", java.util.List.of(
+                    combatant.client.config.values.BooleanGroupValue.Member.of("a", false),
+                    combatant.client.config.values.BooleanGroupValue.Member.of("b", true)));
             var binding = combatant.client.render.engine.renderer.ui.runtime.action.UiSettingBinding.openBooleanGroup(
                     owner, model, () -> true, groupWritable::get, key -> !key.equals("b") || allowB.get());
             try (var state = new UiScriptSettingState(owner, binding)) {
@@ -736,7 +786,9 @@ class UiScriptSettingControlsTest {
              var owner = owner()) {
             new UiScriptSources().start(services);
             var mutate = new java.util.concurrent.atomic.AtomicBoolean(false);
-            var model = new combatant.client.config.values.BooleanMapValue("options", Map.of("a", false, "b", false));
+            var model = new combatant.client.config.values.BooleanGroupValue("options", java.util.List.of(
+                    combatant.client.config.values.BooleanGroupValue.Member.of("a", false),
+                    combatant.client.config.values.BooleanGroupValue.Member.of("b", false)));
             var binding = combatant.client.render.engine.renderer.ui.runtime.action.UiSettingBinding.openBooleanGroup(
                     owner, model, () -> true, () -> true, key -> {
                         if (mutate.getAndSet(false)) model.set("a", true);

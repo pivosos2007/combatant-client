@@ -24,6 +24,14 @@ public enum RuntimeGate {
         return canRunClientLogic();
     }
 
+    public static boolean isActiveClientThread(boolean runtimeActive, boolean hasClient, boolean sameThread) {
+        return runtimeActive && hasClient && sameThread;
+    }
+
+    public static boolean shouldInterceptClientPackets(boolean isClientListener, boolean silentBlink) {
+        return isClientListener && !silentBlink && canRunClientLogic();
+    }
+
     public static boolean canRunHud() {
         return canRunClientLogic() && RenderResourceReadiness.isReady();
     }

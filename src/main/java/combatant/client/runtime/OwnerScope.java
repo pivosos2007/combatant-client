@@ -70,9 +70,10 @@ public final class OwnerScope implements AutoCloseable {
 
     public boolean run(String phase, FailureBoundary boundary, Runnable action) {
         checkThread();
+        Objects.requireNonNull(boundary, "boundary");
+        Objects.requireNonNull(action, "action");
         if (!isActive()) return false;
         if (failureHandler == null) return FailureExecution.run(this, type.getName(), phase, boundary, action);
-        Objects.requireNonNull(action);
         if (boundary == FailureBoundary.PROPAGATE) {
             action.run();
             return true;
@@ -98,14 +99,61 @@ public final class OwnerScope implements AutoCloseable {
         if (closed) return;
         closed = true;
         RuntimeException failure = null;
-        while (!resources.isEmpty()) {
-            try { resources.pop().close(); }
-            catch (Exception ex) {
-                RuntimeException next = FailureBoundary.propagate(ex);
-                if (failure == null) failure = next; else if (failure != next) failure.addSuppressed(next);
+        Error fatalError = null;
+        try {
+            while (!resources.isEmpty()) {
+                try {
+                    resources.pop().close();
+                } catch (VirtualMachineError vmError) {
+                    if (fatalError != null) vmError.addSuppressed(fatalError);
+                    else if (failure != null) vmError.addSuppressed(failure);
+                    throw vmError;
+                } catch (Error err) {
+                    if (fatalError == null) {
+                        fatalError = err;
+                        if (failure != null) fatalError.addSuppressed(failure);
+                    } else if (fatalError != err) {
+                        fatalError.addSuppressed(err);
+                    }
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    RuntimeException next = new IllegalStateException("Client execution interrupted", ex);
+                    if (fatalError != null) fatalError.addSuppressed(next);
+                    else if (failure == null) failure = next;
+                    else failure.addSuppressed(next);
+                } catch (Throwable ex) {
+                    RuntimeException next;
+                    try {
+                        next = FailureBoundary.propagate(ex);
+                    } catch (Error err) {
+                        if (err instanceof VirtualMachineError vmError) {
+                            if (fatalError != null) vmError.addSuppressed(fatalError);
+                            else if (failure != null) vmError.addSuppressed(failure);
+                            throw vmError;
+                        }
+                        if (fatalError == null) {
+                            fatalError = err;
+                            if (failure != null) fatalError.addSuppressed(failure);
+                        } else if (fatalError != err) {
+                            fatalError.addSuppressed(err);
+                        }
+                        continue;
+                    } catch (RuntimeException wrapped) {
+                        next = wrapped;
+                    }
+                    if (fatalError != null) {
+                        fatalError.addSuppressed(next);
+                    } else if (failure == null) {
+                        failure = next;
+                    } else if (failure != next) {
+                        failure.addSuppressed(next);
+                    }
+                }
             }
+        } finally {
+            ErrorHandler.unregister(this);
         }
-        ErrorHandler.unregister(this);
+        if (fatalError != null) throw fatalError;
         if (failure != null) throw failure;
     }
 

@@ -100,8 +100,8 @@ public final class BetterTooltips extends AbstractHudElement {
     private final BooleanValue shulkerPreviewEnabled = bool("bt_shulker_preview", true);
     private final NumberValue<Float> shulkerPreviewSlotSize =
             visibleWhen(num("bt_shulker_slot", 18.0f, 12.0f, 24.0f), this::isShulkerPreviewEnabled);
-    private final KeyBindValue shulkerPreviewHold =
-            visibleWhen(bind("bt_shulker_hold", "LEFT_SHIFT", BindMode.HOLD), this::isShulkerPreviewEnabled);
+    private final ActionBind shulkerPreviewHold =
+            bind("bt_shulker_hold", "LEFT_SHIFT", BindMode.HOLD).visibleWhen(this::isShulkerPreviewEnabled);
     private final HudGlassSettings guiGlassSettings = new HudGlassSettings(
             "bt_gui", BetterTooltipPresentation.defaultGlassOptics());
     private final HudGlassSettings itemGlassSettings = new HudGlassSettings(
@@ -704,11 +704,6 @@ public final class BetterTooltips extends AbstractHudElement {
         for (ConfigValue<?> value : itemGlassSettings.values()) values.put(value.getName(), value);
     }
 
-    @Override
-    protected void onLoaded() {
-        registerBind(shulkerPreviewHold);
-    }
-
     public List<SettingDef> getSettingsGroup(String groupId) {
         SettingsGroup group = SettingsGroup.fromId(groupId);
         if (group == null) return List.of();
@@ -741,7 +736,7 @@ public final class BetterTooltips extends AbstractHudElement {
         add(defs,
                 shulkerPreviewEnabled,
                 shulkerPreviewSlotSize,
-                shulkerPreviewHold
+                shulkerPreviewHold.value()
         );
     }
 
@@ -864,16 +859,7 @@ public final class BetterTooltips extends AbstractHudElement {
         return shulkerPreviewEnabled.get();
     }
 
-    private String bindingName(KeyBindValue value) {
-        return name() + ":" + value.getName();
-    }
-
-    private void registerBind(KeyBindValue value) {
-        String name = bindingName(value);
-        CombatantInput.bindings().unbind(name);
-        if (!value.isNone()) {
-            CombatantInput.bindings().bind(name, value.get());
-        }
+    private String bindingName(ActionBind value) {        return name() + ":" + value.getName();
     }
 
     private enum SettingsGroup {

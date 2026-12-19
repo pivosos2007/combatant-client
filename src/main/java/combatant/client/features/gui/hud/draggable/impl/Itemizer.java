@@ -9,7 +9,9 @@ package combatant.client.features.gui.hud.draggable.impl;
 import combatant.client.render.engine.hud.HudRenderSpace;
 import combatant.client.render.engine.hud.HudPlacement;
 import combatant.client.config.SettingDef;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.model.LoadResult;
+import combatant.client.config.values.BooleanGroupValue;
+import combatant.client.config.values.FlagSetValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.ModeValue;
 import combatant.client.config.values.NumberValue;
@@ -460,28 +462,42 @@ public final class Itemizer extends DraggableHudElement {
     private static String bindLabel(String bind) { return unbound(bind) ? "—" : bind; }
     private static String hex(int rgba) { return UiScriptColor.hex(rgba); }
 
-    private static final class ActionToggles extends BooleanMapValue {
+    private static final class ActionToggles extends FlagSetValue<BooleanGroupValue.Member> {
         ActionToggles(String name) {
-            super(name, Map.of());
+            super(name, List.of());
         }
 
         void sync(Set<String> ids) {
-            if (getAll().keySet().equals(ids)) return;
-            var next = new java.util.LinkedHashMap<>(getAll());
-            next.keySet().retainAll(ids);
-            for (String id : ids) next.putIfAbsent(id, true);
-            set(next);
-        }
-
-        @Override public void fromJson(Object json) {
-            var next = new java.util.LinkedHashMap<String, Boolean>();
-            if (json instanceof Map<?, ?> map) {
-                for (var item : map.entrySet()) {
-                    if (item.getKey() instanceof String key && key.length() < 160 && key.indexOf(':') > 0
-                            && item.getValue() instanceof Boolean enabled) next.put(key, enabled);
+            List<BooleanGroupValue.Member> members = new ArrayList<>();
+            LinkedHashMap<String, Boolean> next = new LinkedHashMap<>();
+            for (BooleanGroupValue.Member member : members()) {
+                if (ids.contains(member.settingId())) {
+                    members.add(member);
+                    next.put(member.settingId(), configured(member));
                 }
             }
-            set(next);
+            for (String id : ids) {
+                if (!next.containsKey(id)) {
+                    members.add(BooleanGroupValue.Member.of(id, true));
+                    next.put(id, true);
+                }
+            }
+            replaceMembers(members, next);
+        }
+
+        @Override public LoadResult fromJson(Object json) {
+            if (!(json instanceof Map<?, ?> map)) return LoadResult.ignored();
+            List<BooleanGroupValue.Member> members = new ArrayList<>();
+            LinkedHashMap<String, Boolean> next = new LinkedHashMap<>();
+            for (var item : map.entrySet()) {
+                if (!(item.getKey() instanceof String key) || key.length() >= 160 || key.indexOf(':') <= 0) continue;
+                if (!(item.getValue() instanceof Boolean enabled)) {
+                    return LoadResult.invalid(combatant.client.config.model.Reason.of("value.invalid_member", getName(), key));
+                }
+                members.add(BooleanGroupValue.Member.of(key, enabled));
+                next.put(key, enabled);
+            }
+            return replaceMembersOnLoad(members, next);
         }
     }
 

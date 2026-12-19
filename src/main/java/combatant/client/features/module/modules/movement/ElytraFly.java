@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.movement;
+import combatant.client.config.CommonSetting;
 
 import combatant.client.events.impl.*;
 import net.minecraft.client.Minecraft;
@@ -29,8 +30,7 @@ import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.KeyBindValue;
 import combatant.client.config.values.BindMode;
-import combatant.client.config.common.CommonSettingSchemas;
-import combatant.client.features.gui.clickgui.settings.FunctionBindSetting;
+import combatant.client.config.values.ActionBind;
 import combatant.client.features.gui.hud.gauges.GaugeConnect;
 import combatant.client.features.gui.hud.gauges.GaugeRegistry;
 import combatant.client.events.EventHandler;
@@ -89,7 +89,7 @@ public class ElytraFly extends Module {
     private static final int CONTROL_FIREWORK_COOLDOWN = 5;
     public final BooleanValue noCrash = bool("elytrafly_no_crash", false);
     private final Minecraft mc = Minecraft.getInstance();
-    private final EnumValue<Mode> mode = enumCommon("elytrafly_mode", CommonSettingSchemas.MODE, Mode.FIREWORK, Mode.values());
+    @CommonSetting("mode") private final EnumValue<Mode> mode = enumMode("elytrafly_mode", Mode.FIREWORK, Mode.values());
     private final BooleanValue instantStart = bool("elytrafly_instant_start", false);
     private final BooleanValue instantStop = bool("elytrafly_instant_stop", false);
     private final BooleanValue speedEnabled =
@@ -108,10 +108,16 @@ public class ElytraFly extends Module {
             visibleWhen(num("elytrafly_static_glide_vertical", 0.01f, 0.0f, 1.0f), () -> mode.get() == Mode.STATIC && staticGlide.get());
     private final NumberValue<Float> staticHorizontalGlide =
             visibleWhen(num("elytrafly_static_glide_horizontal", 0.0f, 0.0f, 1.0f), () -> mode.get() == Mode.STATIC && staticGlide.get());
-    private final FunctionBindSetting vulcanBoostKey = action("vulcan_boost_key",
-            new KeyBindValue("elytrafly_vulcan_boost_key", "NONE"), BindMode.HOLD);
+    private boolean isVulcanMode() {
+        return mode.get() == Mode.VULCAN_297;
+    }
+
+    private final ActionBind vulcanBoostKey = action("vulcan_boost_key",
+            new KeyBindValue("elytrafly_vulcan_boost_key", "NONE"), BindMode.HOLD)
+            .visibleWhen(this::isVulcanMode)
+            .withExecutionGate(() -> isEnabled() && isVulcanMode());
     private final BooleanValue waterDragReduction = visibleWhen(
-            bool("elytrafly_water_drag_reduction", false), () -> mode.get() == Mode.VULCAN_297);
+            bool("elytrafly_water_drag_reduction", false), this::isVulcanMode);
     private final NumberValue<Float> boostSpeed =
             visibleWhen(num("elytrafly_boost_speed", 0.018f, 0.001f, 2.0f), () -> mode.get() == Mode.BOOST);
     private final NumberValue<Float> boostAcceleration =
@@ -243,7 +249,6 @@ public class ElytraFly extends Module {
 
         if (shouldStopOperating(player) && player.isFallFlying()) {
             player.stopFallFlying();
-            sendStartGlidingPacket(player);
             needsToRestart = false;
             return;
         }
@@ -253,7 +258,6 @@ public class ElytraFly extends Module {
             applyTickMode(player);
 
             if (durabilityExploit.get() && shouldRunDurabilityExploit()) {
-                sendStartGlidingPacket(player);
                 needsToRestart = true;
             }
         } else if (needsToRestart && durabilityExploit.get()) {
@@ -681,12 +685,14 @@ public class ElytraFly extends Module {
     }
 
     /**
-     * Reproduces the vanilla rocket boost ({@code v += look * 0.1 + (look * 1.5 - v) * 0.5}) but with the
-     * rotation the server actually knows (silent rotation), so Grim's prediction sees the same look vector.
+     * The event replaces the rocket's input velocity; vanilla then applies
+     * {@code 0.5 * input + 0.85 * look} using the movement rotation. Velocity
+     * control therefore offsets the input by twice the boost delta instead of
+     * applying the rocket formula itself.
      */
     @EventHandler
     private void onFirework(FireworkEvent event) {
-        if (!isEnabled() || mode.get() != Mode.FIREWORK) return;
+        if (!isEnabled() || mode.get() != Mode.FIREWORK || !fireworkVelocityControl.get()) return;
 
         LocalPlayer player = mc.player;
         if (player == null || !player.isFallFlying()) return;
@@ -696,20 +702,12 @@ public class ElytraFly extends Module {
             return;
         }
 
-        Vec3 currentVelocity = event.getVector();
-        Rotation moveRotation = RotationManager.INSTANCE.getMovementRotation();
-        Vec3 lookVector = moveRotation.directionVector();
-        Vec3 wantedFireworkVelocity = lookVector.scale(1.5);
+        double boost = VANILLA_FIREWORK_BOOST * fireworkVelocityFactor.get();
+        double inputDelta = 2.0D * (boost - VANILLA_FIREWORK_BOOST);
+        if (inputDelta == 0.0D) return;
 
-        double boost = fireworkVelocityControl.get()
-                ? VANILLA_FIREWORK_BOOST * fireworkVelocityFactor.get()
-                : VANILLA_FIREWORK_BOOST;
-
-        event.setVector(currentVelocity.add(
-                lookVector.x * boost + (wantedFireworkVelocity.x - currentVelocity.x) * 0.5,
-                lookVector.y * boost + (wantedFireworkVelocity.y - currentVelocity.y) * 0.5,
-                lookVector.z * boost + (wantedFireworkVelocity.z - currentVelocity.z) * 0.5
-        ));
+        Vec3 lookVector = RotationManager.INSTANCE.getMovementRotation().directionVector();
+        event.setVector(event.getVector().add(lookVector.scale(inputDelta)));
     }
 
     @EventHandler(priority = -1000)
@@ -827,7 +825,7 @@ public class ElytraFly extends Module {
             return;
         }
         boolean bound = !"NONE".equalsIgnoreCase(vulcanBoostKey.get());
-        boolean pressed = bound && isActionHeld("vulcan_boost_key");
+        boolean pressed = bound && vulcanBoostKey.isHeld();
         Vec3 direction = resolveVulcanDirection(player);
         if (direction.lengthSqr() <= 1.0E-6D && pressed) {
             Vec3 look = resolveDirectionVector(player);
@@ -979,6 +977,7 @@ public class ElytraFly extends Module {
         vulcanProjectedRapid = 0.0D;
         vulcanProjectedAscending = 0.0D;
         vulcanCorrectionCooldown = 0;
+        vulcanLastGlideTick = Integer.MIN_VALUE;
     }
 
     private static final class VulcanBuffer {

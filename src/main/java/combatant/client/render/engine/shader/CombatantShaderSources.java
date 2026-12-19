@@ -283,13 +283,6 @@ public enum CombatantShaderSources {
             String raw = IOUtils.toString(reader);
             var material = UiShaderMaterialContract.variant(surfaceEffectBaseId(requestedId));
             if (material != null) raw = UiShaderMaterialContract.wrap(material, raw);
-            if (sourceId.getPath().endsWith("common/geometry/asset_compat_instanced.vert")) {
-                var device = com.mojang.blaze3d.systems.RenderSystem.tryGetDevice();
-                if (device != null && device.getDeviceInfo().backendName() != null
-                        && device.getDeviceInfo().backendName().toLowerCase(java.util.Locale.ROOT).contains("vulkan")) {
-                    raw = ensureVulkanMacro(raw);
-                }
-            }
             if (analyticClip) raw = injectDefineAfterVersion(raw, ANALYTIC_CLIP_DEFINE);
             if (uiUnderlay) raw = injectDefineAfterVersion(raw, UI_UNDERLAY_DEFINE);
             SurfaceOutput surface = surfaceOutput(requestedId);
@@ -302,7 +295,7 @@ public enum CombatantShaderSources {
                 raw = raw.replaceFirst("#version 420 core", "#version 430 core");
                 raw = injectDefineAfterVersion(raw, "#define COMBATANT_SURFACE_EFFECT_SSBO 1\n");
             }
-            if (surface == null) return expandIncludes(resourceManager, sourceId, raw, new HashSet<>());
+            if (surface == null) return withVulkanMacroForBackend(expandIncludes(resourceManager, sourceId, raw, new HashSet<>()));
             if (surface.premultiplied())
                 raw = injectDefineAfterVersion(raw, "#define COMBATANT_SURFACE_EFFECT_PREMULTIPLIED 1\n");
             // Wrap the original entry point so early returns and all shape/glyph coverage survive.
@@ -317,9 +310,9 @@ public enum CombatantShaderSources {
             try (Reader effectReader = response.openAsReader()) {
                 String effect = expandIncludes(resourceManager, SURFACE_EFFECT_INCLUDE,
                         IOUtils.toString(effectReader), new HashSet<>());
-                return original + "\n#undef main\n" + effect
+                return withVulkanMacroForBackend(original + "\n#undef main\n" + effect
                         + "\nvoid main() { combatantSurfaceBaseMain(); " + surface.variable
-                        + " = combatantApplySurfaceEffect(" + surface.variable + "); }\n";
+                        + " = combatantApplySurfaceEffect(" + surface.variable + "); }\n");
             }
         } catch (Exception e) {
             DebugLog.error("[ShaderSource] failed to read shader source: " + requestedId + " (base " + sourceId + ")", e);
@@ -340,10 +333,23 @@ public enum CombatantShaderSources {
      * through both the resource loader and native stage compiler.
      */
     public static String ensureVulkanMacro(String source) {
-        if (source == null || !source.contains("#ifdef VULKAN")) return source;
+        if (source == null || (!source.contains("#ifdef VULKAN")
+                && !source.contains("#ifndef VULKAN")
+                && !source.contains("defined(VULKAN)"))) {
+            return source;
+        }
         String guardedDefine = "#ifndef VULKAN\n#define VULKAN 1\n#endif\n";
         if (source.contains(guardedDefine)) return source;
         return injectDefineAfterVersion(source, guardedDefine);
+    }
+
+    private static String withVulkanMacroForBackend(String source) {
+        var device = com.mojang.blaze3d.systems.RenderSystem.tryGetDevice();
+        if (device == null || device.getDeviceInfo().backendName() == null
+                || !device.getDeviceInfo().backendName().toLowerCase(java.util.Locale.ROOT).contains("vulkan")) {
+            return source;
+        }
+        return ensureVulkanMacro(source);
     }
 
     static String injectDefineAfterVersion(String source, String define) {

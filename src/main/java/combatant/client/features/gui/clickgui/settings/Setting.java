@@ -13,6 +13,9 @@ import combatant.client.runtime.error.FailureIsolation;
 import net.minecraft.client.resources.language.I18n;
 import combatant.client.config.ConfigLang;
 import combatant.client.config.SettingOwner;
+import combatant.client.config.model.LoadResult;
+import combatant.client.config.model.Reason;
+import combatant.client.config.model.SettingStatus;
 import combatant.client.config.values.ConfigValue;
 
 import java.util.ArrayList;
@@ -28,6 +31,7 @@ public abstract class Setting {
     protected static final float LABEL_PAD = 6f;
     private static final ThreadLocal<MissingI18nReporter> MISSING_REPORTER = new ThreadLocal<>();
     private static boolean LANG_READY = false;
+    private static long languageGeneration;
     protected final ConfigValue<?> value;
     private final String name;
     private final Map<String, String> cachedOptionDisplayNames = new HashMap<>();
@@ -39,6 +43,8 @@ public abstract class Setting {
     private boolean visibilityInitialized;
     private long lastAnimTime = System.nanoTime();
     private String cachedDisplayName;
+    private long cachedDisplayNameGeneration = -1L;
+    private long cachedOptionNamesGeneration = -1L;
     private String cachedTranslationKey;
     private SettingOwner cachedTranslationOwner;
     private final List<String> commonI18nKeys = new ArrayList<>();
@@ -107,9 +113,18 @@ public abstract class Setting {
         return LANG_READY;
     }
 
+    public static boolean isLanguageReady() {
+        return LANG_READY;
+    }
+
     public static boolean prepareI18nPreflightPass() {
         LANG_READY = false;
+        languageGeneration++;
         return ensureLangReady();
+    }
+
+    static long languageGeneration() {
+        return languageGeneration;
     }
 
     public static AutoCloseable captureMissingI18n(MissingI18nReporter reporter) {
@@ -133,25 +148,37 @@ public abstract class Setting {
     }
 
     public String getDisplayName() {
-        if (LANG_READY && cachedDisplayName != null) return cachedDisplayName;
+        if (LANG_READY && cachedDisplayName != null && cachedDisplayNameGeneration == languageGeneration) {
+            return cachedDisplayName;
+        }
 
         if (i18nNameEnabled) {
             String translated = resolveFirstTranslation(getTranslationKeys(), true);
             if (translated != null) {
-                if (LANG_READY) cachedDisplayName = translated;
+                if (LANG_READY) {
+                    cachedDisplayName = translated;
+                    cachedDisplayNameGeneration = languageGeneration;
+                }
                 return translated;
             }
         }
 
-        if (value != null) {
-            String fallback = ConfigLang.getName(value);
-            if (fallback != null && !fallback.isBlank() && !fallback.equals(value.getName())) {
-                if (LANG_READY) cachedDisplayName = fallback;
+        ConfigValue<?> model = modelValue();
+        if (model != null) {
+            String fallback = ConfigLang.getName(model);
+            if (fallback != null && !fallback.isBlank() && !fallback.equals(model.getName())) {
+                if (LANG_READY) {
+                    cachedDisplayName = fallback;
+                    cachedDisplayNameGeneration = languageGeneration;
+                }
                 return fallback;
             }
         }
 
-        if (LANG_READY) cachedDisplayName = name;
+        if (LANG_READY) {
+            cachedDisplayName = name;
+            cachedDisplayNameGeneration = languageGeneration;
+        }
         return name;
     }
 
@@ -163,6 +190,7 @@ public abstract class Setting {
         }
 
         if (LANG_READY) {
+            ensureOptionCacheGeneration();
             String cached = cachedOptionDisplayNames.get(optionId);
             if (cached != null) return cached;
         }
@@ -173,10 +201,22 @@ public abstract class Setting {
         String resolved = translated != null ? translated : optionId;
 
         if (LANG_READY) {
+            ensureOptionCacheGeneration();
             cachedOptionDisplayNames.put(optionId, resolved);
         }
 
         return resolved;
+    }
+
+    private void ensureOptionCacheGeneration() {
+        if (cachedOptionNamesGeneration != languageGeneration) {
+            cachedOptionDisplayNames.clear();
+            cachedOptionNamesGeneration = languageGeneration;
+        }
+    }
+
+    private ConfigValue<?> modelValue() {
+        return getConfigValue();
     }
 
     public SettingOwner getParent() {
@@ -361,12 +401,50 @@ public abstract class Setting {
         return this;
     }
 
+    public SettingStatus getStatus() {
+        ConfigValue<?> model = modelValue();
+        if (model != null) {
+            return model.status();
+        }
+        String reasonText = null;
+        try {
+            String raw = unavailableReason.get();
+            reasonText = raw == null || raw.isBlank() ? null : raw.trim();
+        } catch (RuntimeException e) {
+            FailureIsolation.reportSetting(this, "availability", e);
+            reasonText = "setting.failed";
+        }
+        return SettingStatus.of(
+                isVisible(), null,
+                true, null,
+                reasonText == null, reasonText == null ? null : Reason.of(reasonText),
+                SettingStatus.Health.OPERATIONAL, null
+        );
+    }
+
+    public Reason getBlockingReason() {
+        ConfigValue<?> model = modelValue();
+        return model != null ? model.status().blockingReason() : null;
+    }
+
+    public boolean isEditable() {
+        ConfigValue<?> model = modelValue();
+        return !FailureIsolation.settingBlocked(this)
+                && (model == null || model.status().canEdit())
+                && getUnavailableReason().isEmpty();
+    }
+
     public boolean isAvailable() {
-        return !ErrorHandler.blocked(this) && getUnavailableReason().isEmpty();
+        return !FailureIsolation.settingBlocked(this) && getUnavailableReason().isEmpty();
     }
 
     public String getUnavailableReason() {
-        if (ErrorHandler.blocked(this)) return FailureText.tr("setting.blocked");
+        if (FailureIsolation.settingBlocked(this)) return FailureText.tr("setting.blocked");
+        ConfigValue<?> model = modelValue();
+        if (model != null) {
+            Reason blocking = model.status().blockingReason();
+            if (blocking != null) return localizeReason(blocking);
+        }
         try {
             String reason = unavailableReason.get();
             return reason == null ? "" : reason.trim();
@@ -376,21 +454,38 @@ public abstract class Setting {
         }
     }
 
+    private static String localizeReason(Reason reason) {
+        String code = reason.code();
+        if (code == null || code.isBlank()) return "";
+        try {
+            String formatted = reason.args().isEmpty()
+                    ? I18n.get(code)
+                    : I18n.get(code, reason.args().toArray());
+            if (formatted != null && !formatted.isBlank()
+                    && !formatted.equals(code) && !formatted.startsWith("Format error:")) {
+                return formatted.trim();
+            }
+        } catch (RuntimeException ignored) {
+            // Headless unit test environments without initialized Minecraft I18n fall back to the reason code.
+        }
+        return code.trim();
+    }
+
     /** Isolated setting boundary. Renderer/native failures are propagated. */
     public final void renderSafely(float x,float y,float width,float mouseX,float mouseY) {
-        if (ErrorHandler.blocked(this)) {
-            SettingErrorView.render(this,ErrorHandler.failure(this),x,y,width,mouseX,mouseY);
+        if (FailureIsolation.settingBlocked(this)) {
+            SettingErrorView.render(this,FailureIsolation.settingFailure(this),x,y,width,mouseX,mouseY);
             return;
         }
         try { render(x,y,width,mouseX,mouseY); }
         catch (RuntimeException e) {
             FailureIsolation.reportSetting(this,"render",e);
-            SettingErrorView.render(this,ErrorHandler.failure(this),x,y,width,mouseX,mouseY);
+            SettingErrorView.render(this,FailureIsolation.settingFailure(this),x,y,width,mouseX,mouseY);
         }
     }
 
     public final float getHeightSafely() {
-        if (ErrorHandler.blocked(this)) return SettingErrorView.height();
+        if (FailureIsolation.settingBlocked(this)) return SettingErrorView.height();
         float height=FailureIsolation.callSetting(this,"layout",this::getHeight,SettingErrorView.height());
         if (!Float.isFinite(height) || height<0f) {
             FailureIsolation.reportSetting(this,"layout",new IllegalStateException("Invalid setting height: "+height));
@@ -400,19 +495,20 @@ public abstract class Setting {
     }
 
     public final float updateVisibilitySafely() {
-        if (ErrorHandler.blocked(this)) return 1f;
+        if (FailureIsolation.settingBlocked(this)) return 1f;
         return FailureIsolation.callSetting(this,"visibility",this::updateVisibilityAnim,1f);
     }
 
     public final boolean isVisibilityTargetVisibleSafely() {
-        return ErrorHandler.blocked(this) || FailureIsolation.callSetting(this,"visibility",this::isVisibilityTargetVisible,true);
+        return FailureIsolation.settingBlocked(this) || FailureIsolation.callSetting(this,"visibility",this::isVisibilityTargetVisible,true);
     }
 
     public final void mouseClickedSafely(double mx,double my,int button,float x,float y,float width) {
-        if (ErrorHandler.blocked(this)) {
-            SettingErrorView.click(this,ErrorHandler.failure(this),x,y,width,mx,my,button);
+        if (FailureIsolation.settingBlocked(this)) {
+            SettingErrorView.click(this,FailureIsolation.settingFailure(this),x,y,width,mx,my,button);
             return;
         }
+        if (!isAvailable()) return;
         FailureIsolation.runSetting(this,"mouse click",()->mouseClicked(mx,my,button));
     }
     public final void mouseClickedOutsideSafely(double mx,double my,int button) {
@@ -462,7 +558,7 @@ public abstract class Setting {
      * Persistent setting identifier.
      */
     public String getId() {
-        return name.toLowerCase().replace(" ", "_");
+        return name.toLowerCase(java.util.Locale.ROOT).replace(" ", "_");
     }
 
     protected String getTranslationId() {
@@ -472,14 +568,26 @@ public abstract class Setting {
 
 
     public Object save() {
-        if (value != null)
-            return value.toJson();
+        ConfigValue<?> model = modelValue();
+        if (model != null)
+            return model.toJson();
         return null;
     }
 
     public void load(Object o) {
-        if (value != null)
-            value.fromJson(o);
+        ConfigValue<?> model = modelValue();
+        if (model != null)
+            model.fromJson(o);
+    }
+
+    /**
+     * Syncs presenter-local state from the already-loaded config value.
+     * Called after external load (config load, profile apply) on values
+     * loaded directly into the model; never round-trips through JSON.
+     * Presenters built lazily after load initialize from the value at
+     * construction, so only already-built presenters need this.
+     */
+    public void refreshFromValue() {
     }
 
     /**
@@ -489,6 +597,30 @@ public abstract class Setting {
         return value;
     }
 
+    /**
+     * Re-evaluates presenter availability, visibility, layout, and value sync without JSON round-trips.
+     * Called only from a recovery transaction.
+     */
+    public final boolean revalidatePresentation() {
+        unavailableReason.get();
+        visibility.get();
+        refreshFromValue();
+        float height = getHeight();
+        return Float.isFinite(height) && height >= 0f;
+    }
+
+    /**
+     * Revalidates model (when present) and presentation state without fake JSON round-trips.
+     * Called only from a recovery transaction.
+     */
+    public final boolean revalidate() {
+        ConfigValue<?> model = modelValue();
+        if (model != null && !model.verifyRecovery()) {
+            return false;
+        }
+        return revalidatePresentation();
+    }
+
     //      Visibility
     public Setting visibleWhen(Supplier<Boolean> supplier) {
         this.visibility = supplier == null ? () -> true : supplier;
@@ -496,12 +628,14 @@ public abstract class Setting {
     }
 
     public boolean isVisible() {
-        if (ErrorHandler.blocked(this)) return true;
+        if (FailureIsolation.settingBlocked(this)) return true;
+        ConfigValue<?> model = modelValue();
+        if (model != null && !model.isVisible()) return false;
         try {
             return visibility.get();
         } catch (RuntimeException e) {
             FailureIsolation.reportSetting(this, "visibility", e);
-            return true;
+            return false;
         }
     }
 
@@ -557,6 +691,8 @@ public abstract class Setting {
 
     private void invalidateNameCaches() {
         cachedDisplayName = null;
+        cachedDisplayNameGeneration = -1L;
+        cachedOptionNamesGeneration = -1L;
         cachedTranslationKey = null;
         cachedTranslationOwner = null;
         cachedOptionDisplayNames.clear();

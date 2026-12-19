@@ -67,6 +67,7 @@ public final class UiBlurResources {
     }
 
     public static void beginDeferredFrame() {
+        UiSpatialBackdropPass.clear();
         REPLAY_BLUR_PLAN.clear();
         deferredFrameSerial++;
         blurBeforeNextShapeClipRequested = false;
@@ -581,6 +582,7 @@ public final class UiBlurResources {
      * there; this method only prevents stale GL/Vulkan views from crossing into the new backend.
      */
     public static void onBackendChanged() {
+        UiSpatialBackdropPass.clear();
         UiPbrTextureSets.close();
         COMPUTE_BLUR.close();
         effects = null;

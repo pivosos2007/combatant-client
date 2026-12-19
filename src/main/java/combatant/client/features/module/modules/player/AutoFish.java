@@ -67,6 +67,7 @@ public final class AutoFish extends Module {
 
     @Override
     public void onDisable() {
+        InventorySwap.INSTANCE.cancelQueuedInventoryActions(this);
         resetState();
     }
 
@@ -151,25 +152,29 @@ public final class AutoFish extends Module {
 
         rodSwapPending = true;
         boolean accepted = InventorySwap.INSTANCE.command(
-                null,
+                this,
                 InventoryActionKind.INVENTORY_CLICK,
                 () -> {
                     try {
-                        if (mc.player == null) return;
+                        LocalPlayer current = mc.player;
+                        if (current == null) return;
+                        boolean swapped;
                         if (currentHand == InteractionHand.OFF_HAND) {
-                            InventorySwap.INSTANCE.swapInventoryToOffhand(bestSlot);
+                            int screenSlot = InventorySwap.mapInventoryToScreenSlot(bestSlot);
+                            swapped = screenSlot >= 0 && InventorySwap.INSTANCE.clickSwap(screenSlot, 40);
+                        } else if (bestSlot >= 0 && bestSlot < 9) {
+                            swapped = InventorySwap.INSTANCE.selectHotbar(bestSlot);
                         } else {
                             int selected = InventorySwap.INSTANCE.clientSelectedSlot();
-                            if (bestSlot >= 0 && bestSlot < 9) {
-                                if (!InventorySwap.INSTANCE.selectHotbar(bestSlot)) return;
-                            } else {
-                                InventorySwap.INSTANCE.swapInventoryToHotbar(bestSlot, selected);
-                            }
+                            int screenSlot = InventorySwap.mapInventoryToScreenSlot(bestSlot);
+                            swapped = screenSlot >= 0 && InventorySwap.INSTANCE.clickSwap(screenSlot, selected)
+                                    && InventorySwap.INSTANCE.selectHotbar(selected);
                         }
+                        if (!swapped) return;
 
-                        InteractionHand replacementHand = rodHand(mc.player);
-                        if (mc.player.fishing != null && replacementHand != null) {
-                            useRod(mc.player, replacementHand);
+                        InteractionHand replacementHand = rodHand(current);
+                        if (current.fishing != null && replacementHand != null) {
+                            useRod(current, replacementHand);
                             recastTicks = recastDelay.get();
                             bitePending = false;
                         }

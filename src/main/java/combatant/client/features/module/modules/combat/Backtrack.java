@@ -12,9 +12,9 @@
  */
 
 package combatant.client.features.module.modules.combat;
+import combatant.client.config.CommonSetting;
 
 import combatant.client.render.engine.world.WorldRenderContributions;
-import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
@@ -41,116 +41,32 @@ import net.minecraft.world.phys.Vec3;
         category = ModuleCategory.COMBAT, subcategory = ModuleSubcategory.LEGIT,
         description = "module.backtrack.description")
 public final class Backtrack extends Module implements WorldRenderContributions.Contributor {
+    @CommonSetting({"combat.backtrack.range_min", "range_min"})
 
-    private final NumberValue<Float> minRange = numCommon(
-            "backtrackMinRange",
-            "range_min",
-            CommonSettingSchemas.COMBAT_BACKTRACK_RANGE_MIN,
-            0.0f,
-            0.0f,
-            10.0f
-    );
+    private final NumberValue<Float> minRange = num("backtrackMinRange", "range_min", 0.0f, 0.0f, 10.0f);
 
-    private final NumberValue<Float> maxRange = numCommon(
-            "backtrackMaxRange",
-            "range_max",
-            CommonSettingSchemas.COMBAT_BACKTRACK_RANGE_MAX,
-            3.0f,
-            0.0f,
-            10.0f
-    );
+    @CommonSetting({"combat.backtrack.range_max", "range_max"}) private final NumberValue<Float> maxRange = num("backtrackMaxRange", "range_max", 3.0f, 0.0f, 10.0f);
 
-    private final NumberValue<Integer> minDelay = numCommon(
-            "backtrackMinDelay",
-            "delay_min",
-            CommonSettingSchemas.COMBAT_BACKTRACK_DELAY_MIN,
-            100,
-            0,
-            1000
-    );
-    private final NumberValue<Integer> maxDelay = numCommon(
-            "backtrackMaxDelay",
-            "delay_max",
-            CommonSettingSchemas.COMBAT_BACKTRACK_DELAY_MAX,
-            150,
-            0,
-            1000
-    );
+    @CommonSetting({"combat.backtrack.delay_min", "delay_min"}) private final NumberValue<Integer> minDelay = num("backtrackMinDelay", "delay_min", 100, 0, 1000);
+    @CommonSetting({"combat.backtrack.delay_max", "delay_max"}) private final NumberValue<Integer> maxDelay = num("backtrackMaxDelay", "delay_max", 150, 0, 1000);
 
-    private final NumberValue<Integer> minNextBacktrackDelay = numCommon(
-            "backtrackMinNextDelay",
-            "next_delay_min",
-            CommonSettingSchemas.COMBAT_BACKTRACK_NEXT_DELAY_MIN,
-            0,
-            0,
-            2000
-    );
+    @CommonSetting({"combat.backtrack.next_delay_min", "next_delay_min"}) private final NumberValue<Integer> minNextBacktrackDelay = num("backtrackMinNextDelay", "next_delay_min", 0, 0, 2000);
 
-    private final NumberValue<Integer> maxNextBacktrackDelay = numCommon(
-            "backtrackMaxNextDelay",
-            "next_delay_max",
-            CommonSettingSchemas.COMBAT_BACKTRACK_NEXT_DELAY_MAX,
-            10,
-            0,
-            2000
-    );
+    @CommonSetting({"combat.backtrack.next_delay_max", "next_delay_max"}) private final NumberValue<Integer> maxNextBacktrackDelay = num("backtrackMaxNextDelay", "next_delay_max", 10, 0, 2000);
 
-    private final NumberValue<Integer> trackingBuffer = numCommon(
-            "backtrackTrackingBuffer",
-            "tracking_buffer",
-            CommonSettingSchemas.COMBAT_BACKTRACK_TRACKING_BUFFER,
-            500,
-            0,
-            2000
-    );
+    @CommonSetting({"combat.backtrack.tracking_buffer", "tracking_buffer"}) private final NumberValue<Integer> trackingBuffer = num("backtrackTrackingBuffer", "tracking_buffer", 500, 0, 2000);
 
-    private final NumberValue<Float> chance = numCommon(
-            "backtrackChance",
-            "chance",
-            CommonSettingSchemas.COMBAT_BACKTRACK_CHANCE,
-            100.0f,
-            0.0f,
-            100.0f
-    );
+    @CommonSetting({"combat.backtrack.chance", "chance"}) private final NumberValue<Float> chance = num("backtrackChance", "chance", 100.0f, 0.0f, 100.0f);
 
-    private final BooleanValue pauseOnHurtTime = boolCommon(
-            "backtrackPauseOnHurtTime",
-            "pause_on_hurt_time",
-            CommonSettingSchemas.COMBAT_BACKTRACK_PAUSE_ON_HURT_TIME,
-            false
-    );
+    @CommonSetting({"combat.backtrack.pause_on_hurt_time", "pause_on_hurt_time"}) private final BooleanValue pauseOnHurtTime = bool("backtrackPauseOnHurtTime", "pause_on_hurt_time", false);
 
-    private final NumberValue<Integer> hurtTime = visibleWhen(numCommon(
-            "backtrackHurtTime",
-            "hurt_time",
-            CommonSettingSchemas.COMBAT_BACKTRACK_HURT_TIME,
-            3,
-            0,
-            10
-    ), pauseOnHurtTime::get);
+    @CommonSetting({"combat.backtrack.hurt_time", "hurt_time"}) private final NumberValue<Integer> hurtTime = visibleWhen(num("backtrackHurtTime", "hurt_time", 3, 0, 10), pauseOnHurtTime::get);
 
-    private final EnumValue<BacktrackController.TargetMode> targetMode = enumCommon(
-            "backtrackTargetMode",
-            "target_mode",
-            CommonSettingSchemas.COMBAT_BACKTRACK_TARGET_MODE,
-            BacktrackController.TargetMode.ATTACK
-    );
+    @CommonSetting({"combat.backtrack.target_mode", "target_mode"}) private final EnumValue<BacktrackController.TargetMode> targetMode = enumSetting("backtrackTargetMode", "target_mode", BacktrackController.TargetMode.ATTACK);
 
-    private final NumberValue<Integer> lastAttackTime = visibleWhen(numCommon(
-            "backtrackLastAttackTime",
-            "last_attack_time",
-            CommonSettingSchemas.COMBAT_BACKTRACK_LAST_ATTACK_TIME,
-            1000,
-            0,
-            5000
-    ), () -> targetMode.get() == BacktrackController.TargetMode.ATTACK);
+    @CommonSetting({"combat.backtrack.last_attack_time", "last_attack_time"}) private final NumberValue<Integer> lastAttackTime = visibleWhen(num("backtrackLastAttackTime", "last_attack_time", 1000, 0, 5000), () -> targetMode.get() == BacktrackController.TargetMode.ATTACK);
 
-    private final BooleanValue render = boolCommon(
-            "backtrackRender",
-            "render",
-            CommonSettingSchemas.COMBAT_BACKTRACK_RENDER,
-            true
-    );
+    @CommonSetting({"combat.backtrack.render", "render"}) private final BooleanValue render = bool("backtrackRender", "render", true);
 
     private final RGBAColorValue fillColor = visibleWhen(color(
             "backtrackFillColor",
@@ -164,14 +80,7 @@ public final class Backtrack extends Module implements WorldRenderContributions.
             "#FF9BE4FF"
     ), render::get);
 
-    private final NumberValue<Float> lineWidth = visibleWhen(numCommon(
-            "backtrackLineWidth",
-            "line_width",
-            CommonSettingSchemas.COMBAT_BACKTRACK_LINE_WIDTH,
-            1.5f,
-            0.5f,
-            6.0f
-    ), render::get);
+    @CommonSetting({"combat.backtrack.line_width", "line_width"}) private final NumberValue<Float> lineWidth = visibleWhen(num("backtrackLineWidth", "line_width", 1.5f, 0.5f, 6.0f), render::get);
 
     private BacktrackController.Config appliedConfig;
 

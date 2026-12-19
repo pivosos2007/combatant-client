@@ -65,22 +65,33 @@ void main() {
     float chroma = max(u_Vignette.w, 0.0);
     if (chroma > 0.0001) {
         vec2 dir = v_TexCoord - vec2(0.5);
-        vec2 shift = dir * chroma * 0.02;
-        float r = texture(u_Texture, v_TexCoord + shift).r;
+        float radial = dot(dir, dir) * 4.0;
+        vec2 shift = dir * radial * chroma * 0.025;
+        float r = texture(u_Texture, clamp(v_TexCoord + shift, vec2(0.0), vec2(1.0))).r;
         float g = col.g;
-        float b = texture(u_Texture, v_TexCoord - shift).b;
+        float b = texture(u_Texture, clamp(v_TexCoord - shift, vec2(0.0), vec2(1.0))).b;
         col = vec3(r, g, b);
     }
 
-    float sharpen = max(u_Effects.z, 0.0);
-    if (sharpen > 0.0001) {
+    float sharpen = u_Effects.z;
+    if (abs(sharpen) > 0.0001) {
         vec2 texel = vec2(u_Screen.x, u_Screen.y);
-        vec3 n = texture(u_Texture, v_TexCoord + vec2(0.0, texel.y)).rgb;
-        vec3 s = texture(u_Texture, v_TexCoord - vec2(0.0, texel.y)).rgb;
-        vec3 e = texture(u_Texture, v_TexCoord + vec2(texel.x, 0.0)).rgb;
-        vec3 w = texture(u_Texture, v_TexCoord - vec2(texel.x, 0.0)).rgb;
-        vec3 blur = (n + s + e + w) * 0.25;
-        col = mix(col, col + (col - blur) * 1.5, sharpen);
+        vec3 n = texture(u_Texture, clamp(v_TexCoord + vec2(0.0, texel.y), vec2(0.0), vec2(1.0))).rgb;
+        vec3 s = texture(u_Texture, clamp(v_TexCoord - vec2(0.0, texel.y), vec2(0.0), vec2(1.0))).rgb;
+        vec3 e = texture(u_Texture, clamp(v_TexCoord + vec2(texel.x, 0.0), vec2(0.0), vec2(1.0))).rgb;
+        vec3 w = texture(u_Texture, clamp(v_TexCoord - vec2(texel.x, 0.0), vec2(0.0), vec2(1.0))).rgb;
+        if (sharpen > 0.0) {
+            // 5-tap Contrast-Adaptive Sharpening (CAS) with soft-knee luma clamp to avoid edge ringing
+            vec3 minRgb = min(col, min(min(n, s), min(e, w)));
+            vec3 maxRgb = max(col, max(max(n, s), max(e, w)));
+            vec3 amp = sqrt(clamp(min(minRgb, 1.0 - maxRgb) / max(maxRgb, vec3(1e-4)), 0.0, 1.0));
+            vec3 weight = amp * (-0.125 * clamp(sharpen, 0.0, 1.0));
+            vec3 sharpened = (col + (n + s + e + w) * weight) / max(1.0 + 4.0 * weight, vec3(1e-4));
+            col = clamp(sharpened, minRgb, maxRgb);
+        } else {
+            vec3 blur = (n + s + e + w) * 0.25;
+            col = mix(col, blur, clamp(-sharpen, 0.0, 1.0));
+        }
     }
 
     float exposure = u_Main.x;

@@ -17,7 +17,9 @@ public final class ExplosionDamageRules {
     }
 
     public static boolean shouldOverrideMinDamage(LivingEntity target, float damage, float faceplaceHealth) {
-        if (target == null) return false;
+        if (target == null || !Float.isFinite(damage) || !Float.isFinite(faceplaceHealth) || damage < 0.0f) {
+            return false;
+        }
         float health = health(target);
         return health <= faceplaceHealth || damage >= health - 0.5f;
     }
@@ -27,7 +29,11 @@ public final class ExplosionDamageRules {
                                                       float damage,
                                                       float selfDamage,
                                                       float maxSelfDamage) {
-        if (player == null || target == null || selfDamage <= maxSelfDamage) return false;
+        if (player == null || target == null
+                || !Float.isFinite(damage) || !Float.isFinite(selfDamage) || !Float.isFinite(maxSelfDamage)
+                || damage < 0.0f || selfDamage <= maxSelfDamage) {
+            return false;
+        }
 
         boolean targetSafe = holdsTotem(target);
         boolean playerSafe = holdsTotem(player);
@@ -43,17 +49,27 @@ public final class ExplosionDamageRules {
     }
 
     public static boolean isSafe(Player player, float selfDamage, boolean overrideDamage) {
-        return player != null && (overrideDamage || selfDamage + 0.5f <= health(player));
+        if (player == null || !Float.isFinite(selfDamage) || selfDamage < 0.0f) {
+            return false;
+        }
+        return overrideDamage || selfDamage + 0.5f <= health(player);
     }
 
     public static <T extends ExplosionDamageCandidate> T selectBest(Iterable<T> candidates,
                                                                     LivingEntity target,
                                                                     float minDamage,
                                                                     float faceplaceHealth) {
+        if (candidates == null || !Float.isFinite(minDamage) || !Float.isFinite(faceplaceHealth)) {
+            return null;
+        }
         T best = null;
         float bestDamage = 0.0f;
         for (T data : candidates) {
-            if (data == null) continue;
+            if (data == null
+                    || !Float.isFinite(data.damage()) || !Float.isFinite(data.selfDamage())
+                    || data.damage() <= 0.0f || data.selfDamage() < 0.0f) {
+                continue;
+            }
             if (!(shouldOverrideMinDamage(target, data.damage(), faceplaceHealth) || data.damage() > minDamage)) continue;
 
             if (best != null
@@ -72,7 +88,22 @@ public final class ExplosionDamageRules {
     }
 
     public static float health(LivingEntity entity) {
-        return entity == null ? 0.0f : entity.getHealth() + entity.getAbsorptionAmount();
+        if (entity == null) {
+            return 0.0f;
+        }
+        return sanitizeHealth(entity.getHealth(), entity.getAbsorptionAmount());
+    }
+
+    /**
+     * Non-finite health components yield {@code NaN} so every comparison against
+     * the result fails closed instead of treating the entity as dead-or-harmed.
+     */
+    static float sanitizeHealth(float base, float absorption) {
+        if (!Float.isFinite(base) || !Float.isFinite(absorption)) {
+            return Float.NaN;
+        }
+        float total = base + absorption;
+        return Float.isFinite(total) ? Math.max(total, 0.0f) : Float.MAX_VALUE;
     }
 
     public static boolean holdsTotem(LivingEntity entity) {

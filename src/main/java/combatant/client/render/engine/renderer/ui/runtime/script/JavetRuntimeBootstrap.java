@@ -35,6 +35,14 @@ public final class JavetRuntimeBootstrap {
         JavetNativeResourceLoader.install();
     }
 
+    static synchronized boolean isShuttingDown() {
+        return shuttingDown;
+    }
+
+    static synchronized void markNativeUsed() {
+        nativeUsed = true;
+    }
+
     public static synchronized JavetScriptSession createRuntime(AutoCloseable owner) throws JavetException {
         return createRuntime(owner, null);
     }

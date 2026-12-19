@@ -451,14 +451,20 @@ public final class UiInlineStyle {
     }
 
     private static Float numeric(Object raw, Float fallback, String key) {
-        if (raw instanceof Number value) return value.floatValue();
+        if (raw instanceof Number value) {
+            float converted = value.floatValue();
+            if (Float.isFinite(converted)) return converted;
+            invalid("UI inline style '" + key + "' must be finite numeric.");
+            return fallback;
+        }
         if (raw instanceof String value) {
             try {
-                return Float.parseFloat(value);
+                float parsed = Float.parseFloat(value);
+                if (Float.isFinite(parsed)) return parsed;
             } catch (NumberFormatException ignored) {
             }
         }
-        invalid("UI inline style '" + key + "' must be numeric.");
+        invalid("UI inline style '" + key + "' must be finite numeric.");
         return fallback;
     }
 
