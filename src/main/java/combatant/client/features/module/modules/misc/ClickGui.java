@@ -131,8 +131,13 @@ public class ClickGui extends Module {
         ClickGuiRenderer.openClickGuiScreen();
     }
 
-    public boolean isGuiSoundEnabled(String key) {
-        return guiSoundToggles.get(key);
+    public boolean isGuiSoundEnabled(GuiSound sound) {
+        if (sound == null) return true;
+        String key = sound.configKey();
+        for (var option : guiSoundToggles.options()) {
+            if (option.id().equals(key)) return option.selected();
+        }
+        return false;
     }
 
     public float getGuiSoundVolume() {

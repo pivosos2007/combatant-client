@@ -68,8 +68,17 @@ import org.joml.Vector3f;
 @ModuleInfo(id = "trails", displayName = "Trails", category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.COSMETIC,
         description = "module.trails.description")
 public class Trails extends Module implements WorldRenderContributions.Contributor, WorldRenderContributions.PlayerPoseDemand, WorldRenderContributions.PostEffects {
-    private static final String SETTING_ONLY_SELF = "only_self";
-    private static final String SETTING_HIDE_FIRST_PERSON = "hide_first_person";
+    private static final BooleanGroupValue.Member OPTION_WALK = BooleanGroupValue.Member.of("walk", true);
+    private static final BooleanGroupValue.Member OPTION_JUMP = BooleanGroupValue.Member.of("jump", true);
+    private static final BooleanGroupValue.Member OPTION_PROJECTILE = BooleanGroupValue.Member.of("projectile", true);
+    private static final BooleanGroupValue.Member OPTION_SELF = BooleanGroupValue.Member.of("self", true);
+    private static final BooleanGroupValue.Member OPTION_OTHERS = BooleanGroupValue.Member.of("others", true);
+    private static final BooleanGroupValue.Member OPTION_FRIENDS = BooleanGroupValue.Member.of("friends", true);
+    private static final BooleanGroupValue.Member OPTION_ENEMIES = BooleanGroupValue.Member.of("enemies", true);
+    private static final BooleanGroupValue.Member OPTION_NEUTRAL = BooleanGroupValue.Member.of("neutral", true);
+    private static final BooleanGroupValue.Member OPTION_STAFF = BooleanGroupValue.Member.of("staff", true);
+    private static final BooleanGroupValue.Member SETTING_ONLY_SELF = BooleanGroupValue.Member.of("only_self", false);
+    private static final BooleanGroupValue.Member SETTING_HIDE_FIRST_PERSON = BooleanGroupValue.Member.of("hide_first_person", true);
     private static final String SETTING_DEPTH_TEST = "depth_test";
     private static final String SETTING_TRAIL_MODE = "trail_mode";
     private static final String SETTING_LIFE_TIME_TICKS = "life_time_ticks";
@@ -118,8 +127,9 @@ public class Trails extends Module implements WorldRenderContributions.Contribut
     private final Random random = new Random();
     private final RigInstance trailRig = createTrailRig();
 
-    private final BooleanGroupValue visibility = group("visibility", "visibility", List.of(BooleanGroupValue.Member.of(SETTING_ONLY_SELF, false), BooleanGroupValue.Member.of(SETTING_HIDE_FIRST_PERSON, true)))
-            .legacyKeysById(Map.of(SETTING_ONLY_SELF, "trailsOnlySelf", SETTING_HIDE_FIRST_PERSON, "trailsHideFirstPerson"));
+    private final BooleanGroupValue visibility = group("visibility", "visibility", List.of(SETTING_ONLY_SELF, SETTING_HIDE_FIRST_PERSON))
+            .legacyKey(SETTING_ONLY_SELF, "trailsOnlySelf")
+            .legacyKey(SETTING_HIDE_FIRST_PERSON, "trailsHideFirstPerson");
     private final BooleanValue depthTest = bool("trailsDepthTest", SETTING_DEPTH_TEST, true);
     private final BooleanValue glowSprites = bool("trailsGlowSprites", "glow_sprites", true);
     private final ModeValue trailMode =
@@ -172,16 +182,16 @@ public class Trails extends Module implements WorldRenderContributions.Contribut
             bool("trailsParticlesEnabled", SETTING_PARTICLES_ENABLED, false);
     private final BooleanValue particlesHideFirstPerson =
             visibleWhen(bool("trailsParticlesHideFirstPerson", SETTING_PARTICLES_HIDE_FIRST_PERSON, false), particlesEnabled::get);
-    private final BooleanGroupValue particleTriggers = visibleWhen(group("trailsParticleTriggers", SETTING_PARTICLE_TRIGGERS, List.of(BooleanGroupValue.Member.of("walk", true), BooleanGroupValue.Member.of("jump", true), BooleanGroupValue.Member.of("projectile", true))), particlesEnabled::get);
+    private final BooleanGroupValue particleTriggers = visibleWhen(group("trailsParticleTriggers", SETTING_PARTICLE_TRIGGERS, List.of(OPTION_WALK, OPTION_JUMP, OPTION_PROJECTILE)), particlesEnabled::get);
     private final NumberValue<Integer> particleWalkCount =
             visibleWhen(num("trailsParticleWalkCount", SETTING_PARTICLE_WALK_COUNT, 3, 1, 8),
-                    () -> particlesEnabled.get() && particleTriggers.get("walk"));
+                    () -> particlesEnabled.get() && particleTriggers.get(OPTION_WALK));
     private final NumberValue<Integer> particleJumpCount =
             visibleWhen(num("trailsParticleJumpCount", SETTING_PARTICLE_JUMP_COUNT, 12, 1, 30),
-                    () -> particlesEnabled.get() && particleTriggers.get("jump"));
+                    () -> particlesEnabled.get() && particleTriggers.get(OPTION_JUMP));
     private final NumberValue<Integer> particleProjectileCount =
             visibleWhen(num("trailsParticleProjectileCount", SETTING_PARTICLE_PROJECTILE_COUNT, 3, 1, 10),
-                    () -> particlesEnabled.get() && particleTriggers.get("projectile"));
+                    () -> particlesEnabled.get() && particleTriggers.get(OPTION_PROJECTILE));
     private final EnumValue<ParticleTextureMode> particleTexture =
             visibleWhen(enumSetting("trailsParticleTexture", SETTING_PARTICLE_TEXTURE, ParticleTextureMode.BLOOM, ParticleTextureMode.values()),
                     particlesEnabled::get);
@@ -197,15 +207,15 @@ public class Trails extends Module implements WorldRenderContributions.Contribut
      * ----------------------------- */
     private final BooleanValue vaporEnabled = bool("trailsVaporEnabled", "vapor_enabled", false);
     private final BooleanGroupValue vaporTargets = visibleWhen(group("trailsVaporTargets", "vapor_targets",
-            List.of(BooleanGroupValue.Member.of("self", true), BooleanGroupValue.Member.of("others", true))),
+            List.of(OPTION_SELF, OPTION_OTHERS)),
             vaporEnabled::get);
     private final BooleanGroupValue vaporRelations = visibleWhen(group("trailsVaporRelations", "vapor_relations",
-            List.of(BooleanGroupValue.Member.of("friends", true), BooleanGroupValue.Member.of("enemies", true),
-                    BooleanGroupValue.Member.of("neutral", true), BooleanGroupValue.Member.of("staff", true))),
-            () -> vaporEnabled.get() && vaporTargets.get("others"));
+            List.of(OPTION_FRIENDS, OPTION_ENEMIES,
+                    OPTION_NEUTRAL, OPTION_STAFF)),
+            () -> vaporEnabled.get() && vaporTargets.get(OPTION_OTHERS));
     private final BooleanValue vaporHideFirstPerson = visibleWhen(
             bool("trailsVaporHideFirstPerson", "vapor_hide_first_person", false),
-            () -> vaporEnabled.get() && vaporTargets.get("self"));
+            () -> vaporEnabled.get() && vaporTargets.get(OPTION_SELF));
     private final NumberValue<Integer> vaporDistance =
             visibleWhen(num("trailsVaporDistance", "vapor_distance", 48, 8, 96), vaporEnabled::get);
     private final NumberValue<Integer> vaporPlayers =
@@ -351,9 +361,9 @@ public class Trails extends Module implements WorldRenderContributions.Contribut
 
         int colorIndex = mc.player.tickCount % 360;
         boolean particlesOn = particlesEnabled.get();
-        boolean triggerWalk = particlesOn && particleTriggers.get("walk");
-        boolean triggerJump = particlesOn && particleTriggers.get("jump");
-        boolean triggerProjectile = particlesOn && particleTriggers.get("projectile");
+        boolean triggerWalk = particlesOn && particleTriggers.get(OPTION_WALK);
+        boolean triggerJump = particlesOn && particleTriggers.get(OPTION_JUMP);
+        boolean triggerProjectile = particlesOn && particleTriggers.get(OPTION_PROJECTILE);
 
         if (!extraParticles.isEmpty()) extraParticles.removeIf(Particle3D::update);
         Set<UUID> active = new HashSet<>();
@@ -521,13 +531,13 @@ public class Trails extends Module implements WorldRenderContributions.Contribut
     }
 
     private boolean vaporAllows(Player player) {
-        if (player == mc.player) return vaporTargets.get("self");
-        if (!vaporTargets.get("others")) return false;
+        if (player == mc.player) return vaporTargets.get(OPTION_SELF);
+        if (!vaporTargets.get(OPTION_OTHERS)) return false;
         return switch (CategoryService.get(player)) {
-            case FRIEND, BEDWARS_SELF -> vaporRelations.get("friends");
-            case ENEMY, BEDWARS_ENEMY -> vaporRelations.get("enemies");
-            case STAFF -> vaporRelations.get("staff");
-            case DEFAULT -> vaporRelations.get("neutral");
+            case FRIEND, BEDWARS_SELF -> vaporRelations.get(OPTION_FRIENDS);
+            case ENEMY, BEDWARS_ENEMY -> vaporRelations.get(OPTION_ENEMIES);
+            case STAFF -> vaporRelations.get(OPTION_STAFF);
+            case DEFAULT -> vaporRelations.get(OPTION_NEUTRAL);
         };
     }
 

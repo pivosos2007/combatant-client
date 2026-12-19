@@ -6,6 +6,7 @@
  */
 
 package combatant.client.mixins;
+import combatant.client.features.module.modules.visuals.NoRender;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
@@ -912,14 +913,14 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
         NoRender noRender = Modules.get(NoRender.class);
         CameraRenderState cameraRenderState = new CameraRenderState();
         mainCamera.extractRenderState(cameraRenderState, minecraft.getDeltaTracker());
-        if (noRender == null || !noRender.off("camera_shake")) {
+        if (noRender == null || !noRender.off(NoRender.OPTION_CAMERA_SHAKE)) {
             bobHurt(cameraRenderState, matrices);
         }
 
         boolean freecamEnabled = Modules.get(Freecam.class) != null && Modules.get(Freecam.class).isEnabled();
         if (minecraft.options.bobView().get()
                 && !freecamEnabled
-                && (noRender == null || !noRender.off("view_bob"))) {
+                && (noRender == null || !noRender.off(NoRender.OPTION_VIEW_BOB))) {
             bobView(cameraRenderState, matrices);
         }
     }
@@ -1109,7 +1110,7 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
 @Inject(method = "bobHurt", at = @At("HEAD"), cancellable = true)
     private void combatant$disableHurtCamera(CameraRenderState cameraRenderState, PoseStack matrices, CallbackInfo ci) {
         NoRender noRender = Modules.get(NoRender.class);
-        if (noRender != null && noRender.off("camera_shake")) {
+        if (noRender != null && noRender.off(NoRender.OPTION_CAMERA_SHAKE)) {
             ci.cancel();
         }
     }
@@ -1123,7 +1124,7 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
         }
 
         NoRender noRender = Modules.get(NoRender.class);
-        if (noRender != null && noRender.off("view_bob")) {
+        if (noRender != null && noRender.off(NoRender.OPTION_VIEW_BOB)) {
             ci.cancel();
         }
     }

@@ -51,6 +51,10 @@ import org.joml.Quaternionf;
         category = ModuleCategory.COMBAT, subcategory = ModuleSubcategory.ATTACK,
         description = "module.hitbox.description")
 public class Hitbox extends Module implements WorldRenderContributions.Contributor {
+    private static final BooleanGroupValue.Member OPTION_FRIENDS = BooleanGroupValue.Member.of("friends", false);
+    private static final BooleanGroupValue.Member OPTION_STAFF = BooleanGroupValue.Member.of("staff", false);
+    private static final BooleanGroupValue.Member OPTION_ENEMIES = BooleanGroupValue.Member.of("enemies", false);
+    private static final BooleanGroupValue.Member OPTION_ENTITIES = BooleanGroupValue.Member.of("entities", false);
 
     private static final String ACTION_SUPPRESS_HITBOX = "suppress_hitbox";
     private static final long HIT_FLASH_DURATION_MS = 2000;
@@ -113,7 +117,7 @@ public class Hitbox extends Module implements WorldRenderContributions.Contribut
     }
 
     private static List<BooleanGroupValue.Member> ignoreCategoryDefaults() {
-        return List.of(BooleanGroupValue.Member.of("friends", false), BooleanGroupValue.Member.of("staff", false), BooleanGroupValue.Member.of("enemies", false), BooleanGroupValue.Member.of("entities", false));
+        return List.of(OPTION_FRIENDS, OPTION_STAFF, OPTION_ENEMIES, OPTION_ENTITIES);
     }
 
     @Override
@@ -273,14 +277,14 @@ public class Hitbox extends Module implements WorldRenderContributions.Contribut
             if (name != null) {
                 CategoryType type = CategoryRules.determine(name);
                 if (type == CategoryType.BEDWARS_SELF) return false;
-                if (ignoreGroups.get("friends") && type == CategoryType.FRIEND) return false;
-                if (ignoreGroups.get("staff") && type == CategoryType.STAFF) return false;
-                if (ignoreGroups.get("enemies")
+                if (ignoreGroups.get(OPTION_FRIENDS) && type == CategoryType.FRIEND) return false;
+                if (ignoreGroups.get(OPTION_STAFF) && type == CategoryType.STAFF) return false;
+                if (ignoreGroups.get(OPTION_ENEMIES)
                         && (type == CategoryType.ENEMY || type == CategoryType.BEDWARS_ENEMY)) return false;
             }
         }
 
-        if (!ignoreGroups.get("entities")) return true;
+        if (!ignoreGroups.get(OPTION_ENTITIES)) return true;
         var id = BuiltInRegistries.ENTITY_TYPE.getKey(e.getType());
         return id == null || !EntityFilters.get().isMarkedEntity(id.toString());
     }

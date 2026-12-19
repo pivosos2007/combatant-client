@@ -95,6 +95,9 @@ import net.minecraft.world.phys.shapes.CollisionContext;
         category = ModuleCategory.COMBAT, subcategory = ModuleSubcategory.ATTACK,
         description = "module.instacart.description")
 public final class InstaCart extends Module implements WorldRenderContributions.PostEffectOverlay {
+    private static final BooleanGroupValue.Member OPTION_BOW = BooleanGroupValue.Member.of("bow", true);
+    private static final BooleanGroupValue.Member OPTION_CROSSBOW = BooleanGroupValue.Member.of("crossbow", true);
+    private static final BooleanGroupValue.Member OPTION_CART_AURA = BooleanGroupValue.Member.of("cart_aura", false);
     private static final double CART_REACH = 4.5;
     private static final double MIN_BOW_DISTANCE_SQ = 4.0;
     private static final int ROTATION_PRIORITY = 65;
@@ -127,7 +130,7 @@ public final class InstaCart extends Module implements WorldRenderContributions.
             num("instaCartFov", "fov", 180f, 30f, 180f), this::isAura);
     @CommonSetting("combat.priority") private final EnumValue<TargetingUtil.TargetPriority> priority = visibleWhen(enumSetting("instaCartPriority", "priority", TargetingUtil.TargetPriority.DISTANCE), this::isAura);
     private final TargetFilterValue targets = visibleWhen(
-            targetFilters("instaCartTargets", "targets", targetDefaults(), false), this::isAura);
+            targetFilters("instaCartTargets", "targets", targetDefaults()), this::isAura);
     private final BooleanValue selfProtection = bool("instaCartSelfProtection", "self_protection", true);
     private final NumberValue<Float> maxSelfDamage = visibleWhen(
             num("instaCartMaxSelfDamage", "max_self_damage", 8f, 0f, 36f), selfProtection::get);
@@ -148,11 +151,15 @@ public final class InstaCart extends Module implements WorldRenderContributions.
     private final LinearAngleSmooth linear = new LinearAngleSmooth(rotationSpeed, rotationSpeed, rotationSpeed, rotationSpeed);
 
     private static List<BooleanGroupValue.Member> modeDefaults() {
-        return List.of(BooleanGroupValue.Member.of("bow", true), BooleanGroupValue.Member.of("crossbow", true), BooleanGroupValue.Member.of("cart_aura", false));
+        return List.of(OPTION_BOW, OPTION_CROSSBOW, OPTION_CART_AURA);
     }
 
-    private static Map<TargetFilterFlag, Boolean> targetDefaults() {
-        return Map.ofEntries(Map.entry(TargetFilterFlag.PLAYERS_ONLY, true), Map.entry(TargetFilterFlag.IGNORE_FRIENDS, true), Map.entry(TargetFilterFlag.IGNORE_STAFF, true), Map.entry(TargetFilterFlag.IGNORE_MARKED, true));
+    private static TargetFilterValue.Builder targetDefaults() {
+        return TargetFilterValue.builder(false)
+                .defaultTo(TargetFilterFlag.PLAYERS_ONLY, true)
+                .defaultTo(TargetFilterFlag.IGNORE_FRIENDS, true)
+                .defaultTo(TargetFilterFlag.IGNORE_STAFF, true)
+                .defaultTo(TargetFilterFlag.IGNORE_MARKED, true);
     }
 
     private enum Mode { BOW, CROSSBOW, CART_AURA }
@@ -1217,15 +1224,15 @@ public final class InstaCart extends Module implements WorldRenderContributions.
     }
 
     private boolean isAura() {
-        return modes.get("cart_aura");
+        return modes.get(OPTION_CART_AURA);
     }
 
     private boolean isBow() {
-        return modes.get("bow");
+        return modes.get(OPTION_BOW);
     }
 
     private boolean isCrossbow() {
-        return modes.get("crossbow");
+        return modes.get(OPTION_CROSSBOW);
     }
 
     private boolean modeEnabled(Mode mode) {

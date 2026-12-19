@@ -33,6 +33,8 @@ import combatant.client.util.sound.SoundOptions;
         category = ModuleCategory.MISC, subcategory = ModuleSubcategory.CLIENT,
         description = "module.hitsounds.description")
 public class HitSounds extends Module {
+    private static final BooleanGroupValue.Member OPTION_PLAYERS = BooleanGroupValue.Member.of("players", true);
+    private static final BooleanGroupValue.Member OPTION_ENTITIES = BooleanGroupValue.Member.of("entities", true);
 
     private static final String SETTING_SOURCES = "sources";
     private static final String SETTING_VOLUME = "volume";
@@ -45,7 +47,7 @@ public class HitSounds extends Module {
     private static final String SETTING_OVERRIDE_IGNORED = "override_ignored";
     private static final String SETTING_IGNORED_ENTITY_SOUND = "ignored_entity_sound";
 
-    private final BooleanGroupValue sources = group("hitsounds_sources", SETTING_SOURCES, List.of(BooleanGroupValue.Member.of("players", true), BooleanGroupValue.Member.of("entities", true)));
+    private final BooleanGroupValue sources = group("hitsounds_sources", SETTING_SOURCES, List.of(OPTION_PLAYERS, OPTION_ENTITIES));
     private final NumberValue<Float> volumeValue =
             num("hitsounds_volume", SETTING_VOLUME, 1.0f, 0.0f, 1.0f);
     @DisableSettingI18n(name = false, options = true)
@@ -100,10 +102,10 @@ public class HitSounds extends Module {
         if (!isEnabled() || target == null) return;
 
         if (target instanceof Player p) {
-            if (!sources.get("players")) return;
+            if (!sources.get(OPTION_PLAYERS)) return;
             playForPlayer(p);
         } else {
-            if (!sources.get("entities")) return;
+            if (!sources.get(OPTION_ENTITIES)) return;
             playForEntity(target);
         }
     }

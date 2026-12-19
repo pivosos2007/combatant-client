@@ -54,9 +54,9 @@ import java.util.function.Predicate;
         description = "module.automend.description")
 public final class AutoMend extends Module {
     private static final int ROTATION_PRIORITY = 45;
-    private static final String TARGET_ARMOR = "armor";
-    private static final String TARGET_MAIN_HAND = "main_hand";
-    private static final String TARGET_OFF_HAND = "off_hand";
+    private static final BooleanGroupValue.Member TARGET_ARMOR = BooleanGroupValue.Member.of("armor", true);
+    private static final BooleanGroupValue.Member TARGET_MAIN_HAND = BooleanGroupValue.Member.of("main_hand", true);
+    private static final BooleanGroupValue.Member TARGET_OFF_HAND = BooleanGroupValue.Member.of("off_hand", true);
 
     private final Minecraft mc = Minecraft.getInstance();
 
@@ -194,7 +194,7 @@ public final class AutoMend extends Module {
     }
 
     private static List<BooleanGroupValue.Member> defaultTargets() {
-        return List.of(BooleanGroupValue.Member.of(TARGET_ARMOR, true), BooleanGroupValue.Member.of(TARGET_MAIN_HAND, true), BooleanGroupValue.Member.of(TARGET_OFF_HAND, true));
+        return List.of(TARGET_ARMOR, TARGET_MAIN_HAND, TARGET_OFF_HAND);
     }
 
     public enum Mode implements EnumValue.IdProvider {

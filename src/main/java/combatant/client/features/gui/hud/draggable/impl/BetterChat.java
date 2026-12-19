@@ -67,11 +67,16 @@ public final class BetterChat extends DraggableHudElement {
                     .visibleWhen(passwordPrivacy::get);
     private final BooleanValue historyEnabled = bool("history_enabled", true);
     private final NumberValue<Integer> historyLimit = num("history_limit", 32000, 1000, 32000);
+    private static final BooleanGroupValue.Member TS_HOVER_DATE = BooleanGroupValue.Member.of("hover_date", true);
+    private static final BooleanGroupValue.Member TS_HOVER_UNIX = BooleanGroupValue.Member.of("hover_unix", false);
+    private static final BooleanGroupValue.Member TS_ACTIVE_ONLY = BooleanGroupValue.Member.of("active_only", false);
+    private static final BooleanGroupValue.Member TS_WITH_SECONDS = BooleanGroupValue.Member.of("with_seconds", false);
+    private static final BooleanGroupValue.Member TS_WITH_BRACKETS = BooleanGroupValue.Member.of("with_brackets", true);
     private final BooleanValue timestampsEnabled = bool("timestamps_enabled", true);
     private final RGBColorValue timestampColor =
             visibleWhen(colorNoAlpha("timestamp_color", "#C6D2CD"), timestampsEnabled::get);
     private final BooleanGroupValue timestampToggles =
-            visibleWhen(group("timestamp_toggles", List.of(BooleanGroupValue.Member.of("hover_date", true), BooleanGroupValue.Member.of("hover_unix", false), BooleanGroupValue.Member.of("active_only", false), BooleanGroupValue.Member.of("with_seconds", false), BooleanGroupValue.Member.of("with_brackets", true))), timestampsEnabled::get);
+            visibleWhen(group("timestamp_toggles", List.of(TS_HOVER_DATE, TS_HOVER_UNIX, TS_ACTIVE_ONLY, TS_WITH_SECONDS, TS_WITH_BRACKETS)), timestampsEnabled::get);
 
     // Internal defaults. These remain enabled but are no longer exposed as noisy HUD settings.
     private final BooleanValue cacheItemHovers =
@@ -167,12 +172,24 @@ public final class BetterChat extends DraggableHudElement {
         return timestampToggles;
     }
 
+    public boolean timestampActiveOnly() {
+        return timestampToggles.get(TS_ACTIVE_ONLY);
+    }
+
+    public boolean timestampHoverDate() {
+        return timestampToggles.get(TS_HOVER_DATE);
+    }
+
+    public boolean timestampHoverUnix() {
+        return timestampToggles.get(TS_HOVER_UNIX);
+    }
+
     public boolean timestampSeconds() {
-        return timestampToggles.get("with_seconds");
+        return timestampToggles.get(TS_WITH_SECONDS);
     }
 
     public boolean timestampBrackets() {
-        return timestampToggles.get("with_brackets");
+        return timestampToggles.get(TS_WITH_BRACKETS);
     }
 
     public boolean cacheItems() {

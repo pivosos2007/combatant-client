@@ -137,9 +137,16 @@ public final class ConfigProfileApplier {
         }
         for (ConfigValue<?> value : byName.values()) {
             if (value instanceof FlagSetValue<?> group && !entry.values().containsKey(group.getName())) {
-                Map<String, Boolean> migrated = group.migrateLegacy(entry.values()::get);
-                if (migrated != null) {
-                    applyProfileValue(group, migrated, entry.ownerId(), group.getName(), counter);
+                LoadResult migrated = group.loadLegacy(entry.values()::get);
+                if (migrated.status() != LoadResult.Status.IGNORED) {
+                    if (migrated.status() == LoadResult.Status.INVALID
+                            || migrated.status() == LoadResult.Status.FAILED) {
+                        counter.rejectedValues++;
+                        DebugLog.config("Config profile rejected legacy value %s.%s: %s",
+                                entry.ownerId(), group.getName(), migrated.reason());
+                    } else if (migrated.status() == LoadResult.Status.PRESERVED_INTENT) {
+                        counter.preservedIntentValues++;
+                    }
                 }
             }
         }

@@ -24,6 +24,13 @@ import java.util.LinkedHashMap;
         category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.COSMETIC,
         description = "module.fovcontrol.description")
 public class FovControl extends Module {
+    private static final BooleanGroupValue.Member OPTION_SPRINT = BooleanGroupValue.Member.of("Sprint", false);
+    private static final BooleanGroupValue.Member OPTION_SPEED_EFFECTS = BooleanGroupValue.Member.of("Speed effects", false);
+    private static final BooleanGroupValue.Member OPTION_SLOWNESS_EFFECTS = BooleanGroupValue.Member.of("Slowness effects", false);
+    private static final BooleanGroupValue.Member OPTION_FLYING = BooleanGroupValue.Member.of("Flying", false);
+    private static final BooleanGroupValue.Member OPTION_BOW = BooleanGroupValue.Member.of("Bow", false);
+    private static final BooleanGroupValue.Member OPTION_SPYGLASS = BooleanGroupValue.Member.of("Spyglass", false);
+    private static final BooleanGroupValue.Member OPTION_FLUID = BooleanGroupValue.Member.of("Fluid", false);
     private static final String SETTING_USE_CUSTOM_FOV = "use_custom_fov";
     private static final String SETTING_CUSTOM_FOV = "custom_fov";
     private static final String SETTING_EXPAND_SCALE = "expand_scale";
@@ -40,7 +47,7 @@ public class FovControl extends Module {
     private final NumberValue<Float> shrinkScale =
             num("fovControlShrinkScale", SETTING_SHRINK_SCALE, 1.0f, 0.0f, 2.0f);
 
-    private final BooleanGroupValue toggles = group("fovControlToggles", SETTING_DISABLE_FACTORS, List.of(BooleanGroupValue.Member.of("Sprint", false), BooleanGroupValue.Member.of("Speed effects", false), BooleanGroupValue.Member.of("Slowness effects", false), BooleanGroupValue.Member.of("Flying", false), BooleanGroupValue.Member.of("Bow", false), BooleanGroupValue.Member.of("Spyglass", false), BooleanGroupValue.Member.of("Fluid", false)));
+    private final BooleanGroupValue toggles = group("fovControlToggles", SETTING_DISABLE_FACTORS, List.of(OPTION_SPRINT, OPTION_SPEED_EFFECTS, OPTION_SLOWNESS_EFFECTS, OPTION_FLYING, OPTION_BOW, OPTION_SPYGLASS, OPTION_FLUID));
 
     public boolean useCustomFov() {
         return isEnabled() && useCustomFov.get();
@@ -59,30 +66,30 @@ public class FovControl extends Module {
     }
 
     public boolean disableSprintFov() {
-        return isEnabled() && toggles.get("Sprint");
+        return isEnabled() && toggles.get(OPTION_SPRINT);
     }
 
     public boolean disableSpeedFov() {
-        return isEnabled() && toggles.get("Speed effects");
+        return isEnabled() && toggles.get(OPTION_SPEED_EFFECTS);
     }
 
     public boolean disableSlownessFov() {
-        return isEnabled() && toggles.get("Slowness effects");
+        return isEnabled() && toggles.get(OPTION_SLOWNESS_EFFECTS);
     }
 
     public boolean disableFlyingFov() {
-        return isEnabled() && toggles.get("Flying");
+        return isEnabled() && toggles.get(OPTION_FLYING);
     }
 
     public boolean disableBowFov() {
-        return isEnabled() && toggles.get("Bow");
+        return isEnabled() && toggles.get(OPTION_BOW);
     }
 
     public boolean disableSpyglassFov() {
-        return isEnabled() && toggles.get("Spyglass");
+        return isEnabled() && toggles.get(OPTION_SPYGLASS);
     }
 
     public boolean disableFluidFov() {
-        return isEnabled() && toggles.get("Fluid");
+        return isEnabled() && toggles.get(OPTION_FLUID);
     }
 }

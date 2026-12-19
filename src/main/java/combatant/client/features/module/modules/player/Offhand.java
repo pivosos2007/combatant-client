@@ -87,9 +87,9 @@ public final class Offhand extends Module {
     @CommonSetting("items.save_unenchanted") private final BooleanValue saveTaliks =
             bool("autototem_save_taliks", "save_taliks", true);
 
-    private final BooleanGroupValue threats = group("offhand_threats", "threats", List.of(BooleanGroupValue.Member.of(THREAT_BROKEN_ARMOR, true), BooleanGroupValue.Member.of(THREAT_MACE, true), BooleanGroupValue.Member.of(THREAT_PROJECTILES, true)));
+    private final BooleanGroupValue threats = group("offhand_threats", "threats", List.of(THREAT_BROKEN_ARMOR, THREAT_MACE, THREAT_PROJECTILES));
 
-    private final BooleanGroupValue fallbacks = group("offhand_fallbacks", "fallbacks", List.of(BooleanGroupValue.Member.of(FALLBACK_SHIELD, true), BooleanGroupValue.Member.of(FALLBACK_CRYSTAL, false), BooleanGroupValue.Member.of(FALLBACK_ENCHANTED, false), BooleanGroupValue.Member.of(FALLBACK_GAPPLE, false), BooleanGroupValue.Member.of(FALLBACK_FOOD, false)));
+    private final BooleanGroupValue fallbacks = group("offhand_fallbacks", "fallbacks", List.of(FALLBACK_SHIELD, FALLBACK_CRYSTAL, FALLBACK_ENCHANTED, FALLBACK_GAPPLE, FALLBACK_FOOD));
 
     // Higher number wins; equal priorities use stable safety-oriented order.
     private final NumberValue<Integer> shieldFallbackPriority = visibleWhen(
@@ -117,7 +117,7 @@ public final class Offhand extends Module {
             num("offhand_crystal_safe_health", "crystal_safe_health", 16.0f, 4.0f, 36.0f),
             () -> passiveSwaps.get() && crystalWhenSafe.get());
 
-    private final BooleanGroupValue itemProfiles = group("offhand_item_profiles", "item_profiles", List.of(BooleanGroupValue.Member.of(PROFILE_TOTEM, true), BooleanGroupValue.Member.of(PROFILE_SHIELD, true), BooleanGroupValue.Member.of(PROFILE_CRYSTAL, true), BooleanGroupValue.Member.of(PROFILE_GAPPLE, true), BooleanGroupValue.Member.of(PROFILE_ENCHANTED, true), BooleanGroupValue.Member.of(PROFILE_FOOD, true)));
+    private final BooleanGroupValue itemProfiles = group("offhand_item_profiles", "item_profiles", List.of(PROFILE_TOTEM, PROFILE_SHIELD, PROFILE_CRYSTAL, PROFILE_GAPPLE, PROFILE_ENCHANTED, PROFILE_FOOD));
     private final EnumValue<SafeOffhand> safeOffhand = visibleWhen(enumSetting(
             "offhand_safe_preference", "safe_preference", SafeOffhand.KEEP, SafeOffhand.values()),
             passiveSwaps::get);

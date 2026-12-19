@@ -65,19 +65,19 @@ public final class Statistics extends DraggableHudElement {
     private static final String COLOR_CUSTOM = "Custom";
     private static final String EFFECT_NONE = "None";
     private static final String EFFECT_BLUR = "Blur";
-    private static final String INFO_GAMES = "games";
-    private static final String INFO_KD = "kd";
-    private static final String INFO_KILLS = "kills";
-    private static final String INFO_DEATHS = "deaths";
-    private static final String INFO_PLAY_TIME = "play_time";
-    private static final String INFO_AVERAGE_SPEED = "average_speed";
-    private static final String INFO_BEDWARS_IRON = "bedwars_iron";
-    private static final String INFO_BEDWARS_GOLD = "bedwars_gold";
-    private static final String INFO_BEDWARS_DIAMONDS = "bedwars_diamonds";
-    private static final String INFO_BEDWARS_EMERALDS = "bedwars_emeralds";
-    private static final String INFO_BLOCKESP_TOTAL = "blockesp_total";
-    private static final String INFO_BLOCKESP_VISIBLE = "blockesp_visible";
-    private static final String INFO_BLOCKESP_BREAKDOWN = "blockesp_breakdown";
+    private static final BooleanGroupValue.Member INFO_GAMES = BooleanGroupValue.Member.of("games", true);
+    private static final BooleanGroupValue.Member INFO_KD = BooleanGroupValue.Member.of("kd", true);
+    private static final BooleanGroupValue.Member INFO_KILLS = BooleanGroupValue.Member.of("kills", true);
+    private static final BooleanGroupValue.Member INFO_DEATHS = BooleanGroupValue.Member.of("deaths", false);
+    private static final BooleanGroupValue.Member INFO_PLAY_TIME = BooleanGroupValue.Member.of("play_time", true);
+    private static final BooleanGroupValue.Member INFO_AVERAGE_SPEED = BooleanGroupValue.Member.of("average_speed", false);
+    private static final BooleanGroupValue.Member INFO_BEDWARS_IRON = BooleanGroupValue.Member.of("bedwars_iron", false);
+    private static final BooleanGroupValue.Member INFO_BEDWARS_GOLD = BooleanGroupValue.Member.of("bedwars_gold", false);
+    private static final BooleanGroupValue.Member INFO_BEDWARS_DIAMONDS = BooleanGroupValue.Member.of("bedwars_diamonds", false);
+    private static final BooleanGroupValue.Member INFO_BEDWARS_EMERALDS = BooleanGroupValue.Member.of("bedwars_emeralds", false);
+    private static final BooleanGroupValue.Member INFO_BLOCKESP_TOTAL = BooleanGroupValue.Member.of("blockesp_total", true);
+    private static final BooleanGroupValue.Member INFO_BLOCKESP_VISIBLE = BooleanGroupValue.Member.of("blockesp_visible", false);
+    private static final BooleanGroupValue.Member INFO_BLOCKESP_BREAKDOWN = BooleanGroupValue.Member.of("blockesp_breakdown", false);
     private static final int MAX_BLOCKESP_ROWS = 6;
     private static final int GRAPH_HISTORY_POINTS = 100;
     private static final float GRAPH_CEILING_BPS = 24.0f;
@@ -437,7 +437,7 @@ public final class Statistics extends DraggableHudElement {
     }
 
     private static List<BooleanGroupValue.Member> defaultInformationModes() {
-        return List.of(BooleanGroupValue.Member.of(INFO_GAMES, true), BooleanGroupValue.Member.of(INFO_KD, true), BooleanGroupValue.Member.of(INFO_KILLS, true), BooleanGroupValue.Member.of(INFO_DEATHS, false), BooleanGroupValue.Member.of(INFO_PLAY_TIME, true), BooleanGroupValue.Member.of(INFO_AVERAGE_SPEED, false), BooleanGroupValue.Member.of(INFO_BEDWARS_IRON, false), BooleanGroupValue.Member.of(INFO_BEDWARS_GOLD, false), BooleanGroupValue.Member.of(INFO_BEDWARS_DIAMONDS, false), BooleanGroupValue.Member.of(INFO_BEDWARS_EMERALDS, false), BooleanGroupValue.Member.of(INFO_BLOCKESP_TOTAL, true), BooleanGroupValue.Member.of(INFO_BLOCKESP_VISIBLE, false), BooleanGroupValue.Member.of(INFO_BLOCKESP_BREAKDOWN, false));
+        return List.of(INFO_GAMES, INFO_KD, INFO_KILLS, INFO_DEATHS, INFO_PLAY_TIME, INFO_AVERAGE_SPEED, INFO_BEDWARS_IRON, INFO_BEDWARS_GOLD, INFO_BEDWARS_DIAMONDS, INFO_BEDWARS_EMERALDS, INFO_BLOCKESP_TOTAL, INFO_BLOCKESP_VISIBLE, INFO_BLOCKESP_BREAKDOWN);
     }
 
     private List<LinkedHashMap<String, Object>> collectInformationRows(SessionStatisticsTracker.Snapshot snapshot,
@@ -635,7 +635,7 @@ public final class Statistics extends DraggableHudElement {
     }
 
     private void addResourceRow(List<LinkedHashMap<String, Object>> rows,
-                                String option,
+                                BooleanGroupValue.Member option,
                                 String label,
                                 Item item,
                                 int color,
@@ -655,6 +655,11 @@ public final class Statistics extends DraggableHudElement {
             }
         }
         return count;
+    }
+
+    private static LinkedHashMap<String, Object> infoRow(BooleanGroupValue.Member option, String label,
+                                                         String value, int valueColor) {
+        return infoRow(option == null ? null : option.settingId(), label, value, valueColor);
     }
 
     private static LinkedHashMap<String, Object> infoRow(String key, String label, String value, int valueColor) {

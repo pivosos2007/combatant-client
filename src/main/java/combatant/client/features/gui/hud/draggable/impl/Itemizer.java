@@ -185,7 +185,7 @@ public final class Itemizer extends DraggableHudElement {
         int count = 0;
         for (HudActionRegistry.Snapshot state : states) {
             if (count >= maxEntries.get()) break;
-            if (!visibleActions.get(state.id()) && !chat && !preview) continue;
+            if (!visibleActions.selected(state.id()) && !chat && !preview) continue;
             if (!state.moduleEnabled() && !chat && !preview) continue;
             if (!state.available() && !state.active() && !state.inProgress()
                     && !chat && !preview) continue;
@@ -310,7 +310,7 @@ public final class Itemizer extends DraggableHudElement {
             foregroundItems.add(new ItemTask(stack, drawnX + (entry.renderX + 3.0f * entry.cardScale) * drawnScale,
                     drawnY + (entry.renderY + 4.0f * entry.cardScale) * drawnScale,
                     ICON_SCALE * entry.cardScale * drawnScale,
-                    entry.renderAlpha * (visibleActions.get(entry.id) ? 1.0f : 0.35f)));
+                    entry.renderAlpha * (visibleActions.selected(entry.id) ? 1.0f : 0.35f)));
         }
         foregroundReady = true;
     }
@@ -348,7 +348,7 @@ public final class Itemizer extends DraggableHudElement {
         if (entry.id.startsWith("preview:")) return false;
         if (!hit(mx, my, drawnX + entry.x * drawnScale,
                 drawnY + entry.y * drawnScale, ICON_AREA * drawnScale, CARD_HEIGHT * drawnScale)) return false;
-        visibleActions.set(entry.id, !visibleActions.get(entry.id));
+        visibleActions.setSelected(entry.id, !visibleActions.selected(entry.id));
         combatant.client.config.ConfigSerializer.requestSave(this);
         return true;
     }
@@ -415,7 +415,7 @@ public final class Itemizer extends DraggableHudElement {
             card.put("inProgress", state.inProgress());
             card.put("progress", state.progress());
             card.put("cooldown", state.cooldown());
-            card.put("visible", visibleActions.get(entry.id));
+            card.put("visible", visibleActions.selected(entry.id));
             cards.add(card);
         }
         props.put("items", cards.toArray());
@@ -432,7 +432,7 @@ public final class Itemizer extends DraggableHudElement {
     }
 
     private Map<String, Map<String, Object>> cardPatches(Entry entry) {
-        float panelAlpha = visibleActions.get(entry.id) ? 1.0f : 0.38f;
+        float panelAlpha = visibleActions.selected(entry.id) ? 1.0f : 0.38f;
         int accent = Theme.theme().accent();
         float hot = Math.max(0, Math.min(1, entry.heat));
         boolean consuming = entry.snapshot.inProgress();
@@ -463,41 +463,66 @@ public final class Itemizer extends DraggableHudElement {
     private static String hex(int rgba) { return UiScriptColor.hex(rgba); }
 
     private static final class ActionToggles extends FlagSetValue<BooleanGroupValue.Member> {
+        private final Map<String, BooleanGroupValue.Member> byId = new LinkedHashMap<>();
+
         ActionToggles(String name) {
             super(name, List.of());
         }
 
+        boolean selected(String id) {
+            BooleanGroupValue.Member member = byId.get(id);
+            return member != null && get(member);
+        }
+
+        void setSelected(String id, boolean selected) {
+            BooleanGroupValue.Member member = byId.get(id);
+            if (member != null) set(member, selected);
+        }
+
         void sync(Set<String> ids) {
-            List<BooleanGroupValue.Member> members = new ArrayList<>();
-            LinkedHashMap<String, Boolean> next = new LinkedHashMap<>();
+            List<BooleanGroupValue.Member> nextMembers = new ArrayList<>();
+            Set<String> present = new java.util.LinkedHashSet<>();
             for (BooleanGroupValue.Member member : members()) {
-                if (ids.contains(member.settingId())) {
-                    members.add(member);
-                    next.put(member.settingId(), configured(member));
-                }
+                if (!ids.contains(member.settingId())) continue;
+                present.add(member.settingId());
+                nextMembers.add(member);
             }
             for (String id : ids) {
-                if (!next.containsKey(id)) {
-                    members.add(BooleanGroupValue.Member.of(id, true));
-                    next.put(id, true);
-                }
+                if (present.add(id)) nextMembers.add(BooleanGroupValue.Member.of(id, true));
             }
-            replaceMembers(members, next);
+            boolean[] configured = new boolean[nextMembers.size()];
+            Map<String, BooleanGroupValue.Member> previous = new LinkedHashMap<>(byId);
+            for (int i = 0; i < nextMembers.size(); i++) {
+                BooleanGroupValue.Member member = nextMembers.get(i);
+                BooleanGroupValue.Member old = previous.get(member.settingId());
+                configured[i] = old != null ? configured(old) : member.defaultEnabled();
+            }
+            replaceMembers(nextMembers, configured);
+            rebuildIndex();
+        }
+
+        private void rebuildIndex() {
+            byId.clear();
+            for (BooleanGroupValue.Member member : members()) byId.put(member.settingId(), member);
         }
 
         @Override public LoadResult fromJson(Object json) {
             if (!(json instanceof Map<?, ?> map)) return LoadResult.ignored();
             List<BooleanGroupValue.Member> members = new ArrayList<>();
-            LinkedHashMap<String, Boolean> next = new LinkedHashMap<>();
+            List<Boolean> values = new ArrayList<>();
             for (var item : map.entrySet()) {
                 if (!(item.getKey() instanceof String key) || key.length() >= 160 || key.indexOf(':') <= 0) continue;
                 if (!(item.getValue() instanceof Boolean enabled)) {
                     return LoadResult.invalid(combatant.client.config.model.Reason.of("value.invalid_member", getName(), key));
                 }
                 members.add(BooleanGroupValue.Member.of(key, enabled));
-                next.put(key, enabled);
+                values.add(enabled);
             }
-            return replaceMembersOnLoad(members, next);
+            boolean[] configured = new boolean[values.size()];
+            for (int i = 0; i < values.size(); i++) configured[i] = values.get(i);
+            LoadResult result = replaceMembersOnLoad(members, configured);
+            rebuildIndex();
+            return result;
         }
     }
 

@@ -64,9 +64,12 @@ import combatant.client.util.combat.AttackUtil;
 public class AutoAttack extends Module {
 
     private static final int MAX_CPS = 20;
-    private static final String TOGGLE_HUMANIZE_MISS = "miss";
-    private static final String TOGGLE_HUMANIZE_SWING = "miss_swing";
-    private static final String TOGGLE_HUMANIZE_PAUSE = "pause";
+    private static final BooleanGroupValue.Member TOGGLE_HUMANIZE_MISS =
+            BooleanGroupValue.Member.of("miss", false);
+    private static final BooleanGroupValue.Member TOGGLE_HUMANIZE_SWING =
+            BooleanGroupValue.Member.of("miss_swing", false);
+    private static final BooleanGroupValue.Member TOGGLE_HUMANIZE_PAUSE =
+            BooleanGroupValue.Member.of("pause", false);
     private final Minecraft mc = Minecraft.getInstance();
     private final ModeValue mode =
             mode(
@@ -101,7 +104,7 @@ public class AutoAttack extends Module {
                     20
             ), () -> objective.get() != ObjectiveType.BLOCK && onItemUse.get() != UseMode.IGNORE);
     private final TargetFilterValue targetToggles =
-            visibleWhen(targetFilters("autoattack_toggles", "targets", targetFilterDefaults(), false),
+            visibleWhen(targetFilters("autoattack_toggles", "targets", targetFilterDefaults()),
             () -> objective.get() == ObjectiveType.ENEMY);
     private final BooleanGroupValue humanizeToggles =
             visibleWhen(group(
@@ -179,12 +182,18 @@ public class AutoAttack extends Module {
     private boolean wasUsingItem = false;
     private int lastSyncHandledAge = -1;
 
-    private static Map<TargetFilterFlag, Boolean> targetFilterDefaults() {
-        return Map.ofEntries(Map.entry(TargetFilterFlag.PLAYERS_ONLY, false), Map.entry(TargetFilterFlag.IGNORE_FRIENDS, true), Map.entry(TargetFilterFlag.IGNORE_STAFF, true), Map.entry(TargetFilterFlag.IGNORE_ENEMIES, false), Map.entry(TargetFilterFlag.IGNORE_MARKED, true), Map.entry(TargetFilterFlag.VISIBLE_ONLY, false));
+    private static TargetFilterValue.Builder targetFilterDefaults() {
+        return TargetFilterValue.builder(false)
+                .defaultTo(TargetFilterFlag.PLAYERS_ONLY, false)
+                .defaultTo(TargetFilterFlag.IGNORE_FRIENDS, true)
+                .defaultTo(TargetFilterFlag.IGNORE_STAFF, true)
+                .defaultTo(TargetFilterFlag.IGNORE_ENEMIES, false)
+                .defaultTo(TargetFilterFlag.IGNORE_MARKED, true)
+                .defaultTo(TargetFilterFlag.VISIBLE_ONLY, false);
     }
 
     private static List<BooleanGroupValue.Member> humanizeDefaults() {
-        return List.of(BooleanGroupValue.Member.of(TOGGLE_HUMANIZE_MISS, false), BooleanGroupValue.Member.of(TOGGLE_HUMANIZE_SWING, false), BooleanGroupValue.Member.of(TOGGLE_HUMANIZE_PAUSE, false));
+        return List.of(TOGGLE_HUMANIZE_MISS, TOGGLE_HUMANIZE_SWING, TOGGLE_HUMANIZE_PAUSE);
     }
 
     @Override

@@ -40,6 +40,10 @@ import java.util.*;
         category = ModuleCategory.MISC, subcategory = ModuleSubcategory.UTILITY,
         description = "module.pvpcooldowns.description")
 public class PvpCooldowns extends Module {
+    private static final BooleanGroupValue.Member SOURCE_CHAT = BooleanGroupValue.Member.of("chat", true);
+    private static final BooleanGroupValue.Member SOURCE_GAME_MESSAGE = BooleanGroupValue.Member.of("game_message", true);
+    private static final BooleanGroupValue.Member SOURCE_OVERLAY = BooleanGroupValue.Member.of("overlay", true);
+    private static final BooleanGroupValue.Member SOURCE_TAB = BooleanGroupValue.Member.of("tab", true);
 
     private static final long LOCAL_RULE_GRACE_MS = 10_000L;
 
@@ -66,56 +70,56 @@ public class PvpCooldowns extends Module {
             "chat_give_patterns",
             PickerMode.TEXT,
             PvpChatParser.defaultGivePatterns()
-    ), () -> sourceEnabled("chat") || sourceEnabled("game_message"));
+    ), () -> sourceEnabled(SOURCE_CHAT) || sourceEnabled(SOURCE_GAME_MESSAGE));
 
     private final SetValue chatReceivePatterns = visibleWhen(textList(
             "pvpcd_chat_receive_patterns",
             "chat_receive_patterns",
             PickerMode.TEXT,
             PvpChatParser.defaultReceivePatterns()
-    ), () -> sourceEnabled("chat") || sourceEnabled("game_message"));
+    ), () -> sourceEnabled(SOURCE_CHAT) || sourceEnabled(SOURCE_GAME_MESSAGE));
 
     private final SetValue chatActivePatterns = visibleWhen(textList(
             "pvpcd_chat_active_patterns",
             "chat_active_patterns",
             PickerMode.TEXT,
             PvpChatParser.defaultActivePatterns()
-    ), () -> sourceEnabled("chat") || sourceEnabled("game_message"));
+    ), () -> sourceEnabled(SOURCE_CHAT) || sourceEnabled(SOURCE_GAME_MESSAGE));
 
     private final SetValue chatExitPatterns = visibleWhen(textList(
             "pvpcd_chat_exit_patterns",
             "chat_exit_patterns",
             PickerMode.TEXT,
             PvpChatParser.defaultExitPatterns()
-    ), () -> sourceEnabled("chat") || sourceEnabled("game_message"));
+    ), () -> sourceEnabled(SOURCE_CHAT) || sourceEnabled(SOURCE_GAME_MESSAGE));
 
     private final SetValue overlayActivePatterns = visibleWhen(textList(
             "pvpcd_overlay_active_patterns",
             "overlay_active_patterns",
             PickerMode.TEXT,
             PvpOverlayParser.defaultActivePatterns()
-    ), () -> sourceEnabled("overlay"));
+    ), () -> sourceEnabled(SOURCE_OVERLAY));
 
     private final SetValue overlayExitPatterns = visibleWhen(textList(
             "pvpcd_overlay_exit_patterns",
             "overlay_exit_patterns",
             PickerMode.TEXT,
             PvpOverlayParser.defaultExitPatterns()
-    ), () -> sourceEnabled("overlay"));
+    ), () -> sourceEnabled(SOURCE_OVERLAY));
 
     private final SetValue tabActivePatterns = visibleWhen(textList(
             "pvpcd_tab_active_patterns",
             "tab_active_patterns",
             PickerMode.TEXT,
             PvpOverlayParser.defaultActivePatterns()
-    ), () -> sourceEnabled("tab"));
+    ), () -> sourceEnabled(SOURCE_TAB));
 
     private final SetValue tabExitPatterns = visibleWhen(textList(
             "pvpcd_tab_exit_patterns",
             "tab_exit_patterns",
             PickerMode.TEXT,
             PvpOverlayParser.defaultExitPatterns()
-    ), () -> sourceEnabled("tab"));
+    ), () -> sourceEnabled(SOURCE_TAB));
 
     /**
      * Off by default. Server-provided vanilla item cooldown packets must remain the primary flow.
@@ -136,7 +140,7 @@ public class PvpCooldowns extends Module {
     }
 
     private static List<BooleanGroupValue.Member> defaultStateSources() {
-        return List.of(BooleanGroupValue.Member.of("chat", true), BooleanGroupValue.Member.of("game_message", true), BooleanGroupValue.Member.of("overlay", true), BooleanGroupValue.Member.of("tab", true));
+        return List.of(SOURCE_CHAT, SOURCE_GAME_MESSAGE, SOURCE_OVERLAY, SOURCE_TAB);
     }
 
     private static Map<String, ItemCooldownRulesValue.Rule> defaultItemRules() {
@@ -293,19 +297,19 @@ public class PvpCooldowns extends Module {
     }
 
     public boolean shouldReadChatMessages() {
-        return isEnabled() && sourceEnabled("chat");
+        return isEnabled() && sourceEnabled(SOURCE_CHAT);
     }
 
     public boolean shouldReadGameMessages() {
-        return isEnabled() && sourceEnabled("game_message");
+        return isEnabled() && sourceEnabled(SOURCE_GAME_MESSAGE);
     }
 
     public boolean shouldReadOverlayMessages() {
-        return isEnabled() && sourceEnabled("overlay");
+        return isEnabled() && sourceEnabled(SOURCE_OVERLAY);
     }
 
     public boolean shouldReadTabText() {
-        return isEnabled() && sourceEnabled("tab");
+        return isEnabled() && sourceEnabled(SOURCE_TAB);
     }
 
     public Set<String> getChatGivePatterns() {
@@ -417,7 +421,7 @@ public class PvpCooldowns extends Module {
         );
     }
 
-    private boolean sourceEnabled(String key) {
+    private boolean sourceEnabled(BooleanGroupValue.Member key) {
         return stateSources.get(key);
     }
 }

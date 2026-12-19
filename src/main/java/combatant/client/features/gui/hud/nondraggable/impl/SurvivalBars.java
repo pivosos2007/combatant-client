@@ -57,6 +57,9 @@ import static combatant.client.features.theme.Theme.theme;
 
 @HudElementRegister(order = 50)
 public final class SurvivalBars extends AbstractHudElement {
+    private static final BooleanGroupValue.Member OPTION_HEALTH = BooleanGroupValue.Member.of("health", true);
+    private static final BooleanGroupValue.Member OPTION_ARMOR = BooleanGroupValue.Member.of("armor", true);
+    private static final BooleanGroupValue.Member OPTION_EQUIPMENT = BooleanGroupValue.Member.of("equipment", true);
     public static final SurvivalBars INSTANCE = new SurvivalBars();
     private static final float WIDTH = 88f;
     private static final float HEIGHT = 9f;
@@ -101,14 +104,14 @@ public final class SurvivalBars extends AbstractHudElement {
     private final NumberValue<Integer> textPadding =
             num("text_padding", 3, 1, 5);
     private final NumberValue<Integer> equipmentDurabilityThreshold =
-            visibleWhen(num("equipment_durability_threshold", 25, 0, 100), () -> this.sections.get("armor") && this.sections.get("equipment"));
+            visibleWhen(num("equipment_durability_threshold", 25, 0, 100), () -> this.sections.get(OPTION_ARMOR) && this.sections.get(OPTION_EQUIPMENT));
     private final NumberValue<Integer> equipmentHoldMs =
-            visibleWhen(num("equipment_hold_ms", 2500, 500, 8000), () -> this.sections.get("armor") && this.sections.get("equipment"));
+            visibleWhen(num("equipment_hold_ms", 2500, 500, 8000), () -> this.sections.get(OPTION_ARMOR) && this.sections.get(OPTION_EQUIPMENT));
 
     private static List<BooleanGroupValue.Member> sectionDefaults() {
-        return List.of(BooleanGroupValue.Member.of("health", true),
-                BooleanGroupValue.Member.of("armor", true),
-                BooleanGroupValue.Member.of("equipment", true));
+        return List.of(OPTION_HEALTH,
+                OPTION_ARMOR,
+                OPTION_EQUIPMENT);
     }
 
     private WeakReference<LocalPlayer> owner = new WeakReference<>(null);
@@ -135,11 +138,11 @@ public final class SurvivalBars extends AbstractHudElement {
     }
 
     public static boolean replacesHealth(Minecraft mc, LocalPlayer player) {
-        return active(mc, player) && INSTANCE.sections.get("health");
+        return active(mc, player) && INSTANCE.sections.get(OPTION_HEALTH);
     }
 
     public static boolean replacesArmor(Minecraft mc, LocalPlayer player) {
-        return active(mc, player) && INSTANCE.sections.get("armor");
+        return active(mc, player) && INSTANCE.sections.get(OPTION_ARMOR);
     }
 
     /** Anchor and row spacing are vanilla logical GUI units; draw commands use framebuffer units. */
@@ -157,7 +160,7 @@ public final class SurvivalBars extends AbstractHudElement {
         draw(context, snapshot, new Layout(left, bottom, armorY,
                         (float) mc.getWindow().getGuiScale()),
                 showHealth, showArmor,
-                health, absorption, armor, protection, thorns, sections.get("equipment") ? fold : 0f, healthPreview);
+                health, absorption, armor, protection, thorns, sections.get(OPTION_EQUIPMENT) ? fold : 0f, healthPreview);
     }
 
     private void update(LocalPlayer player, SurvivalHudSnapshot s) {
@@ -403,10 +406,10 @@ public final class SurvivalBars extends AbstractHudElement {
                 frame -> PreviewCatalog.Availability.READY, frame -> preview(), (canvas, s) -> {
                     float left = canvas.guiWidth() * 0.5f - 91f;
                     float y = canvas.guiHeight() - 39f;
-                    draw(canvas.renderer(), s, new Layout(left, y, y - (sections.get("health") ? ARMOR_HEIGHT : VANILLA_ROW_STEP), canvas.guiScale()),
-                            sections.get("health"), sections.get("armor"),
+                    draw(canvas.renderer(), s, new Layout(left, y, y - (sections.get(OPTION_HEALTH) ? ARMOR_HEIGHT : VANILLA_ROW_STEP), canvas.guiScale()),
+                            sections.get(OPTION_HEALTH), sections.get(OPTION_ARMOR),
                             s.health().baseRatio(), s.health().absorptionRatio(), s.armor().baseReduction(),
-                            s.armor().effectiveReduction(), Math.min(1f, s.armor().thornsLevel() / 12f), sections.get("equipment") ? 1f : 0f, new AppleSkinIntegration.HealthPreview(19f, 0.65f));
+                            s.armor().effectiveReduction(), Math.min(1f, s.armor().thornsLevel() / 12f), sections.get(OPTION_EQUIPMENT) ? 1f : 0f, new AppleSkinIntegration.HealthPreview(19f, 0.65f));
                 }, PreviewCatalog.PreviewSpace.FRAMEBUFFER);
     }
 }

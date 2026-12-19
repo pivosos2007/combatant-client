@@ -167,12 +167,12 @@ public final class SettingDef {
         return new SettingDef(Kind.PROTOCOL_HEURISTICS, value.getName(), value);
     }
 
-    public static SettingDef group(String id, FlagSetValue<?> value) {
-        return new SettingDef(Kind.GROUP, id, value);
+    public static SettingDef group(String id, OptionGroupValue value) {
+        return new SettingDef(Kind.GROUP, id, value.configValue());
     }
 
-    public static SettingDef group(FlagSetValue<?> value) {
-        return new SettingDef(Kind.GROUP, value.getName(), value);
+    public static SettingDef group(OptionGroupValue value) {
+        return group(value.configValue().getName(), value);
     }
 
     public static SettingDef bind(String id, KeyBindValue value, BindMode mode) {
@@ -205,7 +205,7 @@ public final class SettingDef {
         if (value instanceof ItemIdSetValue v) return textList(id, v);
         if (value instanceof SetValue v) return textList(id, v);
         if (value instanceof KeyBindValue v) return bind(id, v);
-        if (value instanceof FlagSetValue v) return group(id, v);
+        if (value instanceof OptionGroupValue v) return group(id, v);
         return null;
     }
 

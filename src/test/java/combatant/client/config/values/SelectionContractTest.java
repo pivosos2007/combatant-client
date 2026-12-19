@@ -28,35 +28,47 @@ class SelectionContractTest {
 
     @Test
     void flagSetBulkSetReturnsProhibitedAndGetIsUnmodifiable() {
-        TargetFilterValue filters = new TargetFilterValue("targets", Map.of(), true);
+        TargetFilterValue filters = new TargetFilterValue("targets", true);
 
-        assertThrows(UnsupportedOperationException.class, () -> filters.get().put("unknown", true));
-        assertThrows(UnsupportedOperationException.class, () -> filters.get().clear());
+        assertThrows(UnsupportedOperationException.class, () -> filters.get().states().clear());
+        assertFalse(filters.option(TargetFilterFlag.PLAYERS_ONLY).writable());
 
         // Single-member edit of fixed PLAYERS_ONLY is PROHIBITED
         MutationResult single = filters.set(TargetFilterFlag.PLAYERS_ONLY, false);
         assertEquals(MutationResult.Outcome.PROHIBITED, single.outcome());
 
-        // Whole-map bulk edit must return the same PROHIBITED outcome (not INVALID) and leave state untouched
-        Map<String, Boolean> bulkAttempt = filters.snapshotById();
-        bulkAttempt.put(TargetFilterFlag.PLAYERS_ONLY.settingId(), false);
-        MutationResult bulk = filters.set(bulkAttempt);
+        // Group mutation must return the same PROHIBITED outcome (not INVALID) and leave state untouched
+        MutationResult bulk = filters.applySelection(List.of(
+                new OptionGroupValue.OptionChange(filters.option(TargetFilterFlag.PLAYERS_ONLY), false)));
         assertEquals(MutationResult.Outcome.PROHIBITED, bulk.outcome());
         assertEquals(single.reason(), bulk.reason());
         assertTrue(filters.get(TargetFilterFlag.PLAYERS_ONLY));
-        ConfigValue<Map<String, Boolean>> model = filters;
+        ConfigValue<TargetFilterValue.Snapshot> model = filters;
         long revision = model.revision();
-        assertEquals(MutationResult.Outcome.PROHIBITED, model.mutate(bulkAttempt).outcome());
+        java.util.EnumSet<TargetFilterFlag> bad = java.util.EnumSet.noneOf(TargetFilterFlag.class);
+        for (TargetFilterFlag flag : TargetFilterFlag.values()) {
+            if (filters.configured(flag)) bad.add(flag);
+        }
+        bad.remove(TargetFilterFlag.PLAYERS_ONLY);
+        MutationResult bulkSnapshot = model.mutate(new TargetFilterValue.Snapshot(bad, true));
+        assertEquals(MutationResult.Outcome.PROHIBITED, bulkSnapshot.outcome());
+        assertEquals(single.reason(), bulkSnapshot.reason());
         assertTrue(filters.configured(TargetFilterFlag.PLAYERS_ONLY));
-
-        // Unknown interactive member ID is rejected
-        Map<String, Boolean> unknownAttempt = filters.snapshotById();
-        unknownAttempt.put("nonexistent_flag", true);
-        assertEquals(MutationResult.Outcome.INVALID, filters.set(unknownAttempt).outcome());
-        assertEquals(MutationResult.Outcome.INVALID, model.mutate(unknownAttempt).outcome());
         assertEquals(revision, model.revision());
 
-        assertEquals(MutationResult.Outcome.APPLIED, model.mutate(Map.of("visible_only", true)).outcome());
+        // Unknown/foreign interactive member handle is rejected
+        TargetFilterValue other = new TargetFilterValue("other", false);
+        MutationResult foreign = filters.applySelection(List.of(
+                new OptionGroupValue.OptionChange(other.option(TargetFilterFlag.VISIBLE_ONLY), true)));
+        assertEquals(MutationResult.Outcome.INVALID, foreign.outcome());
+        assertEquals(revision, model.revision());
+
+        java.util.EnumSet<TargetFilterFlag> next = java.util.EnumSet.noneOf(TargetFilterFlag.class);
+        for (TargetFilterFlag flag : TargetFilterFlag.values()) {
+            if (filters.configured(flag)) next.add(flag);
+        }
+        next.add(TargetFilterFlag.VISIBLE_ONLY);
+        assertEquals(MutationResult.Outcome.APPLIED, model.mutate(new TargetFilterValue.Snapshot(next, true)).outcome());
         assertTrue(filters.configured(TargetFilterFlag.VISIBLE_ONLY));
         assertEquals(revision + 1, model.revision());
     }
@@ -104,10 +116,12 @@ class SelectionContractTest {
                 () -> new BooleanGroupValue("blank", List.of(BooleanGroupValue.Member.of(" ", true))));
         assertThrows(IllegalArgumentException.class,
                 () -> new BooleanGroupValue("null", java.util.Arrays.asList(a, null)));
-        assertThrows(IllegalArgumentException.class,
-                () -> new BooleanGroupValue("override", List.of(a), Map.of(BooleanGroupValue.Member.of("b", true), false)));
+        assertThrows(NullPointerException.class,
+                () -> TargetFilterValue.builder("override", false).defaultTo(null, true));
 
-        TargetFilterValue fixed = new TargetFilterValue("fixed", Map.of(TargetFilterFlag.PLAYERS_ONLY, false), true);
+        TargetFilterValue fixed = TargetFilterValue.builder("fixed", true)
+                .defaultTo(TargetFilterFlag.PLAYERS_ONLY, false)
+                .build();
         assertFalse(fixed.configured(TargetFilterFlag.PLAYERS_ONLY));
         assertTrue(fixed.get(TargetFilterFlag.PLAYERS_ONLY));
         assertEquals(MutationResult.Outcome.APPLIED, fixed.set(TargetFilterFlag.PLAYERS_ONLY, true).outcome());
@@ -375,19 +389,26 @@ class SelectionContractTest {
     }
 
     @Test
-    void flagSetUnknownKeyIsNotWritableAndUnknownMemberReasonOrderIsConsistent() {
-        TargetFilterValue filters = new TargetFilterValue("targets", Map.of(), true);
-        assertFalse(filters.isOptionWritable("nonexistent_flag"));
-        assertFalse(filters.isOptionWritable(null));
-        assertFalse(filters.isOptionWritable(TargetFilterFlag.PLAYERS_ONLY.settingId()));
-        assertTrue(filters.isOptionWritable(TargetFilterFlag.VISIBLE_ONLY.settingId()));
+    void flagSetUnknownKeyIsNotWritableAndForeignMemberReasonOrderIsConsistent() {
+        TargetFilterValue filters = new TargetFilterValue("targets", true);
+        assertFalse(filters.option(TargetFilterFlag.PLAYERS_ONLY).writable());
+        assertFalse(filters.option(TargetFilterFlag.MOBS_ONLY).writable());
+        assertTrue(filters.option(TargetFilterFlag.VISIBLE_ONLY).writable());
 
-        Map<String, Boolean> bulk = filters.snapshotById();
-        bulk.put("nonexistent_flag", true);
-        MutationResult res = filters.set(bulk);
+        TargetFilterValue foreign = new TargetFilterValue("foreign", false);
+        MutationResult res = filters.applySelection(List.of(
+                new OptionGroupValue.OptionChange(foreign.option(TargetFilterFlag.VISIBLE_ONLY), true)));
         assertEquals(MutationResult.Outcome.INVALID, res.outcome());
-        assertEquals("value.unknown_member", res.reason().code());
-        assertEquals(List.of("targets", "nonexistent_flag"), res.reason().args());
+        assertEquals("value.invalid_member", res.reason().code());
+        assertEquals(List.of("targets", TargetFilterFlag.VISIBLE_ONLY.settingId()), res.reason().args());
+
+        LoadResult unknown = filters.fromJson(Map.of("nonexistent_flag", true));
+        assertEquals(LoadResult.Status.UNCHANGED, unknown.status());
+        assertFalse(filters.configured(TargetFilterFlag.VISIBLE_ONLY));
+        LoadResult malformed = filters.fromJson(Map.of("visible_only", "yes"));
+        assertEquals(LoadResult.Status.INVALID, malformed.status());
+        assertEquals("value.invalid_member", malformed.reason().code());
+        assertEquals(List.of("targets", "visible_only"), malformed.reason().args());
     }
 
     @Test

@@ -45,6 +45,12 @@ import combatant.client.util.text.ChatNameUtil;
 @ModuleInfo(id = "definetarget", displayName = "DefineTarget", aliases = {"clickfriend"}, category = ModuleCategory.MISC, subcategory = ModuleSubcategory.UTILITY,
         description = "module.definetarget.description")
 public class DefineTarget extends Module {
+    private static final BooleanGroupValue.Member OPTION_FRIENDS = BooleanGroupValue.Member.of("friends", true);
+    private static final BooleanGroupValue.Member OPTION_STAFF = BooleanGroupValue.Member.of("staff", true);
+    private static final BooleanGroupValue.Member OPTION_ENEMIES = BooleanGroupValue.Member.of("enemies", false);
+    private static final BooleanGroupValue.Member OPTION_ENTITIES = BooleanGroupValue.Member.of("entities", true);
+    private static final BooleanGroupValue.Member OPTION_BEDWARS_SELF = BooleanGroupValue.Member.of("bedwars_self", true);
+    private static final BooleanGroupValue.Member OPTION_BEDWARS_ENEMY = BooleanGroupValue.Member.of("bedwars_enemy", false);
 
     private static final String SETTING_MODE = "mode";
     private static final String SETTING_BLOCK_DAMAGE_TO = "block_damage_to";
@@ -66,8 +72,8 @@ public class DefineTarget extends Module {
             "enemy",
             "staff"
     );
-    private final BooleanGroupValue blockCategories = group("defineTargetBlockCategories", SETTING_BLOCK_DAMAGE_TO, List.of(BooleanGroupValue.Member.of("friends", true), BooleanGroupValue.Member.of("staff", true), BooleanGroupValue.Member.of("enemies", false), BooleanGroupValue.Member.of("entities", true)));
-    private final BooleanGroupValue bedwarsBlockCategories = visibleWhen(group("defineTargetBedwarsBlockCategories", SETTING_BLOCK_DAMAGE_TO_BEDWARS, List.of(BooleanGroupValue.Member.of("bedwars_self", true), BooleanGroupValue.Member.of("bedwars_enemy", false))), bedwarsRelations::get);
+    private final BooleanGroupValue blockCategories = group("defineTargetBlockCategories", SETTING_BLOCK_DAMAGE_TO, List.of(OPTION_FRIENDS, OPTION_STAFF, OPTION_ENEMIES, OPTION_ENTITIES));
+    private final BooleanGroupValue bedwarsBlockCategories = visibleWhen(group("defineTargetBedwarsBlockCategories", SETTING_BLOCK_DAMAGE_TO_BEDWARS, List.of(OPTION_BEDWARS_SELF, OPTION_BEDWARS_ENEMY)), bedwarsRelations::get);
 
     private long lastBlockToast;
 
@@ -85,11 +91,11 @@ public class DefineTarget extends Module {
                     CategoryType type = CategoryRules.determine(name);
 
                     boolean block = switch (type) {
-                        case FRIEND -> blockCategories.get("friends");
-                        case STAFF -> blockCategories.get("staff");
-                        case ENEMY -> blockCategories.get("enemies");
-                        case BEDWARS_SELF -> bedwarsRelations.get() && bedwarsBlockCategories.get("bedwars_self");
-                        case BEDWARS_ENEMY -> bedwarsRelations.get() && bedwarsBlockCategories.get("bedwars_enemy");
+                        case FRIEND -> blockCategories.get(OPTION_FRIENDS);
+                        case STAFF -> blockCategories.get(OPTION_STAFF);
+                        case ENEMY -> blockCategories.get(OPTION_ENEMIES);
+                        case BEDWARS_SELF -> bedwarsRelations.get() && bedwarsBlockCategories.get(OPTION_BEDWARS_SELF);
+                        case BEDWARS_ENEMY -> bedwarsRelations.get() && bedwarsBlockCategories.get(OPTION_BEDWARS_ENEMY);
                         default -> false;
                     };
 
@@ -98,7 +104,7 @@ public class DefineTarget extends Module {
                         return InteractionResult.FAIL;
                     }
                 }
-                boolean blockEntities = blockCategories.get("entities");
+                boolean blockEntities = blockCategories.get(OPTION_ENTITIES);
                 if (blockEntities) {
                     var id = BuiltInRegistries.ENTITY_TYPE.getKey(target.getType());
                     if (id != null && EntityFilters.get().isMarkedEntity(id.toString())) {

@@ -7,11 +7,13 @@
 
 package combatant.client.compat.sodiumextra;
 
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.util.logging.DebugLog;
 import net.fabricmc.loader.api.FabricLoader;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.HashMap;
 import java.util.Map;
 
 /**
@@ -57,9 +59,9 @@ public final class SodiumExtraNoRenderCompat {
      * booleans. NoRender=true maps to SodiumExtra render=false.
      */
     public static void syncMigratedOptions(
-            Map<String, Boolean> world,
-            Map<String, Boolean> entities,
-            Map<String, Boolean> particles
+            OptionGroupValue world,
+            OptionGroupValue entities,
+            OptionGroupValue particles
     ) {
         Bridge current = resolveBridge();
         if (current == null || !current.usable()) {
@@ -124,8 +126,11 @@ public final class SodiumExtraNoRenderCompat {
                 .orElse("<not loaded>");
     }
 
-    private static boolean hidden(Map<String, Boolean> values, String key) {
-        return values != null && Boolean.TRUE.equals(values.get(key));
+    private static Map<String, Boolean> hiddenSnapshot(OptionGroupValue group) {
+        if (group == null) return Map.of();
+        Map<String, Boolean> values = new HashMap<>();
+        for (var option : group.options()) values.put(option.id(), option.selected());
+        return values;
     }
 
     private static final class Bridge {
@@ -153,6 +158,10 @@ public final class SodiumExtraNoRenderCompat {
         private final Field rainSplash;
         private final Field blockBreak;
         private final Field blockBreaking;
+
+        private static boolean hidden(Map<String, Boolean> values, String key) {
+            return values != null && Boolean.TRUE.equals(values.get(key));
+        }
 
         private boolean usable = true;
         private boolean overrideActive;
@@ -272,13 +281,16 @@ public final class SodiumExtraNoRenderCompat {
         }
 
         synchronized void sync(
-                Map<String, Boolean> world,
-                Map<String, Boolean> entities,
-                Map<String, Boolean> particles
+                OptionGroupValue worldGroup,
+                OptionGroupValue entitiesGroup,
+                OptionGroupValue particlesGroup
         ) {
             if (!usable) return;
 
             try {
+                Map<String, Boolean> world = hiddenSnapshot(worldGroup);
+                Map<String, Boolean> entities = hiddenSnapshot(entitiesGroup);
+                Map<String, Boolean> particles = hiddenSnapshot(particlesGroup);
                 RuntimeOptions options = resolveOptions();
                 if (!overrideActive) {
                     snapshot = Snapshot.capture(this, options);

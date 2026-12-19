@@ -67,9 +67,9 @@ public class ReimaginedVisual extends Module implements PostProcessPass, PostPro
     }
 
     private static final String SETTING_EFFECTS = "effects";
-    private static final String EFFECT_SHADER_SKY = "shader_sky";
-    private static final String EFFECT_DEPTH_OF_FIELD = "depth_of_field";
-    private static final String EFFECT_PROCEDURAL_RAIN = "procedural_rain";
+    private static final BooleanGroupValue.Member EFFECT_SHADER_SKY = BooleanGroupValue.Member.of("shader_sky", true);
+    private static final BooleanGroupValue.Member EFFECT_DEPTH_OF_FIELD = BooleanGroupValue.Member.of("depth_of_field", false);
+    private static final BooleanGroupValue.Member EFFECT_PROCEDURAL_RAIN = BooleanGroupValue.Member.of("procedural_rain", false);
     private static final String SETTING_RAIN_DENSITY = "procedural_rain_density";
     private static final String SETTING_RAIN_DISTANCE = "procedural_rain_distance";
     private static final String SETTING_DREAM_CLOUDS = "dream_clouds";
@@ -333,7 +333,7 @@ public class ReimaginedVisual extends Module implements PostProcessPass, PostPro
     private boolean dofComputeSupported = true;
 
     private static List<BooleanGroupValue.Member> createDefaultEffects() {
-        return List.of(BooleanGroupValue.Member.of(EFFECT_SHADER_SKY, true), BooleanGroupValue.Member.of(EFFECT_DEPTH_OF_FIELD, false), BooleanGroupValue.Member.of(EFFECT_PROCEDURAL_RAIN, false));
+        return List.of(EFFECT_SHADER_SKY, EFFECT_DEPTH_OF_FIELD, EFFECT_PROCEDURAL_RAIN);
     }
 
     private static ReimaginedVisual module() {
@@ -688,7 +688,7 @@ public class ReimaginedVisual extends Module implements PostProcessPass, PostPro
         return isEffectSelected(EFFECT_DEPTH_OF_FIELD);
     }
 
-    private boolean isEffectSelected(String effect) {
+    private boolean isEffectSelected(BooleanGroupValue.Member effect) {
         return effects.get(effect);
     }
 

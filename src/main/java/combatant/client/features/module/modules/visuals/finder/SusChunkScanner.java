@@ -46,6 +46,7 @@ public final class SusChunkScanner {
     private static final int MAX_COLUMN = 40;
 
     private final NumberValue<Integer> sensitivity;
+    private static final EnumMap<Signal, BooleanGroupValue.Member> OPTIONS = buildOptions();
     private final BooleanGroupValue signals;
 
     public SusChunkScanner(NumberValue<Integer> sensitivity, BooleanGroupValue signals) {
@@ -53,26 +54,34 @@ public final class SusChunkScanner {
         this.signals = signals;
     }
 
-    public static List<BooleanGroupValue.Member> defaultSignals() {
-        List<BooleanGroupValue.Member> defaults = new ArrayList<>();
+    private static EnumMap<Signal, BooleanGroupValue.Member> buildOptions() {
+        EnumMap<Signal, BooleanGroupValue.Member> options = new EnumMap<>(Signal.class);
         for (Signal signal : Signal.values()) {
-            defaults.add(BooleanGroupValue.Member.of(signal.id, signal != Signal.GLOW));
+            options.put(signal, BooleanGroupValue.Member.of(signal.id, signal != Signal.GLOW));
         }
-        return defaults;
+        return options;
+    }
+
+    public static List<BooleanGroupValue.Member> defaultSignals() {
+        return List.copyOf(OPTIONS.values());
+    }
+
+    private boolean enabled(Signal signal) {
+        return signals.get(OPTIONS.get(signal));
     }
 
     public String signature() {
         StringBuilder signature = new StringBuilder().append(sensitivity.get()).append('|');
         for (Signal signal : Signal.values()) {
-            signature.append(signals.get(signal.id) ? '1' : '0');
+            signature.append(enabled(signal) ? '1' : '0');
         }
         return signature.toString();
     }
 
     public Scored analyze(ClientLevel level, LevelChunk chunk) {
         Tally tally = new Tally();
-        if (signals.get(Signal.AMETHYST.id)) countHiddenAmethyst(level, chunk, tally);
-        if (signals.get(Signal.GLOW.id)) countGlow(level, chunk, tally);
+        if (enabled(Signal.AMETHYST)) countHiddenAmethyst(level, chunk, tally);
+        if (enabled(Signal.GLOW)) countGlow(level, chunk, tally);
         countGrowth(level, chunk, tally);
 
         double score = tally.score();
@@ -106,7 +115,7 @@ public final class SusChunkScanner {
 
     private void inspectPlant(ClientLevel level, BlockPos pos, BlockState state, Tally tally) {
         Block block = state.getBlock();
-        if ((block == Blocks.KELP || block == Blocks.KELP_PLANT) && signals.get(Signal.KELP.id)) {
+        if ((block == Blocks.KELP || block == Blocks.KELP_PLANT) && enabled(Signal.KELP)) {
             // Measure from the top of each column only, so a column counts once.
             if (isAny(level.getBlockState(pos.above()), Blocks.KELP, Blocks.KELP_PLANT)) return;
             int height = column(level, pos, Direction.DOWN, Blocks.KELP, Blocks.KELP_PLANT);
@@ -114,17 +123,17 @@ public final class SusChunkScanner {
                     && state.hasProperty(BlockStateProperties.AGE_25)
                     && state.getValue(BlockStateProperties.AGE_25) == 25;
             if ((maxAge && height >= 8) || height >= 14) tally.add(Signal.KELP, pos);
-        } else if (block == Blocks.BAMBOO && signals.get(Signal.BAMBOO.id)) {
+        } else if (block == Blocks.BAMBOO && enabled(Signal.BAMBOO)) {
             if (level.getBlockState(pos.below()).is(Blocks.BAMBOO)) return;
             if (column(level, pos, Direction.UP, Blocks.BAMBOO) >= 12) tally.add(Signal.BAMBOO, pos);
-        } else if (block == Blocks.SWEET_BERRY_BUSH && signals.get(Signal.BERRIES.id)) {
+        } else if (block == Blocks.SWEET_BERRY_BUSH && enabled(Signal.BERRIES)) {
             if (state.hasProperty(BlockStateProperties.AGE_3) && state.getValue(BlockStateProperties.AGE_3) == 3) {
                 tally.add(Signal.BERRIES, pos);
             }
-        } else if (block == Blocks.VINE && signals.get(Signal.VINES.id)) {
+        } else if (block == Blocks.VINE && enabled(Signal.VINES)) {
             if (level.getBlockState(pos.above()).is(Blocks.VINE)) return;
             if (column(level, pos, Direction.DOWN, Blocks.VINE) >= 7) tally.add(Signal.VINES, pos);
-        } else if (block == Blocks.POINTED_DRIPSTONE && signals.get(Signal.DRIPSTONE.id)) {
+        } else if (block == Blocks.POINTED_DRIPSTONE && enabled(Signal.DRIPSTONE)) {
             if (level.getBlockState(pos.above()).is(Blocks.POINTED_DRIPSTONE)
                     || !level.getBlockState(pos.below()).is(Blocks.POINTED_DRIPSTONE)) return;
             if (column(level, pos, Direction.DOWN, Blocks.POINTED_DRIPSTONE) >= 5) tally.add(Signal.DRIPSTONE, pos);

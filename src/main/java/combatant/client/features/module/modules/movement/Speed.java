@@ -46,13 +46,17 @@ import java.util.Map;
         category = ModuleCategory.MOVEMENT, subcategory = ModuleSubcategory.RAGE,
         description = "module.speed.description")
 public final class Speed extends Module {
+    private static final BooleanGroupValue.Member OPTION_PEARL = BooleanGroupValue.Member.of("pearl", true);
+    private static final BooleanGroupValue.Member OPTION_CHORUS = BooleanGroupValue.Member.of("chorus", true);
+    private static final BooleanGroupValue.Member OPTION_COMMAND = BooleanGroupValue.Member.of("command", true);
+    private static final BooleanGroupValue.Member OPTION_GENERIC = BooleanGroupValue.Member.of("generic", true);
     @CommonSetting("mode")
 
     private final EnumValue<Mode> mode = enumSetting("mode", "mode", Mode.VULCAN_297, Mode.values());
     private boolean lastOnGround = true;
     private int airTicks;
     private final Vulcan297ImpulseController vulcanImpulse = new Vulcan297ImpulseController();
-    private final BooleanGroupValue vulcanSources = visibleWhen(group("speedVulcan297Sources", "vulcan297_sources", List.of(BooleanGroupValue.Member.of("pearl", true), BooleanGroupValue.Member.of("chorus", true), BooleanGroupValue.Member.of("command", true), BooleanGroupValue.Member.of("generic", true))),
+    private final BooleanGroupValue vulcanSources = visibleWhen(group("speedVulcan297Sources", "vulcan297_sources", List.of(OPTION_PEARL, OPTION_CHORUS, OPTION_COMMAND, OPTION_GENERIC)),
             () -> mode.get() == Mode.VULCAN_297);
     private long lastTeleportSequence;
     private LocalPlayer trackedPlayer;
@@ -213,10 +217,10 @@ public final class Speed extends Module {
         lastTeleportSequence = applied.sequence();
         if (player.tickCount < applied.tick() || player.tickCount - applied.tick() > 3) return;
         Vulcan297ImpulseController.Source source = switch (applied.kind()) {
-            case PEARL -> vulcanSources.get("pearl") ? Vulcan297ImpulseController.Source.PEARL : null;
-            case CHORUS -> vulcanSources.get("chorus") ? Vulcan297ImpulseController.Source.CHORUS : null;
-            case COMMAND -> vulcanSources.get("command") ? Vulcan297ImpulseController.Source.TELEPORT : null;
-            case GENERIC -> vulcanSources.get("generic") ? Vulcan297ImpulseController.Source.TELEPORT : null;
+            case PEARL -> vulcanSources.get(OPTION_PEARL) ? Vulcan297ImpulseController.Source.PEARL : null;
+            case CHORUS -> vulcanSources.get(OPTION_CHORUS) ? Vulcan297ImpulseController.Source.CHORUS : null;
+            case COMMAND -> vulcanSources.get(OPTION_COMMAND) ? Vulcan297ImpulseController.Source.TELEPORT : null;
+            case GENERIC -> vulcanSources.get(OPTION_GENERIC) ? Vulcan297ImpulseController.Source.TELEPORT : null;
             case CORRECTION -> null;
         };
         if (source == null) {

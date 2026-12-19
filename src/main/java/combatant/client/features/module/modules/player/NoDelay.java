@@ -83,6 +83,11 @@ import java.util.Map;
         category = ModuleCategory.PLAYER, subcategory = ModuleSubcategory.EXPLOIT,
         description = "module.nodelay.description")
 public final class NoDelay extends Module {
+    private static final BooleanGroupValue.Member OPTION_TOOLS = BooleanGroupValue.Member.of("Tools", true);
+    private static final BooleanGroupValue.Member OPTION_BUCKETS = BooleanGroupValue.Member.of("Buckets", true);
+    private static final BooleanGroupValue.Member OPTION_ARMOR_STANDS = BooleanGroupValue.Member.of("Armor Stands", true);
+    private static final BooleanGroupValue.Member OPTION_ITEM_FRAMES = BooleanGroupValue.Member.of("Item Frames", true);
+    private static final BooleanGroupValue.Member OPTION_SPAWN_EGGS = BooleanGroupValue.Member.of("Spawn Eggs", true);
 
     private static final String SETTING_TYPES = "types";
     private static final String SETTING_USE_DELAY = "use_delay";
@@ -96,14 +101,14 @@ public final class NoDelay extends Module {
     private static final String SETTING_ACCURATE_PLACEMENT = "accurate_placement";
     private static final String SETTING_ACCURATE_ITEMS = "accurate_items";
 
-    private static final String TYPE_JUMP = "Jump";
-    private static final String TYPE_RIGHT_CLICK = "Right Click";
-    private static final String TYPE_BLOCK_PLACE = "Block Place";
-    private static final String TYPE_BREAK_COOLDOWN = "Break CoolDown";
-    private static final String TYPE_FAST_BREAK = "Fast Break";
-    private static final String TYPE_FAST_THROW = "Fast throw";
-    private static final String TYPE_FAST_INTERACT = "Fast interact";
-    private static final String TYPE_SHIELD_COOLDOWN = "Shield Cooldown";
+    private static final BooleanGroupValue.Member TYPE_JUMP = BooleanGroupValue.Member.of("Jump", true);
+    private static final BooleanGroupValue.Member TYPE_RIGHT_CLICK = BooleanGroupValue.Member.of("Right Click", true);
+    private static final BooleanGroupValue.Member TYPE_BLOCK_PLACE = BooleanGroupValue.Member.of("Block Place", false);
+    private static final BooleanGroupValue.Member TYPE_BREAK_COOLDOWN = BooleanGroupValue.Member.of("Break CoolDown", true);
+    private static final BooleanGroupValue.Member TYPE_FAST_BREAK = BooleanGroupValue.Member.of("Fast Break", true);
+    private static final BooleanGroupValue.Member TYPE_FAST_THROW = BooleanGroupValue.Member.of("Fast throw", true);
+    private static final BooleanGroupValue.Member TYPE_FAST_INTERACT = BooleanGroupValue.Member.of("Fast interact", true);
+    private static final BooleanGroupValue.Member TYPE_SHIELD_COOLDOWN = BooleanGroupValue.Member.of("Shield Cooldown", true);
 
     private final combatant.client.config.values.ActionBind toggleAccuratePlacementBind =
             action("toggle_accurate_placement", "NONE");
@@ -159,11 +164,11 @@ public final class NoDelay extends Module {
     private boolean observedAccurate = true;
 
     private static List<BooleanGroupValue.Member> defaultTypes() {
-        return List.of(BooleanGroupValue.Member.of(TYPE_JUMP, true), BooleanGroupValue.Member.of(TYPE_RIGHT_CLICK, true), BooleanGroupValue.Member.of(TYPE_BLOCK_PLACE, false), BooleanGroupValue.Member.of(TYPE_BREAK_COOLDOWN, true), BooleanGroupValue.Member.of(TYPE_FAST_BREAK, true), BooleanGroupValue.Member.of(TYPE_FAST_THROW, true), BooleanGroupValue.Member.of(TYPE_FAST_INTERACT, true), BooleanGroupValue.Member.of(TYPE_SHIELD_COOLDOWN, true));
+        return List.of(TYPE_JUMP, TYPE_RIGHT_CLICK, TYPE_BLOCK_PLACE, TYPE_BREAK_COOLDOWN, TYPE_FAST_BREAK, TYPE_FAST_THROW, TYPE_FAST_INTERACT, TYPE_SHIELD_COOLDOWN);
     }
 
     private static List<BooleanGroupValue.Member> defaultAccurateItems() {
-        return List.of(BooleanGroupValue.Member.of("Tools", true), BooleanGroupValue.Member.of("Buckets", true), BooleanGroupValue.Member.of("Armor Stands", true), BooleanGroupValue.Member.of("Item Frames", true), BooleanGroupValue.Member.of("Spawn Eggs", true));
+        return List.of(OPTION_TOOLS, OPTION_BUCKETS, OPTION_ARMOR_STANDS, OPTION_ITEM_FRAMES, OPTION_SPAWN_EGGS);
     }
 
     @Override
@@ -452,11 +457,11 @@ public final class NoDelay extends Module {
         if (stack.isEmpty()) return false;
         Item item = stack.getItem();
         return item instanceof BlockItem
-                || (accurateItems.get("Tools") && (stack.has(DataComponents.BLOCK_TRANSFORMER) || item instanceof FlintAndSteelItem))
-                || (accurateItems.get("Buckets") && item instanceof BucketItem)
-                || (accurateItems.get("Armor Stands") && item instanceof ArmorStandItem)
-                || (accurateItems.get("Item Frames") && item instanceof ItemFrameItem)
-                || (accurateItems.get("Spawn Eggs") && item instanceof SpawnEggItem);
+                || (accurateItems.get(OPTION_TOOLS) && (stack.has(DataComponents.BLOCK_TRANSFORMER) || item instanceof FlintAndSteelItem))
+                || (accurateItems.get(OPTION_BUCKETS) && item instanceof BucketItem)
+                || (accurateItems.get(OPTION_ARMOR_STANDS) && item instanceof ArmorStandItem)
+                || (accurateItems.get(OPTION_ITEM_FRAMES) && item instanceof ItemFrameItem)
+                || (accurateItems.get(OPTION_SPAWN_EGGS) && item instanceof SpawnEggItem);
     }
 
     private InteractionHand placementHand() {
@@ -652,7 +657,7 @@ public final class NoDelay extends Module {
         vulcanBreakTiming.reset();
     }
 
-    private boolean effType(String type) {
+    private boolean effType(BooleanGroupValue.Member type) {
         return types.get(type);
     }
 

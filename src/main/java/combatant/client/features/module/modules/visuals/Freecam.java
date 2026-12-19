@@ -36,12 +36,17 @@ import java.util.Map;
 @ModuleInfo(id = "freecam", displayName = "Freecam", aliases = {"camera", "spectator"}, category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.COSMETIC,
         description = "module.freecam.description")
 public class Freecam extends Module {
+    private static final BooleanGroupValue.Member OPTION_FREEZE_PLAYER = BooleanGroupValue.Member.of("Freeze player", true);
+    private static final BooleanGroupValue.Member OPTION_ALLOW_INTERACT = BooleanGroupValue.Member.of("Allow interact", false);
+    private static final BooleanGroupValue.Member OPTION_RENDER_HAND = BooleanGroupValue.Member.of("Render hand", false);
+    private static final BooleanGroupValue.Member OPTION_DISABLE_ON_DAMAGE = BooleanGroupValue.Member.of("Disable on damage", true);
+    private static final BooleanGroupValue.Member OPTION_USE_FULLBRIGHT = BooleanGroupValue.Member.of("Use FullBright", false);
 
     private static final String SETTING_TOGGLES = "toggles";
     private static final String SETTING_HORIZONTAL_SPEED = "horizontal_speed";
     private static final String SETTING_VERTICAL_SPEED = "vertical_speed";
     private static final String SETTING_TOGGLE_INPUT = "toggle_input";
-    private final BooleanGroupValue toggles = group("freecamToggles", SETTING_TOGGLES, List.of(BooleanGroupValue.Member.of("Freeze player", true), BooleanGroupValue.Member.of("Allow interact", false), BooleanGroupValue.Member.of("Render hand", false), BooleanGroupValue.Member.of("Disable on damage", true), BooleanGroupValue.Member.of("Use FullBright", false)));
+    private final BooleanGroupValue toggles = group("freecamToggles", SETTING_TOGGLES, List.of(OPTION_FREEZE_PLAYER, OPTION_ALLOW_INTERACT, OPTION_RENDER_HAND, OPTION_DISABLE_ON_DAMAGE, OPTION_USE_FULLBRIGHT));
     private final NumberValue<Double> horizontalSpeed =
             num("horizontalSpeed", SETTING_HORIZONTAL_SPEED, 0.8, 0.1, 5.0);
     private final NumberValue<Double> verticalSpeed =
@@ -130,7 +135,7 @@ public class Freecam extends Module {
     }
 
     public boolean freezePlayer() {
-        return isEnabled() && toggles.get("Freeze player");
+        return isEnabled() && toggles.get(OPTION_FREEZE_PLAYER);
     }
 
     @EventHandler
@@ -139,19 +144,19 @@ public class Freecam extends Module {
     }
 
     public boolean allowInteract() {
-        return isEnabled() && toggles.get("Allow interact");
+        return isEnabled() && toggles.get(OPTION_ALLOW_INTERACT);
     }
 
     public boolean renderHand() {
-        return toggles.get("Render hand");
+        return toggles.get(OPTION_RENDER_HAND);
     }
 
     public boolean disableOnDamage() {
-        return toggles.get("Disable on damage");
+        return toggles.get(OPTION_DISABLE_ON_DAMAGE);
     }
 
     public boolean useFullBright() {
-        return isEnabled() && toggles.get("Use FullBright");
+        return isEnabled() && toggles.get(OPTION_USE_FULLBRIGHT);
     }
 
     @EventHandler

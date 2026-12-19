@@ -79,6 +79,15 @@ import org.joml.Vector3f;
         description = "module.predictions.description")
 @HudPlacement(HudAnchor.BEFORE_MISC_OVERLAYS)
 public class Predictions extends Module implements WorldRenderContributions.Contributor, HudRenderContributions.Contributor, HudRenderContributions.Foreground {
+    private static final BooleanGroupValue.Member OPTION_ARROW = BooleanGroupValue.Member.of("arrow", true);
+    private static final BooleanGroupValue.Member OPTION_TRIDENT = BooleanGroupValue.Member.of("trident", true);
+    private static final BooleanGroupValue.Member OPTION_FIREBALL = BooleanGroupValue.Member.of("fireball", true);
+    private static final BooleanGroupValue.Member OPTION_WIND_CHARGE = BooleanGroupValue.Member.of("wind_charge", true);
+    private static final BooleanGroupValue.Member OPTION_FIREWORK = BooleanGroupValue.Member.of("firework", true);
+    private static final BooleanGroupValue.Member OPTION_SNOWBALL = BooleanGroupValue.Member.of("snowball", true);
+    private static final BooleanGroupValue.Member OPTION_EGG = BooleanGroupValue.Member.of("egg", true);
+    private static final BooleanGroupValue.Member OPTION_POTION_SPLASH = BooleanGroupValue.Member.of("potion_splash", true);
+    private static final BooleanGroupValue.Member OPTION_POTION_LINGERING = BooleanGroupValue.Member.of("potion_lingering", true);
     private static final String SETTING_LINE_COLOR = "line_color";
     private static final String SETTING_PEARL_CUSTOM_COLOR = "pearl_custom_color";
     private static final String SETTING_PEARL_COLOR = "pearl_color";
@@ -170,7 +179,7 @@ public class Predictions extends Module implements WorldRenderContributions.Cont
     private final BooleanValue tntTimerValue = bool("pred_tnt_timer", SETTING_TNT_TIMER, true);
     private final RGBColorValue tntColorValue =
             visibleWhen(colorNoAlpha("pred_tnt_color", SETTING_TNT_COLOR, "#FF5555"), tntTimerValue::get);
-    private final BooleanGroupValue kindToggles = group("pred_kind_toggles", SETTING_PROJECTILES, List.of(BooleanGroupValue.Member.of("arrow", true), BooleanGroupValue.Member.of("trident", true), BooleanGroupValue.Member.of("fireball", true), BooleanGroupValue.Member.of("wind_charge", true), BooleanGroupValue.Member.of("firework", true), BooleanGroupValue.Member.of("snowball", true), BooleanGroupValue.Member.of("egg", true), BooleanGroupValue.Member.of("potion_splash", true), BooleanGroupValue.Member.of("potion_lingering", true)));
+    private final BooleanGroupValue kindToggles = group("pred_kind_toggles", SETTING_PROJECTILES, List.of(OPTION_ARROW, OPTION_TRIDENT, OPTION_FIREBALL, OPTION_WIND_CHARGE, OPTION_FIREWORK, OPTION_SNOWBALL, OPTION_EGG, OPTION_POTION_SPLASH, OPTION_POTION_LINGERING));
 
     private ItemStack tntTimerIcon = ItemStack.EMPTY;
     private final List<TimerPlate> timerPlates = new ArrayList<>();
@@ -638,45 +647,45 @@ public class Predictions extends Module implements WorldRenderContributions.Cont
 
             switch (e) {
                 case ThrownTrident trident -> {
-                    if (isKindDisabled("trident")) continue;
+                    if (isKindDisabled(OPTION_TRIDENT)) continue;
                     if (trident.isNoPhysics() || isInGround(trident)) continue;
                     TrajectoryResult res = simulateEntity(trident, Kind.TRIDENT, tickDelta);
                     if (res != null) out.add(res);
                     processed++;
                 }
                 case AbstractArrow arrow -> {
-                    if (isKindDisabled("arrow")) continue;
+                    if (isKindDisabled(OPTION_ARROW)) continue;
                     if (arrow.isNoPhysics() || isInGround(arrow)) continue;
                     TrajectoryResult res = simulateEntity(arrow, Kind.ARROW, tickDelta);
                     if (res != null) out.add(res);
                     processed++;
                 }
                 case Fireball fireball -> {
-                    if (isKindDisabled("fireball")) continue;
+                    if (isKindDisabled(OPTION_FIREBALL)) continue;
                     TrajectoryResult res = simulateEntity(fireball, Kind.FIREBALL, tickDelta);
                     if (res != null) out.add(res);
                     processed++;
                 }
                 case WindCharge windCharge -> {
-                    if (isKindDisabled("wind_charge")) continue;
+                    if (isKindDisabled(OPTION_WIND_CHARGE)) continue;
                     TrajectoryResult res = simulateEntity(windCharge, Kind.WIND_CHARGE, tickDelta);
                     if (res != null) out.add(res);
                     processed++;
                 }
                 case FireworkRocketEntity firework -> {
-                    if (isKindDisabled("firework")) continue;
+                    if (isKindDisabled(OPTION_FIREWORK)) continue;
                     TrajectoryResult res = simulateEntity(firework, Kind.FIREWORK, tickDelta);
                     if (res != null) out.add(res);
                     processed++;
                 }
                 case Snowball snowball -> {
-                    if (isKindDisabled("snowball")) continue;
+                    if (isKindDisabled(OPTION_SNOWBALL)) continue;
                     TrajectoryResult res = simulateEntity(snowball, Kind.SNOWBALL, tickDelta);
                     if (res != null) out.add(res);
                     processed++;
                 }
                 case ThrownEgg egg -> {
-                    if (isKindDisabled("egg")) continue;
+                    if (isKindDisabled(OPTION_EGG)) continue;
                     TrajectoryResult res = simulateEntity(egg, Kind.EGG, tickDelta);
                     if (res != null) out.add(res);
                     processed++;
@@ -684,8 +693,8 @@ public class Predictions extends Module implements WorldRenderContributions.Cont
                 case AbstractThrownPotion potion -> {
                     boolean lingering = potion.getItem().is(Items.LINGERING_POTION);
                     boolean splash = potion.getItem().is(Items.SPLASH_POTION) || !lingering;
-                    if (lingering && isKindDisabled("potion_lingering")) continue;
-                    if (splash && isKindDisabled("potion_splash")) continue;
+                    if (lingering && isKindDisabled(OPTION_POTION_LINGERING)) continue;
+                    if (splash && isKindDisabled(OPTION_POTION_SPLASH)) continue;
                     Kind kind = lingering ? Kind.POTION_LINGERING : Kind.POTION_SPLASH;
                     TrajectoryResult res = simulateEntity(potion, kind, tickDelta);
                     if (res != null) out.add(res);
@@ -1082,7 +1091,7 @@ public class Predictions extends Module implements WorldRenderContributions.Cont
                 || stack.is(Items.WIND_CHARGE);
     }
 
-    private boolean isKindDisabled(String key) {
+    private boolean isKindDisabled(BooleanGroupValue.Member key) {
         // Ender pearls are always shown; caller must skip check for them.
         return !kindToggles.get(key);
     }

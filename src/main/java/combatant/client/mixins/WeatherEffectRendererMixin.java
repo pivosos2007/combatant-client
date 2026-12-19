@@ -44,7 +44,7 @@ public abstract class WeatherEffectRendererMixin {
     @Inject(method = "render(Lnet/minecraft/client/renderer/state/level/WeatherRenderState;Lcom/mojang/renderpearl/api/commands/RenderPass;)V", at = @At("HEAD"), cancellable = true)
     private void combatant$noRenderWeather(WeatherRenderState state, RenderPass renderPass, CallbackInfo ci) {
         NoRender noRender = Modules.get(NoRender.class);
-        if (noRender != null && noRender.offWorld("weather")) {
+        if (noRender != null && noRender.offWorld(NoRender.OPTION_WEATHER)) {
             ci.cancel();
         }
     }

@@ -47,12 +47,12 @@ import combatant.client.util.pvp.opponents.TotemPopCounter;
         description = "module.ktleave.description")
 public final class KTLeave extends Module {
     private static final String ACTION_LEAVE = "leave";
-    private static final String CONDITION_LOW_HEALTH = "low_health";
-    private static final String CONDITION_NO_TOTEMS = "no_totems";
-    private static final String CONDITION_NEARBY_CRYSTAL = "nearby_crystal";
-    private static final String CONDITION_STAFF = "staff";
-    private static final String CONDITION_NEARBY_PLAYER = "nearby_player";
-    private static final String CONDITION_TOTEM_POPS = "totem_pops";
+    private static final BooleanGroupValue.Member CONDITION_LOW_HEALTH = BooleanGroupValue.Member.of("low_health", true);
+    private static final BooleanGroupValue.Member CONDITION_NO_TOTEMS = BooleanGroupValue.Member.of("no_totems", false);
+    private static final BooleanGroupValue.Member CONDITION_NEARBY_CRYSTAL = BooleanGroupValue.Member.of("nearby_crystal", false);
+    private static final BooleanGroupValue.Member CONDITION_STAFF = BooleanGroupValue.Member.of("staff", false);
+    private static final BooleanGroupValue.Member CONDITION_NEARBY_PLAYER = BooleanGroupValue.Member.of("nearby_player", false);
+    private static final BooleanGroupValue.Member CONDITION_TOTEM_POPS = BooleanGroupValue.Member.of("totem_pops", false);
 
     private final BooleanGroupValue conditions = group("ktLeaveConditions", "conditions", defaultConditions());
     @CommonSetting({"player.health_threshold", "pause_health", "health_threshold"}) private final NumberValue<Integer> hpThreshold = visibleWhen(num(
@@ -353,12 +353,12 @@ public final class KTLeave extends Module {
 
     private static List<BooleanGroupValue.Member> defaultConditions() {
         return List.of(
-                BooleanGroupValue.Member.of(CONDITION_LOW_HEALTH, true),
-                BooleanGroupValue.Member.of(CONDITION_NO_TOTEMS, false),
-                BooleanGroupValue.Member.of(CONDITION_NEARBY_CRYSTAL, false),
-                BooleanGroupValue.Member.of(CONDITION_STAFF, false),
-                BooleanGroupValue.Member.of(CONDITION_NEARBY_PLAYER, false),
-                BooleanGroupValue.Member.of(CONDITION_TOTEM_POPS, false));
+                CONDITION_LOW_HEALTH,
+                CONDITION_NO_TOTEMS,
+                CONDITION_NEARBY_CRYSTAL,
+                CONDITION_STAFF,
+                CONDITION_NEARBY_PLAYER,
+                CONDITION_TOTEM_POPS);
     }
 
     private record TriggerState(

@@ -87,22 +87,22 @@ public final class Velocity extends Module {
     private static final double VULCAN_297_PROTECTED_VERTICAL = 0.6;
     private static final int VULCAN_297_WIND_BURST_PENDING_TICKS = 8;
     private static final int VULCAN_297_WIND_BURST_PROTECT_TICKS = 12;
-    private static final String VULCAN_EXEMPT_LIQUID = "liquid";
-    private static final String VULCAN_EXEMPT_FROZEN = "frozen";
-    private static final String VULCAN_EXEMPT_FALL_DAMAGE = "fall_damage";
-    private static final String VULCAN_EXEMPT_WEB = "web";
-    private static final String VULCAN_EXEMPT_VOID = "void";
-    private static final String VULCAN_EXEMPT_SLOW_FALLING = "slow_falling";
-    private static final String VULCAN_EXEMPT_TRAPDOOR = "trapdoor";
-    private static final String VULCAN_EXEMPT_SOUL_SAND = "soul_sand";
-    private static final String VULCAN_EXEMPT_SLIME = "slime";
-    private static final String VULCAN_EXEMPT_FLIGHT = "flight";
-    private static final String VULCAN_EXEMPT_VEHICLE = "vehicle";
-    private static final String VULCAN_EXEMPT_ELYTRA = "elytra";
-    private static final String VULCAN_EXEMPT_FENCE = "fence";
-    private static final String VULCAN_EXEMPT_WALL = "wall";
-    private static final String VULCAN_EXEMPT_SWEET_BERRIES = "sweet_berries";
-    private static final String VULCAN_EXEMPT_NETHERITE_ARMOR = "netherite_armor";
+    private static final BooleanGroupValue.Member VULCAN_EXEMPT_LIQUID = BooleanGroupValue.Member.of("liquid", true);
+    private static final BooleanGroupValue.Member VULCAN_EXEMPT_FROZEN = BooleanGroupValue.Member.of("frozen", true);
+    private static final BooleanGroupValue.Member VULCAN_EXEMPT_FALL_DAMAGE = BooleanGroupValue.Member.of("fall_damage", true);
+    private static final BooleanGroupValue.Member VULCAN_EXEMPT_WEB = BooleanGroupValue.Member.of("web", true);
+    private static final BooleanGroupValue.Member VULCAN_EXEMPT_VOID = BooleanGroupValue.Member.of("void", true);
+    private static final BooleanGroupValue.Member VULCAN_EXEMPT_SLOW_FALLING = BooleanGroupValue.Member.of("slow_falling", true);
+    private static final BooleanGroupValue.Member VULCAN_EXEMPT_TRAPDOOR = BooleanGroupValue.Member.of("trapdoor", true);
+    private static final BooleanGroupValue.Member VULCAN_EXEMPT_SOUL_SAND = BooleanGroupValue.Member.of("soul_sand", true);
+    private static final BooleanGroupValue.Member VULCAN_EXEMPT_SLIME = BooleanGroupValue.Member.of("slime", true);
+    private static final BooleanGroupValue.Member VULCAN_EXEMPT_FLIGHT = BooleanGroupValue.Member.of("flight", true);
+    private static final BooleanGroupValue.Member VULCAN_EXEMPT_VEHICLE = BooleanGroupValue.Member.of("vehicle", true);
+    private static final BooleanGroupValue.Member VULCAN_EXEMPT_ELYTRA = BooleanGroupValue.Member.of("elytra", true);
+    private static final BooleanGroupValue.Member VULCAN_EXEMPT_FENCE = BooleanGroupValue.Member.of("fence", true);
+    private static final BooleanGroupValue.Member VULCAN_EXEMPT_WALL = BooleanGroupValue.Member.of("wall", true);
+    private static final BooleanGroupValue.Member VULCAN_EXEMPT_SWEET_BERRIES = BooleanGroupValue.Member.of("sweet_berries", true);
+    private static final BooleanGroupValue.Member VULCAN_EXEMPT_NETHERITE_ARMOR = BooleanGroupValue.Member.of("netherite_armor", true);
     private final Minecraft mc = Minecraft.getInstance();
     @CommonSetting({"velocity_mode", "mode"}) private final EnumValue<Mode> mode =
             enumSetting("velocityMode", "velocity_mode", Mode.MODIFY, Mode.values());
@@ -179,7 +179,7 @@ public final class Velocity extends Module {
     private static final int GRIM_2371_MAX_DELAY_TICKS = 5;
 
     private static List<BooleanGroupValue.Member> vulcan297ExemptDefaults() {
-        return List.of(BooleanGroupValue.Member.of(VULCAN_EXEMPT_LIQUID, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_FROZEN, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_FALL_DAMAGE, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_WEB, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_VOID, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_SLOW_FALLING, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_TRAPDOOR, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_SOUL_SAND, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_SLIME, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_FLIGHT, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_VEHICLE, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_ELYTRA, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_FENCE, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_WALL, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_SWEET_BERRIES, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_NETHERITE_ARMOR, true));
+        return List.of(VULCAN_EXEMPT_LIQUID, VULCAN_EXEMPT_FROZEN, VULCAN_EXEMPT_FALL_DAMAGE, VULCAN_EXEMPT_WEB, VULCAN_EXEMPT_VOID, VULCAN_EXEMPT_SLOW_FALLING, VULCAN_EXEMPT_TRAPDOOR, VULCAN_EXEMPT_SOUL_SAND, VULCAN_EXEMPT_SLIME, VULCAN_EXEMPT_FLIGHT, VULCAN_EXEMPT_VEHICLE, VULCAN_EXEMPT_ELYTRA, VULCAN_EXEMPT_FENCE, VULCAN_EXEMPT_WALL, VULCAN_EXEMPT_SWEET_BERRIES, VULCAN_EXEMPT_NETHERITE_ARMOR);
     }
 
     @Override

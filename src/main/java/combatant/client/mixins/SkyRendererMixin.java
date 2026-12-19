@@ -47,38 +47,38 @@ public abstract class SkyRendererMixin {
     }
 
 @Unique
-    private static boolean combatant$noRenderOff(String key) {
+    private static boolean combatant$noRenderOff(combatant.client.config.values.BooleanGroupValue.Member option) {
         NoRender noRender = Modules.get(NoRender.class);
-        return noRender != null && noRender.offWorld(key);
+        return noRender != null && noRender.offWorld(option);
     }
 
     @Inject(method = "renderSkyDisc", at = @At("HEAD"), cancellable = true)
     private void combatant$noRenderSkyDisc(RenderPass pass, Vector3fc color, CallbackInfo ci) {
-        if (combatant$noRenderOff("sky")) ci.cancel();
+        if (combatant$noRenderOff(NoRender.OPTION_SKY)) ci.cancel();
     }
 
     @Inject(method = "renderEndSky", at = @At("HEAD"), cancellable = true)
     private void combatant$noRenderEndSky(RenderPass pass, CallbackInfo ci) {
-        if (combatant$noRenderOff("sky")) ci.cancel();
+        if (combatant$noRenderOff(NoRender.OPTION_SKY)) ci.cancel();
     }
 
     @Inject(method = "renderSun", at = @At("HEAD"), cancellable = true)
     private void combatant$noRenderSun(RenderPass pass, float alpha, PoseStack poseStack, CallbackInfo ci) {
-        if (combatant$noRenderOff("sun")) ci.cancel();
+        if (combatant$noRenderOff(NoRender.OPTION_SUN)) ci.cancel();
     }
 
     @Inject(method = "renderMoon", at = @At("HEAD"), cancellable = true)
     private void combatant$noRenderMoon(RenderPass pass, MoonPhase moonPhase, float alpha, PoseStack poseStack, CallbackInfo ci) {
-        if (combatant$noRenderOff("moon")) ci.cancel();
+        if (combatant$noRenderOff(NoRender.OPTION_MOON)) ci.cancel();
     }
 
     @Inject(method = "renderStars", at = @At("HEAD"), cancellable = true)
     private void combatant$noRenderStars(RenderPass pass, float alpha, PoseStack poseStack, CallbackInfo ci) {
-        if (combatant$noRenderOff("stars")) ci.cancel();
+        if (combatant$noRenderOff(NoRender.OPTION_STARS)) ci.cancel();
     }
 
     @Inject(method = "renderSunriseAndSunset", at = @At("HEAD"), cancellable = true)
     private void combatant$noRenderSunrise(RenderPass pass, PoseStack poseStack, float angle, Vector4fc color, CallbackInfo ci) {
-        if (combatant$noRenderOff("sun")) ci.cancel();
+        if (combatant$noRenderOff(NoRender.OPTION_SUN)) ci.cancel();
     }
 }

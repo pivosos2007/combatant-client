@@ -45,11 +45,11 @@ import combatant.client.util.combat.AttackUtil;
         description = "module.antiafk.description")
 public final class AntiAFK extends Module {
 
-    private static final String ACTION_JUMP = "jump";
-    private static final String ACTION_SWING = "swing";
-    private static final String ACTION_LOOK = "look";
-    private static final String ACTION_STRAFE = "strafe";
-    private static final String ACTION_SNEAK = "sneak";
+    private static final BooleanGroupValue.Member ACTION_JUMP = BooleanGroupValue.Member.of("jump", true);
+    private static final BooleanGroupValue.Member ACTION_SWING = BooleanGroupValue.Member.of("swing", true);
+    private static final BooleanGroupValue.Member ACTION_LOOK = BooleanGroupValue.Member.of("look", true);
+    private static final BooleanGroupValue.Member ACTION_STRAFE = BooleanGroupValue.Member.of("strafe", false);
+    private static final BooleanGroupValue.Member ACTION_SNEAK = BooleanGroupValue.Member.of("sneak", false);
     private static final int SNEAK_TICKS = 3;
 
     private final Minecraft mc = Minecraft.getInstance();
@@ -168,6 +168,6 @@ public final class AntiAFK extends Module {
     }
 
     private static List<BooleanGroupValue.Member> defaultActions() {
-        return List.of(BooleanGroupValue.Member.of(ACTION_JUMP, true), BooleanGroupValue.Member.of(ACTION_SWING, true), BooleanGroupValue.Member.of(ACTION_LOOK, true), BooleanGroupValue.Member.of(ACTION_STRAFE, false), BooleanGroupValue.Member.of(ACTION_SNEAK, false));
+        return List.of(ACTION_JUMP, ACTION_SWING, ACTION_LOOK, ACTION_STRAFE, ACTION_SNEAK);
     }
 }

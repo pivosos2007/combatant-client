@@ -1186,7 +1186,7 @@ enum UnifiedSettingRenderer {
         for (GroupSetting.OptionLayout opt : ui.optionLayouts) {
             float ox = x + opt.x();
             float oy = y + opt.y();
-            boolean active = setting.value().get(opt.getId());
+            boolean active = opt.option().selected();
             boolean hover = UnifiedSettingsSkin.inside(mx, my, ox - m(2f, 2f), oy - m(1f, 1f), opt.w() + m(4f, 4f), m(16f, 8f));
             float hoverAnim = ScalarInterpolation.lerpClampedNativePrecision(ui.hoverAnims.getOrDefault(opt.getId(), 0f), hover ? 1f : 0f, 0.20f);
             float activeAnim = ScalarInterpolation.lerpClampedNativePrecision(ui.selectAnims.getOrDefault(opt.getId(), active ? 1f : 0f), active ? 1f : 0f, 0.22f);
@@ -1214,13 +1214,13 @@ enum UnifiedSettingRenderer {
             return;
         }
         for (GroupSetting.OptionLayout opt : ui.optionLayouts) {
-            if (!setting.isOptionVisible(opt.getId())) continue;
+            if (!setting.isOptionVisible(opt.option())) continue;
             float ox = ui.baseX + opt.x();
             float oy = ui.baseY + opt.y();
             if (!UnifiedSettingsSkin.inside(mx, my, ox - m(2f, 2f), oy - m(1f, 1f), opt.w() + m(4f, 4f), m(16f, 8f)))
                 continue;
-            if (!setting.toggleOption(opt.getId())) return;
-            GuiSound.booleanFeedback(setting.value().get(opt.getId()));
+            if (!setting.toggleOption(opt.option())) return;
+            GuiSound.booleanFeedback(opt.option().selected());
             if (setting.getParent() != null) setting.getParent().saveConfig();
             return;
         }
@@ -1276,9 +1276,9 @@ enum UnifiedSettingRenderer {
 
         int selectedCount = 0;
         int visibleCount = 0;
-        for (String id : setting.visibleOptionIds()) {
+        for (var option : setting.visibleOptions()) {
             visibleCount++;
-            if (setting.value().get(id)) selectedCount++;
+            if (option.selected()) selectedCount++;
         }
 
         float actionW = UnifiedSettingsSkin.modernMetric(30.8f, 29f);
@@ -1347,8 +1347,8 @@ enum UnifiedSettingRenderer {
 
     private static String groupSummary(GroupSetting setting, TextRenderer font, float size, float maxW) {
         java.util.List<String> selected = new java.util.ArrayList<>();
-        for (String id : setting.visibleOptionIds()) {
-            if (setting.value().get(id)) selected.add(setting.getOptionDisplayName(id));
+        for (var option : setting.visibleOptions()) {
+            if (option.selected()) selected.add(setting.getOptionDisplayName(option.id()));
         }
         if (selected.isEmpty()) return "None";
         for (int count = selected.size(); count >= 1; count--) {
@@ -1362,7 +1362,7 @@ enum UnifiedSettingRenderer {
     private static void layoutGroup(GroupSetting setting) {
         GroupSetting.UiState ui = setting.ui();
         float width = ui.baseW > 0f ? ui.baseW : m(160f, 115f);
-        java.util.List<String> visible = setting.visibleOptionIds();
+        java.util.List<combatant.client.config.values.OptionGroupValue.OptionHandle> visible = setting.visibleOptions();
         int count = visible.size();
         int optionsHash = visible.hashCode();
         if (Float.isFinite(ui.lastLayoutW) && Math.abs(ui.lastLayoutW - width) <= 0.5f
@@ -1375,14 +1375,15 @@ enum UnifiedSettingRenderer {
         float maxW = Math.max(1f, width - m(10f, 10f));
         float offsetX = 0f, offsetY = 0f;
         Set<String> alive = new HashSet<>();
-        for (String id : visible) {
+        for (var option : visible) {
+            String id = option.id();
             String label = setting.getOptionDisplayName(id);
             float tw = UnifiedSettingsSkin.textWidth(font, label, size) + m(13f, 9f);
             if (offsetX + tw >= maxW && offsetX > 0f) {
                 offsetX = 0f;
                 offsetY += m(16f, 8f);
             }
-            ui.optionLayouts.add(new GroupSetting.OptionLayout(id, label, m(8f, 8f) + offsetX, m(27f, 10.7f) + offsetY, tw));
+            ui.optionLayouts.add(new GroupSetting.OptionLayout(option, label, m(8f, 8f) + offsetX, m(27f, 10.7f) + offsetY, tw));
             offsetX += tw;
             alive.add(id);
         }
@@ -3844,7 +3845,7 @@ enum UnifiedSettingRenderer {
 
     private static void renderGroupOverlay(GroupSetting setting, SettingOverlayHost host, float mx, float my, float reveal) {
         GroupSetting.UiState ui = setting.ui();
-        java.util.List<String> visible = setting.visibleOptionIds();
+        java.util.List<combatant.client.config.values.OptionGroupValue.OptionHandle> visible = setting.visibleOptions();
         float itemH = UnifiedSettingsSkin.popupItemHeight();
         float pad = UnifiedSettingsSkin.modernMetric(4.4f, 4f);
         float desiredH = Math.max(itemH + pad * 2f, visible.size() * itemH + pad * 2f);
@@ -3874,11 +3875,12 @@ enum UnifiedSettingRenderer {
         float textPad = UnifiedSettingsSkin.modernMetric(11f, 10f);
         float check = UnifiedSettingsSkin.modernMetric(15.4f, 14f);
         int index = 0;
-        for (String id : visible) {
+        for (var option : visible) {
+            String id = option.id();
             float iy = contentY + index * itemH - ui.popupScroll;
             index++;
             if (iy + itemH < contentY || iy > contentY + contentH) continue;
-            boolean selected = setting.value().get(id);
+            boolean selected = option.selected();
             boolean hover = UnifiedSettingsSkin.inside(mx, my, px + pad, iy, pw - pad * 2f, itemH);
             if (hover) SystemCursor.set(SystemCursor.CursorType.HAND);
             float dt = FastFps.frameTiming().frameDeltaSeconds();
@@ -4209,12 +4211,12 @@ enum UnifiedSettingRenderer {
         if (button != combatant.client.input.InputKeys.MOUSE_LEFT) return true;
         GroupSetting.UiState ui = setting.ui();
         float itemH = UnifiedSettingsSkin.popupItemHeight();
-        java.util.List<String> visible = setting.visibleOptionIds();
+        java.util.List<combatant.client.config.values.OptionGroupValue.OptionHandle> visible = setting.visibleOptions();
         int index = (int) Math.floor((my - ui.popupContentY + ui.popupScroll) / Math.max(1f, itemH));
         if (index < 0 || index >= visible.size()) return true;
-        String id = visible.get(index);
-        if (!setting.toggleOption(id)) return true;
-        GuiSound.booleanFeedback(setting.value().get(id));
+        var option = visible.get(index);
+        if (!setting.toggleOption(option)) return true;
+        GuiSound.booleanFeedback(option.selected());
         if (setting.getParent() != null) setting.getParent().saveConfig();
         return true; // multi-select stays open
     }

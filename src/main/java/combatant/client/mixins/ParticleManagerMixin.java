@@ -37,7 +37,7 @@ public class ParticleManagerMixin {
         StatusEffectHeuristics.handle(parameters, x, y, z);
 
         NoRender noRender = Modules.get(NoRender.class);
-        if (noRender != null && noRender.offParticle("all_particles")) {
+        if (noRender != null && noRender.offParticle(NoRender.OPTION_ALL_PARTICLES)) {
             cir.setReturnValue(null);
         }
     }

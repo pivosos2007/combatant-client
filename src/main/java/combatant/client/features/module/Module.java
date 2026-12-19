@@ -523,14 +523,12 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
     }
 
     protected final TargetFilterValue targetFilters(String configName, String settingId, boolean fixedPlayersOnly) {
-        TargetFilterValue value = new TargetFilterValue(configName, Map.of(), fixedPlayersOnly);
-        declare(value, SettingDef.group(settingId, value).common("target"));
-        return value;
+        return targetFilters(configName, settingId, TargetFilterValue.builder(fixedPlayersOnly));
     }
 
     protected final TargetFilterValue targetFilters(String configName, String settingId,
-            Map<TargetFilterFlag, Boolean> overrides, boolean fixedPlayersOnly) {
-        TargetFilterValue value = new TargetFilterValue(configName, overrides, fixedPlayersOnly);
+            TargetFilterValue.Builder defaults) {
+        TargetFilterValue value = defaults.build(configName);
         declare(value, SettingDef.group(settingId, value).common("target"));
         return value;
     }

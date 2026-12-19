@@ -55,6 +55,10 @@ import net.minecraft.world.phys.shapes.VoxelShape;
         category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.COSMETIC,
         description = "module.jumpcircles.description")
 public class JumpCircles extends Module implements WorldRenderContributions.PostEffects, WorldRenderContributions.PostEffectOverlay {
+    private static final BooleanGroupValue.Member OPTION_WARP = BooleanGroupValue.Member.of("warp", true);
+    private static final BooleanGroupValue.Member OPTION_GLOW = BooleanGroupValue.Member.of("glow", true);
+    private static final BooleanGroupValue.Member OPTION_TINT = BooleanGroupValue.Member.of("tint", true);
+    private static final BooleanGroupValue.Member OPTION_SPARKS = BooleanGroupValue.Member.of("sparks", true);
     private static final int MAX_CIRCLES = 64;
     private final Minecraft mc = Minecraft.getInstance();
     private final EnumValue<CircleMode> mode =
@@ -101,11 +105,13 @@ public class JumpCircles extends Module implements WorldRenderContributions.Post
             num("jumpCirclesRippleThickness", "ripple_thickness", 0.6f, 0.3f, 0.8f), this::isRippleMode);
     private final NumberValue<Float> rippleSaturation = visibleWhen(
             num("jumpCirclesRippleSaturation", "ripple_saturation", 1.0f, -1.0f, 1.0f), this::isRippleMode);
-    private final BooleanGroupValue rippleEffects = visibleWhen(group("ripple_effects", "ripple_effects", List.of(BooleanGroupValue.Member.of("warp", true), BooleanGroupValue.Member.of("glow", true), BooleanGroupValue.Member.of("tint", true)))
-            .legacyKeysById(Map.of("warp", "jumpCirclesRippleWarp", "glow", "jumpCirclesRippleGlow", "tint", "jumpCirclesRippleTint")), this::isRippleMode);
+    private final BooleanGroupValue rippleEffects = visibleWhen(group("ripple_effects", "ripple_effects", List.of(OPTION_WARP, OPTION_GLOW, OPTION_TINT))
+            .legacyKey(OPTION_WARP, "jumpCirclesRippleWarp")
+            .legacyKey(OPTION_GLOW, "jumpCirclesRippleGlow")
+            .legacyKey(OPTION_TINT, "jumpCirclesRippleTint"), this::isRippleMode);
     private final NumberValue<Float> rippleWarpStrength = visibleWhen(
             num("jumpCirclesRippleWarpStrength", "ripple_warp_strength", 0.9f, 0.1f, 2.0f),
-            () -> isRippleMode() && rippleEffects.get("warp"));
+            () -> isRippleMode() && rippleEffects.get(OPTION_WARP));
     private final NumberValue<Float> rippleChromatic = visibleWhen(
             num("jumpCirclesRippleChromatic", "ripple_chromatic", 0.0f, 0.0f, 1.0f), this::isRippleMode);
     private final NumberValue<Float> rippleGlowHeight = visibleWhen(
@@ -118,7 +124,7 @@ public class JumpCircles extends Module implements WorldRenderContributions.Post
             num("jumpCirclesRippleGlowAlpha", "ripple_glow_alpha", 0.80f, 0.20f, 0.80f), this::hasRippleGlow);
     private final NumberValue<Float> rippleTintStrength = visibleWhen(
             num("jumpCirclesRippleTintStrength", "ripple_tint_strength", 1.0f, 0.0f, 1.0f),
-            () -> isRippleMode() && rippleEffects.get("tint"));
+            () -> isRippleMode() && rippleEffects.get(OPTION_TINT));
     private final NumberValue<Integer> riftLifetime = visibleWhen(
             num("jumpCirclesRiftLifetime", "rift_lifetime", 1950, 500, 5000), this::isRiftMode);
     private final NumberValue<Float> riftSize = visibleWhen(
@@ -129,8 +135,9 @@ public class JumpCircles extends Module implements WorldRenderContributions.Post
             num("jumpCirclesRiftChaos", "rift_chaos", 1.0f, 0.3f, 2.0f), this::isRiftMode);
     private final NumberValue<Float> riftWidth = visibleWhen(
             num("jumpCirclesRiftWidth", "rift_width", 1.0f, 0.5f, 2.0f), this::isRiftMode);
-    private final BooleanGroupValue riftEffects = visibleWhen(group("rift_effects", "rift_effects", List.of(BooleanGroupValue.Member.of("glow", true), BooleanGroupValue.Member.of("sparks", true)))
-            .legacyKeysById(Map.of("glow", "jumpCirclesRiftGlow", "sparks", "jumpCirclesRiftSparks")), this::isRiftMode);
+    private final BooleanGroupValue riftEffects = visibleWhen(group("rift_effects", "rift_effects", List.of(OPTION_GLOW, OPTION_SPARKS))
+            .legacyKey(OPTION_GLOW, "jumpCirclesRiftGlow")
+            .legacyKey(OPTION_SPARKS, "jumpCirclesRiftSparks"), this::isRiftMode);
     private final NumberValue<Float> riftGlowStrength = visibleWhen(
             num("jumpCirclesRiftGlowStrength", "rift_glow_strength", 1.0f, 0.1f, 2.5f), this::hasRiftGlow);
     private final NumberValue<Float> riftGlowHeight = visibleWhen(
@@ -291,9 +298,9 @@ public class JumpCircles extends Module implements WorldRenderContributions.Post
         float footprint = rippleSize.get() * 0.75f;
         float width = Math.max(0.15f, footprint * rippleThickness.get() * 0.5f);
         var settings = new DistortionRippleBatch.Settings(
-                rippleEffects.get("warp") ? rippleWarpStrength.get() * 0.01f : 0.0f,
-                1.0f + rippleSaturation.get(), rippleEffects.get("tint") ? rippleTintStrength.get() : 0.0f,
-                rippleEffects.get("glow") ? rippleGlowHeight.get() * 1.6f : 0.0f,
+                rippleEffects.get(OPTION_WARP) ? rippleWarpStrength.get() * 0.01f : 0.0f,
+                1.0f + rippleSaturation.get(), rippleEffects.get(OPTION_TINT) ? rippleTintStrength.get() : 0.0f,
+                rippleEffects.get(OPTION_GLOW) ? rippleGlowHeight.get() * 1.6f : 0.0f,
                 rippleGlowWidth.get(), rippleGlowTint.get(), rippleGlowAlpha.get(),
                 rippleChromatic.get(), depthTest.get());
         List<DistortionRippleBatch.Ripple> ripples = new ArrayList<>(DistortionRippleBatch.MAX_RIPPLES);
@@ -325,10 +332,10 @@ public class JumpCircles extends Module implements WorldRenderContributions.Post
     private void submitRifts() {
         float radius = riftSize.get() * 0.75f;
         float extent = RiftGeometry.extent(radius, riftChaos.get(), riftWidth.get());
-        float height = riftEffects.get("glow") ? radius * riftGlowHeight.get() * 1.2f : 0.0f;
+        float height = riftEffects.get(OPTION_GLOW) ? radius * riftGlowHeight.get() * 1.2f : 0.0f;
         var settings = new RiftBatch.Settings(riftBranches.get(), riftChaos.get(), riftWidth.get(),
-                riftEffects.get("glow") ? riftGlowStrength.get() : 0.0f, height,
-                riftWhiteCore.get(), riftEffects.get("sparks"), riftRefraction.get(), depthTest.get());
+                riftEffects.get(OPTION_GLOW) ? riftGlowStrength.get() : 0.0f, height,
+                riftWhiteCore.get(), riftEffects.get(OPTION_SPARKS), riftRefraction.get(), depthTest.get());
         List<RiftBatch.Rift> rifts = new ArrayList<>(RiftBatch.MAX_RIFTS);
         float colorPhase = 0.0f;
         for (int i = circles.size() - 1; i >= 0 && rifts.size() < RiftBatch.MAX_RIFTS; i--) {
@@ -518,11 +525,11 @@ public class JumpCircles extends Module implements WorldRenderContributions.Post
     }
 
     private boolean hasRiftGlow() {
-        return isRiftMode() && riftEffects.get("glow");
+        return isRiftMode() && riftEffects.get(OPTION_GLOW);
     }
 
     private boolean hasRippleGlow() {
-        return isRippleMode() && rippleEffects.get("glow");
+        return isRippleMode() && rippleEffects.get(OPTION_GLOW);
     }
 
     private boolean isLegacyMode() {

@@ -98,7 +98,7 @@ public enum BetterChatRenderer {
         float targetReserve = chatOpen ? INPUT.reserveHeight(fontSize, width) : Math.max(36f, fontSize + 16f);
         inputReserve = targetReserve >= inputReserve ? targetReserve : VIEW.approach(inputReserve, targetReserve, 16f);
         boolean autoFollow = SCROLL.scrollOffsetLines == 0 && (!chatOpen || SCROLL.smoothScrollOffsetLines <= 0.035f);
-        boolean showTs = settings.timestampEnabled() && (!settings.timestampToggles().get("active_only") || chatOpen);
+        boolean showTs = settings.timestampEnabled() && (!settings.timestampActiveOnly() || chatOpen);
         VisorChatLayout.History history = VisorChatLayout.history(store, settings, chatOpen, visibleLimit, SCROLL);
         projection = VisorChatProjection.create(settings, VIEW.openness(), baseX, baseY, width,
                 stableHeight + VisorChatLayout.MESSAGE_INPUT_GAP + inputReserve + fontSize + 5f, screenW, screenH);
@@ -152,8 +152,8 @@ public enum BetterChatRenderer {
             if (showTs && tsRenderer != null) {
                 hoverTip = VisorChatMessagePainter.renderTimestamps(settings, VIEW, preview, mouse.fx(), mouse.fy(), mouse.valid(),
                         VisorChatLayout.MESSAGE_PAD_X, tsRenderer, groups, tsFontSize, tsTextHeight, settings.timestampSeconds(),
-                        settings.timestampColor(), settings.timestampToggles().get("hover_date"),
-                        settings.timestampToggles().get("hover_unix"), chatOpen, hoverTip);
+                        settings.timestampColor(), settings.timestampHoverDate(),
+                        settings.timestampHoverUnix(), chatOpen, hoverTip);
             }
         }
         return hoverTip;

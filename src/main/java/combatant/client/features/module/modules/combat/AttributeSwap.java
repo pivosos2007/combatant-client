@@ -111,9 +111,9 @@ public class AttributeSwap extends Module {
     private static final int WIND_BURST_PREDICTION_TICKS = 140;
     private static final double WIND_BURST_EXPLOSION_RADIUS = 3.5;
     private static final double WIND_BURST_SWEEP_MARGIN = 0.04;
-    private static final String ACTION_SHIELD_BREAKER = "shield_breaker";
-    private static final String ACTION_HEIGHT_MACE = "height_mace";
-    private static final String ACTION_BEST_DAMAGE_WEAPON = "best_damage_weapon";
+    private static final BooleanGroupValue.Member ACTION_SHIELD_BREAKER = BooleanGroupValue.Member.of("shield_breaker", true);
+    private static final BooleanGroupValue.Member ACTION_HEIGHT_MACE = BooleanGroupValue.Member.of("height_mace", true);
+    private static final BooleanGroupValue.Member ACTION_BEST_DAMAGE_WEAPON = BooleanGroupValue.Member.of("best_damage_weapon", true);
     private final Minecraft mc = Minecraft.getInstance();
     private final BooleanGroupValue actions =
             group(
@@ -288,7 +288,7 @@ public class AttributeSwap extends Module {
     private int lastAttributeSwapAge = -1;
 
     private static List<BooleanGroupValue.Member> actionDefaults() {
-        return List.of(BooleanGroupValue.Member.of(ACTION_SHIELD_BREAKER, true), BooleanGroupValue.Member.of(ACTION_HEIGHT_MACE, true), BooleanGroupValue.Member.of(ACTION_BEST_DAMAGE_WEAPON, true));
+        return List.of(ACTION_SHIELD_BREAKER, ACTION_HEIGHT_MACE, ACTION_BEST_DAMAGE_WEAPON);
     }
 
     public static QueueResult queueAttackResult(LivingEntity target, boolean keepSprint) {
@@ -379,7 +379,7 @@ public class AttributeSwap extends Module {
         );
     }
 
-    private boolean isActionEnabled(String action) {
+    private boolean isActionEnabled(BooleanGroupValue.Member action) {
         return actions.get(action);
     }
 

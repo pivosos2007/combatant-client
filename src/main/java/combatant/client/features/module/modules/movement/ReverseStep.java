@@ -85,26 +85,26 @@ public final class ReverseStep extends Module {
     private static final double VULCAN_297_FLIGHT_F_DECAY = 0.04;
     private static final double VULCAN_297_FLIGHT_F_SHORT_DROP_COST = 1.0;
     private static final double VULCAN_297_FLIGHT_F_AGGRESSIVE_LIMIT = 1.6;
-    private static final String STEP_C_EXEMPT_CREATIVE = "creative";
-    private static final String STEP_C_EXEMPT_FLIGHT = "flight";
-    private static final String STEP_C_EXEMPT_GLIDING = "gliding";
-    private static final String STEP_C_EXEMPT_EXPLOSION = "explosion";
-    private static final String STEP_C_EXEMPT_LIQUID = "liquid";
-    private static final String STEP_C_EXEMPT_VEHICLE = "vehicle";
-    private static final String STEP_C_EXEMPT_RIPTIDE = "riptide";
-    private static final String STEP_C_EXEMPT_SLEEPING = "sleeping";
-    private static final String STEP_C_EXEMPT_VELOCITY = "velocity";
-    private static final String STEP_C_EXEMPT_SLIME = "slime";
-    private static final String STEP_C_EXEMPT_ENDER_PEARL = "ender_pearl";
-    private static final String STEP_C_EXEMPT_ANVIL = "anvil";
-    private static final String STEP_C_EXEMPT_END_ROD = "end_rod";
-    private static final String STEP_C_EXEMPT_CHAIN = "chain";
-    private static final String STEP_C_EXEMPT_DRIPSTONE = "dripstone";
-    private static final String STEP_C_EXEMPT_JUMP_BOOST = "jump_boost";
-    private static final String STEP_C_EXEMPT_CLIMBABLE = "climbable";
-    private static final String STEP_C_EXEMPT_SCAFFOLDING = "scaffolding";
-    private static final String STEP_C_EXEMPT_POWDER_SNOW = "powder_snow";
-    private static final String STEP_C_EXEMPT_SNOW = "snow";
+    private static final BooleanGroupValue.Member STEP_C_EXEMPT_CREATIVE = BooleanGroupValue.Member.of("creative", true);
+    private static final BooleanGroupValue.Member STEP_C_EXEMPT_FLIGHT = BooleanGroupValue.Member.of("flight", true);
+    private static final BooleanGroupValue.Member STEP_C_EXEMPT_GLIDING = BooleanGroupValue.Member.of("gliding", true);
+    private static final BooleanGroupValue.Member STEP_C_EXEMPT_EXPLOSION = BooleanGroupValue.Member.of("explosion", true);
+    private static final BooleanGroupValue.Member STEP_C_EXEMPT_LIQUID = BooleanGroupValue.Member.of("liquid", true);
+    private static final BooleanGroupValue.Member STEP_C_EXEMPT_VEHICLE = BooleanGroupValue.Member.of("vehicle", true);
+    private static final BooleanGroupValue.Member STEP_C_EXEMPT_RIPTIDE = BooleanGroupValue.Member.of("riptide", true);
+    private static final BooleanGroupValue.Member STEP_C_EXEMPT_SLEEPING = BooleanGroupValue.Member.of("sleeping", true);
+    private static final BooleanGroupValue.Member STEP_C_EXEMPT_VELOCITY = BooleanGroupValue.Member.of("velocity", true);
+    private static final BooleanGroupValue.Member STEP_C_EXEMPT_SLIME = BooleanGroupValue.Member.of("slime", true);
+    private static final BooleanGroupValue.Member STEP_C_EXEMPT_ENDER_PEARL = BooleanGroupValue.Member.of("ender_pearl", true);
+    private static final BooleanGroupValue.Member STEP_C_EXEMPT_ANVIL = BooleanGroupValue.Member.of("anvil", true);
+    private static final BooleanGroupValue.Member STEP_C_EXEMPT_END_ROD = BooleanGroupValue.Member.of("end_rod", true);
+    private static final BooleanGroupValue.Member STEP_C_EXEMPT_CHAIN = BooleanGroupValue.Member.of("chain", true);
+    private static final BooleanGroupValue.Member STEP_C_EXEMPT_DRIPSTONE = BooleanGroupValue.Member.of("dripstone", true);
+    private static final BooleanGroupValue.Member STEP_C_EXEMPT_JUMP_BOOST = BooleanGroupValue.Member.of("jump_boost", true);
+    private static final BooleanGroupValue.Member STEP_C_EXEMPT_CLIMBABLE = BooleanGroupValue.Member.of("climbable", true);
+    private static final BooleanGroupValue.Member STEP_C_EXEMPT_SCAFFOLDING = BooleanGroupValue.Member.of("scaffolding", true);
+    private static final BooleanGroupValue.Member STEP_C_EXEMPT_POWDER_SNOW = BooleanGroupValue.Member.of("powder_snow", true);
+    private static final BooleanGroupValue.Member STEP_C_EXEMPT_SNOW = BooleanGroupValue.Member.of("snow", true);
     private final Minecraft mc = Minecraft.getInstance();
     private final EnumValue<Mode> mode = enumSetting("reverseStepMode", "mode", Mode.INSTANT, Mode.values());
     private final NumberValue<Float> maximumFallDistance =
@@ -134,7 +134,7 @@ public final class ReverseStep extends Module {
     private double vulcan297FlightFRisk;
 
     private static List<BooleanGroupValue.Member> vulcan297StepCExemptDefaults() {
-        return List.of(BooleanGroupValue.Member.of(STEP_C_EXEMPT_CREATIVE, true), BooleanGroupValue.Member.of(STEP_C_EXEMPT_FLIGHT, true), BooleanGroupValue.Member.of(STEP_C_EXEMPT_GLIDING, true), BooleanGroupValue.Member.of(STEP_C_EXEMPT_EXPLOSION, true), BooleanGroupValue.Member.of(STEP_C_EXEMPT_LIQUID, true), BooleanGroupValue.Member.of(STEP_C_EXEMPT_VEHICLE, true), BooleanGroupValue.Member.of(STEP_C_EXEMPT_RIPTIDE, true), BooleanGroupValue.Member.of(STEP_C_EXEMPT_SLEEPING, true), BooleanGroupValue.Member.of(STEP_C_EXEMPT_VELOCITY, true), BooleanGroupValue.Member.of(STEP_C_EXEMPT_SLIME, true), BooleanGroupValue.Member.of(STEP_C_EXEMPT_ENDER_PEARL, true), BooleanGroupValue.Member.of(STEP_C_EXEMPT_ANVIL, true), BooleanGroupValue.Member.of(STEP_C_EXEMPT_END_ROD, true), BooleanGroupValue.Member.of(STEP_C_EXEMPT_CHAIN, true), BooleanGroupValue.Member.of(STEP_C_EXEMPT_DRIPSTONE, true), BooleanGroupValue.Member.of(STEP_C_EXEMPT_JUMP_BOOST, true), BooleanGroupValue.Member.of(STEP_C_EXEMPT_CLIMBABLE, true), BooleanGroupValue.Member.of(STEP_C_EXEMPT_SCAFFOLDING, true), BooleanGroupValue.Member.of(STEP_C_EXEMPT_POWDER_SNOW, true), BooleanGroupValue.Member.of(STEP_C_EXEMPT_SNOW, true));
+        return List.of(STEP_C_EXEMPT_CREATIVE, STEP_C_EXEMPT_FLIGHT, STEP_C_EXEMPT_GLIDING, STEP_C_EXEMPT_EXPLOSION, STEP_C_EXEMPT_LIQUID, STEP_C_EXEMPT_VEHICLE, STEP_C_EXEMPT_RIPTIDE, STEP_C_EXEMPT_SLEEPING, STEP_C_EXEMPT_VELOCITY, STEP_C_EXEMPT_SLIME, STEP_C_EXEMPT_ENDER_PEARL, STEP_C_EXEMPT_ANVIL, STEP_C_EXEMPT_END_ROD, STEP_C_EXEMPT_CHAIN, STEP_C_EXEMPT_DRIPSTONE, STEP_C_EXEMPT_JUMP_BOOST, STEP_C_EXEMPT_CLIMBABLE, STEP_C_EXEMPT_SCAFFOLDING, STEP_C_EXEMPT_POWDER_SNOW, STEP_C_EXEMPT_SNOW);
     }
 
     @Override

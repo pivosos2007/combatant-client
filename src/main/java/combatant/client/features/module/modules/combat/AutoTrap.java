@@ -70,7 +70,7 @@ public final class AutoTrap extends Module implements WorldRenderContributions.C
     @CommonSetting("combat.wall_range") private final NumberValue<Double> wallRange = num("autoTrapWallRange", "wall_range", 3.0D, 0.0D, 6.0D);
     private final NumberValue<Double> enemyRange = num("autoTrapEnemyRange", "enemy_range", 5.0D, 2.0D, 10.0D);
     private final TargetFilterValue targetFilters =
-            targetFilters("autoTrapTargets", "targets", targetDefaults(), true);
+            targetFilters("autoTrapTargets", "targets", targetDefaults());
     private final EnumValue<TrapMode> mode = enumSetting("autoTrapMode", "mode", TrapMode.FULL, TrapMode.values());
     private final NumberValue<Double> predictTicks = num("autoTrapPredictTicks", "predict_ticks", 0.5D, 0.0D, 3.0D);
     private final BooleanValue autoDisable = bool("autoTrapAutoDisable", "auto_disable", false);
@@ -184,8 +184,14 @@ public final class AutoTrap extends Module implements WorldRenderContributions.C
                 && BLOCKS.contains(blockItem.getBlock());
     }
 
-    private static Map<TargetFilterFlag, Boolean> targetDefaults() {
-        return Map.ofEntries(Map.entry(TargetFilterFlag.IGNORE_FRIENDS, true), Map.entry(TargetFilterFlag.IGNORE_STAFF, true), Map.entry(TargetFilterFlag.IGNORE_ENEMIES, false), Map.entry(TargetFilterFlag.IGNORE_NAKED, false), Map.entry(TargetFilterFlag.IGNORE_MARKED, true), Map.entry(TargetFilterFlag.VISIBLE_ONLY, false));
+    private static TargetFilterValue.Builder targetDefaults() {
+        return TargetFilterValue.builder(true)
+                .defaultTo(TargetFilterFlag.IGNORE_FRIENDS, true)
+                .defaultTo(TargetFilterFlag.IGNORE_STAFF, true)
+                .defaultTo(TargetFilterFlag.IGNORE_ENEMIES, false)
+                .defaultTo(TargetFilterFlag.IGNORE_NAKED, false)
+                .defaultTo(TargetFilterFlag.IGNORE_MARKED, true)
+                .defaultTo(TargetFilterFlag.VISIBLE_ONLY, false);
     }
 
     @Override

@@ -65,6 +65,8 @@ import java.util.function.Predicate;
         subcategory = ModuleSubcategory.ATTACK,
         description = "module.targetpearl.description")
 public final class TargetPearl extends Module {
+    private static final BooleanGroupValue.Member OPTION_FRICTION_GUIDANCE = BooleanGroupValue.Member.of("friction_guidance", false);
+    private static final BooleanGroupValue.Member OPTION_REQUIRE_LANDING = BooleanGroupValue.Member.of("require_landing", true);
     private static final String ACTION_TRIGGER = "target_pearl";
     private static final int ROTATION_PRIORITY = 55;
     private static final Predicate<ItemStack> PEARL = stack -> stack != null && stack.is(Items.ENDER_PEARL);
@@ -82,10 +84,10 @@ public final class TargetPearl extends Module {
     private final NumberValue<Integer> simulationTicks =
             num("targetPearlSimulationTicks", "simulation_ticks", 80, 20, 160);
 
-    private final BooleanGroupValue teleportOptions = group("targetPearlTeleportOptions", "teleport_options", List.of(BooleanGroupValue.Member.of("friction_guidance", false), BooleanGroupValue.Member.of("require_landing", true)));
+    private final BooleanGroupValue teleportOptions = group("targetPearlTeleportOptions", "teleport_options", List.of(OPTION_FRICTION_GUIDANCE, OPTION_REQUIRE_LANDING));
 
     public boolean isFrictionGuidanceEnabled() {
-        return teleportOptions.get("friction_guidance");
+        return teleportOptions.get(OPTION_FRICTION_GUIDANCE);
     }
 
     private final Set<UUID> handled = new HashSet<>();
@@ -255,7 +257,7 @@ public final class TargetPearl extends Module {
             Entity owner = candidate.pearl().getOwner();
             TeleportImpulseTracker.INSTANCE.markTargetPearl(candidate.impact(),
                     owner == null ? null : owner.getUUID(), player.tickCount,
-                    teleportOptions.get("require_landing"));
+                    teleportOptions.get(OPTION_REQUIRE_LANDING));
             cooldown = cooldownTicks.get();
         }
         resetPending();

@@ -74,9 +74,14 @@ public class InventoryMove extends Module {
     private static final long STOP_TIMEOUT_MS = 100L;
     private static final long RESUME_DELAY_MS = 40L;
     private static final int MAX_HELD_CLICKS = 32;
-    private static final String TOGGLE_JUMP = "Jump";
-    private static final String TOGGLE_SNEAK = "Sneak";
-    private static final String TOGGLE_SPRINT = "Sprint";
+    private static final BooleanGroupValue.Member TOGGLE_JUMP = BooleanGroupValue.Member.of("Jump", true);
+    private static final BooleanGroupValue.Member TOGGLE_SNEAK = BooleanGroupValue.Member.of("Sneak", true);
+    private static final BooleanGroupValue.Member TOGGLE_SPRINT = BooleanGroupValue.Member.of("Sprint", true);
+    private static final BooleanGroupValue.Member SECTION_MODULES = BooleanGroupValue.Member.of("Modules", true);
+    private static final BooleanGroupValue.Member SECTION_SETTINGS = BooleanGroupValue.Member.of("Settings", true);
+    private static final BooleanGroupValue.Member SECTION_MAP = BooleanGroupValue.Member.of("Map", false);
+    private static final BooleanGroupValue.Member SECTION_SCHEMATICS = BooleanGroupValue.Member.of("Schematics", false);
+    private static final BooleanGroupValue.Member SECTION_LITEMATICA = BooleanGroupValue.Member.of("Litematica", false);
     private final Minecraft mc = Minecraft.getInstance();
     private final EnumValue<Mode> mode = enumSetting("mode", "mode", Mode.GRIM, Mode.values());
     private final BooleanValue cancelServerClose =
@@ -122,18 +127,18 @@ public class InventoryMove extends Module {
 
     private static java.util.List<BooleanGroupValue.Member> defaultClickGuiSections() {
         return java.util.List.of(
-                BooleanGroupValue.Member.of("Modules", true),
-                BooleanGroupValue.Member.of("Settings", true),
-                BooleanGroupValue.Member.of("Map", false),
-                BooleanGroupValue.Member.of("Schematics", false),
-                BooleanGroupValue.Member.of("Litematica", false));
+                SECTION_MODULES,
+                SECTION_SETTINGS,
+                SECTION_MAP,
+                SECTION_SCHEMATICS,
+                SECTION_LITEMATICA);
     }
 
     private static java.util.List<BooleanGroupValue.Member> defaultMovementToggles() {
         return java.util.List.of(
-                BooleanGroupValue.Member.of(TOGGLE_JUMP, true),
-                BooleanGroupValue.Member.of(TOGGLE_SNEAK, true),
-                BooleanGroupValue.Member.of(TOGGLE_SPRINT, true));
+                TOGGLE_JUMP,
+                TOGGLE_SNEAK,
+                TOGGLE_SPRINT);
     }
 
     private static Set<String> defaultBlockedScreens() {
@@ -438,14 +443,14 @@ public class InventoryMove extends Module {
         if (screen == null || mc.player == null) return false;
         if (screen instanceof ClickGuiScreen) {
             if (isClickGuiTextInputActive(screen)) return false;
-            String key = switch (ClickGuiRenderer.activeSectionId()) {
-                case "combatant:modules" -> "Modules";
-                case "combatant:settings" -> "Settings";
-                case "combatant:map" -> "Map";
-                case "combatant:schematics" -> "Schematics";
-                default -> ""; // Unknown or addon sections are locked by default.
+            BooleanGroupValue.Member section = switch (ClickGuiRenderer.activeSectionId()) {
+                case "combatant:modules" -> SECTION_MODULES;
+                case "combatant:settings" -> SECTION_SETTINGS;
+                case "combatant:map" -> SECTION_MAP;
+                case "combatant:schematics" -> SECTION_SCHEMATICS;
+                default -> null; // Unknown or addon sections are locked by default.
             };
-            return !key.isEmpty() && clickGuiSections.get(key);
+            return section != null && clickGuiSections.get(section);
         }
         // Key bind editing and color picking are modal, never movement-allowed.
         if (screen instanceof ClickGuiEditorScreen || screen instanceof ClickGuiPickerScreen) return false;

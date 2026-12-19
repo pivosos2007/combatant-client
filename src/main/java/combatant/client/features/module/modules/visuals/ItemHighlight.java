@@ -18,31 +18,47 @@ import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
 import combatant.client.util.item.RarityColorUtil;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Rarity;
 
 @ModuleInfo(id = "itemhighlight", displayName = "ItemHighlight", category = ModuleCategory.VISUALS,
         subcategory = ModuleSubcategory.COSMETIC, description = "module.itemhighlight.description")
 public final class ItemHighlight extends Module {
+    public enum Surface { HOTBAR, EQUIPMENT, CONTAINERS }
+
+    private static final Map<Rarity, BooleanGroupValue.Member> RARITY_MEMBERS = rarityMembers();
+    private static final Map<Surface, BooleanGroupValue.Member> SURFACE_MEMBERS = surfaceMembers();
     private final BooleanGroupValue rarities = group("rarities", rarityDefaults());
     private final BooleanGroupValue surfaces = group("surfaces", surfaceDefaults());
     private final NumberValue<Integer> opacity = num("opacity", 35, 0, 100);
     private final NumberValue<Float> radius = num("radius", 2f, 0f, 8f);
 
-    public enum Surface { HOTBAR, EQUIPMENT, CONTAINERS }
-
-    private static List<BooleanGroupValue.Member> rarityDefaults() {
-        List<BooleanGroupValue.Member> result = new ArrayList<>();
-        for (Rarity rarity : Rarity.values()) result.add(BooleanGroupValue.Member.of(key(rarity), rarity != Rarity.COMMON));
+    private static Map<Rarity, BooleanGroupValue.Member> rarityMembers() {
+        EnumMap<Rarity, BooleanGroupValue.Member> result = new EnumMap<>(Rarity.class);
+        for (Rarity rarity : Rarity.values()) {
+            result.put(rarity, BooleanGroupValue.Member.of(key(rarity), rarity != Rarity.COMMON));
+        }
         return result;
     }
 
-    private static List<BooleanGroupValue.Member> surfaceDefaults() {
-        List<BooleanGroupValue.Member> result = new ArrayList<>();
-        for (Surface surface : Surface.values()) result.add(BooleanGroupValue.Member.of(key(surface), true));
+    private static Map<Surface, BooleanGroupValue.Member> surfaceMembers() {
+        EnumMap<Surface, BooleanGroupValue.Member> result = new EnumMap<>(Surface.class);
+        for (Surface surface : Surface.values()) {
+            result.put(surface, BooleanGroupValue.Member.of(key(surface), true));
+        }
         return result;
+    }
+
+    private static List<BooleanGroupValue.Member> rarityDefaults() {
+        return List.copyOf(RARITY_MEMBERS.values());
+    }
+
+    private static List<BooleanGroupValue.Member> surfaceDefaults() {
+        return List.copyOf(SURFACE_MEMBERS.values());
     }
 
     private static String key(Enum<?> value) { return value.name().toLowerCase(Locale.ROOT); }
@@ -50,9 +66,9 @@ public final class ItemHighlight extends Module {
     public static int color(ItemStack stack, Surface surface) {
         ItemHighlight module = Modules.get(ItemHighlight.class);
         if (module == null || !module.isEnabled() || stack == null || stack.isEmpty()
-                || !module.surfaces.get(key(surface))) return 0;
+                || !module.surfaces.get(SURFACE_MEMBERS.get(surface))) return 0;
         var rarity = RarityColorUtil.INSTANCE;
-        if (!module.rarities.get(key(rarity.effectiveRarity(stack)))) return 0;
+        if (!module.rarities.get(RARITY_MEMBERS.get(rarity.effectiveRarity(stack)))) return 0;
         int a = Math.round(255f * module.opacity.get() / 100f);
         if (a == 0) return 0;
         float[] rgb = rarity.getRarityColor(stack);

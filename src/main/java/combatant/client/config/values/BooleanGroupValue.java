@@ -8,12 +8,11 @@
 package combatant.client.config.values;
 
 import java.util.List;
-import java.util.Map;
 
 /**
- * Boolean group over caller-declared record members. Each member carries its
- * persisted id and default; modules declare the member list inline instead of
- * passing string-keyed default maps.
+ * Boolean multi-selection over caller-declared record members. Each member
+ * carries its persisted id and default; modules hold member references and
+ * never author raw maps.
  */
 public final class BooleanGroupValue extends FlagSetValue<BooleanGroupValue.Member> {
 
@@ -28,24 +27,14 @@ public final class BooleanGroupValue extends FlagSetValue<BooleanGroupValue.Memb
         super(name, members);
     }
 
-    public BooleanGroupValue(String name, List<Member> members, Map<Member, Boolean> initialOverrides) {
-        super(name, members, initialOverrides);
-    }
-
     @Override
     public boolean supportsAtomicUiEdits() {
         return true;
     }
 
     @Override
-    public BooleanGroupValue legacyKeys(Map<Member, String> keys) {
-        super.legacyKeys(keys);
-        return this;
-    }
-
-    @Override
-    public BooleanGroupValue legacyKeysById(Map<String, String> keys) {
-        super.legacyKeysById(keys);
+    public BooleanGroupValue legacyKey(Member flag, String legacyKey) {
+        super.legacyKey(flag, legacyKey);
         return this;
     }
 }

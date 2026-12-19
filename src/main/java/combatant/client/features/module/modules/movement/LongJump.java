@@ -52,10 +52,10 @@ public final class LongJump extends Module {
     private static final int SHULKER_COOLDOWN = 25;
     private static final double BOAT_RADIUS = 2.5;
 
-    private static final String BOOST_SLIME = "slime";
-    private static final String BOOST_SHULKER = "shulker";
-    private static final String BOOST_BOAT = "boat";
-    private static final String BOOST_WATER = "water";
+    private static final BooleanGroupValue.Member BOOST_SLIME = BooleanGroupValue.Member.of("slime", true);
+    private static final BooleanGroupValue.Member BOOST_SHULKER = BooleanGroupValue.Member.of("shulker", true);
+    private static final BooleanGroupValue.Member BOOST_BOAT = BooleanGroupValue.Member.of("boat", true);
+    private static final BooleanGroupValue.Member BOOST_WATER = BooleanGroupValue.Member.of("water", false);
 
     private final Minecraft mc = Minecraft.getInstance();
     private final BooleanGroupValue boosts = group("longjumpBoosts", "boosts", defaultBoosts());
@@ -75,7 +75,7 @@ public final class LongJump extends Module {
     private ClientLevel previousLevel;
 
     private static List<BooleanGroupValue.Member> defaultBoosts() {
-        return List.of(BooleanGroupValue.Member.of(BOOST_SLIME, true), BooleanGroupValue.Member.of(BOOST_SHULKER, true), BooleanGroupValue.Member.of(BOOST_BOAT, true), BooleanGroupValue.Member.of(BOOST_WATER, false));
+        return List.of(BOOST_SLIME, BOOST_SHULKER, BOOST_BOAT, BOOST_WATER);
     }
 
     @ModuleListInfoProvider

@@ -34,7 +34,7 @@ public abstract class BeaconRendererMixin {
             CallbackInfo ci
     ) {
         NoRender noRender = Modules.get(NoRender.class);
-        if (noRender != null && noRender.offEntity("beacon_beams")) {
+        if (noRender != null && noRender.offEntity(NoRender.OPTION_BEACON_BEAMS)) {
             ci.cancel();
         }
     }

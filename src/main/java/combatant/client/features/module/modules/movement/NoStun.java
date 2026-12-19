@@ -74,17 +74,17 @@ public class NoStun extends Module {
     private static final String SETTING_EAT_SPEED = "eat_speed";
     private static final String SETTING_VULCAN_WEB_RATIO = "vulcan297_web_ratio";
     private static final String SETTING_VULCAN_SOUL_RATIO = "vulcan297_soul_sand_ratio";
-    private static final String FN_USE_SPEED = "use_speed";
-    private static final String FN_ENV_BLOCKS = "env_blocks";
-    private static final String FN_NO_HURT_STUN = "no_hurt_stun";
-    private static final String FN_DEBUFFS = "debuffs";
-    private static final String ENV_WEB = "web";
-    private static final String ENV_HONEY = "honey";
-    private static final String ENV_SLIME = "slime";
-    private static final String ENV_SOUL = "soul_sand";
-    private static final String ENV_BERRY = "sweet_berry";
-    private static final String DEBUFF_SLOWNESS = "slowness";
-    private static final String DEBUFF_BLINDNESS = "blindness";
+    private static final BooleanGroupValue.Member FN_USE_SPEED = BooleanGroupValue.Member.of("use_speed", true);
+    private static final BooleanGroupValue.Member FN_ENV_BLOCKS = BooleanGroupValue.Member.of("env_blocks", true);
+    private static final BooleanGroupValue.Member FN_NO_HURT_STUN = BooleanGroupValue.Member.of("no_hurt_stun", true);
+    private static final BooleanGroupValue.Member FN_DEBUFFS = BooleanGroupValue.Member.of("debuffs", true);
+    private static final BooleanGroupValue.Member ENV_WEB = BooleanGroupValue.Member.of("web", true);
+    private static final BooleanGroupValue.Member ENV_HONEY = BooleanGroupValue.Member.of("honey", true);
+    private static final BooleanGroupValue.Member ENV_SLIME = BooleanGroupValue.Member.of("slime", true);
+    private static final BooleanGroupValue.Member ENV_SOUL = BooleanGroupValue.Member.of("soul_sand", true);
+    private static final BooleanGroupValue.Member ENV_BERRY = BooleanGroupValue.Member.of("sweet_berry", true);
+    private static final BooleanGroupValue.Member DEBUFF_SLOWNESS = BooleanGroupValue.Member.of("slowness", true);
+    private static final BooleanGroupValue.Member DEBUFF_BLINDNESS = BooleanGroupValue.Member.of("blindness", true);
     private final Minecraft mc = Minecraft.getInstance();
     private final EnumValue<Mode> mode =
             enumSetting("noStunMode", SETTING_MODE, Mode.NORMAL, Mode.values());
@@ -114,52 +114,52 @@ public class NoStun extends Module {
         return Mth.lerp(Mth.clamp(ratio, 0.0, 1.0), vanilla, normalized);
     }
 
-    public static String fnUseSpeed() {
+    public static BooleanGroupValue.Member fnUseSpeed() {
         return FN_USE_SPEED;
     }
 
-    public static String fnEnvBlocks() {
+    public static BooleanGroupValue.Member fnEnvBlocks() {
         return FN_ENV_BLOCKS;
     }
 
-    public static String fnNoHurtStun() {
+    public static BooleanGroupValue.Member fnNoHurtStun() {
         return FN_NO_HURT_STUN;
     }
 
-    public static String fnDebuffs() {
+    public static BooleanGroupValue.Member fnDebuffs() {
         return FN_DEBUFFS;
     }
 
-    public static String envWeb() {
+    public static BooleanGroupValue.Member envWeb() {
         return ENV_WEB;
     }
 
-    public static String envHoney() {
+    public static BooleanGroupValue.Member envHoney() {
         return ENV_HONEY;
     }
 
-    public static String envSlime() {
+    public static BooleanGroupValue.Member envSlime() {
         return ENV_SLIME;
     }
 
-    public static String envSoulSand() {
+    public static BooleanGroupValue.Member envSoulSand() {
         return ENV_SOUL;
     }
 
-    public static String envBerry() {
+    public static BooleanGroupValue.Member envBerry() {
         return ENV_BERRY;
     }
 
     private static List<BooleanGroupValue.Member> defaultFunctions() {
-        return List.of(BooleanGroupValue.Member.of(FN_USE_SPEED, true), BooleanGroupValue.Member.of(FN_ENV_BLOCKS, true), BooleanGroupValue.Member.of(FN_NO_HURT_STUN, true), BooleanGroupValue.Member.of(FN_DEBUFFS, true));
+        return List.of(FN_USE_SPEED, FN_ENV_BLOCKS, FN_NO_HURT_STUN, FN_DEBUFFS);
     }
 
     private static List<BooleanGroupValue.Member> defaultEnvBlocks() {
-        return List.of(BooleanGroupValue.Member.of(ENV_WEB, true), BooleanGroupValue.Member.of(ENV_HONEY, true), BooleanGroupValue.Member.of(ENV_SLIME, true), BooleanGroupValue.Member.of(ENV_BERRY, true), BooleanGroupValue.Member.of(ENV_SOUL, true));
+        return List.of(ENV_WEB, ENV_HONEY, ENV_SLIME, ENV_BERRY, ENV_SOUL);
     }
 
     private static List<BooleanGroupValue.Member> defaultDebuffs() {
-        return List.of(BooleanGroupValue.Member.of(DEBUFF_SLOWNESS, true), BooleanGroupValue.Member.of(DEBUFF_BLINDNESS, true));
+        return List.of(DEBUFF_SLOWNESS, DEBUFF_BLINDNESS);
     }
 
     @EventHandler
@@ -272,11 +272,11 @@ public class NoStun extends Module {
         return mode != Mode.GRIM;
     }
 
-    public boolean isFunctionEnabled(String key) {
+    public boolean isFunctionEnabled(BooleanGroupValue.Member key) {
         return functions.get(key);
     }
 
-    public boolean isEnvBlockEnabled(String key) {
+    public boolean isEnvBlockEnabled(BooleanGroupValue.Member key) {
         return envBlocks.get(key);
     }
 

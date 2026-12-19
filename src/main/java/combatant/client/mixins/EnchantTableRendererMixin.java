@@ -34,7 +34,7 @@ public abstract class EnchantTableRendererMixin {
             CallbackInfo ci
     ) {
         NoRender noRender = Modules.get(NoRender.class);
-        if (noRender != null && noRender.offEntity("enchanting_table_book")) {
+        if (noRender != null && noRender.offEntity(NoRender.OPTION_ENCHANTING_TABLE_BOOK)) {
             ci.cancel();
         }
     }

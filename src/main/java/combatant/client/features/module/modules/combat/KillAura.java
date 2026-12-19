@@ -188,7 +188,7 @@ public class KillAura extends Module {
             shakeAimYawAmplitude, shakeAimPitchAmplitude, shakeAimSpeed
     );
     private final TargetFilterValue toggles =
-            targetFilters("killaura_toggles", "toggles", targetFilterDefaults(), false);
+            targetFilters("killaura_toggles", "toggles", targetFilterDefaults());
     private final SpookyAngleSmooth spookySmooth = new SpookyAngleSmooth();
     private LivingEntity currentTarget;
     private Vec3 lastAimPoint;
@@ -197,8 +197,14 @@ public class KillAura extends Module {
     private int lastRotationTick = -1;
     private int lastAttackExecutionAge = -1;
 
-    private static Map<TargetFilterFlag, Boolean> targetFilterDefaults() {
-        return Map.ofEntries(Map.entry(TargetFilterFlag.PLAYERS_ONLY, false), Map.entry(TargetFilterFlag.IGNORE_FRIENDS, true), Map.entry(TargetFilterFlag.IGNORE_STAFF, true), Map.entry(TargetFilterFlag.IGNORE_ENEMIES, false), Map.entry(TargetFilterFlag.IGNORE_NAKED, false), Map.entry(TargetFilterFlag.IGNORE_MARKED, true));
+    private static TargetFilterValue.Builder targetFilterDefaults() {
+        return TargetFilterValue.builder(false)
+                .defaultTo(TargetFilterFlag.PLAYERS_ONLY, false)
+                .defaultTo(TargetFilterFlag.IGNORE_FRIENDS, true)
+                .defaultTo(TargetFilterFlag.IGNORE_STAFF, true)
+                .defaultTo(TargetFilterFlag.IGNORE_ENEMIES, false)
+                .defaultTo(TargetFilterFlag.IGNORE_NAKED, false)
+                .defaultTo(TargetFilterFlag.IGNORE_MARKED, true);
     }
 
     private boolean usesRotationSettings() {

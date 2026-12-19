@@ -92,6 +92,11 @@ import org.joml.Quaternionf;
         description = "module.esp.description")
 @HudPlacement(value = HudAnchor.BEFORE_MISC_OVERLAYS, space = HudRenderSpace.UNSCALED_LOGICAL)
 public class ESP extends Module implements WorldRenderContributions.Contributor, HudRenderContributions.Contributor, PostProcessManager.Owner {
+    private static final BooleanGroupValue.Member OPTION_PLAYERS = BooleanGroupValue.Member.of("players", true);
+    private static final BooleanGroupValue.Member OPTION_FRIENDS = BooleanGroupValue.Member.of("friends", true);
+    private static final BooleanGroupValue.Member OPTION_ENEMIES = BooleanGroupValue.Member.of("enemies", true);
+    private static final BooleanGroupValue.Member OPTION_STAFF = BooleanGroupValue.Member.of("staff", true);
+    private static final BooleanGroupValue.Member OPTION_ENTITIES = BooleanGroupValue.Member.of("entities", false);
     @Override
     public java.util.List<PostProcessPass> postProcessPasses() {
         return java.util.List.of(shaderEspPass);
@@ -162,7 +167,7 @@ public class ESP extends Module implements WorldRenderContributions.Contributor,
     @CommonSetting("esp.health_bar") private final BooleanValue healthBar =
             visibleWhen(bool("espHealthBar", "health_bar_left", true), () -> !is3DBox() && !isShaderBox());
     private final BooleanGroupValue healthBarTargets =
-            visibleWhen(group("espHealthBarTargets", "health_bar_targets", List.of(BooleanGroupValue.Member.of("players", true), BooleanGroupValue.Member.of("friends", true), BooleanGroupValue.Member.of("enemies", true), BooleanGroupValue.Member.of("staff", true), BooleanGroupValue.Member.of("entities", false))), () -> healthBar.get() && !is3DBox() && !isShaderBox());
+            visibleWhen(group("espHealthBarTargets", "health_bar_targets", List.of(OPTION_PLAYERS, OPTION_FRIENDS, OPTION_ENEMIES, OPTION_STAFF, OPTION_ENTITIES)), () -> healthBar.get() && !is3DBox() && !isShaderBox());
     @CommonSetting("esp.health_bar_gradient") private final BooleanValue healthBarGradient =
             visibleWhen(bool("espHealthBarGradient", "health_bar_gradient", true), () -> healthBar.get() && !is3DBox() && !isShaderBox());
     private final BooleanValue healthBarLimitDistance =
@@ -1219,15 +1224,15 @@ public class ESP extends Module implements WorldRenderContributions.Contributor,
             return false;
         }
         if (!(entity instanceof Player player)) {
-            return healthBarTargets.get("entities");
+            return healthBarTargets.get(OPTION_ENTITIES);
         }
 
         CategoryType type = CategoryService.get(player);
         return switch (type) {
-            case STAFF -> healthBarTargets.get("staff");
-            case FRIEND, BEDWARS_SELF -> healthBarTargets.get("friends");
-            case ENEMY, BEDWARS_ENEMY -> healthBarTargets.get("enemies");
-            case DEFAULT -> healthBarTargets.get("players");
+            case STAFF -> healthBarTargets.get(OPTION_STAFF);
+            case FRIEND, BEDWARS_SELF -> healthBarTargets.get(OPTION_FRIENDS);
+            case ENEMY, BEDWARS_ENEMY -> healthBarTargets.get(OPTION_ENEMIES);
+            case DEFAULT -> healthBarTargets.get(OPTION_PLAYERS);
         };
     }
 

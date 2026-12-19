@@ -7,12 +7,16 @@
 
 package combatant.client.config.values;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 
 /**
- * Typed members of a target-filter flag set. Setting ids are the persisted
- * keys and match the legacy string ids exactly; defaults and section
- * membership preserve the previous target-filter schema.
+ * Typed members of the target-filter state. Persisted ids and defaults are
+ * unchanged from the older map schema. Sections are part of the domain model
+ * and expose typed enabling flags and stable member lists.
  */
 public enum TargetFilterFlag implements FlagSetValue.Flag {
 
@@ -47,32 +51,47 @@ public enum TargetFilterFlag implements FlagSetValue.Flag {
     ONLY_MARKED("only_marked", false, Section.MARKED),
     IGNORE_MARKED("ignore_entities", false, Section.MARKED);
 
+    private static final Map<Section, List<TargetFilterFlag>> FLAGS_BY_SECTION = buildFlagsBySection();
+
     /**
-     * Presenter grouping for the target-filter flags. {@code enabledKey} is
-     * the setting id of the flag that enables the section, or null for the
-     * always-shown general section.
+     * Logical grouping inside one shared target-filter state. {@code key} is
+     * appended to the setting id for the section presenter; {@code i18nKey}
+     * selects the existing section translation. The enabling flag is resolved
+     * through a switch so enum initialization has no circular reference.
      */
     public enum Section {
-        GENERAL("target", null),
-        PLAYERS("target_players", "player_filters"),
-        MOBS("target_mobs", "mob_filters"),
-        MARKED("target_marked", "marked_filters");
+        GENERAL("", "target"),
+        PLAYERS("players", "target_players"),
+        MOBS("mobs", "target_mobs"),
+        MARKED("marked", "target_marked");
 
-        public final String i18nKey;
-        public final String enabledKey;
+        private final String key;
+        private final String i18nKey;
 
-        Section(String i18nKey, String enabledKey) {
+        Section(String key, String i18nKey) {
+            this.key = key;
             this.i18nKey = i18nKey;
-            this.enabledKey = enabledKey;
         }
 
-        /** Flags belonging to this section, in declaration order. */
+        public String key() {
+            return key;
+        }
+
+        public String i18nKey() {
+            return i18nKey;
+        }
+
+        public TargetFilterFlag enabledFlag() {
+            return switch (this) {
+                case GENERAL -> null;
+                case PLAYERS -> PLAYERS_ENABLED;
+                case MOBS -> MOBS_ENABLED;
+                case MARKED -> MARKED_ENABLED;
+            };
+        }
+
         public List<TargetFilterFlag> flags() {
-            List<TargetFilterFlag> flags = new java.util.ArrayList<>();
-            for (TargetFilterFlag flag : TargetFilterFlag.values()) {
-                if (flag.section == this) flags.add(flag);
-            }
-            return List.copyOf(flags);
+            return FLAGS_BY_SECTION.get(this);
         }
     }
 
@@ -100,11 +119,12 @@ public enum TargetFilterFlag implements FlagSetValue.Flag {
         return section;
     }
 
-    public static TargetFilterFlag bySettingId(String settingId) {
-        if (settingId == null) return null;
-        for (TargetFilterFlag flag : values()) {
-            if (flag.settingId.equals(settingId)) return flag;
-        }
-        return null;
+    private static Map<Section, List<TargetFilterFlag>> buildFlagsBySection() {
+        EnumMap<Section, List<TargetFilterFlag>> grouped = new EnumMap<>(Section.class);
+        for (Section section : Section.values()) grouped.put(section, new ArrayList<>());
+        for (TargetFilterFlag flag : values()) grouped.get(flag.section).add(flag);
+        EnumMap<Section, List<TargetFilterFlag>> frozen = new EnumMap<>(Section.class);
+        for (Section section : Section.values()) frozen.put(section, List.copyOf(grouped.get(section)));
+        return Collections.unmodifiableMap(frozen);
     }
 }

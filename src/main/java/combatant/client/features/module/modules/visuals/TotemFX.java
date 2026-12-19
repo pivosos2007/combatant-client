@@ -38,11 +38,14 @@ import java.util.UUID;
 @ModuleInfo(id = "totemfx", displayName = "TotemFX", category = ModuleCategory.VISUALS,
         subcategory = ModuleSubcategory.COSMETIC, description = "module.totemfx.description")
 public class TotemFX extends Module implements WorldRenderContributions.PostEffects, WorldRenderContributions.Contributor {
+    private static final BooleanGroupValue.Member OPTION_SELF = BooleanGroupValue.Member.of("self", true);
+    private static final BooleanGroupValue.Member OPTION_ATTACKED = BooleanGroupValue.Member.of("attacked", true);
     private static final long ATTACK_ATTRIBUTION_WINDOW_MS = 1_250L;
     private static final long ATTACK_HISTORY_RETENTION_MS = 2_500L;
     private final Minecraft mc = Minecraft.getInstance();
-    private final BooleanGroupValue triggers = group("triggers", "triggers", List.of(BooleanGroupValue.Member.of("self", true), BooleanGroupValue.Member.of("attacked", true)))
-            .legacyKeysById(Map.of("self", "totemFxSelfPop", "attacked", "totemFxAttackedPop"));
+    private final BooleanGroupValue triggers = group("triggers", "triggers", List.of(OPTION_SELF, OPTION_ATTACKED))
+            .legacyKey(OPTION_SELF, "totemFxSelfPop")
+            .legacyKey(OPTION_ATTACKED, "totemFxAttackedPop");
     private final NumberValue<Float> burstScale = num("totemFxBurstScale", "burst_scale", 1.0f, 0.45f, 2.5f);
     private final NumberValue<Integer> durationMs = num("totemFxDuration", "duration", 1100, 200, 5000);
     private final NumberValue<Float> density = num("totemFxDensity", "density", 1.0f, 0.45f, 2.0f);
@@ -84,11 +87,11 @@ public class TotemFX extends Module implements WorldRenderContributions.PostEffe
     }
     public void onTotemPop() { onLocalTotemPop(); }
     public void onLocalTotemPop() {
-        if (!isEnabled() || !triggers.get("self") || !syncLevel()) return;
+        if (!isEnabled() || !triggers.get(OPTION_SELF) || !syncLevel()) return;
         spawnBurst(mc.player, true, System.currentTimeMillis());
     }
     public void onOpponentTotemPop(Player player) {
-        if (!isEnabled() || !triggers.get("attacked") || !syncLevel() || player == null || player == mc.player) return;
+        if (!isEnabled() || !triggers.get(OPTION_ATTACKED) || !syncLevel() || player == null || player == mc.player) return;
         long now = System.currentTimeMillis();
         Long attackedAt = recentLocalAttacks.remove(player.getUUID());
         if (attackedAt == null || now - attackedAt < 0 || now - attackedAt > ATTACK_ATTRIBUTION_WINDOW_MS) {

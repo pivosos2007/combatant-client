@@ -69,6 +69,11 @@ import org.joml.Matrix4fc;
 @ModuleInfo(id = "chams", displayName = "Chams", category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.COSMETIC,
         description = "module.chams.description")
 public class Chams extends Module implements PostProcessManager.Owner {
+    private static final BooleanGroupValue.Member OPTION_GLASS = BooleanGroupValue.Member.of("glass", true);
+    private static final BooleanGroupValue.Member OPTION_GLOW = BooleanGroupValue.Member.of("glow", true);
+    private static final BooleanGroupValue.Member OPTION_ADDITIVE = BooleanGroupValue.Member.of("additive", false);
+    private static final BooleanGroupValue.Member OPTION_FLAME = BooleanGroupValue.Member.of("flame", true);
+    private static final BooleanGroupValue.Member OPTION_ITEMS_ONLY = BooleanGroupValue.Member.of("items_only", false);
     @Override
     public java.util.List<PostProcessPass> postProcessPasses() {
         return java.util.List.of(handsPass, ghostingPass);
@@ -221,13 +226,13 @@ public class Chams extends Module implements PostProcessManager.Owner {
     private final NumberValue<Float> metallicPrism =
             visibleWhen(num("handChamsMetallicPrism", SETTING_METALLIC_PRISM, 0.18f, 0.0f, 1.0f), this::isMetallicMode);
     private final ModeValue outlineColorSource = visibleWhen(modeSetting("handChamsOutlineColorSource", "outline_color_source", "Theme", "Theme", "Palette"), this::hasOutlineEffect);
-    private final BooleanGroupValue outlineEffects = visibleWhen(group("handChamsOutlineEffects", "outline_effects", List.of(BooleanGroupValue.Member.of("glass", true), BooleanGroupValue.Member.of("glow", true), BooleanGroupValue.Member.of("additive", false))), this::isGlowOutlineMode);
+    private final BooleanGroupValue outlineEffects = visibleWhen(group("handChamsOutlineEffects", "outline_effects", List.of(OPTION_GLASS, OPTION_GLOW, OPTION_ADDITIVE)), this::isGlowOutlineMode);
     private final ModeValue outlineMode = visibleWhen(modeSetting("handChamsOutlineMode", "outline_mode", "Glow", "Glow", "Outline", "Both"), this::hasOutlineEffect);
     private final NumberValue<Float> outlineRadius = visibleWhen(num("handChamsOutlineRadius", "outline_radius", 6.0f, 1.0f, 12.0f), this::hasOutlineGlow);
     private final NumberValue<Float> outlineStrength = visibleWhen(num("handChamsOutlineStrength", "outline_strength", 1.8f, 0.1f, 3.0f), this::hasOutlineGlow);
     private final NumberValue<Float> outlineWidth = visibleWhen(num("handChamsOutlineWidth", "outline_width", 0.3f, 0.1f, 0.5f),
             () -> hasOutlineEffect() && !"Glow".equals(outlineMode.get()));
-    private final BooleanGroupValue flameEffects = visibleWhen(group("handChamsFlameEffects", "flame_effects", List.of(BooleanGroupValue.Member.of("glass", true), BooleanGroupValue.Member.of("flame", true), BooleanGroupValue.Member.of("items_only", false))), this::isFlameMode);
+    private final BooleanGroupValue flameEffects = visibleWhen(group("handChamsFlameEffects", "flame_effects", List.of(OPTION_GLASS, OPTION_FLAME, OPTION_ITEMS_ONLY)), this::isFlameMode);
     private final ModeValue flameColorSource = visibleWhen(modeSetting("handChamsFlameColorSource", "flame_color_source", "Rarity", "Rarity", "Palette"), this::hasFlameEffect);
     private final NumberValue<Float> flameStrength = visibleWhen(num("handChamsFlameStrength", "flame_strength", 0.85f, 0.0f, 2.0f), this::hasFlameEffect);
     private final NumberValue<Float> flameRise = visibleWhen(num("handChamsFlameRise", "flame_rise", 0.0f, 0.0f, 2.0f), this::hasFlameEffect);
@@ -870,11 +875,11 @@ public class Chams extends Module implements PostProcessManager.Owner {
     private boolean isFlameMode() { return "Flame".equals(mode.get()); }
     private boolean isHologramMode() { return "Hologram".equals(mode.get()); }
     private boolean isProjectionMode() { return isClearGlassMode() || isGlowOutlineMode() || isFlameMode() || isHologramMode(); }
-    private boolean hasOutlineEffect() { return isGlowOutlineMode() && outlineEffects.get("glow"); }
+    private boolean hasOutlineEffect() { return isGlowOutlineMode() && outlineEffects.get(OPTION_GLOW); }
     private boolean hasOutlineGlow() { return hasOutlineEffect() && !"Outline".equals(outlineMode.get()); }
-    private boolean hasFlameEffect() { return isFlameMode() && flameEffects.get("flame"); }
-    private boolean usesProjectionGlass() { return isClearGlassMode() || (isGlowOutlineMode() && outlineEffects.get("glass"))
-            || (isFlameMode() && flameEffects.get("glass")); }
+    private boolean hasFlameEffect() { return isFlameMode() && flameEffects.get(OPTION_FLAME); }
+    private boolean usesProjectionGlass() { return isClearGlassMode() || (isGlowOutlineMode() && outlineEffects.get(OPTION_GLASS))
+            || (isFlameMode() && flameEffects.get(OPTION_GLASS)); }
 
     private boolean hasSurfaceEffects() {
         return isHandEffectMode();
@@ -1008,12 +1013,12 @@ public class Chams extends Module implements PostProcessManager.Owner {
                 clearGlassTint.get(), clearGlassBlur.get() / 8.0f) : null;
         HandProjectionRenderer.Outline outline = hasOutlineEffect() ? new HandProjectionRenderer.Outline(
                 outlineRadius.get(), hasOutlineGlow() ? outlineStrength.get() : 0.0f,
-                "Glow".equals(outlineMode.get()) ? 0.0f : outlineWidth.get(), outlineEffects.get("additive")) : null;
+                "Glow".equals(outlineMode.get()) ? 0.0f : outlineWidth.get(), outlineEffects.get(OPTION_ADDITIVE)) : null;
         ItemStack main = mc.player.getMainHandItem(), off = mc.player.getOffhandItem();
         boolean leftHanded = mc.player.getMainArm() == HumanoidArm.LEFT;
         HandProjectionRenderer.Flame flame = hasFlameEffect() ? new HandProjectionRenderer.Flame(
                 flameStrength.get(), flameRise.get(), flameWobble.get(), flameLength.get(), flameBrightness.get(),
-                "Rarity".equals(flameColorSource.get()), flameEffects.get("items_only"),
+                "Rarity".equals(flameColorSource.get()), flameEffects.get(OPTION_ITEMS_ONLY),
                 handItemColor(leftHanded ? main : off), handItemColor(leftHanded ? off : main)) : null;
         HandProjectionRenderer.Hologram hologram = isHologramMode() ? new HandProjectionRenderer.Hologram(
                 hologramOpacity.get(), hologramTransparency.get(), hologramScanlines.get(), hologramScanSpeed.get(),

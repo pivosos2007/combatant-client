@@ -34,20 +34,25 @@ import java.util.Map;
 @ModuleInfo(id = "explosionwave", displayName = "ExplosionWave", category = ModuleCategory.VISUALS,
         subcategory = ModuleSubcategory.COSMETIC, description = "module.explosionwave.description")
 public final class ExplosionWave extends Module implements WorldRenderContributions.PostEffects {
+    private static final BooleanGroupValue.Member OPTION_CHROMATIC = BooleanGroupValue.Member.of("chromatic", true);
+    private static final BooleanGroupValue.Member OPTION_FLASH = BooleanGroupValue.Member.of("flash", true);
+    private static final BooleanGroupValue.Member OPTION_SHAKE = BooleanGroupValue.Member.of("shake", true);
     private final NumberValue<Integer> lifetime = num("lifetime", 2000, 600, 3000);
     private final NumberValue<Float> radius = num("radius", 15.0f, 5.0f, 30.0f);
     private final NumberValue<Float> distance = num("distance", 50.0f, 10.0f, 96.0f);
     private final NumberValue<Float> distortion = num("distortion", 3.0f, 0.0f, 3.0f);
     private final NumberValue<Integer> thickness = num("thickness", 25, 10, 60);
     private final BooleanValue depthTest = bool("depth_test", true);
-    private final BooleanGroupValue effects = group("effects", "effects", List.of(BooleanGroupValue.Member.of("chromatic", true), BooleanGroupValue.Member.of("flash", true), BooleanGroupValue.Member.of("shake", true)))
-            .legacyKeysById(Map.of("chromatic", "chromatic", "flash", "flash", "shake", "shake"));
-    private final NumberValue<Float> chromaticStrength = visibleWhen(num("chromatic_strength", 1.5f, 0.0f, 3.0f), () -> effects.get("chromatic"));
-    private final NumberValue<Integer> flashStrength = visibleWhen(num("flash_strength", 50, 0, 100), () -> effects.get("flash"));
-    private final BooleanValue themeColor = visibleWhen(bool("theme_color", true), () -> effects.get("flash"));
-    private final RGBAColorValue flashColor = visibleWhen(color("flash_color", "#FFFFFFFF"), () -> effects.get("flash") && !themeColor.get());
-    private final NumberValue<Float> shakeStrength = visibleWhen(num("shake_strength", 1.5f, 0.0f, 3.0f), () -> effects.get("shake"));
-    private final NumberValue<Integer> shakeTime = visibleWhen(num("shake_time", 1000, 200, 1500), () -> effects.get("shake"));
+    private final BooleanGroupValue effects = group("effects", "effects", List.of(OPTION_CHROMATIC, OPTION_FLASH, OPTION_SHAKE))
+            .legacyKey(OPTION_CHROMATIC, "chromatic")
+            .legacyKey(OPTION_FLASH, "flash")
+            .legacyKey(OPTION_SHAKE, "shake");
+    private final NumberValue<Float> chromaticStrength = visibleWhen(num("chromatic_strength", 1.5f, 0.0f, 3.0f), () -> effects.get(OPTION_CHROMATIC));
+    private final NumberValue<Integer> flashStrength = visibleWhen(num("flash_strength", 50, 0, 100), () -> effects.get(OPTION_FLASH));
+    private final BooleanValue themeColor = visibleWhen(bool("theme_color", true), () -> effects.get(OPTION_FLASH));
+    private final RGBAColorValue flashColor = visibleWhen(color("flash_color", "#FFFFFFFF"), () -> effects.get(OPTION_FLASH) && !themeColor.get());
+    private final NumberValue<Float> shakeStrength = visibleWhen(num("shake_strength", 1.5f, 0.0f, 3.0f), () -> effects.get(OPTION_SHAKE));
+    private final NumberValue<Integer> shakeTime = visibleWhen(num("shake_time", 1000, 200, 1500), () -> effects.get(OPTION_SHAKE));
     private final Minecraft mc = Minecraft.getInstance();
     private final ExplosionSignals signals = new ExplosionSignals();
     private final List<Wave> waves = new ArrayList<>();
@@ -105,7 +110,7 @@ public final class ExplosionWave extends Module implements WorldRenderContributi
             Wave wave = new Wave(center, power, falloff, started);
             if (waves.size() >= WorldExplosionWaves.MAX_WAVES) waves.removeFirst();
             waves.add(wave);
-            if (effects.get("shake")) {
+            if (effects.get(OPTION_SHAKE)) {
                 if (shakes.size() >= WorldExplosionWaves.MAX_WAVES) shakes.removeFirst();
                 shakes.add(wave);
             }
@@ -124,7 +129,7 @@ public final class ExplosionWave extends Module implements WorldRenderContributi
             float maxRadius = radius.get() * wave.power;
             float currentRadius = Math.max(0.05f, maxRadius * t * (2.0f - t));
             float envelope = Math.min(t / 0.05f, 1.0f) * Math.min((1.0f - t) / 0.4f, 1.0f) * wave.falloff;
-            float pulse = effects.get("flash") ? Math.max(0.0f, 1.0f - t / 0.12f) * wave.falloff * flashStrength.get() / 100.0f : 0.0f;
+            float pulse = effects.get(OPTION_FLASH) ? Math.max(0.0f, 1.0f - t / 0.12f) * wave.falloff * flashStrength.get() / 100.0f : 0.0f;
             if (envelope > 0.0001f || pulse > 0.0001f) {
                 shells.add(new WorldExplosionWaves.Shell(wave.center, currentRadius,
                         Math.max(0.3f, maxRadius * thickness.get() / 100.0f), envelope,
@@ -133,11 +138,11 @@ public final class ExplosionWave extends Module implements WorldRenderContributi
         }
         int argb = themeColor.get() ? AnimatedRenderColors.resolve(AnimatedRenderColors.Mode.THEME, 18, 0, 0xFFFFFFFF, 0xFFFFFFFF)
                 : flashColor.getArgb();
-        WorldExplosionWaves.submit(shells, depthTest.get(), effects.get("chromatic") ? 0.35f * chromaticStrength.get() : 0.0f, argb);
+        WorldExplosionWaves.submit(shells, depthTest.get(), effects.get(OPTION_CHROMATIC) ? 0.35f * chromaticStrength.get() : 0.0f, argb);
     }
 
     public Shake cameraShake() {
-        if (!isEnabled() || !syncLevel() || !effects.get("shake") || shakes.isEmpty()) return Shake.NONE;
+        if (!isEnabled() || !syncLevel() || !effects.get(OPTION_SHAKE) || shakes.isEmpty()) return Shake.NONE;
         long now = now();
         float yaw = 0, pitch = 0;
         for (Wave wave : shakes) {

@@ -36,6 +36,11 @@ import net.minecraft.world.phys.HitResult;
         category = ModuleCategory.PLAYER, subcategory = ModuleSubcategory.AUTOMATION,
         description = "module.noentitytrace.description")
 public final class NoEntityTrace extends Module {
+    private static final BooleanGroupValue.Member OPTION_PICKAXE = BooleanGroupValue.Member.of("pickaxe", true);
+    private static final BooleanGroupValue.Member OPTION_AXE = BooleanGroupValue.Member.of("axe", false);
+    private static final BooleanGroupValue.Member OPTION_SHOVEL = BooleanGroupValue.Member.of("shovel", false);
+    private static final BooleanGroupValue.Member OPTION_HOE = BooleanGroupValue.Member.of("hoe", false);
+    private static final BooleanGroupValue.Member OPTION_BLOCKS = BooleanGroupValue.Member.of("blocks", true);
 
     private final Minecraft mc = Minecraft.getInstance();
 
@@ -43,7 +48,7 @@ public final class NoEntityTrace extends Module {
     private final BooleanGroupValue itemTypes = group("noEntityTraceTypes", "item_types", defaultItemTypes());
 
     private static List<BooleanGroupValue.Member> defaultItemTypes() {
-        return List.of(BooleanGroupValue.Member.of("pickaxe", true), BooleanGroupValue.Member.of("axe", false), BooleanGroupValue.Member.of("shovel", false), BooleanGroupValue.Member.of("hoe", false), BooleanGroupValue.Member.of("blocks", true));
+        return List.of(OPTION_PICKAXE, OPTION_AXE, OPTION_SHOVEL, OPTION_HOE, OPTION_BLOCKS);
     }
 
     @EventHandler
@@ -62,10 +67,10 @@ public final class NoEntityTrace extends Module {
     private boolean appliesTo(ItemStack held) {
         if (always.get()) return true;
         if (held.isEmpty()) return false;
-        if (itemTypes.get("pickaxe") && held.is(ItemTags.PICKAXES)) return true;
-        if (itemTypes.get("axe") && held.is(ItemTags.AXES)) return true;
-        if (itemTypes.get("shovel") && held.is(ItemTags.SHOVELS)) return true;
-        if (itemTypes.get("hoe") && held.is(ItemTags.HOES)) return true;
-        return itemTypes.get("blocks") && held.getItem() instanceof BlockItem;
+        if (itemTypes.get(OPTION_PICKAXE) && held.is(ItemTags.PICKAXES)) return true;
+        if (itemTypes.get(OPTION_AXE) && held.is(ItemTags.AXES)) return true;
+        if (itemTypes.get(OPTION_SHOVEL) && held.is(ItemTags.SHOVELS)) return true;
+        if (itemTypes.get(OPTION_HOE) && held.is(ItemTags.HOES)) return true;
+        return itemTypes.get(OPTION_BLOCKS) && held.getItem() instanceof BlockItem;
     }
 }

@@ -56,10 +56,10 @@ import combatant.client.util.combat.AttackUtil;
         description = "module.projectilepuncher.description")
 public final class ProjectilePuncher extends Module {
 
-    private static final String PROJECTILE_FIREBALL = "fireball";
-    private static final String PROJECTILE_SHULKER_BULLET = "shulker_bullet";
-    private static final String PROJECTILE_WIND_CHARGE = "wind_charge";
-    private static final String PROJECTILE_BREEZE_WIND_CHARGE = "breeze_wind_charge";
+    private static final BooleanGroupValue.Member PROJECTILE_FIREBALL = BooleanGroupValue.Member.of("fireball", true);
+    private static final BooleanGroupValue.Member PROJECTILE_SHULKER_BULLET = BooleanGroupValue.Member.of("shulker_bullet", true);
+    private static final BooleanGroupValue.Member PROJECTILE_WIND_CHARGE = BooleanGroupValue.Member.of("wind_charge", false);
+    private static final BooleanGroupValue.Member PROJECTILE_BREEZE_WIND_CHARGE = BooleanGroupValue.Member.of("breeze_wind_charge", false);
     private static final int ROTATION_PRIORITY = 10;
     private final Minecraft mc = Minecraft.getInstance();
     @CommonSetting({"combat.range", "target_range", "range"}) private final NumberValue<Double> range =
@@ -163,7 +163,7 @@ public final class ProjectilePuncher extends Module {
     private boolean rotationReleased = true;
 
     private static List<BooleanGroupValue.Member> projectileDefaults() {
-        return List.of(BooleanGroupValue.Member.of(PROJECTILE_FIREBALL, true), BooleanGroupValue.Member.of(PROJECTILE_SHULKER_BULLET, true), BooleanGroupValue.Member.of(PROJECTILE_WIND_CHARGE, false), BooleanGroupValue.Member.of(PROJECTILE_BREEZE_WIND_CHARGE, false));
+        return List.of(PROJECTILE_FIREBALL, PROJECTILE_SHULKER_BULLET, PROJECTILE_WIND_CHARGE, PROJECTILE_BREEZE_WIND_CHARGE);
     }
 
     private static Vec3 clampToBox(Vec3 point, AABB box) {

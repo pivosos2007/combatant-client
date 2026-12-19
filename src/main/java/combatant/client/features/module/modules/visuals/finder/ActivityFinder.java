@@ -55,10 +55,10 @@ import java.util.concurrent.ConcurrentLinkedQueue;
         description = "module.activityfinder.description")
 public final class ActivityFinder extends Module implements WorldRenderContributions.Contributor {
 
-    private static final String MINING = "mining_progress";
-    private static final String BREAKS = "block_breaks";
+    private static final BooleanGroupValue.Member MINING = BooleanGroupValue.Member.of("mining_progress", true);
+    private static final BooleanGroupValue.Member BREAKS = BooleanGroupValue.Member.of("block_breaks", true);
     // Plain block updates include water flow, redstone and your own changes, so this is noisy.
-    private static final String UPDATES = "block_updates";
+    private static final BooleanGroupValue.Member UPDATES = BooleanGroupValue.Member.of("block_updates", false);
 
     private final NumberValue<Integer> maxY = num("max_y", 16, -64, 320);
     private final NumberValue<Integer> ignoreNearSelf = num("ignore_near_self", 8, 0, 32);
@@ -77,7 +77,7 @@ public final class ActivityFinder extends Module implements WorldRenderContribut
     private ClientLevel lastLevel;
 
     private static List<BooleanGroupValue.Member> defaultSources() {
-        return List.of(BooleanGroupValue.Member.of(MINING, true), BooleanGroupValue.Member.of(BREAKS, true), BooleanGroupValue.Member.of(UPDATES, false));
+        return List.of(MINING, BREAKS, UPDATES);
     }
 
     @Override

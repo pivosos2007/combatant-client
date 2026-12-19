@@ -38,11 +38,14 @@ import java.util.LinkedHashMap;
         subcategory = ModuleSubcategory.AUTOMATION,
         description = "module.automount.description")
 public final class AutoMount extends Module {
+    private static final BooleanGroupValue.Member OPTION_BOATS = BooleanGroupValue.Member.of("boats", true);
+    private static final BooleanGroupValue.Member OPTION_MINECARTS = BooleanGroupValue.Member.of("minecarts", true);
+    private static final BooleanGroupValue.Member OPTION_HORSES = BooleanGroupValue.Member.of("horses", true);
 
     private final Minecraft mc = Minecraft.getInstance();
 
     private final NumberValue<Double> range = num("autoMountRange", "range", 4.0D, 1.0D, 6.0D);
-    private final BooleanGroupValue types = group("autoMountTypes", "types", List.of(BooleanGroupValue.Member.of("boats", true), BooleanGroupValue.Member.of("minecarts", true), BooleanGroupValue.Member.of("horses", true)));
+    private final BooleanGroupValue types = group("autoMountTypes", "types", List.of(OPTION_BOATS, OPTION_MINECARTS, OPTION_HORSES));
     private final NumberValue<Integer> delayTicks = num("autoMountDelayTicks", "delay_ticks", 5, 0, 20);
 
     private int cooldown;
@@ -102,8 +105,8 @@ public final class AutoMount extends Module {
     }
 
     private boolean isAllowed(Entity entity) {
-        if (entity instanceof AbstractBoat) return types.get("boats");
-        if (entity instanceof AbstractMinecart) return types.get("minecarts");
-        return entity instanceof AbstractHorse && types.get("horses");
+        if (entity instanceof AbstractBoat) return types.get(OPTION_BOATS);
+        if (entity instanceof AbstractMinecart) return types.get(OPTION_MINECARTS);
+        return entity instanceof AbstractHorse && types.get(OPTION_HORSES);
     }
 }

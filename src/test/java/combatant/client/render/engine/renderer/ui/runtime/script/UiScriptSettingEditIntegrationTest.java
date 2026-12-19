@@ -5,6 +5,7 @@
  * Licensed under the GNU General Public License v3.0.
  */
 package combatant.client.render.engine.renderer.ui.runtime.script;
+import combatant.client.config.values.OptionGroupTestSupport;
 
 import combatant.client.config.values.NumberValue;
 import combatant.client.render.engine.renderer.ui.runtime.action.UiActionContext;
@@ -279,7 +280,7 @@ class UiScriptSettingEditIntegrationTest {
             var command = instance.settingEditForOwner(module, input, rev);
             assertInstanceOf(UiSettingEditCommand.Apply.class, command);
             assertEquals(COMMITTED, binding.execute(command).result());
-            assertEquals(Map.of("a", true, "b", true), model.getAll());
+            assertEquals(Map.of("a", true, "b", true), OptionGroupTestSupport.selectedMap(model));
             assertEquals(1L, model.revision());
             assertFalse(binding.read().editing());
         }
@@ -338,7 +339,7 @@ class UiScriptSettingEditIntegrationTest {
             var capture = runtime.actions().capture("@mounted.edit", node);
             long rev = acknowledge(instance, module), id = binding.readCommands().bindingId();
             var updates = new java.util.ArrayList<Map<String, Boolean>>();
-            try (var subscription = model.subscribe(ignored -> updates.add(model.getAll()))) {
+            try (var subscription = model.subscribe(ignored -> updates.add(OptionGroupTestSupport.selectedMap(model)))) {
                 java.util.function.Function<UiScriptRenderContext, UiSettingBinding.Result> dispatch = ctx -> {
                     var command = instance.settingEditForOwner(module, ctx, rev);
                     return binding.dispatchMountedCommand(runtime.actions(), capture, node, command).result();
@@ -346,7 +347,7 @@ class UiScriptSettingEditIntegrationTest {
                 var proposal = java.util.List.of(java.util.List.of("b", true), java.util.List.of("a", true));
                 assertEquals(BEGUN, dispatch.apply(event("begin", id, 1, 0)));
                 assertEquals(PREVIEWED, dispatch.apply(preview(id, 2, 1, "boolean-group", proposal)));
-                assertEquals(Map.of("a", false, "b", false), model.getAll());
+                assertEquals(Map.of("a", false, "b", false), OptionGroupTestSupport.selectedMap(model));
                 var duplicate = java.util.List.of(java.util.List.of("a", true), java.util.List.of("a", false));
                 assertEquals(INVALID, dispatch.apply(preview(id, 3, 1, "boolean-group", duplicate)));
                 assertEquals(NO_PREVIEW, dispatch.apply(event("commit", id, 4, 1)));

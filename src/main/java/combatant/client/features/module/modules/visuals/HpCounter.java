@@ -38,6 +38,9 @@ import java.util.Map;
 @ModuleInfo(id = "hpcounter", displayName = "HpCounter", category = ModuleCategory.VISUALS,
         subcategory = ModuleSubcategory.ESP, description = "module.hpcounter.description")
 public final class HpCounter extends Module implements WorldRenderContributions.Billboard {
+    private static final BooleanGroupValue.Member OPTION_DAMAGE = BooleanGroupValue.Member.of("damage", true);
+    private static final BooleanGroupValue.Member OPTION_HEAL = BooleanGroupValue.Member.of("heal", true);
+    private static final BooleanGroupValue.Member OPTION_VISIBLE_ONLY = BooleanGroupValue.Member.of("visible_only", true);
     private static final int DAMAGE_RGB = 0xFF5A6E;
     private static final int HEAL_RGB = 0x70E39B;
     private static final double BASE_FONT_SIZE = 10.0;
@@ -52,7 +55,7 @@ public final class HpCounter extends Module implements WorldRenderContributions.
     private LocalPlayer observer;
 
     private static List<BooleanGroupValue.Member> filterDefaults() {
-        return List.of(BooleanGroupValue.Member.of("damage", true), BooleanGroupValue.Member.of("heal", true), BooleanGroupValue.Member.of("visible_only", true));
+        return List.of(OPTION_DAMAGE, OPTION_HEAL, OPTION_VISIBLE_ONLY);
     }
 
     @Override
@@ -80,8 +83,8 @@ public final class HpCounter extends Module implements WorldRenderContributions.
             float value = HpCounterState.observedHealth(health.totalHealth(), health.absorption(), health.fromTabList());
             float delta = state.observe(player.getId(), player, value,
                     health.fromTabList() ? tabObjective : null, player.isDeadOrDying());
-            if (delta == 0.0f || !filters.get(delta > 0.0f ? "heal" : "damage")) continue;
-            if (filters.get("visible_only") && (player.isInvisible() || !observer.hasLineOfSight(player))) continue;
+            if (delta == 0.0f || !filters.get(delta > 0.0f ? OPTION_HEAL : OPTION_DAMAGE)) continue;
+            if (filters.get(OPTION_VISIBLE_ONLY) && (player.isInvisible() || !observer.hasLineOfSight(player))) continue;
             Vec3 pos = player.position();
             state.spawn(pos.x, pos.y + player.getBbHeight() * 0.55, pos.z, delta, now);
         }
@@ -102,7 +105,7 @@ public final class HpCounter extends Module implements WorldRenderContributions.
         if (font.isBuilding()) return;
 
         for (HpCounterState.FloatingNumber number : state.numbers()) {
-            if (!filters.get(number.heal() ? "heal" : "damage")) continue;
+            if (!filters.get(number.heal() ? OPTION_HEAL : OPTION_DAMAGE)) continue;
             double progress = HpCounterState.progress(now - number.createdAt());
             double alpha = HpCounterState.opacity(progress);
             if (alpha <= 1.0 / 255.0) continue;

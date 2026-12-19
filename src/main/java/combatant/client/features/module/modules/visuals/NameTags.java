@@ -101,6 +101,61 @@ import net.minecraft.world.phys.Vec3;
         description = "module.nametags.description")
 @HudPlacement(value = HudAnchor.AFTER_MISC_OVERLAYS, space = HudRenderSpace.UNSCALED_LOGICAL)
 public class NameTags extends Module implements WorldRenderContributions.Billboard, HudRenderContributions.Contributor, HudRenderContributions.Foreground {
+    private static final BooleanGroupValue.Member OPTION_SHOW_NAMEPLATE = BooleanGroupValue.Member.of("Show nameplate", true);
+    private static final BooleanGroupValue.Member OPTION_SHOW_HEALTH = BooleanGroupValue.Member.of("Show health", true);
+    private static final BooleanGroupValue.Member OPTION_SHOW_DISTANCE = BooleanGroupValue.Member.of("Show distance", true);
+    private static final BooleanGroupValue.Member OPTION_SHOW_ARMOR_ROW = BooleanGroupValue.Member.of("Show armor row", true);
+    private static final BooleanGroupValue.Member OPTION_SHOW_MAIN_HAND = BooleanGroupValue.Member.of("Show main hand", true);
+    private static final BooleanGroupValue.Member OPTION_ITEM_DURABILITY_BAR = BooleanGroupValue.Member.of("Item durability bar", true);
+    private static final BooleanGroupValue.Member OPTION_SHOW_EFFECTS = BooleanGroupValue.Member.of("Show effects", true);
+    private static final BooleanGroupValue.Member OPTION_SHOW_SELF_IN_3RD_PERSON = BooleanGroupValue.Member.of("Show self in 3rd person", false);
+    private static final BooleanGroupValue.Member OPTION_NAMEPLATE = BooleanGroupValue.Member.of("nameplate", true);
+    private static final BooleanGroupValue.Member OPTION_SLOTS = BooleanGroupValue.Member.of("slots", true);
+    private static final BooleanGroupValue.Member OPTION_EFFECTS = BooleanGroupValue.Member.of("effects", true);
+    private static final BooleanGroupValue.Member OPTION_TAB_NAMES = BooleanGroupValue.Member.of("Tab names", false);
+    private static final BooleanGroupValue.Member OPTION_PING = BooleanGroupValue.Member.of("Ping", false);
+    private static final BooleanGroupValue.Member OPTION_PROTECTION = BooleanGroupValue.Member.of("protection", true);
+    private static final BooleanGroupValue.Member OPTION_FIRE_PROTECTION = BooleanGroupValue.Member.of("fire_protection", false);
+    private static final BooleanGroupValue.Member OPTION_FEATHER_FALLING = BooleanGroupValue.Member.of("feather_falling", false);
+    private static final BooleanGroupValue.Member OPTION_BLAST_PROTECTION = BooleanGroupValue.Member.of("blast_protection", false);
+    private static final BooleanGroupValue.Member OPTION_PROJECTILE_PROTECTION = BooleanGroupValue.Member.of("projectile_protection", false);
+    private static final BooleanGroupValue.Member OPTION_RESPIRATION = BooleanGroupValue.Member.of("respiration", false);
+    private static final BooleanGroupValue.Member OPTION_AQUA_AFFINITY = BooleanGroupValue.Member.of("aqua_affinity", false);
+    private static final BooleanGroupValue.Member OPTION_THORNS = BooleanGroupValue.Member.of("thorns", true);
+    private static final BooleanGroupValue.Member OPTION_DEPTH_STRIDER = BooleanGroupValue.Member.of("depth_strider", false);
+    private static final BooleanGroupValue.Member OPTION_FROST_WALKER = BooleanGroupValue.Member.of("frost_walker", false);
+    private static final BooleanGroupValue.Member OPTION_SOUL_SPEED = BooleanGroupValue.Member.of("soul_speed", false);
+    private static final BooleanGroupValue.Member OPTION_SWIFT_SNEAK = BooleanGroupValue.Member.of("swift_sneak", false);
+    private static final BooleanGroupValue.Member OPTION_SHARPNESS = BooleanGroupValue.Member.of("sharpness", true);
+    private static final BooleanGroupValue.Member OPTION_SMITE = BooleanGroupValue.Member.of("smite", false);
+    private static final BooleanGroupValue.Member OPTION_BANE_OF_ARTHROPODS = BooleanGroupValue.Member.of("bane_of_arthropods", false);
+    private static final BooleanGroupValue.Member OPTION_KNOCKBACK = BooleanGroupValue.Member.of("knockback", true);
+    private static final BooleanGroupValue.Member OPTION_FIRE_ASPECT = BooleanGroupValue.Member.of("fire_aspect", true);
+    private static final BooleanGroupValue.Member OPTION_LOOTING = BooleanGroupValue.Member.of("looting", true);
+    private static final BooleanGroupValue.Member OPTION_SWEEPING_EDGE = BooleanGroupValue.Member.of("sweeping_edge", false);
+    private static final BooleanGroupValue.Member OPTION_EFFICIENCY = BooleanGroupValue.Member.of("efficiency", true);
+    private static final BooleanGroupValue.Member OPTION_SILK_TOUCH = BooleanGroupValue.Member.of("silk_touch", true);
+    private static final BooleanGroupValue.Member OPTION_FORTUNE = BooleanGroupValue.Member.of("fortune", true);
+    private static final BooleanGroupValue.Member OPTION_POWER = BooleanGroupValue.Member.of("power", true);
+    private static final BooleanGroupValue.Member OPTION_PUNCH = BooleanGroupValue.Member.of("punch", true);
+    private static final BooleanGroupValue.Member OPTION_FLAME = BooleanGroupValue.Member.of("flame", false);
+    private static final BooleanGroupValue.Member OPTION_INFINITY = BooleanGroupValue.Member.of("infinity", false);
+    private static final BooleanGroupValue.Member OPTION_LUCK_OF_THE_SEA = BooleanGroupValue.Member.of("luck_of_the_sea", false);
+    private static final BooleanGroupValue.Member OPTION_LURE = BooleanGroupValue.Member.of("lure", false);
+    private static final BooleanGroupValue.Member OPTION_LOYALTY = BooleanGroupValue.Member.of("loyalty", false);
+    private static final BooleanGroupValue.Member OPTION_IMPALING = BooleanGroupValue.Member.of("impaling", false);
+    private static final BooleanGroupValue.Member OPTION_RIPTIDE = BooleanGroupValue.Member.of("riptide", false);
+    private static final BooleanGroupValue.Member OPTION_CHANNELING = BooleanGroupValue.Member.of("channeling", false);
+    private static final BooleanGroupValue.Member OPTION_MULTISHOT = BooleanGroupValue.Member.of("multishot", false);
+    private static final BooleanGroupValue.Member OPTION_QUICK_CHARGE = BooleanGroupValue.Member.of("quick_charge", false);
+    private static final BooleanGroupValue.Member OPTION_PIERCING = BooleanGroupValue.Member.of("piercing", true);
+    private static final BooleanGroupValue.Member OPTION_DENSITY = BooleanGroupValue.Member.of("density", true);
+    private static final BooleanGroupValue.Member OPTION_BREACH = BooleanGroupValue.Member.of("breach", false);
+    private static final BooleanGroupValue.Member OPTION_WIND_BURST = BooleanGroupValue.Member.of("wind_burst", true);
+    private static final BooleanGroupValue.Member OPTION_MENDING = BooleanGroupValue.Member.of("mending", false);
+    private static final BooleanGroupValue.Member OPTION_UNBREAKING = BooleanGroupValue.Member.of("unbreaking", false);
+    private static final BooleanGroupValue.Member OPTION_VANISHING_CURSE = BooleanGroupValue.Member.of("vanishing_curse", false);
+    private static final BooleanGroupValue.Member OPTION_LUNGE = BooleanGroupValue.Member.of("lunge", true);
 
     // Screen-space geometry is authored directly in UNSCALED_LOGICAL units.
     // No GUI-scale/framebuffer multipliers belong in the feature code.
@@ -235,29 +290,29 @@ public class NameTags extends Module implements WorldRenderContributions.Billboa
     private final Map<UUID, Float> totemPopAnimations = new HashMap<>();
     private final Map<UUID, Integer> totemPopLastCounts = new HashMap<>();
     private final HashSet<UUID> seenIds = new HashSet<>();
-    private final BooleanGroupValue toggles = group("nameTagsToggles", SETTING_TOGGLES, List.of(BooleanGroupValue.Member.of("Show nameplate", true), BooleanGroupValue.Member.of("Show health", true), BooleanGroupValue.Member.of("Show distance", true), BooleanGroupValue.Member.of("Show armor row", true), BooleanGroupValue.Member.of("Show main hand", true), BooleanGroupValue.Member.of("Item durability bar", true), BooleanGroupValue.Member.of("Show effects", true), BooleanGroupValue.Member.of("Show self in 3rd person", false)));
+    private final BooleanGroupValue toggles = group("nameTagsToggles", SETTING_TOGGLES, List.of(OPTION_SHOW_NAMEPLATE, OPTION_SHOW_HEALTH, OPTION_SHOW_DISTANCE, OPTION_SHOW_ARMOR_ROW, OPTION_SHOW_MAIN_HAND, OPTION_ITEM_DURABILITY_BAR, OPTION_SHOW_EFFECTS, OPTION_SHOW_SELF_IN_3RD_PERSON));
     private final NumberValue<Integer> durabilityStartPercent =
             visibleWhen(num("nameTagsDurabilityStartPercent", SETTING_DURABILITY_START, 99, 0, 100),
-                    () -> toggles.get("Item durability bar"));
+                    () -> toggles.get(OPTION_ITEM_DURABILITY_BAR));
     private final BooleanValue limitDistance =
             visibleWhen(bool("nameTagsLimitDistance", SETTING_LIMIT_DISTANCE, false),
-                    () -> toggles.get("Show nameplate") || toggles.get("Show main hand")
-                            || toggles.get("Show armor row") || toggles.get("Show effects"));
+                    () -> toggles.get(OPTION_SHOW_NAMEPLATE) || toggles.get(OPTION_SHOW_MAIN_HAND)
+                            || toggles.get(OPTION_SHOW_ARMOR_ROW) || toggles.get(OPTION_SHOW_EFFECTS));
     private final BooleanGroupValue distanceToggles =
-            visibleWhen(group("nameTagsDistanceToggles", SETTING_DISTANCE_TOGGLES, List.of(BooleanGroupValue.Member.of("nameplate", true), BooleanGroupValue.Member.of("slots", true), BooleanGroupValue.Member.of("effects", true))), () -> limitDistance.get() && (toggles.get("Show nameplate") || toggles.get("Show main hand")
-                    || toggles.get("Show armor row") || toggles.get("Show effects")));
+            visibleWhen(group("nameTagsDistanceToggles", SETTING_DISTANCE_TOGGLES, List.of(OPTION_NAMEPLATE, OPTION_SLOTS, OPTION_EFFECTS)), () -> limitDistance.get() && (toggles.get(OPTION_SHOW_NAMEPLATE) || toggles.get(OPTION_SHOW_MAIN_HAND)
+                    || toggles.get(OPTION_SHOW_ARMOR_ROW) || toggles.get(OPTION_SHOW_EFFECTS)));
     private final NumberValue<Integer> plateDistance =
             visibleWhen(num("nameTagsPlateDistance", SETTING_NAMEPLATE_CUTOFF, 80, 5, 256),
-                    () -> usesDistanceCutoff("nameplate") && (toggles.get("Show nameplate") || toggles.get("Show main hand")));
+                    () -> usesDistanceCutoff(OPTION_NAMEPLATE) && (toggles.get(OPTION_SHOW_NAMEPLATE) || toggles.get(OPTION_SHOW_MAIN_HAND)));
     private final NumberValue<Integer> slotsDistance =
             visibleWhen(num("nameTagsSlotsDistance", SETTING_SLOTS_CUTOFF, 70, 5, 256),
-                    () -> usesDistanceCutoff("slots") && toggles.get("Show armor row"));
+                    () -> usesDistanceCutoff(OPTION_SLOTS) && toggles.get(OPTION_SHOW_ARMOR_ROW));
     private final NumberValue<Integer> effectsDistance =
             visibleWhen(num("nameTagsEffectsDistance", SETTING_EFFECTS_CUTOFF, 90, 5, 256),
-                    () -> usesDistanceCutoff("effects") && toggles.get("Show effects"));
+                    () -> usesDistanceCutoff(OPTION_EFFECTS) && toggles.get(OPTION_SHOW_EFFECTS));
     private final NumberValue<Integer> nameplateAlpha =
             visibleWhen(num("nameTagsNameplateAlpha", SETTING_NAMEPLATE_ALPHA, REFERENCE_BACKDROP_ALPHA, 0, 255),
-                    () -> toggles.get("Show nameplate"));
+                    () -> toggles.get(OPTION_SHOW_NAMEPLATE));
     private final EnumValue<PresentationMode> presentationMode =
             enumSetting("nameTagsPresentationMode", SETTING_PRESENTATION_MODE, PresentationMode.HYBRID, PresentationMode.values());
     private final NumberValue<Float> worldSize =
@@ -271,17 +326,17 @@ public class NameTags extends Module implements WorldRenderContributions.Billboa
                     () -> presentationMode.get() != PresentationMode.TWO_D && dynamicWorldScale.get());
     private final BooleanValue playerHead =
             visibleWhen(bool("nameTagsPlayerHead", SETTING_PLAYER_HEAD, false),
-                    () -> toggles.get("Show nameplate"));
-    private final BooleanGroupValue nameplateExtras = visibleWhen(group("nameTagsNameplateExtras", SETTING_NAMEPLATE_EXTRAS, List.of(BooleanGroupValue.Member.of("Tab names", false), BooleanGroupValue.Member.of("Ping", false))), () -> toggles.get("Show nameplate"));
-    private final BooleanGroupValue enchantArmor = group("nameTagsEnchantArmor", SETTING_ARMOR_ENCHANTS, List.of(BooleanGroupValue.Member.of("protection", true), BooleanGroupValue.Member.of("fire_protection", false), BooleanGroupValue.Member.of("feather_falling", false), BooleanGroupValue.Member.of("blast_protection", false), BooleanGroupValue.Member.of("projectile_protection", false), BooleanGroupValue.Member.of("respiration", false), BooleanGroupValue.Member.of("aqua_affinity", false), BooleanGroupValue.Member.of("thorns", true), BooleanGroupValue.Member.of("depth_strider", false), BooleanGroupValue.Member.of("frost_walker", false), BooleanGroupValue.Member.of("soul_speed", false), BooleanGroupValue.Member.of("swift_sneak", false)));
-    private final BooleanGroupValue enchantMelee = group("nameTagsEnchantMelee", SETTING_MELEE_ENCHANTS, List.of(BooleanGroupValue.Member.of("sharpness", true), BooleanGroupValue.Member.of("smite", false), BooleanGroupValue.Member.of("bane_of_arthropods", false), BooleanGroupValue.Member.of("knockback", true), BooleanGroupValue.Member.of("fire_aspect", true), BooleanGroupValue.Member.of("looting", true), BooleanGroupValue.Member.of("sweeping_edge", false)));
-    private final BooleanGroupValue enchantTools = group("nameTagsEnchantTools", SETTING_TOOLS_ENCHANTS, List.of(BooleanGroupValue.Member.of("efficiency", true), BooleanGroupValue.Member.of("silk_touch", true), BooleanGroupValue.Member.of("fortune", true)));
-    private final BooleanGroupValue enchantBow = group("nameTagsEnchantBow", SETTING_BOW_ENCHANTS, List.of(BooleanGroupValue.Member.of("power", true), BooleanGroupValue.Member.of("punch", true), BooleanGroupValue.Member.of("flame", false), BooleanGroupValue.Member.of("infinity", false)));
-    private final BooleanGroupValue enchantFishing = group("nameTagsEnchantFishing", SETTING_FISHING_ENCHANTS, List.of(BooleanGroupValue.Member.of("luck_of_the_sea", false), BooleanGroupValue.Member.of("lure", false)));
-    private final BooleanGroupValue enchantTrident = group("nameTagsEnchantTrident", SETTING_TRIDENT_ENCHANTS, List.of(BooleanGroupValue.Member.of("loyalty", false), BooleanGroupValue.Member.of("impaling", false), BooleanGroupValue.Member.of("riptide", false), BooleanGroupValue.Member.of("channeling", false)));
-    private final BooleanGroupValue enchantCrossbow = group("nameTagsEnchantCrossbow", SETTING_CROSSBOW_ENCHANTS, List.of(BooleanGroupValue.Member.of("multishot", false), BooleanGroupValue.Member.of("quick_charge", false), BooleanGroupValue.Member.of("piercing", true)));
-    private final BooleanGroupValue enchantMace = group("nameTagsEnchantMace", SETTING_MACE_ENCHANTS, List.of(BooleanGroupValue.Member.of("density", true), BooleanGroupValue.Member.of("breach", false), BooleanGroupValue.Member.of("wind_burst", true)));
-    private final BooleanGroupValue enchantOther = group("nameTagsEnchantOther", SETTING_OTHER_ENCHANTS, List.of(BooleanGroupValue.Member.of("mending", false), BooleanGroupValue.Member.of("unbreaking", false), BooleanGroupValue.Member.of("vanishing_curse", false), BooleanGroupValue.Member.of("lunge", true)));
+                    () -> toggles.get(OPTION_SHOW_NAMEPLATE));
+    private final BooleanGroupValue nameplateExtras = visibleWhen(group("nameTagsNameplateExtras", SETTING_NAMEPLATE_EXTRAS, List.of(OPTION_TAB_NAMES, OPTION_PING)), () -> toggles.get(OPTION_SHOW_NAMEPLATE));
+    private final BooleanGroupValue enchantArmor = group("nameTagsEnchantArmor", SETTING_ARMOR_ENCHANTS, List.of(OPTION_PROTECTION, OPTION_FIRE_PROTECTION, OPTION_FEATHER_FALLING, OPTION_BLAST_PROTECTION, OPTION_PROJECTILE_PROTECTION, OPTION_RESPIRATION, OPTION_AQUA_AFFINITY, OPTION_THORNS, OPTION_DEPTH_STRIDER, OPTION_FROST_WALKER, OPTION_SOUL_SPEED, OPTION_SWIFT_SNEAK));
+    private final BooleanGroupValue enchantMelee = group("nameTagsEnchantMelee", SETTING_MELEE_ENCHANTS, List.of(OPTION_SHARPNESS, OPTION_SMITE, OPTION_BANE_OF_ARTHROPODS, OPTION_KNOCKBACK, OPTION_FIRE_ASPECT, OPTION_LOOTING, OPTION_SWEEPING_EDGE));
+    private final BooleanGroupValue enchantTools = group("nameTagsEnchantTools", SETTING_TOOLS_ENCHANTS, List.of(OPTION_EFFICIENCY, OPTION_SILK_TOUCH, OPTION_FORTUNE));
+    private final BooleanGroupValue enchantBow = group("nameTagsEnchantBow", SETTING_BOW_ENCHANTS, List.of(OPTION_POWER, OPTION_PUNCH, OPTION_FLAME, OPTION_INFINITY));
+    private final BooleanGroupValue enchantFishing = group("nameTagsEnchantFishing", SETTING_FISHING_ENCHANTS, List.of(OPTION_LUCK_OF_THE_SEA, OPTION_LURE));
+    private final BooleanGroupValue enchantTrident = group("nameTagsEnchantTrident", SETTING_TRIDENT_ENCHANTS, List.of(OPTION_LOYALTY, OPTION_IMPALING, OPTION_RIPTIDE, OPTION_CHANNELING));
+    private final BooleanGroupValue enchantCrossbow = group("nameTagsEnchantCrossbow", SETTING_CROSSBOW_ENCHANTS, List.of(OPTION_MULTISHOT, OPTION_QUICK_CHARGE, OPTION_PIERCING));
+    private final BooleanGroupValue enchantMace = group("nameTagsEnchantMace", SETTING_MACE_ENCHANTS, List.of(OPTION_DENSITY, OPTION_BREACH, OPTION_WIND_BURST));
+    private final BooleanGroupValue enchantOther = group("nameTagsEnchantOther", SETTING_OTHER_ENCHANTS, List.of(OPTION_MENDING, OPTION_UNBREAKING, OPTION_VANISHING_CURSE, OPTION_LUNGE));
     private final BooleanValue illegalEnchantsAlways = bool("nameTagsIllegalEnchantsAlways", SETTING_ILLEGAL_ENCHANTS_ALWAYS, true);
     private final BooleanValue opponentAppleCooldowns = bool("nameTagsOpponentAppleCooldowns", SETTING_OPPONENT_APPLE_COOLDOWNS, true);
     private final BooleanValue totemPopCounter = TotemPopCounter.enabledValue();
@@ -291,10 +346,10 @@ public class NameTags extends Module implements WorldRenderContributions.Billboa
             visibleWhen(colorNoAlpha("nameTagsPvpPrefixColor", SETTING_PVP_PREFIX_COLOR, "#FF0000"), pvpPrefix::get);
     private final BooleanValue hpDecimals =
             visibleWhen(bool("nameTagsHpDecimals", SETTING_HP_DECIMALS, false),
-                    () -> toggles.get("Show nameplate") && toggles.get("Show health"));
+                    () -> toggles.get(OPTION_SHOW_NAMEPLATE) && toggles.get(OPTION_SHOW_HEALTH));
     private final ModeValue hpColorMode =
             visibleWhen(modeSetting("nameTagsHpColorMode", SETTING_HP_COLOR_MODE, "Gradient", "Static", "Gradient"),
-                    () -> toggles.get("Show nameplate") && toggles.get("Show health"));
+                    () -> toggles.get(OPTION_SHOW_NAMEPLATE) && toggles.get(OPTION_SHOW_HEALTH));
     private transient TextRenderer cachedNameTr;
     private transient TextRenderer cachedHpTr;
     private transient TextRenderer cachedHeartTr;
@@ -478,15 +533,15 @@ public class NameTags extends Module implements WorldRenderContributions.Billboa
             float alpha = presentation.worldAlpha();
             if (alpha <= 0.001f) continue;
 
-            boolean renderNameplate = toggles.get("Show nameplate")
-                    && (!usesDistanceCutoff("nameplate") || dist <= plateDistance.get());
-            boolean renderMainHand = toggles.get("Show main hand")
-                    && (!usesDistanceCutoff("nameplate") || dist <= plateDistance.get())
+            boolean renderNameplate = toggles.get(OPTION_SHOW_NAMEPLATE)
+                    && (!usesDistanceCutoff(OPTION_NAMEPLATE) || dist <= plateDistance.get());
+            boolean renderMainHand = toggles.get(OPTION_SHOW_MAIN_HAND)
+                    && (!usesDistanceCutoff(OPTION_NAMEPLATE) || dist <= plateDistance.get())
                     && !player.getMainHandItem().isEmpty();
-            boolean renderSlots = toggles.get("Show armor row")
-                    && (!usesDistanceCutoff("slots") || dist <= slotsDistance.get());
-            boolean renderEffects = toggles.get("Show effects")
-                    && (!usesDistanceCutoff("effects") || dist <= effectsDistance.get());
+            boolean renderSlots = toggles.get(OPTION_SHOW_ARMOR_ROW)
+                    && (!usesDistanceCutoff(OPTION_SLOTS) || dist <= slotsDistance.get());
+            boolean renderEffects = toggles.get(OPTION_SHOW_EFFECTS)
+                    && (!usesDistanceCutoff(OPTION_EFFECTS) || dist <= effectsDistance.get());
             if (!renderNameplate && !renderMainHand && !renderSlots && !renderEffects) continue;
 
             double adaptiveScale = presentation.worldUnitsPerPixel();
@@ -567,31 +622,31 @@ public class NameTags extends Module implements WorldRenderContributions.Billboa
         playerBuffer.clear();
         seenIds.clear();
 
-        boolean wantNameplate = toggles.get("Show nameplate");
-        boolean wantMainHand = toggles.get("Show main hand");
-        boolean wantSlots = toggles.get("Show armor row");
-        boolean wantEffects = toggles.get("Show effects");
+        boolean wantNameplate = toggles.get(OPTION_SHOW_NAMEPLATE);
+        boolean wantMainHand = toggles.get(OPTION_SHOW_MAIN_HAND);
+        boolean wantSlots = toggles.get(OPTION_SHOW_ARMOR_ROW);
+        boolean wantEffects = toggles.get(OPTION_SHOW_EFFECTS);
         boolean wantOpponent = opponentAppleCooldowns.get() && isOpponentAppleTrackingEnabled();
         if (!wantNameplate && !wantMainHand && !wantSlots && !wantEffects && !wantOpponent) return;
 
         boolean hasUnlimited = false;
         double maxCutoff = 0.0;
         if (wantNameplate || wantMainHand) {
-            if (usesDistanceCutoff("nameplate")) {
+            if (usesDistanceCutoff(OPTION_NAMEPLATE)) {
                 maxCutoff = Math.max(maxCutoff, plateDistance.get());
             } else {
                 hasUnlimited = true;
             }
         }
         if (wantSlots) {
-            if (usesDistanceCutoff("slots")) {
+            if (usesDistanceCutoff(OPTION_SLOTS)) {
                 maxCutoff = Math.max(maxCutoff, slotsDistance.get());
             } else {
                 hasUnlimited = true;
             }
         }
         if (wantEffects) {
-            if (usesDistanceCutoff("effects")) {
+            if (usesDistanceCutoff(OPTION_EFFECTS)) {
                 maxCutoff = Math.max(maxCutoff, effectsDistance.get());
             } else {
                 hasUnlimited = true;
@@ -655,14 +710,14 @@ public class NameTags extends Module implements WorldRenderContributions.Billboa
             int nameY = computeNameY(rect, anchorY);
 
             boolean renderSlots = wantSlots;
-            if (renderSlots && usesDistanceCutoff("slots") && dist > slotsDistance.get()) renderSlots = false;
+            if (renderSlots && usesDistanceCutoff(OPTION_SLOTS) && dist > slotsDistance.get()) renderSlots = false;
 
             boolean renderNameplate = wantNameplate;
-            if (renderNameplate && usesDistanceCutoff("nameplate") && dist > plateDistance.get())
+            if (renderNameplate && usesDistanceCutoff(OPTION_NAMEPLATE) && dist > plateDistance.get())
                 renderNameplate = false;
 
             boolean renderEffects = wantEffects;
-            if (renderEffects && usesDistanceCutoff("effects") && dist > effectsDistance.get()) renderEffects = false;
+            if (renderEffects && usesDistanceCutoff(OPTION_EFFECTS) && dist > effectsDistance.get()) renderEffects = false;
 
             TotemPopSnapshot totemPopSnapshot = TotemPopCounter.snapshot(player.getUUID());
             float totemPopAnimation = advanceTotemAnimationHere
@@ -677,7 +732,7 @@ public class NameTags extends Module implements WorldRenderContributions.Billboa
             NameplateLayout nameplateLayout = null;
             MainHandLayout mainHandLayout = null;
             boolean renderMainHand = wantMainHand
-                    && (!usesDistanceCutoff("nameplate") || dist <= plateDistance.get())
+                    && (!usesDistanceCutoff(OPTION_NAMEPLATE) || dist <= plateDistance.get())
                     && !player.getMainHandItem().isEmpty();
             ItemStack mainHand = renderMainHand ? player.getMainHandItem().copy() : ItemStack.EMPTY;
             if (renderNameplate && labelInfo != null) {
@@ -724,7 +779,7 @@ public class NameTags extends Module implements WorldRenderContributions.Billboa
         }
     }
 
-    private boolean usesDistanceCutoff(String section) {
+    private boolean usesDistanceCutoff(BooleanGroupValue.Member section) {
         return limitDistance.get() && distanceToggles.get(section);
     }
 
@@ -733,7 +788,7 @@ public class NameTags extends Module implements WorldRenderContributions.Billboa
         if (player == mc.player) {
             CameraType p = mc.options.getCameraType();
             if (p == null || p.isFirstPerson()) return false;
-            if (!toggles.get("Show self in 3rd person")) return false;
+            if (!toggles.get(OPTION_SHOW_SELF_IN_3RD_PERSON)) return false;
         }
         String name = player.getGameProfile().name();
         return !"FreeCamera".equals(name);
@@ -1587,7 +1642,7 @@ public class NameTags extends Module implements WorldRenderContributions.Billboa
     }
 
     private boolean shouldShowDistanceText(Player player) {
-        if (!toggles.get("Show distance")) return false;
+        if (!toggles.get(OPTION_SHOW_DISTANCE)) return false;
         if (player == null || mc.player == null) return false;
         if (player != mc.player) return true;
         Freecam freecam = Modules.get(Freecam.class);
@@ -1704,7 +1759,7 @@ public class NameTags extends Module implements WorldRenderContributions.Billboa
 
             float scale = iconSize / 16f;
             int overlayFlags = UiItemComponent.ITEM_OVERLAY_COUNT;
-            if (toggles.get("Item durability bar")) {
+            if (toggles.get(OPTION_ITEM_DURABILITY_BAR)) {
                 overlayFlags |= UiItemComponent.ITEM_OVERLAY_DURABILITY;
             }
             CombatantRenderSystem.ui().drawContext().submit(UiItemComponent.at(stack, x, y, scale, seed++, overlayFlags, null,
@@ -1906,11 +1961,11 @@ public class NameTags extends Module implements WorldRenderContributions.Billboa
     }
 
     private boolean shouldUseTabNames() {
-        return nameplateExtras.get("Tab names");
+        return nameplateExtras.get(OPTION_TAB_NAMES);
     }
 
     private boolean shouldShowPingText() {
-        return nameplateExtras.get("Ping");
+        return nameplateExtras.get(OPTION_PING);
     }
 
     private int getPlayerPing(Player player) {
@@ -2073,7 +2128,7 @@ public class NameTags extends Module implements WorldRenderContributions.Billboa
     }
 
     private int computeEnchantLift(TextRenderer textRenderer, int maxLines) {
-        if (!toggles.get("Show armor row")) return 0;
+        if (!toggles.get(OPTION_SHOW_ARMOR_ROW)) return 0;
         if (maxLines <= 0) return 6;
         int lineHeight = (int) Math.round(textRenderer.getHeight(true) * SMALL_TEXT_SCALE) + 1;
         return 6 + maxLines * lineHeight;
@@ -2081,7 +2136,7 @@ public class NameTags extends Module implements WorldRenderContributions.Billboa
 
     private LabelInfo buildLabelInfo(Player player) {
         long tick = mc.level != null ? mc.level.getGameTime() : Long.MIN_VALUE;
-        boolean showHealth = toggles.get("Show health");
+        boolean showHealth = toggles.get(OPTION_SHOW_HEALTH);
         boolean creative = isCreative(player);
         boolean gradient = "Gradient".equalsIgnoreCase(hpColorMode.get());
         int signature = (shouldUseTabNames() ? 1 : 0)
@@ -2268,18 +2323,22 @@ public class NameTags extends Module implements WorldRenderContributions.Billboa
     }
 
     private boolean isEnchantEnabled(String category, String path) {
-        Map<String, Boolean> map = switch (category) {
-            case "armor" -> enchantArmor.get();
-            case "melee" -> enchantMelee.get();
-            case "tools" -> enchantTools.get();
-            case "bow" -> enchantBow.get();
-            case "fishing" -> enchantFishing.get();
-            case "trident" -> enchantTrident.get();
-            case "crossbow" -> enchantCrossbow.get();
-            case "mace" -> enchantMace.get();
-            default -> enchantOther.get();
+        BooleanGroupValue group = switch (category) {
+            case "armor" -> enchantArmor;
+            case "melee" -> enchantMelee;
+            case "tools" -> enchantTools;
+            case "bow" -> enchantBow;
+            case "fishing" -> enchantFishing;
+            case "trident" -> enchantTrident;
+            case "crossbow" -> enchantCrossbow;
+            case "mace" -> enchantMace;
+            default -> enchantOther;
         };
-        return map.getOrDefault(path, false);
+        if (path == null) return false;
+        for (var option : group.options()) {
+            if (option.id().equals(path)) return option.selected();
+        }
+        return false;
     }
 
     private boolean shouldRenderOpponentStuff(Player p) {

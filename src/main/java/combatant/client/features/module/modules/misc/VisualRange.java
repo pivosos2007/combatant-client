@@ -50,6 +50,12 @@ import java.util.UUID;
         subcategory = ModuleSubcategory.UTILITY,
         description = "module.visualrange.description")
 public final class VisualRange extends Module {
+    private static final BooleanGroupValue.Member OPTION_ENTER = BooleanGroupValue.Member.of("enter", true);
+    private static final BooleanGroupValue.Member OPTION_LEAVE = BooleanGroupValue.Member.of("leave", true);
+    private static final BooleanGroupValue.Member OPTION_FRIENDS = BooleanGroupValue.Member.of("friends", false);
+    private static final BooleanGroupValue.Member OPTION_ENEMIES = BooleanGroupValue.Member.of("enemies", true);
+    private static final BooleanGroupValue.Member OPTION_STAFF = BooleanGroupValue.Member.of("staff", true);
+    private static final BooleanGroupValue.Member OPTION_OTHERS = BooleanGroupValue.Member.of("others", true);
 
     private static final long REMOTE_SOURCE_MAX_AGE_MS = 10_000L;
     private static final long PREWARN_FORGET_MS = 30_000L;
@@ -57,8 +63,8 @@ public final class VisualRange extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final BooleanGroupValue events = group("visualRangeEvents", "events", List.of(BooleanGroupValue.Member.of("enter", true), BooleanGroupValue.Member.of("leave", true)));
-    private final BooleanGroupValue targets = group("visualRangeTargets", "targets", List.of(BooleanGroupValue.Member.of("friends", false), BooleanGroupValue.Member.of("enemies", true), BooleanGroupValue.Member.of("staff", true), BooleanGroupValue.Member.of("others", true)));
+    private final BooleanGroupValue events = group("visualRangeEvents", "events", List.of(OPTION_ENTER, OPTION_LEAVE));
+    private final BooleanGroupValue targets = group("visualRangeTargets", "targets", List.of(OPTION_FRIENDS, OPTION_ENEMIES, OPTION_STAFF, OPTION_OTHERS));
     private final BooleanValue mapPreWarning = bool("visualRangeMapPreWarning", "map_pre_warning", true);
     private final NumberValue<Double> mapWarningDistance = num("visualRangeMapWarningDistance", "map_warning_distance", 192.0D, 32.0D, 2048.0D);
     private final NumberValue<Double> preVisualLead = num("visualRangePreVisualLead", "pre_visual_lead", 32.0D, 0.0D, 256.0D);
@@ -115,13 +121,13 @@ public final class VisualRange extends Module {
                     player.getBlockX(), player.getBlockY(), player.getBlockZ()
             );
 
-            if (seeded && !known.containsKey(id) && events.get("enter") && canAlert(id)) {
+            if (seeded && !known.containsKey(id) && events.get(OPTION_ENTER) && canAlert(id)) {
                 notifyEnter(id, tracked);
             }
             known.put(id, tracked);
         }
 
-        if (seeded && events.get("leave")) {
+        if (seeded && events.get(OPTION_LEAVE)) {
             for (Map.Entry<UUID, TrackedPlayer> entry : known.entrySet()) {
                 if (!current.contains(entry.getKey()) && canAlert(entry.getKey())) {
                     notifyLeave(entry.getKey(), entry.getValue());
@@ -247,10 +253,10 @@ public final class VisualRange extends Module {
         if (playerName == null || playerName.isBlank()) return false;
         CategoryType type = CategoryRules.determine(playerName);
         return switch (type) {
-            case FRIEND, BEDWARS_SELF -> targets.get("friends");
-            case ENEMY, BEDWARS_ENEMY -> targets.get("enemies");
-            case STAFF -> targets.get("staff");
-            case DEFAULT -> targets.get("others");
+            case FRIEND, BEDWARS_SELF -> targets.get(OPTION_FRIENDS);
+            case ENEMY, BEDWARS_ENEMY -> targets.get(OPTION_ENEMIES);
+            case STAFF -> targets.get(OPTION_STAFF);
+            case DEFAULT -> targets.get(OPTION_OTHERS);
         };
     }
 

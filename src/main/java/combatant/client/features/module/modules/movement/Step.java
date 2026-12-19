@@ -57,31 +57,31 @@ public final class Step extends Module {
             1.17675927506424,
             1.024424088213685
     };
-    private static final String STEP_FLIGHT_EXEMPT_LIQUID = "liquid";
-    private static final String STEP_FLIGHT_EXEMPT_WALL = "wall";
-    private static final String STEP_FLIGHT_EXEMPT_CONDUIT = "conduit";
-    private static final String STEP_FLIGHT_EXEMPT_FARMLAND = "farmland";
-    private static final String STEP_FLIGHT_EXEMPT_SLOW_FALLING = "slow_falling";
-    private static final String STEP_FLIGHT_EXEMPT_LEVITATION = "levitation";
-    private static final String STEP_FLIGHT_EXEMPT_RIPTIDE = "riptide";
-    private static final String STEP_FLIGHT_EXEMPT_WEB = "web";
-    private static final String STEP_FLIGHT_EXEMPT_WATERLOGGED = "waterlogged";
-    private static final String STEP_FLIGHT_EXEMPT_SHULKER_BOX = "shulker_box";
-    private static final String STEP_FLIGHT_EXEMPT_SPECTATOR = "spectator";
-    private static final String STEP_FLIGHT_EXEMPT_SLEEPING = "sleeping";
-    private static final String STEP_FLIGHT_EXEMPT_SLIME = "slime";
-    private static final String STEP_FLIGHT_EXEMPT_POWDER_SNOW = "powder_snow";
-    private static final String STEP_FLIGHT_EXEMPT_SEAGRASS = "seagrass";
-    private static final String STEP_FLIGHT_EXEMPT_SCAFFOLDING = "scaffolding";
-    private static final String STEP_FLIGHT_EXEMPT_CLIMBABLE = "climbable";
-    private static final String STEP_FLIGHT_EXEMPT_SWIMMING = "swimming";
-    private static final String STEP_FLIGHT_EXEMPT_HONEY = "honey";
-    private static final String STEP_FLIGHT_EXEMPT_SEA_PICKLE = "sea_pickle";
-    private static final String STEP_FLIGHT_EXEMPT_BUBBLE_COLUMN = "bubble_column";
-    private static final String STEP_FLIGHT_EXEMPT_VEHICLE = "vehicle";
-    private static final String STEP_FLIGHT_EXEMPT_KELP = "kelp";
-    private static final String STEP_FLIGHT_EXEMPT_GLIDING = "gliding";
-    private static final String STEP_FLIGHT_EXEMPT_CHUNK = "chunk";
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_LIQUID = BooleanGroupValue.Member.of("liquid", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_WALL = BooleanGroupValue.Member.of("wall", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_CONDUIT = BooleanGroupValue.Member.of("conduit", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_FARMLAND = BooleanGroupValue.Member.of("farmland", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_SLOW_FALLING = BooleanGroupValue.Member.of("slow_falling", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_LEVITATION = BooleanGroupValue.Member.of("levitation", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_RIPTIDE = BooleanGroupValue.Member.of("riptide", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_WEB = BooleanGroupValue.Member.of("web", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_WATERLOGGED = BooleanGroupValue.Member.of("waterlogged", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_SHULKER_BOX = BooleanGroupValue.Member.of("shulker_box", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_SPECTATOR = BooleanGroupValue.Member.of("spectator", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_SLEEPING = BooleanGroupValue.Member.of("sleeping", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_SLIME = BooleanGroupValue.Member.of("slime", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_POWDER_SNOW = BooleanGroupValue.Member.of("powder_snow", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_SEAGRASS = BooleanGroupValue.Member.of("seagrass", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_SCAFFOLDING = BooleanGroupValue.Member.of("scaffolding", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_CLIMBABLE = BooleanGroupValue.Member.of("climbable", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_SWIMMING = BooleanGroupValue.Member.of("swimming", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_HONEY = BooleanGroupValue.Member.of("honey", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_SEA_PICKLE = BooleanGroupValue.Member.of("sea_pickle", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_BUBBLE_COLUMN = BooleanGroupValue.Member.of("bubble_column", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_VEHICLE = BooleanGroupValue.Member.of("vehicle", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_KELP = BooleanGroupValue.Member.of("kelp", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_GLIDING = BooleanGroupValue.Member.of("gliding", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_CHUNK = BooleanGroupValue.Member.of("chunk", true);
     private static final double VULCAN_297_VERTICAL_RECOVERY_COST = 0.55;
     private static final double VULCAN_297_STEP_JUMP_COST = 0.65;
     private static final double VULCAN_297_FLIGHT_F_DECAY = 0.05;
@@ -122,7 +122,7 @@ public final class Step extends Module {
     private double vulcan297JumpARisk;
 
     private static List<BooleanGroupValue.Member> vulcan297FlightExemptDefaults() {
-        return List.of(BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_LIQUID, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_WALL, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_CONDUIT, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_FARMLAND, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_SLOW_FALLING, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_LEVITATION, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_RIPTIDE, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_WEB, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_WATERLOGGED, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_SHULKER_BOX, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_SPECTATOR, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_SLEEPING, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_SLIME, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_POWDER_SNOW, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_SEAGRASS, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_SCAFFOLDING, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_CLIMBABLE, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_SWIMMING, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_HONEY, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_SEA_PICKLE, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_BUBBLE_COLUMN, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_VEHICLE, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_KELP, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_GLIDING, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_CHUNK, true));
+        return List.of(STEP_FLIGHT_EXEMPT_LIQUID, STEP_FLIGHT_EXEMPT_WALL, STEP_FLIGHT_EXEMPT_CONDUIT, STEP_FLIGHT_EXEMPT_FARMLAND, STEP_FLIGHT_EXEMPT_SLOW_FALLING, STEP_FLIGHT_EXEMPT_LEVITATION, STEP_FLIGHT_EXEMPT_RIPTIDE, STEP_FLIGHT_EXEMPT_WEB, STEP_FLIGHT_EXEMPT_WATERLOGGED, STEP_FLIGHT_EXEMPT_SHULKER_BOX, STEP_FLIGHT_EXEMPT_SPECTATOR, STEP_FLIGHT_EXEMPT_SLEEPING, STEP_FLIGHT_EXEMPT_SLIME, STEP_FLIGHT_EXEMPT_POWDER_SNOW, STEP_FLIGHT_EXEMPT_SEAGRASS, STEP_FLIGHT_EXEMPT_SCAFFOLDING, STEP_FLIGHT_EXEMPT_CLIMBABLE, STEP_FLIGHT_EXEMPT_SWIMMING, STEP_FLIGHT_EXEMPT_HONEY, STEP_FLIGHT_EXEMPT_SEA_PICKLE, STEP_FLIGHT_EXEMPT_BUBBLE_COLUMN, STEP_FLIGHT_EXEMPT_VEHICLE, STEP_FLIGHT_EXEMPT_KELP, STEP_FLIGHT_EXEMPT_GLIDING, STEP_FLIGHT_EXEMPT_CHUNK);
     }
 
     @Override

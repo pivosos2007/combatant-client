@@ -8,49 +8,43 @@
 package combatant.client.features.gui.clickgui.settings;
 
 import combatant.client.config.SettingDef;
-import combatant.client.config.values.TargetFilterFlag;
-import combatant.client.config.values.*;
+import combatant.client.config.values.BooleanValue;
+import combatant.client.config.values.BindMode;
+import combatant.client.config.values.ColorListValue;
+import combatant.client.config.values.EnumValue;
+import combatant.client.config.values.FlagSetValue;
+import combatant.client.config.values.ItemCooldownRulesValue;
+import combatant.client.config.values.ItemIdSetValue;
+import combatant.client.config.values.KeyBindValue;
+import combatant.client.config.values.ModeValue;
+import combatant.client.config.values.NumberValue;
+import combatant.client.config.values.OptionGroupValue;
+import combatant.client.config.values.RGBAColorValue;
+import combatant.client.config.values.RGBColorValue;
+import combatant.client.config.values.Selection;
+import combatant.client.config.values.SetValue;
+import combatant.client.config.values.StringValue;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Objects;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.BiFunction;
-import java.util.function.Function;
 
 public enum SettingFactory {
     ;
 
-    private static final Map<Class<? extends ConfigValue<?>>, Function<SettingDef, List<Setting>>> EXPANSION_ADAPTERS =
-            new ConcurrentHashMap<>();
-
-    static {
-        registerAdapter(TargetFilterValue.class, SettingFactory::targetFilterGroups);
-    }
-
-    /** Registers a presentation expansion adapter for a specific {@link ConfigValue} subtype. */
-    public static <V extends ConfigValue<?>> void registerAdapter(
-            Class<V> valueType,
-            BiFunction<SettingDef, V, List<Setting>> adapter) {
-        Objects.requireNonNull(valueType, "valueType");
-        Objects.requireNonNull(adapter, "adapter");
-        EXPANSION_ADAPTERS.put(valueType, def -> adapter.apply(def, valueType.cast(def.value())));
-    }
-
     public static Setting fromDef(SettingDef def) {
         if (def == null) return null;
+        if (def.kind() == SettingDef.Kind.GROUP) {
+            if (!(def.value() instanceof OptionGroupValue group)) return null;
+            List<Setting> expanded = fromGroupDef(def, group);
+            return expanded.isEmpty() ? null : expanded.getFirst();
+        }
         Setting setting = switch (def.kind()) {
             case BOOLEAN -> def.value() instanceof BooleanValue v
                     ? new BooleanSetting(def.getId(), v) : null;
             case NUMBER -> def.value() instanceof NumberValue<?> v
                     ? new SliderSetting<>(def.getId(), v) : null;
-            case MODE -> def.value() instanceof ModeValue v
-                    ? new ModeSetting(def.getId(), v)
-                    : def.value() instanceof EnumValue<?> ev
-                    ? new ModeSetting(def.getId(), ev)
-                    : null;
+            case MODE -> def.value() instanceof Selection v
+                    ? new ModeSetting(def.getId(), v) : null;
             case COLOR -> def.value() instanceof RGBAColorValue v
                     ? new ColorSetting(def.getId(), v) : null;
             case COLOR_NO_ALPHA -> def.value() instanceof RGBColorValue v
@@ -68,17 +62,15 @@ public enum SettingFactory {
                     ? new CooldownRulesSetting(def.getId(), v) : null;
             case PROTOCOL_HEURISTICS -> def.value() instanceof FlagSetValue<?> v
                     ? new ProtocolHeuristicsSetting(def.getId(), v) : null;
-            case GROUP -> def.value() instanceof FlagSetValue<?> v
-                    ? new GroupSetting(def.getId(), v) : null;
             case BIND -> def.value() instanceof KeyBindValue v
                     ? new KeyBindSetting(def.getId(), v, def.bindMode() != null ? def.bindMode() : BindMode.PRESS)
                     : null;
+            case GROUP -> null;
         };
         if (setting != null) {
             setting.setCommonI18nKeys(def.commonI18nKeys());
             setting.setI18nEnabled(def.i18nNameEnabled(), def.i18nOptionsEnabled());
         }
-
         return setting;
     }
 
@@ -87,16 +79,9 @@ public enum SettingFactory {
         List<Setting> out = new ArrayList<>();
         for (SettingDef def : defs) {
             if (def == null) continue;
-            ConfigValue<?> value = def.value();
-            Function<SettingDef, List<Setting>> adapter = value != null
-                    ? EXPANSION_ADAPTERS.get(value.getClass())
-                    : null;
-            if (adapter != null) {
-                List<Setting> expanded = adapter.apply(def);
-                if (expanded != null && !expanded.isEmpty()) {
-                    out.addAll(expanded);
-                    continue;
-                }
+            if (def.kind() == SettingDef.Kind.GROUP && def.value() instanceof OptionGroupValue group) {
+                out.addAll(fromGroupDef(def, group));
+                continue;
             }
             Setting setting = fromDef(def);
             if (setting != null) out.add(setting);
@@ -104,22 +89,19 @@ public enum SettingFactory {
         return out;
     }
 
-    private static List<Setting> targetFilterGroups(SettingDef def, TargetFilterValue filters) {
-        List<Setting> groups = new ArrayList<>();
-        for (TargetFilterFlag.Section section : TargetFilterFlag.Section.values()) {
-            String id = section == TargetFilterFlag.Section.GENERAL ? def.getId()
-                    : def.getId() + "_" + section.name().toLowerCase(Locale.ROOT);
-            GroupSetting group = new GroupSetting(id, filters).visibleOptionsWhen(
-                    key -> {
-                    TargetFilterFlag flag = TargetFilterFlag.bySettingId(key);
-                    return flag != null && TargetFilters.optionVisible(section, flag,
-                            (TargetFilterFlag f) -> filters.get(f), filters.fixedPlayersOnly());
-                });
-            group.setCommonI18nKeys(List.of(section.i18nKey, "target"));
-            group.setI18nEnabled(def.i18nNameEnabled(), def.i18nOptionsEnabled());
-            group.visibleWhen(() -> TargetFilters.sectionVisible(section, (TargetFilterFlag flag) -> filters.get(flag), filters.fixedPlayersOnly()));
-            groups.add(group);
+    private static List<Setting> fromGroupDef(SettingDef def, OptionGroupValue group) {
+        List<Setting> out = new ArrayList<>();
+        for (OptionGroupValue.OptionSection section : group.sections()) {
+            String id = section.key().isEmpty() ? def.getId() : def.getId() + "_" + section.key();
+            GroupSetting setting = new GroupSetting(id, group, section);
+            List<String> commonKeys = new ArrayList<>();
+            if (section.i18nKey() != null) commonKeys.add(section.i18nKey());
+            commonKeys.addAll(def.commonI18nKeys());
+            setting.setCommonI18nKeys(commonKeys);
+            setting.setI18nEnabled(def.i18nNameEnabled(), def.i18nOptionsEnabled());
+            setting.visibleWhen(section::visible);
+            out.add(setting);
         }
-        return groups;
+        return out;
     }
 }

@@ -57,8 +57,8 @@ public final class Keybinds extends DraggableHudElement {
     private static final String COLOR_CUSTOM = "Custom";
     private static final String EFFECT_NONE = "None";
     private static final String EFFECT_BLUR = "Blur";
-    private static final String MODE_PRESS = "Press";
-    private static final String MODE_HOLD = "Hold";
+    private static final BooleanGroupValue.Member MODE_PRESS = BooleanGroupValue.Member.of("Press", true);
+    private static final BooleanGroupValue.Member MODE_HOLD = BooleanGroupValue.Member.of("Hold", true);
 
     @CommonSetting("hud_surface_material") private final ModeValue surfaceMaterial =
             mode("keybinds_surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS);
@@ -105,7 +105,7 @@ public final class Keybinds extends DraggableHudElement {
     private final BooleanValue localActions =
             bool("keybinds_local_actions", true);
     private final BooleanGroupValue localActionModes =
-            visibleWhen(group("keybinds_local_action_modes", List.of(BooleanGroupValue.Member.of(MODE_PRESS, true), BooleanGroupValue.Member.of(MODE_HOLD, true))), () -> this.localActions.get());
+            visibleWhen(group("keybinds_local_action_modes", List.of(MODE_PRESS, MODE_HOLD)), () -> this.localActions.get());
     private final BooleanValue headerIconPulse =
             bool("keybinds_header_icon_pulse", true);
     private final NumberValue<Integer> headerIconPulseSpeed =

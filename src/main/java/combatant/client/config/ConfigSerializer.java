@@ -377,9 +377,15 @@ public enum ConfigSerializer {
                     rejected |= !ok;
                     if (ok && lookup.alias()) usedLegacyAlias = true;
                 } else if (v instanceof FlagSetValue<?> group) {
-                    Map<String, Boolean> migrated = group.migrateLegacy(key -> unwrapJsonElement(root.get(key)));
-                    if (migrated != null) {
-                        boolean ok = applyJsonValue(obj, group, migrated, path);
+                    LoadResult migrated = group.loadLegacy(key -> unwrapJsonElement(root.get(key)));
+                    if (migrated.status() != LoadResult.Status.IGNORED) {
+                        boolean ok = migrated.status() != LoadResult.Status.INVALID
+                                && migrated.status() != LoadResult.Status.FAILED;
+                        if (!ok) {
+                            DebugLog.config("Rejected legacy grouped value %s#%s from %s: %s",
+                                    obj.getClass().getSimpleName(), v.getName(),
+                                    path == null ? "<memory>" : path.toAbsolutePath(), migrated.reason());
+                        }
                         rejected |= !ok;
                         if (ok) usedLegacyAlias = true;
                     }

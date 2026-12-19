@@ -72,7 +72,7 @@ public final class HoleFill extends Module implements WorldRenderContributions.C
     @CommonSetting("combat.wall_range") private final NumberValue<Double> wallRange = num("holeFillWallRange", "wall_range", 3.0D, 0.0D, 6.0D);
     private final NumberValue<Double> enemyRange = num("holeFillEnemyRange", "enemy_range", 6.0D, 2.0D, 12.0D);
     private final TargetFilterValue targetFilters =
-            targetFilters("holeFillTargets", "targets", targetDefaults(), true);
+            targetFilters("holeFillTargets", "targets", targetDefaults());
     private final EnumValue<BlocksMode> blocksMode = enumSetting(
             "holeFillBlocksMode", "blocks_mode", BlocksMode.OBSIDIAN, BlocksMode.values());
     private final NumberValue<Integer> maxHoles = num("holeFillMaxHoles", "max_holes", 8, 1, 32);
@@ -234,8 +234,14 @@ public final class HoleFill extends Module implements WorldRenderContributions.C
         };
     }
 
-    private static Map<TargetFilterFlag, Boolean> targetDefaults() {
-        return Map.ofEntries(Map.entry(TargetFilterFlag.IGNORE_FRIENDS, true), Map.entry(TargetFilterFlag.IGNORE_STAFF, true), Map.entry(TargetFilterFlag.IGNORE_ENEMIES, false), Map.entry(TargetFilterFlag.IGNORE_NAKED, false), Map.entry(TargetFilterFlag.IGNORE_MARKED, true), Map.entry(TargetFilterFlag.VISIBLE_ONLY, false));
+    private static TargetFilterValue.Builder targetDefaults() {
+        return TargetFilterValue.builder(true)
+                .defaultTo(TargetFilterFlag.IGNORE_FRIENDS, true)
+                .defaultTo(TargetFilterFlag.IGNORE_STAFF, true)
+                .defaultTo(TargetFilterFlag.IGNORE_ENEMIES, false)
+                .defaultTo(TargetFilterFlag.IGNORE_NAKED, false)
+                .defaultTo(TargetFilterFlag.IGNORE_MARKED, true)
+                .defaultTo(TargetFilterFlag.VISIBLE_ONLY, false);
     }
 
     @Override

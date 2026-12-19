@@ -36,6 +36,9 @@ import java.util.List;
         category = ModuleCategory.PLAYER, subcategory = ModuleSubcategory.EXPLOIT,
         description = "module.fakelag.description")
 public final class FakeLag extends Module {
+    private static final BooleanGroupValue.Member OPTION_ENTITY_INTERACT = BooleanGroupValue.Member.of("entity_interact", false);
+    private static final BooleanGroupValue.Member OPTION_BLOCK_INTERACT = BooleanGroupValue.Member.of("block_interact", false);
+    private static final BooleanGroupValue.Member OPTION_ACTION = BooleanGroupValue.Member.of("action", false);
     @CommonSetting({"player.fakelag.range_min", "min_range", "range_min"})
     private final NumberValue<Float> minRange = num("fakeLagMinRange", "min_range", 2.0f, 0.0f, 10.0f);
 
@@ -53,9 +56,9 @@ public final class FakeLag extends Module {
     private final BooleanGroupValue flushOn = group(
             "fakeLagFlushOn",
             "flush_on",
-            List.of(BooleanGroupValue.Member.of("entity_interact", false),
-                    BooleanGroupValue.Member.of("block_interact", false),
-                    BooleanGroupValue.Member.of("action", false))
+            List.of(OPTION_ENTITY_INTERACT,
+                    OPTION_BLOCK_INTERACT,
+                    OPTION_ACTION)
     );
 
     private FakeLagController.Config appliedConfig;
@@ -110,13 +113,13 @@ public final class FakeLag extends Module {
 
     private EnumSet<FakeLagController.FlushOn> selectedFlushOn() {
         EnumSet<FakeLagController.FlushOn> selected = EnumSet.noneOf(FakeLagController.FlushOn.class);
-        if (flushOn.get("entity_interact")) {
+        if (flushOn.get(OPTION_ENTITY_INTERACT)) {
             selected.add(FakeLagController.FlushOn.ENTITY_INTERACT);
         }
-        if (flushOn.get("block_interact")) {
+        if (flushOn.get(OPTION_BLOCK_INTERACT)) {
             selected.add(FakeLagController.FlushOn.BLOCK_INTERACT);
         }
-        if (flushOn.get("action")) {
+        if (flushOn.get(OPTION_ACTION)) {
             selected.add(FakeLagController.FlushOn.ACTION);
         }
         return selected;

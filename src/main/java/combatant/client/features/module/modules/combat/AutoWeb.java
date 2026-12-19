@@ -56,7 +56,7 @@ public final class AutoWeb extends Module implements WorldRenderContributions.Co
     @CommonSetting("combat.wall_range") private final NumberValue<Double> wallRange = num("autoWebWallRange", "wall_range", 3.0D, 0.0D, 6.0D);
     private final NumberValue<Double> enemyRange = num("autoWebEnemyRange", "enemy_range", 5.0D, 2.0D, 10.0D);
     private final TargetFilterValue targetFilters =
-            targetFilters("autoWebTargets", "targets", targetDefaults(), true);
+            targetFilters("autoWebTargets", "targets", targetDefaults());
     private final NumberValue<Double> predictTicks = num("autoWebPredictTicks", "predict_ticks", 1.0D, 0.0D, 5.0D);
     private final BooleanValue placeAtHead = bool("autoWebPlaceAtHead", "place_at_head", true);
     private final BooleanValue autoDisable = bool("autoWebAutoDisable", "auto_disable", false);
@@ -227,8 +227,14 @@ public final class AutoWeb extends Module implements WorldRenderContributions.Co
                 && blockItem.getBlock() == Blocks.COBWEB;
     }
 
-    private static Map<TargetFilterFlag, Boolean> targetDefaults() {
-        return Map.ofEntries(Map.entry(TargetFilterFlag.IGNORE_FRIENDS, true), Map.entry(TargetFilterFlag.IGNORE_STAFF, true), Map.entry(TargetFilterFlag.IGNORE_ENEMIES, false), Map.entry(TargetFilterFlag.IGNORE_NAKED, false), Map.entry(TargetFilterFlag.IGNORE_MARKED, true), Map.entry(TargetFilterFlag.VISIBLE_ONLY, false));
+    private static TargetFilterValue.Builder targetDefaults() {
+        return TargetFilterValue.builder(true)
+                .defaultTo(TargetFilterFlag.IGNORE_FRIENDS, true)
+                .defaultTo(TargetFilterFlag.IGNORE_STAFF, true)
+                .defaultTo(TargetFilterFlag.IGNORE_ENEMIES, false)
+                .defaultTo(TargetFilterFlag.IGNORE_NAKED, false)
+                .defaultTo(TargetFilterFlag.IGNORE_MARKED, true)
+                .defaultTo(TargetFilterFlag.VISIBLE_ONLY, false);
     }
 
     @Override

@@ -34,7 +34,7 @@ public abstract class PistonHeadRendererMixin {
             CallbackInfo ci
     ) {
         NoRender noRender = Modules.get(NoRender.class);
-        if (noRender != null && noRender.offEntity("moving_pistons")) {
+        if (noRender != null && noRender.offEntity(NoRender.OPTION_MOVING_PISTONS)) {
             ci.cancel();
         }
     }

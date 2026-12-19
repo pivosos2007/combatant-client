@@ -72,12 +72,12 @@ import java.util.Map;
         description = "module.autododge.description")
 public final class AutoDodge extends Module {
 
-    private static final String THREAT_ARROW = "arrow";
-    private static final String THREAT_TRIDENT = "trident";
-    private static final String THREAT_FIREBALL = "fireball";
-    private static final String THREAT_WIND_CHARGE = "wind_charge";
-    private static final String THREAT_SHULKER_BULLET = "shulker_bullet";
-    private static final String THREAT_POTION = "potion";
+    private static final BooleanGroupValue.Member THREAT_ARROW = BooleanGroupValue.Member.of("arrow", true);
+    private static final BooleanGroupValue.Member THREAT_TRIDENT = BooleanGroupValue.Member.of("trident", true);
+    private static final BooleanGroupValue.Member THREAT_FIREBALL = BooleanGroupValue.Member.of("fireball", true);
+    private static final BooleanGroupValue.Member THREAT_WIND_CHARGE = BooleanGroupValue.Member.of("wind_charge", true);
+    private static final BooleanGroupValue.Member THREAT_SHULKER_BULLET = BooleanGroupValue.Member.of("shulker_bullet", true);
+    private static final BooleanGroupValue.Member THREAT_POTION = BooleanGroupValue.Member.of("potion", false);
 
     private static final double SAFE_DISTANCE = 1.5 * 0.3 + 1.5 * 0.5;
     private static final double DEFAULT_DANGER_PADDING = 1.5;
@@ -122,7 +122,7 @@ public final class AutoDodge extends Module {
     private int lastDodgeAge = -1;
 
     private static List<BooleanGroupValue.Member> defaultThreats() {
-        return List.of(BooleanGroupValue.Member.of(THREAT_ARROW, true), BooleanGroupValue.Member.of(THREAT_TRIDENT, true), BooleanGroupValue.Member.of(THREAT_FIREBALL, true), BooleanGroupValue.Member.of(THREAT_WIND_CHARGE, true), BooleanGroupValue.Member.of(THREAT_SHULKER_BULLET, true), BooleanGroupValue.Member.of(THREAT_POTION, false));
+        return List.of(THREAT_ARROW, THREAT_TRIDENT, THREAT_FIREBALL, THREAT_WIND_CHARGE, THREAT_SHULKER_BULLET, THREAT_POTION);
     }
 
     @Override

@@ -39,6 +39,7 @@ import java.util.Optional;
         category = ModuleCategory.COMBAT, subcategory = ModuleSubcategory.LEGIT,
         description = "module.spearassist.description")
 public class SpearAssist extends Module {
+    private static final BooleanGroupValue.Member OPTION_AUTO_RECHARGE = BooleanGroupValue.Member.of("auto_recharge", false);
 
     public enum DualAttackMode {
         OFF, LEGIT, KEEP_USE
@@ -47,7 +48,7 @@ public class SpearAssist extends Module {
     private final Minecraft mc = Minecraft.getInstance();
 
     // Keep the original group/config key so existing auto-recharge settings remain intact.
-    private final BooleanGroupValue toggles = group("spearassist_toggles", "toggles", List.of(BooleanGroupValue.Member.of("auto_recharge", false)));
+    private final BooleanGroupValue toggles = group("spearassist_toggles", "toggles", List.of(OPTION_AUTO_RECHARGE));
     private final EnumValue<DualAttackMode> dualAttack = enumSetting(
             "spearassist_dual_attack", "dual_attack", DualAttackMode.OFF, DualAttackMode.values());
 
@@ -64,7 +65,7 @@ public class SpearAssist extends Module {
     /** Release only after all kinetic-weapon effect windows have expired. */
     @EventHandler
     private void onGameTick(GameTickEvent event) {
-        if (!isEnabled() || !toggles.get("auto_recharge") || mc.player == null
+        if (!isEnabled() || !toggles.get(OPTION_AUTO_RECHARGE) || mc.player == null
                 || mc.gameMode == null || mc.options == null) return;
         LocalPlayer player = mc.player;
         if (!player.isUsingItem()) return;

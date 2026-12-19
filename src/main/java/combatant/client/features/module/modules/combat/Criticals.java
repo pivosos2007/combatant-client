@@ -63,10 +63,10 @@ public final class Criticals extends Module {
     private static final int JUMP_CRIT_LEAD_TICKS = 4;
     private static final int VULCAN_297_JUMP_RECOVERY_TICKS = 8;
     private static final int VULCAN_297_LANDING_RECOVERY_TICKS = 2;
-    private static final String VULCAN_MAIN = "main";
-    private static final String VULCAN_EXEMPTS = "exempts";
-    private static final String EXEMPT_SLOW_FALLING = "slow_falling";
-    private static final String EXEMPT_LEVITATION = "levitation";
+    private static final BooleanGroupValue.Member VULCAN_MAIN = BooleanGroupValue.Member.of("main", true);
+    private static final BooleanGroupValue.Member VULCAN_EXEMPTS = BooleanGroupValue.Member.of("exempts", true);
+    private static final BooleanGroupValue.Member EXEMPT_SLOW_FALLING = BooleanGroupValue.Member.of("slow_falling", true);
+    private static final BooleanGroupValue.Member EXEMPT_LEVITATION = BooleanGroupValue.Member.of("levitation", true);
     private final Minecraft mc = Minecraft.getInstance();
     private final EnumValue<Mode> mode =
             enumMode(
@@ -131,14 +131,14 @@ public final class Criticals extends Module {
                     0.0f,
                     10.0f
             ), () -> mode.get() == Mode.TIMER);
-    private final BooleanGroupValue vulcan297Modes = visibleWhen(group("criticalsVulcan297Modes", "vulcan297_modes", List.of(BooleanGroupValue.Member.of(VULCAN_MAIN, true), BooleanGroupValue.Member.of(VULCAN_EXEMPTS, true))),
+    private final BooleanGroupValue vulcan297Modes = visibleWhen(group("criticalsVulcan297Modes", "vulcan297_modes", List.of(VULCAN_MAIN, VULCAN_EXEMPTS)),
             () -> mode.get() == Mode.VULCAN_297);
     private final BooleanGroupValue vulcan297Exempts = visibleWhen(group(
             "criticalsVulcan297Exempts", "vulcan297_exempts", vulcan297ExemptDefaults()),
             () -> mode.get() == Mode.VULCAN_297 && vulcan297Modes.get(VULCAN_EXEMPTS));
 
     private static List<BooleanGroupValue.Member> vulcan297ExemptDefaults() {
-        return List.of(BooleanGroupValue.Member.of(EXEMPT_SLOW_FALLING, true), BooleanGroupValue.Member.of(EXEMPT_LEVITATION, true));
+        return List.of(EXEMPT_SLOW_FALLING, EXEMPT_LEVITATION);
     }
 
     private Mode killAuraModeOverride;

@@ -58,8 +58,8 @@ import java.util.Map;
         description = "module.holesnap.description")
 public final class HoleSnap extends Module {
 
-    private static final String TYPE_BEDROCK = "bedrock";
-    private static final String TYPE_BLAST_PROOF = "blast_proof";
+    private static final BooleanGroupValue.Member TYPE_BEDROCK = BooleanGroupValue.Member.of("bedrock", true);
+    private static final BooleanGroupValue.Member TYPE_BLAST_PROOF = BooleanGroupValue.Member.of("blast_proof", true);
     private static final int RESCAN_TICKS = 4;
     private static final double ARRIVE_RADIUS = 0.12;
     private static final double SPRINT_DISTANCE = 2.5;
@@ -183,6 +183,6 @@ public final class HoleSnap extends Module {
     }
 
     private static List<BooleanGroupValue.Member> defaultTypes() {
-        return List.of(BooleanGroupValue.Member.of(TYPE_BEDROCK, true), BooleanGroupValue.Member.of(TYPE_BLAST_PROOF, true));
+        return List.of(TYPE_BEDROCK, TYPE_BLAST_PROOF);
     }
 }
