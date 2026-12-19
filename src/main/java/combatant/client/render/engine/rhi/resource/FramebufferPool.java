@@ -11,7 +11,6 @@ import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import combatant.client.render.engine.rhi.upload.Blaze3dFrameFence;
 import combatant.client.render.engine.rhi.upload.FrameFencedReuse;
-import combatant.client.util.logging.DebugLog;
 
 import java.util.*;
 
@@ -20,9 +19,14 @@ import java.util.*;
  *
  * <p>Access is confined to the render thread. Returned targets are borrowed, not transferred to
  * the caller; callers must not destroy their buffers. Persistent targets may be replaced on extent
- * changes. Ordinary temporary borrows return directly to the compatible queue, whereas frame
- * targets become reusable only after their sealed submission fence completes. Invalidation removes
- * targets from reuse; physical destruction is delegated to the backend retirement queue.
+ * changes. Invalidation and terminal close detach live, pending, sealed and idle targets and hand
+ * them to the backend retirement queue without waiting for GPU completion; accounting moves to
+ * RETIRED and is removed only when the retirement callback runs.
+ *
+ * <p><b>Implementation note:</b> the ordinary temporary-borrow path is independent of the frame
+ * transient pool. Its successful release currently updates the registry queue but not the memory
+ * ledger, and unknown identities are accepted under a fallback key by the registry; see
+ * {@link #borrowTemporary(FramebufferDescriptor)} and {@link #releaseTemporary(TextureTarget, String)}.
  */
 public final class FramebufferPool implements AutoCloseable {
     /**
@@ -56,8 +60,7 @@ public final class FramebufferPool implements AutoCloseable {
 
     private final ResourceLeakTracker leakTracker;
     private final FrameResourceRetirementQueue retirement;
-    private final Map<TextureTarget, String> borrowedKeys = new IdentityHashMap<>();
-    private final Set<TextureTarget> invalidatedBorrows = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final TargetFactory targetFactory;
 
     private long borrows;
     private long releases;
@@ -71,9 +74,24 @@ public final class FramebufferPool implements AutoCloseable {
     private long transientEvictions;
     private long idleTransientBytes;
 
+    @FunctionalInterface
+    interface TargetFactory {
+        TextureTarget create(String name, int width, int height, GpuFormat colorFormat, GpuFormat depthFormat);
+    }
+
     FramebufferPool(ResourceLeakTracker leakTracker, FrameResourceRetirementQueue retirement) {
-        this.leakTracker = leakTracker;
-        this.retirement = retirement;
+        this(leakTracker, retirement, TextureTarget::new);
+    }
+
+    FramebufferPool(ResourceLeakTracker leakTracker, FrameResourceRetirementQueue retirement, TargetFactory targetFactory) {
+        this.leakTracker = Objects.requireNonNull(leakTracker, "leakTracker");
+        this.retirement = Objects.requireNonNull(retirement, "retirement");
+        this.targetFactory = Objects.requireNonNull(targetFactory, "targetFactory");
+    }
+
+    private TextureTarget createTarget(FramebufferDescriptor descriptor) {
+        return targetFactory.create(descriptor.name(), descriptor.width(), descriptor.height(),
+                descriptor.colorFormat(), descriptor.depth() ? GpuFormat.D32_FLOAT : null);
     }
 
     /**
@@ -101,15 +119,14 @@ public final class FramebufferPool implements AutoCloseable {
         String key = descriptor.poolKey();
         TextureTarget fb = persistent.get(key);
         if (fb == null) {
-            fb = new TextureTarget(descriptor.name(), descriptor.width(), descriptor.height(), descriptor.colorFormat(), descriptor.depth() ? GpuFormat.D32_FLOAT : null);
+            fb = createTarget(descriptor);
             persistent.put(key, fb);
             registerTarget(fb, descriptor);
             creates++;
             return fb;
         }
         if (fb.width != descriptor.width() || fb.height != descriptor.height()) {
-            TextureTarget replacement = new TextureTarget(descriptor.name(), descriptor.width(), descriptor.height(),
-                    descriptor.colorFormat(), descriptor.depth() ? GpuFormat.D32_FLOAT : null);
+            TextureTarget replacement = createTarget(descriptor);
             registerTarget(replacement, descriptor);
             persistent.put(key, replacement);
             retireTarget(fb);
@@ -138,21 +155,28 @@ public final class FramebufferPool implements AutoCloseable {
      * Borrows an available compatible target or allocates one if none is available.
      * Contents are not initialized by the pool. Return each successful borrow exactly once.
      *
+     * <p><b>Implementation note:</b> a reused target is reactivated in the memory ledger with
+     * {@link FramebufferMemoryLedger#activate(Object)}, which requires the REUSABLE state. The
+     * current release path does not transition an ordinary borrow to REUSABLE, so reacquiring the
+     * same target after a normal return throws {@link IllegalStateException}. Because the lookup
+     * key includes the extent, the extent-mismatch replacement branch is not reachable through
+     * keys produced by {@link FramebufferDescriptor#tempKey()}.</p>
+     *
      * @param descriptor requested extent, format, depth and owner
      * @return borrowed target, exclusively removed from the available temporary queue until returned
+     * @throws IllegalStateException if a reacquired target is still ACTIVE in the memory ledger
      */
     public TextureTarget borrowTemporary(FramebufferDescriptor descriptor) {
         String key = descriptor.tempKey();
         TextureTarget fb = temporaryTargets.poll(key);
         if (fb == null) {
-            fb = new TextureTarget(descriptor.name(), descriptor.width(), descriptor.height(), descriptor.colorFormat(), descriptor.depth() ? GpuFormat.D32_FLOAT : null);
+            fb = createTarget(descriptor);
             registerTarget(fb, descriptor);
             creates++;
             temporaryTargets.recordBorrowed(fb, key);
         } else if (fb.width != descriptor.width() || fb.height != descriptor.height()) {
             retireTarget(fb);
-            fb = new TextureTarget(descriptor.name(), descriptor.width(), descriptor.height(),
-                    descriptor.colorFormat(), descriptor.depth() ? GpuFormat.D32_FLOAT : null);
+            fb = createTarget(descriptor);
             registerTarget(fb, descriptor);
             creates++;
             resizes++;
@@ -164,13 +188,19 @@ public final class FramebufferPool implements AutoCloseable {
     }
 
     /**
-     * Returns a temporary borrow to its original compatibility queue, or retires it if invalidated.
+     * Returns a temporary borrow to its original compatibility queue.
      * The return is immediate; this path does not wait on a GPU fence. The caller must finish
      * recording uses of the borrow before returning it and must not use it afterwards.
      *
+     * <p>A non-null target that was not borrowed from this pool is not rejected: the registry
+     * accepts it under an {@code unknown|widthxheight|owner} fallback key, which never matches a
+     * descriptor lookup key. A return after {@link #closeTemporary()} is ignored. A successful
+     * return increments {@link #releases()} but does not call
+     * {@link FramebufferMemoryLedger#releaseBorrow(Object)}, leaving the target ACTIVE in the
+     * memory ledger.</p>
+     *
      * @param framebuffer borrowed target; null is ignored
      * @param owner diagnostic owner label, not checked against the original owner
-     * @throws IllegalArgumentException if a non-null target is not currently borrowed from this pool
      */
     public void releaseTemporary(TextureTarget framebuffer, String owner) {
         if (framebuffer == null) return;
@@ -232,10 +262,8 @@ public final class FramebufferPool implements AutoCloseable {
         );
         TextureTarget target = compatible.poll();
         if (target == null) {
-            target = new TextureTarget(
-                    descriptor.logicalName(), descriptor.width(), descriptor.height(), descriptor.colorFormat(),
-                    descriptor.depth() ? GpuFormat.D32_FLOAT : null
-            );
+            target = targetFactory.create(descriptor.logicalName(), descriptor.width(), descriptor.height(),
+                    descriptor.colorFormat(), descriptor.depth() ? GpuFormat.D32_FLOAT : null);
             memory.register(target, FramebufferMemoryLedger.estimateBytes(descriptor.width(), descriptor.height(),
                     1, descriptor.colorFormat(), descriptor.depth()));
             leakTracker.register(target);
@@ -372,7 +400,10 @@ public final class FramebufferPool implements AutoCloseable {
     }
 
     /**
-     * Invalidates persistent and temporary caches, including frame targets; outstanding borrows retire on return.
+     * Invalidates persistent and temporary caches, including live, pending, sealed and idle frame
+     * targets. All detached targets enter the retirement queue; awaiting-reuse batches are
+     * discarded and are not published after invalidation. Outstanding ordinary borrows are
+     * detached immediately and later returns are ignored rather than re-pooled.
      */
     public void invalidate() {
         invalidations++;
@@ -390,10 +421,12 @@ public final class FramebufferPool implements AutoCloseable {
     }
 
     /**
-     * Retires available temporary and frame targets and marks outstanding ordinary borrows for retirement on return.
+     * Detaches ordinary temporary targets, frame targets, pending/sealed reuse batches and idle
+     * caches into the owning retirement queue. Outstanding ordinary borrows and deleted borrowed
+     * identities are detached here; later returns are ignored rather than returned to the cache.
      */
     public void closeTemporary() {
-        temporaryTargets.closeAll(this::destroyTargetSafely);
+        temporaryTargets.closeAll(this::retireTarget);
         closeFrameTransients();
     }
 
@@ -403,11 +436,12 @@ public final class FramebufferPool implements AutoCloseable {
     private void closeFrameTransients() {
         try {
             for (FrameTransient allocation : frameTransient.values()) {
-                destroyTargetSafely(allocation.target);
+                retireTarget(allocation.target);
             }
+            awaitingReuse.discard(allocation -> retireTarget(allocation.target));
             for (Queue<TextureTarget> queue : availableTransient.values()) {
                 while (!queue.isEmpty()) {
-                    destroyTargetSafely(queue.poll());
+                    retireTarget(queue.poll());
                 }
             }
         } finally {
@@ -426,26 +460,10 @@ public final class FramebufferPool implements AutoCloseable {
     public void closePersistent() {
         try {
             for (TextureTarget fb : persistent.values()) {
-                destroyTargetSafely(fb);
+                retireTarget(fb);
             }
         } finally {
             persistent.clear();
-        }
-    }
-
-    private void destroyTargetSafely(TextureTarget target) {
-        if (target == null) return;
-        leakTracker.release(target);
-        try {
-            target.destroyBuffers();
-        } catch (RuntimeException t) {
-            DebugLog.warnOnChange(
-                    "combatant.rhi.fbpool.destroy.failed",
-                    t.getClass().getSimpleName() + "|" + t.getMessage(),
-                    "[CombatantRHI] failed to destroy framebuffer target: {}: {}",
-                    t.getClass().getSimpleName(),
-                    t.getMessage()
-            );
         }
     }
 
@@ -466,17 +484,15 @@ public final class FramebufferPool implements AutoCloseable {
     }
 
     /**
-     * Detaches all targets, including outstanding temporary borrows, and schedules retirement.
-     * No GPU wait occurs here. The owner must quiesce submissions before the terminal retirement
-     * drain and must not use outstanding references after this call.
+     * Detaches all targets, including outstanding temporary borrows, pending and sealed frame
+     * batches, and schedules retirement through the owning queue. No GPU wait occurs here.
+     * The owner must quiesce submissions before the terminal retirement drain and must not use
+     * outstanding references after this call. Later borrow returns are ignored.
      */
     @Override
     public void close() {
         closeTemporary();
         closePersistent();
-        for (TextureTarget target : borrowedKeys.keySet()) retireTarget(target);
-        borrowedKeys.clear();
-        invalidatedBorrows.clear();
     }
 
     public int persistentCount() {
