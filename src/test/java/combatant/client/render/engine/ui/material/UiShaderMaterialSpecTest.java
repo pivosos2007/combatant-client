@@ -177,4 +177,94 @@ final class UiShaderMaterialSpecTest {
         assertSame(box, operation.geometry());
         assertSame(instance.value(), operation.material());
     }
+
+    @Test void intAndVectorParametersPackContiguouslyAndValidateRanges() {
+        var params = new ArrayList<UiShaderMaterialSpec.Parameter>();
+        params.add(new UiShaderMaterialSpec.Scalar("gain", UiMaterialContract.Unit.FRACTION, 0f, 1f, .25f));
+        params.add(new UiShaderMaterialSpec.Int("mode", UiMaterialContract.Unit.VALUE, 0, 3, 2));
+        params.add(new UiShaderMaterialSpec.Toggle("enabled", true));
+        params.add(new UiShaderMaterialSpec.Vector2("offset", UiMaterialContract.Unit.LOGICAL_PX, -8f, 8f,
+                new UiMaterialContract.Vector2(.5f, -1.5f)));
+        params.add(new UiShaderMaterialSpec.Color("tint", 0x7f112233));
+        params.add(new UiShaderMaterialSpec.Vector3("axis", UiMaterialContract.Unit.SCALAR, -1f, 1f,
+                new UiMaterialContract.Vector3(0f, 1f, 0f)));
+        params.add(new UiShaderMaterialSpec.Vector4("bounds", UiMaterialContract.Unit.SCALAR, 0f, 1f,
+                new UiMaterialContract.Vector4(.1f, .2f, .3f, .4f)));
+        var definition = UiShaderMaterialSpec.definition(ID, SHADER, params);
+        params.clear();
+
+        var defaultInstance = definition.instantiate(Map.of());
+        var defaults = defaultInstance.value();
+        assertEquals(13, defaults.wordCount());
+        assertEquals(Float.floatToRawIntBits(.25f), defaults.word(0));
+        assertEquals(2, defaults.word(1));
+        assertEquals(1, defaults.word(2));
+        assertEquals(Float.floatToRawIntBits(.5f), defaults.word(3));
+        assertEquals(Float.floatToRawIntBits(-1.5f), defaults.word(4));
+        assertEquals(0x7f112233, defaults.word(5));
+        assertEquals(Float.floatToRawIntBits(1f), defaults.word(7));
+        assertEquals(Float.floatToRawIntBits(.4f), defaults.word(12));
+        assertEquals(new UiMaterialContract.Vector2(.5f, -1.5f),
+                definition.parameters().get(3).value(defaults));
+
+        var changed = defaultInstance.with(Map.of(
+                "gain", .75f, "mode", 1, "enabled", false,
+                "offset", new UiMaterialContract.Vector2(3f, -4f), "tint", 0xff445566,
+                "axis", new UiMaterialContract.Vector3(1f, 0f, -1f),
+                "bounds", new UiMaterialContract.Vector4(.4f, .3f, .2f, .1f))).value();
+        assertEquals(Float.floatToRawIntBits(.75f), changed.word(0));
+        assertEquals(1, changed.word(1));
+        assertEquals(0, changed.word(2));
+        assertEquals(Float.floatToRawIntBits(3f), changed.word(3));
+        assertEquals(Float.floatToRawIntBits(-4f), changed.word(4));
+        assertEquals(0xff445566, changed.word(5));
+        assertEquals(Float.floatToRawIntBits(-1f), changed.word(8));
+        assertEquals(Float.floatToRawIntBits(.4f), changed.word(9));
+        assertEquals(Float.floatToRawIntBits(.1f), changed.word(12));
+        assertEquals(1, definition.parameters().get(1).value(changed));
+        assertEquals(new UiMaterialContract.Vector3(1f, 0f, -1f),
+                definition.parameters().get(5).value(changed));
+
+        assertThrows(IllegalArgumentException.class, () -> defaultInstance.with(Map.of("mode", 4)));
+        assertThrows(IllegalArgumentException.class, () -> defaultInstance.with(Map.of("offset",
+                new UiMaterialContract.Vector2(9f, 0f))));
+        assertThrows(IllegalArgumentException.class, () -> defaultInstance.with(Map.of("offset",
+                new UiMaterialContract.Vector3(0f, 0f, 0f))));
+        assertThrows(IllegalArgumentException.class, () -> new UiShaderMaterialSpec.Vector2(
+                "bad", UiMaterialContract.Unit.SCALAR, 0f, 1f, new UiMaterialContract.Vector2(2f, 0f)));
+        assertThrows(IllegalArgumentException.class, () -> new UiShaderMaterialSpec.Int(
+                "bad", UiMaterialContract.Unit.VALUE, 0, 2, 3));
+        assertThrows(IllegalArgumentException.class, () -> new UiMaterialContract.Vector4(Float.NaN, 0f, 0f, 0f));
+
+        int bytes = UiShaderMaterialRecords.byteSize(changed);
+        assertEquals((2 + 13) * Integer.BYTES, bytes);
+        ByteBuffer out = ByteBuffer.allocate(bytes).order(ByteOrder.LITTLE_ENDIAN);
+        UiShaderMaterialRecords.write(changed, out);
+        assertEquals(UiShaderMaterialRecords.VERSION, out.getInt(0));
+        assertEquals(13, out.getInt(4));
+        assertEquals(.75f, Float.intBitsToFloat(out.getInt(8)));
+        assertEquals(1, out.getInt(12));
+        assertEquals(0xff445566, out.getInt(8 + 5 * 4));
+    }
+
+    @Test void vectorRangeValidationAlsoRejectsOutOfRangeFactoryOutput() {
+        record Direction(UiMaterialContract.Vector2 value) {}
+        var parameter = UiMaterialContract.Parameter.writableVector2("value",
+                UiMaterialContract.Unit.SCALAR, -1f, 1f, Direction::value);
+        var key = new UiMaterialContract.Key<>(Identifier.fromNamespaceAndPath("combatant", "material/direction-test"),
+                Direction.class);
+        var valid = new UiMaterialContract.Definition<>(key, new Direction(new UiMaterialContract.Vector2(0f, 0f)),
+                List.of(parameter), value -> UiMaterialContract.Inputs.NONE,
+                (base, values) -> new Direction(values.get("value", UiMaterialContract.Vector2.class)));
+        assertEquals(new UiMaterialContract.Vector2(.5f, -.5f),
+                valid.instantiate(Map.of("value", new UiMaterialContract.Vector2(.5f, -.5f))).value().value());
+        assertThrows(IllegalArgumentException.class,
+                () -> valid.instantiate(Map.of("value", new UiMaterialContract.Vector2(1.1f, 0f))));
+        var invalidFactory = new UiMaterialContract.Definition<>(key,
+                new Direction(new UiMaterialContract.Vector2(0f, 0f)), List.of(parameter),
+                value -> UiMaterialContract.Inputs.NONE,
+                (base, values) -> new Direction(new UiMaterialContract.Vector2(2f, 0f)));
+        assertThrows(IllegalArgumentException.class,
+                () -> invalidFactory.instantiate(Map.of("value", new UiMaterialContract.Vector2(.5f, 0f))));
+    }
 }
