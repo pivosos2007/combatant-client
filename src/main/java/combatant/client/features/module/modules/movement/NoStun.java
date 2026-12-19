@@ -541,11 +541,22 @@ public class NoStun extends Module {
     }
 
     private boolean shouldBlockWebJump() {
-        return isEnabled()
-                && functions.get(FN_ENV_BLOCKS)
-                && envBlocks.get(ENV_WEB)
-                && mc.player != null
-                && isInsideWeb(mc.player);
+        return shouldBlockWebJump(
+                isEnabled(),
+                mode.get(),
+                functions.get(FN_ENV_BLOCKS),
+                envBlocks.get(ENV_WEB),
+                mc.player != null && isInsideWeb(mc.player)
+        );
+    }
+
+    static boolean shouldBlockWebJump(boolean enabled, Mode mode, boolean envBlocksEnabled,
+                                      boolean webEnabled, boolean insideWeb) {
+        return enabled
+                && mode == Mode.VULCAN_297
+                && envBlocksEnabled
+                && webEnabled
+                && insideWeb;
     }
 
     private boolean shouldMakeWebSolidWhileGliding(BlockState state, BlockPos pos) {

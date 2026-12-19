@@ -379,6 +379,7 @@ public class MinecraftMixin implements MinecraftGameConfigHolder {
         if (fc != null && fc.isEnabled()) {
             fc.toggle();
         }
+        combatant.client.config.ConfigSerializer.flushPending();
         Events.BUS.post(new WorldChangeEvent(WorldChangeEvent.Reason.DISCONNECT, null));
     }
 

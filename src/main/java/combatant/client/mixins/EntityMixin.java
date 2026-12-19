@@ -209,6 +209,9 @@ public abstract class EntityMixin implements IEntity {
         }
 
         if (noStun.shouldCancelSlowMovement(state)) {
+            if (self instanceof EntityAccessor accessor) {
+                accessor.combatant$setMovementMultiplier(Vec3.ZERO);
+            }
             ci.cancel();
         }
     }

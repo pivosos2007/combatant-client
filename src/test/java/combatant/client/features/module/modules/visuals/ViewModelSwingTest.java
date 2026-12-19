@@ -13,6 +13,8 @@ import org.joml.Matrix4f;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class ViewModelSwingTest {
     @Test
@@ -26,15 +28,48 @@ final class ViewModelSwingTest {
     }
 
     @Test
+    void shouldSwingDefaultsTrueWhenEnabledInBasicMode() {
+        ViewModel viewModel = new ViewModel();
+        viewModel.setEnabled(true);
+        assertTrue(viewModel.shouldSwingItem(null));
+    }
+
+    @Test
     void leftArmMirrorsRightArmSymmetricallyAcrossBakedSwingModes() {
-        String[] modes = {"SwipeBackDown", "Swipe Back", "New", "Block Down", "Forward", "Side", "Hammer", "Arc"};
+        String[] modes = {"Smooth", "SwipeBackDown", "Swipe Back", "New", "Block Down", "Forward", "Side", "Hammer", "Arc"};
         for (String mode : modes) {
             PoseStack right = new PoseStack();
             PoseStack left = new PoseStack();
-            ViewModel.applySwingPose(mode, 0.45f, 1.0f, true, "Y", 35.0f, right, HumanoidArm.RIGHT);
-            ViewModel.applySwingPose(mode, 0.45f, 1.0f, true, "Y", 35.0f, left, HumanoidArm.LEFT);
+            ViewModel.applySwingPose(mode, 0.45f, 5.0f, true, "Y", 35.0f, right, HumanoidArm.RIGHT);
+            ViewModel.applySwingPose(mode, 0.45f, 5.0f, true, "Y", 35.0f, left, HumanoidArm.LEFT);
             assertXMirrored(right.last().pose(), left.last().pose(), mode);
         }
+    }
+
+    @Test
+    void smoothModeAppliesFullThreeDimensionalMirroredArcAndReturnsToRest() {
+        PoseStack right = new PoseStack();
+        PoseStack left = new PoseStack();
+        ViewModel.applySwingPose("Smooth", 0.45f, 5.0f, false, "Y", 0.0f, right, HumanoidArm.RIGHT);
+        ViewModel.applySwingPose("Smooth", 0.45f, 5.0f, false, "Y", 0.0f, left, HumanoidArm.LEFT);
+
+        Matrix4f rightPose = right.last().pose();
+        Matrix4f leftPose = left.last().pose();
+        assertXMirrored(rightPose, leftPose, "Smooth");
+        assertEquals(-rightPose.m30(), leftPose.m30(), 1e-4f, "Smooth m30 (X translation) should mirror");
+        assertEquals(rightPose.m31(), leftPose.m31(), 1e-4f, "Smooth m31 (Y translation) should match");
+        assertEquals(rightPose.m32(), leftPose.m32(), 1e-4f, "Smooth m32 (Z translation) should match");
+        assertNotEquals(0.0f, rightPose.m30(), 1e-3f, "Smooth should translate along X");
+        assertNotEquals(0.0f, rightPose.m31(), 1e-3f, "Smooth should translate along Y");
+        assertNotEquals(0.0f, rightPose.m32(), 1e-3f, "Smooth should translate along Z");
+        assertNotEquals(0.0f, rightPose.m01(), 1e-3f, "Smooth should include YP/ZP arc rotation");
+
+        PoseStack restStart = new PoseStack();
+        PoseStack restEnd = new PoseStack();
+        ViewModel.applySwingPose("Smooth", 0.0f, 5.0f, false, "Y", 0.0f, restStart, HumanoidArm.RIGHT);
+        ViewModel.applySwingPose("Smooth", 1.0f, 5.0f, false, "Y", 0.0f, restEnd, HumanoidArm.RIGHT);
+        assertTrue(new Matrix4f().equals(restStart.last().pose(), 1e-4f), "Smooth at progress=0 should be identity");
+        assertTrue(new Matrix4f().equals(restEnd.last().pose(), 1e-4f), "Smooth at progress=1 should return to identity");
     }
 
     @Test

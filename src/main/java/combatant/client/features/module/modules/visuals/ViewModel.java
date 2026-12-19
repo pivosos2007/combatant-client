@@ -119,7 +119,7 @@ public class ViewModel extends Module {
     public final ModeValue spinAxis =
             visibleWhen(modeSetting("anim_spin_axis", SETTING_ANIM_SPIN_AXIS, "Y", "X", "Y", "Z"), () -> isBasicMode() && swingEnabled.get() && continuousSpin.get());
     public final NumberValue<Float> equipLowering = visibleWhen(num("equip_lowering_factor", SETTING_EQUIP_LOWERING, 1.0f, 0.0f, 2.0f), () -> isBasicMode() && swingEnabled.get());
-    private final BooleanValue swingAll = visibleWhen(bool("swing_all_items", SETTING_SWING_ALL, false), () -> isBasicMode() && swingEnabled.get());
+    private final BooleanValue swingAll = visibleWhen(bool("swing_all_items", SETTING_SWING_ALL, true), () -> isBasicMode() && swingEnabled.get());
     private final ItemIdSetValue swingItems =
             visibleWhen(itemList("swing_items", SETTING_SWING_ITEMS, PickerMode.ITEMS),
                     () -> isBasicMode() && swingEnabled.get() && !swingAll.get());
@@ -371,6 +371,11 @@ public class ViewModel extends Module {
 
     public boolean shouldSwing(ItemStack st) {
         if (!isBasicModeActive()) return false;
+        return shouldSwingItem(st);
+    }
+
+    boolean shouldSwingItem(ItemStack st) {
+        if (!isBasicMode()) return false;
         if (!swingEnabled.get()) return false;
         if (swingAll.get()) return true;
         if (st == null || st.isEmpty()) return false;
@@ -714,10 +719,11 @@ public class ViewModel extends Module {
 
             case "Smooth": {
                 ms.scale(scale, scale, scale);
-                float s = Mth.sqrt(progress);
-                float back = Mth.sin(s * (float) Math.PI) * 25.0f * power;
-                float down = Mth.sin(progress * (float) Math.PI) * -55.0f * power;
-                ms.rotateDegrees(Axis.XP, back + down);
+                float strength = power / 5.0f;
+                ms.translate(-0.18f * sin2 * strength * dir, -0.14f * anim * strength, -0.22f * sin2 * strength);
+                ms.rotateDegrees(Axis.YP, (45.0f * sin2 - 15.0f * sin1) * strength * dir);
+                ms.rotateDegrees(Axis.ZP, (-25.0f * sin2) * strength * dir);
+                ms.rotateDegrees(Axis.XP, (-65.0f * anim + 15.0f * sin1) * strength);
                 break;
             }
 

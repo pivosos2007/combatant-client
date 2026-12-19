@@ -68,6 +68,20 @@ import java.util.List;
 import java.util.Objects;
 
 public class Combatant implements ClientModInitializer {
+    private static final java.util.concurrent.atomic.AtomicBoolean CONFIG_SHUTDOWN_HOOK_REGISTERED =
+            new java.util.concurrent.atomic.AtomicBoolean();
+
+    private static void registerConfigShutdownHook() {
+        if (!CONFIG_SHUTDOWN_HOOK_REGISTERED.compareAndSet(false, true)) {
+            return;
+        }
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> runShutdownSteps(List.of(
+                new ShutdownStep("config.shutdownHook.flushServerBindings",
+                        combatant.client.config.profile.ConfigServerBindings.INSTANCE::flushActive),
+                new ShutdownStep("config.shutdownHook.flushScheduled",
+                        combatant.client.config.ConfigSerializer::flushScheduledOnly)
+        )), "Combatant-ConfigShutdownHook"));
+    }
 
     record ShutdownStep(String name, Runnable action) {
         ShutdownStep {
@@ -231,17 +245,18 @@ public class Combatant implements ClientModInitializer {
         CommandManager.init();
         MediaSessionService.get().init();
         ClientLifecycleEvents.CLIENT_STARTED.register(client -> RenderPrewarmManager.onClientStarted());
+        registerConfigShutdownHook();
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
             // Stop all Combatant callbacks before native-backed subsystems begin one-way shutdown.
             // Minecraft can still extract one final GUI frame while disconnecting.
             // beginShutdown certifies the owning GPU before stopping GPU-backed services.
             runShutdownSteps(List.of(
                     new ShutdownStep("runtime.beginShutdown", () -> ClientRuntime.beginShutdown("client stopping")),
-                    new ShutdownStep("modules.closeOwnerScopes", ModuleManager::closeOwnerScopes),
-                    new ShutdownStep("events.clear", Events.BUS::clear),
                     new ShutdownStep("config.flushServerBindings",
                             combatant.client.config.profile.ConfigServerBindings.INSTANCE::flushActive),
                     new ShutdownStep("config.flushPending", combatant.client.config.ConfigSerializer::flushPending),
+                    new ShutdownStep("modules.closeOwnerScopes", ModuleManager::closeOwnerScopes),
+                    new ShutdownStep("events.clear", Events.BUS::clear),
                     new ShutdownStep("ui.closePbrTextureSets",
                             combatant.client.render.engine.renderer.ui.UiPbrTextureSets::close),
                     new ShutdownStep("media.shutdown", () -> MediaSessionService.get().shutdown()),

@@ -823,6 +823,15 @@ public enum ConfigSerializer {
         if (remaining > 0) DebugLog.error("Config flush left %d dirty or failed snapshots", remaining);
     }
 
+    /** Flushes already-scheduled detached documents synchronously from any thread (e.g. JVM shutdown hook). */
+    public static void flushScheduledOnly() {
+        SCHEDULER.flushAll();
+    }
+
+    static void scheduleDocumentForTest(Path path, ConfigDocument document) {
+        SCHEDULER.schedule(path, document);
+    }
+
     public static int pendingSaveCount() {
         synchronized (CAPTURE_LOCK) { return dirty.size() + SCHEDULER.pendingCount(); }
     }
