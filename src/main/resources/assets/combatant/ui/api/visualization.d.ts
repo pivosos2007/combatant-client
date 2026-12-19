@@ -25,6 +25,34 @@ export type UiGaugeAccessibility = Readonly<{
   max: number;
 }>;
 
+export type UiChartSeries = Readonly<{
+  /** Stable series identity; unique within one chart. */
+  key: string;
+  /** Nonblank series name recorded in chart accessibility metadata; visible legend remains caller-owned. */
+  label: string;
+  /** Dense finite data slots, 0..historySlots entries (maximum 2048). */
+  values: readonly number[];
+  curve?: 'linear' | 'spline' | 'smooth';
+  stroke: UiPathFillPaint;
+  strokeWidth?: number;
+  fill?: UiPathFillPaint;
+  baselineValue?: number;
+  lineCap?: 'butt' | 'round' | 'square';
+  lineJoin?: 'miter' | 'round' | 'bevel';
+}>;
+/** Caller-supplied data-space tick. Charts do not generate scales or tick positions. */
+export type UiChartTick = Readonly<{
+  value: number;
+  label?: string;
+  color?: UiResolvedColor;
+}>;
+export type UiChartAccessibility = Readonly<{
+  role: 'img';
+  label: string;
+  description?: string;
+  series: readonly Readonly<{ key: string; label: string }>[];
+}>;
+
 export type UiSparklineOptions = Readonly<{
   key: string;
   /** Nonblank short text alternative; stored in meta.accessibility for future native exposure. */
@@ -49,6 +77,25 @@ export type UiSparklineOptions = Readonly<{
   lineJoin?: 'miter' | 'round' | 'bevel';
 }>;
 
+export type UiChartOptions = Readonly<{
+  key: string;
+  label: string;
+  description?: string;
+  width: number;
+  height: number;
+  historySlots: number;
+  yDomain: readonly [number, number];
+  /** 1..8 uniquely keyed single-series definitions sharing historySlots and yDomain. */
+  series: readonly UiChartSeries[];
+  /** Optional explicit y data-space ticks; values must lie within yDomain and be unique. */
+  yTicks?: readonly UiChartTick[];
+  /** Optional explicit slot-coordinate x ticks in [0, max(1, historySlots - 1)]. */
+  xTicks?: readonly UiChartTick[];
+  gridColor?: UiResolvedColor;
+  labelColor?: UiResolvedColor;
+  tickLabelSize?: number;
+}>;
+
 export type UiGaugeOptions = Readonly<{
   key: string;
   /** Nonblank short text alternative; stored in meta.accessibility for future native exposure. */
@@ -68,6 +115,9 @@ export type UiGaugeOptions = Readonly<{
 export declare const visualization: Readonly<{
   /** One passive native plot with a single native path series. No JS geometry, axes or data engine is added. */
   sparkline(options: UiSparklineOptions): UiVectorNode;
+  /** One passive native plot with 1..8 native path series and optional caller-supplied data-space ticks.
+   * Tick gridlines and labels use native vector coordinates; no scales, tick math or measured margins are computed. */
+  chart(options: UiChartOptions): UiVectorNode;
   /** One passive determinate radial meter over progress.radial with clipped accessibility metadata. */
   gauge(options: UiGaugeOptions): UiNode;
 }>;

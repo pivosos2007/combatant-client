@@ -16,8 +16,17 @@ const CAPS = new Set(['butt', 'round', 'square']);
 const JOINS = new Set(['miter', 'round', 'bevel']);
 const SPARK_OPTIONS = new Set(['key', 'label', 'description', 'width', 'height', 'values', 'historySlots',
   'yDomain', 'curve', 'stroke', 'strokeWidth', 'fill', 'baselineValue', 'lineCap', 'lineJoin']);
+const CHART_OPTIONS = new Set(['key', 'label', 'description', 'width', 'height', 'historySlots', 'yDomain',
+  'series', 'xTicks', 'yTicks', 'gridColor', 'labelColor', 'tickLabelSize']);
+const SERIES_OPTIONS = new Set(['key', 'label', 'values', 'curve', 'stroke', 'strokeWidth', 'fill',
+  'baselineValue', 'lineCap', 'lineJoin']);
+const TICK_OPTIONS = new Set(['value', 'label', 'color']);
 const GAUGE_OPTIONS = new Set(['key', 'label', 'description', 'value', 'min', 'max', 'size', 'thickness',
   'track', 'fill']);
+const MAX_SERIES = 8;
+const MAX_TICKS = 32;
+const DEFAULT_GRID_COLOR = '#66FFFFFF';
+const DEFAULT_LABEL_COLOR = '#FFE6E6E6';
 const SOLID_PAINT = ['fill'];
 const LINEAR_PAINT = ['startColor', 'endColor', 'angle', 'offset'];
 const own = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
@@ -91,7 +100,10 @@ function denseArray(value, label) {
       throw new TypeError(`${label} entry ${i} is missing; series gaps are not supported by the native path primitive.`);
     }
     const observed = value[i];
-    if (!Object.is(observed, descriptor.value)) throw new TypeError(`Inconsistent ${label} entry at ${i}.`);
+    if ((descriptor.value === null || typeof descriptor.value !== 'object' ||
+        observed === null || typeof observed !== 'object') && !Object.is(observed, descriptor.value)) {
+      throw new TypeError(`Inconsistent ${label} entry at ${i}.`);
+    }
     result.push(observed);
   }
   return result;
@@ -171,6 +183,74 @@ function accessibility(role, label, description, extra = undefined) {
   return Object.freeze({ role, label, ...(description === undefined ? {} : { description }), ...(extra ?? {}) });
 }
 
+function pathProps(pathKey, source, values, historySlots, yDomain, label) {
+  const curve = source.curve === undefined ? 'linear' : source.curve;
+  if (typeof curve !== 'string' || !CURVES.has(curve)) {
+    throw new TypeError(`Unsupported ${label} curve: ${String(curve)}.`);
+  }
+  const stroke = fillPaint(source.stroke, `${label} stroke`);
+  const strokeWidth = source.strokeWidth === undefined ? 1 : positiveExtent(source.strokeWidth, `${label} strokeWidth`);
+  const lineCap = source.lineCap === undefined ? 'round' : source.lineCap;
+  const lineJoin = source.lineJoin === undefined ? 'round' : source.lineJoin;
+  if (typeof lineCap !== 'string' || !CAPS.has(lineCap)) {
+    throw new TypeError(`Unsupported ${label} lineCap: ${String(lineCap)}.`);
+  }
+  if (typeof lineJoin !== 'string' || !JOINS.has(lineJoin)) {
+    throw new TypeError(`Unsupported ${label} lineJoin: ${String(lineJoin)}.`);
+  }
+  let fill = null;
+  let baselineValue;
+  if (source.fill !== undefined) {
+    fill = fillPaint(source.fill, `${label} fill`);
+    baselineValue = source.baselineValue === undefined ? 0 : finite(source.baselineValue, `${label} baselineValue`);
+    if (baselineValue < yDomain[0] || baselineValue > yDomain[1]) {
+      throw new RangeError(`${label} baselineValue must stay within yDomain.`);
+    }
+  } else if (source.baselineValue !== undefined) {
+    throw new TypeError(`${label} baselineValue requires a fill paint.`);
+  }
+  const paintProps = stroke.kind === 'solid'
+    ? { stroke: stroke.color }
+    : { strokeStartColor: stroke.start, strokeEndColor: stroke.end };
+  const areaProps = fill === null ? {} : fill.kind === 'solid'
+    ? { area: true, baselineValue, fill: fill.color }
+    : { area: true, baselineValue, fillStartColor: fill.start, fillEndColor: fill.end };
+  return {
+    key: pathKey,
+    values,
+    historySlots,
+    curve,
+    strokeWidth,
+    strokeLinecap: lineCap,
+    strokeLinejoin: lineJoin,
+    ...paintProps,
+    ...areaProps,
+    interactive: false,
+    pointerEvents: 'none',
+  };
+}
+
+function tickList(value, label, bounds) {
+  if (value === undefined) return [];
+  const entries = denseArray(value, label);
+  if (entries.length > MAX_TICKS) throw new RangeError(`${label} exceeds ${MAX_TICKS} entries.`);
+  const seen = new Set();
+  const result = [];
+  for (let i = 0; i < entries.length; i++) {
+    const tick = optionFields(entries[i], TICK_OPTIONS, `${label} ${i}`);
+    const tickValue = finite(tick.value, `${label} ${i} value`);
+    if (tickValue < bounds[0] || tickValue > bounds[1]) {
+      throw new RangeError(`${label} ${i} value must stay within the chart domain.`);
+    }
+    if (seen.has(tickValue)) throw new RangeError(`Duplicate ${label} value: ${tickValue}.`);
+    seen.add(tickValue);
+    const tickLabel = tick.label === undefined ? undefined : text(tick.label, `${label} ${i} label`);
+    const tickColor = tick.color === undefined ? undefined : color.normalize(tick.color, `${label} ${i} color`);
+    result.push({ value: tickValue, label: tickLabel, color: tickColor });
+  }
+  return result;
+}
+
 /**
  * Single-series passive sparkline lowered to one native plot and path. Data values,
  * history slots, domains, curves and path paint stay native; no geometry is computed here.
@@ -191,50 +271,7 @@ function sparkline(options) {
     throw new RangeError('Sparkline historySlots cannot be smaller than the values length.');
   }
   const yDomain = domain(o.yDomain, 'Sparkline yDomain');
-  const curve = o.curve === undefined ? 'linear' : o.curve;
-  if (typeof curve !== 'string' || !CURVES.has(curve)) {
-    throw new TypeError(`Unsupported sparkline curve: ${String(curve)}.`);
-  }
-  const stroke = fillPaint(o.stroke, 'Sparkline stroke');
-  const strokeWidth = o.strokeWidth === undefined ? 1 : positiveExtent(o.strokeWidth, 'Sparkline strokeWidth');
-  const lineCap = o.lineCap === undefined ? 'round' : o.lineCap;
-  const lineJoin = o.lineJoin === undefined ? 'round' : o.lineJoin;
-  if (typeof lineCap !== 'string' || !CAPS.has(lineCap)) {
-    throw new TypeError(`Unsupported sparkline lineCap: ${String(lineCap)}.`);
-  }
-  if (typeof lineJoin !== 'string' || !JOINS.has(lineJoin)) {
-    throw new TypeError(`Unsupported sparkline lineJoin: ${String(lineJoin)}.`);
-  }
-  let fill = null;
-  let baselineValue;
-  if (o.fill !== undefined) {
-    fill = fillPaint(o.fill, 'Sparkline fill');
-    baselineValue = o.baselineValue === undefined ? 0 : finite(o.baselineValue, 'Sparkline baselineValue');
-    if (baselineValue < yDomain[0] || baselineValue > yDomain[1]) {
-      throw new RangeError('Sparkline baselineValue must stay within yDomain.');
-    }
-  } else if (o.baselineValue !== undefined) {
-    throw new TypeError('Sparkline baselineValue requires a fill paint.');
-  }
-  const paintProps = stroke.kind === 'solid'
-    ? { stroke: stroke.color }
-    : { strokeStartColor: stroke.start, strokeEndColor: stroke.end };
-  const areaProps = fill === null ? {} : fill.kind === 'solid'
-    ? { area: true, baselineValue, fill: fill.color }
-    : { area: true, baselineValue, fillStartColor: fill.start, fillEndColor: fill.end };
-  const path = ui.path({
-    key: key + ':series',
-    values,
-    historySlots,
-    curve,
-    strokeWidth,
-    strokeLinecap: lineCap,
-    strokeLinejoin: lineJoin,
-    ...paintProps,
-    ...areaProps,
-    interactive: false,
-    pointerEvents: 'none',
-  });
+  const path = ui.path(pathProps(key + ':series', o, values, historySlots, yDomain, 'Sparkline'));
   const plot = ui.plot({
     key,
     style: { width, height },
@@ -244,6 +281,100 @@ function sparkline(options) {
     interactive: false,
     pointerEvents: 'none',
   }, path);
+  return passive(plot);
+}
+
+/**
+ * Multi-series passive chart over one native plot. Series are separate native paths sharing
+ * explicit history slots and yDomain. Optional ticks are caller-supplied data-space values;
+ * this function generates no scales, tick math or measured layout. Tick gridlines and labels
+ * use native path/text vector coordinates, and label anchors are resolved by native text layout.
+ */
+function chart(options) {
+  const o = optionFields(options, CHART_OPTIONS, 'Chart options');
+  const key = text(o.key, 'Chart key');
+  const label = text(o.label, 'Chart label');
+  const description = o.description === undefined ? undefined : text(o.description, 'Chart description');
+  const width = positiveExtent(o.width, 'Chart width');
+  const height = positiveExtent(o.height, 'Chart height');
+  const historySlots = integer(o.historySlots, 'Chart historySlots', 1, MAX_POINTS);
+  const yDomain = domain(o.yDomain, 'Chart yDomain');
+  const entries = denseArray(o.series, 'Chart series');
+  if (entries.length < 1 || entries.length > MAX_SERIES) {
+    throw new RangeError(`Chart requires 1..${MAX_SERIES} series.`);
+  }
+  const seriesKeys = new Set();
+  const seriesNodes = [];
+  const accessibilitySeries = [];
+  for (let i = 0; i < entries.length; i++) {
+    const seriesOptions = optionFields(entries[i], SERIES_OPTIONS, `Chart series ${i}`);
+    const seriesKey = text(seriesOptions.key, `Chart series ${i} key`);
+    if (seriesKeys.has(seriesKey)) throw new RangeError(`Duplicate chart series key: ${seriesKey}.`);
+    seriesKeys.add(seriesKey);
+    const seriesLabel = text(seriesOptions.label, `Chart series ${i} label`);
+    const values = series(seriesOptions.values, `Chart series ${i} values`);
+    if (values.length > historySlots) {
+      throw new RangeError(`Chart series ${i} historySlots cannot be smaller than the values length.`);
+    }
+    seriesNodes.push(ui.path(pathProps(`${key}:series:${seriesKey}`, seriesOptions, values, historySlots,
+      yDomain, `Chart series ${i}`)));
+    accessibilitySeries.push(Object.freeze({ key: seriesKey, label: seriesLabel }));
+  }
+  const gridColor = o.gridColor === undefined ? DEFAULT_GRID_COLOR : color.normalize(o.gridColor, 'Chart gridColor');
+  const labelColor = o.labelColor === undefined ? DEFAULT_LABEL_COLOR : color.normalize(o.labelColor, 'Chart labelColor');
+  const tickLabelSize = o.tickLabelSize === undefined ? 9 : positiveExtent(o.tickLabelSize, 'Chart tickLabelSize');
+  const xDomain = [0, Math.max(1, historySlots - 1)];
+  const yTicks = tickList(o.yTicks, 'Chart yTicks', yDomain);
+  const xTicks = tickList(o.xTicks, 'Chart xTicks', xDomain);
+  const gridlines = [];
+  for (let i = 0; i < yTicks.length; i++) {
+    const tick = yTicks[i];
+    gridlines.push(ui.line({
+      key: `${key}:tick:y:${i}`,
+      x1: xDomain[0], y1: tick.value, x2: xDomain[1], y2: tick.value,
+      coordinateSpace: 'viewBox', stroke: tick.color ?? gridColor, strokeWidth: 1,
+      interactive: false, pointerEvents: 'none',
+    }));
+  }
+  for (let i = 0; i < xTicks.length; i++) {
+    const tick = xTicks[i];
+    gridlines.push(ui.line({
+      key: `${key}:tick:x:${i}`,
+      x1: tick.value, y1: yDomain[0], x2: tick.value, y2: yDomain[1],
+      coordinateSpace: 'viewBox', stroke: tick.color ?? gridColor, strokeWidth: 1,
+      interactive: false, pointerEvents: 'none',
+    }));
+  }
+  const labels = [];
+  const tickStyle = Object.freeze({ color: labelColor, fontSize: tickLabelSize });
+  for (let i = 0; i < yTicks.length; i++) {
+    const tick = yTicks[i];
+    if (tick.label === undefined) continue;
+    labels.push(ui.text({
+      key: `${key}:tick:y:${i}:label`, text: tick.label,
+      vectorX: xDomain[0], vectorY: tick.value, textAnchor: 'start', verticalAnchor: 'middle',
+      style: tickStyle, interactive: false, pointerEvents: 'none',
+    }));
+  }
+  for (let i = 0; i < xTicks.length; i++) {
+    const tick = xTicks[i];
+    if (tick.label === undefined) continue;
+    labels.push(ui.text({
+      key: `${key}:tick:x:${i}:label`, text: tick.label,
+      vectorX: tick.value, vectorY: yDomain[0], textAnchor: 'middle', verticalAnchor: 'bottom',
+      style: tickStyle, interactive: false, pointerEvents: 'none',
+    }));
+  }
+  const plot = ui.plot({
+    key,
+    style: { width, height },
+    xDomain,
+    yDomain,
+    meta: Object.freeze({ accessibility: accessibility('img', label, description,
+      { series: Object.freeze(accessibilitySeries) }) }),
+    interactive: false,
+    pointerEvents: 'none',
+  }, ...gridlines, ...seriesNodes, ...labels);
   return passive(plot);
 }
 
@@ -275,4 +406,4 @@ function gauge(options) {
 }
 
 /** Passive visualization authoring over existing native plot, path, progress and paint records. */
-export const visualization = Object.freeze({ sparkline, gauge });
+export const visualization = Object.freeze({ sparkline, chart, gauge });
