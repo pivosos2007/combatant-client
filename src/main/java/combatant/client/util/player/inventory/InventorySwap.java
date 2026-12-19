@@ -12,6 +12,7 @@ import combatant.client.events.impl.GameTickEvent;
 import combatant.client.events.impl.MovementInputEvent;
 import combatant.client.events.impl.PacketEvent;
 import combatant.client.events.impl.SprintControlEvent;
+import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.movement.InventoryMove;
 import combatant.client.features.module.modules.player.XCarry;
@@ -79,6 +80,7 @@ public final class InventorySwap {
     private int queuedMinTicks = 1;
     private int queuedMaxTicks = 4;
     private UUID queuedPlayerUuid;
+    private LocalPlayer queuedPlayer;
     private ClientLevel queuedLevel;
 
     /** Carried slot the server holds, from our own packets and the server's held-slot updates; -1 unknown. */
@@ -208,6 +210,16 @@ public final class InventorySwap {
     void enqueueForTest(Object owner, InventoryActionKind kind, int expectedContainerId,
                         BooleanSupplier valid, Runnable action, Runnable onCancel) {
         queue.addLast(new QueuedAction(owner, kind, false, valid, action, onCancel, 0, expectedContainerId));
+    }
+
+    void resetSessionStateForTest() {
+        resetSessionState();
+    }
+
+    static boolean sessionMatches(UUID boundUuid, Object boundPlayer, Object boundLevel,
+                                  UUID currentUuid, Object currentPlayer, Object currentLevel) {
+        return boundUuid != null && boundUuid.equals(currentUuid)
+                && boundPlayer == currentPlayer && boundLevel == currentLevel;
     }
 
     boolean tickSingleQueuedForTest(int currentContainerId, boolean deadOrDying, boolean clickAllowed) {
@@ -440,6 +452,11 @@ public final class InventorySwap {
             movementLockTicks--;
         }
         tickQueue();
+    }
+
+    @EventHandler
+    private void onWorldChange(WorldChangeEvent event) {
+        resetSessionState();
     }
 
     @EventHandler(priority = -10000)
@@ -676,8 +693,12 @@ public final class InventorySwap {
         LocalPlayer player = mc.player;
         if (player == null || mc.getConnection() == null) return false;
         UUID uuid = player.getUUID();
-        if (queuedPlayerUuid != null && (!queuedPlayerUuid.equals(uuid) || queuedLevel != mc.level)) clearQueue();
+        if (queuedPlayerUuid != null
+                && !sessionMatches(queuedPlayerUuid, queuedPlayer, queuedLevel, uuid, player, mc.level)) {
+            clearQueue();
+        }
         queuedPlayerUuid = uuid;
+        queuedPlayer = player;
         queuedLevel = mc.level;
         if (queued.priority) {
             // Priority goes ahead of normal requests but never skips its sampled delay; FIFO among priority ones.
@@ -697,7 +718,8 @@ public final class InventorySwap {
         LocalPlayer player = mc.player;
         if (player == null || mc.level == null || mc.getConnection() == null || mc.isPaused()
                 || player.isDeadOrDying()
-                || queuedPlayerUuid != null && (!queuedPlayerUuid.equals(player.getUUID()) || queuedLevel != mc.level)) {
+                || queuedPlayerUuid != null && !sessionMatches(queuedPlayerUuid, queuedPlayer, queuedLevel,
+                        player.getUUID(), player, mc.level)) {
             clearQueue();
             return;
         }
@@ -736,6 +758,7 @@ public final class InventorySwap {
     private void clearQueue() {
         while (!queue.isEmpty()) queue.removeFirst().cancel();
         queuedPlayerUuid = null;
+        queuedPlayer = null;
         queuedLevel = null;
     }
 
@@ -787,7 +810,8 @@ public final class InventorySwap {
         if (active != null && active.owner != owner) return false;
 
         int resetAfterAge = player.tickCount + Math.max(0, ticksUntilReset) + 1;
-        hotbarLease = new HotbarLease(player.getUUID(), owner, slot, resetAfterAge);
+        hotbarLease = new HotbarLease(player.getUUID(), player, mc.level, owner, slot,
+                player.tickCount, resetAfterAge);
         if (lastServerSelectedSlot == slot) {
             silentSlot = -1;
             restorePending = false;
@@ -814,7 +838,8 @@ public final class InventorySwap {
         if (active != null && active.owner != owner) return false;
 
         int resetAfterAge = player.tickCount + Math.max(1, ticksUntilReset) + 1;
-        inventoryLease = new InventoryLease(player.getUUID(), owner, resetAfterAge);
+        inventoryLease = new InventoryLease(player.getUUID(), player, mc.level, owner,
+                player.tickCount, resetAfterAge);
         return true;
     }
 
@@ -967,12 +992,18 @@ public final class InventorySwap {
             return null;
         }
 
-        if (!player.getUUID().equals(current.playerUuid) || player.tickCount >= current.resetAfterAge) {
-            if (player.getUUID().equals(current.playerUuid)) clearLease();
-            else hotbarLease = null;
+        if (!sessionMatches(current.playerUuid, current.player, current.level,
+                player.getUUID(), player, mc.level) || player.tickCount < current.grantedTick) {
+            hotbarLease = null;
+            silentSlot = -1;
+            restorePending = false;
+            clientRestoreSlot = -1;
             return null;
         }
-
+        if (player.tickCount >= current.resetAfterAge) {
+            clearLease();
+            return null;
+        }
         return current;
     }
 
@@ -990,7 +1021,11 @@ public final class InventorySwap {
         if (current == null) return null;
 
         LocalPlayer player = mc.player;
-        if (player == null || !player.getUUID().equals(current.playerUuid) || player.tickCount >= current.resetAfterAge) {
+        if (player == null
+                || !sessionMatches(current.playerUuid, current.player, current.level,
+                        player.getUUID(), player, mc.level)
+                || player.tickCount < current.grantedTick
+                || player.tickCount >= current.resetAfterAge) {
             inventoryLease = null;
             return null;
         }
@@ -1598,10 +1633,12 @@ public final class InventorySwap {
         if (internalSwapDepth > 0) internalSwapDepth--;
     }
 
-    private record HotbarLease(UUID playerUuid, Object owner, int slot, int resetAfterAge) {
+    private record HotbarLease(UUID playerUuid, LocalPlayer player, ClientLevel level, Object owner, int slot,
+                               int grantedTick, int resetAfterAge) {
     }
 
-    private record InventoryLease(UUID playerUuid, Object owner, int resetAfterAge) {
+    private record InventoryLease(UUID playerUuid, LocalPlayer player, ClientLevel level, Object owner,
+                                  int grantedTick, int resetAfterAge) {
     }
 
     private static final class QueuedAction {

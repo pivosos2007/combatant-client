@@ -13,6 +13,8 @@ import java.util.List;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
+import combatant.client.events.EventHandler;
+import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.features.gui.hud.actions.HudAction;
 import combatant.client.features.gui.hud.actions.HudActionRegistry;
 import combatant.client.features.module.Module;
@@ -35,6 +37,7 @@ import combatant.client.features.module.modules.player.offhand.OffhandThreats;
 import combatant.client.util.player.inventory.InventorySlotLocks;
 import combatant.client.util.player.inventory.InventorySwap;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -167,6 +170,9 @@ public final class Offhand extends Module {
             consumeBind::isPressedOnce, dangers, items, swapper, switcher);
     private final OffhandRefillSession refill = new OffhandRefillSession(this, settings, this::isEnabled,
             swapper, dangers, items, switcher::isInventoryBusy);
+    /** Owner-thread identity bound to the tick-domain state of every component above. */
+    private LocalPlayer contextPlayer;
+    private ClientLevel contextLevel;
 
     {
         lease.setBusy(() -> swapper.isPending() || switcher.isInventoryBusy());
@@ -185,23 +191,68 @@ public final class Offhand extends Module {
     @Override
     public void onTick() {
         if (!isEnabled()) return;
+        if (!bindCombatContext()) return;
+        if (mc.isPaused()) {
+            resetForPause();
+            return;
+        }
         // Refill first: it yields to (and aborts for) any swap Offhand's own policy has pending, so
         // only one path owns the offhand slot per tick.
         refill.tick();
         tickOffhand();
     }
 
+    @EventHandler
+    private void onWorldChange(WorldChangeEvent event) {
+        resetForContextChange();
+    }
+
+    /**
+     * Binds the exact client player/level pair. A replaced player or level is a new
+     * tick domain: reservations, queued work and timing state from the old context
+     * are discarded without sending packets. Invalid contexts keep no binding.
+     */
+    private boolean bindCombatContext() {
+        LocalPlayer player = mc.player;
+        ClientLevel level = mc.level;
+        boolean valid = player != null && level != null && player.level() == level && mc.gameMode != null;
+        if (!valid) {
+            if (contextPlayer != null || contextLevel != null) resetForContextChange();
+            return false;
+        }
+        if (contextPlayer != player || contextLevel != level) {
+            resetForContextChange();
+            contextPlayer = player;
+            contextLevel = level;
+        }
+        return true;
+    }
+
+    private void resetForPause() {
+        InventorySlotLocks.release(this);
+        swapper.reset();
+        refill.resetAll();
+        InventorySwap.INSTANCE.cancelQueuedInventoryActions(this);
+        lease.reset();
+        dangers.resetForcedTotem();
+        consumer.resetPaused();
+    }
+
+    private void resetForContextChange() {
+        InventorySwap.INSTANCE.cancelQueuedInventoryActions(this);
+        swapper.reset();
+        refill.resetAll();
+        lease.reset();
+        dangers.resetSession();
+        consumer.resetForContext();
+        InventorySlotLocks.release(this);
+        contextPlayer = null;
+        contextLevel = null;
+    }
+
     private void tickOffhand() {
         LocalPlayer player = mc.player;
-        if (player == null || mc.level == null || mc.gameMode == null || mc.isPaused()) {
-            InventorySlotLocks.release(this);
-            swapper.reset();
-            InventorySwap.INSTANCE.cancelQueuedInventoryActions(this);
-            lease.reset();
-            dangers.resetForcedTotem();
-            consumer.resetPaused();
-            return;
-        }
+        if (player == null) return;
 
         boolean protectiveDanger = dangers.shouldHoldTotem(player);
         // A selected Totem preset reserves the offhand even while healthy: otherwise the
@@ -246,7 +297,7 @@ public final class Offhand extends Module {
         swapper.reset();
         refill.resetAll();
         consumer.shutdown(mc.player);
-        dangers.resetForcedTotem();
+        dangers.resetSession();
         lease.reset();
     }
 

@@ -367,4 +367,24 @@ public final class OffhandConsumer {
         semiArmed = false;
         clearSuggestion();
     }
+
+    /** Discards all tick-domain state and hand-return intent on a player or level context change. */
+    public void resetForContext() {
+        forcingUse = false;
+        offhandActive = false;
+        useQueued = false;
+        useObserved = false;
+        gappleConsumption = false;
+        gappleWasEnchanted = false;
+        lastUseObservedTick = -1;
+        requestTick = -1;
+        lockedUntilTick = -1;
+        semiDeadlineTick = -1;
+        appleGuardUntilTick = -1;
+        displayUntilTick = -1;
+        consumingStack = ItemStack.EMPTY;
+        semiArmed = false;
+        switcher.reset();
+        clearSuggestion();
+    }
 }

@@ -47,4 +47,27 @@ class TotemSlotPickerTest {
         assertEquals(-1, TotemSlotPicker.pick(slots(8), slots(), false, false, 8));
         assertEquals(12, TotemSlotPicker.pick(slots(8, 12), slots(), false, true, 8));
     }
+
+    @Test
+    void plainTotemWinsOverEarlierEnchantedOneInSameScanOrder() {
+        boolean[] enchanted = new boolean[36];
+        enchanted[1] = true;
+        assertEquals(20, TotemSlotPicker.pick(slots(1, 20), enchanted, true, true, -1));
+    }
+
+    @Test
+    void excludedPlainTotemLeavesEnchantedFallback() {
+        boolean[] enchanted = new boolean[36];
+        enchanted[5] = true;
+        assertEquals(5, TotemSlotPicker.pick(slots(5, 20), enchanted, true, true, 20));
+        assertEquals(-1, TotemSlotPicker.pick(slots(20), slots(), true, true, 20));
+    }
+
+    @Test
+    void shortArraysIgnoreOutOfRangeSlotsInsteadOfFailing() {
+        assertEquals(1, TotemSlotPicker.pick(new boolean[]{false, true}, new boolean[]{false, false},
+                true, false, -1));
+        assertEquals(-1, TotemSlotPicker.pick(new boolean[]{false}, new boolean[]{false},
+                true, false, -1));
+    }
 }

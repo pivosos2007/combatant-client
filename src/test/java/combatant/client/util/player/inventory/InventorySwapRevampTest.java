@@ -33,6 +33,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -225,6 +226,66 @@ class InventorySwapRevampTest {
         assertFalse(swap.executeAfterInventorySwap(this, 12, 2, true, true,
                 stack -> true, () -> actionRan.set(true)));
         assertFalse(actionRan.get());
+    }
+
+    @Test
+    void queueSessionRequiresSamePlayerLevelAndUuidIdentity() {
+        UUID uuid = UUID.randomUUID();
+        Object player = new Object();
+        Object level = new Object();
+        assertTrue(InventorySwap.sessionMatches(uuid, player, level, uuid, player, level));
+        assertFalse(InventorySwap.sessionMatches(null, player, level, uuid, player, level));
+        assertFalse(InventorySwap.sessionMatches(uuid, new Object(), level, uuid, player, level));
+        assertFalse(InventorySwap.sessionMatches(uuid, player, new Object(), uuid, player, level));
+        assertFalse(InventorySwap.sessionMatches(uuid, player, level, UUID.randomUUID(), player, level));
+    }
+
+    @Test
+    void missingItemInvalidatesDeferredActionBeforeItRuns() {
+        Object owner = new Object();
+        AtomicBoolean itemPresent = new AtomicBoolean(true);
+        AtomicBoolean ran = new AtomicBoolean(false);
+        AtomicBoolean cancelled = new AtomicBoolean(false);
+
+        swap.enqueueForTest(owner, InventoryActionKind.INVENTORY_CLICK, 0,
+                itemPresent::get, () -> ran.set(true), () -> cancelled.set(true));
+        itemPresent.set(false);
+        assertFalse(swap.tickSingleQueuedForTest(0, false, true));
+        assertFalse(ran.get());
+        assertTrue(cancelled.get());
+        assertFalse(swap.hasPendingActions());
+    }
+
+    @Test
+    void sessionResetCancelsQueuedActionsExactlyOnce() {
+        Object owner = new Object();
+        AtomicBoolean ran = new AtomicBoolean(false);
+        AtomicInteger cancellations = new AtomicInteger();
+        swap.enqueueForTest(owner, InventoryActionKind.INVENTORY_CLICK, 0,
+                () -> true, () -> ran.set(true), cancellations::incrementAndGet);
+        swap.resetSessionStateForTest();
+        assertFalse(swap.hasPendingActions());
+        assertFalse(ran.get());
+        assertEquals(1, cancellations.get());
+        swap.resetSessionStateForTest();
+        assertEquals(1, cancellations.get());
+    }
+
+    @Test
+    void kindScopedCancellationLeavesOtherActionsQueued() {
+        Object owner = new Object();
+        AtomicBoolean useRan = new AtomicBoolean(false);
+        AtomicBoolean clickRan = new AtomicBoolean(false);
+        swap.enqueueForTest(owner, InventoryActionKind.USE_ITEM, -1,
+                () -> true, () -> useRan.set(true), () -> { });
+        swap.enqueueForTest(owner, InventoryActionKind.INVENTORY_CLICK, 0,
+                () -> true, () -> clickRan.set(true), () -> { });
+
+        swap.cancelQueuedInventoryActions(owner, InventoryActionKind.USE_ITEM);
+        assertFalse(useRan.get());
+        assertTrue(swap.tickSingleQueuedForTest(0, false, true));
+        assertTrue(clickRan.get());
+        assertFalse(swap.hasPendingActions());
     }
 
     private static final class TestMenu extends AbstractContainerMenu {
