@@ -37,23 +37,14 @@ class CommandDiscoveryTest {
     }
 
     @Test
-    @SuppressWarnings("removal")
-    void keepsLegacyV0MetadataDefaultsWorking() {
+    void commandsRequireCommandInfoMetadata() {
         ClientCommand legacy = new LegacyCommand();
 
-        assertEquals("legacy", legacy.metadata().id());
-        assertEquals(List.of(), legacy.metadata().aliases());
-        assertEquals("legacy", legacy.metadata().usage());
-        assertEquals("legacy", legacy.metadata().description());
+        assertThrows(IllegalStateException.class, legacy::metadata);
+        assertThrows(IllegalStateException.class, () -> CommandManager.register(legacy));
     }
 
-    @SuppressWarnings("removal")
     private static final class LegacyCommand implements ClientCommand {
-        @Override
-        public String name() {
-            return "legacy";
-        }
-
         @Override
         public boolean execute(CommandContext ctx) {
             return true;
