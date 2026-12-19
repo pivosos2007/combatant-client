@@ -17,9 +17,11 @@ import combatant.client.anticheat.checks.CommonChecks;
 import combatant.client.util.network.TransferOrigin;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ServerboundAttackPacket;
+import net.minecraft.network.protocol.game.ServerboundContainerClickPacket;
 import net.minecraft.network.protocol.game.ServerboundInteractPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerInputPacket;
 import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
@@ -47,7 +49,8 @@ public final class GrimAcProfile implements AntiCheatProfile {
             new TimerBalanceCheck(),
             new SimulationCheck(),
             new CommonChecks.ReachCheck(NAME, "Reach", 3.0005),
-            new MultiActionsCheck()
+            new MultiActionsCheck(),
+            new InventoryClickWhileMovingCheck()
     );
 
     @Override
@@ -352,6 +355,47 @@ public final class GrimAcProfile implements AntiCheatProfile {
         public void reset() {
             pendingUseItems.clear();
             hasTickRotation = false;
+        }
+    }
+
+    /**
+     * Mirrors GrimAC MultiActionsC / Inventory: flags ServerboundContainerClickPacket while
+     * moving, sprinting, sneaking, or using an item.
+     */
+    private static final class InventoryClickWhileMovingCheck implements AntiCheatCheck {
+        private boolean lastInputMoving;
+
+        @Override
+        public String name() {
+            return "Inventory";
+        }
+
+        @Override
+        public void onPacket(HeadlessSession session, RecordedPacket recorded, List<Violation> violations) {
+            if (recorded.origin() != TransferOrigin.OUTGOING) {
+                return;
+            }
+            if (recorded.packet() instanceof ServerboundPlayerInputPacket inputPacket) {
+                var in = inputPacket.input();
+                lastInputMoving = in.forward() || in.backward() || in.left() || in.right() || in.jump();
+            } else if (recorded.packet() instanceof ServerboundContainerClickPacket) {
+                boolean sprinting = session.state().sprinting();
+                boolean sneaking = session.state().sneaking();
+                boolean usingItem = session.state().usingItem();
+                if (lastInputMoving || sprinting || sneaking || usingItem) {
+                    violations.add(new Violation(NAME, name(), Violation.Severity.FLAG,
+                            recorded.tick(), recorded.timeMs(),
+                            "container click while moving=" + lastInputMoving
+                                    + " sprinting=" + sprinting
+                                    + " sneaking=" + sneaking
+                                    + " usingItem=" + usingItem));
+                }
+            }
+        }
+
+        @Override
+        public void reset() {
+            lastInputMoving = false;
         }
     }
 }

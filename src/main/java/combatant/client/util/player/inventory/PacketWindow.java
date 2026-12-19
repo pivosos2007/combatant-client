@@ -101,14 +101,15 @@ public final class PacketWindow {
         };
     }
 
-    /** Window click / close gate: the server must see a stationary, non-sneaking, non-sprinting player. */
+    /** Window click / close gate: the server must see a stationary, non-sneaking, non-sprinting, non-using player. */
     public boolean windowClickAllowed(boolean movementLocked) {
         LocalPlayer player = mc.player;
         if (player == null) return false;
+        if (player.isUsingItem()) return false;
         Input input = player.input != null ? player.input.keyPresses : null;
         boolean keys = input != null && isMoving(input);
         return !grimMovingForInventory(movementLocked, player.isSprinting(),
-                player.isSwimming() && player.onGround(), lastInputMoving, lastInputSneaking, keys);
+                player.isSwimming() && player.onGround(), lastInputMoving, lastInputSneaking, keys, player.isUsingItem());
     }
 
     /** Shared "stationary for click" check: what any module must test before it plans a window click. */
@@ -123,11 +124,19 @@ public final class PacketWindow {
 
     /**
      * Mirrors Grim MultiActionsC: a window click is flagged while sprinting (unless swimming on the ground) or when
-     * the last input packet the server has seen held movement or sneak. The movement lock only clears the keys of the
-     * coming tick, so the input the server already has is checked even while locked.
+     * the last input packet the server has seen held movement or sneak, or while using an item. The movement lock only
+     * clears the keys of the coming tick, so the input the server already has is checked even while locked.
      */
     static boolean grimMovingForInventory(boolean movementLocked, boolean sprinting, boolean swimmingOnGround,
                                           boolean lastInputMoving, boolean lastInputSneaking, boolean movementKeys) {
+        return grimMovingForInventory(movementLocked, sprinting, swimmingOnGround,
+                lastInputMoving, lastInputSneaking, movementKeys, false);
+    }
+
+    static boolean grimMovingForInventory(boolean movementLocked, boolean sprinting, boolean swimmingOnGround,
+                                          boolean lastInputMoving, boolean lastInputSneaking, boolean movementKeys,
+                                          boolean usingItem) {
+        if (usingItem) return true;
         if (sprinting && !swimmingOnGround) return true;
         if (lastInputMoving || lastInputSneaking) return true;
         return !movementLocked && movementKeys;

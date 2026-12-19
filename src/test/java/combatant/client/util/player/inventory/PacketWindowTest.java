@@ -153,4 +153,11 @@ class PacketWindowTest {
         assertTrue(PacketWindow.isMoving(new net.minecraft.world.entity.player.Input(false, false, false, false, true, false, false)));
         assertFalse(PacketWindow.isMoving(new net.minecraft.world.entity.player.Input(false, false, false, false, false, true, false)));
     }
+
+    @Test
+    void clicksAreBlockedWhileUsingItem() {
+        assertTrue(PacketWindow.grimMovingForInventory(false, false, false, false, false, false, true));
+        assertTrue(PacketWindow.grimMovingForInventory(true, false, false, false, false, false, true));
+        assertFalse(PacketWindow.grimMovingForInventory(false, false, false, false, false, false, false));
+    }
 }

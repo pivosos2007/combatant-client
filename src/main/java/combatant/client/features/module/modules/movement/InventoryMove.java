@@ -30,6 +30,7 @@ import net.minecraft.world.entity.player.Input;
 import combatant.client.config.values.NumberValue;
 import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.player.XCarry;
+import combatant.client.util.player.inventory.InventorySwap;
 import combatant.client.util.player.inventory.PacketWindow;
 import net.minecraft.world.inventory.InventoryMenu;
 import combatant.client.config.values.BooleanValue;
@@ -414,7 +415,13 @@ public class InventoryMove extends Module {
                 && grimPhase != GrimPhase.CLOSING;
     }
 
+    public boolean hasHeldClicks() {
+        return !heldPackets.isEmpty();
+    }
+
     private boolean shouldBufferClickPacket(ServerboundContainerClickPacket packet) {
+        // Never buffer automated InventorySwap clicks — doing so desyncs sentWindowClicks and causes ghost items.
+        if (InventorySwap.INSTANCE.isInternalSwap()) return false;
         // Buffering is only safe while the server still owns this session and the replay stays
         // bounded; otherwise the click is sent so the server can reject it and resync the client.
         if (suppressedServerClose || heldPackets.size() >= MAX_HELD_CLICKS) return false;

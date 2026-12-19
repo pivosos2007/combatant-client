@@ -26,6 +26,7 @@ import combatant.client.events.EventHandler;
 import combatant.client.events.impl.PacketEvent;
 import combatant.client.events.impl.BlockPlacementInputEvent;
 import combatant.client.events.impl.CrosshairTargetUpdateEvent;
+import combatant.client.util.player.inventory.InventorySwap;
 import combatant.client.util.screen.ClientScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
@@ -698,7 +699,7 @@ public final class NoDelay extends Module {
 
     private InteractionResult performFastUse(LocalPlayer player, UseContext ctx) {
         if (ctx.target == UseTarget.THROWABLE) {
-            return mc.gameMode.useItem(player, ctx.hand);
+            return InventorySwap.INSTANCE.useItem(ctx.hand);
         }
         if (ctx.target == UseTarget.BONE_MEAL_BLOCK) {
             return BlockInteractionPipeline.INSTANCE.useOnBlock(

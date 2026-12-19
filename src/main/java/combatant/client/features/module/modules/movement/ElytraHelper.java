@@ -180,6 +180,7 @@ public class ElytraHelper extends Module {
 
     @Override
     public void onDisable() {
+        InventorySwap.INSTANCE.cancelQueuedInventoryActions(this);
         if (client == null) return;
         InventorySwap.INSTANCE.releaseHotbar(this);
         queuedJump = false;
@@ -446,14 +447,15 @@ public class ElytraHelper extends Module {
     }
 
     private void swapInventoryWithChest(LocalPlayer player, int invSlot) {
-        var handler = player.inventoryMenu;
-        if (handler == null) return;
-
-        int syncId = handler.containerId;
+        if (player == null || player.inventoryMenu == null) return;
         int chestScreenSlot = 6;
-        int invScreenSlot = InventorySwap.mapInventoryToScreenSlot(invSlot);
-
-        client.execute(() -> InventorySwap.INSTANCE.swapScreenSlots(invScreenSlot, chestScreenSlot));
+        InventorySwap.INSTANCE.command(this, combatant.client.util.player.inventory.InventoryActionKind.INVENTORY_CLICK, () -> {
+            LocalPlayer current = client.player;
+            if (current == null || current.containerMenu != current.inventoryMenu) return;
+            int invScreenSlot = InventorySwap.mapInventoryToScreenSlot(invSlot);
+            if (invScreenSlot < 0) return;
+            InventorySwap.INSTANCE.swapScreenSlotsNow(invScreenSlot, chestScreenSlot);
+        });
     }
 
     private ItemStack getChestStack(LocalPlayer player) {

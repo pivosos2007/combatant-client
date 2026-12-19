@@ -317,7 +317,7 @@ public class WindJump extends Module {
             }
             player.setYRot(yaw);
             player.setXRot(pitch);
-            InteractionResult result = manager.useItem(player, use.hand());
+            InteractionResult result = InventorySwap.INSTANCE.useItem(use.hand());
             if (!result.consumesAction()) return;
             player.swing(use.hand(), player.getItemInHand(use.hand()).getInteractAnimation(), false);
             nextAllowedUseTick = player.tickCount + WIND_CHARGE_COOLDOWN_TICKS;

@@ -18,8 +18,8 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.mixins.accessors.PlayerInventoryAccessor;
 import combatant.client.util.player.ResetAttackCooldown;
+import combatant.client.util.player.inventory.InventoryActionKind;
 import combatant.client.util.player.inventory.InventorySwap;
 
 @ModuleInfo(
@@ -35,7 +35,6 @@ public class ClickPearl extends Module {
     private final BooleanValue swing = bool("clickPearlSwing", "swing", true);
 
     private final Minecraft client = Minecraft.getInstance();
-    private ItemStack previousHeld = ItemStack.EMPTY;
 
     private final combatant.client.config.values.ActionBind clickPearlBind =
             action(ACTION_CLICKPEARL, "Z");
@@ -60,6 +59,11 @@ public class ClickPearl extends Module {
     }
 
     @Override
+    public void onDisable() {
+        InventorySwap.INSTANCE.cancelQueuedInventoryActions(this);
+    }
+
+    @Override
     public void onTick() {
         if (!isEnabled()) return;
         if (client.player == null || client.gameMode == null) return;
@@ -75,22 +79,22 @@ public class ClickPearl extends Module {
         if (player == null || manager == null) return;
         if (player.getCooldowns().isOnCooldown(new ItemStack(Items.ENDER_PEARL))) return;
 
-        PlayerInventoryAccessor inv = (PlayerInventoryAccessor) player.getInventory();
-        int originalSlot = inv.combatant$getSelectedSlot();
-
         ItemStack off = player.getOffhandItem();
         if (useOffhand.get() && isPearl(off)) {
-            manager.useItem(player, InteractionHand.OFF_HAND);
-            swingIfEnabled(player, InteractionHand.OFF_HAND);
+            InventorySwap.INSTANCE.withHeldItem(InteractionHand.OFF_HAND, () -> {
+                InventorySwap.INSTANCE.useItem(InteractionHand.OFF_HAND);
+                swingIfEnabled(InteractionHand.OFF_HAND);
+            });
             return;
         }
 
         int hotbarPearl = findPearlInHotbar(player);
         if (hotbarPearl != -1) {
-            inv.combatant$setSelectedSlot(hotbarPearl);
-            manager.useItem(player, InteractionHand.MAIN_HAND);
-            swingIfEnabled(player, InteractionHand.MAIN_HAND);
-            inv.combatant$setSelectedSlot(originalSlot);
+            InventorySwap.INSTANCE.withOneShotHotbar(
+                    this, hotbarPearl, InventoryActionKind.USE_ITEM, true, true, () -> {
+                        InventorySwap.INSTANCE.useItem(InteractionHand.MAIN_HAND);
+                        swingIfEnabled(InteractionHand.MAIN_HAND);
+                    });
             return;
         }
 
@@ -98,50 +102,22 @@ public class ClickPearl extends Module {
         int invPearl = findPearlInInventory(player);
         if (invPearl == -1) return;
 
+        int originalSlot = InventorySwap.INSTANCE.clientSelectedSlot();
         int emptyHotbar = findFirstEmptyHotbarSlot(player);
-        var handler = player.inventoryMenu;
-        if (handler == null) return;
-        int syncId = handler.containerId;
-
-        client.execute(() -> {
-            if (emptyHotbar != -1) {
-                int pearlScreen = InventorySwap.mapInventoryToScreenSlot(invPearl);
-                int targetScreen = InventorySwap.mapHotbarToScreenSlot(emptyHotbar);
-
-                InventorySwap.INSTANCE.swapScreenSlots(pearlScreen, targetScreen);
-
-                inv.combatant$setSelectedSlot(emptyHotbar);
-                manager.useItem(player, InteractionHand.MAIN_HAND);
-                swingIfEnabled(player, InteractionHand.MAIN_HAND);
-                inv.combatant$setSelectedSlot(originalSlot);
-            } else {
-                int targetScreen = InventorySwap.mapHotbarToScreenSlot(originalSlot);
-                int pearlScreen = InventorySwap.mapInventoryToScreenSlot(invPearl);
-
-                ItemStack currentHeld = player.getMainHandItem();
-                previousHeld = currentHeld.isEmpty() ? ItemStack.EMPTY : currentHeld.copy();
-
-                InventorySwap.INSTANCE.swapScreenSlots(pearlScreen, targetScreen);
-
-                manager.useItem(player, InteractionHand.MAIN_HAND);
-                swingIfEnabled(player, InteractionHand.MAIN_HAND);
-
-                if (!previousHeld.isEmpty()) {
-                    int restoreSlot = findItemInInventory(player, previousHeld);
-                    if (restoreSlot != -1) {
-                        int restoreScreen = InventorySwap.mapInventoryToScreenSlot(restoreSlot);
-                        InventorySwap.INSTANCE.swapScreenSlots(restoreScreen, targetScreen);
-                        ResetAttackCooldown.resetAttackCooldown(player);
+        int targetHotbar = emptyHotbar != -1 ? emptyHotbar : originalSlot;
+        boolean restoreSwap = emptyHotbar == -1;
+        InventorySwap.INSTANCE.executeAfterInventorySwap(
+                this, invPearl, targetHotbar, restoreSwap, true, this::isPearl, () -> {
+                    InventorySwap.INSTANCE.useItem(InteractionHand.MAIN_HAND);
+                    swingIfEnabled(InteractionHand.MAIN_HAND);
+                    if (restoreSwap && client.player != null) {
+                        ResetAttackCooldown.resetAttackCooldown(client.player);
                     }
-                }
-
-                inv.combatant$setSelectedSlot(originalSlot);
-            }
-        });
+                });
     }
 
-    private void swingIfEnabled(LocalPlayer player, InteractionHand hand) {
-        if (swing.get()) player.swing(hand, player.getItemInHand(hand).getInteractAnimation(), false);
+    private void swingIfEnabled(InteractionHand hand) {
+        if (swing.get()) InventorySwap.INSTANCE.swingHand(hand);
     }
 
     private boolean isPearl(ItemStack stack) {

@@ -77,6 +77,7 @@ public final class ChestStealer extends Module {
 
     @Override
     public void onDisable() {
+        InventorySwap.INSTANCE.cancelQueuedInventoryActions(this);
         resetState();
     }
 
@@ -181,7 +182,7 @@ public final class ChestStealer extends Module {
         long expectedGeneration = generation;
         pendingAction = true;
         boolean accepted = InventorySwap.INSTANCE.command(
-                null,
+                this,
                 InventoryActionKind.INVENTORY_CLICK,
                 () -> {
                     try {
@@ -192,7 +193,7 @@ public final class ChestStealer extends Module {
                         if (menu.containerId != containerId || slotId < 0 || slotId >= menu.slots.size()) return;
                         Slot slot = menu.slots.get(slotId);
                         if (slot == null || !slot.hasItem() || slot.getItem().isEmpty()) return;
-                        InventorySwap.INSTANCE.quickMove(slotId);
+                        if (!InventorySwap.INSTANCE.quickMove(slotId)) return;
                     } finally {
                         if (generation == expectedGeneration) {
                             pendingAction = false;
@@ -208,7 +209,7 @@ public final class ChestStealer extends Module {
         long expectedGeneration = generation;
         pendingAction = true;
         boolean accepted = InventorySwap.INSTANCE.command(
-                null,
+                this,
                 InventoryActionKind.INVENTORY_CLOSE,
                 () -> {
                     try {

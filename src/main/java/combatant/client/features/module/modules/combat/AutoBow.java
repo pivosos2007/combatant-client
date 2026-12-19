@@ -42,6 +42,7 @@ import combatant.client.util.aiming.data.Rotation;
 import combatant.client.util.aiming.features.MovementCorrection;
 import combatant.client.util.aiming.raytrace.RotationRaytrace;
 import combatant.client.util.logging.DebugLog;
+import combatant.client.util.player.inventory.InventorySwap;
 import combatant.client.util.projectile.ProjectileAimSolver;
 import combatant.client.util.target.ScreenRingSelection;
 import combatant.client.util.target.TargetManager;
@@ -261,7 +262,7 @@ public class AutoBow extends Module implements HudRenderContributions.Contributo
             player.setXRot(prevPitch);
         });
 
-        InteractionResult result = manager.useItem(player, use.hand());
+        InteractionResult result = InventorySwap.INSTANCE.useItem(use.hand());
         if (result.consumesAction()) {
             if (use.action() == UseAction.FIRE_CROSSBOW) {
                 lastShotAtMs = System.currentTimeMillis();

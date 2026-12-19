@@ -215,7 +215,6 @@ public class AutoBed extends Module implements WorldRenderContributions.PostEffe
     public void onTick() {
         if (!bindCombatContext()) return;
         renderTick++;
-        InventorySwap.INSTANCE.tick();
         if (!bindCombatContext()) return;
         purgeExpiredRenderPositions();
         if (elapsedMs(nowMs(), lastDamageUpdateMs) > DAMAGE_RESET_MS && renderPositions.isEmpty()) {
