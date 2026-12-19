@@ -30,15 +30,62 @@ public enum ModuleExtensionManager {
             return false;
         }
         String normalized = normalize(moduleId);
+        ModuleExtensionContextImpl context = new ModuleExtensionContextImpl(addonId, module);
         try {
-            extension.onRegister(new ModuleExtensionContextImpl(addonId, module));
+            extension.onRegister(context);
         } catch (Throwable t) {
+            try {
+                context.rollback();
+            } catch (Throwable cleanupFailure) {
+                t.addSuppressed(cleanupFailure);
+            }
             DebugLog.error("[Addons] Module extension registration failed: %s", t, normalized);
             return false;
         }
-        RegisteredExtension registered = new RegisteredExtension(addonId, extension);
+        RegisteredExtension registered = new RegisteredExtension(addonId, extension, context);
         EXTENSIONS.computeIfAbsent(normalized, ignored -> new ArrayList<>()).add(registered);
         return true;
+    }
+
+    /** Unregisters every extension owned by an addon and releases its extension settings/options. */
+    public static int unregisterAddon(String addonId) {
+        String normalizedAddon = normalize(addonId);
+        if (normalizedAddon.isEmpty()) return 0;
+        int removed = 0;
+        var iterator = EXTENSIONS.entrySet().iterator();
+        while (iterator.hasNext()) {
+            var entry = iterator.next();
+            List<RegisteredExtension> list = entry.getValue();
+            for (int i = list.size() - 1; i >= 0; i--) {
+                RegisteredExtension registered = list.get(i);
+                if (!registered.addonId().equals(normalizedAddon)) continue;
+                list.remove(i);
+                release(registered);
+                removed++;
+            }
+            if (list.isEmpty()) iterator.remove();
+        }
+        return removed;
+    }
+
+    /** Unregisters extensions bound to a module whose owner lifetime has ended. */
+    public static int unregisterModule(Module module) {
+        if (module == null) return 0;
+        List<RegisteredExtension> list = EXTENSIONS.remove(normalize(module.name()));
+        if (list == null || list.isEmpty()) return 0;
+        for (int i = list.size() - 1; i >= 0; i--) {
+            release(list.get(i));
+        }
+        return list.size();
+    }
+
+    private static void release(RegisteredExtension registered) {
+        try {
+            registered.context().rollback();
+        } catch (RuntimeException failure) {
+            DebugLog.error("[Addons] Module extension cleanup failed: addon=%s module=%s",
+                    failure, registered.addonId(), registered.extension().getClass().getName());
+        }
     }
 
     public static int count() {
@@ -135,6 +182,7 @@ public enum ModuleExtensionManager {
         void invoke(CombatantModuleExtension extension);
     }
 
-    private record RegisteredExtension(String addonId, CombatantModuleExtension extension) {
+    private record RegisteredExtension(String addonId, CombatantModuleExtension extension,
+                                       ModuleExtensionContextImpl context) {
     }
 }

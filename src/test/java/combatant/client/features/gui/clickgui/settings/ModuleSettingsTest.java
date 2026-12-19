@@ -30,6 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -95,14 +96,23 @@ final class ModuleSettingsTest {
             assertTrue(module.getSettingDefs().stream().anyMatch(def -> def.id().equals("flag")));
             assertTrue(module.getConfigValues().stream().anyMatch(value -> value.getName().equals("testPresentationFlag")));
 
+            Object extensionOwner = new Object();
             BooleanValue extension = new BooleanValue("extension_flag", false);
-            module.addExtensionSetting(SettingDef.bool("extension", extension));
+            assertTrue(module.addExtensionSetting(extensionOwner, SettingDef.bool("extension", extension)));
             List<Setting> rebuilt = ModuleSettings.get(module);
             assertNotSame(rows, rebuilt, "declaration changes rebuild the projection");
             assertEquals(4, rebuilt.size());
             assertEquals("extension", rebuilt.get(3).getName());
             assertSame(module, extension.owner());
             assertSame(extension, module.getConfigValue("extension_flag"));
+
+            assertEquals(1, module.removeExtensionSettings(extensionOwner));
+            List<Setting> afterRemoval = ModuleSettings.get(module);
+            assertNotSame(rebuilt, afterRemoval, "removal invalidates the projection");
+            assertEquals(3, afterRemoval.size());
+            assertFalse(afterRemoval.stream().anyMatch(setting -> "extension".equals(setting.getName())));
+            assertNull(module.getConfigValue("extension_flag"));
+            assertTrue(extension.disposed());
         } finally {
             for (ActionBind bind : module.getActionBinds()) bind.detach();
             module.toggleBind().detach();

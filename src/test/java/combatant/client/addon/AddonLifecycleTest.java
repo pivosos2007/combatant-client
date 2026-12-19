@@ -9,6 +9,9 @@ package combatant.client.addon;
 
 import combatant.client.api.v0.module.CombatantModuleExtension;
 import combatant.client.api.v0.module.ModuleExtensionContext;
+import combatant.client.config.SettingDef;
+import combatant.client.config.values.BooleanValue;
+import combatant.client.config.values.ModeValue;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -22,9 +25,11 @@ import org.junit.jupiter.api.Test;
 import java.lang.reflect.Field;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class AddonLifecycleTest {
@@ -36,6 +41,24 @@ final class AddonLifecycleTest {
 
     @ModuleInfo(id = "test_addon_owned_module", displayName = "Test Owned Module", category = ModuleCategory.MISC)
     private static final class OwnedModule extends Module {
+    }
+
+    @ModuleInfo(id = "test_addon_transactional_target", displayName = "Test Transactional Extension",
+            category = ModuleCategory.MISC)
+    private static final class TransactionalTargetModule extends Module {
+        private final ModeValue mode = mode("test_addon_mode", "A", "A");
+    }
+
+    @ModuleInfo(id = "test_addon_registered_target", displayName = "Test Registered Extension",
+            category = ModuleCategory.MISC)
+    private static final class RegisteredTargetModule extends Module {
+        private final ModeValue mode = mode("test_addon_registered_mode", "A", "A");
+    }
+
+    @ModuleInfo(id = "test_addon_removal_target", displayName = "Test Extension Removal",
+            category = ModuleCategory.MISC)
+    private static final class RemovalTargetModule extends Module {
+        private final ModeValue mode = mode("test_addon_removal_mode", "A", "A");
     }
 
     @BeforeEach
@@ -67,6 +90,61 @@ final class AddonLifecycleTest {
         extensionsField.setAccessible(true);
         Map<?, ?> extensions = (Map<?, ?>) extensionsField.get(null);
         assertFalse(extensions.containsKey(module.name()));
+    }
+
+    @Test
+    void failedExtensionRegistrationRollsBackSettingsAndModeOptions() {
+        TransactionalTargetModule module = new TransactionalTargetModule();
+        ModuleManager.register(module);
+        AtomicReference<BooleanValue> added = new AtomicReference<>();
+        CombatantModuleExtension failing = new CombatantModuleExtension() {
+            @Override
+            public void onRegister(ModuleExtensionContext context) {
+                BooleanValue value = new BooleanValue("test_addon_failed_flag", false);
+                added.set(value);
+                context.addSetting(SettingDef.bool("failed_flag", value));
+                assertTrue(context.addModeOption("test_addon_mode", "B"));
+                throw new IllegalStateException("registration failed after mutation");
+            }
+        };
+
+        assertFalse(ModuleExtensionManager.register("test_addon_rollback", module.name(), failing));
+        assertNull(module.getConfigValue("test_addon_failed_flag"));
+        assertFalse(module.getSettingDefs().stream().anyMatch(def -> def.id().equals("failed_flag")));
+        ModeValue mode = (ModeValue) module.getConfigValue("test_addon_mode");
+        assertFalse(mode.getOptions().contains("B"));
+        assertTrue(added.get().disposed());
+    }
+
+    @Test
+    void unregisteringAddonAndModuleReleasesExtensionSettingsAndOptions() {
+        RegisteredTargetModule registeredModule = new RegisteredTargetModule();
+        ModuleManager.register(registeredModule);
+        CombatantModuleExtension extension = new CombatantModuleExtension() {
+            @Override
+            public void onRegister(ModuleExtensionContext context) {
+                context.addSetting(SettingDef.bool("registered_flag", new BooleanValue("test_addon_flag", false)));
+                assertTrue(context.addModeOption("test_addon_registered_mode", "B"));
+            }
+        };
+        assertTrue(ModuleExtensionManager.register("test_addon_unregister", registeredModule.name(), extension));
+        assertEquals("B", ((ModeValue) registeredModule.getConfigValue("test_addon_registered_mode")).getOptions().get(1));
+        assertEquals(1, ModuleExtensionManager.unregisterAddon("test_addon_unregister"));
+        assertNull(registeredModule.getConfigValue("test_addon_flag"));
+        assertFalse(registeredModule.getSettingDefs().stream().anyMatch(def -> def.id().equals("registered_flag")));
+        assertFalse(((ModeValue) registeredModule.getConfigValue("test_addon_registered_mode")).getOptions().contains("B"));
+
+        RemovalTargetModule removalModule = new RemovalTargetModule();
+        ModuleManager.register(removalModule);
+        CombatantModuleExtension moduleExtension = new CombatantModuleExtension() {
+            @Override
+            public void onRegister(ModuleExtensionContext context) {
+                context.addSetting(SettingDef.bool("module_flag", new BooleanValue("test_addon_module_flag", false)));
+            }
+        };
+        assertTrue(ModuleExtensionManager.register("test_addon_module_removal", removalModule.name(), moduleExtension));
+        assertEquals(1, ModuleExtensionManager.unregisterModule(removalModule));
+        assertNull(removalModule.getConfigValue("test_addon_module_flag"));
     }
 
     @Test

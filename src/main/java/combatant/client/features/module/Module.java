@@ -45,6 +45,7 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
     private final Map<ConfigValue<?>, SettingDef> declaredSettingDefsByValue = new IdentityHashMap<>();
     private List<SettingDef> settingDefsCache;
     private List<ConfigValue<?>> configValuesCache;
+    private final Map<Object, List<SettingDef>> extensionSettingsByOwner = new IdentityHashMap<>();
     private long declarationRevision;
     protected final ActionBind toggleBind;
     private final Map<String, ActionBind> actions = new LinkedHashMap<>();
@@ -581,9 +582,35 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         return def;
     }
 
-    public final void addExtensionSetting(SettingDef def) {
-        if (def == null || def.value() == null) return;
+    public final boolean addExtensionSetting(Object owner, SettingDef def) {
+        if (owner == null || def == null || def.value() == null) return false;
+        if (declaredSettingDefsByValue.containsKey(def.value())) return false;
         declare(def.value(), def);
+        extensionSettingsByOwner.computeIfAbsent(owner, ignored -> new ArrayList<>()).add(def);
+        return true;
+    }
+
+    /** Removes and disposes extension declarations owned by one registration transaction or owner. */
+    public final int removeExtensionSettings(Object owner) {
+        if (owner == null) return 0;
+        List<SettingDef> defs = extensionSettingsByOwner.remove(owner);
+        if (defs == null || defs.isEmpty()) return 0;
+        int removed = 0;
+        for (SettingDef def : defs) {
+            if (!declaredSettingDefs.remove(def)) continue;
+            declaredSettingDefsByValue.remove(def.value(), def);
+            ConfigValue<?> value = def.value();
+            if (value != null && value.owner() == this) {
+                value.dispose();
+            }
+            removed++;
+        }
+        if (removed > 0) {
+            configValuesCache = null;
+            settingDefsCache = null;
+            declarationRevision++;
+        }
+        return removed;
     }
 
     @Override
@@ -645,6 +672,8 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
 
     /** Permanent owner removal: release owned registrations, subscriptions and failure records. */
     final void releaseOwnerResources() {
+        try { ModuleExtensionManager.unregisterModule(this); }
+        catch (RuntimeException ignored) { }
         for (ActionBind bind : ownedActionBinds) {
             try { bind.detach(); }
             catch (RuntimeException ignored) { }
@@ -653,6 +682,7 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
             try { value.dispose(); }
             catch (RuntimeException ignored) { }
         }
+        extensionSettingsByOwner.clear();
     }
 
     protected final ActionBind action(String name, String defaultKey, BindMode mode) {
