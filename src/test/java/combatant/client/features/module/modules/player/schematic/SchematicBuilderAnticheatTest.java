@@ -48,7 +48,7 @@ class SchematicBuilderAnticheatTest {
             "modules", "player", "schematic");
     private static final Path SCHEMATICS = Path.of("run", "schematics");
     private static final Pattern ACTIONS = Pattern.compile(
-            "useItemOn|startDestroyBlock|continueDestroyBlock|stopDestroyBlock|handleContainerInput|closeContainer"
+            "useItemOn|startDestroyBlock|continueDestroyBlock|stopDestroyBlock|handleContainerInput|quickMove|closeContainer"
                     + "|selectHotbar|\\.swing\\(|useWithRotation|tryPlace|tryAdjust|placeHelper");
     private static final double REACH = 4.5;
     private static final BlockPos SUPPORT = new BlockPos(10, 64, 10);
@@ -138,9 +138,12 @@ class SchematicBuilderAnticheatTest {
     void containerClicksWaitForOpenAndKeepTheDelay() throws IOException {
         String tick = body(source("SchematicBuilder.java"), "private void tickOpenRestockChest(");
         int ready = tick.indexOf("ContainerPacing.ready(");
-        int click = tick.indexOf("handleContainerInput(");
+        int enqueue = tick.indexOf("InventorySwap.INSTANCE.command(");
+        int click = tick.indexOf("InventorySwap.INSTANCE.quickMove(");
         int close = tick.indexOf("closeContainer()");
-        assertTrue(ready >= 0 && ready < click && ready < close, "gate precedes every container packet");
+        assertTrue(ready >= 0 && ready < enqueue && enqueue < click && ready < close,
+                "gate precedes queued clicks and container closes");
+        assertFalse(tick.contains("handleContainerInput("), "restocking must use the inventory queue");
     }
 
     // ------------------------------------------------------------------ container pacing
