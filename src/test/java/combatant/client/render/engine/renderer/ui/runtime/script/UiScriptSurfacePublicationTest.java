@@ -166,16 +166,16 @@ final class UiScriptSurfacePublicationTest {
                 OwnerScope.Lifetime.DOCUMENT, () -> true)) {
             var cached = new CachedUiScriptRuntime(null, true, owner);
             try {
+                var host = UiScriptSurfaceHost.open(owner, cached, DOCUMENT, handle);
                 var mutablePath = new ArrayList<>(PATH);
                 var mutableGrants = new HashMap<List<UiScriptSurfaceTree.Segment>, UiScriptSurfaceTree.Grant>();
                 mutableGrants.put(mutablePath, grant);
                 mutableGrants.put(unused, unusedGrant);
-                cached.bindSurfaceGrants(DOCUMENT, module, 1, mutableGrants);
+                host.bind(1, mutableGrants);
                 mutableGrants.clear();
                 mutablePath.clear();
-                cached.bindSurfaceGrants(DOCUMENT, module, 1, grants); // exact no-op
-                assertThrows(IllegalArgumentException.class,
-                        () -> cached.bindSurfaceGrants(DOCUMENT, module, 1, Map.of()));
+                host.bind(1, grants); // exact no-op
+                assertThrows(IllegalArgumentException.class, () -> host.bind(1, Map.of()));
                 var text = textRenderer();
                 Supplier<UiRuntime> pump = () -> cached.bakeTracked(handle, module, DOCUMENT,
                         100, 100, text, 0, 0, 100, 100, () -> Map.of("intensity", intensity.get()));
@@ -191,7 +191,7 @@ final class UiScriptSurfacePublicationTest {
                 assertSame(oldMaterial, node.props().get("backgroundMaterial"));
                 assertEquals(firstRevision, runtime.treeRevision());
                 // Even equivalent grants are a different authority after an explicit revision change.
-                cached.bindSurfaceGrants(DOCUMENT, module, 2, grants);
+                host.bind(2, grants);
                 pump.get();
                 assertSame(root, runtime.root());
                 assertSame(oldMaterial, node.props().get("backgroundMaterial"));
@@ -206,8 +206,7 @@ final class UiScriptSurfacePublicationTest {
                 var secondMaterial = assertInstanceOf(UiRetainedMaterial.class, node.props().get("backgroundMaterial"));
                 assertNotSame(oldMaterial, secondMaterial);
                 long secondRevision = runtime.treeRevision();
-                assertThrows(IllegalArgumentException.class,
-                        () -> cached.bindSurfaceGrants(DOCUMENT, module, 1, grants));
+                assertThrows(IllegalArgumentException.class, () -> host.bind(1, grants));
 
                 intensity.set(.75d);
                 var denied = stage(cached, pump, policyCalls, second);
@@ -260,8 +259,9 @@ final class UiScriptSurfacePublicationTest {
              var second = new OwnerScope(Long.class, OwnerScope.Lifetime.DOCUMENT, () -> true)) {
             var cached = new CachedUiScriptRuntime(null, true, owner);
             try {
-                var assets = cached.surfaceAssets(DOCUMENT);
-                assertThrows(IllegalArgumentException.class, () -> cached.bindSurfaceGrants(DOCUMENT, module, 1, grants));
+                var host = UiScriptSurfaceHost.open(owner, cached, DOCUMENT, handle);
+                var assets = host.assets();
+                assertThrows(IllegalArgumentException.class, () -> host.bind(1, grants));
                 var provider = new UiScopedAssetTextureAccess.Provider() {
                     @Override public UiAssetRef resolve(UiProps props, String type, String id, float width, float height) {
                         metadataCalls.incrementAndGet();
@@ -276,7 +276,7 @@ final class UiScriptSurfacePublicationTest {
                     }
                 };
                 var registered = assets.registerScoped("pattern", UiAssetKind.TEXTURE, first, provider);
-                cached.bindSurfaceGrants(DOCUMENT, module, 1, grants);
+                host.bind(1, grants);
                 var text = textRenderer();
                 Supplier<UiRuntime> pump = () -> cached.bakeTracked(handle, module, DOCUMENT,
                         100, 100, text, 0, 0, 100, 100, () -> Map.of("intensity", intensity.get()));
@@ -294,7 +294,7 @@ final class UiScriptSurfacePublicationTest {
                 registered.close();
                 // Re-register the same provider object/name; the registration capability still differs.
                 assets.registerScoped("pattern", UiAssetKind.TEXTURE, second, provider);
-                cached.bindSurfaceGrants(DOCUMENT, module, 1, grants); // no recapture on identical revision
+                host.bind(1, grants); // no recapture on identical revision
                 pump.get();
                 assertSame(node, runtime.root().children().getFirst());
                 assertSame(material, node.props().get("backgroundMaterial"));
@@ -304,7 +304,7 @@ final class UiScriptSurfacePublicationTest {
                 assertFalse(material.admitsPublication(assets)); // old tree retained, revoked texture cannot draw
                 assertEquals(0, metadataCalls.get());
 
-                cached.bindSurfaceGrants(DOCUMENT, module, 2, grants);
+                host.bind(2, grants);
                 accepted(cached, pump, predecessor);
                 assertNotSame(denied, cached.ownerProgress(DOCUMENT).applied());
                 assertSame(node, runtime.root().children().getFirst());
@@ -361,6 +361,7 @@ final class UiScriptSurfacePublicationTest {
              var owner = new OwnerScope(UiScriptSurfacePublicationTest.class, OwnerScope.Lifetime.DOCUMENT, () -> true)) {
             new UiScriptSources().start(services);
             var cached = new CachedUiScriptRuntime(null, true, owner);
+            var host = UiScriptSurfaceHost.open(owner, cached, DOCUMENT, handle);
             var size = new NumberValue<>("size", 3, 0, 10);
             var extra = new NumberValue<>("extra", 5, 0, 10);
             var replies = new ArrayList<UiSettingEditCommand.Reply>();
@@ -368,7 +369,7 @@ final class UiScriptSurfacePublicationTest {
                     new UiScriptDataStore.Field("phase", UiScriptDataStore.Kind.INT)));
             try (var update = app.begin(app.view().snapshot().revision())) { update.setInt(0, 0); update.commit(); }
             try {
-                cached.bindSurfaceGrants(DOCUMENT, module, 1, grants);
+                host.bind(1, grants);
                 var catalog = UiScriptSettingControls.open(owner, cached, DOCUMENT, handle, Map.of(
                         "size", new UiScriptSettingControls.Declaration<>(size, Integer.class, () -> true,
                                 () -> true, UiScriptSettingInput.InputMode.CLICK, replies::add),
@@ -560,7 +561,8 @@ final class UiScriptSurfacePublicationTest {
             });
             var cached = new CachedUiScriptRuntime(null, true, owner);
             try {
-                cached.bindSurfaceGrants(DOCUMENT, module, 1, grants);
+                var host = UiScriptSurfaceHost.open(owner, cached, DOCUMENT, handle);
+                host.bind(1, grants);
                 var text = textRenderer();
                 var runtime = accepted(cached, () -> cached.bakeTracked(handle, module, DOCUMENT,
                         100, 40, text, 0, 0, 100, 40, Map::of), null);

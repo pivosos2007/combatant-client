@@ -29,6 +29,7 @@ import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
 import static combatant.client.render.engine.renderer.ui.runtime.action.UiSettingBinding.Result.BEGUN;
@@ -489,6 +490,73 @@ class UiScriptSettingInputTest {
             releaseLate.countDown();
             releaseOverflow.countDown();
             releaseHost.countDown();
+            cached.reset();
+        }
+    }
+
+    @Test void repeatedReceiptPollAfterPostCommitDeliveryFailureNeverReappliesModel() throws Exception {
+        var id = UiScriptModuleId.of("combatant:test/receipt_delivery_failure.js");
+        var handle = new UiScriptModuleHandle(id);
+        assertEquals(UiScriptModuleHandle.ReloadResult.CHANGED, handle.reload(
+                new UiScriptModuleLoader.SourceSet(Map.of(id, """
+                        const Editor = ui.component('Editor', {}, (props, scope) =>
+                            ui.button({key:scope.key,text:'',onClick:'@mounted.edit'}));
+                        export function render(ctx) { return Editor({key:'a'}); }
+                        export function settingEdit(ctx) {
+                            const p = ctx.props;
+                            return ['apply',p.bindingId,p.sequence,p.revision,'i32',p.committed + 1];
+                        }
+                        """))));
+        var cached = new CachedUiScriptRuntime(CachedUiScriptRuntime.Reporter.NOOP, true);
+        TextRenderer text = (TextRenderer) Proxy.newProxyInstance(TextRenderer.class.getClassLoader(),
+                new Class<?>[]{TextRenderer.class}, (proxy, method, args) -> {
+                    if (method.getReturnType() == double.class) return 10.0;
+                    if (method.getReturnType() == boolean.class) return false;
+                    return null;
+                });
+        try {
+            UiRuntime runtime = await(() -> {
+                var result = cached.bake(handle, handle.module(), "receipt-failure", 1, 100, 100,
+                        text, 0, 0, 100, 100, Map::of);
+                var progress = cached.ownerProgress("receipt-failure");
+                return result != null && progress != null && progress.applied() != null
+                        && progress.applied().equals(progress.acknowledged()) ? result : null;
+            });
+            var node = runtime.root();
+            node.setBounds(VIEWPORT);
+            var component = node.componentIdentities().getFirst();
+            var model = new NumberValue<>("size", 2, 0, 10);
+            var binding = UiSettingBinding.open(component.owner(), model, Integer.class, () -> true, () -> true);
+            var deliveries = new AtomicInteger();
+            var replies = new ArrayList<UiSettingEditCommand.Reply>();
+            binding.registerMountedCommands(runtime.actions(), component, "edit", reply -> {
+                deliveries.incrementAndGet();
+                replies.add(reply);
+                throw new IllegalStateException("receipt delivery failed after commit");
+            });
+            var submission = cached.submitSettingEdit("receipt-failure", handle, node, CLICK, binding,
+                    new UiScriptRenderContext(1, 0, 0, 100, 100, UiProps.EMPTY));
+            assertEquals(PENDING, submission.status());
+            var ticket = submission.ticket();
+            assertNotNull(ticket);
+            var receipt = await(() -> {
+                var current = cached.pollSettingEdit(ticket);
+                return current.status() == PENDING ? null : current;
+            });
+            assertEquals(FAILED, receipt.status());
+            assertNull(receipt.reply());
+            assertEquals(3, model.get().intValue());
+            assertEquals(1L, model.revision());
+            assertEquals(1, deliveries.get());
+            assertEquals(1, replies.size());
+            assertEquals(COMMITTED, replies.getFirst().result());
+            assertSame(receipt, cached.pollSettingEdit(ticket));
+            assertSame(receipt, cached.pollSettingEdit(ticket));
+            assertEquals(3, model.get().intValue());
+            assertEquals(1L, model.revision());
+            assertEquals(1, deliveries.get());
+            assertEquals(1, replies.size());
+        } finally {
             cached.reset();
         }
     }
