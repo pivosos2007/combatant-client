@@ -7,7 +7,7 @@
 
 import { ui, guardComponentRoot } from './ui.js';
 import { control, validateOwnedDecoration } from './control.js';
-import { color } from './paint.js';
+import { color, paint } from './paint.js';
 import { progress } from './progress.js';
 
 const MAX_POINTS = 2048;
@@ -28,8 +28,6 @@ const MAX_SERIES = 8;
 const MAX_TICKS = 32;
 const DEFAULT_GRID_COLOR = '#66FFFFFF';
 const DEFAULT_LABEL_COLOR = '#FFE6E6E6';
-const SOLID_PAINT = ['fill'];
-const LINEAR_PAINT = ['startColor', 'endColor', 'angle', 'offset'];
 const own = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
 
 function record(value, label) {
@@ -151,46 +149,6 @@ function pointSeries(value, label) {
   return Object.freeze(points);
 }
 
-function fillPaint(value, label) {
-  if (value === null || typeof value !== 'object' || Array.isArray(value) ||
-      (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null)) {
-    throw new TypeError(`${label} must be a paint.solid or paint.linear record.`);
-  }
-  const keys = Reflect.ownKeys(value);
-  let fields;
-  if (keys.length === 1 && keys[0] === 'fill') fields = SOLID_PAINT;
-  else if (keys.length === 4 && LINEAR_PAINT.every(key => keys.includes(key))) fields = LINEAR_PAINT;
-  else throw new TypeError(`${label} must be paint.solid or paint.linear; native paths do not support corner paint.`);
-  const descriptors = Object.getOwnPropertyDescriptors(value);
-  const parts = Object.create(null);
-  for (const key of fields) {
-    const descriptor = descriptors[key];
-    if (!descriptor?.enumerable || !own(descriptor, 'value')) {
-      throw new TypeError(`Invalid ${label} field: ${key}.`);
-    }
-    const observed = value[key];
-    if (!Object.is(observed, descriptor.value)) throw new TypeError(`Inconsistent ${label} field: ${key}.`);
-    parts[key] = observed;
-  }
-  if (fields === SOLID_PAINT) {
-    return Object.freeze({ kind: 'solid', color: color.normalize(parts.fill, `${label} fill`) });
-  }
-  const start = color.normalize(parts.startColor, `${label} start color`);
-  const end = color.normalize(parts.endColor, `${label} end color`);
-  const angle = typeof parts.angle === 'number' ? Math.fround(parts.angle) : NaN;
-  const offset = typeof parts.offset === 'number' ? Math.fround(parts.offset) : NaN;
-  if (!Number.isFinite(angle) || !Number.isFinite(offset)) {
-    throw new TypeError(`${label} gradient angle and offset must be finite native floats.`);
-  }
-  if (offset !== 0) {
-    throw new RangeError(`${label} gradient offset must be zero; native path gradients follow path progress.`);
-  }
-  if (angle !== 90) {
-    throw new TypeError(`${label} gradient angle must be 90; native path gradients follow path progress.`);
-  }
-  return Object.freeze({ kind: 'linear', start, end });
-}
-
 function passive(node) {
   const result = control.decoration(node);
   return guardComponentRoot(result, validateOwnedDecoration, undefined);
@@ -205,7 +163,6 @@ function pathProps(pathKey, source, values, historySlots, yDomain, label) {
   if (typeof curve !== 'string' || !CURVES.has(curve)) {
     throw new TypeError(`Unsupported ${label} curve: ${String(curve)}.`);
   }
-  const stroke = fillPaint(source.stroke, `${label} stroke`);
   const strokeWidth = source.strokeWidth === undefined ? 1 : positiveExtent(source.strokeWidth, `${label} strokeWidth`);
   const lineCap = source.lineCap === undefined ? 'round' : source.lineCap;
   const lineJoin = source.lineJoin === undefined ? 'round' : source.lineJoin;
@@ -215,10 +172,8 @@ function pathProps(pathKey, source, values, historySlots, yDomain, label) {
   if (typeof lineJoin !== 'string' || !JOINS.has(lineJoin)) {
     throw new TypeError(`Unsupported ${label} lineJoin: ${String(lineJoin)}.`);
   }
-  let fill = null;
   let baselineValue;
   if (source.fill !== undefined) {
-    fill = fillPaint(source.fill, `${label} fill`);
     baselineValue = source.baselineValue === undefined ? 0 : finite(source.baselineValue, `${label} baselineValue`);
     if (baselineValue < yDomain[0] || baselineValue > yDomain[1]) {
       throw new RangeError(`${label} baselineValue must stay within yDomain.`);
@@ -226,21 +181,18 @@ function pathProps(pathKey, source, values, historySlots, yDomain, label) {
   } else if (source.baselineValue !== undefined) {
     throw new TypeError(`${label} baselineValue requires a fill paint.`);
   }
-  const paintProps = stroke.kind === 'solid'
-    ? { stroke: stroke.color }
-    : { strokeStartColor: stroke.start, strokeEndColor: stroke.end };
-  const areaProps = fill === null ? {} : fill.kind === 'solid'
-    ? { area: true, baselineValue, fill: fill.color }
-    : { area: true, baselineValue, fillStartColor: fill.start, fillEndColor: fill.end };
+  const painted = paint.path({
+    stroke: source.stroke,
+    strokeWidth,
+    ...(source.fill === undefined ? {} : { fill: source.fill, baselineValue }),
+  });
   const props = {
     key: pathKey,
     values,
     curve,
-    strokeWidth,
     strokeLinecap: lineCap,
     strokeLinejoin: lineJoin,
-    ...paintProps,
-    ...areaProps,
+    ...painted,
     interactive: false,
     pointerEvents: 'none',
   };
