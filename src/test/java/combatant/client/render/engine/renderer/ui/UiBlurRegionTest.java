@@ -39,6 +39,20 @@ final class UiBlurRegionTest {
     }
 
     @Test
+    void fineFootprintOnOddNonUniformViewportCoversThreeSigmaSupport() {
+        UiRect bounds = new UiRect(10, 20, 100, 40);
+        double sigma = 12.0;
+        var region = UiBlurRegion.fromLogicalBounds(bounds, 1919, 1079, 960f, 540f, 1, (float) (3.0 * sigma));
+        double scaleX = 1919.0 / 960.0, scaleY = 1079.0 / 540.0;
+        double padding = Math.ceil((3.0 * sigma + .5) + 3.0);
+        int left = (int) Math.clamp(Math.floor(10.0 * scaleX) - padding, 0.0, 1919);
+        int top = (int) Math.clamp(Math.floor(20.0 * scaleY) - padding, 0.0, 1079);
+        int right = (int) Math.clamp(Math.ceil(110.0 * scaleX) + padding, 0.0, 1919);
+        int bottom = (int) Math.clamp(Math.ceil(60.0 * scaleY) + padding, 0.0, 1079);
+        assertEquals(new UiBlurRegion(left, 1079 - bottom, right - left, bottom - top), region);
+    }
+
+    @Test
     void containmentAndMergeDoNotWrapAtIntegerLimits() {
         var large = new UiBlurRegion(0, 0, Integer.MAX_VALUE, Integer.MAX_VALUE);
         assertEquals(large, large.mergeNearby(large));

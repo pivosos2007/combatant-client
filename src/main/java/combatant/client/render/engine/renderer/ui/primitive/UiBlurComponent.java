@@ -14,6 +14,7 @@ import combatant.client.render.engine.renderer.ui.primitive.impl.UiBlurOperation
 import combatant.client.render.engine.ui.geometry.UiRect;
 import combatant.client.render.engine.ui.geometry.UiSquircleProfile;
 import combatant.client.render.engine.ui.material.UiPaint;
+import combatant.client.render.engine.ui.material.UiPaintKind;
 import org.jetbrains.annotations.Nullable;
 import java.util.List;
 import java.util.Objects;
@@ -79,7 +80,7 @@ public final class UiBlurComponent {
      * @param source current accumulated target or separately captured scene
      * @param spec radius in the same logical coordinate space as bounds, brightness and coverage
      * @param inheritedOpacity normalized owner/lifecycle opacity; multiplied once by spec opacity
-     * @param mask optional inline solid, linear or corner paint in the same bounds; RGB ignored
+     * @param mask optional inline solid, unshifted linear or corner paint in the same bounds; RGB ignored
      * @return the draw operation, or null for a disabled/invisible filter or empty geometry
      * @throws IllegalArgumentException if the source, opacity, mask or geometry is not admissible
      */
@@ -100,7 +101,13 @@ public final class UiBlurComponent {
             throw new IllegalArgumentException("Invalid backdrop geometry or inherited opacity");
         if (mask != null) {
             switch (mask.kind()) {
-                case SOLID, LINEAR_GRADIENT, CORNER_GRADIENT -> { }
+                case SOLID, CORNER_GRADIENT -> { }
+                case LINEAR_GRADIENT -> {
+                    if (!Float.isFinite(mask.angleDeg()) || !Float.isFinite(mask.offsetPx())
+                            || mask.offsetPx() != 0f)
+                        throw new IllegalArgumentException(
+                                "Backdrop blur linear mask requires finite unshifted full-domain parameters");
+                }
                 default -> throw new IllegalArgumentException("Backdrop blur requires an inline alpha mask");
             }
         }

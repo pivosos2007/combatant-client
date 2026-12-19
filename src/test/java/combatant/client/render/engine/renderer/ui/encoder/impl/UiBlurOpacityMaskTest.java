@@ -42,6 +42,20 @@ final class UiBlurOpacityMaskTest {
         assertThrows(IllegalArgumentException.class, () -> pack(texture));
     }
 
+    @Test
+    void shiftedAndNonfiniteLinearMasksAreRejectedInsteadOfApproximated() {
+        assertThrows(IllegalArgumentException.class,
+                () -> pack(UiPaint.linear(0x00112233, 0xFFABCDEF, 0f, 50f)));
+        assertThrows(IllegalArgumentException.class,
+                () -> pack(UiPaint.linear(0x00112233, 0xFFABCDEF, Float.NaN, 0f)));
+        assertThrows(IllegalArgumentException.class,
+                () -> pack(UiPaint.linear(0x00112233, 0xFFABCDEF, 0f, Float.POSITIVE_INFINITY)));
+        assertThrows(IllegalArgumentException.class,
+                () -> UiBlurEncoder.packOpacityMask(UiPaint.solid(-1), 0f, 40f, corners));
+        assertThrows(IllegalArgumentException.class,
+                () -> UiBlurEncoder.packOpacityMask(UiPaint.solid(-1), 100f, 40f, new int[3]));
+    }
+
     private int pack(UiPaint paint) {
         return UiBlurEncoder.packOpacityMask(paint, 100f, 40f, corners);
     }

@@ -17,6 +17,7 @@ import combatant.client.render.engine.ui.geometry.UiRect;
 import combatant.client.render.engine.ui.material.UiGradient;
 import combatant.client.render.engine.ui.material.UiGradientDescriptor;
 import combatant.client.render.engine.ui.material.UiGradientStops;
+import combatant.client.render.engine.ui.material.UiPaint;
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;
@@ -127,6 +128,18 @@ final class UiNativeBackdropBlurTest {
         assertEquals(1f, operation.brightness());
         assertNull(operation.mask());
         assertNull(UiBlurComponent.backdropBlurRect(rect, 8, UiBlurSpec.ofRadius(0)));
+    }
+
+    @Test void inlineLinearMasksMustBeFiniteAndUnshiftedBeforeRecording() {
+        var rect = UiRect.of(10, 20, 200, 80);
+        var source = UiBackdropRequest.SceneSource.CURRENT_TARGET;
+        var unshifted = UiBlurComponent.backdropBlurRect(rect, 8, source, UiBlurSpec.ofRadius(8), 1f,
+                UiPaint.linear(0x00112233, 0xFFABCDEF, 0f, 0f));
+        assertNotNull(unshifted);
+        assertThrows(IllegalArgumentException.class, () -> UiBlurComponent.backdropBlurRect(
+                rect, 8, source, UiBlurSpec.ofRadius(8), 1f, UiPaint.linear(0x00112233, 0xFFABCDEF, 0f, 12f)));
+        assertThrows(IllegalArgumentException.class, () -> UiBlurComponent.backdropBlurRect(
+                rect, 8, source, UiBlurSpec.ofRadius(8), 1f, UiPaint.linear(0x00112233, 0xFFABCDEF, Float.NaN, 0f)));
     }
 
     @Test void disabledTypedFilterDoesNotFallBackToLegacyBlur() {
