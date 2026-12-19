@@ -221,11 +221,18 @@ public final class UiRuntime {
     public UiComponentIdentity.StateKey<UiComponentIdentity.ReferencedGeometryCell> componentGeometryInput(
             UiComponentIdentity consumer, UiComponentIdentity.GeometryReference reference,
             UiComponentIdentity.GeometryAxis axis) {
+        return componentGeometryInput(consumer, reference, java.util.Objects.requireNonNull(axis, "axis").metric());
+    }
+
+    /** Declare one logical geometry metric owned by the consumer, with both endpoints in this document. */
+    public UiComponentIdentity.StateKey<UiComponentIdentity.ReferencedGeometryCell> componentGeometryInput(
+            UiComponentIdentity consumer, UiComponentIdentity.GeometryReference reference,
+            UiComponentIdentity.GeometryMetric metric) {
         requireComponentStateRoot(consumer);
         var source = java.util.Objects.requireNonNull(reference, "reference").sourceComponent();
         if (source == null) throw new IllegalArgumentException("UI geometry source retired");
         requireComponentStateRoot(source);
-        return UiComponentIdentity.referencedGeometryState(consumer.instanceId(), reference, axis);
+        return UiComponentIdentity.referencedGeometryState(consumer.instanceId(), reference, metric);
     }
 
     /** Publish both intrinsic dimensions together, using one owner-local pair and receipt. */

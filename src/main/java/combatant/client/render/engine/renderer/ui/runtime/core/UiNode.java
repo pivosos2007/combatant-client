@@ -11,6 +11,7 @@ import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiTextRenderer;
 import combatant.client.render.engine.text.Fonts;
 import combatant.client.render.engine.text.TextRenderer;
+import combatant.client.render.engine.renderer.ui.runtime.style.UiOverflow;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiStyle;
 import combatant.client.runtime.error.FailureBoundary;
 import combatant.client.util.logging.DebugLog;
@@ -226,9 +227,60 @@ public final class UiNode {
         layoutDirty &= ~ASSIGN_DIRTY;
         if (!componentIdentities.isEmpty()) {
             componentLayoutBounds = bounds;
+            var snapshot = geometrySnapshot();
             for (int i = 0; i < componentIdentities.size(); i++)
-                componentIdentities.get(i).acceptLayoutGeometry(runtimeId, componentLayoutBounds);
+                componentIdentities.get(i).acceptLayoutGeometry(runtimeId, snapshot);
         }
+    }
+
+    private static boolean scrollsX(UiNode node) {
+        UiOverflow overflow = node.style().overflow();
+        return overflow == UiOverflow.SCROLL_X || overflow == UiOverflow.SCROLL
+                || (node.type() == UiNodeType.SCROLL && overflow != UiOverflow.SCROLL_Y);
+    }
+
+    private static boolean scrollsY(UiNode node) {
+        UiOverflow overflow = node.style().overflow();
+        return overflow == UiOverflow.SCROLL_Y || overflow == UiOverflow.SCROLL
+                || (node.type() == UiNodeType.SCROLL && overflow != UiOverflow.SCROLL_X);
+    }
+
+    private static boolean finite(float value) {
+        return Float.isFinite(value);
+    }
+
+    /** Captures committed logical geometry for component observables; invalid assignments stay unavailable. */
+    private UiGeometrySnapshot geometrySnapshot() {
+        UiBounds document = componentLayoutBounds;
+        if (document == null || !finite(document.x()) || !finite(document.y())
+                || !finite(document.width()) || !finite(document.height())
+                || document.width() < 0.0f || document.height() < 0.0f) return null;
+        UiStyle style = this.style;
+        float left = style.paddingLeft(), top = style.paddingTop();
+        float right = style.paddingRight(), bottom = style.paddingBottom();
+        float contentWidth = Math.max(0.0f, document.width() - left - right);
+        float contentHeight = Math.max(0.0f, document.height() - top - bottom);
+        float contentX = document.x() + left;
+        float contentY = document.y() + top;
+        UiBounds parent = document;
+        if (parent != null && this.parent != null) {
+            UiBounds outer = this.parent.bounds();
+            if (!finite(outer.x()) || !finite(outer.y())) return null;
+            parent = new UiBounds(document.x() - outer.x(), document.y() - outer.y(),
+                    document.width(), document.height());
+        }
+        boolean sx = scrollsX(this), sy = scrollsY(this);
+        float scrollX = state.scrollX(), scrollY = state.scrollY();
+        float extentWidth = state.contentWidth(), extentHeight = state.contentHeight();
+        float maxX = sx ? Math.max(0.0f, extentWidth - contentWidth) : 0.0f;
+        float maxY = sy ? Math.max(0.0f, extentHeight - contentHeight) : 0.0f;
+        if (!finite(left) || !finite(top) || !finite(right) || !finite(bottom)
+                || !finite(contentWidth) || !finite(contentHeight) || !finite(contentX) || !finite(contentY)
+                || !finite(parent.x()) || !finite(parent.y()) || !finite(scrollX) || !finite(scrollY)
+                || !finite(extentWidth) || !finite(extentHeight) || !finite(maxX) || !finite(maxY)) return null;
+        return new UiGeometrySnapshot(document, parent,
+                new UiBounds(contentX, contentY, contentWidth, contentHeight),
+                left, top, right, bottom, sx, sy, scrollX, scrollY, maxX, maxY, extentWidth, extentHeight);
     }
 
     public void finishAssignment() { finishAssignment(-1); }
@@ -347,8 +399,9 @@ public final class UiNode {
     /** Reconciliation-only: publish the new suffix and transfer geometry ownership at commit. */
     public void publishComponentIdentities(int retained) {
         for (int i = retained; i < componentIdentities.size(); i++) componentIdentities.get(i).mount();
+        var snapshot = componentIdentities.isEmpty() ? null : geometrySnapshot();
         for (int i = 0; i < componentIdentities.size(); i++)
-            componentIdentities.get(i).attachLayoutGeometry(runtimeId, componentLayoutBounds);
+            componentIdentities.get(i).attachLayoutGeometry(runtimeId, snapshot);
     }
 
     /** Reconciliation-only: disable the removed suffix before cleanup callbacks. */
