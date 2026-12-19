@@ -13,7 +13,6 @@ import combatant.client.events.EventHandler;
 import combatant.client.events.impl.SoundFilterEvent;
 
 import combatant.client.config.values.SetValue;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;

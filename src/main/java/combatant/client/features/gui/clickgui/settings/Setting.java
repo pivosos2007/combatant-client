@@ -8,7 +8,6 @@
 package combatant.client.features.gui.clickgui.settings;
 
 import combatant.client.features.gui.diagnostics.FailureText;
-import combatant.client.runtime.error.FailureIsolation;
 
 import net.minecraft.client.resources.language.I18n;
 import combatant.client.config.ConfigLang;
@@ -411,7 +410,7 @@ public abstract class Setting {
             String raw = unavailableReason.get();
             reasonText = raw == null || raw.isBlank() ? null : raw.trim();
         } catch (RuntimeException e) {
-            FailureIsolation.reportSetting(this, "availability", e);
+            SettingIsolation.reportSetting(this, "availability", e);
             reasonText = "setting.failed";
         }
         return SettingStatus.of(
@@ -429,17 +428,17 @@ public abstract class Setting {
 
     public boolean isEditable() {
         ConfigValue<?> model = modelValue();
-        return !FailureIsolation.settingBlocked(this)
+        return !SettingIsolation.settingBlocked(this)
                 && (model == null || model.status().canEdit())
                 && getUnavailableReason().isEmpty();
     }
 
     public boolean isAvailable() {
-        return !FailureIsolation.settingBlocked(this) && getUnavailableReason().isEmpty();
+        return !SettingIsolation.settingBlocked(this) && getUnavailableReason().isEmpty();
     }
 
     public String getUnavailableReason() {
-        if (FailureIsolation.settingBlocked(this)) return FailureText.tr("setting.blocked");
+        if (SettingIsolation.settingBlocked(this)) return FailureText.tr("setting.blocked");
         ConfigValue<?> model = modelValue();
         if (model != null) {
             Reason blocking = model.status().blockingReason();
@@ -449,7 +448,7 @@ public abstract class Setting {
             String reason = unavailableReason.get();
             return reason == null ? "" : reason.trim();
         } catch (RuntimeException e) {
-            FailureIsolation.reportSetting(this, "availability", e);
+            SettingIsolation.reportSetting(this, "availability", e);
             return FailureText.tr("setting.failed");
         }
     }
@@ -473,58 +472,58 @@ public abstract class Setting {
 
     /** Isolated setting boundary. Renderer/native failures are propagated. */
     public final void renderSafely(float x,float y,float width,float mouseX,float mouseY) {
-        if (FailureIsolation.settingBlocked(this)) {
-            SettingErrorView.render(this,FailureIsolation.settingFailure(this),x,y,width,mouseX,mouseY);
+        if (SettingIsolation.settingBlocked(this)) {
+            SettingErrorView.render(this,SettingIsolation.settingFailure(this),x,y,width,mouseX,mouseY);
             return;
         }
         try { render(x,y,width,mouseX,mouseY); }
         catch (RuntimeException e) {
-            FailureIsolation.reportSetting(this,"render",e);
-            SettingErrorView.render(this,FailureIsolation.settingFailure(this),x,y,width,mouseX,mouseY);
+            SettingIsolation.reportSetting(this,"render",e);
+            SettingErrorView.render(this,SettingIsolation.settingFailure(this),x,y,width,mouseX,mouseY);
         }
     }
 
     public final float getHeightSafely() {
-        if (FailureIsolation.settingBlocked(this)) return SettingErrorView.height();
-        float height=FailureIsolation.callSetting(this,"layout",this::getHeight,SettingErrorView.height());
+        if (SettingIsolation.settingBlocked(this)) return SettingErrorView.height();
+        float height=SettingIsolation.callSetting(this,"layout",this::getHeight,SettingErrorView.height());
         if (!Float.isFinite(height) || height<0f) {
-            FailureIsolation.reportSetting(this,"layout",new IllegalStateException("Invalid setting height: "+height));
+            SettingIsolation.reportSetting(this,"layout",new IllegalStateException("Invalid setting height: "+height));
             return SettingErrorView.height();
         }
         return height;
     }
 
     public final float updateVisibilitySafely() {
-        if (FailureIsolation.settingBlocked(this)) return 1f;
-        return FailureIsolation.callSetting(this,"visibility",this::updateVisibilityAnim,1f);
+        if (SettingIsolation.settingBlocked(this)) return 1f;
+        return SettingIsolation.callSetting(this,"visibility",this::updateVisibilityAnim,1f);
     }
 
     public final boolean isVisibilityTargetVisibleSafely() {
-        return FailureIsolation.settingBlocked(this) || FailureIsolation.callSetting(this,"visibility",this::isVisibilityTargetVisible,true);
+        return SettingIsolation.settingBlocked(this) || SettingIsolation.callSetting(this,"visibility",this::isVisibilityTargetVisible,true);
     }
 
     public final void mouseClickedSafely(double mx,double my,int button,float x,float y,float width) {
-        if (FailureIsolation.settingBlocked(this)) {
-            SettingErrorView.click(this,FailureIsolation.settingFailure(this),x,y,width,mx,my,button);
+        if (SettingIsolation.settingBlocked(this)) {
+            SettingErrorView.click(this,SettingIsolation.settingFailure(this),x,y,width,mx,my,button);
             return;
         }
         if (!isAvailable()) return;
-        FailureIsolation.runSetting(this,"mouse click",()->mouseClicked(mx,my,button));
+        SettingIsolation.runSetting(this,"mouse click",()->mouseClicked(mx,my,button));
     }
     public final void mouseClickedOutsideSafely(double mx,double my,int button) {
-        FailureIsolation.runSetting(this,"mouse outside",()->mouseClickedOutside(mx,my,button));
+        SettingIsolation.runSetting(this,"mouse outside",()->mouseClickedOutside(mx,my,button));
     }
     public final void mouseReleasedSafely(double mx,double my,int button) {
-        FailureIsolation.runSetting(this,"mouse release",()->mouseReleased(mx,my,button));
+        SettingIsolation.runSetting(this,"mouse release",()->mouseReleased(mx,my,button));
     }
     public final boolean mouseScrolledSafely(double mx,double my,double amount) {
-        return FailureIsolation.callSetting(this,"mouse scroll",()->mouseScrolled(mx,my,amount),false);
+        return SettingIsolation.callSetting(this,"mouse scroll",()->mouseScrolled(mx,my,amount),false);
     }
     public final boolean keyPressedSafely(int key,int scan,int modifiers) {
-        return FailureIsolation.callSetting(this,"key input",()->keyPressed(key,scan,modifiers),false);
+        return SettingIsolation.callSetting(this,"key input",()->keyPressed(key,scan,modifiers),false);
     }
     public final boolean charTypedSafely(char chr,int modifiers) {
-        return FailureIsolation.callSetting(this,"char input",()->charTyped(chr,modifiers),false);
+        return SettingIsolation.callSetting(this,"char input",()->charTyped(chr,modifiers),false);
     }
 
     public abstract void render(float x, float y, float width, float mouseX, float mouseY);
@@ -628,13 +627,13 @@ public abstract class Setting {
     }
 
     public boolean isVisible() {
-        if (FailureIsolation.settingBlocked(this)) return true;
+        if (SettingIsolation.settingBlocked(this)) return true;
         ConfigValue<?> model = modelValue();
         if (model != null && !model.isVisible()) return false;
         try {
             return visibility.get();
         } catch (RuntimeException e) {
-            FailureIsolation.reportSetting(this, "visibility", e);
+            SettingIsolation.reportSetting(this, "visibility", e);
             return false;
         }
     }

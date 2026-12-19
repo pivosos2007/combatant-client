@@ -483,8 +483,8 @@ public final class Keybinds extends DraggableHudElement {
             if (name == null || name.isBlank()) name = module.name();
             String moduleIcon = iconFor(module.getCategory());
 
-            if (module.getKeyBindSetting() != null && module.getKeyBindSetting().getValue() != null) {
-                String rawBind = module.getKeyBindSetting().getValue().get();
+            if (module.toggleBind() != null && module.toggleBind().value() != null) {
+                String rawBind = module.toggleBind().get();
                 if (rawBind != null && !rawBind.isBlank() && !"NONE".equalsIgnoreCase(rawBind)) {
                     rows.add(new Row(
                             module.name(),

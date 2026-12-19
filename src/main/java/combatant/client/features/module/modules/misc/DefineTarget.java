@@ -19,10 +19,10 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
+import combatant.client.config.SettingDef;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.ModeValue;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -60,6 +60,9 @@ public class DefineTarget extends Module {
     private static final String SETTING_MARKED_ENTITIES = "ignored_entities";
     private static final String ACTION_TOGGLE_TARGET = "toggle_target";
     private final Minecraft mc = Minecraft.getInstance();
+    private final SettingDef markedEntitiesSetting =
+            setting(SettingDef.textList(SETTING_MARKED_ENTITIES,
+                    EntityFilters.get().getMarkedEntitiesValue(), PickerMode.ENTITIES));
     private final BooleanValue bedwarsRelations = bool("defineTargetBedwarsRelations", SETTING_BEDWARS_RELATIONS, false);
     private final EnumValue<BedwarsColorMode> bedwarsColorMode =
             visibleWhen(enumSetting("defineTargetBedwarsColorMode", SETTING_BEDWARS_COLOR_MODE, BedwarsColorMode.RELATION_COLORS, BedwarsColorMode.values()),
@@ -81,8 +84,6 @@ public class DefineTarget extends Module {
             action(ACTION_TOGGLE_TARGET, "MOUSE_MIDDLE");
 
     {
-        addRelationSettings();
-
         AttackEntityCallback.EVENT.register((player, world, hand, target, hitResult) -> {
             if (!isEnabled()) return InteractionResult.PASS;
             try {
@@ -117,27 +118,6 @@ public class DefineTarget extends Module {
             } catch (RuntimeException e) {
                 FailureIsolation.reportModule(this, "attack callback", e);
                 return InteractionResult.PASS;
-            }
-        });
-    }
-
-    private void addRelationSettings() {
-        EntityFilters filters = EntityFilters.get();
-
-        settings.add(new TextListSetting(SETTING_MARKED_ENTITIES, filters.getMarkedEntitiesValue(), PickerMode.ENTITIES) {
-            @Override
-            public void applyEditorText(String rawText) {
-                super.applyEditorText(rawText);
-                filters.save();
-            }
-
-            @Override
-            public Object save() {
-                return null;
-            }
-
-            @Override
-            public void load(Object data) {
             }
         });
     }

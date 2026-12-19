@@ -521,6 +521,7 @@ public enum ModuleManager {
         FailureDiagnostics.shutdown();
         FailureIsolation.clearSession();
         combatant.client.features.gui.clickgui.settings.SettingErrorView.clearSession();
+        combatant.client.features.gui.clickgui.settings.ModuleSettings.clearSession();
         int moduleCount = modules.size();
         closeOwnerScopes();
         Events.BUS.clear();

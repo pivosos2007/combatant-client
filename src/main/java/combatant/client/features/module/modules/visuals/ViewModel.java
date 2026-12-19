@@ -21,7 +21,6 @@ import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.ItemIdSetValue;
 import combatant.client.config.values.ModeValue;
 import combatant.client.config.values.NumberValue;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.features.gui.preview.VisualPreviewRuntime;
 import combatant.client.features.hmi_recode.HoldMyItems;
 import combatant.client.features.playeranimator.PlayerAnimator;

@@ -8,6 +8,7 @@
 package combatant.client.features.gui.clickgui.layout.screen.modules;
 
 import combatant.client.config.MainConfig;
+import combatant.client.features.gui.clickgui.settings.ModuleSettings;
 import combatant.client.features.gui.clickgui.ClickGuiRenderer;
 import combatant.client.features.gui.clickgui.ClickGuiSearch;
 import combatant.client.features.gui.clickgui.layout.screen.settings.implement.module.ModuleComponent;
@@ -1400,7 +1401,7 @@ public final class ModulesMenuScreen {
 
         Module selectedModule = ModulesMenuResolver.moduleById(panel.selected);
         if (selectedModule != null) {
-            List<Setting> desired = SettingErrorView.withDiagnostics(selectedModule, selectedModule.getSettings());
+            List<Setting> desired = SettingErrorView.withDiagnostics(selectedModule, ModuleSettings.get(selectedModule));
             if (!panel.selectedSettings.equals(desired)) {
                 panel.selectedSettings.clear();
                 panel.selectedSettings.addAll(desired);

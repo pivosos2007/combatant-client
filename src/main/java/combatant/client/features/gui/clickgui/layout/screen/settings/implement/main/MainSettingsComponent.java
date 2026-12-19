@@ -16,6 +16,7 @@ import combatant.client.features.gui.clickgui.layout.screen.settings.subsystem.M
 import combatant.client.features.gui.clickgui.settings.Setting;
 import combatant.client.features.gui.clickgui.settings.SettingErrorView;
 import combatant.client.features.gui.clickgui.settings.SettingFactory;
+import combatant.client.features.gui.clickgui.settings.SettingIsolation;
 import combatant.client.features.gui.clickgui.settings.SettingOverlayHost;
 import combatant.client.features.gui.clickgui.settings.SettingRenderContext;
 import combatant.client.features.gui.clickgui.settings.SettingRenderSurface;
@@ -549,7 +550,7 @@ public final class MainSettingsComponent {
         if (section == null) return false;
         if (ErrorHandler.failure(section.failureOwner()) != null) return true;
         for (Setting setting : section.settings()) {
-            if (setting != null && FailureIsolation.settingFailure(setting) != null) return true;
+            if (setting != null && SettingIsolation.settingFailure(setting) != null) return true;
         }
         return false;
     }

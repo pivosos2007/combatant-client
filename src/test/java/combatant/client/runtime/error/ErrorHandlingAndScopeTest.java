@@ -10,6 +10,7 @@ package combatant.client.runtime.error;
 import combatant.client.config.model.SettingFailure;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.features.gui.clickgui.settings.Setting;
+import combatant.client.features.gui.clickgui.settings.SettingIsolation;
 import combatant.client.runtime.OwnerScope;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -185,18 +186,18 @@ final class ErrorHandlingAndScopeTest {
         ErrorHandler.quarantine(value);
         assertNotNull(ErrorHandler.failure(value));
         assertNull(ErrorHandler.failure(first));
-        assertTrue(FailureIsolation.settingBlocked(first));
+        assertTrue(SettingIsolation.settingBlocked(first));
         Setting recreated = testSetting(value);
-        assertTrue(FailureIsolation.settingBlocked(recreated));
-        assertNotNull(FailureIsolation.settingFailure(recreated));
+        assertTrue(SettingIsolation.settingBlocked(recreated));
+        assertNotNull(SettingIsolation.settingFailure(recreated));
         AtomicBoolean ran = new AtomicBoolean();
-        assertFalse(FailureIsolation.runSetting(recreated, "click", () -> ran.set(true)));
+        assertFalse(SettingIsolation.runSetting(recreated, "click", () -> ran.set(true)));
         assertFalse(ran.get());
         assertTrue(SettingFailure.retry(value, () -> {
             value.set(true);
             return true;
         }));
-        assertFalse(FailureIsolation.settingBlocked(recreated));
+        assertFalse(SettingIsolation.settingBlocked(recreated));
     }
 
     private static Setting testSetting(BooleanValue value) {

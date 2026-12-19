@@ -38,7 +38,7 @@ public final class BindCommand implements ClientCommand {
         }
         String key = ctx.arg(1);
         if (key == null) {
-            CommandOutput.send(module.getDisplayName() + " bind: " + module.getKeyBindSetting().getValue().get());
+            CommandOutput.send(module.getDisplayName() + " bind: " + module.toggleBind().get());
             return true;
         }
         String normalized = key.trim().toUpperCase(Locale.ROOT);
@@ -47,7 +47,7 @@ public final class BindCommand implements ClientCommand {
             return true;
         }
         String serialized = InputKeyCatalog.serializeChord(InputKeyCatalog.parseChord(normalized).keys());
-        module.getKeyBindSetting().setKeyByName(serialized);
+        module.toggleBind().set(serialized);
         module.saveConfig();
         CommandOutput.success(module.getDisplayName() + " bound to " + serialized);
         return true;
@@ -88,7 +88,7 @@ public final class BindCommand implements ClientCommand {
 
     private static void listBinds() {
         List<Module> bound = CommandUtils.sortedModules().stream()
-                .filter(module -> !module.getKeyBindSetting().getValue().isNone())
+                .filter(module -> !module.toggleBind().isNone())
                 .toList();
         if (bound.isEmpty()) {
             CommandOutput.send("No module binds configured.");
@@ -96,7 +96,7 @@ public final class BindCommand implements ClientCommand {
         }
         CommandOutput.send("Module binds: " + bound.size());
         for (Module module : bound) {
-            CommandOutput.send(module.getDisplayName() + " — " + module.getKeyBindSetting().getValue().get());
+            CommandOutput.send(module.getDisplayName() + " — " + module.toggleBind().get());
         }
     }
 }

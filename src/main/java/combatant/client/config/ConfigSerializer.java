@@ -392,7 +392,6 @@ public enum ConfigSerializer {
                 }
             }
 
-            module.syncSettingsFromValues();
             if (usedLegacyAlias && !rejected) {
                 requestSave(obj);
             }
@@ -494,8 +493,7 @@ public enum ConfigSerializer {
             ApplyOutcome outcome = applyJson5MapOutcome(obj, map, path);
 
             if (obj instanceof Module module) {
-                module.syncSettingsFromValues();
-            }
+                }
             if (outcome.shouldScheduleSave()) {
                 requestSave(obj);
             }

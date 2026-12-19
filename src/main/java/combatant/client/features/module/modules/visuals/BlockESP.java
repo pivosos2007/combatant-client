@@ -23,7 +23,6 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.Vec3;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.render.engine.RenderState;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.PacketEvent;

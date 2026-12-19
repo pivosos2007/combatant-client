@@ -12,7 +12,6 @@ import combatant.client.config.values.PickerMode;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.profile.ConfigServerBindings;
 import combatant.client.config.values.SetValue;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import java.util.Set;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.StringValue;

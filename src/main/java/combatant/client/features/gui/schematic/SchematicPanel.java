@@ -7,6 +7,7 @@
 package combatant.client.features.gui.schematic;
 
 import combatant.client.automation.compat.litematica.LitematicaCompat;
+import combatant.client.features.gui.clickgui.settings.ModuleSettings;
 import combatant.client.automation.compat.litematica.LitematicaWorkspace;
 import combatant.client.features.gui.clickgui.layout.screen.settings.implement.module.SettingsPanelComponent;
 import combatant.client.features.gui.clickgui.settings.SettingErrorView;
@@ -1011,7 +1012,7 @@ public final class SchematicPanel {
         }
         settingsId = module.name();
         settingsPanel.open(module.name(), tr(titleKey),
-                SettingErrorView.withDiagnostics(module, module.getSettings()), false);
+                SettingErrorView.withDiagnostics(module, ModuleSettings.get(module)), false);
         settingsPanel.setAnchor(bounds.x + bounds.w - settingsPanel.panelWidth(SETTINGS_SCALE) - 12f,
                 bounds.y + bounds.header + 10f);
     }

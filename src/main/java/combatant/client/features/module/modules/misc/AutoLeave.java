@@ -17,7 +17,6 @@ import combatant.client.events.EventHandler;
 import combatant.client.events.impl.PvpChatEvent;
 import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.features.command.CommandOutput;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;

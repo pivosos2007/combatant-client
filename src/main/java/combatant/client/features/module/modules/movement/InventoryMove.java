@@ -44,7 +44,6 @@ import combatant.client.features.gui.clickgui.ClickGuiEditorScreen;
 import combatant.client.features.gui.clickgui.ClickGuiPickerScreen;
 import combatant.client.features.gui.clickgui.ClickGuiRenderer;
 import combatant.client.features.gui.clickgui.ClickGuiScreen;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.features.gui.clickgui.layout.screen.settings.implement.relations.RelationsComponent;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;

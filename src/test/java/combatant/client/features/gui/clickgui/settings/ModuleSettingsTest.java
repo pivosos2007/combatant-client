@@ -1,0 +1,157 @@
+/*
+ * This file is part of the Combatant Client distribution.
+ * Copyright (c) 2026 pivosos2007.
+ *
+ * Licensed under the GNU General Public License v3.0.
+ */
+
+package combatant.client.features.gui.clickgui.settings;
+
+import combatant.client.config.SettingDef;
+import combatant.client.config.SettingOwner;
+import combatant.client.config.values.ActionBind;
+import combatant.client.config.values.BindMode;
+import combatant.client.config.values.BooleanValue;
+import combatant.client.config.values.ItemIdSetValue;
+import combatant.client.config.values.PickerMode;
+import combatant.client.features.module.Module;
+import combatant.client.features.module.ModuleCategory;
+import combatant.client.features.module.ModuleInfo;
+import combatant.client.runtime.error.FailureIsolation;
+import org.junit.jupiter.api.Test;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+final class ModuleSettingsTest {
+
+    @ModuleInfo(id = "test_module_presentation", displayName = "Test Module Presentation",
+            category = ModuleCategory.MISC)
+    private static final class PresentationModule extends Module {
+        private final BooleanValue flag = bool("testPresentationFlag", "flag", false);
+        private final ActionBind action = action("probe_action", "NONE");
+
+        private PresentationModule() {
+            super();
+        }
+    }
+
+    @ModuleInfo(id = "test_module_external_setting", displayName = "Test External Setting",
+            category = ModuleCategory.MISC)
+    private static final class ExternalSettingModule extends Module {
+        private ExternalSettingModule(ItemIdSetValue external) {
+            super();
+            setting(SettingDef.textList("ignored_entities", external, PickerMode.ENTITIES));
+        }
+    }
+
+    private static final class ExternalOwner implements SettingOwner {
+        @Override public String name() { return "external"; }
+        @Override public void saveConfig() { }
+    }
+
+    @Test
+    void rowsAreProjectedFromSemanticDeclarationsAndStayStable() {
+        PresentationModule module = new PresentationModule();
+        try {
+            List<Setting> rows = ModuleSettings.get(module);
+            assertSame(rows, ModuleSettings.get(module), "presentation rows must stay stable for a module");
+            assertEquals(3, rows.size());
+
+            KeyBindSetting toggle = assertInstanceOf(KeyBindSetting.class, rows.get(0));
+            assertSame(module.toggleBind(), toggle.bind());
+            assertSame(module, toggle.getParent());
+            assertSame(toggle, ModuleSettings.toggleBind(module));
+
+            KeyBindSetting action = assertInstanceOf(KeyBindSetting.class, rows.get(1));
+            assertEquals("probe_action", action.getName());
+            assertSame(module.action, action.bind());
+            assertSame(module, action.getParent());
+
+            BooleanSetting flag = assertInstanceOf(BooleanSetting.class, rows.get(2));
+            assertEquals("flag", flag.getName());
+            assertSame(module, flag.getParent());
+            assertTrue(module.getSettingDefs().stream().anyMatch(def -> def.id().equals("flag")));
+            assertTrue(module.getConfigValues().stream().anyMatch(value -> value.getName().equals("testPresentationFlag")));
+
+            BooleanValue extension = new BooleanValue("extension_flag", false);
+            module.addExtensionSetting(SettingDef.bool("extension", extension));
+            List<Setting> rebuilt = ModuleSettings.get(module);
+            assertNotSame(rows, rebuilt, "declaration changes rebuild the projection");
+            assertEquals(4, rebuilt.size());
+            assertEquals("extension", rebuilt.get(3).getName());
+            assertSame(module, extension.owner());
+            assertSame(extension, module.getConfigValue("extension_flag"));
+        } finally {
+            for (ActionBind bind : module.getActionBinds()) bind.detach();
+            module.toggleBind().detach();
+        }
+    }
+
+    @Test
+    void externallyOwnedSettingIsPresentedButNotPersistedByModule() {
+        ItemIdSetValue external = new ItemIdSetValue("ignored_entities");
+        ExternalOwner owner = new ExternalOwner();
+        external.attachOwner(owner);
+        ExternalSettingModule module = new ExternalSettingModule(external);
+        try {
+            assertTrue(module.getSettingDefs().stream().anyMatch(def -> def.value() == external));
+            assertFalse(module.getConfigValues().stream().anyMatch(value -> value == external));
+            Setting row = ModuleSettings.get(module).stream()
+                    .filter(setting -> "ignored_entities".equals(setting.getName()))
+                    .findFirst()
+                    .orElseThrow();
+            assertSame(external, row.getConfigValue());
+            assertSame(module, row.getParent(), "i18n context belongs to the presenting owner");
+            assertSame(owner, external.owner(), "model ownership belongs to the persisted owner");
+        } finally {
+            module.toggleBind().detach();
+        }
+    }
+
+    @Test
+    void legacyMapMigrationUsesSemanticModelValuesWithoutPresentationRows() {
+        PresentationModule module = new PresentationModule();
+        try {
+            module.applyLegacySettings(Map.of(
+                    "flag", true,
+                    "bind", "R",
+                    "probe_action", "V"
+            ));
+            assertEquals(Boolean.TRUE, module.getConfigValue("testPresentationFlag").get());
+            assertEquals("R", module.toggleBind().get());
+            assertEquals("V", module.action.get());
+        } finally {
+            for (ActionBind bind : module.getActionBinds()) bind.detach();
+            module.toggleBind().detach();
+        }
+    }
+
+    @Test
+    void coreModuleAndFailureIsolationDoNotExposePresentationTypes() {
+        for (Field field : Module.class.getDeclaredFields()) {
+            assertFalse(field.getType().getName().startsWith("combatant.client.features.gui."), field.toString());
+        }
+        for (Method method : Module.class.getDeclaredMethods()) {
+            assertFalse(method.getReturnType().getName().startsWith("combatant.client.features.gui."), method.toString());
+            for (Class<?> parameter : method.getParameterTypes()) {
+                assertFalse(parameter.getName().startsWith("combatant.client.features.gui."), method.toString());
+            }
+        }
+        for (Method method : FailureIsolation.class.getDeclaredMethods()) {
+            assertFalse(method.getReturnType().getName().startsWith("combatant.client.features.gui."), method.toString());
+            for (Class<?> parameter : method.getParameterTypes()) {
+                assertFalse(parameter.getName().startsWith("combatant.client.features.gui."), method.toString());
+            }
+        }
+    }
+}

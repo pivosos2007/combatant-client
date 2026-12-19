@@ -9,6 +9,7 @@ package combatant.client.features.relations;
 import combatant.client.config.ConfigNameProvider;
 import combatant.client.config.ConfigObject;
 import combatant.client.config.ConfigSerializer;
+import combatant.client.config.SettingOwner;
 import combatant.client.config.values.ConfigValue;
 import combatant.client.config.values.ItemIdSetValue;
 import combatant.client.util.logging.DebugLog;
@@ -21,7 +22,7 @@ import java.util.Set;
  * Stores marked entity types; consumers decide whether to include or exclude them.
  * 
  */
-public final class EntityFilters implements ConfigObject, ConfigNameProvider {
+public final class EntityFilters implements ConfigObject, ConfigNameProvider, SettingOwner {
 
     public static final EntityFilters INSTANCE = new EntityFilters();
 
@@ -29,8 +30,10 @@ public final class EntityFilters implements ConfigObject, ConfigNameProvider {
     private final ItemIdSetValue markedEntities = new ItemIdSetValue("ignored_entities");
 
     private EntityFilters() {
+        markedEntities.attachOwner(this);
         ConfigSerializer.load(this);
         ensureSaved();
+        markedEntities.subscribe(ignored -> ConfigSerializer.requestSave(this));
     }
 
     public static EntityFilters get() {
@@ -66,8 +69,18 @@ public final class EntityFilters implements ConfigObject, ConfigNameProvider {
         return markedEntities;
     }
 
-    public void save() {
+    @Override
+    public String name() {
+        return getConfigName();
+    }
+
+    @Override
+    public void saveConfig() {
         ConfigSerializer.requestSave(this);
+    }
+
+    public void save() {
+        saveConfig();
     }
 
     private void ensureSaved() {

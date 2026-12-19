@@ -55,7 +55,7 @@ public enum I18nPreflightContributors {
     private static void collectModules(I18nPreflightCollectEvent event) {
         for (Module module : ModuleManager.getModules()) {
             if (module == null) continue;
-            event.settings("modules/" + module.name(), module.getSettings());
+            event.settings("modules/" + module.name(), ModuleSettings.get(module));
         }
     }
 
