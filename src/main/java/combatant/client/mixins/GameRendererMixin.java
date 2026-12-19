@@ -309,6 +309,9 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
 
     @Inject(method = "extract(Lnet/minecraft/client/DeltaTracker;Z)V", at = @At("TAIL"))
     private void combatant$endDeferred2DExtract(DeltaTracker tickCounter, boolean tick, CallbackInfo ci) {
+        if (!UiDeferredScheduler.hadHudExtractionThisFrame()) {
+            combatant.client.render.engine.hud.HudRenderContributions.extractFallbackIfHudSkipped(minecraft, tickCounter);
+        }
         UiDeferredScheduler.endExtractFrame();
     }
 
@@ -1065,7 +1068,11 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
         if (ClientScreen.current() == null) {
             return;
         }
+        combatant$drainAllHudLayers();
+    }
 
+    @Unique
+    private static void combatant$drainAllHudLayers() {
         UiDeferredScheduler.drain(UiLayer.HUD_FIRST);
         UiDeferredScheduler.drain(UiLayer.HUD_BEFORE_MISC_OVERLAYS);
         UiDeferredScheduler.drain(UiLayer.HUD_AFTER_MISC_OVERLAYS);
@@ -1085,6 +1092,9 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
             )
     )
     private void combatant$debug2dImmediateAfterGui(CallbackInfo ci) {
+        if (!UiDeferredScheduler.hadHudExtractionThisFrame()) {
+            combatant$drainAllHudLayers();
+        }
         UiDeferredScheduler.drain(UiLayer.AFTER_VANILLA_GUI);
         if (AddonRenderPipelineManager.hasActiveCallbacks(CombatantRenderStage.SCREEN_AFTER_VANILLA_GUI)) {
             float tickDelta = minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true);
