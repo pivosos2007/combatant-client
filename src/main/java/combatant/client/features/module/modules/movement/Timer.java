@@ -26,8 +26,6 @@ import combatant.client.features.module.ModuleListInfoProvider;
 import combatant.client.features.gui.hud.gauges.GaugeRegistry;
 import combatant.client.features.gui.hud.gauges.GaugeConnect;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.input.CombatantInput;
-import combatant.client.input.InputScope;
 import combatant.client.util.player.MovementUtil;
 import combatant.client.runtime.RuntimeGate;
 import java.util.ArrayDeque;
@@ -81,7 +79,6 @@ public class Timer extends Module {
     private long lastGaugeChangeNanos;
     private Mode lastGaugeMode;
     private long lastSetbackTime = 0L;
-    private String lastBoostCombo = "NONE";
 
     public static float getEnergy01() {
         return Mth.clamp(energy, 0f, 1f);
@@ -173,15 +170,12 @@ public class Timer extends Module {
         if (mode.get() == Mode.GRIM) {
             cancelTime = System.currentTimeMillis();
         }
-        ensureBoostBind();
     }
 
     @Override
     public void onDisable() {
         flushHeldPongs();
         GaugeRegistry.removeOwner("timer");
-        CombatantInput.bindings().unbind(boostBindingName());
-        lastBoostCombo = "NONE";
         cancelTime = 0L;
         lastGaugeFill = Float.NaN;
         lastGaugeMode = null;
@@ -251,8 +245,6 @@ public class Timer extends Module {
     }
 
     private void tickModes() {
-        ensureBoostBind();
-
         if (mode.get() != Mode.GRIM) {
             flushHeldPongs();
         } else {
@@ -456,27 +448,8 @@ public class Timer extends Module {
                 && pitch == mc.player.getXRot();
     }
 
-    private String boostBindingName() {
-        return name() + ":" + boostKey.getName();
-    }
-
-    private void ensureBoostBind() {
-        String combo = boostKey.get();
-        if (combo == null) combo = "NONE";
-        if (combo.equalsIgnoreCase(lastBoostCombo)) return;
-
-        String name = boostBindingName();
-        CombatantInput.bindings().unbind(name);
-        if (!boostKey.isNone()) {
-            CombatantInput.bindings().bind(name, combo);
-        }
-        lastBoostCombo = combo;
-    }
-
     private boolean isBoostHeld() {
-        String combo = boostKey.get();
-        if (combo == null || combo.equalsIgnoreCase("NONE")) return false;
-        return CombatantInput.bindings().isHeld(boostBindingName(), InputScope.GAME);
+        return boostKey.isHeld();
     }
 
     public enum Mode {

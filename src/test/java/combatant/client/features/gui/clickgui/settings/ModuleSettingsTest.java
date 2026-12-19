@@ -17,6 +17,7 @@ import combatant.client.config.values.PickerMode;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
+import combatant.client.features.module.RuntimeControlModule;
 import combatant.client.runtime.error.FailureIsolation;
 import org.junit.jupiter.api.Test;
 
@@ -45,6 +46,14 @@ final class ModuleSettingsTest {
         }
     }
 
+    @ModuleInfo(id = "test_module_runtime_control", displayName = "Test Runtime Control",
+            category = ModuleCategory.MISC)
+    private static final class RuntimeControlModuleFixture extends Module implements RuntimeControlModule {
+        private final ActionBind action = action("control_action", "NONE");
+
+        @Override public void onRuntimeControlTick() { }
+    }
+
     @ModuleInfo(id = "test_module_external_setting", displayName = "Test External Setting",
             category = ModuleCategory.MISC)
     private static final class ExternalSettingModule extends Module {
@@ -66,6 +75,9 @@ final class ModuleSettingsTest {
             List<Setting> rows = ModuleSettings.get(module);
             assertSame(rows, ModuleSettings.get(module), "presentation rows must stay stable for a module");
             assertEquals(3, rows.size());
+
+            assertEquals(ActionBind.ExecutionPolicy.NORMAL, module.toggleBind().executionPolicy());
+            assertEquals(ActionBind.ExecutionPolicy.NORMAL, module.action.executionPolicy());
 
             KeyBindSetting toggle = assertInstanceOf(KeyBindSetting.class, rows.get(0));
             assertSame(module.toggleBind(), toggle.bind());
@@ -91,6 +103,18 @@ final class ModuleSettingsTest {
             assertEquals("extension", rebuilt.get(3).getName());
             assertSame(module, extension.owner());
             assertSame(extension, module.getConfigValue("extension_flag"));
+        } finally {
+            for (ActionBind bind : module.getActionBinds()) bind.detach();
+            module.toggleBind().detach();
+        }
+    }
+
+    @Test
+    void runtimeControlModuleActionsKeepRuntimeControlPolicy() {
+        RuntimeControlModuleFixture module = new RuntimeControlModuleFixture();
+        try {
+            assertEquals(ActionBind.ExecutionPolicy.RUNTIME_CONTROL, module.toggleBind().executionPolicy());
+            assertEquals(ActionBind.ExecutionPolicy.RUNTIME_CONTROL, module.action.executionPolicy());
         } finally {
             for (ActionBind bind : module.getActionBinds()) bind.detach();
             module.toggleBind().detach();

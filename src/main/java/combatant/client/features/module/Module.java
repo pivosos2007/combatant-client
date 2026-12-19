@@ -515,11 +515,18 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
     protected final ActionBind bind(String configName, String settingId, String def, BindMode mode) {
         KeyBindValue value = new KeyBindValue(configName, def);
         value.attachOwner(this);
-        ActionBind bind = new ActionBind(value, mode, this::isEnabled);
+        ActionBind bind = newModuleActionBind(value, mode);
         bind.attach(CombatantInput.bindings(), name() + ":" + configName);
         ownedActionBinds.add(bind);
         declare(value, SettingDef.bind(settingId, value, mode));
         return bind;
+    }
+
+    private ActionBind newModuleActionBind(KeyBindValue key, BindMode mode) {
+        return new ActionBind(key, mode, this::isEnabled)
+                .withExecutionPolicy(this instanceof RuntimeControlModule
+                        ? ActionBind.ExecutionPolicy.RUNTIME_CONTROL
+                        : ActionBind.ExecutionPolicy.NORMAL);
     }
 
     protected final FlagSetValue<CombatProtocolHeuristicSource> protocolHeuristics(String configName, String settingId) {
@@ -656,7 +663,7 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
     /** Reuses an existing config key; the returned bind owns registry sync. */
     protected final ActionBind action(String name, KeyBindValue key, BindMode mode) {
         if (key.owner() == null) key.attachOwner(this);
-        ActionBind bind = new ActionBind(key, mode, this::isEnabled);
+        ActionBind bind = newModuleActionBind(key, mode);
         bind.attach(CombatantInput.bindings(), name() + ":" + key.getName());
         actions.put(name, bind);
         actionRows.add(new ModuleAction(name, bind));

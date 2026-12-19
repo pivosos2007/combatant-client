@@ -12,7 +12,6 @@ import combatant.client.events.Events;
 import combatant.client.features.gui.chat.diagnostics.FailureDiagnostics;
 import combatant.client.features.gui.mainmenu.CombatantMainMenuScreen;
 import combatant.client.input.CombatantInput;
-import combatant.client.input.InputScope;
 import combatant.client.runtime.RuntimeGate;
 import combatant.client.runtime.OwnerScope;
 import combatant.client.runtime.RuntimeShutdownContext;
@@ -217,7 +216,7 @@ public enum ModuleManager {
             Module[] snapshot = modulesSnapshot;
             for (Module m : snapshot) {
                 if (m instanceof RuntimeControlModule) continue;
-                if (CombatantInput.bindings().consumePress(m.name(), InputScope.GAME)) {
+                if (m.toggleBind().isPressedOnce()) {
                     setSuppressToggleSound(soundSuppressedThisPass);
                     try { m.toggle(ModuleActivationSource.KEYBIND); }
                     catch (RuntimeException e) { FailureIsolation.reportModule(m, "keybind", e); }

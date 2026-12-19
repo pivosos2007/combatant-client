@@ -21,8 +21,6 @@ import combatant.client.features.gui.hud.HudGlassSettings;
 import combatant.client.features.gui.preview.api.HudPreviewCanvas;
 import combatant.client.features.gui.preview.api.PreviewCatalog;
 import combatant.client.features.theme.Theme;
-import combatant.client.input.CombatantInput;
-import combatant.client.input.InputScope;
 import combatant.client.mixins.accessors.ClientTextTooltipAccessor;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.ViewportContext;
@@ -797,7 +795,7 @@ public final class BetterTooltips extends AbstractHudElement {
 
     public boolean isShulkerPreviewHeld() {
         if (RuntimeGate.isPanic()) return false;
-        return CombatantInput.bindings().isHeld(bindingName(shulkerPreviewHold), InputScope.GLOBAL);
+        return shulkerPreviewHold.isHeldAllowScreen();
     }
 
     public String getShulkerPreviewBind() {
@@ -857,9 +855,6 @@ public final class BetterTooltips extends AbstractHudElement {
         if (useCustomGuiTooltips()) return true;
         if (itemTooltipEnabled.get()) return true;
         return shulkerPreviewEnabled.get();
-    }
-
-    private String bindingName(ActionBind value) {        return name() + ":" + value.getName();
     }
 
     private enum SettingsGroup {

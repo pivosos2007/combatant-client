@@ -18,8 +18,6 @@ import combatant.client.features.gui.hud.HudRenderUtil;
 import combatant.client.features.gui.hud.HudTextEffects;
 import combatant.client.features.gui.hud.draggable.DraggableHudElement;
 import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
-import combatant.client.input.CombatantInput;
-import combatant.client.input.InputScope;
 import combatant.client.render.engine.math.HudScale;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.text.BuiltinFontCatalog;
@@ -187,15 +185,11 @@ public final class Inventory extends DraggableHudElement {
             toggleInit = true;
         }
 
-        String combo = toggleBind.get();
-        if (combo == null || combo.isBlank() || "NONE".equalsIgnoreCase(combo)) {
-            return;
-        }
         if (mc == null || mc.getWindow() == null) {
             return;
         }
 
-        boolean pressed = ClientScreen.current() == null && CombatantInput.bindings().isChordHeld(combo, InputScope.GLOBAL);
+        boolean pressed = ClientScreen.current() == null && toggleBind.isHeldAllowScreen();
         if (!pressed) {
             toggleArmed = true;
             return;
@@ -506,10 +500,7 @@ public final class Inventory extends DraggableHudElement {
 
     private void initToggleState() {
         toggleArmed = true;
-        String combo = toggleBind.get();
-        if (combo != null && !combo.isBlank() && !"NONE".equalsIgnoreCase(combo)
-                && mc != null && ClientScreen.current() == null
-                && CombatantInput.bindings().isChordHeld(combo, InputScope.GLOBAL)) {
+        if (mc != null && ClientScreen.current() == null && toggleBind.isHeldAllowScreen()) {
             toggleArmed = false;
         }
     }

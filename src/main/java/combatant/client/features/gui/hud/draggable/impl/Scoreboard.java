@@ -22,8 +22,6 @@ import combatant.client.render.engine.hud.HudAnchor;
 import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.misc.NameProtect;
 import combatant.client.features.module.modules.visuals.NoRender;
-import combatant.client.input.CombatantInput;
-import combatant.client.input.InputScope;
 import combatant.client.runtime.animation.easing.Easing;
 import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
 import combatant.client.util.FastFps;
@@ -680,15 +678,11 @@ public final class Scoreboard extends DraggableHudElement {
             toggleInit = true;
         }
 
-        String combo = toggleBind.get();
-        if (combo == null || combo.isBlank() || "NONE".equalsIgnoreCase(combo)) {
-            return;
-        }
         if (mc == null || mc.getWindow() == null) {
             return;
         }
 
-        boolean pressed = ClientScreen.current() == null && CombatantInput.bindings().isChordHeld(combo, InputScope.GLOBAL);
+        boolean pressed = ClientScreen.current() == null && toggleBind.isHeldAllowScreen();
         if (!pressed) {
             toggleArmed = true;
             return;
@@ -991,10 +985,7 @@ public final class Scoreboard extends DraggableHudElement {
 
     private void initToggleState() {
         toggleArmed = true;
-        String combo = toggleBind.get();
-        if (combo != null && !combo.isBlank() && !"NONE".equalsIgnoreCase(combo)
-                && mc != null && ClientScreen.current() == null
-                && CombatantInput.bindings().isChordHeld(combo, InputScope.GLOBAL)) {
+        if (mc != null && ClientScreen.current() == null && toggleBind.isHeldAllowScreen()) {
             toggleArmed = false;
         }
     }

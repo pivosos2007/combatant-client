@@ -47,8 +47,12 @@ public final class BindCommand implements ClientCommand {
             return true;
         }
         String serialized = InputKeyCatalog.serializeChord(InputKeyCatalog.parseChord(normalized).keys());
-        module.toggleBind().set(serialized);
-        module.saveConfig();
+        var result = module.toggleBind().set(serialized);
+        if (result.isRejected()) {
+            CommandOutput.error("Could not bind " + module.getDisplayName() + ": " + result.reason());
+            return true;
+        }
+        if (result.isApplied()) module.saveConfig();
         CommandOutput.success(module.getDisplayName() + " bound to " + serialized);
         return true;
     }
