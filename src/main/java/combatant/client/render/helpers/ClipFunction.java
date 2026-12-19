@@ -64,19 +64,41 @@ public enum ClipFunction {
         return push(shape, true);
     }
 
+    /** Local clip for a detached isolated source recording; does not flush or touch the root queue. */
+    public static boolean pushDetachedRect(double x, double y, double width, double height) {
+        return pushDetached(UiShape.rect(x, y, width, height));
+    }
+
+    private static boolean pushDetached(UiShape shape) {
+        UiClipSnapshot snapshot = STACK.push(shape, true, () -> {});
+        if (snapshot != null) return true;
+        warnUnsupported(shape);
+        return false;
+    }
+
+    /** Pops one detached-recording local clip without flushing the root queue. */
+    public static void popDetached() {
+        if (STACK.canPop()) STACK.pop();
+    }
+
     private static boolean push(UiShape shape, boolean allowBoundsFallback) {
         UiClipSnapshot snapshot = STACK.push(shape, allowBoundsFallback, () -> {
             UiRenderDispatcher.flushBatch(UiFlushReason.SCISSOR);
-            UiBlurResources.prepareBeforeShapeClipIfRequested();
+            if (!combatant.client.render.engine.core.CombatantRenderSystem.ui().isRecordingIsolated()) {
+                UiBlurResources.prepareBeforeShapeClipIfRequested();
+            }
         });
         if (snapshot != null) return true;
-        if (!warnedShapeUnsupported) {
-            warnedShapeUnsupported = true;
-            DebugLog.warn("ClipFunction: unsupported clip geometry. kind=%s bounds=%s depth=%d",
-                    shape != null ? shape.getClass().getSimpleName() : null,
-                    shape != null ? shape.bounds() : null, STACK.depth());
-        }
+        warnUnsupported(shape);
         return false;
+    }
+
+    private static void warnUnsupported(UiShape shape) {
+        if (warnedShapeUnsupported) return;
+        warnedShapeUnsupported = true;
+        DebugLog.warn("ClipFunction: unsupported clip geometry. kind=%s bounds=%s depth=%d",
+                shape != null ? shape.getClass().getSimpleName() : null,
+                shape != null ? shape.bounds() : null, STACK.depth());
     }
 
     public static Scope scope(UiShape shape) {

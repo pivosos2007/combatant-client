@@ -29,7 +29,6 @@ enum SvgStyleUtil {
         applyProperty(style, "stroke-miterlimit", element.getAttribute("stroke-miterlimit"));
         applyProperty(style, "fill-opacity", element.getAttribute("fill-opacity"));
         applyProperty(style, "stroke-opacity", element.getAttribute("stroke-opacity"));
-        applyProperty(style, "opacity", element.getAttribute("opacity"));
         applyProperty(style, "fill-rule", element.getAttribute("fill-rule"));
         applyProperty(style, "color", element.getAttribute("color"));
         applyProperty(style, "display", element.getAttribute("display"));
@@ -69,7 +68,6 @@ enum SvgStyleUtil {
             case "stroke-miterlimit" -> style.miterLimit = Math.max(1.0f, (float) parseLength(value, style.miterLimit));
             case "fill-opacity" -> style.fillOpacity = clamp01(parseOpacity(value, style.fillOpacity));
             case "stroke-opacity" -> style.strokeOpacity = clamp01(parseOpacity(value, style.strokeOpacity));
-            case "opacity" -> style.groupOpacity = clamp01(style.groupOpacity * parseOpacity(value, 1.0f));
             case "fill-rule" -> style.fillRule = "evenodd".equalsIgnoreCase(value) ? "evenodd" : "nonzero";
             case "color" -> {
                 Integer p = parsePaint(value, currentColor);
@@ -84,6 +82,28 @@ enum SvgStyleUtil {
             default -> {
             }
         }
+    }
+
+    /**
+     * Resolves the element's own non-inherited opacity; inline style wins over the attribute.
+     * Invalid declarations are ignored rather than becoming a zero-opacity element.
+     */
+    static float elementOpacity(Element element) {
+        float opacity = 1f;
+        String attribute = element.getAttribute("opacity");
+        if (attribute != null && !attribute.isBlank()) opacity = parseOpacity(attribute, 1f);
+        String inline = element.getAttribute("style");
+        if (inline != null && !inline.isBlank()) {
+            String[] parts = inline.split(";");
+            for (String part : parts) {
+                int i = part.indexOf(':');
+                if (i <= 0) continue;
+                if ("opacity".equals(part.substring(0, i).trim().toLowerCase(Locale.ROOT))) {
+                    opacity = parseOpacity(part.substring(i + 1).trim(), opacity);
+                }
+            }
+        }
+        return clamp01(opacity);
     }
 
     /** Preserves case-sensitive local paint-server IDs and optional solid fallback. */
@@ -109,11 +129,11 @@ enum SvgStyleUtil {
         }
     }
 
-    static int resolvePaint(Integer paint, float channelOpacity, float groupOpacity, SvgRenderOptions options) {
+    static int resolvePaint(Integer paint, float channelOpacity, SvgRenderOptions options) {
         if (paint == null) return 0;
         int base = paint;
         int baseA = (base >>> 24) & 0xFF;
-        float alphaMul = clamp01(channelOpacity) * clamp01(groupOpacity) * clamp01(options.alpha());
+        float alphaMul = clamp01(channelOpacity) * clamp01(options.alpha());
 
         if (options.colorMode() == SvgColorMode.OVERRIDE) {
             int o = options.overrideArgb();
