@@ -3916,6 +3916,8 @@
   "combatant.error.dev.none": "none",
   "combatant.error.dev.action.reset": "Reset dev fixture",
   "combatant.error.module.blocked": "Module failed. Open settings for details and retry.",
+  "combatant.error.module.availability_failed": "Module availability check failed.",
+  "combatant.error.module.autobed.nether_end_only": "Nether/End only",
   "combatant.error.phase.config_load": "Configuration loading",
   "combatant.error.phase.runtime_control": "Runtime control",
   "combatant.error.phase.extension": "Extension execution",

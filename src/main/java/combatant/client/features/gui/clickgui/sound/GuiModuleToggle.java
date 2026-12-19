@@ -7,7 +7,7 @@ package combatant.client.features.gui.clickgui.sound;
 
 import combatant.client.features.gui.hud.BaseHudElement;
 import combatant.client.features.module.Module;
-import combatant.client.features.module.ModuleManager;
+import combatant.client.features.module.ModuleStateEvents;
 
 // TODO: Keep module toggle feedback bound to successful domain actions; avoid playing duplicate sounds from multiple component event handlers.
 /** Owns audio for module transitions initiated by a ClickGUI control. */
@@ -19,7 +19,7 @@ public final class GuiModuleToggle {
         boolean previous = module.isEnabled();
         // Suppression is scoped to the transition, including synchronous state listeners.
         // HUD Notifier may still show its toast, but cannot play its own toggle audio.
-        ModuleManager.runWithToggleSoundSuppressed(module::toggle);
+        ModuleStateEvents.runWithToggleSoundSuppressed(module::toggle);
         return soundTransition(previous, module.isEnabled());
     }
 

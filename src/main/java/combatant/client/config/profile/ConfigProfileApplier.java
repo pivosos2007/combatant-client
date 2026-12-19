@@ -20,6 +20,8 @@ import combatant.client.features.gui.hud.nondraggable.StaticHudElementRegistry;
 import combatant.client.features.theme.Themes;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleManager;
+import combatant.client.features.module.ModulePersistence;
+import combatant.client.features.module.ModuleStateEvents;
 import combatant.client.util.logging.DebugLog;
 
 import java.util.HashMap;
@@ -30,7 +32,7 @@ public final class ConfigProfileApplier {
         if (snapshot == null) return new ApplyResult(0, 0, 0);
         ApplyCounter counter = new ApplyCounter();
         if (snapshot.meta().type() == ConfigProfileType.MODULES) {
-            ModuleManager.runSilentConfigApply(() -> applyEntries(snapshot, counter));
+            ModuleStateEvents.runSilentConfigApply(() -> applyEntries(snapshot, counter));
         } else {
             applyEntries(snapshot, counter);
         }
@@ -210,8 +212,8 @@ public final class ConfigProfileApplier {
 
     private void afterOwnerApplied(ConfigObject owner, boolean allowSave) {
         if (owner instanceof Module module) {
-            module.applyConfiguredEnabledState();
-            if (allowSave) module.saveConfig();
+            ModulePersistence.applyConfiguredEnabledState(module);
+            if (allowSave) ModulePersistence.save(module);
             return;
         }
         if (owner instanceof BaseHudElement hud && allowSave) {

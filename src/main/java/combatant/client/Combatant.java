@@ -30,6 +30,7 @@ import combatant.client.features.map.runtime.MapLocationRuntime;
 import combatant.client.features.maplink.runtime.MapLinkRuntime;
 import combatant.client.features.module.ModuleAutoLoader;
 import combatant.client.features.module.ModuleManager;
+import combatant.client.features.module.ModulePersistence;
 import combatant.client.input.CombatantInput;
 import combatant.client.input.ModuleBindInputHandler;
 import combatant.client.input.minecraft.CombatantTextInputBridge;
@@ -310,7 +311,7 @@ public class Combatant implements ClientModInitializer {
         AddonManager.prepareModuleLoading();
         ModuleAutoLoader.load("combatant.client.features.module.modules");
         AddonManager.init();
-        ModuleManager.loadAllModuleConfigs();
+        ModulePersistence.loadAll();
         Events.BUS.register(ModuleBindInputHandler.INSTANCE);
         AddonManager.notifyClientReady();
         HudElements.init();

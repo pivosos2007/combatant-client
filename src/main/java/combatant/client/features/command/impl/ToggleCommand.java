@@ -7,11 +7,13 @@
 
 package combatant.client.features.command.impl;
 
+import combatant.client.config.model.Reason;
 import combatant.client.features.command.ClientCommand;
 import combatant.client.features.command.CommandContext;
 import combatant.client.features.command.CommandInfo;
 import combatant.client.features.command.CommandOutput;
 import combatant.client.features.module.Module;
+import net.minecraft.client.resources.language.I18n;
 
 import java.util.List;
 import java.util.Locale;
@@ -36,8 +38,9 @@ public final class ToggleCommand implements ClientCommand {
             return true;
         }
         boolean next = CommandUtils.parseState(stateArg, module.isEnabled());
-        if (next && !module.isAvailable()) {
-            CommandOutput.error(module.getDisplayName() + " is unavailable: " + module.getAvailabilityReason());
+        Reason unavailable = module.availabilityReason();
+        if (next && unavailable != null) {
+            CommandOutput.error(module.getDisplayName() + " is unavailable: " + localize(unavailable));
             return true;
         }
         module.setEnabled(next);
@@ -57,5 +60,21 @@ public final class ToggleCommand implements ClientCommand {
             return List.of("on", "off", "toggle").stream().filter(value -> value.startsWith(lower)).toList();
         }
         return List.of();
+    }
+
+    private static String localize(Reason reason) {
+        String code = reason.code();
+        try {
+            String formatted = reason.args().isEmpty()
+                    ? I18n.get(code)
+                    : I18n.get(code, reason.args().toArray());
+            if (formatted != null && !formatted.isBlank()
+                    && !formatted.equals(code) && !formatted.startsWith("Format error:")) {
+                return formatted.trim();
+            }
+        } catch (RuntimeException ignored) {
+            // Headless tests may not initialize Minecraft localization.
+        }
+        return code;
     }
 }

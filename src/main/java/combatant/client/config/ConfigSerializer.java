@@ -21,6 +21,7 @@ import combatant.client.features.gui.hud.AbstractHudElement;
 import combatant.client.features.gui.hud.HudGlobalConfig;
 import combatant.client.features.gui.hud.draggable.DraggableHudElement;
 import combatant.client.features.module.Module;
+import combatant.client.features.module.ModulePersistence;
 import combatant.client.util.logging.DebugLog;
 
 import combatant.client.config.persist.AtomicFileStore;
@@ -365,7 +366,7 @@ public enum ConfigSerializer {
 
             JsonElement legacySettings = root.get("settings");
             if (legacySettings != null) {
-                module.applyLegacySettings(unwrapJsonElement(legacySettings));
+                ModulePersistence.applyLegacySettings(module, unwrapJsonElement(legacySettings));
             }
 
             boolean usedLegacyAlias = false;

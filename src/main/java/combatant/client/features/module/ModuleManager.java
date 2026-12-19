@@ -9,7 +9,6 @@ package combatant.client.features.module;
 
 import combatant.client.addon.ModuleExtensionManager;
 import combatant.client.events.Events;
-import combatant.client.input.CombatantInput;
 import combatant.client.runtime.RuntimeGate;
 import combatant.client.runtime.OwnerScope;
 import combatant.client.runtime.RuntimeShutdownContext;
@@ -18,8 +17,6 @@ import combatant.client.runtime.error.FailureIsolation;
 import combatant.client.util.logging.DebugLog;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import java.util.*;
-import java.util.function.BooleanSupplier;
-import lombok.Setter;
 import net.minecraft.client.Minecraft;
 
 public enum ModuleManager {
@@ -30,12 +27,7 @@ public enum ModuleManager {
     private static final Map<String, Module> byId = new LinkedHashMap<>();
     private static final Map<Class<? extends Module>, Module> byType = new IdentityHashMap<>();
     private static final Map<Module, OwnerScope> owners = new IdentityHashMap<>();
-    private static final List<ModuleStateListener> listeners = new ArrayList<>();
     private static Module[] modulesSnapshot = new Module[0];
-    private static volatile ModuleStateListener[] listenerSnapshot = new ModuleStateListener[0];
-    private static boolean suppressToggleSound = false;
-    @Setter
-    private static boolean suppressToggleNotifications = false;
     private static List<String> softPanicEnabledModules = Collections.emptyList();
     private static boolean runtimeReleased = false;
     private static volatile long registrationRevision;
@@ -206,28 +198,6 @@ public enum ModuleManager {
         });
     }
 
-    // KEY HANDLING
-
-    public static void handleModuleKeybinds() {
-        if (!RuntimeGate.canRunModules() || !CombatantInput.bindings().hasPendingGamePress()) return;
-        boolean previousSuppression = suppressToggleSound;
-        boolean soundSuppressedThisPass = previousSuppression;
-        try {
-            Module[] snapshot = modulesSnapshot;
-            for (Module m : snapshot) {
-                if (m instanceof RuntimeControlModule) continue;
-                if (m.toggleBind().isPressedOnce()) {
-                    setSuppressToggleSound(soundSuppressedThisPass);
-                    try { m.toggle(ModuleActivationSource.KEYBIND); }
-                    catch (RuntimeException e) { FailureIsolation.reportModule(m, "keybind", e); }
-                    soundSuppressedThisPass = true;
-                }
-            }
-        } finally {
-            setSuppressToggleSound(previousSuppression);
-        }
-    }
-
     public static void tickRuntimeControllers() {
         Module[] snapshot = modulesSnapshot;
         for (Module module : snapshot) {
@@ -268,9 +238,7 @@ public enum ModuleManager {
 
     public static void setEnabledModules(List<String> names) {
         if (!RuntimeGate.canRunModules() && !RuntimeGate.canRunRuntimeController()) return;
-        boolean prev = suppressToggleNotifications;
-        suppressToggleNotifications = true;
-        try {
+        ModuleStateEvents.runWithoutNotifications(() -> {
             ObjectOpenHashSet<String> enabledNames = new ObjectOpenHashSet<>();
             if (names != null) {
                 for (String name : names) {
@@ -288,9 +256,7 @@ public enum ModuleManager {
                     m.setEnabled(shouldEnable, ModuleActivationSource.INTERNAL);
                 }
             }
-        } finally {
-            suppressToggleNotifications = prev;
-        }
+        });
     }
 
     public static boolean isEnabled(String name) {
@@ -336,119 +302,6 @@ public enum ModuleManager {
         return out;
     }
 
-    /** Each registration owns its own subscription, even if the same listener is registered twice. */
-    public static AutoCloseable addListener(ModuleStateListener listener) {
-        java.util.Objects.requireNonNull(listener);
-        ModuleStateListener registration = listener::onModuleStateChanged;
-        synchronized (listeners) {
-            listeners.add(registration);
-            listenerSnapshot = listeners.toArray(ModuleStateListener[]::new);
-        }
-        return () -> {
-            synchronized (listeners) {
-                if (listeners.remove(registration)) listenerSnapshot = listeners.toArray(ModuleStateListener[]::new);
-            }
-        };
-    }
-
-    public static void notifyListeners(Module module, boolean enabled) {
-        if (suppressToggleNotifications) {
-            return;
-        }
-        ModuleStateListener[] snapshot = listenerSnapshot;
-        for (int i = 0; i < snapshot.length; i++) {
-            try {
-                snapshot[i].onModuleStateChanged(module, enabled);
-            } catch (RuntimeException e) {
-                FailureBoundary.requireRecoverable(e);
-                DebugLog.error("Module state listener failed: {}", e, module.name());
-            }
-        }
-    }
-
-    //   Sound suppression for batched toggles
-    public static boolean isToggleSoundSuppressed() {
-        return suppressToggleSound;
-    }
-
-    private static void setSuppressToggleSound(boolean suppressed) {
-        suppressToggleSound = suppressed;
-    }
-
-    public static boolean isToggleNotificationSuppressed() {
-        return suppressToggleNotifications;
-    }
-
-    /** Runs one lifecycle transition without the ordinary module-toggle sound. */
-    public static void runWithToggleSoundSuppressed(Runnable action) {
-        if (action == null) return;
-        boolean previous = suppressToggleSound;
-        suppressToggleSound = true;
-        try {
-            action.run();
-        } finally {
-            suppressToggleSound = previous;
-        }
-    }
-
-    public static boolean callWithToggleSoundSuppressed(BooleanSupplier action) {
-        if (action == null) return false;
-        boolean previous = suppressToggleSound;
-        suppressToggleSound = true;
-        try {
-            return action.getAsBoolean();
-        } finally {
-            suppressToggleSound = previous;
-        }
-    }
-
-    /**
-     * Runs config profile application without toggle sounds or module-state notifications.
-     */
-    public static void runSilentConfigApply(Runnable action) {
-        if (action == null) return;
-        boolean prevSound = suppressToggleSound;
-        boolean prevNotifications = suppressToggleNotifications;
-        suppressToggleSound = true;
-        suppressToggleNotifications = true;
-        try {
-            action.run();
-        } finally {
-            suppressToggleSound = prevSound;
-            suppressToggleNotifications = prevNotifications;
-        }
-    }
-
-    //   CONFIG ORCHESTRATION
-
-    /**
-     * Loads and applies config for all modules (enabled state + settings).
-     */
-    public static void loadAllModuleConfigs() {
-        Module[] snapshot = modulesSnapshot;
-        DebugLog.config("loadAllModuleConfigs: %d modules", snapshot.length);
-        for (int i = 0; i < snapshot.length; i++) {
-            Module m = snapshot[i];
-            try {
-                DebugLog.config("Loading module config -> %s", m.name());
-                m.loadAndApplyConfig();
-            } catch (RuntimeException e) {
-                FailureIsolation.reportModule(m, "config load", e);
-            }
-        }
-    }
-
-    public static void saveAllModuleConfigs() {
-        Module[] snapshot = modulesSnapshot;
-        for (int i = 0; i < snapshot.length; i++) {
-            Module m = snapshot[i];
-            try {
-                m.saveConfig();
-            } catch (Throwable ignored) {
-            }
-        }
-    }
-
     public static int registeredCount() {
         return modulesSnapshot.length;
     }
@@ -457,27 +310,23 @@ public enum ModuleManager {
         if (context == null) return;
         Module[] snapshot = modulesSnapshot;
         List<String> enabled = new ArrayList<>();
-        int disabled = 0;
-        boolean prevNotifications = suppressToggleNotifications;
-        suppressToggleNotifications = true;
-        try {
+        int[] disabled = new int[1];
+        ModuleStateEvents.runWithoutNotifications(() -> {
             for (Module module : snapshot) {
                 if (module == null) continue;
                 if (module.isEnabled()) {
                     enabled.add(module.name());
                     if (!(module instanceof RuntimeControlModule)) {
                         module.setRuntimeEnabledTransient(false);
-                        disabled++;
+                        disabled[0]++;
                     }
                 }
             }
-        } finally {
-            suppressToggleNotifications = prevNotifications;
-        }
+        });
         if (!context.jarReplacement()) {
             softPanicEnabledModules = enabled;
         }
-        context.increment("modules_disabled", disabled);
+        context.increment("modules_disabled", disabled[0]);
         if (context.jarReplacement()) {
             releaseRuntimeReferences(context);
         }
@@ -494,18 +343,14 @@ public enum ModuleManager {
                 enabledNames.add(normalizeName(name));
             }
         }
-        boolean prevNotifications = suppressToggleNotifications;
-        suppressToggleNotifications = true;
-        try {
+        ModuleStateEvents.runWithoutNotifications(() -> {
             for (Module module : modulesSnapshot) {
                 if (module == null || module instanceof RuntimeControlModule) continue;
                 if (enabledNames.contains(normalizeName(module.name()))) {
                     module.setRuntimeEnabledTransient(true);
                 }
             }
-        } finally {
-            suppressToggleNotifications = prevNotifications;
-        }
+        });
     }
 
     private static void releaseRuntimeReferences(RuntimeShutdownContext context) {
@@ -518,10 +363,6 @@ public enum ModuleManager {
         modules.clear();
         byId.clear();
         byType.clear();
-        synchronized (listeners) {
-            listeners.clear();
-            listenerSnapshot = new ModuleStateListener[0];
-        }
         modulesSnapshot = new Module[0];
         registrationRevision++;
         context.increment("module_references_released", moduleCount);

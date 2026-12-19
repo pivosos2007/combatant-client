@@ -8,6 +8,7 @@
 package combatant.client.features.module.modules.combat;
 import combatant.client.config.SettingId;
 import combatant.client.config.CommonSetting;
+import combatant.client.config.model.Reason;
 
 import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.util.target.hud.TargetHudStatus;
@@ -179,11 +180,11 @@ public class AutoBed extends Module implements WorldRenderContributions.PostEffe
     private String disabledReason;
 
     @Override
-    protected String getUnavailableReason() {
+    protected Reason getUnavailabilityReason() {
         if (mc != null && mc.level != null && !isExplosiveBedDimension(mc.level)) {
-            return "Nether/End only";
+            return Reason.of("combatant.error.module.autobed.nether_end_only");
         }
-        return "";
+        return null;
     }
 
     @Override

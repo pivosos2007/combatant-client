@@ -13,7 +13,7 @@ import combatant.client.features.command.ClientCommand;
 import combatant.client.features.command.CommandContext;
 import combatant.client.features.command.CommandInfo;
 import combatant.client.features.command.CommandOutput;
-import combatant.client.features.module.ModuleManager;
+import combatant.client.features.module.ModulePersistence;
 
 import java.util.List;
 import java.util.Locale;
@@ -30,13 +30,13 @@ public final class ConfigCommand implements ClientCommand {
         String action = ctx.arg(0) == null ? "save" : ctx.arg(0).toLowerCase(Locale.ROOT);
         switch (action) {
             case "save" -> {
-                ModuleManager.saveAllModuleConfigs();
+                ModulePersistence.saveAll();
                 ConfigSerializer.saveAll();
                 CommandOutput.success("Client config saved.");
             }
             case "load", "reload" -> {
                 ConfigSerializer.loadAll();
-                ModuleManager.loadAllModuleConfigs();
+                ModulePersistence.loadAll();
                 CommandOutput.success("Client config reloaded.");
             }
             case "path", "folder" -> CommandOutput.send("Config directory: " + ConfigPaths.root().toAbsolutePath());

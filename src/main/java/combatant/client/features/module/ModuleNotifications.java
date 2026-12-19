@@ -20,10 +20,12 @@ public final class ModuleNotifications implements ClientServiceProvider {
 
     @Override
     public void start(OwnerScope owner) {
-        owner.own(ModuleManager.addListener((module, enabled) -> {
+        owner.own(ModuleStateEvents.addListener((module, enabled) -> {
             if (!owner.isActive()) return;
             if (!module.isShownInModuleList()) return;
-            NotificationMessage.Kind kind = ModuleManager.isToggleSoundSuppressed() ? NotificationMessage.Kind.SILENT_MODULE_STATE : NotificationMessage.Kind.MODULE_STATE;
+            NotificationMessage.Kind kind = ModuleStateEvents.isToggleSoundSuppressed()
+                    ? NotificationMessage.Kind.SILENT_MODULE_STATE
+                    : NotificationMessage.Kind.MODULE_STATE;
             NotificationMessage message = NotificationMessage.state(module.getClass(), kind, module.getDisplayName(), enabled);
             NotificationChannels.publish(ClientNotificationChannel.class, message);
         }));

@@ -3745,6 +3745,8 @@
   "combatant.error.dev.none": "нет",
   "combatant.error.dev.action.reset": "Сбросить тестовое состояние",
   "combatant.error.module.blocked": "Модуль сломался. Откройте настройки для просмотра ошибки и повторного запуска.",
+  "combatant.error.module.availability_failed": "Проверка доступности модуля завершилась ошибкой.",
+  "combatant.error.module.autobed.nether_end_only": "Только Нижний мир/Энд",
   "combatant.error.phase.config_load": "Загрузка конфигурации",
   "combatant.error.phase.runtime_control": "Управление модулем",
   "combatant.error.phase.extension": "Выполнение расширения",

@@ -13,14 +13,11 @@ import combatant.client.config.model.MutationResult;
 import combatant.client.config.model.Reason;
 import combatant.client.config.values.*;
 import combatant.client.input.CombatantInput;
-import combatant.client.runtime.RuntimeGate;
 import combatant.client.runtime.error.ErrorHandler;
 import combatant.client.runtime.error.FailureIsolation;
-import combatant.client.util.logging.DebugLog;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.util.*;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.locale.Language;
 
@@ -49,11 +46,7 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
     protected final ActionBind toggleBind;
     private final List<ActionBind> actionBinds = new ArrayList<>();
     private final List<ActionBind> ownedActionBinds = new ArrayList<>();
-    private volatile boolean enabled;
-    private boolean failureCleanupAttempted;
-    private boolean failureCleanupInProgress;
-    private boolean transitionInProgress;
-    private ModuleActivationSource activationSource = ModuleActivationSource.NONE;
+    private final ModuleLifecycle lifecycle;
 
     protected Module() {
         ModuleInfo info = getClass().getAnnotation(ModuleInfo.class);
@@ -68,6 +61,7 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         this.category = info.category();
         this.subcategory = info.subcategory();
         this.subcategoryId = info.subcategoryId() == null ? "" : info.subcategoryId().trim();
+        this.lifecycle = new ModuleLifecycle(this);
         this.enabledValue = new BooleanValue("enabled", info.enabledByDefault());
         this.enabledValue.attachOwner(this);
         this.activationSourceValue.attachOwner(this);
@@ -147,11 +141,6 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
             previous = c;
         }
         return out.toString();
-    }
-
-    private static ModuleActivationSource normalizeActivationSource(boolean state, ModuleActivationSource source) {
-        if (!state) return ModuleActivationSource.NONE;
-        return source == null || source == ModuleActivationSource.NONE ? ModuleActivationSource.INTERNAL : source;
     }
 
     /**
@@ -430,7 +419,7 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         return toggleBind;
     }
 
-    private void discardPendingActions() {
+    void discardPendingActions() {
         for (ActionBind bind : ownedActionBinds) {
             bind.discardPending();
         }
@@ -469,25 +458,44 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
     }
 
     public boolean isEnabled() {
-        return enabled && ErrorHandler.canRun(this);
+        return lifecycle.isEnabled() && ErrorHandler.canRun(this);
     }
 
-    protected String getUnavailableReason() {
-        return "";
+    boolean configuredEnabled() {
+        return enabledValue.get();
+    }
+
+    ModuleActivationSource configuredActivationSource() {
+        return activationSourceValue.get();
+    }
+
+    void persistEnabledState(boolean enabled, ModuleActivationSource source) {
+        enabledValue.set(enabled);
+        activationSourceValue.set(source);
+    }
+
+    void applyLoadedActivation(boolean configuredEnabled, ModuleActivationSource configuredSource) {
+        lifecycle.applyLoadedActivation(configuredEnabled, configuredSource);
+    }
+
+    /** Typed unavailability reason, or null while the feature may activate. */
+    protected Reason getUnavailabilityReason() {
+        return null;
     }
 
     public final boolean isAvailable() {
-        return getAvailabilityReason().isEmpty() && ErrorHandler.canRun(this);
+        return availabilityReason() == null && ErrorHandler.canRun(this);
     }
 
-    public final String getAvailabilityReason() {
-        if (ErrorHandler.blocked(this)) return I18n.get("combatant.error.module.blocked");
+    /** Current typed availability refusal, or null when available. */
+    public final Reason availabilityReason() {
+        if (ErrorHandler.blocked(this)) return Reason.of("combatant.error.module.blocked");
         try {
-            String reason = getUnavailableReason();
-            return reason == null ? "" : reason.trim();
+            Reason reason = getUnavailabilityReason();
+            return reason == null || reason.code().isBlank() ? null : reason;
         } catch (RuntimeException e) {
             FailureIsolation.reportModule(this, "availability", e);
-            return "Module failed.";
+            return Reason.of("combatant.error.module.availability_failed");
         }
     }
 
@@ -496,11 +504,11 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
     }
 
     public ModuleActivationSource getActivationSource() {
-        return activationSource;
+        return lifecycle.activationSource();
     }
 
     public boolean isEnabledFromKeybind() {
-        return isEnabled() && activationSource == ModuleActivationSource.KEYBIND;
+        return isEnabled() && lifecycle.activationSource() == ModuleActivationSource.KEYBIND;
     }
 
     public String name() {
@@ -574,144 +582,32 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
     }
 
     public final MutationResult toggle() {
-        return toggle(ModuleActivationSource.MANUAL);
+        return lifecycle.toggle(ModuleActivationSource.MANUAL);
     }
 
     public final MutationResult toggle(ModuleActivationSource source) {
-        return setEnabled(!enabled, source);
+        return lifecycle.toggle(source);
     }
 
     public final MutationResult setEnabled(boolean state, ModuleActivationSource source) {
-        return transition(state, source, true);
-    }
-
-    private MutationResult transition(boolean state, ModuleActivationSource source, boolean persist) {
-        Minecraft mc = Minecraft.getInstance();
-        if (mc != null && !mc.isSameThread()) {
-            return MutationResult.prohibited(Reason.of("module.transition_off_thread"));
-        }
-        if (state && !ErrorHandler.canRun(this)) {
-            return MutationResult.prohibited(Reason.of("module.blocked"));
-        }
-        if (persist && state && !RuntimeGate.canRunModules() && !(this instanceof RuntimeControlModule)) {
-            return MutationResult.prohibited(Reason.of("module.runtime_unavailable"));
-        }
-        ModuleActivationSource normalized = normalizeActivationSource(state, source);
-        if (enabled == state) {
-            if (!persist) return MutationResult.unchanged();
-            if (!state) discardPendingActions();
-            if (activationSource == normalized
-                    && enabledValue.get() == enabled
-                    && activationSourceValue.get() == activationSource) {
-                return MutationResult.unchanged();
-            }
-            activationSource = normalized;
-            enabledValue.set(enabled);
-            activationSourceValue.set(activationSource);
-            saveConfig();
-            return MutationResult.applied();
-        }
-        if (transitionInProgress) {
-            return MutationResult.prohibited(Reason.of("module.transition_reentrant"));
-        }
-        transitionInProgress = true;
-        ModuleActivationSource previousSource = activationSource;
-        try {
-            if (state) {
-                if (!ModuleExtensionManager.beforeEnable(this)) {
-                    return MutationResult.prohibited(Reason.of("module.enable_vetoed"));
-                }
-            } else {
-                if (!ModuleExtensionManager.beforeDisable(this)) {
-                    return MutationResult.prohibited(Reason.of("module.disable_vetoed"));
-                }
-            }
-            discardPendingActions();
-            enabled = state;
-            if (persist) activationSource = normalized;
-            if (state) {
-                failureCleanupAttempted = false;
-                onEnable();
-                if (!ErrorHandler.canRun(this)) {
-                    enabled = false;
-                    activationSource = previousSource;
-                    return MutationResult.failed(Reason.of("module.enable_failed"), currentIncidentId());
-                }
-                ModuleExtensionManager.afterEnable(this);
-            } else {
-                failureCleanupAttempted = true;
-                onDisable();
-                ModuleExtensionManager.afterDisable(this);
-            }
-        } catch (RuntimeException e) {
-            if (state) {
-                enabled = false;
-                activationSource = previousSource;
-                FailureIsolation.reportModule(this, "enable", e, false);
-                return MutationResult.failed(Reason.of("module.lifecycle_failed", "enable"), currentIncidentId());
-            }
-            enabled = false;
-            FailureIsolation.reportModule(this, "disable", e, true);
-            return MutationResult.failed(Reason.of("module.disable_cleanup_failed"), currentIncidentId());
-        } finally {
-            transitionInProgress = false;
-        }
-        if (!ErrorHandler.canRun(this)) {
-            if (state) {
-                enabled = false;
-                activationSource = previousSource;
-            }
-            return MutationResult.failed(Reason.of("module.transition_failed"), currentIncidentId());
-        }
-        ModuleManager.notifyListeners(this, enabled);
-        if (persist) {
-            enabledValue.set(enabled);
-            activationSourceValue.set(activationSource);
-            saveConfig();
-        }
-        return MutationResult.applied();
-    }
-
-    private String currentIncidentId() {
-        var failure = ErrorHandler.failure(this);
-        return failure == null ? null : String.valueOf(failure.id());
+        return lifecycle.setEnabled(state, source);
     }
 
     /** Internal lifecycle state, not the public error-gated enabled state. */
-    public final boolean isLifecycleEnabled() { return enabled; }
+    public final boolean isLifecycleEnabled() { return lifecycle.isEnabled(); }
 
     /** Fault cleanup bypasses extension vetoes and never persists an involuntary disable. */
     public final void quarantineAfterFailure() {
-        if (failureCleanupInProgress) return;
-        boolean wasEnabled = enabled;
-        discardPendingActions();
-        enabled = false;
-        activationSource = ModuleActivationSource.NONE;
-        if (!wasEnabled || failureCleanupAttempted) {
-            if (wasEnabled) ModuleManager.notifyListeners(this, false);
-            return;
-        }
-        failureCleanupAttempted = true;
-        failureCleanupInProgress = true;
-        try {
-            onDisable();
-            ModuleExtensionManager.afterDisable(this);
-        } finally {
-            failureCleanupInProgress = false;
-            ModuleManager.notifyListeners(this, false);
-        }
+        lifecycle.quarantineAfterFailure();
     }
 
     /** Called only by ErrorHandler during an explicit, client-thread recovery transaction. */
     public final boolean recoverAfterFailure() {
-        if (!ErrorHandler.isRecovering(this)) return false;
-        if (enabled) return true;
-        setRuntimeEnabledTransient(true);
-        return enabled && ErrorHandler.canRun(this);
+        return lifecycle.recoverAfterFailure();
     }
 
     final MutationResult setRuntimeEnabledTransient(boolean state) {
-        return transition(state, ModuleActivationSource.NONE, false);
+        return lifecycle.setRuntimeEnabledTransient(state);
     }
 
     public void onTick() {
@@ -756,84 +652,7 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         return value != null && value.owner() == this;
     }
 
-    /** Applies settings stored in the older map-based configuration representation. */
-    public void applyLegacySettings(Object json) {
-        if (json == null) return;
-        ensureDeclarationsScanned();
-
-        if (json instanceof de.marhali.json5.Json5Object obj) {
-            for (var e : obj.asMap().entrySet()) {
-                applySetting(e.getKey(), e.getValue());
-            }
-        } else if (json instanceof Map<?, ?> map) {
-            for (var e : map.entrySet()) {
-                if (e.getKey() instanceof String k) {
-                    applySetting(k, e.getValue());
-                }
-            }
-        }
-    }
-
-    private void applySetting(String id, Object data) {
-        if (id == null) return;
-        if (SETTING_SHOW_IN_MODULE_LIST.equals(id) || LEGACY_SETTING_SHOW_IN_ACTIVE_MODULES.equals(id)) {
-            moduleListVisibleValue.fromJson(data);
-            return;
-        }
-        if (legacyRowId("bind").equals(id)) {
-            toggleBind.value().fromJson(data);
-            return;
-        }
-        for (SettingDef def : declaredSettingDefs) {
-            ConfigValue<?> value = def.value();
-            if (value == null) continue;
-            if (value instanceof OptionGroupValue group) {
-                for (OptionGroupValue.OptionSection section : group.sections()) {
-                    String rowId = section.key().isEmpty() ? def.id() : def.id() + "_" + section.key();
-                    if (legacyRowId(rowId).equals(id)) {
-                        value.fromJson(data);
-                        return;
-                    }
-                }
-                continue;
-            }
-            if (legacyRowId(def.id()).equals(id)) {
-                value.fromJson(data);
-                return;
-            }
-        }
-    }
-
-    private static String legacyRowId(String id) {
-        return id == null ? "" : id.toLowerCase(Locale.ROOT).replace(" ", "_");
-    }
-
-    public void applyConfiguredEnabledState() {
-        setEnabled(enabledValue.get(), activationSourceValue.get());
-    }
-
-    // Helpers for ModuleManager orchestration
-    public void loadAndApplyConfig() {
-        try {
-            DebugLog.config("Module config load -> %s", name());
-            ConfigSerializer.load(this);
-        } catch (RuntimeException e) {
-            FailureIsolation.reportModule(this, "config load", e);
-            return;
-        }
-        if (!ErrorHandler.canRun(this)) return;
-        boolean configuredEnabled = enabledValue.get();
-        ModuleActivationSource configuredSource = activationSourceValue.get();
-        enabled = false;
-        activationSource = ModuleActivationSource.NONE;
-        setRuntimeEnabledTransient(configuredEnabled);
-        if (enabled) activationSource = normalizeActivationSource(true, configuredSource);
-    }
-
     public void saveConfig() {
-        try {
-            ConfigSerializer.requestSave(this);
-        } catch (Throwable ignored) {
-        }
+        ModulePersistence.save(this);
     }
 }

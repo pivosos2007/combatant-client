@@ -10,6 +10,7 @@ import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanGroupValue;
 
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import combatant.client.config.LegacyConfigMigration;
 import combatant.client.config.SettingDef;
 import combatant.client.config.model.LoadResult;
 import combatant.client.config.values.BooleanValue;
@@ -60,7 +61,7 @@ import net.minecraft.world.phys.Vec3;
 
 @ModuleInfo(id = "killeffect", displayName = "KillEffect", category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.COSMETIC,
         description = "module.killeffect.description")
-public class KillEffect extends Module implements PostProcessPass, WorldRenderContributions.PostEffects, WorldRenderContributions.Contributor, PostProcessManager.Owner {
+public class KillEffect extends Module implements PostProcessPass, WorldRenderContributions.PostEffects, WorldRenderContributions.Contributor, PostProcessManager.Owner, LegacyConfigMigration {
     private static final BooleanGroupValue.Member OPTION_SPIKES = BooleanGroupValue.Member.of("spikes", true);
     private static final BooleanGroupValue.Member OPTION_SATURATION = BooleanGroupValue.Member.of("saturation", false);
     private static final BooleanGroupValue.Member OPTION_ZOOM = BooleanGroupValue.Member.of("zoom", false);
@@ -145,8 +146,7 @@ public class KillEffect extends Module implements PostProcessPass, WorldRenderCo
     }
 
     @Override
-    public void applyLegacySettings(Object json) {
-        super.applyLegacySettings(json);
+    public void migrateLegacyConfig(Object json) {
         if (json instanceof Map<?, ?> legacy && !legacy.containsKey("effects")
                 && legacy.get("kill_blur") instanceof Boolean blur) effects.set(OPTION_BLUR, blur);
     }

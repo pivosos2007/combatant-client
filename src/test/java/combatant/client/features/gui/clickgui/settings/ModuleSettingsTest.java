@@ -20,6 +20,7 @@ import combatant.client.config.values.PickerMode;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
+import combatant.client.features.module.ModulePersistence;
 import combatant.client.features.module.RuntimeControlModule;
 import combatant.client.runtime.error.FailureIsolation;
 import org.junit.jupiter.api.Test;
@@ -162,7 +163,7 @@ final class ModuleSettingsTest {
     void legacyMapMigrationUsesSemanticModelValuesWithoutPresentationRows() {
         PresentationModule module = new PresentationModule();
         try {
-            module.applyLegacySettings(Map.of(
+            ModulePersistence.applyLegacySettings(module, Map.of(
                     "flag", true,
                     "bind", "R",
                     "probe_action", "V"

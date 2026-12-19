@@ -9,6 +9,7 @@ import combatant.client.config.model.SettingFailure;
 import combatant.client.config.values.ConfigValue;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleManager;
+import combatant.client.features.module.ModuleStateEvents;
 import combatant.client.features.module.sound.ModuleLifecycleSound;
 import combatant.client.runtime.RuntimeGate;
 import combatant.client.runtime.error.FailureRegistry.Failure;
@@ -62,7 +63,7 @@ public final class FailureIsolation {
         if (current == null || current.id() != incident) return;
         try {
             // Even a failed onDisable must finish the non-callback portion of quarantine.
-            ModuleManager.runWithToggleSoundSuppressed(module::quarantineAfterFailure);
+            ModuleStateEvents.runWithToggleSoundSuppressed(module::quarantineAfterFailure);
             synchronized (CLEANUP) {
                 CleanupRecord record = CLEANUP.get(module);
                 if (record != null && record.incident() == incident)
@@ -109,10 +110,10 @@ public final class FailureIsolation {
         if (mc == null || !mc.isSameThread() || !RuntimeGate.canRunModules()) return false;
         if (ErrorHandler.beginRecovery(module) == null) return false;
         try (AutoCloseable scope = ErrorHandler.recoveryScope(module)) {
-            boolean ready = ModuleManager.callWithToggleSoundSuppressed(module::recoverAfterFailure);
+            boolean ready = ModuleStateEvents.callWithToggleSoundSuppressed(module::recoverAfterFailure);
             if (ready && module.isEnabled() && ErrorHandler.failure(module) != null
                     && ErrorHandler.failure(module).state() == State.RECOVERING) {
-                ModuleManager.runWithToggleSoundSuppressed(() -> module.setEnabled(true));
+                ModuleStateEvents.runWithToggleSoundSuppressed(() -> module.setEnabled(true));
                 ready = module.isEnabled() && ErrorHandler.failure(module) != null
                         && ErrorHandler.failure(module).state() == State.RECOVERING;
             } else ready = false;
@@ -125,7 +126,7 @@ public final class FailureIsolation {
             if (current != null && current.state() == State.RECOVERING) {
                 ErrorHandler.recoveryFailed(module);
                 // A vetoed enable has no active resources; quarantine performs the state reset.
-                try { ModuleManager.runWithToggleSoundSuppressed(module::quarantineAfterFailure); }
+                try { ModuleStateEvents.runWithToggleSoundSuppressed(module::quarantineAfterFailure); }
                 catch (RuntimeException e) { reportModule(module, "recovery cleanup", e, true); }
             }
             return false;
