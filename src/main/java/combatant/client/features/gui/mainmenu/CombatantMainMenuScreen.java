@@ -37,7 +37,6 @@ import combatant.client.render.engine.renderer.ui.runtime.style.UiStyle;
 import combatant.client.render.engine.svg.SvgRenderOptions;
 import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.TextRenderer;
-import combatant.client.render.engine.ui.geometry.UiShape;
 import combatant.client.render.engine.ui.geometry.impl.UiPrimitive;
 import combatant.client.render.engine.ui.material.LiquidGlassPreset;
 import combatant.client.render.engine.ui.material.UiLiquidGlassMaterial;
@@ -447,8 +446,7 @@ public final class CombatantMainMenuScreen extends Screen {
                                 withAlpha(0xFFFFFFFF, Math.round(opacity * (22f + 12f * response))),
                                 withAlpha(0xFFFFFFFF, 0), 90f, 0f))
                         .style(UiStroke.of(0.42f * u), false)
-                        .clip(UiShape.rect(g.opening().bounds().x(), g.opening().bounds().y(),
-                                g.opening().bounds().width(), g.opening().bounds().height() * .46f)));
+                        .clip(g.openingHighlightClip()));
             } finally {
                 polygonComponent.clip(null);
             }
@@ -467,16 +465,13 @@ public final class CombatantMainMenuScreen extends Screen {
 
         if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
         int stripTop = HudRenderUtil.mixColor(accent, 0xFFFFFFFF, .16f + hover * .28f);
-        // TODO: Fix the reported clipping regression after the hover animation settles:
-        // the left accent strip extends across the button and shrinks to roughly one-third height.
-        // The cause is unconfirmed; trace the clip state through deferred submission and native lowering.
         try {
             commands.submit(polygonComponent.set(g.housing(), UiPaint.linear(
                             withAlpha(stripTop, Math.round(opacity * (193f + hover * 62f))),
                             withAlpha(HudRenderUtil.mixColor(accent, 0xFF141820, .25f),
                                     Math.round(opacity * (155f + hover * 100f))), 90f, 0f))
                     .style(UiStroke.NONE, true)
-                    .clip(UiShape.rect(x - 3f * u, y - 3f * u, g.stripWidth() + 3f * u, h + 6f * u)));
+                    .clip(g.accentStripClip()));
         } finally {
             polygonComponent.clip(null);
         }
