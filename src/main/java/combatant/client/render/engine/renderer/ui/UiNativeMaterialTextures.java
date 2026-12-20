@@ -18,8 +18,10 @@ import combatant.client.render.engine.rhi.resource.RenderResourceManager;
 import combatant.client.render.engine.rhi.shader.SampledTextureBinding;
 import combatant.client.render.engine.shader.UiShaderMaterialContract;
 import combatant.client.render.engine.ui.material.UiMaterialTextureInput;
+import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 
 /** Temporary presentation-frame ownership only; successfully transferred pins follow the
  * existing RHI retirement fence. No GPU handle is retained by a material instance or batch. */
@@ -29,17 +31,28 @@ final class UiNativeMaterialTextures implements AutoCloseable {
     private final RenderResourceManager resources;
     private final long frame;
     private final UiSubmissionPins ownership = new UiSubmissionPins();
+    private final @Nullable BooleanSupplier recordingAuthority;
+    private List<UiMaterialTextureInput> inputs = List.of();
+    private GpuTextureView color, replay;
     private UiAssetTextureAccess documentAccess;
     private UiAssetRegistry documentRegistry;
 
     UiNativeMaterialTextures(CombatantRhi rhi) {
+        this(rhi, null);
+    }
+
+    /** Test seam for headless recording; production uses the live render-thread frame contract. */
+    UiNativeMaterialTextures(CombatantRhi rhi, @Nullable BooleanSupplier recordingAuthority) {
         resources = rhi.resources();
         frame = resources.frameId();
+        this.recordingAuthority = recordingAuthority;
     }
 
     private boolean currentFrame() {
+        if (resources.frameId() != frame) return false;
+        if (recordingAuthority != null) return recordingAuthority.getAsBoolean();
         return RenderSystem.isOnRenderThread() && CombatantRenderSystem.lifecycle() == FrameLifecycle.RECORDING
-                && CombatantRenderSystem.resources() == resources && resources.frameId() == frame;
+                && CombatantRenderSystem.resources() == resources;
     }
 
     /** All named inputs of one material must be bound by the same document access. */
@@ -62,10 +75,15 @@ final class UiNativeMaterialTextures implements AutoCloseable {
 
     boolean acquire(List<UiMaterialTextureInput> inputs, GpuTextureView color, GpuTextureView replay) {
         if (!currentFrame() || !sameDocument(inputs)) return false;
+        if (!pins.isEmpty()) throw new IllegalStateException("Material textures already acquired");
+        this.inputs = List.copyOf(inputs);
+        this.color = color;
+        this.replay = replay;
         if (!inputs.isEmpty()) {
             documentAccess = inputs.getFirst().access();
             documentRegistry = inputs.getFirst().registry();
         }
+        if (color == null) return false;
         // Preflight the complete binding set before invoking any provider acquisition.
         for (int i = 0; i < inputs.size(); i++) {
             if (!currentAuthority()) return false;
@@ -102,10 +120,29 @@ final class UiNativeMaterialTextures implements AutoCloseable {
 
     List<SampledTextureBinding> bindings() { return List.copyOf(bindings); }
 
-    void transfer() {
-        if (!currentAuthority()) throw new IllegalStateException("Material texture document or frame changed before submission");
+    private boolean bindingsCurrent() {
+        if (!currentAuthority() || inputs.size() != pins.size() || pins.size() != bindings.size()) return false;
+        if (!inputs.isEmpty() && (documentAccess == null || documentRegistry == null)) return false;
+        for (int i = 0; i < pins.size(); i++) {
+            var input = inputs.get(i);
+            var lease = pins.get(i);
+            var binding = bindings.get(i);
+            if (input.access() != documentAccess || input.registry() != documentRegistry
+                    || lease.resources() != resources || !input.expected().equals(lease.reference())
+                    || !valid(input, lease, color, replay)
+                    || lease.view() != binding.texture()
+                    || UiAssetTextureAccess.colorSampler(lease, input.expected().sampling()) != binding.sampler())
+                return false;
+        }
+        return currentAuthority();
+    }
+
+    /** Revalidates all acquired leases before handing pins to the presentation fence. */
+    boolean transfer() {
+        if (!bindingsCurrent()) return false;
         if (!ownership.transferTo(resources))
             throw new IllegalStateException("Material texture pins belong to another resource manager");
+        return true;
     }
 
     @Override public void close() {
@@ -113,6 +150,9 @@ final class UiNativeMaterialTextures implements AutoCloseable {
         finally {
             pins.clear();
             bindings.clear();
+            inputs = List.of();
+            color = null;
+            replay = null;
             documentAccess = null;
             documentRegistry = null;
         }

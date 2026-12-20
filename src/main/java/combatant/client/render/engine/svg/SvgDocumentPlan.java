@@ -117,6 +117,7 @@ final class SvgDocumentPlan {
     @Nullable UiCompositeGroup group(float wholeOpacity, double x, double y, double width, double height,
                                      List<UiSpatialEffect> spatial, @Nullable UiBloom bloom,
                                      @Nullable UiContentBlur contentBlur) {
+        if (!Double.isFinite(x) || !Double.isFinite(y) || !(width > 0.0) || !(height > 0.0)) return null;
         float opacity = clamp01(root.opacity() * clamp01(wholeOpacity));
         if (opacity <= 0f || root.children().isEmpty()) return null;
         var entries = entries(root.children(), x, y, width, height);
