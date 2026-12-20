@@ -7,15 +7,29 @@
 
 import type { UiMaterialMetadata, UiMaterialParameterMetadata, UiModifier } from './ui.js';
 
-type UiMaterialValue<P extends UiMaterialParameterMetadata> = P extends { kind: 'bool' } ? boolean
-  : P extends { kind: 'argb' } ? number | `#${string}` : number;
+/** Authored value accepted for one metadata parameter kind. ARGB accepts a #RRGGBB/#AARRGGBB
+ * string or packed integer; int accepts a signed 32-bit integer without fractional parts;
+ * vector kinds require the exact readonly tuple length. Runtime validation enforces ranges. */
+export type UiMaterialValue<P extends UiMaterialParameterMetadata> = P extends { kind: 'bool' } ? boolean
+  : P extends { kind: 'argb' } ? number | `#${string}`
+  : P extends { kind: 'vec2' } ? readonly [number, number]
+  : P extends { kind: 'vec3' } ? readonly [number, number, number]
+  : P extends { kind: 'vec4' } ? readonly [number, number, number, number]
+  : number;
 /** Names and value kinds come from the supplied native metadata, not a JS family table. */
 export type UiMaterialOverrides<M extends UiMaterialMetadata> = Readonly<{
   [P in M['parameters'][number] as P['name']]?: UiMaterialValue<P>;
 }>;
-type UiMaterialResolvedValue<P extends UiMaterialParameterMetadata> = P extends { kind: 'bool' } ? boolean : number;
-/** Sparse native values: float parameters are binary32 numbers, ARGB parameters
- * are signed 32-bit numbers, and boolean parameters remain boolean. */
+/** Detached normalized value: boolean remains boolean, ARGB/int are signed numbers (ARGB
+ * was normalized from an optional string), floats are binary32 numbers, and vectors are
+ * frozen exact-length readonly tuples of binary32 components. */
+export type UiMaterialResolvedValue<P extends UiMaterialParameterMetadata> = P extends { kind: 'bool' } ? boolean
+  : P extends { kind: 'vec2' } ? readonly [number, number]
+  : P extends { kind: 'vec3' } ? readonly [number, number, number]
+  : P extends { kind: 'vec4' } ? readonly [number, number, number, number]
+  : number;
+/** Sparse native values: float/int/ARGB parameters are numbers, boolean remains boolean,
+ * and vectors are immutable exact-length tuples whose components satisfy the declared range. */
 export type UiMaterialResolvedOverrides<M extends UiMaterialMetadata> = Readonly<{
   [P in M['parameters'][number] as P['name']]?: UiMaterialResolvedValue<P>;
 }>;

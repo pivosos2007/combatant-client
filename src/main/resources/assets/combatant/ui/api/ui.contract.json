@@ -547,6 +547,57 @@
       "units": [
         "VALUE"
       ]
+    },
+    "int": {
+      "valueType": "number",
+      "range": true,
+      "units": [
+        "SCALAR",
+        "FRACTION",
+        "LOGICAL_PX",
+        "DEGREES",
+        "NANOMETRES",
+        "VALUE"
+      ]
+    },
+    "vec2": {
+      "valueType": "number",
+      "range": true,
+      "units": [
+        "SCALAR",
+        "FRACTION",
+        "LOGICAL_PX",
+        "DEGREES",
+        "NANOMETRES",
+        "ARGB",
+        "VALUE"
+      ]
+    },
+    "vec3": {
+      "valueType": "number",
+      "range": true,
+      "units": [
+        "SCALAR",
+        "FRACTION",
+        "LOGICAL_PX",
+        "DEGREES",
+        "NANOMETRES",
+        "ARGB",
+        "VALUE"
+      ]
+    },
+    "vec4": {
+      "valueType": "number",
+      "range": true,
+      "units": [
+        "SCALAR",
+        "FRACTION",
+        "LOGICAL_PX",
+        "DEGREES",
+        "NANOMETRES",
+        "ARGB",
+        "VALUE"
+      ]
     }
   },
   "materialLightingSources": [

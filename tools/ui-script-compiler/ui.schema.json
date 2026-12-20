@@ -1066,7 +1066,11 @@
   "materialParameterKinds": {
     "float": {"valueType": "number", "range": true, "units": ["SCALAR", "FRACTION", "LOGICAL_PX", "DEGREES", "NANOMETRES"]},
     "argb": {"valueType": "number", "range": false, "units": ["ARGB"]},
-    "bool": {"valueType": "boolean", "range": false, "units": ["VALUE"]}
+    "bool": {"valueType": "boolean", "range": false, "units": ["VALUE"]},
+    "int": {"valueType": "number", "range": true, "units": ["SCALAR", "FRACTION", "LOGICAL_PX", "DEGREES", "NANOMETRES", "VALUE"]},
+    "vec2": {"valueType": "number", "range": true, "units": ["SCALAR", "FRACTION", "LOGICAL_PX", "DEGREES", "NANOMETRES", "ARGB", "VALUE"]},
+    "vec3": {"valueType": "number", "range": true, "units": ["SCALAR", "FRACTION", "LOGICAL_PX", "DEGREES", "NANOMETRES", "ARGB", "VALUE"]},
+    "vec4": {"valueType": "number", "range": true, "units": ["SCALAR", "FRACTION", "LOGICAL_PX", "DEGREES", "NANOMETRES", "ARGB", "VALUE"]}
   },
   "materialLightingSources": ["NONE", "CAPTURED_SCENE", "CURRENT_TARGET"],
   "surfaceMaterials": {
