@@ -18,6 +18,7 @@ import combatant.client.render.engine.rhi.pipeline.RenderPipelineRegistry;
 import combatant.client.render.engine.rhi.pipeline.RenderPipelineSpec;
 import combatant.client.render.engine.rhi.pipeline.PipelineDomain;
 import combatant.client.render.engine.rhi.resource.ReadOnlyTableArena;
+import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
 import combatant.client.render.engine.rhi.shader.AdvancedShaderBackend;
 
 import java.util.ArrayList;
@@ -67,6 +68,8 @@ public final class RhiDrawCommand implements RhiGraphicsCommand {
     public final List<RhiSamplerBinding> samplers;
     private final List<ReadOnlyTableArena.Slice> tableLeases;
     public final boolean uiUnderlayReplay;
+    /** Optional native per-command scissor in target-local top-left pixel coordinates. */
+    public final @Nullable NativeDrawScissor scissor;
 
     private RhiDrawCommand(Builder b, List<RhiColorAttachment> colors) {
         this.label = b.label;
@@ -85,6 +88,7 @@ public final class RhiDrawCommand implements RhiGraphicsCommand {
         this.samplers = b.samplers == null ? List.of() : List.copyOf(b.samplers);
         this.tableLeases = b.tableLeases == null ? List.of() : List.copyOf(b.tableLeases);
         this.uiUnderlayReplay = b.uiUnderlayReplay;
+        this.scissor = b.scissor;
     }
 
     @Override public GpuMeshHandle mesh() { return mesh; }
@@ -147,10 +151,35 @@ public final class RhiDrawCommand implements RhiGraphicsCommand {
                 .instanceCount(instanceCount)
                 .transform(transform)
                 .lineWidth(lineWidth)
-                .uiUnderlayReplay(true);
+                .uiUnderlayReplay(true)
+                .scissor(scissor);
         for (RhiUniformBinding uniform : uniforms) copy.uniform(uniform.name(), uniform.slice());
         for (RhiSamplerBinding sampler : samplers) copy.sampler(sampler.name(), sampler.view(), sampler.sampler());
         if (!tableLeases.isEmpty()) copy.tableLeases = tableLeases;
+        return copy.build();
+    }
+
+    /** Returns an equivalent draw with an explicit native per-command scissor. */
+    public RhiDrawCommand withScissor(@Nullable NativeDrawScissor scissor) {
+        if (java.util.Objects.equals(this.scissor, scissor)) return this;
+        Builder copy = builder(label).pipeline(pipeline).pipelineSpec(pipelineSpec)
+                .instanceCount(instanceCount).transform(transform).lineWidth(lineWidth)
+                .uiUnderlayReplay(uiUnderlayReplay).scissor(scissor);
+        for (int i = 0; i < colorAttachments.size(); i++) {
+            RhiColorAttachment attachment = colorAttachments.get(i);
+            if (attachment.isUnused()) {
+                copy.unusedColorAttachment(i);
+            } else {
+                copy.colorAttachment(i, attachment.view());
+                if (attachment.clearColor().isPresent()) copy.clearColor(i, attachment.clearColor().getAsInt());
+            }
+        }
+        copy.depthAttachment(depthAttachment);
+        if (clearDepth.isPresent()) copy.clearDepth(clearDepth);
+        copy.mesh(mesh);
+        for (RhiUniformBinding uniform : uniforms) copy.uniform(uniform.name(), uniform.slice());
+        for (RhiSamplerBinding sampler : samplers) copy.sampler(sampler.name(), sampler.view(), sampler.sampler());
+        if (!tableLeases.isEmpty()) copy.tableLeases = new ArrayList<>(tableLeases);
         return copy.build();
     }
 
@@ -170,7 +199,7 @@ public final class RhiDrawCommand implements RhiGraphicsCommand {
             throw new IllegalStateException("Expected a load-only single-color draw");
         Builder copy = builder(label).pipeline(replacement).colorAttachment(colorAttachment)
                 .mesh(mesh).instanceCount(instanceCount).transform(transform).lineWidth(lineWidth)
-                .uiUnderlayReplay(uiUnderlayReplay);
+                .uiUnderlayReplay(uiUnderlayReplay).scissor(scissor);
         for (RhiUniformBinding uniform : uniforms) copy.uniform(uniform.name(), uniform.slice());
         for (RhiSamplerBinding sampler : samplers) copy.sampler(sampler.name(), sampler.view(), sampler.sampler());
         if (!tableLeases.isEmpty()) copy.tableLeases = new ArrayList<>(tableLeases);
@@ -195,6 +224,7 @@ public final class RhiDrawCommand implements RhiGraphicsCommand {
         private @Nullable Matrix4f transform;
         private float lineWidth = 1.0f;
         private boolean uiUnderlayReplay;
+        private @Nullable NativeDrawScissor scissor;
 
         private Builder(String label) {
             this.label = label == null || label.isBlank() ? "combatant-draw" : label;
@@ -275,6 +305,11 @@ public final class RhiDrawCommand implements RhiGraphicsCommand {
 
         public Builder uiUnderlayReplay(boolean uiUnderlayReplay) {
             this.uiUnderlayReplay = uiUnderlayReplay;
+            return this;
+        }
+
+        public Builder scissor(@Nullable NativeDrawScissor scissor) {
+            this.scissor = scissor;
             return this;
         }
 

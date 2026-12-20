@@ -28,6 +28,7 @@ public final class UiRendererSubsystem {
     private static final int MAX_RETAINED_BATCHERS = Math.max(0,
             Integer.getInteger("combatant.render.deferredBatcherPool", 16));
     private final UiBatchStats batchStats = new UiBatchStats();
+    private final UiFrameCostStats frameCost = new UiFrameCostStats();
     private double colorOpacity = 1.0;
     private final ArrayList<OrderedUiBatcher> availableBatchers = new ArrayList<>(8);
     private OrderedUiBatcher batcher = new OrderedUiBatcher(this);
@@ -40,6 +41,14 @@ public final class UiRendererSubsystem {
     }
 
     private UiDirectTextureBatch directTextureBatch;
+
+    public UiRendererSubsystem() {
+        combatant.client.render.engine.rhi.resource.ReadOnlyTableArena.setUploadObserver(frameCost::recordTableUpload);
+    }
+
+    public UiFrameCostStats frameCost() { return frameCost; }
+
+    public UiFrameCostStats.Snapshot frameCostSnapshot() { return frameCost.snapshot(); }
 
     public void initialize() {
         directTextureBatch = new UiDirectTextureBatch();
@@ -64,6 +73,7 @@ public final class UiRendererSubsystem {
         requireRootRecording();
         if (batcher.hasPendingWork() || hasPendingCommands()) {
             batchStats.noteFlushReason(UiFlushReason.RENDER_END);
+            frameCost.recordNonemptyFlush();
         }
         batcher.flush(true);
         if (!UiDeferredScheduler.shouldDefer()) flush(
@@ -82,6 +92,7 @@ public final class UiRendererSubsystem {
         requireRootRecording();
         if (!auto) return;
         batchStats.noteFlushReason(UiFlushReason.AUTO_BATCH);
+        frameCost.recordNonemptyFlush();
         batcher.flush(true);
         if (!UiDeferredScheduler.shouldDefer()) flush(
                 CombatantRenderSystem.ensureFrameContext(),
@@ -195,10 +206,13 @@ public final class UiRendererSubsystem {
 
     public void beginFrame(RenderFrameContext context) {
         semanticCommands.beginFrame(context);
+        if (context != null) frameCost.beginFrame(context.frameId());
     }
 
     public void record(UiCommandKind kind) {
+        if (kind == null) return;
         semanticCommands.record(kind);
+        frameCost.recordCommand();
     }
 
     public boolean hasPendingCommands() {
@@ -238,6 +252,7 @@ public final class UiRendererSubsystem {
         // Drain pending ordinary/native geometry before acquiring mutable destination pixels.
         if (batcher.isActive() && batcher.hasPendingWork()) {
             batchStats.noteFlushReason(UiFlushReason.EXPLICIT);
+            frameCost.recordNonemptyFlush();
             batcher.flush(false);
         }
         submission.enqueue(compiler);

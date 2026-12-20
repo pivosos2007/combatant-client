@@ -43,6 +43,7 @@ import combatant.client.render.engine.ui.effect.UiEffectChain;
 import combatant.client.render.engine.renderer.ui.impl.UiClimateField;
 import combatant.client.render.engine.renderer.ui.impl.UiComputeBlurBackend;
 import combatant.client.render.engine.rhi.RhiDrawCommand;
+import combatant.client.render.engine.rhi.scissor.GlobalScissorState;
 import combatant.client.render.engine.text.GlyphFont;
 import combatant.client.render.engine.text.TextCommandBuffer;
 import combatant.client.render.engine.text.TextRenderSystem;
@@ -234,6 +235,19 @@ public final class OrderedUiBatcher {
         return !order.isEmpty();
     }
 
+    /** Early conservative cull before queue, mesh, texture, blur, capture or table admission. */
+    public static boolean emptyClipAtRecording() {
+        if (RenderState.rendering3D) return false;
+        return UiClipDecision.emptyIntersection(ClipFunction.currentSnapshot(),
+                ScissorFunction.currentSnapshot(), ViewportContext.current());
+    }
+
+    private static boolean culledEmptyClip() {
+        if (!emptyClipAtRecording()) return false;
+        CombatantRenderSystem.ui().frameCost().recordEmptyClipSkip();
+        return true;
+    }
+
     private UiEffectChain currentEffects() {
         return owner == null ? UiEffectChain.NONE : owner.drawContext().effects().snapshot();
     }
@@ -252,6 +266,7 @@ public final class OrderedUiBatcher {
             combatant.client.render.engine.ui.material.UiMaterialLightingSpec.Source source,
             combatant.client.render.engine.ui.geometry.UiRect bounds) {
         if (!active) return null;
+        if (culledEmptyClip()) return null;
         UiScissorSnapshot scissor = ScissorFunction.currentSnapshot();
         UiClipSnapshot clip = ClipFunction.currentSnapshot();
         UiEffectChain effects = captureEffects(type, clip);
@@ -283,6 +298,7 @@ public final class OrderedUiBatcher {
 
     public DrawBatch getOrCreate(UiRenderDescriptor type, GpuTextureView view, GpuSampler sampler) {
         if (!active) return null;
+        if (culledEmptyClip()) return null;
         UiScissorSnapshot scissor = ScissorFunction.currentSnapshot();
         UiClipSnapshot clip = ClipFunction.currentSnapshot();
         UiEffectChain effects = captureEffects(type, clip);
@@ -327,6 +343,7 @@ public final class OrderedUiBatcher {
         if (!active) return null;
         if (RenderState.rendering3D)
             throw new IllegalArgumentException("Table paint does not admit world rendering yet");
+        if (culledEmptyClip()) return null;
         UiScissorSnapshot scissor = ScissorFunction.currentSnapshot();
         UiClipSnapshot clip = ClipFunction.currentSnapshot();
         UiEffectChain effects = captureEffects(UiBatchDescriptors.PRIMITIVE, clip);
@@ -355,6 +372,7 @@ public final class OrderedUiBatcher {
     public DrawBatch getOrCreateGeometry(UiRenderDescriptor type, double left, double top,
                                          double right, double bottom) {
         if (!active) return null;
+        if (culledEmptyClip()) return null;
         UiCommandStats metrics = null;
         if (owner != null) {
             owner.beginFrame(CombatantRenderSystem.currentContext());
@@ -435,6 +453,7 @@ public final class OrderedUiBatcher {
                                      UiBackdropRequest backdropRequest,
                                      UiBackdropBlendSpec backdropBlend, UiGlassVisual visual) {
         if (!active) return null;
+        if (culledEmptyClip()) return null;
         if (currentEffects().active()) throw new IllegalStateException("Surface effects on blur/glass shapes require capture lowering");
         UiGlassVisual normalizedVisual = visual != null ? visual : UiGlassVisual.DEFAULT;
         if (type != UiBatchDescriptors.LIQUID_GLASS && normalizedVisual.custom()) {
@@ -477,6 +496,7 @@ public final class OrderedUiBatcher {
 
     public DrawBatch getOrCreateMsdf(GpuTextureView view, GpuSampler sampler, float pxRange, int atlasWidth, int atlasHeight) {
         if (!active) return null;
+        if (culledEmptyClip()) return null;
         UiScissorSnapshot scissor = ScissorFunction.currentSnapshot();
         UiClipSnapshot clip = ClipFunction.currentSnapshot();
         UiEffectChain effects = captureEffects(UiBatchDescriptors.SVG_MSDF, clip);
@@ -496,6 +516,7 @@ public final class OrderedUiBatcher {
 
     public ItemBatch getOrCreateItemBatch(@Nullable GuiGraphicsExtractor context) {
         if (!active) return null;
+        if (culledEmptyClip()) return null;
         UiEffectChain effects = currentEffects();
         if (effects.active()) hasEffectBatches = true;
         ScreenRectangle scissor = context != null ? context.scissorStack.peek() : null;
@@ -521,6 +542,7 @@ public final class OrderedUiBatcher {
             if (effects.active()) throw new IllegalStateException("Surface effect text requires an ordered UI recording");
             return false;
         }
+        if (culledEmptyClip()) return true;
         if (source.isBuilding()) source.end();
         if (source.getIndicesCount() <= 0) return true;
         TextPlacementMode normalizedPlacement = placement != null ? placement : TextPlacementMode.UI;
@@ -632,12 +654,14 @@ public final class OrderedUiBatcher {
             for (int upperIndex = 0; upperIndex < order.size(); upperIndex++) {
                 Object upperEntry = order.get(upperIndex);
                 if (!(upperEntry instanceof DrawBatch upper)
+                        || captureDecision(upper).empty()
                         || !isGlassLens(upper)
                         || upper.backdropRequest.sceneSource() != UiBackdropRequest.SceneSource.STACKED_LENSES)
                     continue;
                 for (int lowerIndex = 0; lowerIndex < upperIndex; lowerIndex++) {
                     Object lowerEntry = order.get(lowerIndex);
                     if (lowerEntry instanceof DrawBatch lower
+                            && !captureDecision(lower).empty()
                             && isGlassLens(lower)
                             && UiGlassStackRegions.overlaps(lower.glassBounds, upper.glassBounds)) {
                         overlayContributors.add(lower);
@@ -686,6 +710,7 @@ public final class OrderedUiBatcher {
             boolean hasCapturedSceneBackdrop = false;
             for (Object orderedEntry : order) {
                 if (orderedEntry instanceof DrawBatch orderedBatch
+                        && !captureDecision(orderedBatch).empty()
                         && (orderedBatch.requiresShaderCapturedScene() || orderedBatch.backdropRequest.requiresCapturedScene()
                         || (orderedBatch.type.requiresMaterialScene() && orderedBatch.materialLightingSource ==
                         combatant.client.render.engine.ui.material.UiMaterialLightingSpec.Source.CAPTURED_SCENE))) {
@@ -738,22 +763,32 @@ public final class OrderedUiBatcher {
                     continue;
                 }
                 if (entry instanceof TextBatch textBatch) {
+                    UiClipDecision.Decision textDecision = captureDecision(textBatch);
+                    if (emptyCaptureDecision(textDecision)) continue;
                     if (!textBatch.isEmpty()) {
                         vertices += textBatch.mesh.getVertexCount();
                         indices += textBatch.mesh.getIndicesCount();
                         drawCalls++;
                         if (stream.appendText(textBatch, mainColorView, secondaryReplayView)) continue;
                         int mirrorStart = pendingDraws.size();
+                        boolean textScissor = textDecision.scissorOnly();
                         TextRenderSystem.appendGlyphMeshCommand(pendingDraws, textBatch.label, textBatch.font,
-                                textBatch.mesh, textBatch.pipeline, textBatch.placement, textBatch.clipSnapshot);
+                                textBatch.mesh, textBatch.pipeline, textBatch.placement,
+                                textScissor ? UiClipSnapshot.NONE : textBatch.clipSnapshot);
                         if (textBatch.effectChain.active()) UiSurfaceEffectLowering.apply(pendingDraws, mirrorStart, textBatch.effectChain, screenW, screenH);
                         mirrorNewDraws(pendingDraws, mirrorStart,
                                 secondaryReplayView);
+                        applyDrawScissor(pendingDraws, mirrorStart, textDecision,
+                                mainColorView.getHeight(0));
                     }
                     continue;
                 }
 
                 DrawBatch batch = (DrawBatch) entry;
+                UiClipDecision.Decision batchDecision = captureDecision(batch);
+                if (emptyCaptureDecision(batchDecision)) continue;
+                boolean batchScissor = simpleScissor(batch, batchDecision);
+                boolean batchAnalytic = !batchDecision.empty() && !batchDecision.none() && !batchScissor;
                 if (batch.mesh.isBuilding()) batch.mesh.end();
                 if (batch.mesh.getIndicesCount() <= 0) continue;
 
@@ -831,14 +866,14 @@ public final class OrderedUiBatcher {
                             MeshRenderer materialDraw = MeshRenderer.begin()
                                     .attachments(materialWrite, null)
                                     .clearColor(0x00000000)
-                                    .pipeline(pipelineFor(batch))
+                                    .pipeline(pipelineFor(batch, batchAnalytic))
                                     .mesh(batch.mesh)
                                     .uniform("UIBatch", uiBatch)
                                     .uniform(UiGlassFrameUniforms.BLOCK_NAME,
                                             UiGlassFrameUniforms.update(mc, screenW, screenH))
                                     .sampler("u_SceneLight", readView, readSampler);
                             if (micro != null) micro.bind(materialDraw);
-                            bindAnalyticClip(materialDraw, batch);
+                            bindAnalyticClip(materialDraw, batch, batchAnalytic);
                             UiPassExecutor.invalidateCapturedWrite(materialWrite);
                             materialDraw.end();
                         }
@@ -866,13 +901,13 @@ public final class OrderedUiBatcher {
                         }
                         MeshRenderer fallback = MeshRenderer.begin()
                                 .attachments(mainColorView, null)
-                                .pipeline(fallbackType.pipelineFor(batch.clipSnapshot))
+                                .pipeline(fallbackType.pipelineFor(batchAnalytic))
                                 .mesh(batch.mesh)
                                 .uniform("UIBatch", uiBatch)
                                 .uniform(UiGlassFrameUniforms.BLOCK_NAME,
                                         UiGlassFrameUniforms.update(mc, screenW, screenH));
                         if (fallbackTextures != null) fallbackTextures.bind(fallback);
-                        bindAnalyticClip(fallback, batch);
+                        bindAnalyticClip(fallback, batch, batchAnalytic);
                         int mirrorStart = pendingDraws.size();
                         fallback.endTo(pendingDraws);
                         mirrorNewDraws(pendingDraws, mirrorStart, secondaryReplayView);
@@ -923,7 +958,7 @@ public final class OrderedUiBatcher {
                         }
                         MeshRenderer builder = MeshRenderer.begin()
                                 .attachments(mainColorView, null)
-                                .pipeline(pipelineFor(batch))
+                                .pipeline(pipelineFor(batch, batchAnalytic))
                                 .mesh(batch.mesh);
 
                         if (uiBatch == null) {
@@ -931,9 +966,12 @@ public final class OrderedUiBatcher {
                             uiBatch = UIBatchUniforms.get();
                         }
                         builder.uniform("UIBatch", uiBatch);
-                        bindAnalyticClip(builder, batch);
+                        bindAnalyticClip(builder, batch, batchAnalytic);
                         builder.sampler("u_Texture", preparedBlur, preparedSampler);
+                        int blurStart = pendingDraws.size();
                         builder.endTo(pendingDraws);
+                        if (batchScissor) applyDrawScissor(pendingDraws, blurStart, batchDecision,
+                                mainColorView.getHeight(0));
 
                         drawCalls += blurPassCalls;
                         continue;
@@ -1131,7 +1169,7 @@ public final class OrderedUiBatcher {
                         boolean overlayDraw = targetIndex == 1;
                         MeshRenderer glassBuilder = MeshRenderer.begin()
                                 .attachments(overlayDraw ? glassOverlayView : mainColorView, null)
-                                .pipeline(pipelineForGlass(batch, useUiUnderlay))
+                                .pipeline(pipelineForGlass(batch, useUiUnderlay, batchAnalytic))
                                 .mesh(batch.mesh);
                         if (overlayDraw && !glassOverlayDrawn) {
                             glassBuilder.clearColor(0x00000000);
@@ -1150,7 +1188,7 @@ public final class OrderedUiBatcher {
                                     stackActive ? currentTargetView : sourceView,
                                     stackActive ? backdropSampler : sourceSampler);
                         }
-                        bindAnalyticClip(glassBuilder, batch);
+                        bindAnalyticClip(glassBuilder, batch, batchAnalytic);
                         glassBuilder.sampler("u_Texture", sourceView, sourceSampler);
                         glassBuilder.sampler("u_BlurTexture", liquidBlurView, liquidBlurSampler);
                         if (useUiUnderlay) {
@@ -1190,7 +1228,7 @@ public final class OrderedUiBatcher {
                         MeshRenderer fxBuilder = MeshRenderer.begin()
                                 .attachments(fxBuffer)
                                 .clearColor(0x00000000)
-                                .pipeline(pipelineFor(batch))
+                                .pipeline(pipelineFor(batch, false))
                                 .mesh(batch.mesh);
 
                         if (batch.type.needsUiBatch) {
@@ -1282,7 +1320,7 @@ public final class OrderedUiBatcher {
                         ? UiPbrTextureSets.resolve(batch.materialMode) : null;
                 MeshRenderer builder = MeshRenderer.begin()
                         .attachments(mainColorView, null)
-                        .pipeline(pipelineFor(batch))
+                        .pipeline(pipelineFor(batch, batchAnalytic))
                         .mesh(batch.mesh);
 
                 if (batch.type.needsUiBatch) {
@@ -1306,7 +1344,7 @@ public final class OrderedUiBatcher {
                             materialMicro.bind(builder);
                     }
                 }
-                bindAnalyticClip(builder, batch);
+                bindAnalyticClip(builder, batch, batchAnalytic);
                 if (batch.type.usesSampler) {
                     boolean capturedScene = batch.type.usesPreparedGlass()
                             && batch.backdropRequest.requiresCapturedScene();
@@ -1331,6 +1369,8 @@ public final class OrderedUiBatcher {
                 if (batch.effectChain.active()) UiSurfaceEffectLowering.apply(pendingDraws, mirrorStart, batch.effectChain, screenW, screenH);
                 mirrorNewDraws(pendingDraws, mirrorStart,
                         secondaryReplayView);
+                if (batchScissor) applyDrawScissor(pendingDraws, mirrorStart, batchDecision,
+                        mainColorView.getHeight(0));
                 if (batch.type.usesClimate()) {
                     stream.flush();
                 }
@@ -1417,12 +1457,15 @@ public final class OrderedUiBatcher {
                 }
 
                 if (entry instanceof TextBatch textBatch) {
+                    UiClipDecision.Decision textDecision = captureDecision(textBatch);
+                    if (emptyCaptureDecision(textDecision)) continue;
                     if (!textBatch.isEmpty()) {
                         vertices += textBatch.mesh.getVertexCount();
                         indices += textBatch.mesh.getIndicesCount();
                         drawCalls++;
                         if (stream.appendText(textBatch, mainColorView, secondaryReplayView)) continue;
                         int mirrorStart = pendingDraws.size();
+                        boolean textScissor = textDecision.scissorOnly();
                         TextRenderSystem.appendGlyphMeshCommand(
                                 pendingDraws,
                                 textBatch.label,
@@ -1430,11 +1473,13 @@ public final class OrderedUiBatcher {
                                 textBatch.mesh,
                                 textBatch.pipeline,
                                 textBatch.placement,
-                                textBatch.clipSnapshot
+                                textScissor ? UiClipSnapshot.NONE : textBatch.clipSnapshot
                         );
                         if (textBatch.effectChain.active()) UiSurfaceEffectLowering.apply(pendingDraws, mirrorStart, textBatch.effectChain, screenW, screenH);
                         mirrorNewDraws(pendingDraws, mirrorStart,
                                 secondaryReplayView);
+                        applyDrawScissor(pendingDraws, mirrorStart, textDecision,
+                                mainColorView.getHeight(0));
                     }
                     continue;
                 }
@@ -1445,6 +1490,10 @@ public final class OrderedUiBatcher {
                         || batch.type.usesClimate() || batch.requiresShaderScene()) {
                     throw new IllegalStateException("Capture-dependent batch entered mixed item pass: " + batch.type);
                 }
+                UiClipDecision.Decision mixedDecision = captureDecision(batch);
+                if (emptyCaptureDecision(mixedDecision)) continue;
+                boolean mixedScissor = simpleScissor(batch, mixedDecision);
+                boolean mixedAnalytic = !mixedDecision.empty() && !mixedDecision.none() && !mixedScissor;
                 if (batch.mesh.isBuilding()) batch.mesh.end();
                 if (batch.mesh.getIndicesCount() <= 0) continue;
 
@@ -1456,7 +1505,7 @@ public final class OrderedUiBatcher {
                         ? UiPbrTextureSets.resolve(batch.materialMode) : null;
                 MeshRenderer builder = MeshRenderer.begin()
                         .attachments(mainColorView, null)
-                        .pipeline(pipelineFor(batch))
+                        .pipeline(pipelineFor(batch, mixedAnalytic))
                         .mesh(batch.mesh);
 
                 if (batch.type.needsUiBatch) {
@@ -1479,7 +1528,7 @@ public final class OrderedUiBatcher {
                             materialMicro.bind(builder);
                     }
                 }
-                bindAnalyticClip(builder, batch);
+                bindAnalyticClip(builder, batch, mixedAnalytic);
                 if (batch.type.usesSampler) {
                     builder.sampler("u_Texture", batch.view, batch.sampler);
                 }
@@ -1492,6 +1541,8 @@ public final class OrderedUiBatcher {
                 if (batch.effectChain.active()) UiSurfaceEffectLowering.apply(pendingDraws, mirrorStart, batch.effectChain, screenW, screenH);
                 mirrorNewDraws(pendingDraws, mirrorStart,
                         secondaryReplayView);
+                if (mixedScissor) applyDrawScissor(pendingDraws, mirrorStart, mixedDecision,
+                        mainColorView.getHeight(0));
             }
 
             stream.flush();
@@ -1660,6 +1711,57 @@ public final class OrderedUiBatcher {
         }
     }
 
+    private static UiClipDecision.Decision captureDecision(DrawBatch batch) {
+        return UiClipDecision.choose(batch.clipSnapshot, batch.scissorSnapshot,
+                GlobalScissorState.snapshot(), UiNativeClip.compatibleViewport());
+    }
+
+    private static UiClipDecision.Decision captureDecision(TextBatch batch) {
+        return UiClipDecision.choose(batch.clipSnapshot, batch.scissorSnapshot,
+                GlobalScissorState.snapshot(), UiNativeClip.compatibleViewport());
+    }
+
+    private static UiClipDecision.Decision captureDecision(ItemBatch batch) {
+        return UiClipDecision.choose(batch.clipSnapshot, batch.scissorSnapshot,
+                GlobalScissorState.snapshot(), UiNativeClip.compatibleViewport());
+    }
+
+    private static boolean emptyCaptureDecision(UiClipDecision.Decision decision) {
+        if (decision == null || !decision.empty()) return false;
+        CombatantRenderSystem.ui().frameCost().recordEmptyClipSkip();
+        return true;
+    }
+
+    private static boolean simpleScissor(DrawBatch batch, UiClipDecision.Decision decision) {
+        return decision != null && decision.scissorOnly()
+                && !batch.type.usesPreparedGlass() && !batch.type.requiresMaterialScene()
+                && !batch.type.usesClimate() && !batch.requiresShaderScene()
+                && !batch.effectChain.active();
+    }
+
+    private static void applyDrawScissor(List<RhiDrawCommand> draws, int from,
+                                         UiClipDecision.Decision decision, int targetHeight) {
+        if (draws == null || decision == null || !decision.scissorOnly() || from >= draws.size()) return;
+        var scissor = UiNativeClip.nativeScissor(decision.scissor(), targetHeight);
+        if (scissor == null || scissor.empty()) return;
+        for (int i = from; i < draws.size(); i++) {
+            RhiDrawCommand command = draws.get(i);
+            if (command != null) draws.set(i, command.withScissor(scissor));
+        }
+    }
+
+    private static RenderPipeline pipelineFor(DrawBatch batch, boolean analyticClip) {
+        if (analyticClip && !batch.type.supportsAnalyticClip()) {
+            throw new IllegalStateException("UI batch " + batch.type
+                    + " has no ANALYTIC_CLIP pipeline for clip snapshot " + batch.clipSnapshot.id());
+        }
+        return batch.type.pipelineFor(analyticClip);
+    }
+
+    private static void bindAnalyticClip(MeshRenderer builder, DrawBatch batch, boolean analyticClip) {
+        if (builder != null && analyticClip) builder.analyticClip(batch.clipSnapshot);
+    }
+
     private static RenderPipeline pipelineFor(DrawBatch batch) {
         if (batch.clipSnapshot.usesAnalyticPipeline() && !batch.type.supportsAnalyticClip()) {
             throw new IllegalStateException("UI batch " + batch.type
@@ -1671,7 +1773,8 @@ public final class OrderedUiBatcher {
     private boolean hasClimateBatches() {
         for (Object entry : order) {
             if (entry instanceof DrawBatch batch
-                    && (batch.type.usesClimate() || isClimateGlass(batch))) {
+                    && (batch.type.usesClimate() || isClimateGlass(batch))
+                    && !captureDecision(batch).empty()) {
                 return true;
             }
         }
@@ -1693,15 +1796,12 @@ public final class OrderedUiBatcher {
         return batch != null && batch.type.usesPreparedGlass();
     }
 
-    private static RenderPipeline pipelineForGlass(DrawBatch batch, boolean uiUnderlay) {
+    private static RenderPipeline pipelineForGlass(DrawBatch batch, boolean uiUnderlay, boolean analyticClip) {
         if (batch.glassVisual.custom()) {
-            return UiGlassVisualPipelines.resolve(batch.glassVisual.shader(),
-                    batch.clipSnapshot.usesAnalyticPipeline(), uiUnderlay);
+            return UiGlassVisualPipelines.resolve(batch.glassVisual.shader(), analyticClip, uiUnderlay);
         }
-        if (!uiUnderlay) return pipelineFor(batch);
-        if (batch.clipSnapshot.usesAnalyticPipeline()) {
-            return UiGlassPipelines.UI_LIQUID_GLASS_BATCH_UI_UNDERLAY_ANALYTIC_CLIP;
-        }
+        if (!uiUnderlay) return pipelineFor(batch, analyticClip);
+        if (analyticClip) return UiGlassPipelines.UI_LIQUID_GLASS_BATCH_UI_UNDERLAY_ANALYTIC_CLIP;
         return UiGlassPipelines.UI_LIQUID_GLASS_BATCH_UI_UNDERLAY;
     }
 
@@ -1729,7 +1829,8 @@ public final class OrderedUiBatcher {
         if (destination == null || order.isEmpty()) return;
         for (int i = 0, size = order.size(); i < size; i++) {
             Object entry = order.get(i);
-            if (entry instanceof ItemBatch itemBatch && !itemBatch.isEmpty()) {
+            if (entry instanceof ItemBatch itemBatch && !itemBatch.isEmpty()
+                    && !captureDecision(itemBatch).empty()) {
                 destination.add(itemBatch);
             }
         }

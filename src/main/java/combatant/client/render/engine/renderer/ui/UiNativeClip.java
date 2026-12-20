@@ -15,6 +15,7 @@ import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.mixininterface.IMsaaTexture;
 import combatant.client.render.engine.RenderState;
+import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.ViewportContext;
 import combatant.client.render.engine.pipeline.ui.UiBlurPipelines;
 import combatant.client.render.engine.pipeline.ui.UiEffectPipelines;
@@ -495,6 +496,7 @@ final class UiNativeClip {
             if (appliedScissor.width() == 0 || appliedScissor.height() == 0) return true;
             var pipeline = rhi.resources().nativeMeshPipelines().acquire(rhi.advancedShaders(), RectPrimitive.PIPELINE);
             if (pipeline != null) {
+                CombatantRenderSystem.ui().frameCost().recordNativeClipDescriptor(RectPrimitive.PIPELINE);
                 UIBatchUniforms.update(viewport.framebufferWidth(), viewport.framebufferHeight());
                 var batch = new NativeUniformBinding(BATCH_SLOT, UIBatchUniforms.get());
                 var rect = UiClipUniforms.writeRect(RANGE_SLOT, bounds);
@@ -706,18 +708,22 @@ final class UiNativeClip {
                 warnSampledUnavailable(sampledDescriptor);
                 return null;
             }
+            CombatantRenderSystem.ui().frameCost().recordNativeClipDescriptor(sampledDescriptor);
             return new Admission(pipeline, UiClipRecords.uploadCached(rhi,
                     ReadOnlyTableArena.Preference.SAMPLED_TEXTURE, clip));
         }
         var table = UiClipRecords.uploadCached(rhi, ReadOnlyTableArena.Preference.AUTO, clip);
-        if (table.transport() == ReadOnlyTableArena.Transport.STORAGE_BUFFER)
+        if (table.transport() == ReadOnlyTableArena.Transport.STORAGE_BUFFER) {
+            CombatantRenderSystem.ui().frameCost().recordNativeClipDescriptor(storageDescriptor);
             return new Admission(storagePipeline, table);
+        }
         // The arena logs the actual storage range/allocation reason, including cached fallback.
         var pipeline = pipelines.acquire(backend, sampledDescriptor);
         if (pipeline == null) {
             warnSampledUnavailable(sampledDescriptor);
             return null;
         }
+        CombatantRenderSystem.ui().frameCost().recordNativeClipDescriptor(sampledDescriptor);
         return new Admission(pipeline, table);
     }
 
@@ -759,6 +765,7 @@ final class UiNativeClip {
             primary.add(main);
             if (mirror != null) replays.add(mirror);
             uploaded = null;
+            CombatantRenderSystem.ui().frameCost().recordNativeClipCommand(1 + (mirror != null ? 1 : 0));
             return true;
         } finally {
             if (uploaded != null) uploaded.close();

@@ -26,6 +26,10 @@ public final class UiRenderDispatcher {
         return CombatantRenderSystem.ui().statsSnapshot();
     }
 
+    public static UiFrameCostStats.Snapshot frameCostSnapshot() {
+        return CombatantRenderSystem.ui().frameCostSnapshot();
+    }
+
     public static void beginLayer() {
         CombatantRenderSystem.ui().beginFrame(CombatantRenderSystem.ensureFrameContext());
     }
@@ -70,6 +74,7 @@ public final class UiRenderDispatcher {
     public static void endAutoBatch(boolean auto) {
         if (!auto) return;
         CombatantRenderSystem.ui().batchStats().noteFlushReason(UiFlushReason.AUTO_BATCH);
+        CombatantRenderSystem.ui().frameCost().recordNonemptyFlush();
         CombatantRenderSystem.ui().batcher().flush(true);
         flushLayer();
     }
@@ -82,7 +87,10 @@ public final class UiRenderDispatcher {
         if (CombatantRenderSystem.ui().isRecordingIsolated()) return;
         OrderedUiBatcher batcher = CombatantRenderSystem.ui().batcher();
         boolean pending = batcher.hasPendingWork() || CombatantRenderSystem.ui().hasPendingCommands();
-        if (pending) CombatantRenderSystem.ui().batchStats().noteFlushReason(reason);
+        if (pending) {
+            CombatantRenderSystem.ui().batchStats().noteFlushReason(reason);
+            CombatantRenderSystem.ui().frameCost().recordNonemptyFlush();
+        }
         if (batcher.isActive()) batcher.flush(false);
         flushLayer();
     }
