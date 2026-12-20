@@ -86,7 +86,8 @@ public enum CustomSkyboxRenderer {
             }
             ReimaginedVisual.SkyboxMode mode = visual.skyboxMode();
             boolean blackHole = mode == ReimaginedVisual.SkyboxMode.BLACK_HOLE;
-            float mediumAttenuation = SkyRenderPolicy.mediumAttenuation(camera.fogType);
+            float mediumAttenuation = SkyRenderPolicy.waterSkyAttenuation(camera.fogType,
+                    camera.fogData != null ? camera.fogData.skyEnd : Float.NaN);
             float mediumRed;
             float mediumGreen;
             float mediumBlue;

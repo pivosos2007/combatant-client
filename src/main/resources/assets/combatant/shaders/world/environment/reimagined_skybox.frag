@@ -40,7 +40,7 @@ layout(std140) uniform SkyboxShader {
     vec4 u_AuroraSecondary;
     vec4 u_AmbiencePrimary; // linear RGB, tint mode
     vec4 u_AmbienceSecondary;
-    vec4 u_Medium;         // x=underwater attenuation fraction, yzw=linear water fog color
+    vec4 u_Medium;         // x=FogSkyEnd-derived water attenuation, yzw=linear water fog color
 };
 layout(location = 0) out vec4 color;
 #ifdef COMBATANT_BLACK_HOLE

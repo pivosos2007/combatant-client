@@ -10,10 +10,23 @@ package combatant.client.render.sky;
 import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.level.material.FogType;
 
-/** Pure visibility and water-medium policy for the Overworld dream sky. */
+/** Pure visibility, fog-contract and water-medium policy for the Overworld dream sky. */
 public final class SkyRenderPolicy {
-    /** Fraction of sky radiance replaced by the surrounding water medium when submerged. */
-    public static final float WATER_ATTENUATION = 0.58f;
+    /**
+     * Vanilla sky disc radius passed to {@code fog_spherical_distance(Position)}; the water fog
+     * end is far below this for every vanilla water-fog visibility, so {@code sky.fsh}'s
+     * {@code apply_fog(..., FogSkyEnd, FogColor)} saturates to one and replaces the whole disc
+     * with the flat water fog colour.
+     */
+    public static final float SKY_DISC_RADIUS = 512.0f;
+    /** Default {@code WaterFogEnvironment.environmentalEnd} when no camera fog data is available. */
+    public static final float DEFAULT_WATER_SKY_END = 96.0f;
+    /**
+     * Fog-distance scale used to turn the active water fog end into a bounded sky attenuation.
+     * Shorter visible distance attenuates more, but the clamp keeps authored sky radiance visible.
+     */
+    public static final float WATER_SKY_FOG_SCALE = 56.0f;
+    public static final float MAX_WATER_ATTENUATION = 0.72f;
 
     private SkyRenderPolicy() {}
 
@@ -29,7 +42,30 @@ public final class SkyRenderPolicy {
                 && !shouldSkipSky(fogType, mobEffectBlocksSky);
     }
 
-    public static float mediumAttenuation(FogType fogType) {
-        return fogType == FogType.WATER ? WATER_ATTENUATION : 0.0f;
+    /** Matches Minecraft 26.3 fog.glsl {@code linear_fog_value}. */
+    public static float linearFogValue(float vertexDistance, float fogStart, float fogEnd) {
+        if (vertexDistance <= fogStart) return 0.0f;
+        if (vertexDistance >= fogEnd) return 1.0f;
+        return (vertexDistance - fogStart) / (fogEnd - fogStart);
+    }
+
+    /**
+     * Vanilla sky.fsh applies fog at the sky disc distance with start {@code 0.0} and end
+     * {@code FogSkyEnd}. Under water that span is far below the 512-block disc radius.
+     */
+    public static float vanillaSkyFogCoverage(float skyDiscRadius, float skyFogEnd) {
+        return linearFogValue(skyDiscRadius, 0.0f, skyFogEnd);
+    }
+
+    /**
+     * Fraction of authored sky radiance replaced by the water fog colour. The value follows
+     * the active water fog end instead of a fixed medium constant; non-water cameras leave the
+     * sky untouched and the ceiling preserves a visible share of the custom sky.
+     */
+    public static float waterSkyAttenuation(FogType fogType, float skyFogEnd) {
+        if (fogType != FogType.WATER) return 0.0f;
+        float visibility = Float.isFinite(skyFogEnd) && skyFogEnd > 1.0e-3f
+                ? skyFogEnd : DEFAULT_WATER_SKY_END;
+        return Math.min(MAX_WATER_ATTENUATION, WATER_SKY_FOG_SCALE / visibility);
     }
 }
