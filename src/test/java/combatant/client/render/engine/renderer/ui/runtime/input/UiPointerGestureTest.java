@@ -47,6 +47,23 @@ class UiPointerGestureTest {
         assertEquals(CANCEL, g.finish(true));
     }
 
+    @Test void repeatedHoldEmitsOnlyWhilePressedAndStopsOnRelease() {
+        var g = new UiPointerGesture(new UiPointerGesture.Policy(4, 100, true, true, false, 50), 0, 0, 100);
+        assertEquals(NONE, g.advance(0, 0, 199, false));
+        assertEquals(HOLD, g.advance(0, 0, 200, false));
+        assertEquals(NONE, g.advance(0, 0, 249, false));
+        assertEquals(HOLD_REPEAT, g.advance(0, 0, 250, false));
+        assertEquals(NONE, g.advance(0, 0, 299, false));
+        assertEquals(HOLD_REPEAT, g.advance(40, 40, 300, false));
+        assertEquals(NONE, g.finish(true));
+        assertEquals(NONE, g.advance(0, 0, 1000, false));
+        var noRepeat = new UiPointerGesture(new UiPointerGesture.Policy(4, 100, false, false), 0, 0, 0);
+        assertEquals(HOLD, noRepeat.advance(0, 0, 100, false));
+        assertEquals(NONE, noRepeat.advance(0, 0, 1000, false));
+        assertThrows(IllegalArgumentException.class,
+                () -> new UiPointerGesture.Policy(4, 0, true, true, false, 50));
+    }
+
     @Test void invalidGeometryAndTimeCancelWithoutTerminalAction() {
         var g = new UiPointerGesture(POLICY, 0, 0, 100);
         assertEquals(CANCEL, g.advance(Float.NaN, 0, 200, false));

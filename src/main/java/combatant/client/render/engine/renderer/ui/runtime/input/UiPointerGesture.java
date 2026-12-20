@@ -8,25 +8,32 @@ package combatant.client.render.engine.renderer.ui.runtime.input;
 
 /** A single primary press recognizer. The dispatcher owns capture, admission and cancellation. */
 public final class UiPointerGesture {
-    /** Logical pixel slop; zero hold duration disables hold. At least one outcome is required. */
-    public record Policy(float slop, long holdNanos, boolean tap, boolean drag, boolean captureDescendants) {
+    /** Logical pixel slop; zero hold duration disables hold and repeat. At least one outcome is required. */
+    public record Policy(float slop, long holdNanos, boolean tap, boolean drag, boolean captureDescendants,
+                         long repeatNanos) {
         public Policy(float slop, long holdNanos, boolean tap, boolean drag) {
-            this(slop, holdNanos, tap, drag, false);
+            this(slop, holdNanos, tap, drag, false, 0L);
+        }
+
+        public Policy(float slop, long holdNanos, boolean tap, boolean drag, boolean captureDescendants) {
+            this(slop, holdNanos, tap, drag, captureDescendants, 0L);
         }
 
         public Policy {
-            if (!Float.isFinite(slop) || slop < 0 || holdNanos < 0
+            if (!Float.isFinite(slop) || slop < 0 || holdNanos < 0 || repeatNanos < 0
+                    || repeatNanos > 0 && holdNanos == 0
                     || !(tap || drag || holdNanos > 0)) throw new IllegalArgumentException("Invalid gesture policy");
         }
     }
 
-    enum Transition { NONE, DRAG_BEGIN, DRAG_UPDATE, HOLD, TAP, DRAG_END, CANCEL }
+    enum Transition { NONE, DRAG_BEGIN, DRAG_UPDATE, HOLD, HOLD_REPEAT, TAP, DRAG_END, CANCEL }
     private enum State { PENDING, DRAGGING, HELD, SUPPRESSED, FINISHED }
 
     private final Policy policy;
     private final float startX, startY;
     private final long pressedAt;
     private float x, y;
+    private long nextRepeatAt;
     private State state = State.PENDING;
 
     UiPointerGesture(Policy policy, float x, float y, long now) {
@@ -55,6 +62,14 @@ public final class UiPointerGesture {
         boolean moved = x != nextX || y != nextY || boundsChanged;
         x = nextX; y = nextY;
         if (state == State.DRAGGING) return moved ? Transition.DRAG_UPDATE : Transition.NONE;
+        if (state == State.HELD) {
+            if (policy.repeatNanos() > 0 && now >= nextRepeatAt) {
+                nextRepeatAt = now > Long.MAX_VALUE - policy.repeatNanos()
+                        ? Long.MAX_VALUE : now + policy.repeatNanos();
+                return Transition.HOLD_REPEAT;
+            }
+            return Transition.NONE;
+        }
         if (state != State.PENDING) return Transition.NONE;
         double dx = (double) x - startX, dy = (double) y - startY;
         if (dx * dx + dy * dy > (double) policy.slop() * policy.slop()) {
@@ -63,6 +78,10 @@ public final class UiPointerGesture {
         }
         if (policy.holdNanos() != 0 && elapsed(now) >= policy.holdNanos()) {
             state = State.HELD;
+            if (policy.repeatNanos() > 0) {
+                nextRepeatAt = now > Long.MAX_VALUE - policy.repeatNanos()
+                        ? Long.MAX_VALUE : now + policy.repeatNanos();
+            }
             return Transition.HOLD;
         }
         return Transition.NONE;

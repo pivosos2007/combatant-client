@@ -60,6 +60,32 @@ class UiPointerGestureDispatchTest {
         scope.attachMountedControl(identity, "edit", route);
     }
 
+    @Test void repeatedHoldDispatchesWhilePressedAndReleaseDoesNotBecomeTap() {
+        var runtime = new UiRuntime();
+        try {
+            var route = new Route(new UiPointerGesture.Policy(4, 1_000_000L, true, true, false, 1_000_000L));
+            var node = mount(runtime, route);
+            var input = runtime.input();
+            assertTrue(input.pointerDown(node, LEFT));
+            long deadline = System.nanoTime() + 200_000_000L;
+            while (route.events.size() < 2 && System.nanoTime() < deadline) {
+                input.pumpControls();
+                Thread.onSpinWait();
+            }
+            assertTrue(route.events.size() >= 2, "Expected initial hold and repeat");
+            assertInstanceOf(UiControlEvent.Hold.class, route.events.get(0));
+            assertInstanceOf(UiControlEvent.Hold.class, route.events.get(1));
+            long first = ((UiControlEvent.Hold) route.events.get(0)).elapsedNanos();
+            long second = ((UiControlEvent.Hold) route.events.get(1)).elapsedNanos();
+            assertTrue(second > first);
+            assertTrue(input.pointerUp(node, LEFT));
+            assertTrue(route.events.stream().allMatch(UiControlEvent.Hold.class::isInstance));
+            assertNull(input.state().pressedNode());
+        } finally {
+            runtime.releaseDocument();
+        }
+    }
+
     @Test void pendingCaptureSurvivesEmptyPumpAndReleasesAsOneTap() {
         var runtime = new UiRuntime();
         try {
