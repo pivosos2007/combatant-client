@@ -11,6 +11,4 @@ public interface ExplosionDamageCandidate {
     float damage();
 
     float selfDamage();
-
-    boolean overrideDamage();
 }

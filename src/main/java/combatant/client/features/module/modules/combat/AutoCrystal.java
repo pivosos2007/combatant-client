@@ -59,6 +59,7 @@ import combatant.client.util.aiming.features.MovementCorrection;
 import combatant.client.util.aiming.raytrace.RotationRaytrace;
 import combatant.client.util.block.interaction.FaceVisibility;
 import combatant.client.util.combat.CombatRotationModeUtil;
+import combatant.client.util.combat.ExplosionDamageRules;
 import combatant.client.util.combat.CombatBlockUseUtil;
 import combatant.client.util.combat.ExplosionRenderUtil;
 import combatant.client.util.entity.simulation.PositionExtrapolation;
@@ -843,10 +844,9 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
                 }
                 lastBreakCandidateCount = crystalData != null ? 1 : 0;
                 lastBreakSelfDamageRejectCount = crystalData != null
-                        && crystalData.selfDamage() > maxSelfDamage.get()
-                        && !crystalData.overrideDamage() ? 1 : 0;
+                        && !isSafe(crystalData.selfDamage()) ? 1 : 0;
                 lastBreakSafeCount = crystalData != null
-                        && isSafe(crystalData.damage(), crystalData.selfDamage(), crystalData.overrideDamage()) ? 1 : 0;
+                        && isSafe(crystalData.selfDamage()) ? 1 : 0;
             } else {
                 bestCrystal = null;
                 lastBreakCandidateCount = 0;
@@ -915,18 +915,9 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
         return AutoCrystalDamageRules.shouldOverrideMinDamage(currentTarget, damage, faceplaceHealth.get());
     }
 
-    private boolean shouldOverrideMaxSelfDamage(float damage, float selfDamage) {
-        return AutoCrystalDamageRules.shouldOverrideMaxSelfDamage(
-                mc.player,
-                target,
-                damage,
-                selfDamage,
-                maxSelfDamage.get()
-        );
-    }
-
-    private boolean isSafe(float damage, float selfDamage, boolean overrideDamage) {
-        return AutoCrystalDamageRules.isSafe(mc.player, selfDamage, overrideDamage);
+    private boolean isSafe(float selfDamage) {
+        return ExplosionDamageRules.withinSelfDamageLimit(
+                ExplosionDamageRules.health(mc.player), selfDamage, maxSelfDamage.get());
     }
 
     private boolean tryBreakCrystal() {
@@ -1000,6 +991,7 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
         }
 
         if (!usesRotationSettings()) {
+            RotationManager.INSTANCE.clear(this);
             placeBase(refreshed);
             return true;
         }
@@ -1047,7 +1039,7 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
             return;
         }
 
-        if (!rotationClicks(refreshed.hitResult())) {
+        if (!canClickBlock(refreshed.hitResult())) {
             return;
         }
 
@@ -1093,7 +1085,8 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
 
         LivingEntity currentTarget = target;
         AutoCrystalPlaceData placeData = currentTarget != null ? getPlaceData(pos, currentTarget) : null;
-        if (!hasPlaceDelayElapsed() || placeData == null) {
+        if (!hasPlaceDelayElapsed() || placeData == null
+                || !isSafe(placeData.selfDamage())) {
             debugLog("place-skip reason=delay-or-invalid pos=%s", pos);
             return;
         }
@@ -1113,8 +1106,8 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
         debugLog("place-attempt pos=%s hand=%s slot=%d hit=%s side=%s",
                 pos, hand.hand(), hand.hotbarSlot(), hitResult.getBlockPos(), hitResult.getDirection());
 
-        if (!rotationClicks(hitResult)) {
-            debugLog("place-skip reason=rotation-not-sent pos=%s", pos);
+        if (!canClickBlock(hitResult)) {
+            debugLog("place-skip reason=click-not-ready pos=%s", pos);
             return;
         }
 
@@ -1164,7 +1157,7 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
         Vec3 sentEye = FaceVisibility.serverEyePosition(player);
         if (AutoCrystalInteractionUtil.distanceSqToBox(sentEye, box) > range * range
                 || AutoCrystalInteractionUtil.distanceSqToBox(player.getEyePosition(), box) > range * range
-                || !rotationHitsBox(box, range, callback)) {
+                || !canReachCrystal(player.getEyePosition(), box, range, callback)) {
             debugLog("break-skip reason=reach id=%d", crystal.getId());
             return;
         }
@@ -1248,11 +1241,12 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
         return List.of(next, server);
     }
 
-    // GrimAC Reach/Hitboxes queue an attack with the position of the last movement packet and raytrace it with the
-    // rotation of the packet that follows. That holds with or without rotation settings: without them the camera
-    // rotation goes out, so the attack is only made while the camera already points at the crystal.
-    private boolean rotationHitsBox(AABB box, double range, boolean callback) {
-        if (mc.player == null) return false;
+    private boolean canReachCrystal(Vec3 eyes, AABB box, double range, boolean callback) {
+        if (!usesRotationSettings()) {
+            double wallRange = effBreakWallRange();
+            return box.distanceToSqr(eyes) <= wallRange * wallRange
+                    || CombatRotationModeUtil.hasLineOfSightToEntityBox(eyes, box, range);
+        }
         Vec3 eye = FaceVisibility.serverEyePosition(mc.player);
         List<Rotation> rotations = outgoingRotations(callback);
         if (rotations.isEmpty()) return false;
@@ -1262,15 +1256,13 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
         return true;
     }
 
-    // GrimAC RotationPlace raytraces a click with the eyes and rotation it holds when it settles the click: usually
-    // those of the next movement packet, but the last ones it received when a slot change, a transaction reply or a
-    // late movement packet settles the click first, and for every click after one miss. A click therefore needs the
-    // look the server already has as well as the next one, within the block interaction range. Inside the rotation
-    // callback this delays a fresh aim by a tick.
-    private boolean rotationClicks(BlockHitResult hit) {
+    private boolean canClickBlock(BlockHitResult hit) {
         LocalPlayer player = mc.player;
         if (hit == null || player == null) return false;
         double range = player.getAttributeValue(Attributes.BLOCK_INTERACTION_RANGE) - ROTATION_PLACE_MARGIN;
+        if (!usesRotationSettings()) {
+            return CombatRotationModeUtil.canClickBlock(player, hit, range, false);
+        }
         if (!clickRayHits(FaceVisibility.serverEyePosition(player), RotationManager.INSTANCE.getServerRotation(),
                 hit, range)) {
             return false;
@@ -1282,7 +1274,7 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
 
     private boolean clickRayHits(Vec3 eye, Rotation rotation, BlockHitResult hit, double range) {
         if (rotation == null) return false;
-        return strictInteractions.get() && usesRotationSettings()
+        return strictInteractions.get()
                 ? AutoCrystalInteractionUtil.rayEntersFace(
                         eye, rotation.directionVector(), hit.getBlockPos(), hit.getDirection(), range)
                 : AutoCrystalInteractionUtil.rayHitsBox(eye, rotation.directionVector(), new AABB(hit.getBlockPos()), range);
@@ -1592,8 +1584,8 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
         }
 
         @Override
-        public boolean isSafe(float damage, float selfDamage, boolean overrideDamage) {
-            return AutoCrystal.this.isSafe(damage, selfDamage, overrideDamage);
+        public boolean isSafe(float selfDamage) {
+            return AutoCrystal.this.isSafe(selfDamage);
         }
 
         @Override
@@ -1629,11 +1621,6 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
         @Override
         public Vec3 resolvePredictedPosition(LivingEntity entity, int ticks) {
             return AutoCrystal.this.resolvePredictedPosition(entity, ticks);
-        }
-
-        @Override
-        public boolean shouldOverrideMaxSelfDamage(float damage, float selfDamage) {
-            return AutoCrystal.this.shouldOverrideMaxSelfDamage(damage, selfDamage);
         }
 
         @Override
@@ -1704,13 +1691,8 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
         }
 
         @Override
-        public boolean shouldOverrideMaxSelfDamage(float damage, float selfDamage) {
-            return AutoCrystal.this.shouldOverrideMaxSelfDamage(damage, selfDamage);
-        }
-
-        @Override
-        public boolean isSafe(float damage, float selfDamage, boolean overrideDamage) {
-            return AutoCrystal.this.isSafe(damage, selfDamage, overrideDamage);
+        public boolean isSafe(float selfDamage) {
+            return AutoCrystal.this.isSafe(selfDamage);
         }
 
         @Override

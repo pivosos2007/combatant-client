@@ -31,23 +31,7 @@ public final class AutoCrystalSelectionUtil {
             }
 
             if (bestData != null
-                    && data.overrideDamage()
-                    && target != null
-                    && target.getAbsorptionAmount() + target.getHealth() < bestData.damage()
-                    && bestData.selfDamage() < data.selfDamage()) {
-                continue;
-            }
-
-            boolean shouldStopOverride = bestData != null
-                    && bestData.overrideDamage()
-                    && target != null
-                    && data.damage() > target.getHealth() + target.getAbsorptionAmount()
-                    && data.selfDamage() < bestData.selfDamage();
-
-            float safetyComparatorDelta = shouldStopOverride ? 10.0f : 1.0f;
-
-            if (bestData != null
-                    && Math.abs(bestData.damage() - data.damage()) < safetyComparatorDelta
+                    && Math.abs(bestData.damage() - data.damage()) < 1.0f
                     && Math.abs(bestData.selfDamage() - data.selfDamage()) > 1.0f) {
                 if (bestData.selfDamage() >= data.selfDamage()) {
                     bestData = data;

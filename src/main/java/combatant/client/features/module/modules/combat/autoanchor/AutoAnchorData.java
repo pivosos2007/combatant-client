@@ -20,7 +20,6 @@ import net.minecraft.world.phys.BlockHitResult;
  * @param hitResult click geometry, possibly on an adjacent support block
  * @param damage modeled target damage in health points
  * @param selfDamage modeled local-player damage in health points
- * @param overrideDamage whether the self-damage limit exception applies
  * @param existingAnchor whether the observed cell contains an anchor
  * @param charges observed anchor charge count (0 for a placement candidate)
  */
@@ -29,7 +28,6 @@ public record AutoAnchorData(
         BlockHitResult hitResult,
         float damage,
         float selfDamage,
-        boolean overrideDamage,
         boolean existingAnchor,
         int charges
 ) implements ExplosionDamageCandidate {

@@ -15,6 +15,8 @@ import combatant.client.features.gui.preview.WorldRequiredVisualPreview;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.entity.state.AvatarRenderState;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.HumanoidArm;
@@ -343,6 +345,12 @@ public class ViewModel extends Module {
 
     static float newModeEndPitch(float progress) {
         return progress > 0.8f ? 10.0f * Mth.sin((progress - 0.8f) / 0.2f * (float) Math.PI) : 0.0f;
+    }
+
+    public static boolean isHandAtRest(AvatarRenderState avatar, InteractionHand hand, int remainingUseTicks) {
+        return avatar != null && !avatar.isAutoSpinAttack
+                && !(avatar.isUsingItem && remainingUseTicks > 0 && avatar.useItemHand == hand)
+                && (avatar.currentSwing == null || avatar.currentSwing.hand() != hand);
     }
 
     public boolean shouldSwing(ItemStack st) {

@@ -32,8 +32,6 @@ import combatant.client.render.engine.text.WorldTextRenderer;
 import combatant.client.render.engine.world.WorldUiPresentationService;
 import combatant.client.util.aiming.RestrictedSingleUseAction;
 import combatant.client.util.aiming.RotationManager;
-import combatant.client.util.block.interaction.BlockInteractionPipeline;
-import combatant.client.util.block.interaction.FaceVisibility;
 import combatant.client.util.aiming.RotationTarget;
 import combatant.client.util.aiming.data.Rotation;
 import combatant.client.util.aiming.features.MovementCorrection;
@@ -625,8 +623,7 @@ public class AutoBed extends Module implements WorldRenderContributions.PostEffe
     private boolean passesInteractionGate(BlockHitResult hit) {
         if (hit == null) return false;
         return !strictInteractions.get() || (lastInteractionTick != combatPlayer.tickCount
-                && BlockInteractionPipeline.serverLookMeetsCube(combatPlayer, hit.getBlockPos(), effPlaceRange())
-                && FaceVisibility.isVisible(combatPlayer, hit.getBlockPos(), hit.getDirection()));
+                && CombatRotationModeUtil.canClickBlock(combatPlayer, hit, effPlaceRange(), usesRotationSettings()));
     }
 
     private AutoBedData resolvePendingBedData(BlockPos bedPos) {

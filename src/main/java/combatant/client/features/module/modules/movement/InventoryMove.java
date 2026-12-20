@@ -184,7 +184,8 @@ public class InventoryMove extends Module {
             suppressedServerClose = false;
         }
 
-        if (mode.get() == Mode.NORMAL) {
+        if (!bufferedMode()) {
+            if (grimPhase != GrimPhase.IDLE || !heldPackets.isEmpty()) resetGrimState();
             tickNormal();
             return;
         }
@@ -198,7 +199,7 @@ public class InventoryMove extends Module {
             return;
         }
 
-        if (mode.get() == Mode.NORMAL) {
+        if (!bufferedMode()) {
             applyMovementToEvent(event, isMovementAllowed(ClientScreen.current()));
             return;
         }
@@ -248,11 +249,12 @@ public class InventoryMove extends Module {
 
     @EventHandler
     public void onPacketSend(PacketEvent.Send event) {
-        if (mode.get() != Mode.GRIM || mc.player == null) return;
+        if (!bufferedMode() || mc.player == null) return;
 
         Packet<?> packet = event.getPacket();
         if (packet instanceof ServerboundContainerClickPacket click) {
             if (flushingPackets) return;
+            if (heldPackets.size() >= MAX_HELD_CLICKS) flushHeldPackets();
             if (shouldArmCloseOnMove(click)) {
                 closeOnMove = true;
             }
@@ -273,7 +275,7 @@ public class InventoryMove extends Module {
 
     @EventHandler
     public void onPacketReceive(PacketEvent.Receive event) {
-        if (mode.get() != Mode.GRIM || !cancelServerClose.get()) return;
+        if (!bufferedMode() || !cancelServerClose.get()) return;
         Packet<?> packet = event.getPacket();
         if (packet instanceof ClientboundContainerClosePacket close && close.getContainerId() == 0) {
             event.cancel();
@@ -286,13 +288,17 @@ public class InventoryMove extends Module {
     }
 
     public boolean shouldCancelHandledScreenClose(AbstractContainerScreen<?> screen) {
-        return mode.get() == Mode.GRIM && requestClose(syncId(screen));
+        return bufferedMode() && requestClose(syncId(screen));
     }
 
     public boolean shouldCancelCloseHandledScreen() {
-        if (mode.get() != Mode.GRIM || mc.player == null) return false;
+        if (!bufferedMode() || mc.player == null) return false;
         if (!(ClientScreen.current() instanceof AbstractContainerScreen<?>)) return false;
         return requestClose(mc.player.containerMenu.containerId);
+    }
+
+    private boolean bufferedMode() {
+        return mode.get() == Mode.GRIM && !mc.hasSingleplayerServer();
     }
 
     private void tickNormal() {
@@ -314,6 +320,8 @@ public class InventoryMove extends Module {
                 grimPhase = GrimPhase.ACTIVE;
             }
             if (grimPhase == GrimPhase.ACTIVE) {
+                if (!heldPackets.isEmpty() && !hasGrimInventoryMovementRisk()
+                        && PacketWindow.INSTANCE.stationaryForClick()) flushHeldPackets();
                 movementBlocked = false;
                 syncMovementKeysFromPhysical();
             }

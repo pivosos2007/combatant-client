@@ -23,6 +23,7 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -67,7 +68,7 @@ public abstract class ItemInHandRendererMixin {
             at = @At("HEAD"),
             cancellable = true
     )
-    private void combatant$applyOffsets(
+    private void combatant$renderHmi(
             PlayerRenderState playerRenderState,
             FirstPersonHandsAndItemsRenderState handRenderState,
             float tickDelta,
@@ -85,15 +86,7 @@ public abstract class ItemInHandRendererMixin {
         if (playerRenderState.avatarRenderState == null) return;
         ViewModel viewModel = Modules.get(ViewModel.class);
         if (viewModel == null || !viewModel.isActiveForHandRender()) return;
-        if (player == null) {
-            // The preview uses an isolated PlayerRenderState; it must not request a fake Level.
-            // Basic offsets are the same transform used in live rendering.
-            if (combatant.client.features.gui.preview.VisualPreviewRuntime.isRenderingSubject()
-                    && viewModel.isBasicModeActive()) {
-                matrices.translate(viewModel.swingX.get(), viewModel.swingY.get(), viewModel.swingZ.get());
-            }
-            return;
-        }
+        if (player == null) return;
 
         viewModel.syncHmiBackendForRender();
         if (viewModel.isHmiModeActive()) {
@@ -210,15 +203,22 @@ public abstract class ItemInHandRendererMixin {
             }
 
             ci.cancel();
-            return;
         }
-        if (!viewModel.isBasicModeActive()) return;
+    }
 
-        matrices.translate(
-                viewModel.swingX.get(),
-                viewModel.swingY.get(),
-                viewModel.swingZ.get() + (isInLiquid(player) ? viewModel.liquidOffsetZ.get() : 0.0f)
-        );
+    // Both hands share the parent pose. Offsets must stay inside vanilla's per-hand push/pop.
+    @Inject(method = "submitArmWithItem", at = @At(value = "INVOKE",
+            target = "Lcom/mojang/blaze3d/vertex/PoseStack;pushPose()V", shift = At.Shift.AFTER))
+    private void combatant$applyOffsets(PlayerRenderState playerState, FirstPersonHandsAndItemsRenderState hands,
+                                       float tickDelta, float pitch, InteractionHand hand, float swing,
+                                       ItemStack item, float equip, PoseStack matrices, SubmitNodeCollector queue,
+                                       int light, CallbackInfo ci) {
+        ViewModel viewModel = Modules.get(ViewModel.class);
+        if (viewModel == null || !viewModel.isBasicModeActive()) return;
+        var player = Minecraft.getInstance().player;
+        if (player == null && !combatant.client.features.gui.preview.VisualPreviewRuntime.isRenderingSubject()) return;
+        matrices.translate(viewModel.swingX.get(), viewModel.swingY.get(),
+                viewModel.swingZ.get() + (isInLiquid(player) ? viewModel.liquidOffsetZ.get() : 0.0f));
     }
 
     @Inject(method = "renderPlayerHand", at = @At("HEAD"), cancellable = true)
@@ -295,6 +295,13 @@ public abstract class ItemInHandRendererMixin {
             return;
         }
 
+        var avatar = playerRenderState.avatarRenderState;
+        // Crossbows run swingArm even at rest. Ordinary held items skip it between swings.
+        if (ViewModel.isHandAtRest(avatar, hand, handRenderState.useItemRemainingTicks)
+                && !stack.is(Items.CROSSBOW) && !viewModel.shouldBypassRotationTransform(stack)) {
+            HumanoidArm arm = hand == InteractionHand.MAIN_HAND ? avatar.mainArm : avatar.mainArm.getOpposite();
+            viewModel.applySwingAnimation(0.0f, ms, arm, stack);
+        }
         viewModel.applyMini(ms, stack);
     }
 

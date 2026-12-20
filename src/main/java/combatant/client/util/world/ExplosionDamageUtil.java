@@ -110,7 +110,7 @@ public enum ExplosionDamageUtil {
         private CrystalDamageQuery(LivingEntity entity, int predictedTicks, boolean ignoreTerrain) {
             this.entity = entity;
             this.box = getPredictedBox(entity, predictedTicks);
-            this.distanceOrigin = predictedTicks <= 0 ? entity.position() : box.getCenter().add(0.0, -0.9, 0.0);
+            this.distanceOrigin = predictedTicks <= 0 ? entity.position() : predictedFeet(box);
             this.ignoreTerrain = ignoreTerrain;
         }
 
@@ -169,7 +169,7 @@ public enum ExplosionDamageUtil {
         }
 
         double distanceDecay = 1.0 - (Math.sqrt(distanceToExplosionSq) / explosionDiameter);
-        if (!Double.isFinite(distanceDecay) || distanceDecay <= 0.0) {
+        if (!Double.isFinite(distanceDecay) || distanceDecay < 0.0) {
             return emptyDebug("distance", box, distanceToExplosionSq);
         }
         if (minimumDamage > 0.0) {
@@ -184,7 +184,7 @@ public enum ExplosionDamageUtil {
         ExposureDebug exposureDebug = getExposure(entity, explosionPos, box, ignoreTerrain, ghostObsidianPos, clearedFirst, clearedSecond, debug);
         float exposure = exposureDebug.exposure();
         double impact = exposure * distanceDecay;
-        if (!Double.isFinite(impact) || impact <= 0.0) {
+        if (!Double.isFinite(impact) || impact < 0.0) {
             return new DamageDebug(
                     "impact",
                     exposure,
@@ -233,11 +233,11 @@ public enum ExplosionDamageUtil {
     }
 
     static float rawDamage(double impact, double diameter) {
-        if (!Double.isFinite(impact) || !Double.isFinite(diameter) || impact <= 0.0 || diameter <= 0.0) {
+        if (!Double.isFinite(impact) || !Double.isFinite(diameter) || impact < 0.0 || diameter <= 0.0) {
             return 0.0f;
         }
         double raw = ((impact * impact + impact) / 2.0) * 7.0 * diameter + 1.0;
-        return Double.isFinite(raw) ? (float) raw : 0.0f;
+        return raw <= Float.MAX_VALUE ? (float) raw : 0.0f;
     }
 
     private static boolean isFiniteVec3(Vec3 v) {
@@ -265,12 +265,16 @@ public enum ExplosionDamageUtil {
         ).intersects(box);
     }
 
+    static Vec3 predictedFeet(AABB box) {
+        return new Vec3((box.minX + box.maxX) * 0.5, box.minY, (box.minZ + box.maxZ) * 0.5);
+    }
+
     private static double getExposureDistanceSq(LivingEntity entity, AABB box, Vec3 explosionPos, int predictedTicks) {
         if (predictedTicks <= 0) {
             return entity.distanceToSqr(explosionPos);
         }
 
-        return box.getCenter().add(0.0, -0.9, 0.0).distanceToSqr(explosionPos);
+        return predictedFeet(box).distanceToSqr(explosionPos);
     }
 
     private static AABB getPredictedBox(LivingEntity entity, int predictedTicks) {

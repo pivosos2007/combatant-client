@@ -13,7 +13,6 @@ import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
 public record AutoCrystalCrystalData(
         EndCrystal crystal,
         float damage,
-        float selfDamage,
-        boolean overrideDamage
+        float selfDamage
 ) implements ExplosionDamageCandidate {
 }

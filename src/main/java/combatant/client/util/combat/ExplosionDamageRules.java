@@ -48,6 +48,11 @@ public final class ExplosionDamageRules {
         return (canPop || canKill) && !canKillSelf && !canPopSelf;
     }
 
+    public static boolean withinSelfDamageLimit(float health, float selfDamage, float limit) {
+        return Float.isFinite(health) && Float.isFinite(selfDamage) && Float.isFinite(limit)
+                && selfDamage >= 0.0f && selfDamage <= limit && selfDamage + 0.5f <= health;
+    }
+
     public static boolean isSafe(Player player, float selfDamage, boolean overrideDamage) {
         if (player == null || !Float.isFinite(selfDamage) || selfDamage < 0.0f) {
             return false;

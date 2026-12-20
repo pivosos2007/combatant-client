@@ -33,8 +33,6 @@ import combatant.client.util.aiming.RotationManager;
 import combatant.client.util.aiming.RotationTarget;
 import combatant.client.util.aiming.data.Rotation;
 import combatant.client.util.aiming.features.MovementCorrection;
-import combatant.client.util.block.interaction.BlockInteractionPipeline;
-import combatant.client.util.block.interaction.FaceVisibility;
 import combatant.client.util.combat.CombatRotationModeUtil;
 import combatant.client.util.combat.CombatEntityQuery;
 import combatant.client.util.combat.ExplosionDamageRules;
@@ -849,18 +847,9 @@ public class AutoAnchor extends Module implements WorldRenderContributions.PostE
         return PositionExtrapolation.getBestForEntity(entity).getPositionInTicks(ticks);
     }
 
-    private boolean shouldOverrideMaxSelfDamage(float damage, float selfDamage) {
-        return ExplosionDamageRules.shouldOverrideMaxSelfDamage(
-                mc.player,
-                target,
-                damage,
-                selfDamage,
-                maxSelfDamage.get()
-        );
-    }
-
-    private boolean isSafe(float damage, float selfDamage, boolean overrideDamage) {
-        return ExplosionDamageRules.isSafe(mc.player, selfDamage, overrideDamage);
+    private boolean isSafe(float selfDamage) {
+        return ExplosionDamageRules.withinSelfDamageLimit(
+                ExplosionDamageRules.health(mc.player), selfDamage, maxSelfDamage.get());
     }
 
     private BlockHitResult getInteractResult(BlockPos pos, boolean existingAnchor) {
@@ -899,18 +888,13 @@ public class AutoAnchor extends Module implements WorldRenderContributions.PostE
     private boolean usesRotationSettings() {
         return effUsesRotations();
     }
-    /**
-     * One admitted block interaction per tick, and only while the rotation the server has received hits the clicked block
-     * (Grim RotationPlace/MultiPlace) from the side of the clicked face (Grim PositionPlace).
-     */
     private boolean canInteractThisTick(BlockHitResult hit) {
         if (mc.player == null || hit == null) return false;
         if (mc.player.tickCount < lastInteractionTick) {
             lastInteractionTick = Integer.MIN_VALUE;
         }
         if (lastInteractionTick == mc.player.tickCount) return false;
-        if (!BlockInteractionPipeline.serverLookMeetsCube(mc.player, hit.getBlockPos(), effPlaceRange())) return false;
-        return FaceVisibility.isVisible(mc.player, hit.getBlockPos(), hit.getDirection());
+        return CombatRotationModeUtil.canClickBlock(mc.player, hit, effPlaceRange(), usesRotationSettings());
     }
 
     private String buildDamageText() {
@@ -974,13 +958,8 @@ public class AutoAnchor extends Module implements WorldRenderContributions.PostE
         }
 
         @Override
-        public boolean shouldOverrideMaxSelfDamage(float damage, float selfDamage) {
-            return AutoAnchor.this.shouldOverrideMaxSelfDamage(damage, selfDamage);
-        }
-
-        @Override
-        public boolean isSafe(float damage, float selfDamage, boolean overrideDamage) {
-            return AutoAnchor.this.isSafe(damage, selfDamage, overrideDamage);
+        public boolean isSafe(float selfDamage) {
+            return AutoAnchor.this.isSafe(selfDamage);
         }
 
         @Override

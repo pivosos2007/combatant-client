@@ -27,7 +27,7 @@ public final class AutoCrystalPlacementPlanner {
         AutoCrystalPlaceScanDebug debug = new AutoCrystalPlaceScanDebug();
         List<AutoCrystalPlaceData> scannedCandidates = getPossibleBlocks(context, target, center, range, debug);
         List<AutoCrystalPlaceData> candidates = scannedCandidates.stream()
-                .filter(data -> context.isSafe(data.damage(), data.selfDamage(), data.overrideDamage()))
+                .filter(data -> context.isSafe(data.selfDamage()))
                 .toList();
         AutoCrystalPlaceData best = candidates.isEmpty()
                 ? null
@@ -44,7 +44,7 @@ public final class AutoCrystalPlacementPlanner {
     public BreakScanResult findBestCrystal(Context context, LivingEntity target) {
         List<AutoCrystalCrystalData> scannedCandidates = getPossibleCrystals(context, target);
         List<AutoCrystalCrystalData> candidates = scannedCandidates.stream()
-                .filter(data -> context.isSafe(data.damage(), data.selfDamage(), data.overrideDamage()))
+                .filter(data -> context.isSafe(data.selfDamage()))
                 .toList();
         AutoCrystalCrystalData best = candidates.isEmpty()
                 ? null
@@ -68,8 +68,7 @@ public final class AutoCrystalPlacementPlanner {
         Vec3 crystalPos = crystal.position();
         float damage = ExplosionDamageUtil.getCrystalDamage(currentTarget, crystalPos, context.predictTicks(), context.ignoreTerrain());
         float selfDamage = ExplosionDamageUtil.getCrystalDamage(player, crystalPos, context.selfPredictTicks(), context.ignoreTerrain());
-        boolean overrideDamage = context.shouldOverrideMaxSelfDamage(damage, selfDamage);
-        return new AutoCrystalCrystalData(crystal, damage, selfDamage, overrideDamage);
+        return new AutoCrystalCrystalData(crystal, damage, selfDamage);
     }
 
     public boolean canAttackCrystal(Context context, LivingEntity currentTarget, EndCrystal crystal) {
@@ -91,8 +90,8 @@ public final class AutoCrystalPlacementPlanner {
         if (!(context.shouldOverrideMinDamage(currentTarget, data.damage()) || data.damage() > context.minDamage())) {
             return false;
         }
-        return (data.selfDamage() <= context.maxSelfDamage() || data.overrideDamage())
-                && context.isSafe(data.damage(), data.selfDamage(), data.overrideDamage());
+        return (data.selfDamage() <= context.maxSelfDamage())
+                && context.isSafe(data.selfDamage());
     }
 
     private List<AutoCrystalPlaceData> getPossibleBlocks(
@@ -166,7 +165,7 @@ public final class AutoCrystalPlacementPlanner {
             if (data == null) {
                 continue;
             }
-            if (data.selfDamage() > context.maxSelfDamage() && !data.overrideDamage()) {
+            if (data.selfDamage() > context.maxSelfDamage()) {
                 continue;
             }
 
@@ -219,17 +218,16 @@ public final class AutoCrystalPlacementPlanner {
                     context.ignoreTerrain()
             ));
         }
-        boolean overrideDamage = context.shouldOverrideMaxSelfDamage(damage, selfDamage);
         if (!(context.shouldOverrideMinDamage(currentTarget, damage) || damage > context.minDamage())) {
             debug.recordDamageReject();
             return null;
         }
-        if (selfDamage > context.maxSelfDamage() && !overrideDamage) {
+        if (selfDamage > context.maxSelfDamage()) {
             debug.recordSelfDamageReject();
             return null;
         }
 
-        return new AutoCrystalPlaceData(pos, interactResult, damage, selfDamage, overrideDamage);
+        return new AutoCrystalPlaceData(pos, interactResult, damage, selfDamage);
     }
 
     public interface Context {
@@ -249,9 +247,7 @@ public final class AutoCrystalPlacementPlanner {
 
         boolean shouldOverrideMinDamage(LivingEntity target, float damage);
 
-        boolean shouldOverrideMaxSelfDamage(float damage, float selfDamage);
-
-        boolean isSafe(float damage, float selfDamage, boolean overrideDamage);
+        boolean isSafe(float selfDamage);
 
         float minDamage();
 

@@ -52,6 +52,7 @@ public final class AutoReplenish extends Module {
     private final ItemStack[] lastHotbar = new ItemStack[9];
     private ClientLevel level;
     private int cooldown;
+    private long manualInputRevision;
 
     public AutoReplenish() {
         Arrays.fill(lastHotbar, ItemStack.EMPTY);
@@ -81,6 +82,11 @@ public final class AutoReplenish extends Module {
         if (level != mc.level) {
             resetState();
             level = mc.level;
+        }
+        long revision = InventorySwap.INSTANCE.manualInputRevision();
+        if (revision != manualInputRevision) {
+            manualInputRevision = revision;
+            resetState();
         }
         if (ClientScreen.current() instanceof AbstractContainerScreen<?>) return;
         if (InventorySwap.INSTANCE.hasQueuedInventoryAction(this, InventoryActionKind.INVENTORY_CLICK)) return;

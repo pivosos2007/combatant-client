@@ -54,8 +54,12 @@ public class MultiPlayerGameModeMixin {
     private void combatant$guardModuleLockedSlots(int containerId, int slot, int button,
                                                   ContainerInput input, Player player, CallbackInfo ci) {
         if (player == null || player.containerMenu == null || player.containerMenu.containerId != containerId) return;
-        if (InventorySlotLocks.blocks(player.containerMenu, slot, button, input, player,
-                InventorySwap.INSTANCE.executingActionOwner())) ci.cancel();
+        InventorySwap swap = InventorySwap.INSTANCE;
+        if (InventorySlotLocks.blocks(player.containerMenu, slot, button, input, player, swap.executingActionOwner())) {
+            ci.cancel();
+            return;
+        }
+        if (!swap.isInternalSwap()) swap.onManualContainerInput(containerId);
     }
 
     @Inject(method = "handleCreativeModeItemAdd", at = @At("HEAD"), cancellable = true)

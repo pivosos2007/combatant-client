@@ -59,7 +59,7 @@ class InventorySwapRevampTest {
     }
 
     @Test
-    void duplicateCarriedSlotBlockedIncludingAfterServerCorrection() {
+    void serverCorrectionAllowsReselectingThePreviousSlot() {
         // First outgoing packet to slot 3 is allowed.
         PacketEvent.Send first = new PacketEvent.Send(new ServerboundSetCarriedItemPacket(3));
         swap.guardOutgoingCarriedSlotForTest(first);
@@ -78,11 +78,15 @@ class InventorySwapRevampTest {
         assertEquals(5, swap.lastServerSelectedSlot());
         assertEquals(3, swap.lastOutgoingCarriedSlot());
 
-        // Sending slot 3 again must STILL be blocked (Vulcan BadPacketsG compares consecutive client packets).
+        PacketEvent.Send redundant = new PacketEvent.Send(new ServerboundSetCarriedItemPacket(5));
+        swap.guardOutgoingCarriedSlotForTest(redundant);
+        assertTrue(redundant.isCancelled());
         PacketEvent.Send afterCorrection = new PacketEvent.Send(new ServerboundSetCarriedItemPacket(3));
         swap.guardOutgoingCarriedSlotForTest(afterCorrection);
-        assertTrue(afterCorrection.isCancelled());
-        assertTrue(swap.isRestorePending());
+        assertFalse(afterCorrection.isCancelled());
+        swap.onCarriedSlotSendForTest(afterCorrection);
+        assertEquals(3, swap.lastServerSelectedSlot());
+        assertFalse(swap.isRestorePending());
 
         // Switching to a distinct slot (4) is allowed.
         PacketEvent.Send distinct = new PacketEvent.Send(new ServerboundSetCarriedItemPacket(4));
@@ -146,6 +150,24 @@ class InventorySwapRevampTest {
         assertTrue(InventorySwap.prefersClickSwapForEndpoints(20, 40));
         // Main inventory to main inventory (neither hotbar nor offhand) falls back to pickupSwap.
         assertFalse(InventorySwap.prefersClickSwapForEndpoints(12, 24));
+    }
+
+    @Test
+    void manualEditInvalidatesQueuedClickEvenWhenPlayerMenuIdIsUnchanged() {
+        AtomicInteger cancelled = new AtomicInteger();
+        AtomicInteger ran = new AtomicInteger();
+        long revision = swap.manualInputRevision();
+        swap.enqueueForTest(new Object(), InventoryActionKind.INVENTORY_CLICK, 0,
+                () -> true, ran::incrementAndGet, cancelled::incrementAndGet);
+        swap.enqueueForTest(new Object(), InventoryActionKind.INVENTORY_CLICK, 7,
+                () -> true, ran::incrementAndGet, cancelled::incrementAndGet);
+
+        swap.onManualContainerInput(0);
+        assertEquals(revision + 1, swap.manualInputRevision());
+        assertEquals(1, cancelled.get());
+        assertTrue(swap.tickSingleQueuedForTest(7, false, true));
+        assertEquals(1, ran.get());
+        assertFalse(swap.tickSingleQueuedForTest(0, false, true));
     }
 
     @Test

@@ -276,9 +276,8 @@ public final class AutoAnchorPlanner {
             if (counts != null) counts.selfDamageRejects++;
             return null;
         }
-        boolean overrideDamage = context.shouldOverrideMaxSelfDamage(damage, selfDamage);
-        if ((selfDamage > context.maxSelfDamage() && !overrideDamage)
-                || !context.isSafe(damage, selfDamage, overrideDamage)) {
+        if (selfDamage > context.maxSelfDamage()
+                || !context.isSafe(selfDamage)) {
             if (counts != null) counts.selfDamageRejects++;
             return null;
         }
@@ -301,7 +300,6 @@ public final class AutoAnchorPlanner {
                 interact,
                 damage,
                 selfDamage,
-                overrideDamage,
                 shell.existingAnchor(),
                 shell.charges()
         );
@@ -384,20 +382,8 @@ public final class AutoAnchorPlanner {
          */
         boolean isBlockedByEntity(BlockPos pos);
 
-        /**
-         * @param damage modeled target damage in health points
-         * @param selfDamage modeled local-player damage in health points
-         * @return whether the configured self-damage exception applies
-         */
-        boolean shouldOverrideMaxSelfDamage(float damage, float selfDamage);
-
-        /**
-         * @param damage modeled target damage in health points
-         * @param selfDamage modeled local-player damage in health points
-         * @param overrideDamage whether the self-damage exception applies
-         * @return whether the modeled damage is permitted by the health/safety policy
-         */
-        boolean isSafe(float damage, float selfDamage, boolean overrideDamage);
+        /** Checks the configured limit and the local player's remaining health. */
+        boolean isSafe(float selfDamage);
 
         /** @return whether a supportless click may be planned */
         boolean allowAirPlace();

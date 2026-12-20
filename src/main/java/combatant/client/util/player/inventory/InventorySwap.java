@@ -25,6 +25,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.MultiPlayerGameMode;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.registries.BuiltInRegistries;
+import combatant.client.util.logging.DebugLog;
 import net.minecraft.network.protocol.game.ClientboundContainerClosePacket;
 import net.minecraft.network.protocol.game.ClientboundContainerSetContentPacket;
 import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
@@ -90,9 +91,7 @@ public final class InventorySwap {
 
     /** Carried slot the server holds, from our own packets and the server's held-slot updates; -1 unknown. */
     private int lastServerSelectedSlot = -1;
-    /** Last HELD_ITEM_CHANGE actually emitted, not the slot from server corrections.
-     * Vulcan BadPackets G remembers only consecutive client slot packets.
-     */
+    /** Last outgoing selection for diagnostics. A server correction takes precedence. */
     private int lastOutgoingCarriedSlot = -1;
     /** Slot a silent use left the server on until the next tick start restores it; wins over leases and client slot. */
     private int silentSlot = -1;
@@ -108,6 +107,7 @@ public final class InventorySwap {
     private int movementLockTicks;
     private boolean sendingLockedInput;
     private long sentWindowClicks;
+    private long manualInputRevision;
     private int trackedContainerId;
     private int lastContainerStateId;
     private boolean syntheticInventoryOpen;
@@ -169,7 +169,7 @@ public final class InventorySwap {
 
     void handleIncomingPacketSyncForTest(Object packet) {
         if (packet instanceof ClientboundSetHeldSlotPacket(int slot)) {
-            lastServerSelectedSlot = slot;
+            acceptServerSelection(slot);
         } else if (packet instanceof ClientboundLoginPacket || packet instanceof ClientboundRespawnPacket) {
             resetSessionState();
         } else if (packet instanceof ClientboundOpenScreenPacket open) {
@@ -372,12 +372,8 @@ public final class InventorySwap {
     @EventHandler(priority = 20000)
     private void guardOutgoingCarriedSlot(PacketEvent.Send event) {
         if (event.isCancelled() || !(event.getPacket() instanceof ServerboundSetCarriedItemPacket packet)) return;
-        // Vulcan BadPackets G compares the packet with the preceding *client packet*,
-        // not the current server-held slot. ClientboundSetHeldSlotPacket may change
-        // lastServerSelectedSlot while leaving Vulcan's previous packet unchanged.
-        boolean duplicate = packet.getSlot() == lastOutgoingCarriedSlot;
-        if (!duplicate && isHotbarSlot(packet.getSlot())
-                && packet.getSlot() != lastServerSelectedSlot && carriedSlotAllowed()) return;
+        if (isHotbarSlot(packet.getSlot()) && packet.getSlot() != lastServerSelectedSlot
+                && carriedSlotAllowed()) return;
         event.cancel();
 
         if (isHotbarSlot(packet.getSlot()) && packet.getSlot() != lastServerSelectedSlot) {
@@ -387,6 +383,12 @@ public final class InventorySwap {
 
     @EventHandler(priority = -20001)
     private void onCarriedSlotSend(PacketEvent.Send event) {
+        if (event.getPacket() instanceof ServerboundContainerClickPacket click && DebugLog.isEnabled()) {
+            DebugLog.debug("[Inventory] click menu={} state={} slot={} button={} input={} actor={} cancelled={}",
+                    click.containerId(), click.stateId(), click.slotNum(), click.buttonNum(), click.containerInput(),
+                    !isInternalSwap() ? "manual" : inventoryActionOwner == null ? "internal" :
+                            inventoryActionOwner.getClass().getSimpleName(), event.isCancelled());
+        }
         if (event.isCancelled()) return;
         if (event.getPacket() instanceof ServerboundSetCarriedItemPacket packet) {
             lastServerSelectedSlot = packet.getSlot();
@@ -413,7 +415,7 @@ public final class InventorySwap {
         // Without tracking it, a swap to that slot is skipped as "already selected" and uses the wrong item.
         // Receive fires on the netty thread, so hop to the client thread before touching swap state.
         if (packet instanceof ClientboundSetHeldSlotPacket(int slot)) {
-            mc.execute(() -> lastServerSelectedSlot = slot);
+            mc.execute(() -> acceptServerSelection(slot));
         } else if (packet instanceof ClientboundLoginPacket || packet instanceof ClientboundRespawnPacket) {
             mc.execute(this::resetSessionState);
         } else if (packet instanceof ClientboundOpenScreenPacket open) {
@@ -433,6 +435,7 @@ public final class InventorySwap {
         } else if (packet instanceof ClientboundContainerSetContentPacket content) {
             int cid = content.containerId();
             int sid = content.stateId();
+            if (DebugLog.isEnabled()) DebugLog.debug("[Inventory] full sync menu={} state={}", cid, sid);
             mc.execute(() -> {
                 if (cid == trackedContainerId) {
                     lastContainerStateId = sid;
@@ -441,6 +444,7 @@ public final class InventorySwap {
         } else if (packet instanceof ClientboundContainerSetSlotPacket slotPacket) {
             int cid = slotPacket.getContainerId();
             int sid = slotPacket.getStateId();
+            if (DebugLog.isEnabled()) DebugLog.debug("[Inventory] slot sync menu={} state={} slot={}", cid, sid, slotPacket.getSlot());
             mc.execute(() -> {
                 if (cid == trackedContainerId) {
                     lastContainerStateId = sid;
@@ -536,6 +540,25 @@ public final class InventorySwap {
             if (action.owner == owner && (kind == null || action.kind == kind)) return true;
         }
         return false;
+    }
+
+    public long manualInputRevision() {
+        return manualInputRevision;
+    }
+
+    public void onManualContainerInput(int containerId) {
+        manualInputRevision++;
+        if (queue.isEmpty()) return;
+        // A manual edit invalidates slot snapshots even when the menu ID stays the same.
+        Deque<QueuedAction> cancelled = new ArrayDeque<>();
+        for (Iterator<QueuedAction> it = queue.iterator(); it.hasNext();) {
+            QueuedAction pending = it.next();
+            if (pending.expectedContainerId == containerId && isWindowKind(pending.kind)) {
+                it.remove();
+                cancelled.addLast(pending);
+            }
+        }
+        cancelled.forEach(QueuedAction::cancel);
     }
 
     public void cancelQueuedInventoryActions(Object owner) {
@@ -921,9 +944,6 @@ public final class InventorySwap {
         LocalPlayer player = mc.player;
         boolean changed = lastServerSelectedSlot != slot;
         if (changed) {
-            // A correction from the server cannot authorize sending the same
-            // client slot twice: BadPackets G flags that sequence unconditionally.
-            if (lastOutgoingCarriedSlot == slot) return false;
             mc.getConnection().send(new ServerboundSetCarriedItemPacket(slot));
             if (lastServerSelectedSlot != slot) return false;
         }
@@ -934,6 +954,17 @@ public final class InventorySwap {
             player.stopUsingItem();
         }
         return true;
+    }
+
+    private void acceptServerSelection(int slot) {
+        if (!isHotbarSlot(slot)) return;
+        lastServerSelectedSlot = slot;
+        // A delayed restore must not undo the authoritative selection.
+        clientRestoreSlot = -1;
+        silentSlot = -1;
+        restorePending = false;
+        hotbarLease = null;
+        if (mc != null) syncInteractionManagerSlot(slot);
     }
 
     private void syncInteractionManagerSlot(int slot) {
@@ -949,10 +980,6 @@ public final class InventorySwap {
     /** Called by the vanilla selected-slot sync before it can emit a held-item packet. */
     public boolean vanillaSlotSyncAllowed() {
         if (mc.player == null) return false;
-        // Do not let vanilla advance its cached slot when the corresponding
-        // packet would be suppressed as a repeated HELD_ITEM_CHANGE.
-        if (effectiveSelectedSlot() == lastOutgoingCarriedSlot
-                && lastServerSelectedSlot != lastOutgoingCarriedSlot) return false;
         if (mc.gameMode instanceof MultiPlayerGameModeAccessor accessor
                 && accessor.combatant$getLastSelectedSlot() == effectiveSelectedSlot()) return true;
         return carriedSlotAllowed();
@@ -1585,22 +1612,7 @@ public final class InventorySwap {
     public boolean withHeldItem(InteractionHand hand, Runnable action) {
         if (mc.player == null || hand == null || action == null || !itemUseAvailable()
                 || !window.actionAllowed(InventoryActionKind.USE_ITEM)) return false;
-        int slot = serverSelectedSlot();
-        if (lastServerSelectedSlot != slot && !carriedSlotAllowed()) return false;
-        if (!sendCarriedSlot(slot)) return false;
-        int previous = clientSelectedSlot();
-        runGuarded(null, () -> {
-            oneShotDepth++;
-            setClientSelectedSlot(slot);
-            try {
-                action.run();
-            } finally {
-                oneShotDepth--;
-                setClientSelectedSlot(previous);
-                if (previous != slot) silentSlot = slot;
-            }
-        });
-        return true;
+        return withOneShotHotbar(null, clientSelectedSlot(), InventoryActionKind.USE_ITEM, false, false, action);
     }
 
     private void runGuarded(Object owner, Runnable action) {
