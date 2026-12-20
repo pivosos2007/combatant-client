@@ -7,6 +7,9 @@
 
 package combatant.client.mixins;
 
+import combatant.client.features.module.Modules;
+import combatant.client.features.module.modules.visuals.WorldTweaks;
+import combatant.client.render.fog.FogControlPolicy;
 import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -16,8 +19,6 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import combatant.client.features.module.Modules;
-import combatant.client.features.module.modules.visuals.WorldTweaks;
 
 @Mixin(value = LavaFogEnvironment.class, priority = 1200)
 public class LavaFogModifierMixin {
@@ -30,22 +31,15 @@ public class LavaFogModifierMixin {
                                      DeltaTracker tickCounter,
                                      CallbackInfo ci) {
         WorldTweaks module = Modules.get(WorldTweaks.class);
-        if (module == null || !module.isFogControlEnabled()) return;
-        if (module.isFogModifyEnabled()) {
+        if (module == null) return;
+        FogControlPolicy.LiquidRoute route = FogControlPolicy.liquidRoute(
+                module.isFogControlEnabled(), module.isFogModifyEnabled(), module.disableLavaFog());
+        if (route == FogControlPolicy.LiquidRoute.DISABLE) {
+            FogControlPolicy.disableLiquidFog(data, viewDistance);
+            ci.cancel();
+        } else if (route == FogControlPolicy.LiquidRoute.MODIFY) {
             module.applyFogOverride(data);
             ci.cancel();
-            return;
         }
-        if (!module.disableLavaFog()) return;
-
-        float far = Math.max(viewDistance, 16.0f);
-        data.environmentalStart = far;
-        data.environmentalEnd = far;
-        data.renderDistanceStart = far;
-        data.renderDistanceEnd = far;
-        data.skyEnd = far;
-        data.cloudEnd = far;
-        ci.cancel();
     }
 }
-
