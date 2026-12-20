@@ -14,6 +14,7 @@ import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
 import combatant.client.render.engine.rhi.RhiDrawCommand;
 import combatant.client.render.engine.rhi.resource.ReadOnlyTableArena;
 import combatant.client.render.engine.rhi.shader.NativeUniformBinding;
+import combatant.client.render.engine.ui.geometry.UiRect;
 import combatant.client.render.engine.uniform.ShaderUniformBindings;
 
 /** Binds frame-owned clip table ranges to ordinary and native graphics commands. */
@@ -21,9 +22,17 @@ public enum UiClipUniforms {
     ;
     private static final ShaderUniformBindings.Block RANGE_BLOCK = ShaderUniformBindings.block("UIClipTableRange");
     private static final ShaderUniformBindings.Writer RANGE_WRITER = RANGE_BLOCK.writer();
+    private static final ShaderUniformBindings.Block RECT_BLOCK = ShaderUniformBindings.block("UIClipRect");
+    private static final ShaderUniformBindings.Writer RECT_WRITER = RECT_BLOCK.writer();
     private static final int[] VALUES = new int[4];
     private static final int[] NO_INDICES = new int[0];
     private static final int EXPECTED_WRITES_PER_FRAME = 128;
+
+    public static NativeUniformBinding writeRect(int binding, UiRect bounds) {
+        RECT_WRITER.vec4("uClipRect", bounds.x(), bounds.y(), bounds.width(), bounds.height());
+        return new NativeUniformBinding(binding, CombatantRenderSystem.uniforms().write(
+                "Combatant - UI Clip Rect", RECT_BLOCK.size(), EXPECTED_WRITES_PER_FRAME, RECT_WRITER));
+    }
 
     /** Ordinary shader variants use named sampled bindings; the draw retains the table lease. */
     public static void bind(RhiDrawCommand.Builder command, UiClipSnapshot snapshot) {

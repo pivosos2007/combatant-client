@@ -17,14 +17,20 @@ const float COMBATANT_CLIP_SQUIRCLE = 5.0;
 const float COMBATANT_CLIP_EXTENDED_POLYGON = 6.0;
 const float COMBATANT_CLIP_POLYGON_BASE = 8.0;
 
-#include <combatant:shaders/ui/includes/ui_clip_table.glsl>
-
 #include <combatant:shaders/ui/includes/ui_logical_coords.glsl>
 
 float combatantRectSdf(vec2 p, vec2 halfSize) {
     vec2 q = abs(p) - halfSize;
     return min(max(q.x, q.y), 0.0) + length(max(q, 0.0));
 }
+
+#ifdef COMBATANT_CLIP_RECT_UNIFORM
+float combatantClipDistance(vec2 logicalPosition) {
+    vec2 halfSize = max(uClipRect.zw, vec2(0.0001)) * 0.5;
+    return combatantRectSdf(logicalPosition - (uClipRect.xy + halfSize), halfSize);
+}
+#else
+#include <combatant:shaders/ui/includes/ui_clip_table.glsl>
 
 vec2 combatantClipPolygonPoint(int vertex, vec4 xs0, vec4 ys0, vec4 xs1, vec4 ys1) {
     if (vertex < 4) return vec2(xs0[vertex], ys0[vertex]);
@@ -131,6 +137,7 @@ float combatantClipDistance(vec2 logicalPosition) {
     }
     return distanceToIntersection;
 }
+#endif
 
 float combatantClipCoverage(float clipDistance, vec2 logicalScale) {
     float aa = max(max(logicalScale.x, logicalScale.y), max(fwidth(clipDistance) * 0.75, 0.0001));

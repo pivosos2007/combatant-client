@@ -59,6 +59,7 @@ final class UiNativePrimitiveClipShaderCompileTest {
                 compile(resources, compiler, options, CombatantShaderSources.analyticClipVariantId(ordinaryFragment),
                         shaderc_fragment_shader, vulkan);
                 compile(resources, compiler, options, id("native/clip_primitive.vert"), shaderc_vertex_shader, vulkan);
+                compile(resources, compiler, options, id("native/clip_primitive_rect.frag"), shaderc_fragment_shader, vulkan);
                 compile(resources, compiler, options, id("native/clip_primitive_storage.frag"), shaderc_fragment_shader, vulkan);
                 compile(resources, compiler, options, id("native/clip_primitive_sampled.frag"), shaderc_fragment_shader, vulkan);
                 var material = combatant.client.render.engine.ui.material.UiTintBandMaterial.DEFINITION.defaults();

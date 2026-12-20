@@ -55,6 +55,9 @@ import combatant.client.render.engine.shader.CombatantShaderSources.SurfaceOutpu
 import combatant.client.render.engine.text.GlyphFont;
 import combatant.client.render.engine.text.TextRenderSystem;
 import combatant.client.render.engine.ui.effect.UiEffectChain;
+import combatant.client.render.engine.ui.geometry.UiCornerKind;
+import combatant.client.render.engine.ui.geometry.UiRect;
+import combatant.client.render.engine.ui.geometry.impl.UiBoxShape;
 import combatant.client.render.engine.ui.material.UiSurfaceMaterialSpec.Mode;
 import combatant.client.render.engine.uniform.MeshBuilder;
 import combatant.client.render.engine.uniform.impl.MsdfTextUniforms;
@@ -217,6 +220,53 @@ final class UiNativeClip {
     private static final Matrix4f PROJECTION_SCRATCH = new Matrix4f();
 
     private UiNativeClip() {}
+
+    static final class RectPrimitive {
+        private static final MeshPipelineDescriptor BASE = Family.PRIMITIVE.storage;
+        static final MeshPipelineDescriptor PIPELINE = new MeshPipelineDescriptor(
+                "UI primitive rect clip", BASE.vertexShader(), shader("clip_primitive_rect.frag"),
+                BASE.vertexLayout(), new ShaderResourceLayout(List.of(
+                        slot(BATCH_SLOT, ShaderResourceKind.UNIFORM_BUFFER),
+                        slot(RANGE_SLOT, ShaderResourceKind.UNIFORM_BUFFER))),
+                BASE.blendMode(), BASE.depthMode(), BASE.cullMode(), BASE.colorFormats(), BASE.depthFormat(), BASE.samples());
+
+        static boolean accepts(UiClipSnapshot clip) {
+            return clip.usesAnalyticPipeline() && clip.primitives().size() == 1
+                    && clip.primitives().getFirst() instanceof UiBoxShape box
+                    && !box.isSquircle() && box.hasOnlyStraightEdges() && box.hasUniformCornerKind(UiCornerKind.SQUARE);
+        }
+
+        static GlobalScissorState.Snapshot scissor(UiRect bounds, ViewportContext viewport,
+                                                   GlobalScissorState.Snapshot parent) {
+            int width = viewport.framebufferWidth(), height = viewport.framebufferHeight();
+            double dx = Math.max(1.0, viewport.width()) / width, dy = Math.max(1.0, viewport.height()) / height;
+            // Leave the analytic AA fringe inside the hardware scissor, including at non-uniform scales.
+            double pad = Math.max(dx, dy);
+            int left = Math.clamp((int) Math.floor((bounds.x() - pad) / dx), 0, width);
+            int right = Math.clamp((int) Math.ceil((bounds.x() + pad + bounds.width()) / dx), 0, width);
+            int top = height - Math.clamp((int) Math.floor((bounds.y() - pad) / dy), 0, height);
+            int bottom = height - Math.clamp((int) Math.ceil((bounds.y() + pad + bounds.height()) / dy), 0, height);
+            if (parent != null) {
+                left = Math.max(left, parent.x());
+                bottom = Math.max(bottom, parent.y());
+                right = (int) Math.min(right, (long) parent.x() + parent.width());
+                top = (int) Math.min(top, (long) parent.y() + parent.height());
+            }
+            return new GlobalScissorState.Snapshot(left, bottom, Math.max(0, right - left), Math.max(0, top - bottom));
+        }
+    }
+
+    static List<MeshPipelineDescriptor> initialPipelines(AdvancedShaderBackend backend, boolean nativeStorage) {
+        boolean storage = nativeStorage && backend.supportsFragmentStorageTables(TABLE_SLOT, 1)
+                && backend.readOnlyTableLimits().supportsStorage(UiClipRecords.BYTES);
+        var result = new ArrayList<MeshPipelineDescriptor>(4);
+        result.add(RectPrimitive.PIPELINE);
+        for (Family family : List.of(Family.SHAPE, Family.MSDF_TEXT, Family.MASK_TEXT)) {
+            var descriptor = storage ? family.storage : family.sampled;
+            if (UiNativeTablePaint.supportsSampledCombination(backend, descriptor.resources())) result.add(descriptor);
+        }
+        return result;
+    }
 
     static boolean draw(CombatantRhi rhi, MeshBuilder mesh, GpuTextureView color, GpuTextureView underlay,
                         GpuTextureView image, GpuSampler sampler, UiClipSnapshot clip) {
@@ -439,6 +489,19 @@ final class UiNativeClip {
         MeshPipelineDescriptor sampledDescriptor = glass != null
                 ? glass.visual().descriptor(family.sampled, glass.hasUnderlay(), false) : family.sampled;
         boolean effects = effectChain != null && effectChain.active();
+        if (family == Family.PRIMITIVE && !effects && RectPrimitive.accepts(clip) && supportsNativeClip(rhi)) {
+            var bounds = clip.primitives().getFirst().bounds();
+            appliedScissor = RectPrimitive.scissor(bounds, viewport, appliedScissor);
+            if (appliedScissor.width() == 0 || appliedScissor.height() == 0) return true;
+            var pipeline = rhi.resources().nativeMeshPipelines().acquire(rhi.advancedShaders(), RectPrimitive.PIPELINE);
+            if (pipeline != null) {
+                UIBatchUniforms.update(viewport.framebufferWidth(), viewport.framebufferHeight());
+                var batch = new NativeUniformBinding(BATCH_SLOT, UIBatchUniforms.get());
+                var rect = UiClipUniforms.writeRect(RANGE_SLOT, bounds);
+                return appendPair(rhi, mesh, color, underlay, pipeline, List.of(), List.of(batch, rect), List.of(),
+                        appliedScissor, label, " [UI underlay]", primary, replays);
+            }
+        }
         UiNativeSurfaceEffects.Admission effectAdmission = null;
         Admission admission;
         if (effects) {

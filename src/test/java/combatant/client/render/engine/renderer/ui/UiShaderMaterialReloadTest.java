@@ -52,6 +52,23 @@ final class UiShaderMaterialReloadTest {
         assertTrue(sampled.stream().allMatch(d -> d.resources().count(ShaderResourceKind.STORAGE_BUFFER) == 0));
     }
 
+    @Test void preparesMenuAndModulesWithTheSameDescriptorsUsedByDrawAdmission() {
+        var material = definition().defaults();
+        for (boolean storage : new boolean[]{true, false}) {
+            var backend = backend();
+            var clips = UiNativeClip.initialPipelines(backend, storage);
+            assertEquals(4, clips.size());
+            assertTrue(clips.contains(UiNativeClip.RectPrimitive.PIPELINE));
+            for (var family : List.of(UiNativeClip.Family.SHAPE, UiNativeClip.Family.MSDF_TEXT,
+                    UiNativeClip.Family.MASK_TEXT)) {
+                assertTrue(clips.contains(storage ? family.storage : family.sampled));
+            }
+            var variants = UiNativeTablePaint.materialDescriptors(backend, storage, material);
+            assertEquals(UiNativeTablePaint.descriptor(0, storage, 0, material),
+                    UiShaderMaterialReload.initialMaterial(variants, material));
+        }
+    }
+
     @Test void validatesRegisteredSourceAndIncludeGraphWithoutCreatingPipelines() {
         var resources = (ResourceManager) Proxy.newProxyInstance(ResourceManager.class.getClassLoader(),
                 new Class<?>[]{ResourceManager.class}, (proxy, method, args) -> {

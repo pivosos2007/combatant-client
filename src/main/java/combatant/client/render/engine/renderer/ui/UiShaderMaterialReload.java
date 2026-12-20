@@ -26,7 +26,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 
-/** Precompile code-owned shader contracts during ordinary GLSL resource reload. */
+/** Validate shader contracts and prepare the initial native UI pipelines during resource reload. */
 public final class UiShaderMaterialReload {
     private UiShaderMaterialReload() {}
 
@@ -36,7 +36,7 @@ public final class UiShaderMaterialReload {
     }
 
     private static void prepareGeneration(ResourceManager resources, List<UiMaterialContract.Definition<?>> definitions) {
-        validateSources(resources, definitions);
+        var seen = validateSources(resources, definitions);
         if (RenderSystem.tryGetDevice() == null) return;
         if (!RenderSystem.isOnRenderThread() || CombatantRenderSystem.lifecycle() != FrameLifecycle.IDLE)
             throw new IllegalStateException("Native material reload requires an idle render thread");
@@ -49,6 +49,7 @@ public final class UiShaderMaterialReload {
         var candidates = new LinkedHashSet<MeshPipelineDescriptor>();
         boolean nativePaint = UiNativeClip.supportsNativeClip(rhi);
         boolean nativeStorage = nativePaint && UiNativeClip.supportsNativeStorage(rhi);
+        if (nativePaint) candidates.addAll(UiNativeClip.initialPipelines(rhi.advancedShaders(), nativeStorage));
         for (var definition : definitions) {
             if (!(definition.defaults() instanceof UiShaderMaterialSpec material)) continue;
             var variants = nativePaint ? UiNativeTablePaint.materialDescriptors(
@@ -58,18 +59,27 @@ public final class UiShaderMaterialReload {
                                 + "." + rhi.capabilities().backendName(),
                         "[UI] No compatible shader material descriptors for {} on {}", definition.key().id(),
                         rhi.capabilities().backendName());
+                continue;
             }
-            candidates.addAll(variants);
+            for (var variant : variants) validateSource(resources, seen, variant.fragmentShader(), definition.key().id());
+            // Draw admission acquires mixed clip, gradient and effect variants on demand.
+            candidates.add(initialMaterial(variants, material));
         }
+        long start = System.nanoTime();
         var stats = rhi.resources().replaceNativePipelineGeneration(rhi.advancedShaders(), candidates);
-        DebugLog.renderThread("[UI] Native material generation prepared: " + stats.compiled()
-                + " pipelines, " + stats.unsupported() + " unsupported descriptors");
+        DebugLog.info("[UI] Prepared {} native pipelines on {} in {} ms ({} unsupported)",
+                stats.compiled(), rhi.capabilities().backendName(), (System.nanoTime() - start) / 1_000_000L,
+                stats.unsupported());
+    }
+
+    static MeshPipelineDescriptor initialMaterial(List<MeshPipelineDescriptor> variants, UiShaderMaterialSpec material) {
+        var storage = UiNativeTablePaint.descriptor(0, true, 0, material);
+        return variants.contains(storage) ? storage : UiNativeTablePaint.descriptor(0, false, 0, material);
     }
 
     /** Validate every registered shader's ABI and include graph, even if a device is not yet
-     * available. Sampled-only variants cover each semantic combination. Storage-specific
-     * permutations are compiled by the active backend during generation preparation. */
-    static void validateSources(ResourceManager resources, List<UiMaterialContract.Definition<?>> definitions) {
+     * available. Sampled-only variants cover each semantic combination. */
+    static LinkedHashSet<Identifier> validateSources(ResourceManager resources, List<UiMaterialContract.Definition<?>> definitions) {
         var seen = new LinkedHashSet<Identifier>();
         for (var definition : definitions) {
             if (!(definition.defaults() instanceof UiShaderMaterialSpec material)) continue;
@@ -80,6 +90,7 @@ public final class UiShaderMaterialReload {
                         SurfaceOutput.FRAG_COLOR), definition.key().id());
             }
         }
+        return seen;
     }
 
     private static void validateSource(ResourceManager resources, LinkedHashSet<Identifier> seen,
