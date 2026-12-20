@@ -158,10 +158,9 @@ public class TargetESP extends Module implements WorldRenderContributions.PostEf
     @SettingId(SETTING_CRYSTAL_ORBIT_RADIUS) private final NumberValue<Float> crystalOrbitRadius =
             new NumberValue<Float>("targetEspCrystalOrbitRadius", 1.0f, 0.45f, 2.4f).visibleWhen(this::isCrystalsMode);
     @SettingId("glow_ghosts") private final BooleanValue glowGhosts = new BooleanValue("targetEspGlowGhosts", true).visibleWhen(() -> isGhostMode() && !spriteEffect.get().usesShader());
-    // Crystal accents run inside the existing material pipeline, with no fullscreen pass.
-    // Each finish is exclusive: shader branching is uniform across every triangle in this batch.
-    @SettingId(SETTING_CRYSTAL_FINISH) private final EnumValue<TargetCrystalGeometry.Finish> crystalFinish = new EnumValue<>("targetEspCrystalFinish", TargetCrystalGeometry.Finish.FACETED, TargetCrystalGeometry.Finish.values()).visibleWhen(this::isCrystalsMode);
-    @SettingId(SETTING_CRYSTAL_FINISH_INTENSITY) private final NumberValue<Float> crystalFinishIntensity = new NumberValue<Float>("targetEspCrystalFinishIntensity", 0.85f, 0.0f, 2.0f).visibleWhen(() -> isCrystalsMode() && crystalFinish.get() != TargetCrystalGeometry.Finish.FACETED);
+    // Two exclusive crystal light distributions; zero intensity leaves the base faceted form.
+    @SettingId(SETTING_CRYSTAL_FINISH) private final EnumValue<TargetCrystalGeometry.Finish> crystalFinish = new EnumValue<>("targetEspCrystalFinish", TargetCrystalGeometry.Finish.FRESNEL, TargetCrystalGeometry.Finish.values()).visibleWhen(this::isCrystalsMode);
+    @SettingId(SETTING_CRYSTAL_FINISH_INTENSITY) private final NumberValue<Float> crystalFinishIntensity = new NumberValue<Float>("targetEspCrystalFinishIntensity", 1.0f, 0.0f, 2.0f).visibleWhen(this::isCrystalsMode);
     private final List<TargetCrystalGeometry.Instance> crystalList = new ArrayList<>();
     private LivingEntity target;
     private LivingEntity renderTarget;
@@ -950,28 +949,33 @@ public class TargetESP extends Module implements WorldRenderContributions.PostEf
 
         Renderer3D.DepthMode depthMode = Renderer3D.DepthMode.ENTITY_ONLY;
         Vec3 targetPos = obtainEntityLerpedPos(target, tickDelta);
+        Vec3 cameraPos = RenderState.cameraPos != null
+                ? RenderState.cameraPos
+                : targetPos.add(0.0, 0.0, -1.0);
         TargetCrystalGeometry.Finish finish = crystalFinish.get();
         float intensity = finish.resolveIntensity(crystalFinishIntensity.get());
         float scale = crystalSize.get();
-        Vector3f cameraRight = new Vector3f(1.0f, 0.0f, 0.0f).rotate(RenderState.cameraRotation);
-        Vector3f cameraUp = new Vector3f(0.0f, 1.0f, 0.0f).rotate(RenderState.cameraRotation);
+        TargetCrystalGeometry.Layers layers = TargetCrystalGeometry.layers(finish, crystalFinishIntensity.get());
 
-        // Local additive halo is drawn first in the same entity-only pass: no temp target or extra pass.
-        MeshBuilder haloMesh = renderer.batch(WorldRenderPipelines.WORLD_TARGET_CRYSTAL_HALO_DEPTH, depthMode);
-        if (haloMesh != null) {
-            haloMesh.ensureCapacity(crystalList.size() * TargetCrystalGeometry.HALO_VERTICES_PER_CRYSTAL,
-                    crystalList.size() * TargetCrystalGeometry.HALO_INDICES_PER_CRYSTAL);
-            for (int i = 0; i < crystalList.size(); i++) {
-                TargetCrystalGeometry.Instance crystal = crystalList.get(i);
-                int haloColor = applyOpacity(getCrystalColor(i * 8, red), TargetCrystalGeometry.HALO_OPACITY);
-                TargetCrystalGeometry.appendHaloBillboard(
-                        haloMesh,
-                        crystal.worldCenter(targetPos, orbitYawRad),
-                        crystal.haloHalfExtent(scale, time),
-                        cameraRight,
-                        cameraUp,
-                        haloColor
-                );
+        if (layers.halo()) {
+            MeshBuilder haloMesh = renderer.batch(WorldRenderPipelines.WORLD_TARGET_CRYSTAL_HALO_DEPTH, depthMode);
+            if (haloMesh != null) {
+                haloMesh.ensureCapacity(crystalList.size() * TargetCrystalGeometry.HALO_VERTICES_PER_CRYSTAL,
+                        crystalList.size() * TargetCrystalGeometry.HALO_INDICES_PER_CRYSTAL);
+                float haloOpacity = TargetCrystalGeometry.haloOpacity(intensity);
+                for (int i = 0; i < crystalList.size(); i++) {
+                    TargetCrystalGeometry.Instance crystal = crystalList.get(i);
+                    int haloColor = applyOpacity(getCrystalColor(i * 8, red), haloOpacity);
+                    TargetCrystalGeometry.appendHaloBillboard(
+                            haloMesh,
+                            crystal.worldCenter(targetPos, orbitYawRad),
+                            crystal.worldAxis(targetPos, orbitYawRad, time),
+                            crystal.haloAxisHalfExtent(scale, time),
+                            crystal.haloCrossHalfExtent(scale, time),
+                            cameraPos,
+                            haloColor
+                    );
+                }
             }
         }
 
@@ -987,6 +991,20 @@ public class TargetESP extends Module implements WorldRenderContributions.PostEf
             int baseColor = getCrystalColor(i * 8, red);
             TargetCrystalGeometry.appendMaterialGeometry(crystalMesh, targetPos, crystal, orbitYawRad,
                     baseColor, time, i, red, scale, finish, intensity);
+        }
+
+        if (layers.edges()) {
+            MeshBuilder edgeMesh = renderer.batch(WorldRenderPipelines.WORLD_TARGET_CRYSTAL_EDGE_DEPTH, depthMode);
+            if (edgeMesh != null) {
+                edgeMesh.ensureCapacity(crystalList.size() * TargetCrystalGeometry.EDGE_VERTICES_PER_CRYSTAL,
+                        crystalList.size() * TargetCrystalGeometry.EDGE_INDICES_PER_CRYSTAL);
+                for (int i = 0; i < crystalList.size(); i++) {
+                    TargetCrystalGeometry.Instance crystal = crystalList.get(i);
+                    int baseColor = getCrystalColor(i * 8, red);
+                    TargetCrystalGeometry.appendEdgeRibbons(edgeMesh, targetPos, crystal, orbitYawRad,
+                            time, scale, cameraPos, baseColor, red, finish, intensity);
+                }
+            }
         }
     }
 
