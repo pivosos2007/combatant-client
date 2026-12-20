@@ -18,7 +18,6 @@ public enum OptionalMod {
     SODIUM("sodium", "Sodium"),
     IRIS("iris", "Iris"),
     SODIUM_EXTRA("sodium-extra", "Sodium Extra"),
-    IMMEDIATELY_FAST("immediatelyfast", "ImmediatelyFast"),
     LITEMATICA("litematica", "Litematica"),
     MORECULLING("moreculling", "MoreCulling"),
     ENTITY_CULLING("entityculling", "EntityCulling"),

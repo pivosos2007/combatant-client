@@ -23,7 +23,6 @@ The versions below are the current integration targets. Use the Minecraft 26.3 F
 | Optional mod | Version | Integration |
 | --- | --- | --- |
 | Iris | 1.11.7+26.3-fabric | Shaderpacks and shaderpack rendering integration |
-| ImmediatelyFast | 1.17.1+26.3-fabric | Rendering compatibility |
 | ViaFabricPlus | 5.1.1 | Protocol-aware combat and interactions |
 | Entity Culling | 1.11.3 | Visibility compatibility for shader ESP |
 | Xaero's Minimap | 26.6.0 | Minimap, waypoints, and map UI |
