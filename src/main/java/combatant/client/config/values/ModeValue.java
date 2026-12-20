@@ -22,7 +22,7 @@ import java.util.Set;
 import java.util.function.Supplier;
 import java.util.function.Function;
 
-public class ModeValue extends ConfigValue<String> implements Selection {
+public class ModeValue extends ConfigValue<String> implements Selection<String> {
 
     private final List<String> options;
     private final Supplier<List<String>> dynamicOptions;
@@ -139,13 +139,22 @@ public class ModeValue extends ConfigValue<String> implements Selection {
         return this;
     }
 
+    /** Hides one option from presentation without disabling interactive selection. */
+    public ModeValue optionVisibleWhen(String optionId, java.util.function.BooleanSupplier visibleWhen) {
+        if (optionId == null || optionId.isBlank() || (dynamicOptions == null && !options.contains(optionId))) {
+            throw new IllegalArgumentException("Unknown mode option '" + optionId + "': " + getName());
+        }
+        optionRestrictions.visibleWhen(optionId, visibleWhen);
+        return this;
+    }
+
     @Override
     protected Reason candidateRefusal(String candidate) {
         return optionRestrictions.refusal(candidate);
     }
 
     @Override
-    public List<Selection.Option> options() {
+    public List<Selection.Option<String>> options() {
         final List<String> available;
         if (dynamicOptions == null) {
             available = List.copyOf(options);
@@ -158,14 +167,15 @@ public class ModeValue extends ConfigValue<String> implements Selection {
             }
         }
         if (available == null) return List.of();
-        List<Selection.Option> result = new ArrayList<>(available.size());
+        List<Selection.Option<String>> result = new ArrayList<>(available.size());
         for (String option : available) {
             if (option == null) continue;
             String label = optionLabel(option);
             Reason disabled = optionRestrictions.refusal(option);
-            result.add(disabled != null
-                    ? Selection.Option.disabled(option, label, disabled)
-                    : Selection.Option.of(option, label));
+            Selection.Option<String> view = disabled != null
+                    ? Selection.Option.disabled(option, option, label, disabled)
+                    : Selection.Option.of(option, option, label);
+            result.add(view.withVisible(optionRestrictions.visible(option)));
         }
         return List.copyOf(result);
     }

@@ -17,12 +17,14 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.BooleanSupplier;
 
-/** Per-option interactive restrictions for one selection value, evaluated lazily on demand. */
+/** Per-option visibility and interactive edit restrictions for one selection value, evaluated lazily on demand. */
 final class OptionRestrictionSet {
     private final ConfigValue<?> owner;
     private final String scope;
     private final Map<String, List<Restriction>> restrictions = new HashMap<>();
+    private final Map<String, List<BooleanSupplier>> visibility = new HashMap<>();
 
     OptionRestrictionSet(ConfigValue<?> owner, String scope) {
         this.owner = Objects.requireNonNull(owner, "owner");
@@ -36,6 +38,31 @@ final class OptionRestrictionSet {
         List<Restriction> next = new ArrayList<>(restrictions.getOrDefault(optionKey, List.of()));
         next.add(restriction);
         restrictions.put(optionKey, List.copyOf(next));
+    }
+
+    void visibleWhen(String optionKey, BooleanSupplier condition) {
+        Objects.requireNonNull(optionKey, "optionKey");
+        Objects.requireNonNull(condition, "condition");
+        if (owner.disposed()) throw new IllegalStateException("Value disposed: " + owner.getName());
+        List<BooleanSupplier> next = new ArrayList<>(visibility.getOrDefault(optionKey, List.of()));
+        next.add(condition);
+        visibility.put(optionKey, List.copyOf(next));
+    }
+
+    boolean visible(String optionKey) {
+        if (optionKey == null || owner.disposed()) return true;
+        List<BooleanSupplier> active = visibility.get(optionKey);
+        if (active == null) return true;
+        for (BooleanSupplier condition : active) {
+            try {
+                if (!condition.getAsBoolean()) return false;
+            } catch (RuntimeException ex) {
+                FailureBoundary.requireRecoverable(ex);
+                SettingFailure.report(owner, scope + " visibility", ex);
+                return false;
+            }
+        }
+        return true;
     }
 
     Reason refusal(String optionKey) {

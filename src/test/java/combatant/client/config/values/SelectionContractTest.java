@@ -554,10 +554,12 @@ class SelectionContractTest {
         ModeValue mode = new ModeValue("mode_opts", "a", "a", "b");
         try {
             mode.restrictOption("b", blocked);
-            assertTrue(mode.options().get(0).selectable());
-            Selection.Option disabled = mode.options().stream().filter(o -> o.id().equals("b")).findFirst().orElseThrow();
-            assertFalse(disabled.selectable());
-            assertEquals(blockedReason, disabled.disabledReason());
+            assertTrue(mode.options().get(0).editable());
+            assertEquals("a", mode.options().get(0).value());
+            Selection.Option<String> disabled = mode.options().stream().filter(o -> o.id().equals("b")).findFirst().orElseThrow();
+            assertFalse(disabled.editable());
+            assertEquals("b", disabled.value());
+            assertEquals(blockedReason, disabled.refusalReason());
             MutationResult selected = mode.select("b");
             assertEquals(MutationResult.Outcome.PROHIBITED, selected.outcome());
             assertEquals(blockedReason, selected.reason());
@@ -573,9 +575,10 @@ class SelectionContractTest {
         EnumValue<TestEnum> enumValue = new EnumValue<>("enum_opts", TestEnum.A, TestEnum.A, TestEnum.B);
         try {
             enumValue.restrictOption("B", blocked);
-            Selection.Option disabled = enumValue.options().stream().filter(o -> o.id().equals("b")).findFirst().orElseThrow();
-            assertFalse(disabled.selectable());
-            assertEquals(blockedReason, disabled.disabledReason());
+            Selection.Option<TestEnum> disabled = enumValue.options().stream().filter(o -> o.id().equals("b")).findFirst().orElseThrow();
+            assertFalse(disabled.editable());
+            assertEquals(TestEnum.B, disabled.value());
+            assertEquals(blockedReason, disabled.refusalReason());
             assertEquals(MutationResult.Outcome.PROHIBITED, enumValue.select("b").outcome());
             assertEquals(TestEnum.A, enumValue.get());
             assertThrows(IllegalArgumentException.class, () -> enumValue.restrictOption("c", blocked));
@@ -589,10 +592,12 @@ class SelectionContractTest {
                 () -> List.of("alpha", "beta"), s -> s, s -> "Label " + s);
         try {
             selection.restrictOption("beta", blocked);
-            Selection.Option disabled = selection.options().stream()
+            Selection.Option<String> disabled = selection.options().stream()
                     .filter(o -> o.id().equals("beta")).findFirst().orElseThrow();
-            assertFalse(disabled.selectable());
+            assertFalse(disabled.editable());
+            assertEquals("beta", disabled.value());
             assertEquals("Label beta", disabled.label());
+            assertEquals(blockedReason, disabled.refusalReason());
             assertEquals(MutationResult.Outcome.PROHIBITED, selection.select("beta").outcome());
             assertEquals("alpha", external.get());
         } finally {
@@ -608,6 +613,75 @@ class SelectionContractTest {
             assertEquals(MutationResult.Outcome.PROHIBITED, refused.outcome());
             assertEquals("value.restriction_failed", refused.reason().code());
             assertFalse(String.valueOf(refused.reason().args().get(1)).isBlank());
+            assertEquals("a", broken.get());
+        } finally {
+            ErrorHandler.unregister(broken);
+        }
+    }
+
+    @Test
+    void selectionOptionsExposeTypedValuesAndFailClosedVisibility() {
+        ModeValue mode = new ModeValue("visible_mode", "a", "a", "b");
+        AtomicBoolean showB = new AtomicBoolean(false);
+        try {
+            mode.optionVisibleWhen("b", showB::get);
+            assertEquals("a", mode.options().get(0).value());
+            assertTrue(mode.options().get(0).visible());
+            assertFalse(mode.options().get(1).visible());
+            assertEquals(List.of("a"), mode.options().stream()
+                    .filter(Selection.Option::visible).map(Selection.Option::id).toList());
+
+            // Hiding controls presentation only; an editable option remains selectable by code.
+            assertEquals(MutationResult.Outcome.APPLIED, mode.select("b").outcome());
+            assertEquals("b", mode.get());
+            showB.set(true);
+            assertTrue(mode.options().get(1).visible());
+            assertThrows(IllegalArgumentException.class, () -> mode.optionVisibleWhen("missing", () -> true));
+        } finally {
+            ErrorHandler.unregister(mode);
+        }
+
+        EnumValue<TestEnum> enumValue = new EnumValue<>("visible_enum", TestEnum.A, TestEnum.A, TestEnum.B);
+        try {
+            enumValue.optionVisibleWhen("B", () -> false);
+            Selection.Option<TestEnum> hidden = enumValue.options().stream()
+                    .filter(o -> o.id().equals("b")).findFirst().orElseThrow();
+            assertFalse(hidden.visible());
+            assertTrue(hidden.editable());
+            assertEquals(TestEnum.B, hidden.value());
+            assertThrows(IllegalArgumentException.class, () -> enumValue.optionVisibleWhen("c", () -> true));
+        } finally {
+            ErrorHandler.unregister(enumValue);
+        }
+
+        AtomicReference<Integer> external = new AtomicReference<>(7);
+        ProviderSelectionValue<Integer> provider = new ProviderSelectionValue<>(
+                "typed_provider", external::get, external::set,
+                () -> List.of(7, 9), String::valueOf, value -> "P" + value);
+        try {
+            provider.optionVisibleWhen("9", () -> false);
+            List<Selection.Option<Integer>> options = provider.options();
+            assertEquals(7, options.get(0).value());
+            assertEquals(9, options.get(1).value());
+            assertFalse(options.get(1).visible());
+            assertThrows(IllegalArgumentException.class, () -> provider.optionVisibleWhen(" ", () -> true));
+        } finally {
+            ErrorHandler.unregister(provider);
+        }
+
+        ModeValue broken = new ModeValue("broken_visibility", "a", "a", "b");
+        try {
+            broken.optionVisibleWhen("b", () -> {
+                throw new IllegalStateException("visibility predicate down");
+            });
+            Selection.Option<String> option = broken.options().stream()
+                    .filter(o -> o.id().equals("b")).findFirst().orElseThrow();
+            assertFalse(option.visible(), "visibility failure must fail closed");
+            assertNotNull(ErrorHandler.failure(broken), "visibility failure must be reported as an incident");
+            MutationResult blocked = broken.select("b");
+            assertEquals(MutationResult.Outcome.PROHIBITED, blocked.outcome(),
+                    "an unevaluable visibility rule must block interactive selection");
+            assertNotNull(blocked.reason());
             assertEquals("a", broken.get());
         } finally {
             ErrorHandler.unregister(broken);

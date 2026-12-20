@@ -27,7 +27,7 @@ import java.util.function.Supplier;
  * value owns its state. An id absent from the current provider list is kept
  * as unavailable intent on load instead of being rewritten to the first option.
  */
-public final class ProviderSelectionValue<T> extends ConfigValue<String> implements Selection {
+public final class ProviderSelectionValue<T> extends ConfigValue<String> implements Selection<T> {
 
     private final Supplier<List<T>> values;
     private final Function<T, String> idOf;
@@ -127,14 +127,24 @@ public final class ProviderSelectionValue<T> extends ConfigValue<String> impleme
         return this;
     }
 
+    /** Hides one provider option from presentation without disabling interactive selection. */
+    public ProviderSelectionValue<T> optionVisibleWhen(String optionId,
+                                                       java.util.function.BooleanSupplier visibleWhen) {
+        if (optionId == null || optionId.isBlank()) {
+            throw new IllegalArgumentException("Blank provider option id: " + getName());
+        }
+        optionRestrictions.visibleWhen(optionId, visibleWhen);
+        return this;
+    }
+
     @Override
     protected Reason candidateRefusal(String candidate) {
         return optionRestrictions.refusal(candidate);
     }
 
     @Override
-    public List<Selection.Option> options() {
-        List<Selection.Option> options = new ArrayList<>();
+    public List<Selection.Option<T>> options() {
+        List<Selection.Option<T>> options = new ArrayList<>();
         try {
             for (T candidate : rawProviderValues()) {
                 if (candidate == null) continue;
@@ -142,9 +152,10 @@ public final class ProviderSelectionValue<T> extends ConfigValue<String> impleme
                 if (id == null) continue;
                 String label = labelOf != null ? labelOf.apply(candidate) : null;
                 Reason disabled = optionRestrictions.refusal(id);
-                options.add(disabled != null
-                        ? Selection.Option.disabled(id, label, disabled)
-                        : Selection.Option.of(id, label));
+                Selection.Option<T> view = disabled != null
+                        ? Selection.Option.disabled(id, candidate, label, disabled)
+                        : Selection.Option.of(id, candidate, label);
+                options.add(view.withVisible(optionRestrictions.visible(id)));
             }
         } catch (RuntimeException ex) {
             SettingFailure.report(this, "options", ex);

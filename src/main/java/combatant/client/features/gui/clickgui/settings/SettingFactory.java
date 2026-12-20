@@ -45,7 +45,7 @@ public enum SettingFactory {
                     ? new BooleanSetting(def.getId(), v) : null;
             case NUMBER -> def.value() instanceof NumberValue<?> v
                     ? new SliderSetting<>(def.getId(), v) : null;
-            case MODE -> def.value() instanceof Selection v
+            case MODE -> def.value() instanceof Selection<?> v
                     ? new ModeSetting(def.getId(), v) : null;
             case COLOR -> def.value() instanceof RGBAColorValue v
                     ? new ColorSetting(def.getId(), v) : null;

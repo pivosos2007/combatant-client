@@ -15,6 +15,7 @@ import combatant.client.config.values.BindMode;
 import combatant.client.config.values.ColorValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.PrecisionNumberValue;
+import combatant.client.config.values.Selection;
 import combatant.client.features.gui.clickgui.ClickGuiRenderer;
 import combatant.client.features.gui.clickgui.sound.GuiSound;
 import combatant.client.runtime.animation.easing.Easing;
@@ -1131,7 +1132,8 @@ enum UnifiedSettingRenderer {
     private static void layoutMode(ModeSetting setting) {
         ModeSetting.UiState ui = setting.ui();
         float width = ui.baseW > 0f ? ui.baseW : m(160f, 115f);
-        List<String> ids = setting.optionIds();
+        List<Selection.Option<?>> options = setting.visibleOptions();
+        List<String> ids = options.stream().map(Selection.Option::id).toList();
         int count = ids.size();
         long fontGeneration = Fonts.generation();
         if (Float.isFinite(ui.lastLayoutW) && Math.abs(ui.lastLayoutW - width) <= 0.5f
@@ -3773,7 +3775,8 @@ enum UnifiedSettingRenderer {
         ModeSetting.UiState ui = setting.ui();
         float itemH = UnifiedSettingsSkin.popupItemHeight();
         float pad = UnifiedSettingsSkin.modernMetric(4.4f, 4f);
-        int count = setting.optionIds().size();
+        List<Selection.Option<?>> options = setting.visibleOptions();
+        int count = options.size();
         float desiredH = Math.max(itemH + pad * 2f, count * itemH + pad * 2f);
         float[] r = host.place(ui.selectW, desiredH, UnifiedSettingsSkin.modernMetric(4.4f, 4f));
         float px = r[0], py = r[1], pw = r[2], ph = r[3];
@@ -3801,7 +3804,8 @@ enum UnifiedSettingRenderer {
         float textPad = UnifiedSettingsSkin.modernMetric(11f, 10f);
         float radio = UnifiedSettingsSkin.modernMetric(12.1f, 11f);
         int index = 0;
-        for (String id : setting.optionIds()) {
+        for (Selection.Option<?> option : options) {
+            String id = option.id();
             float iy = contentY + index * itemH - ui.popupScroll;
             index++;
             if (iy + itemH < contentY || iy > contentY + contentH) continue;
@@ -4197,8 +4201,9 @@ enum UnifiedSettingRenderer {
         float itemH = UnifiedSettingsSkin.popupItemHeight();
         if (!UnifiedSettingsSkin.inside(mx, my, host.popupX(), ui.popupContentY, host.popupW(), ui.popupContentH)) return true;
         int index = (int) Math.floor((my - ui.popupContentY + ui.popupScroll) / Math.max(1f, itemH));
-        if (index < 0 || index >= setting.optionIds().size()) return true;
-        String id = setting.optionIds().get(index);
+        List<Selection.Option<?>> options = setting.visibleOptions();
+        if (index < 0 || index >= options.size()) return true;
+        String id = options.get(index).id();
         if (setting.selectId(id).isApplied()) {
             GuiSound.CHANGE_MODE.feedback();
             if (setting.getParent() != null) setting.getParent().saveConfig();
