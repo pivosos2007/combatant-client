@@ -203,14 +203,17 @@ void main() {
                 // translucent through TAA accumulation. Reject incompatible history.
                 float historyDepth = textureLod(u_HistoryDepth, previousUv, 0.0).r;
                 float projectedOldNdc = previousClip.z / previousClip.w;
-                float expectedHistoryDepth = (projectedOldNdc - u_Taa.depthPolicy.y)
-                        / u_Taa.depthPolicy.x;
+                // Sky/background history must also come from background depth. A foreground
+                // object moving away opens a pixel whose previous history is dark geometry,
+                // not sky; accepting it on the background flag alone leaves a black fringe.
+                float expectedHistoryDepth = background ? u_Taa.depthPolicy.z
+                        : (projectedOldNdc - u_Taa.depthPolicy.y) / u_Taa.depthPolicy.x;
                 float depthDelta = abs(historyDepth - expectedHistoryDepth);
                 // Perspective/reverse-Z depth is nonlinear: accept a small local
                 // tolerance so distant surfaces do not shimmer from quantization.
-                float depthTolerance = max(0.00075, 0.008 * min(1.0,
-                        abs(expectedHistoryDepth - u_Taa.depthPolicy.z)));
-                bool validDepthHistory = background || depthDelta <= depthTolerance;
+                float depthTolerance = max(0.00075, background ? 0.0
+                        : 0.008 * min(1.0, abs(expectedHistoryDepth - u_Taa.depthPolicy.z)));
+                bool validDepthHistory = depthDelta <= depthTolerance;
                 vec4 history = sampleHistoryCatmullRom(previousUv);
                 history.rgb = max(history.rgb, vec3(0.0));
                 ivec2 historySize = textureSize(u_HistoryColor, 0);
