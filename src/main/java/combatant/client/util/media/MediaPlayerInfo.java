@@ -1,6 +1,6 @@
 /*
  * This file is part of the Combatant Client distribution.
- * Combatant modifications copyright (c) 2026 pivosos2007.
+ * Copyright (c) 2026 pivosos2007.
  *
  * This file belongs to Combatant's MediaPlayerInfo integration, based on
  * https://github.com/Redstonecrafter0/MediaPlayerInfo.
@@ -13,9 +13,10 @@
 package combatant.client.util.media;
 
 import combatant.client.runtime.distribution.DistributionCapabilities;
+import combatant.client.util.logging.DebugLog;
 import combatant.client.util.media.impl.DummyMediaPlayerInfo;
 
-import java.lang.reflect.Field;
+import java.lang.reflect.Constructor;
 import java.util.List;
 import java.util.Locale;
 
@@ -24,28 +25,51 @@ import java.util.Locale;
  * Based on Redstonecrafter0/MediaPlayerInfo.
  */
 public interface MediaPlayerInfo extends AutoCloseable {
-    static MediaPlayerInfo system() {
+    /**
+     * Opens a fresh platform backend. Each successful call transfers ownership to the caller,
+     * which must close it; an unavailable or incompatible platform falls back to the shared no-op backend.
+     */
+    static MediaPlayerInfo openSystem() {
         if (!DistributionCapabilities.isMediaSessionAvailable()) {
             return DummyMediaPlayerInfo.INSTANCE;
         }
 
         String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
         if (os.startsWith("windows")) {
-            return loadBackend("combatant.client.util.media.impl.win.WindowsMediaPlayerInfo");
+            return openBackend("combatant.client.util.media.impl.win.WindowsMediaPlayerInfo");
         }
         if (os.contains("linux")) {
-            return loadBackend("combatant.client.util.media.impl.linux.LinuxMediaPlayerInfo");
+            return openBackend("combatant.client.util.media.impl.linux.LinuxMediaPlayerInfo");
         }
         return DummyMediaPlayerInfo.INSTANCE;
     }
 
-    private static MediaPlayerInfo loadBackend(String className) {
+    private static MediaPlayerInfo openBackend(String className) {
         try {
-            Class<?> type = Class.forName(className, true, MediaPlayerInfo.class.getClassLoader());
-            Field field = type.getField("INSTANCE");
-            Object value = field.get(null);
-            return value instanceof MediaPlayerInfo backend ? backend : DummyMediaPlayerInfo.INSTANCE;
-        } catch (Throwable ignored) {
+            Class<?> type = Class.forName(className, false, MediaPlayerInfo.class.getClassLoader());
+            if (!MediaPlayerInfo.class.isAssignableFrom(type)) {
+                DebugLog.warnOnce("media-backend-type:" + className,
+                        "[Media] Optional media backend %s does not implement MediaPlayerInfo", className);
+                return DummyMediaPlayerInfo.INSTANCE;
+            }
+            Constructor<?> constructor = type.getDeclaredConstructor();
+            constructor.setAccessible(true);
+            Object value = constructor.newInstance();
+            if (value instanceof MediaPlayerInfo backend) {
+                return backend;
+            }
+            return DummyMediaPlayerInfo.INSTANCE;
+        } catch (Throwable failure) {
+            if (failure instanceof VirtualMachineError vmError) throw vmError;
+            if (failure instanceof ThreadDeath threadDeath) throw threadDeath;
+            Throwable cause = failure instanceof java.lang.reflect.InvocationTargetException invocation
+                    && invocation.getCause() != null ? invocation.getCause() : failure;
+            if (cause instanceof VirtualMachineError vmError) throw vmError;
+            if (cause instanceof ThreadDeath threadDeath) throw threadDeath;
+            DebugLog.warnOnce("media-backend:" + className,
+                    "[Media] Optional media backend %s is unavailable; using the no-op fallback", className);
+            DebugLog.errorOnce("media-backend-error:" + className,
+                    "[Media] Media backend %s failed to initialize", cause, className);
             return DummyMediaPlayerInfo.INSTANCE;
         }
     }

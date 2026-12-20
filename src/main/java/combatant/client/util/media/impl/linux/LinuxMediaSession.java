@@ -41,12 +41,14 @@ public final class LinuxMediaSession implements IMediaSession {
     private static final ConcurrentHashMap<String, String> LAST_NUDGED_TRACK_ID_BY_OWNER = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<String, SeekOverrideState> SEEK_OVERRIDE_BY_OWNER = new ConcurrentHashMap<>();
 
+    private final LinuxMediaPlayerInfo backend;
     private final Player dbus;
     private final String owner;
     private final MediaInfo media;
     private String trackId;
 
-    LinuxMediaSession(Player dbus, String owner) {
+    LinuxMediaSession(LinuxMediaPlayerInfo backend, Player dbus, String owner) {
+        this.backend = Objects.requireNonNull(backend, "backend");
         this.dbus = dbus;
         this.owner = owner;
         this.media = generateMediaInfo();
@@ -157,7 +159,7 @@ public final class LinuxMediaSession implements IMediaSession {
 
     @Override
     public void setShuffle(boolean active) {
-        LinuxMediaPlayerInfo.INSTANCE.setProperty(owner, "Shuffle", active);
+        backend.setProperty(owner, "Shuffle", active);
     }
 
     @Override
@@ -177,7 +179,7 @@ public final class LinuxMediaSession implements IMediaSession {
             case ONE -> "Track";
             case ALL -> "Playlist";
         };
-        LinuxMediaPlayerInfo.INSTANCE.setProperty(owner, "LoopStatus", value);
+        backend.setProperty(owner, "LoopStatus", value);
     }
 
     @Override
@@ -254,7 +256,7 @@ public final class LinuxMediaSession implements IMediaSession {
     private BaseState readBaseState() {
         Map<String, Object> metadata;
         try {
-            Object raw = LinuxMediaPlayerInfo.INSTANCE.getProperty(owner, "Metadata");
+            Object raw = backend.getProperty(owner, "Metadata");
             metadata = raw instanceof Map<?, ?> map ? (Map<String, Object>) map : Map.of();
         } catch (Exception ignored) {
             metadata = Map.of();
@@ -262,7 +264,7 @@ public final class LinuxMediaSession implements IMediaSession {
 
         boolean playing;
         try {
-            playing = "Playing".equals(LinuxMediaPlayerInfo.INSTANCE.getProperty(owner, "PlaybackStatus"));
+            playing = "Playing".equals(backend.getProperty(owner, "PlaybackStatus"));
         } catch (Exception ignored) {
             playing = false;
         }
@@ -280,7 +282,7 @@ public final class LinuxMediaSession implements IMediaSession {
 
     private boolean getCanSeek() {
         try {
-            return switch (unwrap(LinuxMediaPlayerInfo.INSTANCE.getProperty(owner, "CanSeek"))) {
+            return switch (unwrap(backend.getProperty(owner, "CanSeek"))) {
                 case Boolean value -> value;
                 case Number value -> value.intValue() != 0;
                 case String value -> value.equalsIgnoreCase("true") || value.equals("1");
@@ -299,7 +301,7 @@ public final class LinuxMediaSession implements IMediaSession {
 
     private Boolean getShuffleValue() {
         try {
-            Object value = unwrap(LinuxMediaPlayerInfo.INSTANCE.getProperty(owner, "Shuffle"));
+            Object value = unwrap(backend.getProperty(owner, "Shuffle"));
             if (value instanceof Boolean bool) return bool;
             if (value instanceof Number number) return number.doubleValue() >= 0.5;
             if (value instanceof String string) {
@@ -317,7 +319,7 @@ public final class LinuxMediaSession implements IMediaSession {
 
     private String getLoopStatus() {
         try {
-            Object value = unwrap(LinuxMediaPlayerInfo.INSTANCE.getProperty(owner, "LoopStatus"));
+            Object value = unwrap(backend.getProperty(owner, "LoopStatus"));
             return value != null ? value.toString() : null;
         } catch (Exception ignored) {
             return null;
@@ -343,7 +345,7 @@ public final class LinuxMediaSession implements IMediaSession {
     private long readPositionSeconds() {
         Object raw;
         try {
-            raw = LinuxMediaPlayerInfo.INSTANCE.getProperty(owner, "Position");
+            raw = backend.getProperty(owner, "Position");
         } catch (Exception ignored) {
             return 0L;
         }

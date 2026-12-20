@@ -34,8 +34,6 @@ import java.util.Map;
  * Based on Redstonecrafter0/MediaPlayerInfo.
  */
 public final class WindowsMediaPlayerInfo implements MediaPlayerInfo {
-    public static final WindowsMediaPlayerInfo INSTANCE = new WindowsMediaPlayerInfo();
-
     private static final int MAX_SESSIONS = 16;
     private static final int SESSION_ID_BYTES = 256;
     private static final int OWNER_BYTES = 256;
@@ -61,10 +59,11 @@ public final class WindowsMediaPlayerInfo implements MediaPlayerInfo {
             BufferUtils.createByteBuffer(RECORD_SIZE * MAX_SESSIONS).order(ByteOrder.nativeOrder());
     private final Map<String, String> trackKeyBySessionId = new LinkedHashMap<>();
     private final Map<String, byte[]> artworkByTrackKey = new LinkedHashMap<>(MAX_ARTWORK_CACHE_SIZE, 0.75f, true);
+    private static boolean nativeLoaded;
     private boolean closed;
 
-    private WindowsMediaPlayerInfo() {
-        loadNativeLibrary();
+    public WindowsMediaPlayerInfo() {
+        ensureNativeLibraryLoaded();
     }
 
     public static int snapshotBufferSize() {
@@ -88,7 +87,8 @@ public final class WindowsMediaPlayerInfo implements MediaPlayerInfo {
         return sessionId + "\u0000" + title + "\u0000" + artist + "\u0000" + duration;
     }
 
-    private static void loadNativeLibrary() {
+    private static synchronized void ensureNativeLibraryLoaded() {
+        if (nativeLoaded) return;
         String resource = "/mediaplayerinfo/natives/win/MediaPlayerInfo.dll";
         try (InputStream stream = WindowsMediaPlayerInfo.class.getResourceAsStream(resource)) {
             if (stream == null) {
@@ -100,6 +100,7 @@ public final class WindowsMediaPlayerInfo implements MediaPlayerInfo {
             dll.toFile().deleteOnExit();
             dir.toFile().deleteOnExit();
             System.load(dll.toAbsolutePath().toString());
+            nativeLoaded = true;
         } catch (IOException e) {
             UnsatisfiedLinkError error = new UnsatisfiedLinkError("Failed to load MediaPlayerInfo.dll");
             error.initCause(e);

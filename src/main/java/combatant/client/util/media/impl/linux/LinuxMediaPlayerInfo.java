@@ -21,6 +21,7 @@ import org.freedesktop.dbus.types.Variant;
 import combatant.client.util.media.IMediaSession;
 import combatant.client.util.media.MediaPlayerInfo;
 import combatant.client.util.media.impl.linux.dbus.Player;
+import combatant.client.util.logging.DebugLog;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -30,19 +31,19 @@ import java.util.List;
  * Based on Redstonecrafter0/MediaPlayerInfo.
  */
 public final class LinuxMediaPlayerInfo implements MediaPlayerInfo {
-    public static final LinuxMediaPlayerInfo INSTANCE = new LinuxMediaPlayerInfo();
-
     private final DBusConnection conn;
     private final DBus dbus;
     private volatile boolean closed;
 
-    private LinuxMediaPlayerInfo() {
+    public LinuxMediaPlayerInfo() {
         DBusConnection connection = null;
         DBus dbusObject = null;
         try {
             connection = DBusConnectionBuilder.forSessionBus().build();
             dbusObject = connection.getRemoteObject("org.freedesktop.DBus", "/", DBus.class);
-        } catch (Exception ignored) {
+        } catch (Exception failure) {
+            DebugLog.warnOnce("media-linux-dbus", "[Media] Linux session bus is unavailable; media sessions are disabled");
+            DebugLog.errorOnce("media-linux-dbus-error", "[Media] Linux media backend initialization failed", failure);
         }
         this.conn = connection;
         this.dbus = dbusObject;
@@ -73,7 +74,7 @@ public final class LinuxMediaPlayerInfo implements MediaPlayerInfo {
 
             try {
                 Player player = conn.getRemoteObject(name, "/org/mpris/MediaPlayer2", Player.class);
-                sessions.add(new LinuxMediaSession(player, owner));
+                sessions.add(new LinuxMediaSession(this, player, owner));
             } catch (Exception ignored) {
             }
         }
