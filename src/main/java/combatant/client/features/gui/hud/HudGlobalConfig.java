@@ -24,7 +24,7 @@ import java.util.Map;
 /**
  * Global HUD config shared by all widgets.
  */
-public final class HudGlobalConfig implements JsonConfigObject, ConfigNameProvider, SettingOwner, SettingDefProvider, SettingTranslationOwner {
+public final class HudGlobalConfig implements TransientConfigObject, ConfigNameProvider, SettingOwner, SettingDefProvider, SettingTranslationOwner {
 
     public static final HudGlobalConfig INSTANCE = new HudGlobalConfig();
     private final EnumValue<HeaderMode> headerMode =

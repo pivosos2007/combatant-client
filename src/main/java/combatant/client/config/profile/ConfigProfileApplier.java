@@ -10,13 +10,11 @@ package combatant.client.config.profile;
 
 import combatant.client.features.theme.Theme;
 import combatant.client.config.ConfigObject;
+import combatant.client.config.ConfigProfileAppliedOwner;
 import combatant.client.config.model.LoadResult;
 import combatant.client.config.values.FlagSetValue;
 import combatant.client.config.values.ConfigValue;
 import combatant.client.addon.AddonManager;
-import combatant.client.features.gui.hud.BaseHudElement;
-import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
-import combatant.client.features.gui.hud.nondraggable.StaticHudElementRegistry;
 import combatant.client.features.theme.Themes;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleManager;
@@ -193,13 +191,7 @@ public final class ConfigProfileApplier {
             if (ownerId.isEmpty()) return null;
         }
         if (ownerId.startsWith("module:")) return ModuleManager.get(ownerId.substring("module:".length()));
-        if (ownerId.startsWith("hud.draggable:")) {
-            return DraggableHudElementRegistry.getById(ownerId.substring("hud.draggable:".length()));
-        }
-        if (ownerId.startsWith("hud.static:")) {
-            return StaticHudElementRegistry.getById(ownerId.substring("hud.static:".length()));
-        }
-        return null;
+        return ConfigProfileCatalogs.resolveOwner(ownerId);
     }
 
     private String stripAddonPrefix(String ownerId) {
@@ -216,8 +208,8 @@ public final class ConfigProfileApplier {
             if (allowSave) ModulePersistence.save(module);
             return;
         }
-        if (owner instanceof BaseHudElement hud && allowSave) {
-            hud.saveConfig();
+        if (owner instanceof ConfigProfileAppliedOwner applied) {
+            applied.afterProfileApplied(allowSave);
         }
     }
 

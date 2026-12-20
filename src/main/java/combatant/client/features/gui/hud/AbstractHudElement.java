@@ -7,10 +7,12 @@
 
 package combatant.client.features.gui.hud;
 
+import combatant.client.config.ConfigPathProvider;
+
 /**
  * Base class for non-draggable (vanilla/static) HUD elements with self-owned config.
  */
-public abstract class AbstractHudElement extends BaseHudElement {
+public abstract class AbstractHudElement extends BaseHudElement implements ConfigPathProvider {
 
     protected AbstractHudElement() {
         super();
@@ -32,5 +34,10 @@ public abstract class AbstractHudElement extends BaseHudElement {
     @Override
     public String getConfigName() {
         return "hud_element_" + getId();
+    }
+
+    @Override
+    public String configSubdirectory() {
+        return "hud/nondraggable";
     }
 }

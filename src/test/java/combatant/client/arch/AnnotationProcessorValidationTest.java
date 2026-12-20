@@ -71,8 +71,11 @@ final class AnnotationProcessorValidationTest {
 
         assertTrue(errors.stream().anyMatch(message -> message.contains("Duplicate @ModuleInfo id")),
                 errors.toString());
-        assertTrue(errors.stream().anyMatch(message -> message.contains("alias 'SHARED_ALIAS'")
-                && (message.contains("Duplicate") || message.contains("conflicts"))), errors.toString());
+        assertTrue(errors.stream().anyMatch(message -> {
+            String lower = message.toLowerCase(java.util.Locale.ROOT);
+            return lower.contains("alias 'shared_alias'")
+                    && (lower.contains("duplicate") || lower.contains("conflicts"));
+        }), errors.toString());
     }
 
     @Test

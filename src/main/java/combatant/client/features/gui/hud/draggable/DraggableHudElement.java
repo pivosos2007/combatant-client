@@ -8,6 +8,7 @@
 package combatant.client.features.gui.hud.draggable;
 
 import combatant.client.config.CommonSetting;
+import combatant.client.config.ConfigPathProvider;
 import combatant.client.config.values.ConfigValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.events.impl.RenderPrewarmCollectEvent;
@@ -23,7 +24,7 @@ import java.util.Map;
 /**
  * Base draggable HUD element with self-owned config and layout.
  */
-public abstract class DraggableHudElement extends BaseHudElement {
+public abstract class DraggableHudElement extends BaseHudElement implements ConfigPathProvider {
 
     private final DraggableLayoutValue layoutValue = new DraggableLayoutValue("layout");
     @CommonSetting("setting.common.environmental_effects")
@@ -240,6 +241,11 @@ public abstract class DraggableHudElement extends BaseHudElement {
     @Override
     public String getConfigName() {
         return getId();
+    }
+
+    @Override
+    public String configSubdirectory() {
+        return "hud/draggable";
     }
 
     @Override

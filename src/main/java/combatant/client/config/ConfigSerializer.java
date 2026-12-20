@@ -19,9 +19,6 @@ import combatant.client.runtime.error.FailureBoundary;
 import combatant.client.config.subsystem.ConfigSubsystem;
 import combatant.client.config.values.FlagSetValue;
 import combatant.client.config.values.ConfigValue;
-import combatant.client.features.gui.hud.AbstractHudElement;
-import combatant.client.features.gui.hud.HudGlobalConfig;
-import combatant.client.features.gui.hud.draggable.DraggableHudElement;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModulePersistence;
 import combatant.client.util.logging.DebugLog;
@@ -133,7 +130,7 @@ public enum ConfigSerializer {
 
 
     public static void save(ConfigObject obj) {
-        if (obj == null || obj instanceof HudGlobalConfig) return;
+        if (obj == null || obj instanceof TransientConfigObject) return;
         if (obj instanceof ConfigAggregate aggregate) {
             for (ConfigObject child : aggregate.configChildren()) save(child);
             return;
@@ -142,7 +139,7 @@ public enum ConfigSerializer {
     }
 
     public static void requestSave(ConfigObject obj) {
-        if (obj == null || obj instanceof HudGlobalConfig) return;
+        if (obj == null || obj instanceof TransientConfigObject) return;
         if (obj instanceof ConfigAggregate aggregate) {
             for (ConfigObject child : aggregate.configChildren()) requestSave(child);
             return;
@@ -202,7 +199,7 @@ public enum ConfigSerializer {
     }
 
     public static void load(ConfigObject obj) {
-        if (obj == null || obj instanceof HudGlobalConfig) return;
+        if (obj == null || obj instanceof TransientConfigObject) return;
         if (obj instanceof ConfigAggregate aggregate) {
             for (ConfigObject child : aggregate.configChildren()) load(child);
             return;
@@ -310,17 +307,24 @@ public enum ConfigSerializer {
     private static Path jsonFile(ConfigObject obj) {
         Path subsystem = subsystemFile(obj, ".json");
         if (subsystem != null) return subsystem;
-        if (obj instanceof DraggableHudElement) {
-            return configDir().resolve("hud")
-                    .resolve("draggable")
-                    .resolve(configNameOf(obj) + ".json");
-        }
-        if (obj instanceof AbstractHudElement) {
-            return configDir().resolve("hud")
-                    .resolve("nondraggable")
-                    .resolve(configNameOf(obj) + ".json");
+        if (obj instanceof ConfigPathProvider pathProvider) {
+            String subdirectory = pathProvider.configSubdirectory();
+            if (subdirectory != null && !subdirectory.isBlank()) {
+                return configDir()
+                        .resolve(sanitizeConfigSubdirectory(subdirectory))
+                        .resolve(configNameOf(obj) + ".json");
+            }
         }
         return namedJsonFile(configNameOf(obj));
+    }
+
+    private static Path sanitizeConfigSubdirectory(String subdirectory) {
+        Path out = Path.of("");
+        for (String segment : subdirectory.replace('\\', '/').split("/+")) {
+            if (segment == null || segment.isBlank()) continue;
+            out = out.resolve(sanitizeConfigName(segment));
+        }
+        return out;
     }
 
     private static Path utilFile(ConfigObject obj) {

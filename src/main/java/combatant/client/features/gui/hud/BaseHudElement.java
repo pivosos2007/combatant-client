@@ -30,7 +30,7 @@ import net.minecraft.client.resources.language.I18n;
 
 @HudPlacement(value = HudAnchor.AFTER_SUBTITLES, space = HudRenderSpace.UNSCALED_LOGICAL)
 public abstract class BaseHudElement implements JsonConfigObject, ConfigNameProvider, SettingOwner,
-        SettingDefProvider, SettingTranslationOwner, SettingTextMetadataProvider {
+        SettingDefProvider, SettingTranslationOwner, SettingTextMetadataProvider, ConfigProfileAppliedOwner {
 
     private final HudPlacement placement = getClass().getAnnotation(HudPlacement.class);
     private final String id;
@@ -509,6 +509,11 @@ public abstract class BaseHudElement implements JsonConfigObject, ConfigNameProv
     @Override
     public final void saveConfig() {
         ConfigSerializer.requestSave(this);
+    }
+
+    @Override
+    public void afterProfileApplied(boolean allowSave) {
+        if (allowSave) saveConfig();
     }
 
     @Override
