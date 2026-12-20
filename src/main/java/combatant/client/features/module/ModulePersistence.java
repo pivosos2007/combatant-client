@@ -27,15 +27,22 @@ public final class ModulePersistence {
     private ModulePersistence() { }
 
     public static void loadAll() {
-        loadAll(true);
+        loadAll(ModuleManager.getModules().toArray(Module[]::new), true);
     }
 
     public static void loadStartupSettings() {
-        loadAll(false);
+        loadStartupSettings(ModuleManager.getModules().toArray(Module[]::new));
+    }
+
+    static void loadStartupSettings(Module[] snapshot) {
+        loadAll(snapshot, false);
     }
 
     public static void activateStartupModules() {
-        Module[] snapshot = ModuleManager.getModules().toArray(Module[]::new);
+        activateStartupModules(ModuleManager.getModules().toArray(Module[]::new));
+    }
+
+    static void activateStartupModules(Module[] snapshot) {
         ModuleStateEvents.runSilentConfigApply(() -> activateConfigured(snapshot));
     }
 
@@ -53,8 +60,7 @@ public final class ModulePersistence {
         }
     }
 
-    private static void loadAll(boolean activate) {
-        Module[] snapshot = ModuleManager.getModules().toArray(Module[]::new);
+    private static void loadAll(Module[] snapshot, boolean activate) {
         DebugLog.config("loadAllModuleConfigs: %d modules", snapshot.length);
         for (Module module : snapshot) {
             try {
