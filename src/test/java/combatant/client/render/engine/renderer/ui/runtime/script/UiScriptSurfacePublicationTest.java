@@ -7,6 +7,7 @@
 package combatant.client.render.engine.renderer.ui.runtime.script;
 
 import combatant.client.config.values.NumberValue;
+import combatant.client.render.engine.renderer.ui.runtime.action.UiActionContext;
 import combatant.client.render.engine.renderer.ui.runtime.action.UiSettingBinding;
 import combatant.client.render.engine.renderer.ui.runtime.action.UiSettingEditCommand;
 import combatant.client.render.engine.renderer.ui.runtime.asset.UiAssetKind;
@@ -32,6 +33,7 @@ import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -140,6 +142,214 @@ final class UiScriptSurfacePublicationTest {
                     && !progress.scalarAdmissionPending()
                     ? runtime : null;
         });
+    }
+
+    private static UiNode componentNode(UiNode root, String componentType) {
+        var pending = new ArrayDeque<UiNode>();
+        pending.push(root);
+        while (!pending.isEmpty()) {
+            var node = pending.pop();
+            for (var identity : node.componentIdentities()) {
+                if (componentType.equals(identity.componentType())) return node;
+            }
+            for (var child : node.children()) pending.push(child);
+        }
+        return null;
+    }
+
+    private static UiComponentIdentity component(UiNode node, String componentType) {
+        for (var identity : node.componentIdentities()) {
+            if (componentType.equals(identity.componentType())) return identity;
+        }
+        return null;
+    }
+
+    /**
+     * One document lifecycle: a denied publication retry, an idempotent setting receipt,
+     * a resource-generation replacement requiring a new owner revision, then owner teardown.
+     */
+    @Test void combinedOwnerChainCoversRefusalReceiptGenerationAndTeardown() throws Exception {
+        var id = UiScriptModuleId.of("combatant:test/combined_owner_chain.js");
+        var handle = new UiScriptModuleHandle(id);
+        assertEquals(UiScriptModuleHandle.ReloadResult.CHANGED, handle.reload(new UiScriptModuleLoader.SourceSet(Map.of(id, """
+                const Editor = ui.component('Editor', {}, (props, scope) =>
+                    ui.button({key:scope.key,text:'edit',onClick:'@mounted.edit'}));
+                const Action = ui.component('Action', {}, (props, scope) =>
+                    ui.button({key:scope.key,text:'act',onClick:'@mounted.run'}));
+                export function render(ctx) {
+                    const surface = ctx.surfaceMaterials;
+                    const entry = surface.entries[0];
+                    if (![1,2].includes(surface.revision) || entry.path.length !== 2 ||
+                        entry.path[1].key !== 'material' || entry.material.parameters.length !== 1 ||
+                        entry.material.parameters[0].name !== 'intensity')
+                        throw new Error('wrong combined surface metadata');
+                    return {type:'panel',key:'root',children:[
+                        Editor({key:'editor'}),
+                        Action({key:'action'}),
+                        {type:'panel',key:'material',style:{width:20,height:20},
+                            meta:{overrides:{intensity:ctx.props.intensity ?? .25}}}
+                    ]};
+                }
+                export function settingEdit(ctx) {
+                    const p = ctx.props;
+                    return ['apply',p.bindingId,p.sequence,p.revision,'i32',p.committed + 1];
+                }
+                """))));
+        var input = UiMaterialTextureInput.deferred(Map.of("assetType", "pattern", "asset", "test:pattern"));
+        var definition = UiShaderMaterialSpec.definition(Identifier.fromNamespaceAndPath("test", "combined_owner_chain"),
+                Identifier.fromNamespaceAndPath("combatant", "shaders/ui/materials/custom/retained_test.glsl"),
+                List.of(new UiShaderMaterialSpec.Scalar("intensity", UiMaterialContract.Unit.FRACTION, 0f, 1f, .25f)),
+                List.of(new UiShaderMaterialSpec.Texture("image", input)));
+        var metadataCalls = new AtomicInteger();
+        var allow = new AtomicBoolean(true);
+        var policyCalls = new AtomicInteger();
+        var admission = new UiMaterialContract.Admission<>(definition, () -> definition, inputs -> {
+            policyCalls.incrementAndGet();
+            return allow.get() && inputs.materialTexture();
+        });
+        var grants = Map.of(PATH, new UiScriptSurfaceTree.Grant(admission, false, false, false, false, false));
+        var provider = new UiScopedAssetTextureAccess.Provider() {
+            @Override public UiAssetRef resolve(UiProps props, String type, String id, float width, float height) {
+                metadataCalls.incrementAndGet();
+                return new UiAssetRef(UiAssetKind.TEXTURE, id, width, height,
+                        UiAssetRef.Availability.PENDING, 0L, 1L,
+                        UiAssetRef.Sampling.DEFAULT, UiAssetRef.ColorEncoding.UNSPECIFIED);
+            }
+
+            @Override public UiAssetTextureAccess.Lease acquire(UiProps request, UiAssetRef expected,
+                    RenderResourceManager resources) {
+                throw new AssertionError("Owner publication must not acquire a GPU lease");
+            }
+        };
+        try (var owner = new OwnerScope(UiScriptSurfacePublicationTest.class, OwnerScope.Lifetime.DOCUMENT, () -> true);
+             var first = new OwnerScope(String.class, OwnerScope.Lifetime.DOCUMENT, () -> true);
+             var second = new OwnerScope(Long.class, OwnerScope.Lifetime.DOCUMENT, () -> true)) {
+            var cached = new CachedUiScriptRuntime(null, true, owner);
+            try {
+                var host = UiScriptSurfaceHost.open(owner, cached, DOCUMENT, handle);
+                var assets = host.assets();
+                assertThrows(IllegalArgumentException.class, () -> host.bind(1, grants));
+                var registered = assets.registerScoped("pattern", UiAssetKind.TEXTURE, first, provider);
+                host.bind(1, grants);
+                var module = handle.module();
+                var text = textRenderer();
+                var intensity = new AtomicReference<>(.25d);
+                Supplier<UiRuntime> pump = () -> cached.bakeTracked(handle, module, DOCUMENT,
+                        100, 100, text, 0, 0, 100, 100, () -> Map.of("intensity", intensity.get()));
+                var runtime = accepted(cached, pump, null);
+                assertSame(assets, runtime.assets());
+                var root = runtime.root();
+                var materialNode = root.children().stream().filter(node -> "material".equals(node.key()))
+                        .findFirst().orElseThrow();
+                var material = assertInstanceOf(UiRetainedMaterial.class, materialNode.props().get("backgroundMaterial"));
+                var editorNode = componentNode(root, "Editor");
+                var editor = component(editorNode, "Editor");
+                assertNotNull(editor);
+                var model = new NumberValue<>("size", 2, 0, 10);
+                var binding = UiSettingBinding.open(editor.owner(), model, Integer.class, () -> true, () -> true);
+                var deliveries = new AtomicInteger();
+                var replies = new ArrayList<UiSettingEditCommand.Reply>();
+                binding.registerMountedCommands(runtime.actions(), editor, "edit", reply -> {
+                    deliveries.incrementAndGet();
+                    replies.add(reply);
+                    throw new IllegalStateException("receipt delivery failed after commit");
+                });
+                var predecessor = cached.ownerProgress(DOCUMENT).applied();
+                long revision = runtime.treeRevision();
+
+                // Refusal: a candidate became ready, then its owner policy rejected the terminal publication.
+                intensity.set(.75d);
+                var denied = stage(cached, pump, policyCalls, predecessor);
+                allow.set(false);
+                pump.get();
+                assertSame(predecessor, cached.ownerProgress(DOCUMENT).applied());
+                assertSame(predecessor, cached.ownerProgress(DOCUMENT).acknowledged());
+                assertSame(root, runtime.root());
+                assertSame(material, materialNode.props().get("backgroundMaterial"));
+                assertEquals(revision, runtime.treeRevision());
+                allow.set(true);
+                var recovered = accepted(cached, pump, predecessor);
+                assertSame(runtime, recovered);
+                assertNotSame(denied, cached.ownerProgress(DOCUMENT).applied());
+                predecessor = cached.ownerProgress(DOCUMENT).applied();
+                material = assertInstanceOf(UiRetainedMaterial.class, materialNode.props().get("backgroundMaterial"));
+
+                // Receipt: commit once, fail delivery, then repeated polls return the same receipt.
+                var submission = cached.submitSettingEdit(DOCUMENT, handle, editorNode, "@mounted.edit", binding,
+                        new UiScriptRenderContext(1, 0, 0, 100, 100, UiProps.EMPTY));
+                assertEquals(CachedUiScriptRuntime.SettingEditStatus.PENDING, submission.status());
+                var ticket = submission.ticket();
+                assertNotNull(ticket);
+                var receipt = await(() -> {
+                    var current = cached.pollSettingEdit(ticket);
+                    return current.status() == CachedUiScriptRuntime.SettingEditStatus.PENDING ? null : current;
+                });
+                assertEquals(CachedUiScriptRuntime.SettingEditStatus.FAILED, receipt.status());
+                assertNull(receipt.reply());
+                assertEquals(3, model.get().intValue());
+                assertEquals(1L, model.revision());
+                assertEquals(1, deliveries.get());
+                assertEquals(1, replies.size());
+                assertEquals(UiSettingBinding.Result.COMMITTED, replies.getFirst().result());
+                assertSame(receipt, cached.pollSettingEdit(ticket));
+                assertSame(receipt, cached.pollSettingEdit(ticket));
+                assertEquals(3, model.get().intValue());
+                assertEquals(1L, model.revision());
+                assertEquals(1, deliveries.get());
+
+                // Generation change: replacing the registration cannot be inherited by the in-flight revision.
+                intensity.set(.95d);
+                var staleGeneration = stage(cached, pump, policyCalls, predecessor);
+                registered.close();
+                assets.registerScoped("pattern", UiAssetKind.TEXTURE, second, provider);
+                host.bind(1, grants);
+                pump.get();
+                assertSame(root, runtime.root());
+                assertSame(material, materialNode.props().get("backgroundMaterial"));
+                assertEquals(revision + 1, runtime.treeRevision());
+                assertSame(predecessor, cached.ownerProgress(DOCUMENT).applied());
+                assertSame(predecessor, cached.ownerProgress(DOCUMENT).acknowledged());
+                assertFalse(material.admitsPublication(assets));
+                assertEquals(0, metadataCalls.get());
+                host.bind(2, grants);
+                var replaced = accepted(cached, pump, predecessor);
+                assertSame(runtime, replaced);
+                assertNotSame(staleGeneration, cached.ownerProgress(DOCUMENT).applied());
+                var recoveredMaterial = assertInstanceOf(UiRetainedMaterial.class,
+                        materialNode.props().get("backgroundMaterial"));
+                assertNotSame(material, recoveredMaterial);
+                assertTrue(recoveredMaterial.admitsPublication(assets));
+                assertEquals(0, metadataCalls.get());
+
+                // Teardown: owner closure retires the runtime, grants, action route and surface material.
+                var actionNode = componentNode(runtime.root(), "Action");
+                var action = component(actionNode, "Action");
+                var handled = new AtomicInteger();
+                runtime.actions().scoped(action.owner()).registerMounted(action, "run", Object.class,
+                        ref -> ref.argument().isEmpty(), (context, event) -> {
+                            handled.incrementAndGet();
+                            return true;
+                        });
+                var capture = runtime.actions().capture("@mounted.run", actionNode);
+                assertNotNull(capture);
+                assertTrue(runtime.actions().dispatchCaptured(capture,
+                        new UiActionContext(actionNode, null, "event")));
+                assertEquals(1, handled.get());
+                owner.close();
+                assertFalse(host.isActive());
+                assertThrows(IllegalStateException.class, host::assets);
+                assertThrows(IllegalStateException.class, () -> host.bind(3, grants));
+                assertFalse(recoveredMaterial.admitsPublication(assets));
+                assertFalse(runtime.actions().isCurrent(capture, actionNode));
+                assertFalse(runtime.actions().dispatchCaptured(capture,
+                        new UiActionContext(actionNode, null, "event")));
+                assertEquals(1, handled.get());
+                assertNull(runtime.root());
+                assertThrows(IllegalStateException.class, () -> cached.surfaceAssets(DOCUMENT));
+            } finally {
+                cached.reset();
+            }
+        }
     }
 
     @Test void exactSurfaceGrantRevisionAndPolicyAreRecheckedAfterLaneReadiness() throws Exception {
