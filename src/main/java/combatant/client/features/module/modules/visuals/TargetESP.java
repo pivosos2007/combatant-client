@@ -955,11 +955,9 @@ public class TargetESP extends Module implements WorldRenderContributions.PostEf
         TargetCrystalGeometry.Finish finish = crystalFinish.get();
         float intensity = finish.resolveIntensity(crystalFinishIntensity.get());
         float scale = crystalSize.get();
-        boolean emissive = finish == TargetCrystalGeometry.Finish.EMISSIVE;
-        boolean fresnel = finish == TargetCrystalGeometry.Finish.FRESNEL;
-        boolean hasLight = intensity > 0.0001f;
+        TargetCrystalGeometry.Layers layers = TargetCrystalGeometry.layers(finish, crystalFinishIntensity.get());
 
-        if (emissive && hasLight) {
+        if (layers.halo()) {
             MeshBuilder haloMesh = renderer.batch(WorldRenderPipelines.WORLD_TARGET_CRYSTAL_HALO_DEPTH, depthMode);
             if (haloMesh != null) {
                 haloMesh.ensureCapacity(crystalList.size() * TargetCrystalGeometry.HALO_VERTICES_PER_CRYSTAL,
@@ -995,7 +993,7 @@ public class TargetESP extends Module implements WorldRenderContributions.PostEf
                     baseColor, time, i, red, scale, finish, intensity);
         }
 
-        if (fresnel && hasLight) {
+        if (layers.edges()) {
             MeshBuilder edgeMesh = renderer.batch(WorldRenderPipelines.WORLD_TARGET_CRYSTAL_EDGE_DEPTH, depthMode);
             if (edgeMesh != null) {
                 edgeMesh.ensureCapacity(crystalList.size() * TargetCrystalGeometry.EDGE_VERTICES_PER_CRYSTAL,

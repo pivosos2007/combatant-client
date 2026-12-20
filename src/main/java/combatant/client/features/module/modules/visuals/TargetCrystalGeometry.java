@@ -64,6 +64,16 @@ final class TargetCrystalGeometry {
     record Placement(Vec3 position, Vec3 rotation, float sizeScale, float phase) {
     }
 
+    record Layers(boolean faces, boolean edges, boolean halo) {
+    }
+
+    static Layers layers(Finish finish, float intensity) {
+        if (finish == null) return new Layers(true, false, false);
+        float resolved = finish.resolveIntensity(intensity);
+        boolean light = resolved > 0.0001f;
+        return new Layers(true, light && finish == Finish.FRESNEL, light && finish == Finish.EMISSIVE);
+    }
+
     static List<Placement> layout(int count, float orbitRadiusScale, float targetWidth, float targetHeight) {
         if (count <= 0) return List.of();
         double radius = Math.max(targetWidth * 1.48, targetWidth + 0.30) * orbitRadiusScale;

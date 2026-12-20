@@ -128,7 +128,8 @@ final class TargetCrystalShaderCompileTest {
 
         assertFalse(targetEsp.contains("FACETED"), "old mode is not on the active TargetESP path");
         assertTrue(targetEsp.contains("Finish.FRESNEL"));
-        assertTrue(targetEsp.contains("Finish.EMISSIVE"));
+        assertTrue(targetEsp.contains("TargetCrystalGeometry.layers("));
+        assertTrue(geometry.contains("Finish.FRESNEL") && geometry.contains("Finish.EMISSIVE"));
         assertTrue(targetEsp.contains("WORLD_TARGET_CRYSTAL_EDGE_DEPTH"));
         assertTrue(targetEsp.contains("WORLD_TARGET_CRYSTAL_HALO_DEPTH"));
         assertEquals(2, TargetCrystalEnumOptions.count(geometry));
