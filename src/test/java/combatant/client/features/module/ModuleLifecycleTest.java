@@ -155,6 +155,33 @@ final class ModuleLifecycleTest {
     }
 
     @Test
+    void startupRestoresEnabledModulesAfterSettingsLoadWithoutRewritingIntent() {
+        var enabled = new ConfiguredSourceModule();
+        var disabled = new LifecycleModule();
+        try {
+            enabled.getConfigValue("enabled").fromJson(true);
+            enabled.getConfigValue("activation_source").fromJson("manual");
+            disabled.getConfigValue("enabled").fromJson(false);
+            assertFalse(enabled.isLifecycleEnabled());
+            assertNull(enabled.sourceInEnable);
+
+            ModulePersistence.activateConfigured(new Module[]{enabled, disabled});
+
+            assertTrue(enabled.isEnabled());
+            assertEquals(ModuleActivationSource.MANUAL, enabled.sourceInEnable);
+            assertEquals(Boolean.TRUE, enabled.getConfigValue("enabled").toJson());
+            assertFalse(disabled.isLifecycleEnabled());
+            assertEquals(Boolean.FALSE, disabled.getConfigValue("enabled").toJson());
+        } finally {
+            if (enabled.isLifecycleEnabled()) enabled.setRuntimeEnabledTransient(false);
+            for (Module module : new Module[]{enabled, disabled}) {
+                module.toggleBind().detach();
+                ErrorHandler.unregister(module);
+            }
+        }
+    }
+
+    @Test
     @SuppressWarnings("unchecked")
     void configuredActivationAssignsSourceBeforeCallbacksWithoutRewritingConfiguredValues() {
         ConfiguredSourceModule module = new ConfiguredSourceModule();

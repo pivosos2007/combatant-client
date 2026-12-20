@@ -27,12 +27,40 @@ public final class ModulePersistence {
     private ModulePersistence() { }
 
     public static void loadAll() {
+        loadAll(true);
+    }
+
+    public static void loadStartupSettings() {
+        loadAll(false);
+    }
+
+    public static void activateStartupModules() {
+        Module[] snapshot = ModuleManager.getModules().toArray(Module[]::new);
+        ModuleStateEvents.runSilentConfigApply(() -> activateConfigured(snapshot));
+    }
+
+    static void activateConfigured(Module[] modules) {
+        for (Module module : modules) {
+            if (!ErrorHandler.canRun(module) || !module.configuredEnabled()) continue;
+            try {
+                MutationResult result = applyConfiguredEnabledState(module);
+                if (!module.isEnabled()) {
+                    DebugLog.warn("Module startup activation refused: %s (%s)", module.name(), result.reason());
+                }
+            } catch (RuntimeException e) {
+                FailureIsolation.reportModule(module, "startup activation", e);
+            }
+        }
+    }
+
+    private static void loadAll(boolean activate) {
         Module[] snapshot = ModuleManager.getModules().toArray(Module[]::new);
         DebugLog.config("loadAllModuleConfigs: %d modules", snapshot.length);
         for (Module module : snapshot) {
             try {
                 DebugLog.config("Loading module config -> %s", module.name());
-                loadAndApply(module);
+                if (activate) loadAndApply(module);
+                else ConfigSerializer.load(module);
             } catch (RuntimeException e) {
                 FailureIsolation.reportModule(module, "config load", e);
             }

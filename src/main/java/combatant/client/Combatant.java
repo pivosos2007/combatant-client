@@ -278,7 +278,11 @@ public class Combatant implements ClientModInitializer {
         combatant.client.features.gui.chat.diagnostics.FailureDiagnostics.initialize();
         CommandManager.init();
         MediaSessionService.get().init();
-        ClientLifecycleEvents.CLIENT_STARTED.register(client -> RenderPrewarmManager.onClientStarted());
+        ClientLifecycleEvents.CLIENT_STARTED.register(client -> {
+            ModulePersistence.activateStartupModules();
+            AddonManager.notifyClientReady();
+            RenderPrewarmManager.onClientStarted();
+        });
         registerConfigShutdownHook();
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
             // Stop all Combatant callbacks before native-backed subsystems begin one-way shutdown.
@@ -311,9 +315,9 @@ public class Combatant implements ClientModInitializer {
         AddonManager.prepareModuleLoading();
         ModuleAutoLoader.load("combatant.client.features.module.modules");
         AddonManager.init();
-        ModulePersistence.loadAll();
+        // Fabric invokes this initializer before Minecraft assigns its game thread.
+        ModulePersistence.loadStartupSettings();
         Events.BUS.register(ModuleBindInputHandler.INSTANCE);
-        AddonManager.notifyClientReady();
         HudElements.init();
         StaticHudElementBootstrap.init(); // init vanilla HUD elements config
         Events.BUS.register(I18nPreflightContributors.INSTANCE);
