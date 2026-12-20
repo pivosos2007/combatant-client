@@ -26,10 +26,16 @@ import combatant.client.features.module.RuntimeControlModule;
 import combatant.client.runtime.error.FailureIsolation;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -198,5 +204,89 @@ final class ModuleSettingsTest {
                 assertFalse(parameter.getName().startsWith("combatant.client.features.gui."), method.toString());
             }
         }
+    }
+
+    @Test
+    void coreModuleManagerConfigAndProfileBodiesHaveNoPresentationReferences() throws IOException {
+        List<Path> sources = new ArrayList<>();
+        Path moduleRoot = Path.of("src/main/java/combatant/client/features/module");
+        try (Stream<Path> files = Files.list(moduleRoot)) {
+            files.filter(path -> path.toString().endsWith(".java")).forEach(sources::add);
+        }
+        Path configRoot = Path.of("src/main/java/combatant/client/config");
+        try (Stream<Path> files = Files.walk(configRoot)) {
+            files.filter(path -> path.toString().endsWith(".java")).forEach(sources::add);
+        }
+        sources.add(Path.of("src/main/java/combatant/client/runtime/error/FailureIsolation.java"));
+
+        assertTrue(sources.stream().anyMatch(path -> path.getFileName().toString().equals("ModuleManager.java")));
+        assertTrue(sources.stream().anyMatch(path -> path.getFileName().toString().equals("ConfigProfileApplier.java")));
+        assertTrue(sources.stream().anyMatch(path -> path.getFileName().toString().equals("ConfigSerializer.java")));
+        for (Path source : sources) {
+            String code = stripJavaComments(Files.readString(source, StandardCharsets.UTF_8));
+            assertFalse(code.contains("combatant.client.features.gui") || code.contains("features.gui")
+                            || code.contains("features/gui"),
+                    "Core body or fully-qualified name references presentation: " + source);
+        }
+    }
+
+    /** Removes comments while retaining string/char literals so FQN mentions stay visible to the scan. */
+    private static String stripJavaComments(String source) {
+        StringBuilder out = new StringBuilder(source.length());
+        boolean lineComment = false;
+        boolean blockComment = false;
+        boolean string = false;
+        boolean character = false;
+        boolean escaped = false;
+        for (int i = 0; i < source.length(); i++) {
+            char c = source.charAt(i);
+            char next = i + 1 < source.length() ? source.charAt(i + 1) : '\0';
+            if (lineComment) {
+                if (c == '\n' || c == '\r') {
+                    lineComment = false;
+                    out.append(c);
+                }
+                continue;
+            }
+            if (blockComment) {
+                if (c == '*' && next == '/') {
+                    blockComment = false;
+                    i++;
+                } else if (c == '\n' || c == '\r') {
+                    out.append(c);
+                }
+                continue;
+            }
+            if (string) {
+                out.append(c);
+                if (escaped) escaped = false;
+                else if (c == '\\') escaped = true;
+                else if (c == '"') string = false;
+                continue;
+            }
+            if (character) {
+                out.append(c);
+                if (escaped) escaped = false;
+                else if (c == '\\') escaped = true;
+                else if (c == '\'') character = false;
+                continue;
+            }
+            if (c == '/' && next == '/') {
+                lineComment = true;
+                i++;
+            } else if (c == '/' && next == '*') {
+                blockComment = true;
+                i++;
+            } else if (c == '"') {
+                string = true;
+                out.append(c);
+            } else if (c == '\'') {
+                character = true;
+                out.append(c);
+            } else {
+                out.append(c);
+            }
+        }
+        return out.toString();
     }
 }
