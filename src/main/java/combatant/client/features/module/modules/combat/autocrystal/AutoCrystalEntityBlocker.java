@@ -28,17 +28,20 @@ public final class AutoCrystalEntityBlocker {
             IntPredicate blockedCrystalPredicate,
             Predicate<EndCrystal> attackableCrystalPredicate
     ) {
-        if (level == null || player == null || base == null) {
+        if (level == null || player == null || player.level() != level || base == null) {
             return Result.notBlocked();
         }
 
-        AABB box = new AABB(base.above()).inflate(0.0, 1.0, 0.0);
+        AABB box = AutoCrystalInteractionUtil.predictedCrystalBox(base);
         EndCrystal secondaryCrystal = null;
 
-        for (Entity entity : CombatEntityQuery.blockingEntities(level, box)) {
+        // Planning may look past a pending removal. Actual placement must wait for an empty volume.
+        var occupants = calcPhase ? CombatEntityQuery.blockingEntities(level, box)
+                : level.getEntities((Entity) null, box, entity -> !entity.isSpectator());
+        for (Entity entity : occupants) {
             if (entity instanceof EndCrystal crystal) {
                 int id = crystal.getId();
-                if (deadCrystalPredicate != null && deadCrystalPredicate.test(id)) {
+                if (calcPhase && deadCrystalPredicate != null && deadCrystalPredicate.test(id)) {
                     continue;
                 }
 
@@ -50,7 +53,7 @@ public final class AutoCrystalEntityBlocker {
                     if (attackableCrystalPredicate != null && attackableCrystalPredicate.test(crystal)) {
                         continue;
                     }
-                } else if (crystal.position().distanceToSqr(box.getCenter()) > 0.3) {
+                } else if (crystal.position().distanceToSqr(AutoCrystalInteractionUtil.crystalVec(base)) > 0.3) {
                     secondaryCrystal = crystal;
                 }
 

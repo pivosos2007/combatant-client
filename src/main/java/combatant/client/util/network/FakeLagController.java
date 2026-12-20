@@ -28,7 +28,7 @@ import net.minecraft.world.phys.Vec3;
 import combatant.client.config.values.EnumValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.BlinkPacketEvent;
-import combatant.client.events.impl.GameTickEvent;
+import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.util.item.FoodUtil;
 import combatant.client.util.target.TargetingUtil;
 
@@ -43,11 +43,22 @@ import java.util.concurrent.ThreadLocalRandom;
 public final class FakeLagController {
     public static final FakeLagController INSTANCE = new FakeLagController();
 
+    /**
+     * Maximum outgoing movement delay (in ms) allowed on multiplayer GrimAC servers
+     * so burst flushes stay within GrimAC TimerA drift (120 ms) and TimerBalanceCheck (100 ms).
+     */
+    public static final int GRIM_MAX_DELAY_MS = 100;
+    /**
+     * Maximum queued outgoing movement packets on multiplayer so at most 2 move packets
+     * (1 queued + 1 current tick) are ever sent in a single tick.
+     */
+    public static final int GRIM_MAX_QUEUED_MOVES = 1;
+
     private volatile boolean enabled;
     private Config config = Config.defaults();
     private long nextDelayMs = randomDelay(config);
     private volatile long recoilUntilMs;
-    private boolean enemyNearby;
+    private boolean awaitingCorrectionResponse;
 
     FakeLagController() {
     }
@@ -56,20 +67,16 @@ public final class FakeLagController {
         if (packet == null) {
             return false;
         }
-        if (packet instanceof ClientboundPlayerPositionPacket || packet instanceof ServerboundResourcePackPacket) {
+        if (BlinkManager.isCorrection(packet) || packet instanceof ServerboundResourcePackPacket) {
             return true;
         }
-        if (packet instanceof ClientboundSetEntityMotionPacket(int id, Vec3 movement)) {
-            return localPlayerId != null && id == localPlayerId && movement != null && movement.lengthSqr() > 0.0;
+        if (packet instanceof ClientboundSetEntityMotionPacket motion) {
+            return localPlayerId != null && motion.id() == localPlayerId;
         }
         if (packet instanceof ClientboundExplodePacket explosion) {
             return explosion.playerKnockback().map(v -> v.lengthSqr() > 0.0).orElse(false);
         }
         return packet instanceof ClientboundSetHealthPacket;
-    }
-
-    private static boolean shouldPassOnSafetyPacket(Packet<?> packet, LocalPlayer player) {
-        return shouldPassOnSafetyPacket(packet, player != null ? player.getId() : null);
     }
 
     private static boolean isConsumable(ItemStack stack) {
@@ -121,14 +128,10 @@ public final class FakeLagController {
      * Disabling immediately flushes the shared outgoing queue.
      */
     public void setEnabled(boolean enabled) {
+        if (this.enabled == enabled) return;
         this.enabled = enabled;
-        if (!enabled) {
-            enemyNearby = false;
-            BlinkManager.INSTANCE.flush(TransferOrigin.OUTGOING);
-        } else {
-            nextDelayMs = randomDelay(config);
-            recoilUntilMs = 0L;
-        }
+        resetDelay();
+        if (!enabled) BlinkManager.INSTANCE.flush(TransferOrigin.OUTGOING);
     }
 
     public Config getConfig() {
@@ -141,19 +144,14 @@ public final class FakeLagController {
     }
 
     @EventHandler
-    public void onTick(GameTickEvent event) {
-        if (!enabled) {
-            return;
-        }
+    public void onWorldChange(WorldChangeEvent event) {
+        if (enabled) resetDelay();
+    }
 
-        Minecraft mc = Minecraft.getInstance();
-        LocalPlayer player = mc != null ? mc.player : null;
-        if (mc == null || mc.level == null || player == null) {
-            enemyNearby = false;
-            return;
-        }
-
-        enemyNearby = findEnemy(mc, config.minRange(), config.maxRange()) != null;
+    private void resetDelay() {
+        nextDelayMs = randomDelay(config);
+        recoilUntilMs = 0L;
+        awaitingCorrectionResponse = false;
     }
 
     long recoilUntilMsForTest() {
@@ -163,7 +161,14 @@ public final class FakeLagController {
     boolean handleIncomingSafetyPacket(Packet<?> packet, Integer localPlayerId, BlinkManager blinkManager, long nowMs) {
         if (shouldPassOnSafetyPacket(packet, localPlayerId)) {
             recoilUntilMs = nowMs + Math.max(0L, config.recoilTimeMs());
-            if (blinkManager != null) {
+            if (BlinkManager.isCorrection(packet)) {
+                // A rotation correction is acknowledged with an ordinary movement packet,
+                // even when the configured recoil time is zero.
+                awaitingCorrectionResponse = true;
+                blinkManager.discardOutgoing();
+            } else if (packet instanceof ClientboundSetHealthPacket health && health.getHealth() <= 0.0f) {
+                blinkManager.discardOutgoing();
+            } else {
                 blinkManager.flush(TransferOrigin.OUTGOING);
             }
             return true;
@@ -176,6 +181,23 @@ public final class FakeLagController {
                 || packet instanceof ServerboundContainerClosePacket
                 || packet instanceof ServerboundSetCarriedItemPacket
                 || packet instanceof ServerboundPlayerCommandPacket;
+    }
+
+    private boolean shouldArmRecoil(Packet<?> packet) {
+        return packet instanceof ServerboundResourcePackPacket
+                || isOrderingSensitiveOutgoingPacket(packet)
+                || (!config.flushOn().isEmpty() && config.flushOn().stream().anyMatch(flushOn -> flushOn.test(packet)));
+    }
+
+    long effectiveDelayMs(boolean privateWorld) {
+        long delay = Math.max(0L, nextDelayMs);
+        return privateWorld ? delay : Math.min(delay, GRIM_MAX_DELAY_MS);
+    }
+
+    private static void flushIfQueued(BlinkPacketEvent event) {
+        if (BlinkManager.INSTANCE.hasQueuedOutgoing()) {
+            event.setAction(BlinkManager.Action.FLUSH);
+        }
     }
 
     @EventHandler
@@ -196,29 +218,63 @@ public final class FakeLagController {
             return;
         }
 
+        if (packet != null && BlinkManager.shouldAlwaysPass(packet)
+                && !isOrderingSensitiveOutgoingPacket(packet)
+                && !(packet instanceof ServerboundResourcePackPacket)
+                && !(packet instanceof ServerboundAcceptTeleportationPacket)) {
+            event.setAction(BlinkManager.Action.PASS);
+            return;
+        }
+
+        if (awaitingCorrectionResponse) {
+            if (packet instanceof ServerboundMovePlayerPacket
+                    || packet instanceof ServerboundAcceptTeleportationPacket
+                    || packet instanceof ServerboundMoveVehiclePacket) {
+                awaitingCorrectionResponse = false;
+            }
+            flushIfQueued(event);
+            return;
+        }
+
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer player = mc != null ? mc.player : null;
-        if (mc == null || mc.level == null || player == null || player.isDeadOrDying() || player.isInWater() || ClientScreen.current() != null) {
+        if (player == null || mc.level == null || player.isDeadOrDying() || player.isInWater()
+                || player.isPassenger() || ClientScreen.current() != null || now < recoilUntilMs) {
+            if (packet != null && shouldArmRecoil(packet)) {
+                recoilUntilMs = Math.max(recoilUntilMs, now + Math.max(0L, config.recoilTimeMs()));
+            }
+            flushIfQueued(event);
             return;
         }
 
-        if (now < recoilUntilMs) {
+        var server = mc.getSingleplayerServer();
+        boolean privateWorld = server != null && !server.isPublished()
+                && player.connection != null && player.connection.getConnection().isMemoryConnection();
+        if (!config.canDelay(packet, privateWorld)) {
+            if (!(config.strictMultiplayer() && !privateWorld) && packet != null && shouldArmRecoil(packet)) {
+                recoilUntilMs = now + Math.max(0L, config.recoilTimeMs());
+            }
+            flushIfQueued(event);
             return;
         }
 
-        if (BlinkManager.INSTANCE.isAboveTime(nextDelayMs, TransferOrigin.OUTGOING)) {
+        long delayMs = effectiveDelayMs(privateWorld);
+        if (delayMs == 0L || BlinkManager.INSTANCE.isAboveTime(delayMs, TransferOrigin.OUTGOING)) {
             nextDelayMs = randomDelay(config);
+            flushIfQueued(event);
             return;
         }
-
-        if (config.flushOn().stream().anyMatch(flushOn -> flushOn.test(packet))
-                || shouldPassOnSafetyPacket(packet, player)
-                || isOrderingSensitiveOutgoingPacket(packet)) {
-            recoilUntilMs = now + Math.max(0L, config.recoilTimeMs());
-            return;
+        if (!privateWorld) {
+            int queuedMoves = BlinkManager.INSTANCE.queuedOutgoingMoveCount();
+            if ((packet instanceof ServerboundMovePlayerPacket && queuedMoves >= GRIM_MAX_QUEUED_MOVES)
+                    || (packet == null && queuedMoves > GRIM_MAX_QUEUED_MOVES)) {
+                nextDelayMs = randomDelay(config);
+                flushIfQueued(event);
+                return;
+            }
         }
-
         if (player.isUsingItem() && isConsumable(player.getUseItem())) {
+            flushIfQueued(event);
             return;
         }
 
@@ -227,20 +283,26 @@ public final class FakeLagController {
             return;
         }
 
-        if (!enemyNearby) {
+        LivingEntity enemy = findEnemy(mc, config.minRange(), config.maxRange());
+        if (enemy == null) {
+            flushIfQueued(event);
             return;
         }
 
-        Vec3 serverPosition = BlinkManager.INSTANCE.getQueuedMovePositions().stream().findFirst().orElse(player.position());
-        AABB serverBox = player.getDimensions(player.getPose()).makeBoundingBox(serverPosition);
-        LivingEntity enemy = findEnemy(mc, config.minRange(), config.maxRange());
-        if (enemy == null) {
-            return;
+        Vec3 serverPosition = player.position();
+        for (PacketSnapshot snapshot : BlinkManager.INSTANCE.getPacketQueue()) {
+            if (snapshot.origin() == TransferOrigin.OUTGOING
+                    && snapshot.packet() instanceof ServerboundMovePlayerPacket move && move.hasPosition()) {
+                serverPosition = new Vec3(move.getX(serverPosition.x), move.getY(serverPosition.y), move.getZ(serverPosition.z));
+                break;
+            }
         }
+        AABB serverBox = player.getDimensions(player.getPose()).makeBoundingBox(serverPosition);
 
         double serverDistance = enemy.position().distanceTo(serverPosition);
         double clientDistance = enemy.position().distanceTo(player.position());
         if (serverDistance < clientDistance || enemy.getBoundingBox().intersects(serverBox)) {
+            flushIfQueued(event);
             return;
         }
 
@@ -287,15 +349,23 @@ public final class FakeLagController {
             int maxDelayMs,
             int recoilTimeMs,
             Mode mode,
-            EnumSet<FlushOn> flushOn
+            EnumSet<FlushOn> flushOn,
+            boolean strictMultiplayer
     ) {
         public Config {
             if (mode == null) mode = Mode.DYNAMIC;
             flushOn = flushOn == null ? EnumSet.noneOf(FlushOn.class) : EnumSet.copyOf(flushOn);
         }
 
+        boolean canDelay(Packet<?> packet, boolean privateWorld) {
+            if (strictMultiplayer && !privateWorld) return false;
+            // A null packet is the queue's per-tick poll, not a network update.
+            return packet == null || packet instanceof ServerboundMovePlayerPacket
+                    || packet instanceof ServerboundClientTickEndPacket;
+        }
+
         public static Config defaults() {
-            return new Config(2.0, 5.0, 300, 600, 250, Mode.DYNAMIC, EnumSet.noneOf(FlushOn.class));
+            return new Config(2.0, 5.0, 50, 100, 250, Mode.DYNAMIC, EnumSet.noneOf(FlushOn.class), false);
         }
     }
 }

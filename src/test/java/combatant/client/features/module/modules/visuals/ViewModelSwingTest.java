@@ -8,8 +8,11 @@
 package combatant.client.features.module.modules.visuals;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.SharedConstants;
+import net.minecraft.server.Bootstrap;
 import net.minecraft.world.entity.HumanoidArm;
 import org.joml.Matrix4f;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -17,6 +20,12 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class ViewModelSwingTest {
+    @BeforeAll
+    static void bootstrapRegistries() {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+    }
+
     @Test
     void scaleSwingDurationSupportsSlowerAndFasterSpeedsWithMinimumOneTick() {
         assertEquals(12, ViewModel.scaleSwingDuration(6, 0.5f));
@@ -30,19 +39,40 @@ final class ViewModelSwingTest {
     @Test
     void shouldSwingDefaultsTrueWhenEnabledInBasicMode() {
         ViewModel viewModel = new ViewModel();
-        viewModel.setEnabled(true);
-        assertTrue(viewModel.shouldSwingItem(null));
+        try {
+            viewModel.setEnabled(true);
+            assertTrue(viewModel.shouldSwingItem(null));
+        } finally {
+            viewModel.toggleBind().detach();
+        }
+    }
+
+    @Test
+    void applyHeldPoseHandlesNullPlayerSafely() {
+        ViewModel viewModel = new ViewModel();
+        try {
+            PoseStack stack = new PoseStack();
+            viewModel.applyHeldPose(null, 0.0f, 0.0f, stack, HumanoidArm.RIGHT);
+            viewModel.applyHeldPose(null, 0.5f, 0.5f, stack, HumanoidArm.LEFT);
+            assertTrue(Float.isFinite(stack.last().pose().m30()));
+        } finally {
+            viewModel.toggleBind().detach();
+        }
     }
 
     @Test
     void leftArmMirrorsRightArmSymmetricallyAcrossBakedSwingModes() {
-        String[] modes = {"Smooth", "SwipeBackDown", "Swipe Back", "New", "Block Down", "Forward", "Side", "Hammer", "Arc"};
-        for (String mode : modes) {
-            PoseStack right = new PoseStack();
-            PoseStack left = new PoseStack();
-            ViewModel.applySwingPose(mode, 0.45f, 5.0f, true, "Y", 35.0f, right, HumanoidArm.RIGHT);
-            ViewModel.applySwingPose(mode, 0.45f, 5.0f, true, "Y", 35.0f, left, HumanoidArm.LEFT);
-            assertXMirrored(right.last().pose(), left.last().pose(), mode);
+        ViewModel viewModel = new ViewModel();
+        try {
+            for (String mode : viewModel.animMode.getOptions()) {
+                PoseStack right = new PoseStack();
+                PoseStack left = new PoseStack();
+                ViewModel.applySwingPose(mode, 0.45f, 5.0f, true, "Y", 35.0f, right, HumanoidArm.RIGHT);
+                ViewModel.applySwingPose(mode, 0.45f, 5.0f, true, "Y", 35.0f, left, HumanoidArm.LEFT);
+                assertXMirrored(right.last().pose(), left.last().pose(), mode);
+            }
+        } finally {
+            viewModel.toggleBind().detach();
         }
     }
 
@@ -77,6 +107,88 @@ final class ViewModelSwingTest {
         assertEquals(0.0f, ViewModel.newModeEndPitch(0.8f), 1e-3f);
         assertEquals(10.0f, ViewModel.newModeEndPitch(0.9f), 1e-3f);
         assertEquals(0.0f, ViewModel.newModeEndPitch(1.0f), 1e-3f);
+    }
+
+    @Test
+    void recoverySurvivesClearedSwingAndRepeatedRenderPasses() {
+        var cycle = new ViewModel.SwingCycle();
+        Object swing = new Object();
+        assertEquals(0.5f, cycle.sample(swing, 6, 0.5f, 10.0), 1e-5f);
+        assertEquals(0.9f, cycle.sample(null, 0, 0, 12.4), 1e-5f);
+        assertEquals(0.9f, cycle.sample(null, 0, 0, 12.4), 1e-5f);
+        assertEquals(0.0f, cycle.sample(null, 0, 0, 13.0), 1e-5f);
+    }
+
+    @Test
+    void rapidRestartCompletesFirstArcBeforeNextOne() {
+        var cycle = new ViewModel.SwingCycle();
+        Object next = new Object();
+        cycle.sample(new Object(), 6, 0, 0);
+        assertEquals(4f / 6, cycle.sample(next, 6, 0, 4), 1e-5f);
+        assertEquals(5f / 6, cycle.sample(next, 6, 1f / 6, 5), 1e-5f);
+        assertEquals(0.5f, cycle.sample(next, 6, 5f / 6, 9), 1e-5f);
+        assertEquals(0.0f, cycle.sample(null, 0, 0, 12), 1e-5f);
+    }
+
+    @Test
+    void customRestPoseMatchesEndOfSwingForEveryModeAndBothArms() {
+        ViewModel viewModel = new ViewModel();
+        try {
+            var modes = viewModel.animMode.getOptions();
+            assertTrue(modes.contains("Helicopter"));
+            assertTrue(modes.contains("Shake"));
+            assertTrue(modes.contains("Circle"));
+            for (String mode : modes) {
+                for (HumanoidArm arm : HumanoidArm.values()) {
+                    PoseStack rest = new PoseStack();
+                    PoseStack end = new PoseStack();
+                    ViewModel.applySwingPose(mode, 0.0f, 5.0f, false, "Y", 0.0f, rest, arm);
+                    ViewModel.applySwingPose(mode, 1.0f, 5.0f, false, "Y", 0.0f, end, arm);
+                    assertTrue(rest.last().pose().equals(end.last().pose(), 1e-4f),
+                            () -> mode + " " + arm + " pose(0) != pose(1)");
+                }
+            }
+        } finally {
+            viewModel.toggleBind().detach();
+        }
+    }
+
+    @Test
+    void helicopterShakeAndCircleAreStillAtRest() throws InterruptedException {
+        for (String mode : new String[]{"Helicopter", "Shake", "Circle"}) {
+            for (HumanoidArm arm : HumanoidArm.values()) {
+                PoseStack restAtT0 = new PoseStack();
+                ViewModel.applySwingPose(mode, 0.0f, 5.0f, false, "Y", 0.0f, restAtT0, arm);
+                Thread.sleep(15L);
+                PoseStack restAtT1 = new PoseStack();
+                ViewModel.applySwingPose(mode, 0.0f, 5.0f, false, "Y", 0.0f, restAtT1, arm);
+                PoseStack end = new PoseStack();
+                ViewModel.applySwingPose(mode, 1.0f, 5.0f, false, "Y", 0.0f, end, arm);
+
+                Matrix4f identity = new Matrix4f();
+                assertTrue(identity.equals(restAtT0.last().pose(), 1e-4f),
+                        () -> mode + " " + arm + " should be identity at rest (progress=0)");
+                assertTrue(restAtT0.last().pose().equals(restAtT1.last().pose(), 1e-4f),
+                        () -> mode + " " + arm + " rest pose should not jitter over time");
+                assertTrue(identity.equals(end.last().pose(), 1e-4f),
+                        () -> mode + " " + arm + " should return to identity at progress=1");
+            }
+        }
+    }
+
+    @Test
+    void swingCycleCompletesFullArcForFastSlowAndEmptyHandSwings() {
+        var cycle = new ViewModel.SwingCycle();
+        assertEquals(0.0f, cycle.sample(null, 0, 0.0f, 0.0), 1e-5f);
+
+        Object emptyHandSwing = new Object();
+        int scaledTicks = ViewModel.scaleSwingDuration(6, 0.5f);
+        assertEquals(12, scaledTicks);
+        assertEquals(0.0f, cycle.sample(emptyHandSwing, scaledTicks, 0.0f, 100.0), 1e-5f);
+        // Even if vanilla clears the swing description halfway through, the full [0,1] arc completes
+        assertEquals(0.5f, cycle.sample(null, 0, 0.0f, 106.0), 1e-5f);
+        assertEquals(0.75f, cycle.sample(null, 0, 0.0f, 109.0), 1e-5f);
+        assertEquals(0.0f, cycle.sample(null, 0, 0.0f, 112.0), 1e-5f);
     }
 
     private static void assertXMirrored(Matrix4f right, Matrix4f left, String mode) {

@@ -7,24 +7,23 @@
 
 package combatant.client.automation.placement;
 
-import combatant.client.util.aiming.data.Rotation;
 import combatant.client.util.block.interaction.BlockInteractionPipeline;
 import combatant.client.util.block.interaction.FaceVisibility;
 import combatant.client.util.block.scaffold.ScaffoldPlacementTarget;
 import combatant.client.util.block.scaffold.ScaffoldTargetFinder;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
-import net.minecraft.world.entity.Entity;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
-import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * Chooses which queued cells can be placed now and on which support face. Reads the world but
@@ -40,19 +39,20 @@ public final class PlacementPlanner {
     /**
      * Plans up to {@code max} targets in queue order.
      *
-     * @param inaccessible cells to skip; cells found blocked or out of reach are added to it
+     * @param inaccessible cells to skip; occupied cells are added to it
      */
     public static List<PlacementTarget> plan(LocalPlayer player,
                                              Iterable<BlockPos> queue,
                                              Set<BlockPos> inaccessible,
                                              PlacementSlot slot,
                                              PlacementConstraints constraints,
-                                             int max) {
+                                             int max, Predicate<BlockPos> allowed) {
         List<PlacementTarget> targets = new ArrayList<>(Math.max(1, max));
         if (player == null || slot == null || slot.stack().isEmpty()) return targets;
         for (BlockPos pos : queue) {
             if (targets.size() >= max) break;
-            PlacementTarget target = planOne(player, pos, slot, constraints, inaccessible);
+            if (inaccessible != null && inaccessible.contains(pos) || allowed != null && !allowed.test(pos)) continue;
+            PlacementTarget target = planOne(player, pos, slot, constraints, inaccessible, allowed);
             if (target != null) targets.add(target);
         }
         return targets;
@@ -65,17 +65,21 @@ public final class PlacementPlanner {
                                           PlacementConstraints constraints,
                                           Set<BlockPos> inaccessible) {
         if (inaccessible != null && inaccessible.contains(pos)) return null;
+        return planOne(player, pos, slot, constraints, inaccessible, null);
+    }
+
+    private static PlacementTarget planOne(LocalPlayer player, BlockPos pos, PlacementSlot slot,
+                                            PlacementConstraints constraints, Set<BlockPos> inaccessible,
+                                            Predicate<BlockPos> allowed) {
         if (isBlocked(player, pos, constraints.ignoreEntityCollision())) {
             if (inaccessible != null) inaccessible.add(pos);
             return null;
         }
-        ScaffoldPlacementTarget support = findVisibleSupport(player, pos, slot.stack());
+        ScaffoldPlacementTarget support = findSupport(player, pos, slot.stack(), constraints);
         if (support == null) return null;
-        if (!canReach(player, support.getInteractedBlockPos(), support.getRotation(), constraints)) {
-            if (inaccessible != null) inaccessible.add(pos);
-            return null;
-        }
-        return new PlacementTarget(pos.immutable(), support, slot);
+        BlockPos cell = pos.immutable();
+        return new PlacementTarget(cell, support, slot, false,
+                allowed == null ? null : (p, rotation, hit) -> allowed.test(cell));
     }
 
     /**
@@ -86,49 +90,86 @@ public final class PlacementPlanner {
                                                       BlockPos pos,
                                                       ItemStack stack,
                                                       PlacementConstraints constraints) {
-        ScaffoldPlacementTarget support = findVisibleSupport(player, pos, stack);
-        if (support == null) return null;
-        return canReach(player, support.getInteractedBlockPos(), support.getRotation(), constraints) ? support : null;
+        if (player == null || player.level() == null || pos == null || stack == null || stack.isEmpty() || constraints == null) {
+            return null;
+        }
+        Vec3 eyes = player.getEyePosition();
+        boolean strict = constraints.strict();
+
+        // Pass 1: Try all visible, unobstructed faces first (always preferred, strict or non-strict).
+        int rejectedFaces = 0;
+        while (true) {
+            int excluded = rejectedFaces;
+            ScaffoldPlacementTarget support = ScaffoldTargetFinder.findTarget(
+                    player, pos, stack, NO_OFFSETS, null, false, null, null,
+                    (block, face) -> (excluded & (1 << face.ordinal())) == 0
+                            && usableCell(player, block)
+                            && (strict
+                                    ? FaceVisibility.isVisible(player, block, face)
+                                    : FaceVisibility.isVisibleFrom(eyes, block, face)));
+            if (support == null) break;
+            if (PlacementExecutor.validateSupportForPlanning(player, support, constraints, false)) {
+                return support;
+            }
+            rejectedFaces |= 1 << support.getDirection().ordinal();
+        }
+
+        // Pass 2: In non-strict mode with wallRange > 0, fall back to through-wall faces within wallRange.
+        if (!strict && constraints.wallRange() > 0.0) {
+            for (boolean considerAway : new boolean[]{false, true}) {
+                int wallRejected = 0;
+                while (true) {
+                    int excluded = wallRejected;
+                    ScaffoldPlacementTarget support = ScaffoldTargetFinder.findTarget(
+                            player, pos, stack, NO_OFFSETS, null, considerAway, null, null,
+                            (block, face) -> (excluded & (1 << face.ordinal())) == 0
+                                    && usableCell(player, block));
+                    if (support == null) break;
+                    if (PlacementExecutor.validateSupportForPlanning(player, support, constraints, true)) {
+                        return support;
+                    }
+                    wallRejected |= 1 << support.getDirection().ordinal();
+                }
+            }
+        }
+        return null;
     }
 
-    /**
-     * The best support whose clicked face the eyes see now and from where the server last saw them. No vanilla
-     * ray enters a face from behind (GrimAC PositionPlace), so wall range never widens the faces on offer.
-     */
-    private static ScaffoldPlacementTarget findVisibleSupport(LocalPlayer player, BlockPos pos, ItemStack stack) {
-        return ScaffoldTargetFinder.findTarget(player, pos, stack, NO_OFFSETS, null, false, null, null,
-                (support, face) -> FaceVisibility.isVisible(player, support, face));
+    /** Whether an already chosen support remains valid for {@code pos} without flipping faces mid-rotation. */
+    public static boolean isSupportValid(LocalPlayer player,
+                                         BlockPos pos,
+                                         ScaffoldPlacementTarget support,
+                                         ItemStack stack,
+                                         PlacementConstraints constraints) {
+        if (player == null || player.level() == null || pos == null || support == null
+                || stack == null || stack.isEmpty() || constraints == null) {
+            return false;
+        }
+        if (!pos.equals(support.getPlacedBlockPos())) return false;
+        BlockPos interacted = support.getInteractedBlockPos();
+        if (!usableCell(player, interacted) || player.level().getBlockState(interacted).canBeReplaced()) {
+            return false;
+        }
+        InteractionHand hand = stack == player.getOffhandItem() ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
+        if (!support.canPlaceAt(player, hand, stack, support.toHitResult()) && constraints.strict()) {
+            return false;
+        }
+        boolean allowWall = !constraints.strict() && constraints.wallRange() > 0.0;
+        return PlacementExecutor.validateSupportForPlanning(player, support, constraints, allowWall);
+    }
+
+    static boolean usableCell(LocalPlayer player, BlockPos pos) {
+        var level = player.level();
+        return level.isInWorldBounds(pos) && level.hasChunkAt(pos) && level.getWorldBorder().isWithinBounds(pos);
     }
 
     /** Occupied by a block that does not yield, or (unless ignored) by a pickable entity. */
     public static boolean isBlocked(LocalPlayer player, BlockPos pos, boolean ignoreEntityCollision) {
-        if (!player.level().getBlockState(pos).canBeReplaced()) return true;
+        if (!usableCell(player, pos) || !player.level().getBlockState(pos).canBeReplaced()) return true;
         if (ignoreEntityCollision) return false;
-        List<Entity> entities = player.level().getEntities(
-                player,
-                new AABB(pos),
-                entity -> entity != null && !entity.isRemoved() && !entity.isSpectator() && entity.isPickable());
-        return !entities.isEmpty();
-    }
-
-    /**
-     * Within wall range, or (NORMAL) the given rotation traces onto the support within range, or
-     * (NO_ROTATION) within plain range.
-     */
-    public static boolean canReach(LocalPlayer player, BlockPos interactedPos, Rotation rotation,
-                                   PlacementConstraints constraints) {
-        double wallRange = constraints.wallRange();
-        Vec3 center = Vec3.atCenterOf(interactedPos);
-        double distanceSq = center.distanceToSqr(player.getEyePosition());
-        if (distanceSq <= wallRange * wallRange) return true;
-
-        if (constraints.rotate() != PlacementRotationMode.NORMAL) {
-            double range = constraints.range();
-            return distanceSq <= range * range;
-        }
-
-        BlockHitResult hit = BlockInteractionPipeline.trace(player, rotation, constraints.range());
-        return hit != null && interactedPos.equals(hit.getBlockPos());
+        AABB cell = new AABB(pos);
+        return player.getBoundingBox().intersects(cell) || !player.level().getEntities(player, cell,
+                entity -> !entity.isRemoved() && !entity.isSpectator() && entity.isPickable()).isEmpty();
     }
 
     /** Whether clicking this block opens or toggles it instead of placing against it. */
@@ -148,6 +189,7 @@ public final class PlacementPlanner {
                 || block instanceof ChestBlock
                 || block instanceof BarrelBlock
                 || block instanceof EnderChestBlock
+                || block instanceof RespawnAnchorBlock
                 || block instanceof CraftingTableBlock
                 || block instanceof AbstractFurnaceBlock
                 || block instanceof BrewingStandBlock

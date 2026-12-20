@@ -11,11 +11,33 @@ import combatant.client.config.values.ActionBind;
 import combatant.client.config.values.ConfigValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.features.gui.clickgui.settings.Setting;
+import combatant.client.util.player.ElytraRecastUtil;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 final class ElytraFlyVulcanKeyTest {
+
+    @Test
+    void controlOnlySpendsRocketsWhenBelowTheRelevantSpeedAndNotDiving() {
+        assertFalse(ElytraFly.needsBoost(0.3, 0.9, 1.5, false, true));
+        assertTrue(ElytraFly.needsBoost(0.3, 0.9, 1.5, false, false));
+        assertFalse(ElytraFly.needsBoost(1.2, 0.9, 1.5, false, false));
+        assertTrue(ElytraFly.needsBoost(1.2, 0.9, 1.5, true, false));
+        assertFalse(ElytraFly.needsBoost(1.5, 0.9, 1.5, true, false));
+        assertFalse(ElytraFly.needsBoost(1.2, 1.5, 1.0, false, false));
+    }
+
+    @Test
+    void recastModeUsesGrimInControlFireworkAndGrimModes() {
+        assertEquals(ElytraRecastUtil.Mode.GRIM, ElytraFly.recastModeFor(ElytraFly.Mode.CONTROL));
+        assertEquals(ElytraRecastUtil.Mode.GRIM, ElytraFly.recastModeFor(ElytraFly.Mode.FIREWORK));
+        assertEquals(ElytraRecastUtil.Mode.GRIM, ElytraFly.recastModeFor(ElytraFly.Mode.GRIM));
+        assertEquals(ElytraRecastUtil.Mode.NORMAL, ElytraFly.recastModeFor(ElytraFly.Mode.VULCAN_297));
+        assertEquals(ElytraRecastUtil.Mode.NORMAL, ElytraFly.recastModeFor(ElytraFly.Mode.STATIC));
+        assertEquals(ElytraRecastUtil.Mode.NORMAL, ElytraFly.recastModeFor(ElytraFly.Mode.BOOST));
+        assertEquals(ElytraRecastUtil.Mode.NORMAL, ElytraFly.recastModeFor(ElytraFly.Mode.PACKET));
+    }
 
     @Test
     @SuppressWarnings("unchecked")
@@ -30,6 +52,10 @@ final class ElytraFlyVulcanKeyTest {
                 }
             }
             assertNotNull(mode, "elytrafly_mode value should exist");
+            mode.setById("grim");
+            assertEquals(ElytraFly.Mode.GRIM, mode.get());
+            mode.setById("control");
+            assertEquals(ElytraFly.Mode.CONTROL, mode.get());
 
             ActionBind boostBind = module.getActionBinds().stream()
                     .filter(b -> "elytrafly_vulcan_boost_key".equals(b.getName()))

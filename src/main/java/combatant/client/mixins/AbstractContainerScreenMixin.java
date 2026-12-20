@@ -67,7 +67,7 @@ public abstract class AbstractContainerScreenMixin implements VanillaContainerMo
     private void combatant$lockedSlotClicked(Slot slot, int slotId, int button,
                                             ContainerInput input, CallbackInfo ci) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player != null && InventorySlotLocks.blocks(menu,
+        if (mc.player != null && InventorySlotLocks.blocks(menu, slot,
                 slotId, button, input, mc.player, null)) ci.cancel();
     }
 

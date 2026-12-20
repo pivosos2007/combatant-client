@@ -21,7 +21,7 @@ import combatant.client.config.values.EnumValue;
 import combatant.client.features.gui.hud.gauges.GaugeConnect;
 import combatant.client.features.gui.hud.gauges.GaugeRegistry;
 import combatant.client.features.module.modules.movement.speed.Vulcan297ImpulseController;
-import combatant.client.features.module.modules.combat.TargetPearl;
+import combatant.client.features.module.modules.combat.PearlCatch;
 import combatant.client.util.player.TeleportImpulseTracker;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.GameTickEvent;
@@ -223,7 +223,7 @@ public final class Speed extends Module {
             if (applied.kind() == TeleportImpulseTracker.Kind.CORRECTION) vulcanImpulse.correction();
             return;
         }
-        TargetPearl targetPearl = Modules.get(TargetPearl.class);
+        PearlCatch targetPearl = Modules.get(PearlCatch.class);
         Vec3 target = targetPearl != null && targetPearl.isEnabled() && targetPearl.isFrictionGuidanceEnabled()
                 ? applied.target() : null;
         vulcanImpulse.arm(source, target);
@@ -264,7 +264,7 @@ public final class Speed extends Module {
     }
 
     private Vec3 vulcanTargetDirection(LocalPlayer player) {
-        TargetPearl pearl = Modules.get(TargetPearl.class);
+        PearlCatch pearl = Modules.get(PearlCatch.class);
         if (pearl == null || !pearl.isEnabled() || !pearl.isFrictionGuidanceEnabled()
                 || !vulcanImpulse.active()) return null;
         Vec3 target = TeleportImpulseTracker.INSTANCE.targetAfterLanding(player.tickCount);

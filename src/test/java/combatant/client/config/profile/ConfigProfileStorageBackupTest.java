@@ -77,6 +77,52 @@ class ConfigProfileStorageBackupTest {
     }
 
     @Test
+    void listRecoversBackupOnlyProfileWithoutListingDuplicates() throws IOException {
+        ConfigProfileStorage storage = new ConfigProfileStorage(dir);
+        storage.save(snapshot("recover", "Backup", 10L));
+        storage.save(snapshot("recover", "Primary", 20L));
+        Path primary = storage.file(ConfigProfileType.MODULES, "recover");
+
+        assertEquals(List.of("Primary"), storage.list(ConfigProfileType.MODULES).stream()
+                .map(ConfigProfileMeta::name).toList());
+        Files.delete(primary);
+
+        storage = new ConfigProfileStorage(dir);
+        assertTrue(storage.exists(ConfigProfileType.MODULES, "recover"));
+        assertEquals(List.of("Backup"), storage.list(ConfigProfileType.MODULES).stream()
+                .map(ConfigProfileMeta::name).toList());
+        assertTrue(Files.isRegularFile(primary));
+    }
+
+    @Test
+    void normalizeLooseProfilesPreservesRecoverableDestination() throws IOException {
+        ConfigProfileStorage storage = new ConfigProfileStorage(dir);
+        storage.save(snapshot("collision", "Backup", 10L));
+        storage.save(snapshot("collision", "Primary", 20L));
+        Files.delete(storage.file(ConfigProfileType.MODULES, "collision"));
+
+        Path loose = dir.resolve("loose.cbcfg");
+        Files.write(loose, new ConfigProfileBinaryCodec().write(snapshot("collision", "Loose", 30L)));
+
+        assertEquals(List.of("Backup"), storage.list(ConfigProfileType.MODULES).stream()
+                .map(ConfigProfileMeta::name).toList());
+        assertTrue(Files.isRegularFile(loose));
+    }
+
+    @Test
+    void renameCannotReplaceRecoverableDestination() throws IOException {
+        ConfigProfileStorage storage = new ConfigProfileStorage(dir);
+        storage.save(snapshot("source", "Source", 10L));
+        storage.save(snapshot("target", "Backup Name", 10L));
+        storage.save(snapshot("target", "Primary Name", 20L));
+        Files.delete(storage.file(ConfigProfileType.MODULES, "target"));
+
+        assertThrows(IOException.class, () -> storage.rename(ConfigProfileType.MODULES, "source", "Target"));
+        assertEquals("Source", storage.read(ConfigProfileType.MODULES, "source").meta().name());
+        assertEquals("Backup Name", storage.read(ConfigProfileType.MODULES, "target").meta().name());
+    }
+
+    @Test
     void normalizeLooseProfilesMovesNewProfileAndDoesNotOverwriteExistingLiveProfile() throws IOException {
         ConfigProfileBinaryCodec codec = new ConfigProfileBinaryCodec();
 

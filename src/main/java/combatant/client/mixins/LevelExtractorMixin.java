@@ -56,7 +56,7 @@ public abstract class LevelExtractorMixin {
         Freecam fc = Modules.get(Freecam.class);
         Minecraft mc = Minecraft.getInstance();
 
-        if (fc == null || !fc.isEnabled()) return;
+        if (fc == null || !fc.isCameraActive()) return;
         if (mc.player == null) return;
 
         for (EntityRenderState state : renderStates.entityRenderStates) {

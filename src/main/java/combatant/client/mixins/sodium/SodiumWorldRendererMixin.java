@@ -57,7 +57,7 @@ public abstract class SodiumWorldRendererMixin implements SodiumWorldVisibilityV
                                                 @Local(argsOnly = true) Camera camera) {
         if (!useOcclusionCulling || CameraOcclusionPolicy.shouldDisableSectionOcclusion(camera)) return false;
         Freecam freecam = Modules.get(Freecam.class);
-        return freecam == null || !freecam.isEnabled() || freecam.camEntity == null;
+        return freecam == null || !freecam.isCameraActive();
     }
 
     @Inject(method = "setupTerrain(Lnet/minecraft/client/Camera;Lnet/caffeinemc/mods/sodium/client/render/viewport/Viewport;Lnet/caffeinemc/mods/sodium/client/util/FogParameters;ZZLorg/joml/Matrix4f;)V", at = @At("HEAD"), remap = false)

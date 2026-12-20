@@ -14,7 +14,6 @@ import combatant.client.features.module.Module;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.protocol.game.ClientboundEntityEventPacket;
-import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -73,7 +72,6 @@ public final class ElytraTarget extends Module {
     private static final int HIT_STATUS_READY_TICKS = 5;
     private static final int AUTO_TAKEOFF_COOLDOWN_TICKS = 12;
     private static final int TAKEOFF_JUMP_RETRY_TICKS = 5;
-    private static final int TAKEOFF_PACKET_RETRY_TICKS = 5;
     private static final int MACE_JUMPER_TARGET_FORECAST_TICKS = 8;
     private static final int MACE_RECOVERY_TIMEOUT_TICKS = 100;
     private static final int ROUTE_RECHECK_TICKS = 5;
@@ -347,8 +345,6 @@ public final class ElytraTarget extends Module {
     private int autoTakeoffGlideDelayTicks;
     private int autoTakeoffCooldownTicks;
     private int lastAutoTakeoffJumpAge = Integer.MIN_VALUE;
-    private int firstAutoTakeoffGlideAge = -1;
-    private int lastAutoTakeoffGlidePacketAge = Integer.MIN_VALUE;
     private MaceJumperPhase maceJumperPhase = MaceJumperPhase.NONE;
     private int maceJumperTargetId = -1;
     private int maceJumperExpiryAge = -1;
@@ -503,7 +499,6 @@ public final class ElytraTarget extends Module {
         if (!isRunning()) {
             queuedFireworkUse = false;
             clearPursuitState();
-            if (!ElytraRecastUtil.INSTANCE.isActive(this)) ElytraRecastUtil.INSTANCE.reset(this);
             if (!avoidQueued) RotationManager.INSTANCE.release(this, false);
             return;
         }
@@ -557,12 +552,6 @@ public final class ElytraTarget extends Module {
         if (!isEnabled()) return;
         if (handleAutoTakeoffMovementInput(event)) return;
         ElytraRecastUtil.INSTANCE.handleMovementInput(this, event);
-    }
-
-    @EventHandler(priority = FIREWORK_SYNC_PRIORITY - 20)
-    private void onSyncRecast(EventSync event) {
-        if (!isEnabled()) return;
-        ElytraRecastUtil.INSTANCE.handleSync(this, event);
     }
 
     @EventHandler(priority = 1000)
@@ -745,8 +734,6 @@ public final class ElytraTarget extends Module {
         autoTakeoffGlideDelayTicks = 0;
         autoTakeoffCooldownTicks = 0;
         lastAutoTakeoffJumpAge = Integer.MIN_VALUE;
-        firstAutoTakeoffGlideAge = -1;
-        lastAutoTakeoffGlidePacketAge = Integer.MIN_VALUE;
         clearMaceJumper();
         maceRecoveryPending = false;
         maceRecoveryExpiryAge = -1;
@@ -1804,38 +1791,22 @@ public final class ElytraTarget extends Module {
 
                 }
             }
-            firstAutoTakeoffGlideAge = -1;
             ElytraRecastUtil.INSTANCE.reset(this);
             return;
         }
 
         if (autoTakeoffGlideDelayTicks > 0) return;
-        if (player.getDeltaMovement().y > 0.0 && player.fallDistance <= 0.0f) return;
-        if (!ElytraRecastUtil.INSTANCE.isActive(this)) {
-            ElytraRecastUtil.INSTANCE.request(this, player, ElytraRecastUtil.Mode.GRIM, false, false, false, 0);
-        }
-        // Keep the recast's release/press edge, but retry vanilla's start
-        // command if another movement-input consumer swallowed that edge.
-        if (firstAutoTakeoffGlideAge < 0) firstAutoTakeoffGlideAge = player.tickCount;
-        else if (player.tickCount - firstAutoTakeoffGlideAge >= 3
-                && (lastAutoTakeoffGlidePacketAge == Integer.MIN_VALUE
-                    || player.tickCount - lastAutoTakeoffGlidePacketAge >= TAKEOFF_PACKET_RETRY_TICKS)
-                && ElytraRecastUtil.INSTANCE.canStartGliding(player, false)
-                && mc.getConnection() != null) {
-            mc.getConnection().send(new ServerboundPlayerCommandPacket(
-                    player, ServerboundPlayerCommandPacket.Action.START_FALL_FLYING));
-            lastAutoTakeoffGlidePacketAge = player.tickCount;
-
-        }
+        ElytraRecastUtil.INSTANCE.request(this, player, ElytraRecastUtil.Mode.from(recastMode.get()),
+                false, false, 0);
     }
 
     private boolean canAutoTakeoffSelf(LocalPlayer player) {
         if (player == null) return false;
         if (player.isFallFlying()) return false;
         if (player.isPassenger()) return false;
-        if (player.getAbilities().flying) return false;
+        if (player.getAbilities().flying || player.getAbilities().mayfly) return false;
         if (player.onClimbable()) return false;
-        return player.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA);
+        return ElytraRecastUtil.isElytraUsable(player.getItemBySlot(EquipmentSlot.CHEST));
     }
 
     private boolean hasAutoTakeoffTarget(LocalPlayer player) {
@@ -1861,12 +1832,11 @@ public final class ElytraTarget extends Module {
     }
 
     private void clearAutoTakeoffState() {
+        if (autoTakeoffPending) ElytraRecastUtil.INSTANCE.reset(this);
         autoTakeoffPending = false;
         queuedAutoTakeoffJump = false;
         autoTakeoffGlideDelayTicks = 0;
-        firstAutoTakeoffGlideAge = -1;
         lastAutoTakeoffJumpAge = Integer.MIN_VALUE;
-        lastAutoTakeoffGlidePacketAge = Integer.MIN_VALUE;
     }
 
     private boolean handleAutoTakeoffMovementInput(MovementInputEvent event) {
@@ -1900,10 +1870,8 @@ public final class ElytraTarget extends Module {
                 ElytraRecastUtil.Mode.from(recastMode.get()),
                 false,
                 false,
-                false,
                 0
         );
-        ElytraRecastUtil.INSTANCE.tick(this, player);
         restartFallFlyingTicks = FALL_FLYING_RESTART_DELAY_TICKS;
     }
 

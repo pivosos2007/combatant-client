@@ -7,270 +7,138 @@
 
 package combatant.client.util.player;
 
-import net.minecraft.client.KeyMapping;
+import combatant.client.events.impl.MovementInputEvent;
+import combatant.client.util.screen.ClientScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.AABB;
-import combatant.client.events.impl.EventSync;
-import combatant.client.events.impl.MovementInputEvent;
 
-import java.util.IdentityHashMap;
-import java.util.Map;
-
+/** One local jump edge at a time, even when several flight modules request it. */
 public final class ElytraRecastUtil {
-
     public static final ElytraRecastUtil INSTANCE = new ElytraRecastUtil();
 
-    private static final int NORMAL_COOLDOWN_TICKS = 5;
-    private static final int GRIM_COOLDOWN_TICKS = 3;
-
     private final Minecraft client = Minecraft.getInstance();
-    private final Map<Object, RecastState> states = new IdentityHashMap<>();
+    private Object owner;
+    private LocalPlayer pilot;
+    private JumpSequence sequence;
+    private boolean requireJumpHeld;
 
     private ElytraRecastUtil() {
     }
 
-    private static boolean isElytraUsable(ItemStack stack) {
-        if (stack == null || stack.isEmpty() || !stack.is(Items.ELYTRA)) return false;
-        if (!stack.isDamageableItem()) return true;
-        return (stack.getMaxDamage() - stack.getDamageValue()) > 1;
+    public static boolean isElytraUsable(ItemStack stack) {
+        return stack.is(Items.ELYTRA) && stack.has(DataComponents.GLIDER)
+                && (!stack.isDamageableItem() || stack.getMaxDamage() - stack.getDamageValue() > 1);
     }
 
-    public void request(
-            Object owner,
-            LocalPlayer player,
-            Mode mode,
-            boolean allowBroken,
-            boolean requireJumpHeld,
-            boolean autoWalk,
-            int delayTicks
-    ) {
-        if (owner == null) return;
-
-        RecastState state = state(owner);
-        state.mode = mode == null ? Mode.NORMAL : mode;
-        state.allowBroken = allowBroken;
-        state.requireJumpHeld = requireJumpHeld;
-        state.autoWalk = autoWalk;
-
-        if (state.phase != Phase.IDLE) {
-            return;
+    public void request(Object requester, LocalPlayer player, Mode mode,
+                        boolean requireJumpHeld, boolean autoWalk, int delayTicks) {
+        if (requester == null) return;
+        if (pilot != null && pilot != client.player) reset(owner);
+        if (owner != null) {
+            if (owner != requester) return;
+            tick(requester, player);
+            if (owner != null) return;
         }
+        if (!canAttempt(player, requireJumpHeld)) return;
+        this.requireJumpHeld = requireJumpHeld;
+        pilot = player;
+        owner = requester;
+        sequence = new JumpSequence(mode, player.input.keyPresses.jump(), autoWalk, delayTicks);
+    }
 
-        if (!canAttempt(player, state)) {
-            reset(owner);
-            return;
-        }
-
-        if (state.autoWalk) {
-            client.options.keyUp.setDown(true);
-            state.forcedForward = true;
-        }
-
-        state.delayTicks = Math.max(0, delayTicks);
-        if (state.delayTicks > 0) {
-            state.phase = Phase.WAIT_DELAY;
-        } else {
-            beginStartPhase(state, player);
+    public void tick(Object requester, LocalPlayer player) {
+        if (!isActive(requester)) return;
+        if (pilot != player || sequence.finished(player.tickCount) || !canAttempt(player, requireJumpHeld)) {
+            reset(requester);
         }
     }
 
-    public void tick(Object owner, LocalPlayer player) {
-        RecastState state = states.get(owner);
-        if (state == null) return;
-
-        if (state.phase == Phase.IDLE) {
-            releaseForcedKeys(state);
-            return;
-        }
-
-        if (state.phase == Phase.COOLDOWN) {
-            if (state.cooldownTicks > 0) {
-                state.cooldownTicks--;
-            }
-            if (state.cooldownTicks <= 0 || player == null || player.isFallFlying()) {
-                reset(owner);
-            }
-            return;
-        }
-
-        if (!canAttempt(player, state)) {
-            if (player != null && player.isFallFlying()) {
-                state.phase = Phase.COOLDOWN;
-                state.cooldownTicks = state.mode == Mode.GRIM ? GRIM_COOLDOWN_TICKS : NORMAL_COOLDOWN_TICKS;
-                return;
-            }
-            reset(owner);
-            return;
-        }
-
-        if (state.phase == Phase.WAIT_DELAY) {
-            if (state.delayTicks > 0) {
-                state.delayTicks--;
-            }
-            if (state.delayTicks <= 0) {
-                beginStartPhase(state, player);
-            }
-            return;
-        }
-
-        if (state.phase == Phase.VANILLA_START_JUMP && state.jumpTicks <= 0) {
-            state.phase = Phase.COOLDOWN;
-            state.cooldownTicks = state.mode == Mode.GRIM ? GRIM_COOLDOWN_TICKS : NORMAL_COOLDOWN_TICKS;
-        }
+    public boolean handleMovementInput(Object requester, MovementInputEvent event) {
+        if (!isActive(requester)) return false;
+        tick(requester, client.player);
+        return isActive(requester) && sequence.apply(event, pilot.tickCount);
     }
 
-    public boolean handleMovementInput(Object owner, MovementInputEvent event) {
-        RecastState state = states.get(owner);
-        if (state == null) return false;
-
-        if (state.phase == Phase.GRIM_RELEASE) {
-            event.setJump(false);
-            state.phase = Phase.VANILLA_START_JUMP;
-            state.jumpTicks = 1;
-            return true;
-        }
-
-        if (state.phase == Phase.VANILLA_START_JUMP) {
-            LocalPlayer player = client.player;
-            if (!canAttempt(player, state)) {
-                reset(owner);
-                return false;
-            }
-
-            event.setJump(true);
-            if (state.jumpTicks > 0) {
-                state.jumpTicks--;
-            }
-            if (state.jumpTicks <= 0) {
-                state.phase = Phase.COOLDOWN;
-                state.cooldownTicks = state.mode == Mode.GRIM ? GRIM_COOLDOWN_TICKS : NORMAL_COOLDOWN_TICKS;
-            }
-            return true;
-        }
-
-        return false;
+    public boolean isActive(Object requester) {
+        return owner != null && owner == requester;
     }
 
-    public boolean handleSync(Object owner, EventSync event) {
-        return false;
+    public boolean isOwnedByOther(Object requester) {
+        return owner != null && owner != requester;
     }
 
-    public boolean isActive(Object owner) {
-        RecastState state = states.get(owner);
-        return state != null && state.phase != Phase.IDLE;
+    public void reset(Object requester) {
+        if (!isActive(requester)) return;
+        owner = null;
+        pilot = null;
+        sequence = null;
     }
 
-    public void reset(Object owner) {
-        RecastState state = states.remove(owner);
-        if (state != null) {
-            releaseForcedKeys(state);
-        }
-    }
+    private boolean canAttempt(LocalPlayer player, boolean requireJumpHeld) {
+        if (player == null || client.player != player || client.level != player.level()
+                || client.getCameraEntity() != player || ClientScreen.current(client) != null
+                || requireJumpHeld && !client.options.keyJump.isDown()) return false;
+        if (!player.isAlive() || player.isRemoved() || player.isSpectator() || player.isSleeping()
+                || player.isFallFlying() || player.onGround() || player.getDeltaMovement().y >= 0.0
+                || !allowsFlightAbilities(player.getAbilities()) || player.isPassenger()
+                || player.onClimbable() || player.isAutoSpinAttack() || player.isInWater() || player.isInLava()
+                || player.hasEffect(MobEffects.LEVITATION)
+                || !isElytraUsable(player.getItemBySlot(EquipmentSlot.CHEST))) return false;
 
-    private RecastState state(Object owner) {
-        return states.computeIfAbsent(owner, ignored -> new RecastState());
-    }
-
-    private void beginStartPhase(RecastState state, LocalPlayer player) {
-        state.jumpTicks = 0;
-        if (state.mode == Mode.GRIM || isJumpInputActive(player)) {
-            state.phase = Phase.GRIM_RELEASE;
-        } else {
-            state.phase = Phase.VANILLA_START_JUMP;
-            state.jumpTicks = 1;
-        }
-    }
-
-    private boolean canAttempt(LocalPlayer player, RecastState state) {
-        return player != null && canStartGliding(player, state.allowBroken)
-                && (!state.requireJumpHeld || client.options.keyJump.isDown());
-    }
-
-    /** Shared eligibility for event-driven recast and the bounded vanilla packet fallback. */
-    public boolean canStartGliding(LocalPlayer player, boolean allowBroken) {
-        if (player == null || client.options == null) return false;
-        if (player.isFallFlying() || player.onGround()) return false;
-        if (player.getDeltaMovement().y > -0.01 && player.fallDistance <= 0.0f) return false;
-        if (player.getAbilities().flying) return false;
-        if (player.isPassenger()) return false;
-        if (player.onClimbable()) return false;
-        if (player.isInWater() || player.isInLava()) return false;
-        if (player.hasEffect(MobEffects.LEVITATION)) return false;
-        if (!hasVanillaGlideStartSpace(player)) return false;
-
-        ItemStack chest = player.getItemBySlot(EquipmentSlot.CHEST);
-        return chest.is(Items.ELYTRA) && (isElytraUsable(chest) || allowBroken);
-    }
-
-    private boolean hasVanillaGlideStartSpace(LocalPlayer player) {
-        if (player == null || player.level() == null) return false;
-
-        // getLocalBoundsForPose is centered at the local origin, not at the
-        // player's world position. Collision-testing it directly looks at (0,0,0).
+        // Local pose bounds are centered at the origin; test the actual glide space, not jump headroom.
         AABB glidingBox = player.getLocalBoundsForPose(Pose.FALL_FLYING)
                 .move(player.position()).deflate(1.0E-7);
-        // Once airborne and falling, requiring extra *jump* headroom can reject
-        // perfectly valid glide starts in corridors or beneath a low ceiling.
         return player.level().noCollision(player, glidingBox);
     }
 
-    private boolean isJumpInputActive(LocalPlayer player) {
-        if (player != null && player.input != null && player.input.keyPresses != null && player.input.keyPresses.jump()) {
-            return true;
-        }
-        return client.options != null && client.options.keyJump.isDown();
-    }
-
-    private void releaseForcedKeys(RecastState state) {
-        if (!state.forcedForward || client.options == null) return;
-
-        state.forcedForward = false;
-        client.options.keyUp.setDown(false);
-        KeyMapping.setAll();
+    static boolean allowsFlightAbilities(net.minecraft.world.entity.player.Abilities abilities) {
+        return abilities != null && !abilities.flying;
     }
 
     public enum Mode {
-        NORMAL("normal"),
-        GRIM("grim");
-
-        private final String id;
-
-        Mode(String id) {
-            this.id = id;
-        }
+        NORMAL, GRIM;
 
         public static Mode from(String value) {
-            return "grim".equalsIgnoreCase(String.valueOf(value)) ? GRIM : NORMAL;
-        }
-
-        public String id() {
-            return id;
+            return "grim".equalsIgnoreCase(value) ? GRIM : NORMAL;
         }
     }
 
-    private enum Phase {
-        IDLE,
-        WAIT_DELAY,
-        GRIM_RELEASE,
-        VANILLA_START_JUMP,
-        COOLDOWN
-    }
+    public static final class JumpSequence {
+        private final boolean autoWalk;
+        private final int cooldownTicks;
+        private int releaseTicks;
+        private int lastReleaseTick = -1;
+        private int pressTick = -1;
 
-    private static final class RecastState {
-        private Mode mode = Mode.NORMAL;
-        private boolean allowBroken;
-        private boolean requireJumpHeld;
-        private boolean autoWalk;
-        private boolean forcedForward;
-        private int delayTicks;
-        private int cooldownTicks;
-        private int jumpTicks;
-        private Phase phase = Phase.IDLE;
+        public JumpSequence(Mode mode, boolean previousJump, boolean autoWalk, int delayTicks) {
+            this.autoWalk = autoWalk;
+            cooldownTicks = mode == Mode.GRIM ? 3 : 5;
+            releaseTicks = Math.max(delayTicks, mode == Mode.GRIM || previousJump ? 1 : 0);
+        }
+
+        public boolean apply(MovementInputEvent event, int tick) {
+            if (pressTick >= 0) return false;
+            if (autoWalk && !event.isBackward()) event.setForward(true);
+            if (releaseTicks > 0 || lastReleaseTick == tick) {
+                event.setJump(false);
+                if (lastReleaseTick != tick) releaseTicks--;
+                lastReleaseTick = tick;
+            } else {
+                event.setJump(true);
+                pressTick = tick;
+            }
+            return true;
+        }
+
+        public boolean finished(int tick) {
+            return pressTick >= 0 && tick - pressTick >= cooldownTicks;
+        }
     }
 }

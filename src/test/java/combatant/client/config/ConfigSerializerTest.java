@@ -21,6 +21,17 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class ConfigSerializerTest {
+    @Test
+    void jsonReadUsesValidatedBackupWhenPrimaryIsInvalid(@org.junit.jupiter.api.io.TempDir Path dir)
+            throws java.io.IOException {
+        Path path = dir.resolve("module.json");
+        assertNull(ConfigSerializer.readJsonObject(path));
+        java.nio.file.Files.writeString(path, "[]");
+        java.nio.file.Files.writeString(dir.resolve("module.json.bak"), "{\"value\":42}");
+        assertEquals(42, ConfigSerializer.readJsonObject(path).get("value").getAsInt());
+        assertEquals(42, ConfigSerializer.readJsonObject(path).get("value").getAsInt());
+    }
+
 
     private static final class ThrowingConfigValue extends ConfigValue<String> {
         ThrowingConfigValue(String name, String def) {

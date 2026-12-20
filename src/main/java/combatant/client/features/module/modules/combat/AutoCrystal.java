@@ -21,7 +21,10 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
 import net.minecraft.util.Mth;
-import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.AttackRange;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
@@ -52,9 +55,7 @@ import combatant.client.util.aiming.RestrictedSingleUseAction;
 import combatant.client.util.aiming.RotationManager;
 import combatant.client.util.aiming.RotationTarget;
 import combatant.client.util.aiming.data.Rotation;
-import combatant.client.util.aiming.data.RotationWithVector;
 import combatant.client.util.aiming.features.MovementCorrection;
-import combatant.client.util.aiming.raytrace.RotationRaytrace;
 import combatant.client.util.block.interaction.FaceVisibility;
 import combatant.client.util.combat.CombatRotationModeUtil;
 import combatant.client.util.combat.CombatBlockUseUtil;
@@ -79,8 +80,6 @@ import combatant.client.util.combat.AttackUtil;
 public class AutoCrystal extends Module implements WorldRenderContributions.PostEffectOverlay {
 
     private static final int ROTATION_PRIORITY = 35;
-    /** Keeps the RotationPlace ray inside the interaction range GrimAC measures it against. */
-    private static final double ROTATION_PLACE_MARGIN = 0.05;
     private static final int HOTBAR_RESET_TICKS = 2;
     private static final String ACTION_BASE = "base";
 
@@ -255,43 +254,36 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
     private static void debugLog(String pattern, Object... args) {
     }
 
-    // GrimAC Reach and FarPlace measure from the eyes to the target's box against the interaction range attributes;
-    // a setting above them only produces flags, so the settings are capped just inside vanilla reach.
-    private static final double ENTITY_REACH_MARGIN = 0.2;
-    private static final double BLOCK_REACH_MARGIN = 0.15;
-
-    private float entityReachCap() {
-        return mc.player == null ? Float.MAX_VALUE
-                : (float) (mc.player.getAttributeValue(Attributes.ENTITY_INTERACTION_RANGE) - ENTITY_REACH_MARGIN);
+    boolean isStrictMode() {
+        return strictInteractions.get() || placementMode.get() == AutoCrystalPlacementMode.STRICT;
     }
 
-    private float blockReachCap() {
-        return mc.player == null ? Float.MAX_VALUE
-                : (float) (mc.player.getAttributeValue(Attributes.BLOCK_INTERACTION_RANGE) - BLOCK_REACH_MARGIN);
+    float effPlaceRange() {
+        double vanillaCap = mc != null && mc.player != null ? mc.player.blockInteractionRange() : Double.POSITIVE_INFINITY;
+        return AutoCrystalInteractionUtil.effectiveRange(placeRange.get(), vanillaCap, isStrictMode());
     }
 
-    private float effPlaceRange() {
-        return Math.min(placeRange.get(), blockReachCap());
+    float effWallRange() {
+        double vanillaCap = mc != null && mc.player != null ? mc.player.blockInteractionRange() : Double.POSITIVE_INFINITY;
+        return AutoCrystalInteractionUtil.effectiveRange(wallRange.get(), vanillaCap, isStrictMode());
     }
 
-    private float effWallRange() {
-        return Math.min(wallRange.get(), blockReachCap());
+    float effBreakRange() {
+        double vanillaCap = mc != null && mc.player != null ? mc.player.entityInteractionRange() : Double.POSITIVE_INFINITY;
+        return AutoCrystalInteractionUtil.effectiveRange(breakRange.get(), vanillaCap, isStrictMode());
     }
 
-    private float effBreakRange() {
-        return Math.min(breakRange.get(), entityReachCap());
+    float effBreakWallRange() {
+        double vanillaCap = mc != null && mc.player != null ? mc.player.entityInteractionRange() : Double.POSITIVE_INFINITY;
+        return AutoCrystalInteractionUtil.effectiveRange(breakWallRange.get(), vanillaCap, isStrictMode());
     }
 
-    private float effBreakWallRange() {
-        return Math.min(breakWallRange.get(), entityReachCap());
-    }
-
-    private boolean acted() {
-        return lastActionInterval == interval;
+    boolean acted() {
+        return isStrictMode() && lastActionInterval == interval;
     }
 
     /** GrimAC MultiActionsF: a block interaction and an entity interaction never share a tick. One action per tick. */
-    private void markActed() {
+    void markActed() {
         lastActionInterval = interval;
     }
 
@@ -352,14 +344,19 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
     /** Start of the client tick, before this tick's movement packet: the one safe place for the instant actions. */
     @EventHandler
     private void onGameTick(GameTickEvent event) {
-        if (!mc.isSameThread()) return;
+        if (mc == null || !mc.isSameThread()) return;
         interval++;
+        if (!syncCombatContext()) return;
         flushInstantActions();
     }
 
     /** Discards world-owned state before vanilla replaces or drops the level. */
     @EventHandler
     private void onWorldChange(WorldChangeEvent event) {
+        if (event != null && event.reason() == WorldChangeEvent.Reason.DISCONNECT) {
+            onDisable();
+            return;
+        }
         resetCombatContext();
     }
 
@@ -368,12 +365,16 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
      * A new context never inherits queued events or plans from the previous context.
      */
     private boolean syncCombatContext() {
-        if (!isEnabled() || !mc.isSameThread()) return false;
+        if (!isEnabled() || mc == null || !mc.isSameThread()) return false;
         LocalPlayer player = mc.player;
         ClientLevel level = mc.level;
-        boolean valid = player != null && level != null && player.level() == level && mc.gameMode != null;
+        boolean valid = player != null && level != null && player.level() == level && canAct(player);
         if (!valid) {
-            if (combatPlayer != null || combatLevel != null) resetCombatContext();
+            if (combatPlayer != null || combatLevel != null
+                    || !spawnedCrystals.isEmpty() || !renderPositions.isEmpty()
+                    || crystalsRemoved || target != null) {
+                resetCombatContext();
+            }
             return false;
         }
         if (combatPlayer != player || combatLevel != level) {
@@ -384,14 +385,24 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
         return hasCombatContext();
     }
 
+    private boolean canAct(LocalPlayer player) {
+        return mc != null && player != null && mc.level != null && player.level() == mc.level
+                && mc.gameMode != null && mc.getConnection() != null && player.isAlive()
+                && !player.isRemoved() && !player.isSpectator() && !player.isSleeping();
+    }
+
     private boolean hasCombatContext() {
-        return isEnabled() && mc.isSameThread() && combatPlayer != null && combatLevel != null
+        return isEnabled() && mc != null && mc.isSameThread() && combatPlayer != null && combatLevel != null
                 && combatPlayer == mc.player && combatLevel == mc.level
-                && combatPlayer.level() == combatLevel && mc.gameMode != null;
+                && combatPlayer.level() == combatLevel && canAct(combatPlayer);
     }
 
     private boolean hasLiveTarget() {
-        return target != null && target.isAlive() && !target.isRemoved() && target.level() == combatLevel;
+        return target != null && target.isAlive() && !target.isRemoved()
+                && target.level() == combatLevel && combatLevel.getEntity(target.getId()) == target
+                && TargetingUtil.matchesFilters(mc, target, targetToggles)
+                && TargetingUtil.distanceToEntityBoxSq(combatPlayer.getEyePosition(), target)
+                <= TARGET_SEARCH_RANGE * TARGET_SEARCH_RANGE;
     }
 
     /** Invalidates combat state without changing the user-selected base toggle or tick cadence. */
@@ -399,6 +410,7 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
         boolean keepBase = baseActive;
         resetVisualState();
         baseActive = keepBase;
+        lastActionInterval = -1;
         RotationManager.INSTANCE.clear(this);
         TargetManager.clear(this);
         InventorySwap.INSTANCE.releaseHotbar(this);
@@ -421,7 +433,7 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
 
     @EventHandler
     private void onPacketReceivePost(PacketEvent.ReceivePost event) {
-        if (!syncCombatContext()) return;
+        if (event == null || event.getPacket() == null || !syncCombatContext()) return;
 
         if (event.getPacket() instanceof ClientboundAddEntityPacket spawn) {
             if (spawn.getType() != net.minecraft.world.entity.EntityTypes.END_CRYSTAL) {
@@ -437,7 +449,7 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
 
     @EventHandler(priority = 25)
     private void onRotationUpdate(RotationUpdateEvent event) {
-        if (event.getType() != RotationUpdateEvent.Type.PRE) {
+        if (event == null || event.getType() != RotationUpdateEvent.Type.PRE) {
             return;
         }
 
@@ -462,7 +474,7 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
         updateBestBasePosition();
         debugState();
 
-        if (tryBreakCrystal()) {
+        if (tryBreakCrystal() && (isStrictMode() || usesRotationSettings())) {
             return;
         }
 
@@ -522,13 +534,15 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
 
     @Override
     public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
-        if (!isEnabled() || mc.player == null || mc.level == null) return;
+        if (renderer == null || mc == null || !isEnabled() || mc.player == null || mc.level == null
+                || mc.player.level() != mc.level || mc.gameMode == null || mc.getConnection() == null) return;
 
         if (renderEnabled.get()) {
             renderPlacement(renderer, tickDelta);
         }
 
-        if (extrapolationEnabled.get() && target != null) {
+        if (extrapolationEnabled.get() && target != null && target.level() == mc.level
+                && target.isAlive() && !target.isRemoved()) {
             renderExtrapolation(renderer, target);
         }
 
@@ -767,8 +781,8 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
         AutoCrystalPlacementPlanner.PlaceScanResult result = placementPlanner.findBestPlace(
                 placementContext,
                 target,
-                mc.player.position(),
-                Mth.ceil(placeRange.get())
+                mc.player.getEyePosition(),
+                Mth.ceil(effPlaceRange())
         );
         lastPlaceCandidateCount = result.scannedCandidates();
         lastPlaceSelfDamageRejectCount = result.selfDamageRejects();
@@ -840,28 +854,15 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
         }
 
         if (secondaryCrystal != null) {
-            if (canAttackCrystal(secondaryCrystal)) {
-                AutoCrystalCrystalData crystalData = placementPlanner.evaluateCrystal(placementContext, target, secondaryCrystal);
-                bestCrystal = crystalData;
-                if (crystalData != null) {
-                    renderDamage = crystalData.damage();
-                    renderSelfDamageValue = crystalData.selfDamage();
-                }
-                lastBreakCandidateCount = crystalData != null ? 1 : 0;
-                lastBreakSelfDamageRejectCount = crystalData != null
-                        && crystalData.selfDamage() > maxSelfDamage.get()
-                        && !crystalData.overrideDamage() ? 1 : 0;
-                lastBreakSafeCount = crystalData != null
-                        && isSafe(crystalData.damage(), crystalData.selfDamage(), crystalData.overrideDamage()) ? 1 : 0;
-            } else {
-                bestCrystal = null;
-                lastBreakCandidateCount = 0;
-                lastBreakSafeCount = 0;
-                lastBreakSelfDamageRejectCount = 0;
-            }
+            bestCrystal = placementPlanner.attackCandidate(placementContext, target, secondaryCrystal);
             secondaryCrystal = null;
-            debugLog("break-candidates total=%d", bestCrystal != null ? 1 : 0);
-            return;
+            if (bestCrystal != null) {
+                renderDamage = bestCrystal.damage();
+                renderSelfDamageValue = bestCrystal.selfDamage();
+                lastBreakCandidateCount = lastBreakSafeCount = 1;
+                lastBreakSelfDamageRejectCount = 0;
+                return;
+            }
         }
 
         AutoCrystalPlacementPlanner.BreakScanResult result = placementPlanner.findBestCrystal(placementContext, target);
@@ -876,7 +877,8 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
     }
 
     private AutoCrystalPlaceValidationResult validatePlaceCrystal(BlockPos pos, boolean calcPhase) {
-        if (mc.level == null) {
+        if (!AutoCrystalInteractionUtil.usableCell(mc.level, pos)
+                || !AutoCrystalInteractionUtil.usableCell(mc.level, pos.above())) {
             return AutoCrystalPlaceValidationResult.INVALID_BASE;
         }
 
@@ -914,7 +916,7 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
     }
 
     private boolean canAttackCrystal(EndCrystal crystal) {
-        return placementPlanner.canAttackCrystal(placementContext, target, crystal);
+        return placementPlanner.attackCandidate(placementContext, target, crystal) != null;
     }
 
     private boolean shouldOverrideMinDamage(LivingEntity currentTarget, float damage) {
@@ -953,19 +955,8 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
             return true;
         }
 
-        // GrimAC measures the hit from the eye of the last movement packet; aim slightly inside the box so rounding of
-        // the sent rotation cannot turn the hit into a miss.
-        RotationWithVector rotation = RotationRaytrace.raytraceBox(
-                FaceVisibility.serverEyePosition(mc.player),
-                crystal.getBoundingBox().deflate(AutoCrystalInteractionUtil.AIM_INSET),
-                effBreakRange() + AutoCrystalInteractionUtil.AIM_INSET,
-                effBreakWallRange() + AutoCrystalInteractionUtil.AIM_INSET
-        );
-        if (rotation == null) {
-            return false;
-        }
-
-        Rotation attackRotation = rotation.rotation().normalize();
+        Vec3 aimEye = isStrictMode() ? FaceVisibility.serverEyePosition(mc.player) : mc.player.getEyePosition();
+        Rotation attackRotation = Rotation.lookingAt(candidate.aim(), aimEye).normalize();
         RotationTarget rotationTarget = new RotationTarget(
                 attackRotation,
                 crystal,
@@ -1053,24 +1044,23 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
             return;
         }
 
-        if (!rotationClicks(refreshed.hitResult())) {
-            return;
-        }
-
+        BlockHitResult click = rotationClick(refreshed.hitResult(), isStrictMode());
+        if (click == null) return;
+        long revision = actionRevision;
         if (hand.hotbarSlot() >= 0
                 && !InventorySwap.INSTANCE.leaseHotbar(this, hand.hotbarSlot(), BASE_HOTBAR_RESET_TICKS)) {
             return;
         }
+        if (!hasCombatContext() || revision != actionRevision || !hasLiveTarget()) return;
 
         float damageDelta = refreshed.damage() - getCurrentCrystalDamage();
-        long revision = actionRevision;
         markActed();
-        boolean accepted = CombatBlockUseUtil.useOn(mc, hand.hand(), refreshed.hitResult());
+        boolean accepted = CombatBlockUseUtil.useOn(mc, hand.hand(), click);
         if (actionRevision != revision || mc.player != player || mc.level != level || !isEnabled()) return;
         lastBasePlaceMs = System.currentTimeMillis();
         bestBaseCandidate = null;
         if (!accepted || !level.getBlockState(refreshed.position()).is(Blocks.OBSIDIAN)) return;
-        markPlaced(refreshed.position(), refreshed.damage(), refreshed.selfDamage(), refreshed.hitResult().getLocation());
+        markPlaced(refreshed.position(), refreshed.damage(), refreshed.selfDamage(), click.getLocation());
 
         if (baseNotify.get()) {
             NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(AutoCrystal.class, NotificationMessage.Severity.INFO, "AutoCrystalBase placed at X:" + refreshed.position().getX()
@@ -1097,9 +1087,9 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
             return;
         }
 
-        LivingEntity currentTarget = target;
-        AutoCrystalPlaceData placeData = currentTarget != null ? getPlaceData(pos, currentTarget) : null;
-        if (!hasPlaceDelayElapsed() || placeData == null) {
+        if (!hasPlaceDelayElapsed() || crystalTracker.isAwaitingPositionBlocked(mc, pos)) return;
+        AutoCrystalPlaceData placeData = getPlaceData(pos, target);
+        if (placeData == null || !isSafe(placeData.damage(), placeData.selfDamage(), placeData.overrideDamage())) {
             debugLog("place-skip reason=delay-or-invalid pos=%s", pos);
             return;
         }
@@ -1115,11 +1105,8 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
             return;
         }
 
-        BlockHitResult hitResult = placeData.bhr();
-        debugLog("place-attempt pos=%s hand=%s slot=%d hit=%s side=%s",
-                pos, hand.hand(), hand.hotbarSlot(), hitResult.getBlockPos(), hitResult.getDirection());
-
-        if (!rotationClicks(hitResult)) {
+        BlockHitResult hitResult = rotationClick(placeData.bhr(), isStrictMode());
+        if (hitResult == null) {
             debugLog("place-skip reason=rotation-not-sent pos=%s", pos);
             return;
         }
@@ -1129,7 +1116,7 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
                 && !InventorySwap.INSTANCE.leaseHotbar(this, hand.hotbarSlot(), HOTBAR_RESET_TICKS)) {
             return;
         }
-        if (!hasCombatContext() || revision != actionRevision) return;
+        if (!hasCombatContext() || revision != actionRevision || !hasLiveTarget()) return;
 
         markActed();
         boolean accepted = CombatBlockUseUtil.useOn(mc, hand.hand(), hitResult);
@@ -1165,12 +1152,10 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
             return;
         }
 
-        AABB box = crystal.getBoundingBox();
-        double range = effBreakRange();
-        Vec3 sentEye = FaceVisibility.serverEyePosition(player);
-        if (AutoCrystalInteractionUtil.distanceSqToBox(sentEye, box) > range * range
-                || AutoCrystalInteractionUtil.distanceSqToBox(player.getEyePosition(), box) > range * range
-                || !rotationHitsBox(box, range, callback)) {
+        ItemStack weapon = player.getMainHandItem();
+        AttackRange weaponRange = isStrictMode() ? weapon.get(DataComponents.ATTACK_RANGE) : null;
+        if (!weapon.isItemEnabled(combatLevel.enabledFeatures()) || player.cannotAttackWithItem(weapon, 0)
+                || !rotationHitsCrystal(crystal, weaponRange, callback)) {
             debugLog("break-skip reason=reach id=%d", crystal.getId());
             return;
         }
@@ -1254,44 +1239,71 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
         return List.of(next, server);
     }
 
-    // GrimAC Reach/Hitboxes queue an attack with the position of the last movement packet and raytrace it with the
-    // rotation of the packet that follows. That holds with or without rotation settings: without them the camera
-    // rotation goes out, so the attack is only made while the camera already points at the crystal.
-    private boolean rotationHitsBox(AABB box, double range, boolean callback) {
-        if (mc.player == null) return false;
-        Vec3 eye = FaceVisibility.serverEyePosition(mc.player);
+    private boolean rotationHitsCrystal(EndCrystal crystal, AttackRange weaponRange, boolean callback) {
+        LocalPlayer player = mc.player;
+        if (player == null || crystal == null) return false;
+        Vec3 eye = player.getEyePosition();
+        double range = effBreakRange();
+        if (!(range > 0.0)) return false;
+        if (!isStrictMode()) {
+            double wallReach = effBreakWallRange();
+            if (!usesRotationSettings()) {
+                return AutoCrystalInteractionUtil.breakAim(player, crystal, range, wallReach, false) != null;
+            }
+            Rotation pending = RotationManager.INSTANCE.getCurrentRotation();
+            Vec3 direction = pending != null ? pending.directionVector() : player.getLookAngle();
+            if (AutoCrystalInteractionUtil.attackHit(player, crystal, eye, direction, range, false) != null) {
+                return true;
+            }
+            double effectiveWallReach = Math.min(range, wallReach);
+            return effectiveWallReach > 0.0
+                    && AutoCrystalInteractionUtil.rayHitsBox(eye, direction, crystal.getBoundingBox(), effectiveWallReach);
+        }
+        Vec3 sent = FaceVisibility.serverEyePosition(player);
         List<Rotation> rotations = outgoingRotations(callback);
         if (rotations.isEmpty()) return false;
         for (Rotation rotation : rotations) {
-            if (!AutoCrystalInteractionUtil.rayHitsBox(eye, rotation.directionVector(), box, range)) return false;
+            Vec3 direction = rotation.directionVector();
+            Vec3 hit = AutoCrystalInteractionUtil.attackHit(player, crystal, eye, direction, range);
+            if (hit == null || weaponRange != null && !weaponRange.isInRange(player, hit)) return false;
+            if (!sent.equals(eye) && AutoCrystalInteractionUtil.attackHit(player, crystal, sent, direction, range) == null) {
+                return false;
+            }
         }
         return true;
     }
 
-    // GrimAC RotationPlace raytraces a click with the eyes and rotation it holds when it settles the click: usually
-    // those of the next movement packet, but the last ones it received when a slot change, a transaction reply or a
-    // late movement packet settles the click first, and for every click after one miss. A click therefore needs the
-    // look the server already has as well as the next one, within the block interaction range. Inside the rotation
-    // callback this delays a fresh aim by a tick.
-    private boolean rotationClicks(BlockHitResult hit) {
+    /** Both views must reach the support when strict. Normal mode honors configured range and wall fallback. */
+    private BlockHitResult rotationClick(BlockHitResult planned, boolean requireFace) {
         LocalPlayer player = mc.player;
-        if (hit == null || player == null) return false;
-        double range = player.getAttributeValue(Attributes.BLOCK_INTERACTION_RANGE) - ROTATION_PLACE_MARGIN;
-        if (!clickRayHits(FaceVisibility.serverEyePosition(player), RotationManager.INSTANCE.getServerRotation(),
-                hit, range)) {
-            return false;
+        if (planned == null || player == null || planned.getBlockPos() == null || planned.getLocation() == null) {
+            return null;
         }
+        double range = effPlaceRange();
+        if (!(range > 0.0)) return null;
+        if (!isStrictMode()) {
+            Vec3 eye = player.getEyePosition();
+            if (eye.distanceToSqr(planned.getLocation()) > range * range) {
+                return null;
+            }
+            if (!usesRotationSettings()) {
+                return planned;
+            }
+            Rotation pending = RotationManager.INSTANCE.getCurrentRotation();
+            Vec3 direction = pending != null ? pending.directionVector() : player.getLookAngle();
+            return AutoCrystalInteractionUtil.rayHitsBox(eye, direction, new AABB(planned.getBlockPos()), range)
+                    ? planned : null;
+        }
+        Rotation server = RotationManager.INSTANCE.getServerRotation();
+        if (server == null) return null;
+        Direction face = requireFace ? planned.getDirection() : null;
         Rotation pending = RotationManager.INSTANCE.getCurrentRotation();
-        Rotation next = pending != null ? pending : new Rotation(player.getYRot(), player.getXRot());
-        return clickRayHits(player.getEyePosition(), next, hit, range);
-    }
-
-    private boolean clickRayHits(Vec3 eye, Rotation rotation, BlockHitResult hit, double range) {
-        if (rotation == null) return false;
-        return strictInteractions.get() && usesRotationSettings()
-                ? AutoCrystalInteractionUtil.rayEntersFace(
-                        eye, rotation.directionVector(), hit.getBlockPos(), hit.getDirection(), range)
-                : AutoCrystalInteractionUtil.rayHitsBox(eye, rotation.directionVector(), new AABB(hit.getBlockPos()), range);
+        Vec3 direction = pending != null ? pending.directionVector() : player.getLookAngle();
+        BlockHitResult current = AutoCrystalInteractionUtil.clickRay(player, player.getEyePosition(),
+                direction, range, planned.getBlockPos(), face);
+        if (current == null) return null;
+        return AutoCrystalInteractionUtil.clickRay(player, FaceVisibility.serverEyePosition(player),
+                server.directionVector(), range, current.getBlockPos(), current.getDirection()) != null ? current : null;
     }
 
     private boolean isCrystalBlocked(int id) {
@@ -1312,6 +1324,7 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
                 mc.player,
                 pos,
                 placementMode.get(),
+                strictInteractions.get(),
                 effPlaceRange(),
                 effWallRange()
         );
@@ -1648,6 +1661,16 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
         }
 
         @Override
+        public float wallRange() {
+            return effWallRange();
+        }
+
+        @Override
+        public boolean strictInteractions() {
+            return isStrictMode();
+        }
+
+        @Override
         public float maxSelfDamage() {
             return maxSelfDamage.get();
         }
@@ -1742,6 +1765,11 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
         @Override
         public float breakWallRange() {
             return effBreakWallRange();
+        }
+
+        @Override
+        public boolean strictInteractions() {
+            return isStrictMode();
         }
 
         @Override

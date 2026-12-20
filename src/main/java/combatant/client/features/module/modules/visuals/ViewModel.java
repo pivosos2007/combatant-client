@@ -15,7 +15,9 @@ import com.mojang.math.Axis;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.ItemIdSetValue;
@@ -269,6 +271,8 @@ public class ViewModel extends Module {
 
     @Override
     public void onDisable() {
+        leftSwing.reset();
+        rightSwing.reset();
         shutdownHmiBackend();
         shutdownPlayerRigBackend();
     }
@@ -406,12 +410,63 @@ public class ViewModel extends Module {
      * SWING ANIMATIONS (custom baked)
      * -------------------------------------------- */
 
+    private final SwingCycle leftSwing = new SwingCycle();
+    private final SwingCycle rightSwing = new SwingCycle();
+
+    public void applyHeldPose(LivingEntity.SwingDescription swing, float progress, float partialTick,
+                              PoseStack matrices, HumanoidArm arm) {
+        if (mc == null || mc.player == null) return;
+        SwingCycle cycle = arm == HumanoidArm.RIGHT ? rightSwing : leftSwing;
+        float phase = cycle.sample(swing, swing == null ? 0 : swing.durationTicks(), progress,
+                mc.player.tickCount + (double) partialTick);
+        applySwingPose(animMode.get(), phase, animStrength.get(), continuousSpin.get(),
+                spinAxis.get(), currentSpin, matrices, arm);
+    }
+
+    // Vanilla clears the description before recovery ends and permits a new swing halfway through.
+    // Keep one pending arc, driven by game time so extra render passes never advance it.
+    static final class SwingCycle {
+        private Object lastSwing;
+        private double start;
+        private int duration;
+        private int queued;
+
+        void reset() {
+            lastSwing = null;
+            duration = queued = 0;
+        }
+
+        float sample(Object swing, int ticks, float progress, double now) {
+            if (now < start) reset();
+            if (duration > 0 && now >= start + duration) {
+                start += duration;
+                duration = queued;
+                queued = 0;
+                if (now >= start + duration) duration = 0;
+            }
+            if (swing != null && swing != lastSwing && ticks > 0) {
+                if (duration == 0) {
+                    start = now - Mth.clamp(progress, 0.0f, 1.0f) * ticks;
+                    duration = ticks;
+                } else {
+                    queued = ticks;
+                }
+            }
+            lastSwing = swing;
+            return duration == 0 ? 0.0f : (float) ((now - start) / duration);
+        }
+    }
+
     public void applySwingAnimation(float swingProg, PoseStack ms, HumanoidArm arm, ItemStack st) {
-        if (mc.player == null || st == null) return;
+        if (mc == null || mc.player == null || st == null) return;
         if (!shouldSwing(st)) return;
 
-        applySwingPose(animMode.get(), swingProg, animStrength.get(), continuousSpin.get(),
-                spinAxis.get(), currentSpin, ms, arm);
+        InteractionHand hand = arm == mc.player.getMainArm() ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND;
+        LivingEntity.SwingDescription currentSwing = mc.player.getCurrentSwing();
+        LivingEntity.SwingDescription active = currentSwing != null && currentSwing.hand() == hand ? currentSwing : null;
+        var deltaTracker = mc.getDeltaTracker();
+        float partialTick = deltaTracker != null ? deltaTracker.getGameTimeDeltaPartialTick(false) : 0.0f;
+        applyHeldPose(active, swingProg, partialTick, ms, arm);
     }
 
     static void applySwingPose(String mode, float swingProg, float power, boolean applySpin,
@@ -589,10 +644,10 @@ public class ViewModel extends Module {
 
             case "Helicopter": {
                 ms.scale(scale, scale, scale);
-                ms.translate(0.0, -0.2, 0.0);
-                float rotation = (System.currentTimeMillis() % 2000L) / 2000.0f * 360.0f * power;
+                ms.translate(0.0, -0.2f * anim, 0.0);
+                float rotation = anim * 360.0f * power;
                 ms.rotateDegrees(Axis.ZP, rotation * dir);
-                ms.translate(0.0, 0.3, 0.0);
+                ms.translate(0.0, 0.3f * anim, 0.0);
                 break;
             }
 
@@ -606,7 +661,7 @@ public class ViewModel extends Module {
             case "Circle": {
                 ms.scale(scale, scale, scale);
                 float circleProgress = progress * 2.0f * (float) Math.PI;
-                ms.translate(Math.sin(circleProgress) * 0.5f * power * dir, Math.cos(circleProgress) * 0.3 * power, 0.0);
+                ms.translate(Math.sin(circleProgress) * 0.5f * power * anim * dir, Math.cos(circleProgress) * 0.3f * power * anim, 0.0);
                 ms.rotateDegrees(Axis.ZP, anim * 180.0f * dir);
                 break;
             }
@@ -685,7 +740,7 @@ public class ViewModel extends Module {
 
             case "Shake": {
                 ms.scale(scale, scale, scale);
-                float s = (float) Math.sin((System.currentTimeMillis() % 200L) / 200.0f * Math.PI * 2.0f) * 5.0f;
+                float s = Mth.sin(progress * (float) Math.PI * 5.0f) * 3.0f * power * anim;
                 ms.rotateDegrees(Axis.ZP, s * dir);
                 break;
             }

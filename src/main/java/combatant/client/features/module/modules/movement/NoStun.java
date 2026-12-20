@@ -6,12 +6,18 @@
  */
 
 package combatant.client.features.module.modules.movement;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.function.Predicate;
+import combatant.client.automation.ActionPriority;
 import combatant.client.config.values.BooleanGroupValue;
 
 import combatant.client.events.impl.SlimeStepEvent;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.Identifier;
@@ -19,6 +25,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.player.Input;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -30,30 +37,58 @@ import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.EventCollision;
+import combatant.client.events.impl.EventSync;
 import combatant.client.events.impl.GameTickEvent;
 import combatant.client.events.impl.ItemUseInputVectorEvent;
 import combatant.client.events.impl.MovementInputEvent;
+import combatant.client.events.impl.PacketEvent;
 import combatant.client.events.impl.PlayerJumpEvent;
+import combatant.client.events.impl.RotationUpdateEvent;
+import combatant.client.events.impl.SprintControlEvent;
+import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.features.gui.hud.gauges.GaugeRegistry;
 import combatant.client.features.gui.hud.gauges.GaugeConnect;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
+import combatant.client.features.module.Modules;
+import combatant.client.features.module.modules.visuals.Freecam;
+import combatant.client.util.aiming.RotationManager;
+import combatant.client.util.aiming.RotationUtil;
+import combatant.client.util.aiming.data.Rotation;
+import combatant.client.util.aiming.features.MovementCorrection;
+import combatant.client.util.block.interaction.BlockAimResolver;
+import combatant.client.util.block.interaction.BlockInteractionPipeline;
+import combatant.client.util.item.FoodUtil;
+import combatant.client.util.player.InteractionUtil;
+import combatant.client.util.player.inventory.InventoryActionKind;
+import combatant.client.util.player.inventory.PacketWindow;
+import combatant.client.util.screen.ClientScreen;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.ItemUseAnimation;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.Consumable;
+import net.minecraft.world.level.Level;
 
-import java.util.LinkedHashMap;
-import java.util.Map;
 
 @ModuleInfo(
         id = "nostun",
         displayName = "NoStun",
+        aliases = {"NoWeb"},
         category = ModuleCategory.MOVEMENT, subcategory = ModuleSubcategory.BASIC,
         description = "module.nostun.description")
 public class NoStun extends Module {
     @EventHandler
     private void onSlimeStep(SlimeStepEvent event) {
-        if (allowsClientMovementOverride(mode.get())
-                && isFunctionEnabled(fnEnvBlocks()) && isEnvBlockEnabled(envSlime())) event.cancel();
+        if (event != null && isEnabled() && isEnvBlockEnabled(ENV_SLIME)) {
+            event.cancel();
+        }
     }
 
 
@@ -66,6 +101,15 @@ public class NoStun extends Module {
     private static final double VULCAN_297_SPEED_E_BUFFER_DECAY = 0.025;
     private static final int VULCAN_297_SLOWNESS_JUMP_WINDOW_TICKS = 5;
     private static final double VULCAN_297_SLOWNESS_EXEMPT_RATIO = 1.0;
+    private static final double GRIM_WEB_BOX_DEFLATE = 1.0E-4;
+    private static final double GRIM_WEB_BOX_INFLATE = 0.05;
+    private static final int GRIM_WEB_ROTATION_PRIORITY = ActionPriority.UTILITY;
+    private static final ClassValue<Boolean> OPPOSITE_HAND_ITEM_USES = new ClassValue<>() {
+        @Override
+        protected Boolean computeValue(Class<?> type) {
+            return overridesMethod(type, Item.class, "use", Level.class, Player.class, InteractionHand.class);
+        }
+    };
     private static final Identifier SLOWNESS_MOVEMENT_SPEED_MODIFIER_ID = Identifier.withDefaultNamespace("effect.slowness");
     private static final String SETTING_MODE = "mode";
     private static final String SETTING_FUNCTIONS = "functions";
@@ -99,7 +143,8 @@ public class NoStun extends Module {
             visibleWhen(num("noStunVulcan297SoulSandRatio", SETTING_VULCAN_SOUL_RATIO, 0.35, 0.0, 1.0),
                     () -> functions.get(FN_ENV_BLOCKS) && envBlocks.get(ENV_SOUL) && isVulcan297());
     private final BooleanGroupValue debuffs =
-            visibleWhen(group("noStunDebuffs", SETTING_DEBUFFS, defaultDebuffs()), () -> functions.get(FN_DEBUFFS));
+            visibleWhen(group("noStunDebuffs", SETTING_DEBUFFS, defaultDebuffs()),
+                    () -> functions.get(FN_DEBUFFS) && allowsClientMovementOverride(mode.get()));
     private final NumberValue<Double> eatSpeed =
             visibleWhen(num("noStunEatSpeed", SETTING_EAT_SPEED, 0.0, 0.0, 1.0), () -> functions.get(FN_USE_SPEED));
     private double vulcan297WebBudget;
@@ -109,6 +154,11 @@ public class NoStun extends Module {
     private int vulcan297SlownessJumpTicks;
     private int vulcan297LastSlownessDecisionAge = -1;
     private double vulcan297LastSlownessRatio;
+    private BlockPos grimWebTarget;
+    private int lastGrimFoodSyncTick = Integer.MIN_VALUE;
+    private int lastExternalUseItemTick = Integer.MIN_VALUE;
+    private boolean sendingGrimFoodPacket;
+    private boolean grimFoodLockSet;
 
     private static double blend(double ratio, double vanilla, double normalized) {
         return Mth.lerp(Mth.clamp(ratio, 0.0, 1.0), vanilla, normalized);
@@ -171,14 +221,101 @@ public class NoStun extends Module {
 
     @EventHandler
     private void onItemUseInputVector(ItemUseInputVectorEvent event) {
+        if (event == null) return;
         LocalPlayer player = event.getPlayer();
-        if (!isEnabled() || !allowsClientMovementOverride(mode.get()) || !functions.get(FN_USE_SPEED) || player == null
-                || !player.isUsingItem() || player.isPassenger()) return;
+        if (!isUseSpeedActive(player)) return;
 
-        float multiplier = 1.0F + getEatSpeed01() * 4.0F;
+        float multiplier = 1.0F + getEatSpeed01(isFoodOrConsumableUse(player)) * 4.0F;
         Vec2 input = event.getInput();
         if (input != null && multiplier > 1.001F) {
             event.setInput(input.scale(multiplier));
+        }
+    }
+
+    @EventHandler(priority = -5000)
+    private void onSprintControl(SprintControlEvent event) {
+        if (event == null) return;
+        LocalPlayer player = mc != null ? mc.player : null;
+        if (player == null) return;
+        if (shouldBlockGrimFoodSprint(
+                isEnabled(),
+                mode.get(),
+                functions.get(FN_USE_SPEED),
+                getEatSpeed01(true),
+                isFoodOrConsumableUse(player),
+                player.isPassenger())) {
+            event.setSprint(false);
+        }
+    }
+
+    @EventHandler(priority = -1000)
+    private void onPacketSend(PacketEvent.Send event) {
+        if (event == null || event.isCancelled() || sendingGrimFoodPacket) {
+            return;
+        }
+        if (event.getPacket() instanceof ServerboundUseItemPacket) {
+            LocalPlayer player = mc != null ? mc.player : null;
+            if (player != null) {
+                lastExternalUseItemTick = player.tickCount;
+            }
+        }
+    }
+
+    @EventHandler(priority = -500)
+    private void onSync(EventSync event) {
+        if (event == null || event.isCancelled()) return;
+        LocalPlayer player = mc != null ? mc.player : null;
+        ClientLevel level = mc != null ? mc.level : null;
+        if (player == null || level == null || player.level() != level || mc.getConnection() == null) {
+            return;
+        }
+        if (!player.isAlive() || player.isSpectator()) {
+            return;
+        }
+        if (player.tickCount < lastGrimFoodSyncTick) {
+            lastGrimFoodSyncTick = Integer.MIN_VALUE;
+        }
+        if (player.tickCount < lastExternalUseItemTick) {
+            lastExternalUseItemTick = Integer.MIN_VALUE;
+        }
+
+        ItemStack activeStack = player.getUseItem();
+        int maxDuration = activeStack.isEmpty() ? 0 : activeStack.getUseDuration(player);
+        int useRemaining = player.getUseItemRemainingTicks();
+        InteractionHand oppositeHand = oppositeHand(player.getUsedItemHand());
+        ItemStack oppositeStack = player.getItemInHand(oppositeHand);
+
+        if (!shouldSendGrimFoodOppositeUse(
+                isEnabled(),
+                mode.get(),
+                functions.get(FN_USE_SPEED),
+                getEatSpeed01(true),
+                isFoodOrConsumableUse(player),
+                player.isPassenger(),
+                player.isSprinting(),
+                useRemaining,
+                maxDuration,
+                isSafeOppositeHandStack(oppositeStack),
+                PacketWindow.INSTANCE.isPostMovement(),
+                PacketWindow.INSTANCE.actionAllowed(InventoryActionKind.USE_ITEM),
+                player.tickCount == lastGrimFoodSyncTick,
+                player.tickCount == lastExternalUseItemTick)) {
+            return;
+        }
+
+        float[] packetRotation = resolveSyncUseItemRotation(event, player);
+        float yaw = packetRotation[0];
+        float pitch = packetRotation[1];
+
+        lastGrimFoodSyncTick = player.tickCount;
+        RotationManager.INSTANCE.recordUseItemRotationLock(player, player.tickCount, yaw, pitch);
+        grimFoodLockSet = true;
+        sendingGrimFoodPacket = true;
+        try {
+            InteractionUtil.sendSequencedPacket(id ->
+                    new ServerboundUseItemPacket(oppositeHand, id, yaw, pitch));
+        } finally {
+            sendingGrimFoodPacket = false;
         }
     }
 
@@ -196,14 +333,13 @@ public class NoStun extends Module {
 
     @EventHandler
     private void onGameTick(GameTickEvent event) {
-        if (!isEnabled() || mc.player == null || mc.level == null) {
-            GaugeRegistry.removeOwner("nostun");
-            resetVulcan297WebBudget();
-            resetVulcan297SlownessSpeedEBuffer();
-            return;
+        if (!isGrimWebBreakEnabled()) {
+            stopGrimWebMining();
         }
-
-        if (!isVulcan297()) {
+        if (!isEnabled() || !isGrim()) {
+            resetGrimFoodNoSlowState();
+        }
+        if (!isEnabled() || mc.player == null || mc.level == null || !isVulcan297()) {
             GaugeRegistry.removeOwner("nostun");
             resetVulcan297WebBudget();
             resetVulcan297SlownessSpeedEBuffer();
@@ -252,48 +388,260 @@ public class NoStun extends Module {
         }
     }
 
+    @EventHandler
+    private void onRotationUpdate(RotationUpdateEvent event) {
+        if (event == null || event.getType() == RotationUpdateEvent.Type.RESOLVED) {
+            return;
+        }
+        if (!canRunGrimWebBreak()) {
+            stopGrimWebMining();
+            return;
+        }
+
+        LocalPlayer player = mc.player;
+        ClientLevel level = mc.level;
+        double range = Math.max(0.0, player.blockInteractionRange());
+        if (range <= 0.0) {
+            stopGrimWebMining();
+            return;
+        }
+
+        if (event.getType() == RotationUpdateEvent.Type.PRE) {
+            BlockPos target = resolveGrimWebTarget(player, level, grimWebTarget, range);
+            if (target == null) {
+                stopGrimWebMining();
+                return;
+            }
+            BlockAimResolver.Aim aim = BlockInteractionPipeline.INSTANCE.resolveMiningAim(
+                    this, player, level, target, null, range);
+            if (aim == null) {
+                stopGrimWebMining();
+                return;
+            }
+            grimWebTarget = target;
+            BlockInteractionPipeline.INSTANCE.rotateTo(this, aim.point(), grimWebRotationPlan(), null);
+            return;
+        }
+
+        if (event.getType() == RotationUpdateEvent.Type.POST) {
+            if (grimWebTarget == null || !isGrimWebCandidate(player, level, grimWebTarget, true)) {
+                stopGrimWebMining();
+                return;
+            }
+            BlockInteractionPipeline.INSTANCE.mine(this, grimWebTarget, null, grimWebMiningPlan(range));
+        }
+    }
+
+    @EventHandler
+    private void onWorldChange(WorldChangeEvent event) {
+        stopGrimWebMining();
+        resetGrimFoodNoSlowState();
+    }
+
     @Override
     public void onDisable() {
         GaugeRegistry.removeOwner("nostun");
         resetVulcan297WebBudget();
         resetVulcan297SlownessSpeedEBuffer();
+        stopGrimWebMining();
+        resetGrimFoodNoSlowState();
     }
 
     public boolean isGrim() {
         return mode.get() == Mode.GRIM;
     }
 
-    /**
-     * GrimAC predicts item-use, cobweb, slime/honey/soul-sand and slowness movement exactly, so any
-     * client-side override produces a prediction offset (Simulation/NoSlow). Grim mode therefore keeps
-     * vanilla movement for those states and sends no extra action packets.
-     */
+    public boolean isGrimWebBreakEnabled() {
+        return isEnabled() && isGrim() && functions.get(FN_ENV_BLOCKS) && envBlocks.get(ENV_WEB);
+    }
+
+    /** Grim leaves item use, block contact and status effects to vanilla. */
     public static boolean allowsClientMovementOverride(Mode mode) {
         return mode != Mode.GRIM;
     }
 
     public boolean isFunctionEnabled(String key) {
-        return functions.get(key);
+        if (FN_NO_HURT_STUN.equals(key)) {
+            return functions.get(FN_NO_HURT_STUN);
+        }
+        if (FN_USE_SPEED.equals(key)) {
+            LocalPlayer player = mc != null ? mc.player : null;
+            return isUseSpeedAllowed(isFoodOrConsumableUse(player));
+        }
+        return allowsClientMovementOverride(mode.get()) && functions.get(key);
     }
 
     public boolean isEnvBlockEnabled(String key) {
-        return envBlocks.get(key);
+        return isEnvBlocksEnabled() && envBlocks.get(key);
     }
 
     public boolean isEnvBlocksEnabled() {
-        return functions.get(FN_ENV_BLOCKS);
+        return isFunctionEnabled(FN_ENV_BLOCKS);
     }
 
     public boolean isVulcan297() {
         return mode.get() == Mode.VULCAN_297;
     }
 
+    public boolean isUseSpeedActive(LocalPlayer player) {
+        if (!isEnabled() || player == null || !player.isUsingItem() || player.isPassenger()) {
+            return false;
+        }
+        return isUseSpeedAllowed(isFoodOrConsumableUse(player));
+    }
+
+    private boolean isUseSpeedAllowed(boolean usingFood) {
+        if (!functions.get(FN_USE_SPEED)) {
+            return false;
+        }
+        if (mode.get() == Mode.GRIM) {
+            return usingFood;
+        }
+        return allowsClientMovementOverride(mode.get());
+    }
+
+    public static boolean isFoodOrConsumable(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) {
+            return false;
+        }
+        ItemUseAnimation animation = stack.getUseAnimation();
+        if (animation == ItemUseAnimation.EAT || animation == ItemUseAnimation.DRINK) {
+            return true;
+        }
+        Consumable consumable = stack.get(DataComponents.CONSUMABLE);
+        if (consumable != null) {
+            ItemUseAnimation consumableAnimation = consumable.animation();
+            return consumableAnimation == ItemUseAnimation.EAT || consumableAnimation == ItemUseAnimation.DRINK;
+        }
+        return FoodUtil.isFood(stack) && animation == ItemUseAnimation.NONE;
+    }
+
+    public static boolean isFoodOrConsumableUse(LocalPlayer player) {
+        return player != null && player.isUsingItem() && isFoodOrConsumable(player.getUseItem());
+    }
+
+    public static InteractionHand oppositeHand(InteractionHand activeHand) {
+        return activeHand == InteractionHand.MAIN_HAND ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
+    }
+
+    public static boolean isSafeOppositeHandStack(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) {
+            return true;
+        }
+        if (stack.getItem() instanceof BlockItem || stack.is(Items.TOTEM_OF_UNDYING)) {
+            return false;
+        }
+        if (stack.getUseAnimation() != ItemUseAnimation.NONE) {
+            return false;
+        }
+        if (stack.has(DataComponents.CONSUMABLE)
+                || stack.has(DataComponents.FOOD)
+                || stack.has(DataComponents.BLOCKS_ATTACKS)
+                || stack.has(DataComponents.KINETIC_WEAPON)) {
+            return false;
+        }
+        var equippable = stack.get(DataComponents.EQUIPPABLE);
+        if (equippable != null && equippable.swappable()) {
+            return false;
+        }
+        return !OPPOSITE_HAND_ITEM_USES.get(stack.getItem().getClass());
+    }
+
+    public static boolean shouldBlockGrimFoodSprint(boolean enabled, Mode mode, boolean useSpeedEnabled,
+                                                   float eatSpeed01, boolean usingFoodOrConsumable,
+                                                   boolean passenger) {
+        return enabled
+                && mode == Mode.GRIM
+                && useSpeedEnabled
+                && eatSpeed01 > 0.0F
+                && usingFoodOrConsumable
+                && !passenger;
+    }
+
+    public static boolean shouldSendGrimFoodOppositeUse(boolean enabled, Mode mode, boolean useSpeedEnabled,
+                                                       float eatSpeed01, boolean usingFoodOrConsumable,
+                                                       boolean passenger, boolean sprinting,
+                                                       int useRemaining, int maxDuration,
+                                                       boolean safeOppositeHand,
+                                                       boolean postMovement, boolean useItemAllowed,
+                                                       boolean alreadySentThisTick,
+                                                       boolean externalUseThisTick) {
+        return shouldBlockGrimFoodSprint(enabled, mode, useSpeedEnabled, eatSpeed01, usingFoodOrConsumable, passenger)
+                && !sprinting
+                && maxDuration > 0
+                && useRemaining > 0
+                && useRemaining < maxDuration
+                && safeOppositeHand
+                && !postMovement
+                && useItemAllowed
+                && !alreadySentThisTick
+                && !externalUseThisTick;
+    }
+
+    public static float[] resolveSyncUseItemRotation(EventSync event, LocalPlayer player) {
+        RotationManager manager = RotationManager.INSTANCE;
+        if (manager.getCurrentRotation() != null) {
+            float fallbackYaw = event != null ? event.getYaw() : (player != null ? player.getYRot() : 0.0F);
+            return new float[]{
+                    manager.resolvePacketYaw(fallbackYaw),
+                    manager.resolvePacketPitch()
+            };
+        }
+        float baseYaw = event != null && event.hasRotationOverride()
+                ? event.getYaw()
+                : (player != null ? player.getYRot() : (event != null ? event.getYaw() : 0.0F));
+        Rotation serverRotation = manager.getServerRotation();
+        float referenceYaw = (serverRotation != null && serverRotation != Rotation.ZERO)
+                ? serverRotation.yaw()
+                : (player != null ? player.getYRot() : baseYaw);
+        float yaw = RotationUtil.withFixedYaw(baseYaw, referenceYaw);
+        float basePitch = event != null && event.hasRotationOverride()
+                ? event.getPitch()
+                : (player != null ? player.getXRot() : (event != null ? event.getPitch() : 0.0F));
+        float pitch = Mth.clamp(Float.isFinite(basePitch) ? basePitch : 0.0F, -90.0F, 90.0F);
+        if (!Float.isFinite(yaw)) {
+            yaw = 0.0F;
+        }
+        return new float[]{yaw, pitch};
+    }
+
+    private static boolean overridesMethod(Class<?> type, Class<?> base, String name, Class<?>... arguments) {
+        try {
+            base.getDeclaredMethod(name, arguments);
+            for (Class<?> current = type; current != null && current != base; current = current.getSuperclass()) {
+                try {
+                    current.getDeclaredMethod(name, arguments);
+                    return true;
+                } catch (NoSuchMethodException ignored) {
+                }
+            }
+            return !base.isAssignableFrom(type);
+        } catch (ReflectiveOperationException | SecurityException error) {
+            return true;
+        }
+    }
+
+    private void resetGrimFoodNoSlowState() {
+        lastGrimFoodSyncTick = Integer.MIN_VALUE;
+        lastExternalUseItemTick = Integer.MIN_VALUE;
+        sendingGrimFoodPacket = false;
+        if (grimFoodLockSet) {
+            RotationManager.INSTANCE.clearUseItemRotationLock();
+            grimFoodLockSet = false;
+        }
+    }
+
     public float getEatSpeed01() {
-        return (float) Mth.clamp(eatSpeed.get(), 0.0, 1.0);
+        LocalPlayer player = mc != null ? mc.player : null;
+        return getEatSpeed01(isFoodOrConsumableUse(player));
+    }
+
+    public float getEatSpeed01(boolean usingFood) {
+        return isUseSpeedAllowed(usingFood) ? (float) Mth.clamp(eatSpeed.get(), 0.0, 1.0) : 0.0F;
     }
 
     public boolean shouldIgnoreBlindness(Player player) {
-        return isEnabled() && isLocalPlayer(player) && functions.get(FN_DEBUFFS) && debuffs.get(DEBUFF_BLINDNESS);
+        return isEnabled() && isLocalPlayer(player) && isFunctionEnabled(FN_DEBUFFS) && debuffs.get(DEBUFF_BLINDNESS);
     }
 
     public double getMovementSpeedAttributeWithoutSlowness(Player player, double original) {
@@ -459,7 +807,7 @@ public class NoStun extends Module {
     }
 
     public Vec3 getSlowMovementOverride(BlockState state, Vec3 vanillaMultiplier) {
-        if (!isEnabled() || state == null || vanillaMultiplier == null || !functions.get(FN_ENV_BLOCKS)) {
+        if (!isEnabled() || state == null || vanillaMultiplier == null || !isEnvBlocksEnabled()) {
             return null;
         }
 
@@ -477,8 +825,7 @@ public class NoStun extends Module {
     }
 
     public boolean shouldCancelSlowMovement(BlockState state) {
-        if (!isEnabled() || state == null || !functions.get(FN_ENV_BLOCKS)
-                || !allowsClientMovementOverride(mode.get())) {
+        if (!isEnabled() || state == null || !isEnvBlocksEnabled()) {
             return false;
         }
         if (state.is(Blocks.COBWEB) && envBlocks.get(ENV_WEB)) {
@@ -541,7 +888,7 @@ public class NoStun extends Module {
     }
 
     private boolean shouldBlockWebJump() {
-        return shouldBlockWebJump(
+        return isVulcan297() && shouldBlockWebJump(
                 isEnabled(),
                 mode.get(),
                 functions.get(FN_ENV_BLOCKS),
@@ -632,6 +979,171 @@ public class NoStun extends Module {
 
     private boolean isLocalPlayer(Player player) {
         return player != null && mc != null && player == mc.player;
+    }
+
+    private boolean canRunGrimWebBreak() {
+        LocalPlayer player = mc != null ? mc.player : null;
+        ClientLevel level = mc != null ? mc.level : null;
+        if (player == null || level == null || mc.gameMode == null) {
+            return false;
+        }
+        if (player.isSpectator() || !player.isAlive()) {
+            return false;
+        }
+        if (ClientScreen.current() instanceof AbstractContainerScreen<?>) {
+            return false;
+        }
+        Freecam fc = Modules.get(Freecam.class);
+        if (fc != null && fc.isCameraActive() && !fc.allowInteract()) {
+            return false;
+        }
+        return shouldAttemptGrimWebBreak(
+                isEnabled(),
+                mode.get(),
+                functions.get(FN_ENV_BLOCKS),
+                envBlocks.get(ENV_WEB),
+                player.isUsingItem(),
+                PacketWindow.INSTANCE.actionAllowed(InventoryActionKind.BLOCK_BREAK)
+        );
+    }
+
+    static boolean shouldAttemptGrimWebBreak(boolean enabled, Mode mode, boolean envBlocksEnabled,
+                                             boolean webEnabled, boolean usingItem, boolean blockBreakAllowed) {
+        return enabled
+                && mode == Mode.GRIM
+                && envBlocksEnabled
+                && webEnabled
+                && !usingItem
+                && blockBreakAllowed;
+    }
+
+    static BlockInteractionPipeline.RotationPlan grimWebRotationPlan() {
+        return new BlockInteractionPipeline.RotationPlan(
+                true,
+                List.of(),
+                2,
+                2.5f,
+                true,
+                MovementCorrection.SILENT,
+                GRIM_WEB_ROTATION_PRIORITY
+        );
+    }
+
+    static BlockInteractionPipeline.MiningPlan grimWebMiningPlan(double range) {
+        return new BlockInteractionPipeline.MiningPlan(
+                range,
+                0.0,
+                true,
+                true,
+                2,
+                grimWebRotationPlan(),
+                false,
+                false,
+                false
+        );
+    }
+
+    static List<BlockPos> collectIntersectingWebPositions(AABB box, Predicate<BlockPos> isWeb) {
+        if (box == null || isWeb == null) {
+            return List.of();
+        }
+        int minX = Mth.floor(box.minX);
+        int minY = Mth.floor(box.minY);
+        int minZ = Mth.floor(box.minZ);
+        int maxX = Mth.floor(box.maxX);
+        int maxY = Mth.floor(box.maxY);
+        int maxZ = Mth.floor(box.maxZ);
+        List<BlockPos> matches = new ArrayList<>();
+        for (int x = minX; x <= maxX; x++) {
+            for (int y = minY; y <= maxY; y++) {
+                for (int z = minZ; z <= maxZ; z++) {
+                    BlockPos pos = new BlockPos(x, y, z);
+                    if (isWeb.test(pos)) {
+                        matches.add(pos);
+                    }
+                }
+            }
+        }
+        return matches;
+    }
+
+    public static Input sanitizeHurtStunInput(Input input, boolean usingItem) {
+        if (input == null) {
+            return null;
+        }
+        if (usingItem && input.sprint()) {
+            return new Input(
+                    input.forward(),
+                    input.backward(),
+                    input.left(),
+                    input.right(),
+                    input.jump(),
+                    input.shift(),
+                    false
+            );
+        }
+        return input;
+    }
+
+    private BlockPos resolveGrimWebTarget(LocalPlayer player, ClientLevel level, BlockPos currentTarget, double range) {
+        Predicate<BlockPos> isWeb = pos -> level.getBlockState(pos).is(Blocks.COBWEB);
+        AABB playerBox = player.getBoundingBox();
+        AABB innerBox = playerBox.deflate(GRIM_WEB_BOX_DEFLATE);
+        AABB outerBox = playerBox.inflate(GRIM_WEB_BOX_INFLATE);
+
+        List<BlockPos> innerWebs = collectIntersectingWebPositions(innerBox, isWeb);
+        if (currentTarget != null && isWeb.test(currentTarget)
+                && (innerWebs.contains(currentTarget) || innerWebs.isEmpty() && isBoxIntersectingPos(outerBox, currentTarget))
+                && BlockInteractionPipeline.INSTANCE.resolveMiningAim(this, player, level, currentTarget, null, range) != null) {
+            return currentTarget;
+        }
+
+        Vec3 eyes = player.getEyePosition();
+        Comparator<BlockPos> byDistance = Comparator.comparingDouble(pos -> eyes.distanceToSqr(Vec3.atCenterOf(pos)));
+        innerWebs.sort(byDistance);
+        for (BlockPos candidate : innerWebs) {
+            if (BlockInteractionPipeline.INSTANCE.resolveMiningAim(this, player, level, candidate, null, range) != null) {
+                return candidate;
+            }
+        }
+
+        List<BlockPos> outerWebs = collectIntersectingWebPositions(outerBox, isWeb);
+        outerWebs.sort(byDistance);
+        for (BlockPos candidate : outerWebs) {
+            if (BlockInteractionPipeline.INSTANCE.resolveMiningAim(this, player, level, candidate, null, range) != null) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    private boolean isGrimWebCandidate(LocalPlayer player, ClientLevel level, BlockPos pos, boolean allowOuter) {
+        if (player == null || level == null || pos == null) {
+            return false;
+        }
+        if (!level.getBlockState(pos).is(Blocks.COBWEB)) {
+            return false;
+        }
+        AABB box = allowOuter
+                ? player.getBoundingBox().inflate(GRIM_WEB_BOX_INFLATE)
+                : player.getBoundingBox().deflate(GRIM_WEB_BOX_DEFLATE);
+        return isBoxIntersectingPos(box, pos);
+    }
+
+    private static boolean isBoxIntersectingPos(AABB box, BlockPos pos) {
+        if (box == null || pos == null) {
+            return false;
+        }
+        return pos.getX() >= Mth.floor(box.minX) && pos.getX() <= Mth.floor(box.maxX)
+                && pos.getY() >= Mth.floor(box.minY) && pos.getY() <= Mth.floor(box.maxY)
+                && pos.getZ() >= Mth.floor(box.minZ) && pos.getZ() <= Mth.floor(box.maxZ);
+    }
+
+    private void stopGrimWebMining() {
+        if (grimWebTarget != null || BlockInteractionPipeline.INSTANCE.miningPos(this) != null) {
+            BlockInteractionPipeline.INSTANCE.stopMining(this);
+        }
+        grimWebTarget = null;
     }
 
     public enum Mode {

@@ -13,6 +13,7 @@
 
 package combatant.client.features.module.modules.player;
 import combatant.client.config.values.BooleanGroupValue;
+import combatant.client.config.values.BooleanValue;
 import combatant.client.config.CommonSetting;
 
 import combatant.client.config.values.EnumValue;
@@ -41,9 +42,9 @@ public final class FakeLag extends Module {
 
     @CommonSetting({"player.fakelag.range_max", "max_range", "range_max"}) private final NumberValue<Float> maxRange = num("fakeLagMaxRange", "max_range", 5.0f, 0.0f, 10.0f);
 
-    @CommonSetting({"player.fakelag.delay_min", "delay_min"}) private final NumberValue<Integer> minDelay = num("fakeLagMinDelay", "delay_min", 300, 0, 1000);
+    @CommonSetting({"player.fakelag.delay_min", "delay_min"}) private final NumberValue<Integer> minDelay = num("fakeLagMinDelay", "delay_min", 50, 0, 1000);
 
-    @CommonSetting({"player.fakelag.delay_max", "delay_max"}) private final NumberValue<Integer> maxDelay = num("fakeLagMaxDelay", "delay_max", 600, 0, 1000);
+    @CommonSetting({"player.fakelag.delay_max", "delay_max"}) private final NumberValue<Integer> maxDelay = num("fakeLagMaxDelay", "delay_max", 100, 0, 1000);
 
     @CommonSetting({"player.fakelag.recoil_time", "recoil_time"}) private final NumberValue<Integer> recoilTime = num("fakeLagRecoilTime", "recoil_time", 250, 0, 1000);
 
@@ -58,7 +59,7 @@ public final class FakeLag extends Module {
                     BooleanGroupValue.Member.of("action", false))
     );
 
-    private FakeLagController.Config appliedConfig;
+    private final BooleanValue strictMultiplayer = bool("strict_multiplayer", false);
 
     @Override
     public void onEnable() {
@@ -73,7 +74,6 @@ public final class FakeLag extends Module {
     @Override
     public void onDisable() {
         FakeLagController.INSTANCE.setEnabled(false);
-        appliedConfig = null;
     }
 
     @Override
@@ -86,9 +86,8 @@ public final class FakeLag extends Module {
 
     private void syncControllerConfig() {
         FakeLagController.Config config = buildConfig();
-        if (!config.equals(appliedConfig) || !config.equals(FakeLagController.INSTANCE.getConfig())) {
+        if (!config.equals(FakeLagController.INSTANCE.getConfig())) {
             FakeLagController.INSTANCE.configure(config);
-            appliedConfig = config;
         }
     }
 
@@ -104,7 +103,8 @@ public final class FakeLag extends Module {
                 Math.max(minMs, maxMs),
                 recoilTime.get(),
                 mode.get(),
-                selectedFlushOn()
+                selectedFlushOn(),
+                strictMultiplayer.get()
         );
     }
 

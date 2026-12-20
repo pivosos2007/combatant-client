@@ -40,6 +40,7 @@ import combatant.client.config.values.SetValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.MovementInputEvent;
 import combatant.client.events.impl.PacketEvent;
+import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.features.gui.clickgui.ClickGuiEditorScreen;
 import combatant.client.features.gui.clickgui.ClickGuiPickerScreen;
 import combatant.client.features.gui.clickgui.ClickGuiRenderer;
@@ -77,7 +78,7 @@ public class InventoryMove extends Module {
     private static final String TOGGLE_JUMP = "Jump";
     private static final String TOGGLE_SNEAK = "Sneak";
     private static final String TOGGLE_SPRINT = "Sprint";
-    private final Minecraft mc = Minecraft.getInstance();
+    private Minecraft mc = Minecraft.getInstance();
     private final EnumValue<Mode> mode = enumSetting("mode", "mode", Mode.GRIM, Mode.values());
     private final BooleanValue cancelServerClose =
             visibleWhen(bool("cancel_server_close", true), () -> mode.get() == Mode.GRIM);
@@ -158,6 +159,12 @@ public class InventoryMove extends Module {
         flushHeldPackets();
         resetGrimState();
         syncMovementKeysFromPhysical();
+    }
+
+    @EventHandler(priority = Integer.MAX_VALUE)
+    private void onWorldChange(WorldChangeEvent event) {
+        heldPackets.clear();
+        resetGrimState();
     }
 
     @Override
@@ -242,7 +249,7 @@ public class InventoryMove extends Module {
 
     @EventHandler
     public void onPacketSend(PacketEvent.Send event) {
-        if (mode.get() != Mode.GRIM || mc.player == null) return;
+        if (mode.get() != Mode.GRIM || mc == null || mc.player == null || isSingleplayerLocal()) return;
 
         Packet<?> packet = event.getPacket();
         if (packet instanceof ServerboundContainerClickPacket click) {
@@ -253,6 +260,9 @@ public class InventoryMove extends Module {
             if (shouldBufferClickPacket(click)) {
                 heldPackets.add(click);
                 event.cancel();
+            } else if (!heldPackets.isEmpty()) {
+                // Never let an unbuffered click overtake earlier held clicks and desync stateId.
+                flushHeldPackets();
             }
             return;
         }
@@ -267,7 +277,7 @@ public class InventoryMove extends Module {
 
     @EventHandler
     public void onPacketReceive(PacketEvent.Receive event) {
-        if (mode.get() != Mode.GRIM || !cancelServerClose.get()) return;
+        if (mode.get() != Mode.GRIM || !cancelServerClose.get() || isSingleplayerLocal()) return;
         Packet<?> packet = event.getPacket();
         if (packet instanceof ClientboundContainerClosePacket close && close.getContainerId() == 0) {
             event.cancel();
@@ -280,11 +290,11 @@ public class InventoryMove extends Module {
     }
 
     public boolean shouldCancelHandledScreenClose(AbstractContainerScreen<?> screen) {
-        return mode.get() == Mode.GRIM && requestClose(syncId(screen));
+        return mode.get() == Mode.GRIM && !isSingleplayerLocal() && requestClose(syncId(screen));
     }
 
     public boolean shouldCancelCloseHandledScreen() {
-        if (mode.get() != Mode.GRIM || mc.player == null) return false;
+        if (mode.get() != Mode.GRIM || isSingleplayerLocal() || mc == null || mc.player == null) return false;
         if (!(ClientScreen.current() instanceof AbstractContainerScreen<?>)) return false;
         return requestClose(mc.player.containerMenu.containerId);
     }
@@ -294,7 +304,18 @@ public class InventoryMove extends Module {
     }
 
     private void tickGrim() {
-        if (closeOnMove && ClientScreen.current() instanceof InventoryScreen && hasGrimInventoryMovementRisk()) {
+        if (isSingleplayerLocal()) {
+            if (!heldPackets.isEmpty()) flushHeldPackets();
+            if (grimPhase != GrimPhase.IDLE) resetGrimState();
+            movementBlocked = false;
+            applyMovementForCurrentScreen(isMovementAllowed(ClientScreen.current()));
+            return;
+        }
+
+        boolean carriedEmpty = mc.player == null || mc.player.containerMenu == null
+                || mc.player.containerMenu.getCarried().isEmpty();
+        if (closeOnMove && ClientScreen.current() instanceof InventoryScreen && carriedEmpty
+                && hasGrimInventoryMovementRisk()) {
             requestClose(syncId(ClientScreen.current()));
             closeOnMove = false;
         } else if (!(ClientScreen.current() instanceof InventoryScreen)) {
@@ -310,9 +331,19 @@ public class InventoryMove extends Module {
             if (grimPhase == GrimPhase.ACTIVE) {
                 movementBlocked = false;
                 syncMovementKeysFromPhysical();
+                if (!heldPackets.isEmpty() && !hasGrimInventoryMovementRisk()
+                        && PacketWindow.INSTANCE.stationaryForClick()) {
+                    flushHeldPackets();
+                }
             }
         } else if (grimPhase == GrimPhase.ACTIVE) {
-            flushHeldPackets();
+            if (mc.player != null && mc.player.containerMenu != null && mc.getConnection() != null
+                    && !heldPackets.isEmpty()
+                    && heldPackets.getFirst().containerId() == mc.player.containerMenu.containerId) {
+                flushHeldPackets();
+            } else {
+                heldPackets.clear();
+            }
             resetGrimState();
         }
 
@@ -405,7 +436,11 @@ public class InventoryMove extends Module {
     }
 
     private boolean shouldArmCloseOnMove(ServerboundContainerClickPacket packet) {
+        if (isSingleplayerLocal()) return false;
+        boolean carriedEmpty = mc.player == null || mc.player.containerMenu == null
+                || mc.player.containerMenu.getCarried().isEmpty();
         return ClientScreen.current() instanceof InventoryScreen
+                && carriedEmpty
                 && shouldManageCurrentHandledScreen()
                 && packet.containerId() == syncId(ClientScreen.current())
                 && heldPackets.isEmpty()
@@ -420,6 +455,7 @@ public class InventoryMove extends Module {
     }
 
     private boolean shouldBufferClickPacket(ServerboundContainerClickPacket packet) {
+        if (isSingleplayerLocal()) return false;
         // Never buffer automated InventorySwap clicks — doing so desyncs sentWindowClicks and causes ghost items.
         if (InventorySwap.INSTANCE.isInternalSwap()) return false;
         // Buffering is only safe while the server still owns this session and the replay stays
@@ -431,7 +467,49 @@ public class InventoryMove extends Module {
     }
 
     private boolean shouldManageCurrentHandledScreen() {
-        return syncId(ClientScreen.current()) >= 0 && isMovementAllowed(ClientScreen.current());
+        Screen current = ClientScreen.current(mc);
+        if (current instanceof CreativeModeInventoryScreen) return false;
+        return syncId(current) >= 0 && isMovementAllowed(current);
+    }
+
+    private boolean isSingleplayerLocal() {
+        return mc != null && mc.hasSingleplayerServer();
+    }
+
+    public void setMinecraftForTest(Minecraft testMc) {
+        this.mc = testMc != null ? testMc : Minecraft.getInstance();
+    }
+
+    public void resetForTest() {
+        heldPackets.clear();
+        resetGrimState();
+    }
+
+    public boolean shouldBufferClickPacketForTest(ServerboundContainerClickPacket packet, boolean managedScreen,
+                                                  int openSyncId, boolean movingRisk) {
+        if (isSingleplayerLocal() || InventorySwap.INSTANCE.isInternalSwap()) return false;
+        if (suppressedServerClose || heldPackets.size() >= MAX_HELD_CLICKS) return false;
+        return managedScreen && packet.containerId() == openSyncId
+                && (!heldPackets.isEmpty() || movingRisk || grimPhase == GrimPhase.STOPPING);
+    }
+
+    public boolean shouldArmCloseOnMoveForTest(boolean inventoryScreen, boolean carriedEmpty, boolean managedScreen,
+                                               int openSyncId, ServerboundContainerClickPacket packet, boolean movingRisk) {
+        if (isSingleplayerLocal()) return false;
+        return inventoryScreen && carriedEmpty && managedScreen
+                && packet.containerId() == openSyncId
+                && heldPackets.isEmpty() && !movingRisk
+                && grimPhase != GrimPhase.STOPPING
+                && grimPhase != GrimPhase.FLUSHING
+                && grimPhase != GrimPhase.CLOSING;
+    }
+
+    public int heldPacketCountForTest() {
+        return heldPackets.size();
+    }
+
+    public void onWorldChangeForTest(WorldChangeEvent event) {
+        onWorldChange(event);
     }
 
     private boolean isMovementAllowed(Screen screen) {

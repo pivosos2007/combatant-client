@@ -33,7 +33,7 @@ public final class AutoCrystalBaseEvaluator {
      * @return whether the position qualifies for further evaluation
      */
     public static boolean canEvaluateBaseAt(ClientLevel level, BlockPos pos) {
-        if (level == null || pos == null || !level.isInWorldBounds(pos) || !level.isInWorldBounds(pos.above())) {
+        if (!AutoCrystalInteractionUtil.usableCell(level, pos) || !AutoCrystalInteractionUtil.usableCell(level, pos.above())) {
             return false;
         }
 
@@ -71,7 +71,8 @@ public final class AutoCrystalBaseEvaluator {
             return null;
         }
 
-        BlockHitResult interactResult = AutoCrystalInteractionUtil.getObsidianInteractResult(level, player, pos, context.placeRange());
+        BlockHitResult interactResult = AutoCrystalInteractionUtil.getObsidianInteractResult(
+                level, player, pos, context.placeRange(), context.wallRange(), context.strictInteractions());
         if (interactResult == null) {
             return null;
         }
@@ -105,6 +106,14 @@ public final class AutoCrystalBaseEvaluator {
 
         /** Effective block interaction reach in blocks. */
         float placeRange();
+
+        default float wallRange() {
+            return 0.0f;
+        }
+
+        default boolean strictInteractions() {
+            return true;
+        }
 
         float maxSelfDamage();
 

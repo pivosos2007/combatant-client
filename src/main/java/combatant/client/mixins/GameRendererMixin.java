@@ -309,7 +309,8 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
 
     @Inject(method = "extract(Lnet/minecraft/client/DeltaTracker;Z)V", at = @At("TAIL"))
     private void combatant$endDeferred2DExtract(DeltaTracker tickCounter, boolean tick, CallbackInfo ci) {
-        if (!UiDeferredScheduler.hadHudExtractionThisFrame()) {
+        // Vanilla passes shouldRenderLevel to Gui.extractRenderState to admit HUD extraction.
+        if (UiDeferredScheduler.needsHudFallback(gameRenderState.shouldRenderLevel)) {
             combatant.client.render.engine.hud.HudRenderContributions.extractFallbackIfHudSkipped(minecraft, tickCounter);
         }
         UiDeferredScheduler.endExtractFrame();
@@ -916,7 +917,8 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
             bobHurt(cameraRenderState, matrices);
         }
 
-        boolean freecamEnabled = Modules.get(Freecam.class) != null && Modules.get(Freecam.class).isEnabled();
+        Freecam freecam = Modules.get(Freecam.class);
+        boolean freecamEnabled = freecam != null && freecam.isCameraActive();
         if (minecraft.options.bobView().get()
                 && !freecamEnabled
                 && (noRender == null || !noRender.off("view_bob"))) {
@@ -963,7 +965,7 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
             return;
         }
         Freecam fc = Modules.get(Freecam.class);
-        if (fc != null && fc.isEnabled() && !fc.renderHand()) {
+        if (fc != null && fc.isCameraActive() && !fc.renderHand()) {
             ci.cancel();
         }
     }
@@ -1092,7 +1094,7 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
             )
     )
     private void combatant$debug2dImmediateAfterGui(CallbackInfo ci) {
-        if (!UiDeferredScheduler.hadHudExtractionThisFrame()) {
+        if (UiDeferredScheduler.needsHudFallback(gameRenderState.shouldRenderLevel)) {
             combatant$drainAllHudLayers();
         }
         UiDeferredScheduler.drain(UiLayer.AFTER_VANILLA_GUI);
@@ -1117,7 +1119,7 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
     @Inject(method = "bobView", at = @At("HEAD"), cancellable = true)
     private void combatant$disableViewBobbing(CameraRenderState cameraRenderState, PoseStack matrices, CallbackInfo ci) {
         Freecam freecam = Modules.get(Freecam.class);
-        if (freecam != null && freecam.isEnabled()) {
+        if (freecam != null && freecam.isCameraActive()) {
             ci.cancel();
             return;
         }

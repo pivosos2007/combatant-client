@@ -12,8 +12,6 @@ import net.minecraft.client.CameraType;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.Mth;
-import net.minecraft.world.entity.Entity;
-import net.minecraft.world.level.Level;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.world.level.material.FogType;
 import net.minecraft.world.phys.Vec3;
@@ -44,10 +42,6 @@ public abstract class CameraMixin {
     @Shadow
     private boolean initialized;
     @Shadow
-    private Level level;
-    @Shadow
-    private Entity entity;
-    @Shadow
     private boolean detached;
 
     @Unique
@@ -76,7 +70,16 @@ public abstract class CameraMixin {
     private void combatant$freeLookCamera(float tickDelta, CallbackInfo ci) {
         FreeLook freeLook = Modules.get(FreeLook.class);
         Freecam freecam = Modules.get(Freecam.class);
-        if (freeLook == null || !freeLook.isCameraActive() || (freecam != null && freecam.isEnabled())) return;
+        if (freecam != null && freecam.isCameraActive()) {
+            // Only override the render transform. Vanilla still controls the real
+            // player, its movement reporting and the interaction ray.
+            this.detached = true;
+            this.setRotation(freecam.camYaw, freecam.camPitch);
+            this.setPosition(freecam.getCameraPos(tickDelta));
+            ci.cancel();
+            return;
+        }
+        if (freeLook == null || !freeLook.isCameraActive()) return;
 
         CameraType cameraType = Minecraft.getInstance().options.getCameraType();
         if (cameraType.isFirstPerson()) return;
@@ -198,53 +201,32 @@ public abstract class CameraMixin {
     protected abstract void combatant$prepareCullFrustum(Matrix4fc viewMatrix, Matrix4f projectionMatrix, Vec3 cameraPos);
 
     @Inject(method = "update", at = @At("TAIL"))
-    private void freecam$override(
-            DeltaTracker tickCounter,
-            CallbackInfo ci
-    ) {
+    private void combatant$applyCameraShake(DeltaTracker tickCounter, CallbackInfo ci) {
         Freecam fc = Modules.get(Freecam.class);
-        if (fc == null || !fc.isEnabled() || fc.camEntity == null) {
-            if (this.initialized) {
-                float yaw = 0, pitch = 0;
-                ExplosionWave wave = Modules.get(ExplosionWave.class);
-                if (wave != null && wave.isEnabled()) {
-                    ExplosionWave.Shake shake = wave.cameraShake();
-                    yaw += shake.yaw(); pitch += shake.pitch();
-                }
-                KillEffect kill = Modules.get(KillEffect.class);
-                if (kill != null && kill.isEnabled()) {
-                    yaw += kill.scanShakeYaw(); pitch += kill.scanShakePitch();
-                }
-                if (yaw != 0 || pitch != 0) {
-                    Camera camera = (Camera) (Object) this;
-                    this.setRotation(camera.yRot() + yaw, Mth.clamp(camera.xRot() + pitch, -90.0f, 90.0f));
-                    this.combatant$prepareCullFrustum(this.getViewRotationMatrix(new Matrix4f()),
-                            this.combatant$createProjectionMatrixForCulling(), camera.position());
-                }
-            }
-            return;
+        if (!this.initialized || (fc != null && fc.isCameraActive())) return;
+
+        float yaw = 0, pitch = 0;
+        ExplosionWave wave = Modules.get(ExplosionWave.class);
+        if (wave != null && wave.isEnabled()) {
+            ExplosionWave.Shake shake = wave.cameraShake();
+            yaw += shake.yaw(); pitch += shake.pitch();
         }
-
-        this.initialized = true;
-        if (Minecraft.getInstance().level != null) {
-            this.level = Minecraft.getInstance().level;
+        KillEffect kill = Modules.get(KillEffect.class);
+        if (kill != null && kill.isEnabled()) {
+            yaw += kill.scanShakeYaw(); pitch += kill.scanShakePitch();
         }
-        this.entity = fc.camEntity;
-
-        this.setRotation(fc.camYaw, fc.camPitch);
-
-        float tickDelta = tickCounter.getGameTimeDeltaPartialTick(true);
-        Vec3 p = fc.getCameraPos(tickDelta);
-        fc.syncCameraEntity(fc.camPos, fc.camPosPrev);
-
-        this.setPosition(p);
-        this.combatant$prepareCullFrustum(this.getViewRotationMatrix(new Matrix4f()), this.combatant$createProjectionMatrixForCulling(), p);
+        if (yaw != 0 || pitch != 0) {
+            Camera camera = (Camera) (Object) this;
+            this.setRotation(camera.yRot() + yaw, Mth.clamp(camera.xRot() + pitch, -90.0f, 90.0f));
+            this.combatant$prepareCullFrustum(this.getViewRotationMatrix(new Matrix4f()),
+                    this.combatant$createProjectionMatrixForCulling(), camera.position());
+        }
     }
 
     @Inject(method = "extractRenderState", at = @At("TAIL"))
     private void combatant$freecamExtractRenderState(CameraRenderState renderState, DeltaTracker deltaTracker, CallbackInfo ci) {
         Freecam fc = Modules.get(Freecam.class);
-        if (fc == null || !fc.isEnabled() || fc.camEntity == null) return;
+        if (fc == null || !fc.isCameraActive()) return;
 
         renderState.smartCull = false;
     }

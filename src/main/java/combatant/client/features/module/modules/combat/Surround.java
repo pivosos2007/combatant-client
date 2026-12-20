@@ -40,10 +40,10 @@ import net.minecraft.client.resources.language.I18n;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
+import net.minecraft.world.entity.MoverType;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.util.Util;
 
-import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -51,7 +51,7 @@ import java.util.Set;
 @ModuleInfo(
         id = "surround",
         displayName = "Surround",
-        aliases = {"FeetTrap", "ObsidianFeet", "SelfSurround"},
+        aliases = {"AutoSurround", "FeetTrap", "ObsidianFeet", "SelfSurround"},
         category = ModuleCategory.COMBAT,
         subcategory = ModuleSubcategory.PROTECT,
         description = "module.surround.description")
@@ -103,7 +103,8 @@ public final class Surround extends Module implements WorldRenderContributions.C
             placeWhileUsing::get
     );
     private final CrystalClearer crystalClearer = new CrystalClearer();
-    private final List<BlockPos> currentTargets = new ArrayList<>();
+    private List<BlockPos> currentTargets = List.of();
+    private Set<Pos> plannedFootprint = Set.of();
     private final PlacementPreviewRenderer placementPreview = new PlacementPreviewRenderer();
     /** Columns (x, z) the player stood over when the module came on; "disable on move" watches these. */
     private final Set<Long> homeColumns = new HashSet<>();
@@ -121,7 +122,7 @@ public final class Surround extends Module implements WorldRenderContributions.C
         lastNoBlocksWarningMs = 0L;
         rememberHome(player);
         placementPreview.reset();
-        blockPlacer.enable();
+        blockPlacer.enable(this::stillWanted);
         updateTargets();
         if (render.get()) placementPreview.tick(mc.level, currentTargets, previewBlockState(), lineColor.getArgb());
     }
@@ -129,8 +130,10 @@ public final class Surround extends Module implements WorldRenderContributions.C
     @Override
     public void onDisable() {
         blockPlacer.disable();
+        crystalClearer.reset();
         placementPreview.reset();
-        currentTargets.clear();
+        currentTargets = List.of();
+        plannedFootprint = Set.of();
         homeColumns.clear();
     }
 
@@ -154,38 +157,32 @@ public final class Surround extends Module implements WorldRenderContributions.C
             setEnabled(false);
             return;
         }
-        if (center.get() == CenterMode.MOTION) {
+        if (center.get() == CenterMode.MOTION && player.onGround() && !player.isPassenger()) {
             moveTowardCenter(player, 0.4D);
         }
 
         updateTargets();
-
-
         warnIfOutOfBlocks(player);
-        if (render.get()) placementPreview.tick(mc.level, currentTargets, previewBlockState(), lineColor.getArgb());
         blockPlacer.tick();
         if (render.get()) placementPreview.tick(mc.level, currentTargets, previewBlockState(), lineColor.getArgb());
 
-        if (autoDisable.get() && currentTargets.isEmpty()) {
+        if (autoDisable.get() && blockPlacer.isDone()) {
             setEnabled(false);
         }
     }
 
-    /**
-     * Breaks crystals standing in a wall cell from the start-of-tick hook. {@code onTick} runs after the movement
-     * packet, so the attack went out behind that tick's flying packet and Grim's Post check flagged it.
-     */
+    /** Only clear crystals still blocking the current shell. */
     @EventHandler
     private void onGameTick(GameTickEvent event) {
         if (!isEnabled() || !attackCrystals.get()) return;
         LocalPlayer player = mc.player;
-        if (player == null || mc.level == null) return;
+        if (player == null || mc.level == null || !sameFootprint(player)) return;
         crystalClearer.clear(mc, player, currentTargets, range.get(), crystalDelay.get());
     }
 
     private void applyCentering(LocalPlayer player) {
         CenterMode cm = center.get();
-        if (cm == CenterMode.NONE) return;
+        if (cm == CenterMode.NONE || player.isPassenger() || !player.onGround()) return;
 
         double x = Math.floor(player.getX()) + 0.5D;
         double z = Math.floor(player.getZ()) + 0.5D;
@@ -195,13 +192,10 @@ public final class Surround extends Module implements WorldRenderContributions.C
             return;
         }
 
-        player.setPos(x, player.getY(), z);
+        // Apply collision resolution and leave position synchronization to normal player movement.
+        player.move(MoverType.SELF, new Vec3(x - player.getX(), 0, z - player.getZ()));
         if (cm == CenterMode.STRICT_TELEPORT) {
             player.setDeltaMovement(0.0D, player.getDeltaMovement().y, 0.0D);
-        }
-        if (player.connection != null) {
-            player.connection.send(new ServerboundMovePlayerPacket.Pos(
-                    x, player.getY(), z, player.onGround(), player.horizontalCollision));
         }
     }
 
@@ -243,7 +237,8 @@ public final class Surround extends Module implements WorldRenderContributions.C
     private void updateTargets() {
         LocalPlayer player = mc.player;
         if (player == null || mc.level == null) {
-            currentTargets.clear();
+            currentTargets = List.of();
+            plannedFootprint = Set.of();
             blockPlacer.clear();
             return;
         }
@@ -253,16 +248,24 @@ public final class Surround extends Module implements WorldRenderContributions.C
         boolean head = currentMode == Mode.ANTI_FACE_PLACE || currentMode == Mode.FULL_BOX;
         boolean roof = currentMode == Mode.COVER || currentMode == Mode.FULL_BOX;
 
-        Set<Pos> footprint = ShellBlocks.footprint(player, dynamicHitbox.get());
-        List<BlockPos> needed = ShellBlocks.toBlockPos(SurroundPlanner.order(
-                SurroundPlanner.shell(footprint, floor, head, roof),
+        plannedFootprint = ShellBlocks.footprint(player, dynamicHitbox.get());
+        currentTargets = ShellBlocks.toBlockPos(SurroundPlanner.order(
+                SurroundPlanner.shell(plannedFootprint, floor, head, roof),
                 ShellBlocks.replaceable(mc.level),
-                SurroundPlanner.bodyCells(footprint),
+                SurroundPlanner.bodyCells(plannedFootprint),
                 support.get()));
+        blockPlacer.update(currentTargets);
+    }
 
-        currentTargets.clear();
-        currentTargets.addAll(needed);
-        blockPlacer.update(needed);
+    private boolean stillWanted(BlockPos pos) {
+        LocalPlayer player = mc.player;
+        return player != null && sameFootprint(player) && (placeWhileUsing.get() || !player.isUsingItem())
+                && (!disableInAir.get() || player.onGround())
+                && (!disableOnJump.get() || (!mc.options.keyJump.isDown() && player.getDeltaMovement().y <= 0.15D));
+    }
+
+    private boolean sameFootprint(LocalPlayer player) {
+        return plannedFootprint.equals(ShellBlocks.footprint(player, dynamicHitbox.get()));
     }
 
     private PlacementSlot findPlacementSlot(BlockPos ignored) {

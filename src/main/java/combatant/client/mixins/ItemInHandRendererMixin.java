@@ -22,6 +22,8 @@ import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.SwingAnimationType;
 import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -62,6 +64,15 @@ public abstract class ItemInHandRendererMixin {
         throw new AssertionError();
     }
 
+    @Unique
+    private float combatant$tickDelta;
+
+    @Unique
+    private LivingEntity.SwingDescription combatant$currentSwing;
+
+    @Unique
+    private float combatant$emptyHandSwingProgress;
+
     @Inject(
             method = "submitArmWithItem",
             at = @At("HEAD"),
@@ -81,8 +92,10 @@ public abstract class ItemInHandRendererMixin {
             int light,
             CallbackInfo ci
     ) {
-        AbstractClientPlayer player = Minecraft.getInstance().player;
         if (playerRenderState.avatarRenderState == null) return;
+        combatant$tickDelta = tickDelta;
+        combatant$currentSwing = playerRenderState.avatarRenderState.currentSwing;
+        AbstractClientPlayer player = Minecraft.getInstance().player;
         ViewModel viewModel = Modules.get(ViewModel.class);
         if (viewModel == null || !viewModel.isActiveForHandRender()) return;
         if (player == null) {
@@ -247,6 +260,62 @@ public abstract class ItemInHandRendererMixin {
     }
 
     @ModifyVariable(
+            method = "renderPlayerArm",
+            at = @At("HEAD"),
+            argsOnly = true,
+            index = 5
+    )
+    private float combatant$captureEmptyHandSwing(float swingProgress) {
+        ViewModel viewModel = Modules.get(ViewModel.class);
+        if (viewModel == null || !viewModel.isBasicModeActive()
+                || viewModel.mc == null || viewModel.mc.player == null
+                || !viewModel.shouldSwing(ItemStack.EMPTY)
+                || viewModel.shouldBypassRotationTransform(ItemStack.EMPTY)) {
+            combatant$emptyHandSwingProgress = 0.0f;
+            return swingProgress;
+        }
+        combatant$emptyHandSwingProgress = swingProgress;
+        return 0.0f;
+    }
+
+    @Inject(
+            method = "renderPlayerArm",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lcom/mojang/blaze3d/vertex/PoseStack;translate(FFF)V",
+                    ordinal = 0,
+                    shift = At.Shift.AFTER
+            )
+    )
+    private void combatant$applyEmptyHandPose(
+            PoseStack matrices,
+            SubmitNodeCollector queue,
+            int light,
+            float equipProgress,
+            float swingProgress,
+            HumanoidArm arm,
+            PlayerRenderState playerRenderState,
+            CallbackInfo ci
+    ) {
+        ViewModel viewModel = Modules.get(ViewModel.class);
+        if (viewModel == null || !viewModel.isBasicModeActive()
+                || viewModel.mc == null || viewModel.mc.player == null
+                || !viewModel.shouldSwing(ItemStack.EMPTY)
+                || viewModel.shouldBypassRotationTransform(ItemStack.EMPTY)) {
+            return;
+        }
+        var player = viewModel.mc.player;
+        InteractionHand hand = arm == player.getMainArm() ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND;
+        LivingEntity.SwingDescription stateSwing = playerRenderState != null && playerRenderState.avatarRenderState != null
+                ? playerRenderState.avatarRenderState.currentSwing
+                : null;
+        LivingEntity.SwingDescription active = stateSwing != null && stateSwing.hand() == hand
+                ? stateSwing
+                : combatant$activeSwing(player, hand);
+        viewModel.applyHeldPose(active, combatant$emptyHandSwingProgress, combatant$tickDelta, matrices, arm);
+    }
+
+    @ModifyVariable(
             method = "submitArmWithItem",
             at = @At("HEAD"),
             argsOnly = true,
@@ -298,6 +367,40 @@ public abstract class ItemInHandRendererMixin {
         viewModel.applyMini(ms, stack);
     }
 
+    @Unique
+    private LivingEntity.SwingDescription combatant$activeSwing(AbstractClientPlayer player, InteractionHand hand) {
+        LivingEntity.SwingDescription swing = combatant$currentSwing != null
+                ? combatant$currentSwing
+                : player.getCurrentSwing();
+        return swing != null && swing.hand() == hand ? swing : null;
+    }
+
+    // The ordinary held-item branch reads currentSwing after the equip transform, even at rest.
+    // Handle it here instead of switching back to vanilla whenever swingArm is skipped.
+    @ModifyExpressionValue(method = "submitArmWithItem", at = @At(value = "FIELD",
+            target = "Lnet/minecraft/client/renderer/entity/state/AvatarRenderState;currentSwing:Lnet/minecraft/world/entity/LivingEntity$SwingDescription;"))
+    private LivingEntity.SwingDescription combatant$heldPose(
+            LivingEntity.SwingDescription swing,
+            @Local(argsOnly = true) InteractionHand hand,
+            @Local(argsOnly = true) ItemStack stack,
+            @Local(argsOnly = true) PoseStack matrices,
+            @Local(argsOnly = true, index = 3) float tickDelta,
+            @Local(argsOnly = true, index = 6) float progress) {
+        ViewModel viewModel = Modules.get(ViewModel.class);
+        if (viewModel == null || viewModel.mc == null || viewModel.mc.player == null
+                || !viewModel.shouldSwing(stack)
+                || viewModel.shouldBypassRotationTransform(stack)) return swing;
+
+        boolean active = swing != null && swing.hand() == hand;
+        if ((active ? swing.animation() : stack.getAttackAnimation()).type() != SwingAnimationType.WHACK) {
+            return swing;
+        }
+        HumanoidArm main = viewModel.mc.player.getMainArm();
+        HumanoidArm arm = hand == InteractionHand.MAIN_HAND ? main : main.getOpposite();
+        viewModel.applyHeldPose(active ? swing : null, progress, tickDelta, matrices, arm);
+        return null;
+    }
+
     @Inject(
             method = "swingArm",
             at = @At("HEAD"),
@@ -318,7 +421,7 @@ public abstract class ItemInHandRendererMixin {
             return;
         }
 
-        if (!viewModel.isBasicModeActive() || viewModel.mc.player == null) return;
+        if (!viewModel.isBasicModeActive() || viewModel.mc == null || viewModel.mc.player == null) return;
 
         var player = viewModel.mc.player;
         ItemStack stack = arm == player.getMainArm() ? player.getMainHandItem() : player.getOffhandItem();
@@ -331,7 +434,8 @@ public abstract class ItemInHandRendererMixin {
         // Cancel vanilla swing entirely
         ci.cancel();
 
-        viewModel.applySwingAnimation(swingProgress, ms, arm, stack);
+        InteractionHand hand = arm == player.getMainArm() ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND;
+        viewModel.applyHeldPose(combatant$activeSwing(player, hand), swingProgress, combatant$tickDelta, ms, arm);
     }
 }
 

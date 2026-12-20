@@ -10,13 +10,13 @@ package combatant.client.features.module.modules.combat;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
-import combatant.client.events.impl.RotationUpdateEvent;
+import combatant.client.events.impl.GameTickEvent;
+import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.input.CombatantInput;
-import combatant.client.input.InputScope;
+import combatant.client.input.minecraft.MinecraftInputAdapter;
 import combatant.client.util.player.inventory.InventorySwap;
 import combatant.client.util.player.inventory.SlotResult;
 import combatant.client.util.screen.ClientScreen;
@@ -27,8 +27,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
 /**
- * Holding right click with a weapon raises a hotbar shield: the shield slot is selected and the use key is
- * held for as long as the physical button is down, then the weapon slot is restored.
+ * Selects a hotbar shield while the player's Use binding is held, then restores the weapon slot.
  */
 @ModuleInfo(
         id = "rightclickshield",
@@ -44,7 +43,7 @@ public final class RightClickShield extends Module {
     private final EnumValue<WeaponType> weaponType = enumSetting("rightClickShieldWeapon", "weapon_type", WeaponType.BOTH, WeaponType.values());
     private final NumberValue<Integer> delayMs = num("rightClickShieldDelay", "delay_ms", 0, 0, 200);
 
-    private boolean active;
+    private LocalPlayer owner;
     private int previousSlot = -1;
     private int shieldSlot = -1;
     private long pressedSince;
@@ -57,37 +56,32 @@ public final class RightClickShield extends Module {
     @Override
     public void onDisable() {
         deactivate();
-        pressedSince = 0L;
     }
 
     @EventHandler
-    private void onRotationUpdate(RotationUpdateEvent event) {
-        if (event.getType() != RotationUpdateEvent.Type.PRE || !isEnabled()) return;
+    private void onWorldChange(WorldChangeEvent event) {
+        deactivate();
+    }
 
+    @EventHandler
+    private void onGameTick(GameTickEvent event) {
         LocalPlayer player = mc.player;
-        if (player == null || mc.level == null || mc.options == null || ClientScreen.current(mc) != null) {
+        if (player == null || mc.level == null || mc.options == null || ClientScreen.current(mc) != null
+                || !mc.isWindowActive() || !player.isAlive() || player.isSpectator()
+                || !mc.options.keyUse.isDown() || !MinecraftInputAdapter.isPressed(mc.options.keyUse)
+                || player.getOffhandItem().is(Items.SHIELD)) {
             deactivate();
-            pressedSince = 0L;
             return;
         }
 
-        boolean physical = CombatantInput.bindings().isChordHeld("MOUSE_RIGHT", InputScope.GAME);
-        if (!physical || player.getOffhandItem().is(Items.SHIELD)) {
-            deactivate();
-            pressedSince = 0L;
+        // The physical Use binding belongs to vanilla. Only the slot selection belongs to us.
+        if (owner != null) {
+            if (owner != player || InventorySwap.INSTANCE.clientSelectedSlot() != shieldSlot
+                    || !player.getMainHandItem().is(Items.SHIELD)) deactivate();
             return;
         }
 
-        if (active) {
-            if (!player.getMainHandItem().is(Items.SHIELD)) {
-                deactivate();
-                return;
-            }
-            mc.options.keyUse.setDown(true);
-            return;
-        }
-
-        if (!matchesWeapon(player.getMainHandItem())) {
+        if (player.isUsingItem() || !matchesWeapon(player.getMainHandItem())) {
             pressedSince = 0L;
             return;
         }
@@ -112,30 +106,26 @@ public final class RightClickShield extends Module {
             resetState();
             return;
         }
-        active = true;
+        owner = player;
         pressedSince = 0L;
-        mc.options.keyUse.setDown(true);
     }
 
     private boolean matchesWeapon(ItemStack stack) {
         if (stack.isEmpty()) return false;
-        boolean sword = stack.is(ItemTags.SWORDS);
-        boolean axe = stack.is(ItemTags.AXES);
         return switch (weaponType.get()) {
-            case SWORDS -> sword;
-            case AXES -> axe;
-            case BOTH -> sword || axe;
-            case ALL_WEAPONS -> sword || axe || stack.is(Items.MACE) || stack.is(Items.TRIDENT);
+            case SWORDS -> stack.is(ItemTags.SWORDS);
+            case AXES -> stack.is(ItemTags.AXES);
+            case BOTH -> stack.is(ItemTags.SWORDS) || stack.is(ItemTags.AXES);
+            case ALL_WEAPONS -> isWeapon(stack);
         };
     }
 
+    static boolean isWeapon(ItemStack stack) {
+        return stack.is(ItemTags.SWORDS) || stack.is(ItemTags.AXES) || stack.is(Items.MACE) || stack.is(Items.TRIDENT);
+    }
+
     private void deactivate() {
-        if (!active) {
-            resetState();
-            return;
-        }
-        if (mc.options != null) mc.options.keyUse.setDown(false);
-        if (mc.player != null && previousSlot >= 0
+        if (owner != null && owner == mc.player && owner.level() == mc.level && previousSlot >= 0
                 && InventorySwap.INSTANCE.clientSelectedSlot() == shieldSlot) {
             InventorySwap.INSTANCE.restoreHotbar(previousSlot);
         }
@@ -143,7 +133,8 @@ public final class RightClickShield extends Module {
     }
 
     private void resetState() {
-        active = false;
+        owner = null;
+        pressedSince = 0L;
         previousSlot = -1;
         shieldSlot = -1;
     }

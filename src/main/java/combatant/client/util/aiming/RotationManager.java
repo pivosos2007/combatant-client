@@ -73,7 +73,8 @@ public final class RotationManager {
     }
 
     public static LocalPlayer player() {
-        return Minecraft.getInstance().player;
+        Minecraft client = Minecraft.getInstance();
+        return client == null ? null : client.player;
     }
 
     public static Rotation getPlayerLastRotation() {

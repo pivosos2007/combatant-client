@@ -349,17 +349,14 @@ public enum ConfigSerializer {
     private static void loadModule(ConfigObject obj) {
         try {
             Path path = moduleFile(obj);
-            String txt = readConfigText(path, JSON_VALIDATOR);
-            if (txt == null) {
+            JsonObject root = readJsonObject(path);
+            if (root == null) {
                 DebugLog.config("Config defaults created: %s", path.toAbsolutePath());
                 save(obj);
                 return;
             }
 
             DebugLog.config("Config loading: %s", path.toAbsolutePath());
-
-            JsonElement parsed = GSON.fromJson(txt, JsonElement.class);
-            if (!(parsed instanceof JsonObject root)) return;
 
             Module module = (Module) obj;
 
@@ -415,8 +412,8 @@ public enum ConfigSerializer {
     private static void loadJson(ConfigObject obj) {
         try {
             Path path = jsonFile(obj);
-            String txt = readConfigText(path, JSON_VALIDATOR);
-            if (txt == null) {
+            JsonObject root = readJsonObject(path);
+            if (root == null) {
                 if (loadLegacySubsystem(obj)) {
                     DebugLog.config("Config migrated to subsystem: %s", path.toAbsolutePath());
                     save(obj);
@@ -428,9 +425,6 @@ public enum ConfigSerializer {
             }
 
             DebugLog.config("Config loading: %s", path.toAbsolutePath());
-
-            JsonElement parsed = GSON.fromJson(txt, JsonElement.class);
-            if (!(parsed instanceof JsonObject root)) return;
 
             ApplyOutcome outcome = applyJsonObjectOutcome(obj, root, path);
             if (outcome.shouldScheduleSave()) {
@@ -838,7 +832,24 @@ public enum ConfigSerializer {
 
     //   Recovering read / unknown-field helpers
 
-    private static final AtomicFileStore.Validator JSON_VALIDATOR = bytes -> ConfigDocument.parseObject(bytes) != null;
+    static JsonObject readJsonObject(Path path) {
+        // Reuse the validated tree on the common path. Recovery can validate multiple files.
+        class Reader implements AtomicFileStore.Validator {
+            JsonObject root;
+
+            @Override
+            public boolean isValid(byte[] bytes) {
+                root = ConfigDocument.parseObject(bytes);
+                return root != null;
+            }
+        }
+        Reader reader = new Reader();
+        AtomicFileStore.ReadResult result = AtomicFileStore.readRecovering(path, reader);
+        if (!result.found()) return null;
+        return result.origin() == AtomicFileStore.Origin.PRIMARY
+                ? reader.root : ConfigDocument.parseObject(result.bytes());
+    }
+
     private static final AtomicFileStore.Validator ANY_JSON_VALIDATOR = bytes -> {
         if (bytes == null || bytes.length == 0) return false;
         try {

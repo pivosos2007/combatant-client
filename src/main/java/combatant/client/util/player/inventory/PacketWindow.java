@@ -10,9 +10,11 @@ package combatant.client.util.player.inventory;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.GameTickEvent;
 import combatant.client.events.impl.PacketEvent;
+import combatant.client.events.impl.WorldChangeEvent;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.protocol.game.ClientboundLoginPacket;
+import net.minecraft.network.protocol.game.ClientboundRespawnPacket;
 import net.minecraft.network.protocol.game.ServerboundAttackPacket;
 import net.minecraft.network.protocol.game.ServerboundClientTickEndPacket;
 import net.minecraft.network.protocol.game.ServerboundInteractPacket;
@@ -85,7 +87,7 @@ public final class PacketWindow {
 
     /** Same-window ordering of a non-slot action. Held-slot changes are gated by {@link #slotChangeAllowed()}. */
     public boolean actionAllowed(InventoryActionKind kind) {
-        LocalPlayer player = mc.player;
+        LocalPlayer player = mc != null ? mc.player : null;
         if (player == null) return false;
         return actionAllowed(kind, player.isUsingItem());
     }
@@ -103,7 +105,7 @@ public final class PacketWindow {
 
     /** Window click / close gate: the server must see a stationary, non-sneaking, non-sprinting, non-using player. */
     public boolean windowClickAllowed(boolean movementLocked) {
-        LocalPlayer player = mc.player;
+        LocalPlayer player = mc != null ? mc.player : null;
         if (player == null) return false;
         if (player.isUsingItem()) return false;
         Input input = player.input != null ? player.input.keyPresses : null;
@@ -263,8 +265,15 @@ public final class PacketWindow {
 
     @EventHandler
     private void onPacketReceive(PacketEvent.Receive event) {
-        if (event.getPacket() instanceof ClientboundLoginPacket) {
-            mc.execute(this::reset);
+        Object packet = event.getPacket();
+        if (packet instanceof ClientboundLoginPacket || packet instanceof ClientboundRespawnPacket) {
+            if (mc != null && !mc.isSameThread()) mc.execute(this::reset);
+            else reset();
         }
+    }
+
+    @EventHandler(priority = Integer.MAX_VALUE)
+    private void onWorldChange(WorldChangeEvent event) {
+        reset();
     }
 }

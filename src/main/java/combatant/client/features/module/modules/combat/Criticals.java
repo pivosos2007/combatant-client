@@ -11,6 +11,8 @@ import combatant.client.config.CommonSetting;
 import java.util.List;
 
 import combatant.client.util.combat.AttackUtil;
+import combatant.client.util.combat.CombatAttackPlanner;
+import combatant.client.util.combat.LethalStrikeCalculator;
 import combatant.client.util.combat.SprintController;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
@@ -20,6 +22,8 @@ import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.vehicle.boat.Boat;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -60,6 +64,7 @@ import java.util.Map;
 public final class Criticals extends Module {
 
     private static final float VANILLA_JUMP_MOTION = 0.42f;
+    private static final double GRIM_MICRO_FALL_OFFSET = -1.0E-6;
     private static final int JUMP_CRIT_LEAD_TICKS = 4;
     private static final int VULCAN_297_JUMP_RECOVERY_TICKS = 8;
     private static final int VULCAN_297_LANDING_RECOVERY_TICKS = 2;
@@ -89,7 +94,7 @@ public final class Criticals extends Module {
                     0.42f
             ), () -> mode.get() == Mode.JUMP);
     @CommonSetting({"combat.range", "target_range", "range"}) private final NumberValue<Float> jumpRange =
-            visibleWhen(num("jump_range", "range", 4.0f, 1.0f, 6.0f), () -> mode.get() == Mode.JUMP || mode.get() == Mode.NO_GROUND || usesSprintStopTargeting());
+            visibleWhen(num("jump_range", "range", 4.0f, 1.0f, 6.0f), () -> mode.get() == Mode.JUMP || mode.get() == Mode.NO_GROUND || mode.get() == Mode.GRIM_CATLEAN || usesSprintStopTargeting());
     private final BooleanValue optimizeForCooldown =
             visibleWhen(bool(
                     "optimize_for_cooldown",
@@ -102,7 +107,15 @@ public final class Criticals extends Module {
                     "can_be_seen",
                     true
             ), () -> mode.get() == Mode.JUMP || mode.get() == Mode.TIMER
-                    || mode.get() == Mode.NO_GROUND || usesSprintStopTargeting());
+                    || mode.get() == Mode.NO_GROUND || mode.get() == Mode.GRIM_CATLEAN || usesSprintStopTargeting());
+    private final BooleanValue catleanAirPacket =
+            visibleWhen(bool("criticals_catlean_air_packet", "catlean_air_packet", true), () -> mode.get() == Mode.GRIM_CATLEAN);
+    private final BooleanValue catleanSmartWait =
+            visibleWhen(bool("criticals_catlean_smart_wait", "catlean_smart_wait", true), () -> mode.get() == Mode.GRIM_CATLEAN);
+    private final NumberValue<Integer> catleanMaxWaitTicks =
+            visibleWhen(num("criticals_catlean_max_wait_ticks", "catlean_max_wait_ticks", 6, 1, 12), () -> mode.get() == Mode.GRIM_CATLEAN);
+    private final BooleanValue catleanAutoJump =
+            visibleWhen(bool("criticals_catlean_auto_jump", "catlean_auto_jump", false), () -> mode.get() == Mode.GRIM_CATLEAN);
     private final EnumValue<PacketMode> packetMode =
             visibleWhen(enumMode(
                     "packet_mode",
@@ -153,6 +166,10 @@ public final class Criticals extends Module {
     private int lineOfSightAge = -1;
     private int lineOfSightTargetId = Integer.MIN_VALUE;
     private boolean lineOfSightResult;
+    private int catleanWaitTicks;
+    private int catleanWaitTargetId = Integer.MIN_VALUE;
+    private int catleanLastWaitTick = Integer.MIN_VALUE;
+    private boolean catleanLastWaitReleased;
 
     @Override
     public void onEnable() {
@@ -160,6 +177,7 @@ public final class Criticals extends Module {
         adjustNextJump = false;
         lastJumpInputAge = -1;
         resetVulcan297State();
+        resetCatleanWaitState();
         resetPreparedAttack();
         TimerController.clear(Criticals.class);
     }
@@ -170,6 +188,7 @@ public final class Criticals extends Module {
         adjustNextJump = false;
         lastJumpInputAge = -1;
         resetVulcan297State();
+        resetCatleanWaitState();
         resetPreparedAttack();
         TimerController.clear(Criticals.class);
     }
@@ -204,13 +223,21 @@ public final class Criticals extends Module {
         }
 
         updateVulcan297State(currentPlayer());
+        if (getMode() != Mode.GRIM_CATLEAN) {
+            resetCatleanWaitState();
+        } else {
+            LocalPlayer player = currentPlayer();
+            if (player == null || !player.isAlive()) {
+                resetCatleanWaitState();
+            }
+        }
     }
 
     @EventHandler
     private void onMovementInput(MovementInputEvent event) {
         if (!isEnabled()) return;
         Mode active = getMode();
-        if (active != Mode.JUMP && active != Mode.TIMER && active != Mode.NO_GROUND) return;
+        if (active != Mode.JUMP && active != Mode.TIMER && active != Mode.NO_GROUND && active != Mode.GRIM_CATLEAN) return;
 
         LocalPlayer player = currentPlayer();
         if (player == null) return;
@@ -224,7 +251,8 @@ public final class Criticals extends Module {
         }
 
         if (player.onGround() && !event.isJump() && target != null
-                && shouldAutoPrepareNaturalCrit(target, range)) {
+                && shouldAutoPrepareNaturalCrit(target, range)
+                && (active != Mode.GRIM_CATLEAN || catleanAutoJump.get())) {
             event.setJump(true);
             if (active == Mode.JUMP) adjustNextJump = true;
         }
@@ -278,12 +306,13 @@ public final class Criticals extends Module {
             case IGNORE -> true;
             case SMART -> switch (getMode()) {
                 case PACKET, VULCAN_297 -> canDoModeCriticalHit(ignoreSprint);
-                case JUMP, TIMER, NO_GROUND -> !shouldWaitForCrit(target, true);
+                case JUMP, TIMER, NO_GROUND, GRIM_CATLEAN -> !shouldWaitForCrit(target, true);
                 case OFF -> true;
             };
             case ALWAYS -> switch (getMode()) {
                 case PACKET, VULCAN_297 -> canDoModeCriticalHit(ignoreSprint);
                 case JUMP, TIMER, NO_GROUND -> wouldDoCriticalHit(ignoreSprint);
+                case GRIM_CATLEAN -> wouldDoCatleanCriticalHit(ignoreSprint);
                 case OFF -> true;
             };
         };
@@ -325,7 +354,8 @@ public final class Criticals extends Module {
         if (usesNaturalCriticalState() && getSelectionMode() != SelectionMode.IGNORE && canUseJumpCriticalState(target)) {
             if (player.onGround()) return false;
             if (player.getDeltaMovement().y > 0.0) return false;
-            if (clicker != null && !clicker.willClickAt(2) && player.fallDistance <= 0.0f) return false;
+            boolean catleanApex = getMode() == Mode.GRIM_CATLEAN && catleanAirPacket.get() && player.fallDistance == 0.0;
+            if (!catleanApex && clicker != null && !clicker.willClickAt(2) && player.fallDistance <= 0.0) return false;
         }
 
         return isCriticalHitInternal(target, ignoreEnabledState);
@@ -336,6 +366,27 @@ public final class Criticals extends Module {
                                            Entity target,
                                            SelectionMode selectionOverride,
                                            boolean ignoreSprintAfterReset) {
+        return canAttackForKillAura(clicker, target, selectionOverride, ignoreSprintAfterReset,
+                canPredictNaturalCrit(target), null, true);
+    }
+
+    public boolean shouldAttackForKillAura(ClickScheduler clicker,
+                                           Entity target,
+                                           SelectionMode selectionOverride,
+                                           boolean ignoreSprintAfterReset,
+                                           boolean canPlanNaturalCrit,
+                                           CombatAttackPlanner.Plan smartPlan) {
+        return canAttackForKillAura(clicker, target, selectionOverride, ignoreSprintAfterReset,
+                canPlanNaturalCrit, smartPlan, true);
+    }
+
+    public boolean canAttackForKillAura(ClickScheduler clicker,
+                                        Entity target,
+                                        SelectionMode selectionOverride,
+                                        boolean ignoreSprintAfterReset,
+                                        boolean canPlanNaturalCrit,
+                                        CombatAttackPlanner.Plan smartPlan,
+                                        boolean advanceWaitState) {
         if (!isEnabled()) return true;
         if (target == null) return false;
         LocalPlayer player = currentPlayer();
@@ -343,10 +394,20 @@ public final class Criticals extends Module {
 
         SelectionMode selection = selectionOverride != null ? selectionOverride : selectionMode.get();
         if (selection == SelectionMode.IGNORE) {
+            if (advanceWaitState) resetCatleanWaitState();
             return true;
         }
 
         boolean ignoreSprint = ignoreSprintAfterReset || shouldAttemptCritWhileSprinting();
+        if (getMode() == Mode.GRIM_CATLEAN) {
+            return evaluateGrimCatleanKillAuraStrike(
+                    player, target, selection, ignoreSprint, canPlanNaturalCrit, smartPlan, advanceWaitState);
+        }
+
+        if (selection == SelectionMode.SMART && canPlanNaturalCrit && smartPlan != null) {
+            return smartPlan.attackNow();
+        }
+
         if (canUseKillAuraJumpCriticalState(target)) {
             if (selection == SelectionMode.ALWAYS) return isNaturalCriticalReady(ignoreSprint);
             if (selection == SelectionMode.SMART) {
@@ -373,7 +434,31 @@ public final class Criticals extends Module {
     }
 
     public boolean usesNaturalKillAuraCrit() {
-        return !isEnabled() || usesNaturalCriticalState();
+        if (!isEnabled()) return true;
+        if (getMode() == Mode.GRIM_CATLEAN) {
+            return catleanSmartWait.get();
+        }
+        return usesNaturalCriticalState();
+    }
+
+    public boolean requestsAutoJump() {
+        return isEnabled() && getMode() == Mode.GRIM_CATLEAN && catleanAutoJump.get();
+    }
+
+    public boolean usesApexAirPacketCrit() {
+        return isEnabled() && getMode() == Mode.GRIM_CATLEAN && catleanAirPacket.get();
+    }
+
+    public boolean isWaitingForKillAuraCrit(Entity target) {
+        if (!isEnabled() || getMode() != Mode.GRIM_CATLEAN || !catleanSmartWait.get() || target == null) {
+            return false;
+        }
+        LocalPlayer player = currentPlayer();
+        if (player == null) return false;
+        return catleanWaitTargetId == target.getId()
+                && catleanWaitTicks > 0
+                && !catleanLastWaitReleased
+                && player.tickCount - catleanLastWaitTick <= 1;
     }
 
     public boolean canPredictNaturalCrit(Entity target) {
@@ -412,15 +497,22 @@ public final class Criticals extends Module {
         if (isAttackAlreadyPrepared(player, target)) return;
         markAttackPrepared(player, target);
 
-        if (stopSprintingMode.get() == StopSprintingMode.ON_ATTACK
+        boolean stoppedAttackSprint = stopSprintingMode.get() == StopSprintingMode.ON_ATTACK
                 && whenSprinting.get()
                 && getSelectionMode() != SelectionMode.IGNORE
-                && canAttemptCriticalAttack(target)) {
+                && canAttemptCriticalAttack(target);
+        if (stoppedAttackSprint) {
             AttackUtil.sendStopSprinting(mc, player);
         }
 
-        if (getMode() == Mode.PACKET && canDoCriticalHit(true, shouldAttemptCritWhileSprinting())) {
+        boolean ignoreSprintInAttack = stoppedAttackSprint
+                || shouldAttemptCritWhileSprinting()
+                || !SprintController.INSTANCE.isWireServerSprinting();
+        if (getMode() == Mode.PACKET && canDoCriticalHit(true, ignoreSprintInAttack)) {
             performPacketCritical(mc, player, target);
+        } else if (getMode() == Mode.GRIM_CATLEAN && catleanAirPacket.get()
+                && canDoCriticalHit(false, ignoreSprintInAttack)) {
+            sendGrimAirborneMicroFall(mc, player);
         } else if (getMode() == Mode.VULCAN_297
                 && canPerformVulcan297Critical(player)) {
             if (!canDoCriticalHit(true, true)) return;
@@ -522,7 +614,14 @@ public final class Criticals extends Module {
 
     private boolean canDoModeCriticalHit(boolean ignoreSprint) {
         if (!canDoCriticalHit(true, ignoreSprint)) return false;
-        return getMode() != Mode.VULCAN_297 || canPerformVulcan297Critical(currentPlayer());
+        if (getMode() == Mode.VULCAN_297) {
+            return canPerformVulcan297Critical(currentPlayer());
+        }
+        if (getMode() == Mode.PACKET && packetMode.get() == PacketMode.GRIM) {
+            LocalPlayer player = currentPlayer();
+            return isNaturalCriticalReady(ignoreSprint) || isCatleanApexReady(player, ignoreSprint);
+        }
+        return true;
     }
 
     public boolean wouldDoCriticalHit(boolean ignoreSprint) {
@@ -532,6 +631,11 @@ public final class Criticals extends Module {
         return isNaturalCriticalReady(ignoreSprint);
     }
 
+    private boolean wouldDoCatleanCriticalHit(boolean ignoreSprint) {
+        return isNaturalCriticalReady(ignoreSprint)
+                || (catleanAirPacket.get() && isCatleanApexReady(currentPlayer(), ignoreSprint));
+    }
+
     private boolean isNaturalCriticalReady(boolean ignoreSprint) {
         LocalPlayer player = currentPlayer();
         if (player == null) return false;
@@ -539,6 +643,12 @@ public final class Criticals extends Module {
         return canDoCriticalHit(false, ignoreSprint)
                 && player.fallDistance > 0.0f
                 && player.getDeltaMovement().y <= 0.0;
+    }
+
+    private boolean isCatleanApexReady(LocalPlayer player, boolean ignoreSprint) {
+        if (!canPerformGrimAirbornePacket(player)) return false;
+        return AttackPressing.isChargedAt(player, 0)
+                && (ignoreSprint || !player.isSprinting() || !SprintController.INSTANCE.isWireServerSprinting());
     }
 
     private boolean shouldHoldKillAuraForNaturalCrit(LocalPlayer player, boolean ignoreSprint) {
@@ -561,6 +671,11 @@ public final class Criticals extends Module {
         if (player.fallDistance > 0.0f) return false;
         float range = naturalCriticalRange();
         if (player.distanceToSqr(target) > range * range) return false;
+
+        if (getMode() == Mode.GRIM_CATLEAN) {
+            if (!catleanSmartWait.get()) return false;
+            if (catleanAirPacket.get() && player.getDeltaMovement().y <= 0.0) return false;
+        }
 
         return player.getDeltaMovement().y > 0.0
                 && AttackPressing.isChargedAt(player, 0);
@@ -604,7 +719,10 @@ public final class Criticals extends Module {
     }
 
     private boolean usesNaturalCriticalState() {
-        return getMode() == Mode.JUMP || getMode() == Mode.TIMER || getMode() == Mode.NO_GROUND;
+        return getMode() == Mode.JUMP
+                || getMode() == Mode.TIMER
+                || getMode() == Mode.NO_GROUND
+                || getMode() == Mode.GRIM_CATLEAN;
     }
 
     private boolean shouldForceJumpCrit(Entity target) {
@@ -626,8 +744,11 @@ public final class Criticals extends Module {
         if (target == null) return false;
         boolean ignoreSprint = shouldAttemptCritWhileSprinting();
         return switch (getMode()) {
-            case PACKET, VULCAN_297 -> canDoCriticalHit(true, ignoreSprint);
-            case JUMP, TIMER, NO_GROUND -> getTargetInRange(naturalCriticalRange()) != null;
+            case PACKET -> packetMode.get() == PacketMode.GRIM
+                    ? canDoModeCriticalHit(ignoreSprint)
+                    : canDoCriticalHit(true, ignoreSprint);
+            case VULCAN_297 -> canDoCriticalHit(true, ignoreSprint);
+            case JUMP, TIMER, NO_GROUND, GRIM_CATLEAN -> getTargetInRange(naturalCriticalRange()) != null;
             case OFF -> false;
         };
     }
@@ -705,8 +826,7 @@ public final class Criticals extends Module {
                 sendCriticalPacket(player, 0.0, false);
             }
             case DOWN -> sendCriticalPacket(player, -1.0E-9, false);
-            case GRIM -> {
-            }
+            case GRIM -> sendGrimAirborneMicroFall(mc, player);
             case BLOCKSMC -> {
                 if (player.tickCount % 4 == 0) {
                     sendCriticalPacket(player, 0.0011, true);
@@ -788,16 +908,14 @@ public final class Criticals extends Module {
             case FULL -> {
                 Rotation sent = sentRotation(player);
                 Rotation server = RotationManager.INSTANCE.getServerRotation();
-                float yaw = sent.yaw();
-                if (server != null && server != Rotation.ZERO) {
-                    yaw = RotationUtil.withFixedYaw(yaw, server.yaw());
-                }
-                yield new ServerboundMovePlayerPacket.PosRot(
+                float serverYaw = (server != null && server != Rotation.ZERO) ? server.yaw() : sent.yaw();
+                yield buildMicroFallPosRotPacket(
                         player.getX(),
                         player.getY() + yOffset,
                         player.getZ(),
-                        yaw,
-                        Mth.clamp(sent.pitch(), -90.0f, 90.0f),
+                        sent.yaw(),
+                        sent.pitch(),
+                        serverYaw,
                         onGround,
                         player.horizontalCollision
                 );
@@ -805,6 +923,205 @@ public final class Criticals extends Module {
         };
 
         mc.getConnection().send(packet);
+    }
+
+    static ServerboundMovePlayerPacket.PosRot buildGrimMicroFallPacket(
+            double x,
+            double y,
+            double z,
+            float yaw,
+            float pitch,
+            float serverYaw,
+            boolean horizontalCollision) {
+        return buildMicroFallPosRotPacket(
+                x,
+                y + GRIM_MICRO_FALL_OFFSET,
+                z,
+                yaw,
+                pitch,
+                serverYaw,
+                false,
+                horizontalCollision
+        );
+    }
+
+    private static ServerboundMovePlayerPacket.PosRot buildMicroFallPosRotPacket(
+            double x,
+            double y,
+            double z,
+            float yaw,
+            float pitch,
+            float serverYaw,
+            boolean onGround,
+            boolean horizontalCollision) {
+        float fixedYaw = RotationUtil.withFixedYaw(yaw, serverYaw);
+        float clampedPitch = Mth.clamp(pitch, -90.0f, 90.0f);
+        return new ServerboundMovePlayerPacket.PosRot(
+                x,
+                y,
+                z,
+                fixedYaw,
+                clampedPitch,
+                onGround,
+                horizontalCollision
+        );
+    }
+
+    static boolean isGrimAirbornePacketEligible(boolean allowsEnvCritical,
+                                                boolean onGround,
+                                                double deltaY,
+                                                double fallDistance) {
+        return allowsEnvCritical
+                && !onGround
+                && deltaY <= 0.0
+                && fallDistance == 0.0;
+    }
+
+    private boolean canPerformGrimAirbornePacket(LocalPlayer player) {
+        if (player == null) return false;
+        return isGrimAirbornePacketEligible(
+                allowsCriticalHit(false),
+                player.onGround(),
+                player.getDeltaMovement().y,
+                player.fallDistance
+        );
+    }
+
+    private boolean sendGrimAirborneMicroFall(Minecraft mc, LocalPlayer player) {
+        if (mc == null || mc.getConnection() == null || !canPerformGrimAirbornePacket(player)) {
+            return false;
+        }
+        sendCriticalPacket(player, GRIM_MICRO_FALL_OFFSET, false, PacketType.FULL);
+        return true;
+    }
+
+    private boolean evaluateGrimCatleanKillAuraStrike(LocalPlayer player,
+                                                      Entity target,
+                                                      SelectionMode selection,
+                                                      boolean ignoreSprint,
+                                                      boolean canPlanNaturalCrit,
+                                                      CombatAttackPlanner.Plan smartPlan,
+                                                      boolean advanceWaitState) {
+        if (!allowsCriticalHit(true)) {
+            if (advanceWaitState) resetCatleanWaitState();
+            return true;
+        }
+
+        boolean naturalReady = isNaturalCriticalReady(ignoreSprint);
+        boolean apexReady = catleanAirPacket.get() && isCatleanApexReady(player, ignoreSprint);
+        if (naturalReady || apexReady) {
+            if (advanceWaitState) resetCatleanWaitState();
+            return true;
+        }
+
+        if (selection == SelectionMode.ALWAYS) {
+            return false;
+        }
+
+        if (!catleanSmartWait.get()) {
+            if (advanceWaitState) resetCatleanWaitState();
+            return true;
+        }
+
+        if (target instanceof LivingEntity living) {
+            AttackPressing.StrikeReadiness readiness = AttackPressing.INSTANCE.getStrikeReadiness(player, living, 0);
+            if (readiness == AttackPressing.StrikeReadiness.SMASH
+                    || readiness == AttackPressing.StrikeReadiness.FINISHER
+                    || LethalStrikeCalculator.canKillNow(player, living, 0, false)) {
+                if (advanceWaitState) resetCatleanWaitState();
+                return true;
+            }
+            if (living instanceof Player targetPlayer && targetPlayer.isBlocking()) {
+                if (advanceWaitState) resetCatleanWaitState();
+                return true;
+            }
+            if (!readiness.canStrike()) {
+                if (advanceWaitState) resetCatleanWaitState();
+                return false;
+            }
+        }
+
+        if (smartPlan != null && smartPlan.attackNow()) {
+            if (advanceWaitState) resetCatleanWaitState();
+            return true;
+        }
+
+        boolean shouldWait = shouldHoldCatleanStrike(player, target, canPlanNaturalCrit, smartPlan);
+        if (!shouldWait) {
+            if (advanceWaitState) resetCatleanWaitState();
+            return true;
+        }
+
+        if (!advanceWaitState) {
+            return isCatleanWaitCapReached(player.tickCount, target.getId(), catleanMaxWaitTicks.get());
+        }
+        return consumeCatleanWaitTick(player.tickCount, target.getId(), catleanMaxWaitTicks.get());
+    }
+
+    private boolean shouldHoldCatleanStrike(LocalPlayer player,
+                                            Entity target,
+                                            boolean canPlanNaturalCrit,
+                                            CombatAttackPlanner.Plan smartPlan) {
+        if (!player.onGround()) {
+            if (canPlanNaturalCrit && smartPlan != null) {
+                return smartPlan.critical() && smartPlan.attackTick() > 0;
+            }
+            return player.getDeltaMovement().y > 0.0
+                    || (!catleanAirPacket.get() && player.fallDistance <= 0.0 && player.getDeltaMovement().y > -0.08);
+        }
+
+        boolean jumpActive = hasJumpIntent(player) || catleanAutoJump.get()
+                || (smartPlan != null && smartPlan.startJump());
+        if (!jumpActive || !canUseKillAuraJumpCriticalState(target)) {
+            return false;
+        }
+        if (canPlanNaturalCrit && smartPlan != null) {
+            return smartPlan.critical() && smartPlan.attackTick() > 0;
+        }
+        return true;
+    }
+
+    boolean isCatleanWaitCapReached(int tick, int targetId, int maxWaitTicks) {
+        int safeMax = Math.max(1, maxWaitTicks);
+        if (catleanWaitTargetId != targetId || tick < catleanLastWaitTick) {
+            return false;
+        }
+        if (catleanLastWaitTick == tick) {
+            return catleanLastWaitReleased;
+        }
+        return catleanLastWaitTick == tick - 1 && catleanWaitTicks >= safeMax;
+    }
+
+    boolean consumeCatleanWaitTick(int tick, int targetId, int maxWaitTicks) {
+        int safeMax = Math.max(1, maxWaitTicks);
+        if (catleanWaitTargetId != targetId || tick < catleanLastWaitTick) {
+            catleanWaitTargetId = targetId;
+            catleanWaitTicks = 0;
+            catleanLastWaitTick = Integer.MIN_VALUE;
+            catleanLastWaitReleased = false;
+        }
+        if (catleanLastWaitTick == tick) {
+            return catleanLastWaitReleased;
+        }
+        if (catleanLastWaitTick != tick - 1) {
+            catleanWaitTicks = 0;
+        }
+        catleanLastWaitTick = tick;
+        if (catleanWaitTicks >= safeMax) {
+            catleanWaitTicks = 0;
+            catleanLastWaitReleased = true;
+            return true;
+        }
+        catleanWaitTicks++;
+        catleanLastWaitReleased = false;
+        return false;
+    }
+
+    private void resetCatleanWaitState() {
+        catleanWaitTicks = 0;
+        catleanWaitTargetId = Integer.MIN_VALUE;
+        catleanLastWaitTick = Integer.MIN_VALUE;
+        catleanLastWaitReleased = false;
     }
 
     private Rotation sentRotation(LocalPlayer player) {
@@ -835,13 +1152,19 @@ public final class Criticals extends Module {
         vulcan297WasAirborne = false;
     }
 
-    public enum Mode {
+    public enum Mode implements EnumValue.AliasProvider {
         OFF,
         JUMP,
         PACKET,
         NO_GROUND,
         TIMER,
-        VULCAN_297
+        VULCAN_297,
+        GRIM_CATLEAN {
+            @Override
+            public List<String> aliases() {
+                return List.of("catlean", "thunderhack");
+            }
+        }
     }
 
     public enum SelectionMode {

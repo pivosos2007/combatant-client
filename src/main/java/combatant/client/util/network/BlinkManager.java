@@ -36,6 +36,7 @@ import combatant.client.events.Events;
 import combatant.client.events.impl.BlinkPacketEvent;
 import combatant.client.events.impl.GameTickEvent;
 import combatant.client.events.impl.PacketEvent;
+import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.util.combat.SprintController;
 import combatant.client.util.player.inventory.PacketWindow;
 
@@ -44,11 +45,10 @@ import java.util.List;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
-import combatant.client.runtime.RuntimeGate;
 
 /**
  * Arbitrates packet deferral for Blink, backtrack and fake-lag consumers.
- * Queued packets retain their direction and are replayed against the current connection;
+ * Queued packets retain their direction and belong to a single play connection and world;
  * incoming packets are handled on the client thread. Silently replayed packets bypass
  * the ordinary packet event path to prevent re-queuing.
  */
@@ -59,6 +59,7 @@ public final class BlinkManager {
 
     private final ConcurrentLinkedQueue<PacketSnapshot> packetQueue = new ConcurrentLinkedQueue<>();
     private final Consumer<PacketSnapshot> testReplayer;
+    private Connection queueConnection;
 
     private BlinkManager() {
         this.testReplayer = null;
@@ -117,8 +118,9 @@ public final class BlinkManager {
         if (!client.isSameThread()) {
             // flush() is public; callers outside the game thread must never replay
             // clientbound packets on Netty (PacketUtils would reschedule and throw).
+            var level = client.level;
             client.execute(() -> {
-                if (connection() == currentConnection) {
+                if (client.level == level && connection() == currentConnection) {
                     runSilently(() -> handlePacketSilently(packet));
                 }
             });
@@ -137,9 +139,48 @@ public final class BlinkManager {
         return networkHandler != null ? networkHandler.getConnection() : null;
     }
 
-    private static boolean hasOpenConnection() {
-        Connection connection = connection();
-        return connection != null && connection.isConnected();
+    private boolean hasOpenConnection() {
+        Connection current = connection();
+        trackConnection(current != null && current.isConnected() ? current : null);
+        return queueConnection != null;
+    }
+
+    void trackConnection(Connection current) {
+        if (current == null || current != queueConnection) {
+            packetQueue.clear();
+            queueConnection = current;
+        }
+    }
+
+    @EventHandler(priority = Integer.MAX_VALUE)
+    public void onWorldChange(WorldChangeEvent event) {
+        trackConnection(null);
+    }
+
+    private boolean endSessionIfNeeded(Packet<?> packet) {
+        if (packet instanceof ClientboundDisconnectPacket || packet instanceof ClientboundLoginDisconnectPacket
+                || packet instanceof ClientboundRespawnPacket || packet instanceof ClientboundLoginPacket
+                || packet instanceof ClientboundStartConfigurationPacket) {
+            trackConnection(null);
+            return true;
+        }
+        return false;
+    }
+
+    public void flushWhileInactive(Packet<?> packet) {
+        if (endSessionIfNeeded(packet)) return;
+        if (shouldFlushAndPass(packet, TransferOrigin.INCOMING)) discardOutgoing();
+        flush(snapshot -> true);
+    }
+
+    void discardOutgoing() {
+        packetQueue.removeIf(snapshot -> snapshot.origin() == TransferOrigin.OUTGOING);
+    }
+
+    static boolean isCorrection(Packet<?> packet) {
+        return packet instanceof ClientboundPlayerPositionPacket
+                || packet instanceof ClientboundPlayerRotationPacket
+                || packet instanceof ClientboundMoveVehiclePacket;
     }
 
     static boolean shouldAlwaysPass(Packet<?> packet) {
@@ -161,6 +202,10 @@ public final class BlinkManager {
                 || packet instanceof ServerboundChatAckPacket
                 || packet instanceof ClientboundSystemChatPacket
                 || packet instanceof ServerboundResourcePackPacket
+                || packet instanceof ClientboundOpenScreenPacket
+                || packet instanceof ClientboundContainerClosePacket
+                || packet instanceof ClientboundContainerSetContentPacket
+                || packet instanceof ClientboundContainerSetSlotPacket
                 || isPlayerHurtSound(packet);
     }
 
@@ -171,14 +216,8 @@ public final class BlinkManager {
     }
 
     private static boolean shouldFlushAndPass(Packet<?> packet, TransferOrigin origin) {
-        if (packet instanceof ClientboundPlayerPositionPacket
-                || packet instanceof ClientboundDisconnectPacket
-                || packet instanceof ClientboundLoginDisconnectPacket) {
-            return true;
-        }
-        return origin == TransferOrigin.INCOMING
-                && packet instanceof ClientboundSetHealthPacket health
-                && health.getHealth() <= 0.0f;
+        return origin == TransferOrigin.INCOMING && (isCorrection(packet)
+                || packet instanceof ClientboundSetHealthPacket health && health.getHealth() <= 0.0f);
     }
 
     /**
@@ -217,10 +256,7 @@ public final class BlinkManager {
 
     @EventHandler(priority = -10000)
     public void onTick(GameTickEvent event) {
-        if (!hasOpenConnection()) {
-            packetQueue.clear();
-            return;
-        }
+        if (!hasOpenConnection()) return;
 
         if (fireEvent(null, TransferOrigin.OUTGOING) == Action.FLUSH) {
             flush(TransferOrigin.OUTGOING);
@@ -238,27 +274,22 @@ public final class BlinkManager {
                 || !(event instanceof PacketEvent.Send || event instanceof PacketEvent.Receive)) {
             return;
         }
-        if (!hasOpenConnection()) {
-            if (!packetQueue.isEmpty()) packetQueue.clear();
-            return;
-        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || !mc.isSameThread() || !hasOpenConnection()) return;
         TransferOrigin origin = event.getOrigin();
         if (origin == null) {
             return;
         }
 
         Packet<?> packet = event.getPacket();
+        if (endSessionIfNeeded(packet)) return;
         Action action = fireEvent(packet, origin);
-        if (action == Action.FLUSH) {
+        if (action == Action.FLUSH || shouldFlushAndPass(packet, origin)) {
             flush(origin);
             return;
         }
         if (action == Action.PASS || shouldAlwaysPass(packet)) {
             flushQueuedTransactionBarrier(packet, origin);
-            return;
-        }
-        if (shouldFlushAndPass(packet, origin)) {
-            flush(origin);
             return;
         }
 
@@ -293,6 +324,26 @@ public final class BlinkManager {
                     && snapshot.packet() instanceof ServerboundMovePlayerPacket) return true;
         }
         return false;
+    }
+
+    public boolean hasQueuedOutgoing() {
+        for (PacketSnapshot snapshot : packetQueue) {
+            if (snapshot.origin() == TransferOrigin.OUTGOING) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public int queuedOutgoingMoveCount() {
+        int count = 0;
+        for (PacketSnapshot snapshot : packetQueue) {
+            if (snapshot.origin() == TransferOrigin.OUTGOING
+                    && snapshot.packet() instanceof ServerboundMovePlayerPacket) {
+                count++;
+            }
+        }
+        return count;
     }
 
     public void sendSilently(Packet<?> packet) {
@@ -334,6 +385,29 @@ public final class BlinkManager {
         while (iterator.hasNext()) {
             PacketSnapshot snapshot = iterator.next();
             boolean move = snapshot.packet() instanceof ServerboundMovePlayerPacket movePacket && movePacket.hasPosition();
+            replaySnapshot(snapshot);
+            iterator.remove();
+            if (move) {
+                counter++;
+                if (counter >= movePacketCount) {
+                    break;
+                }
+            }
+        }
+    }
+
+    public void flushOutgoingMovePackets(int movePacketCount) {
+        if (movePacketCount <= 0) {
+            return;
+        }
+        int counter = 0;
+        var iterator = packetQueue.iterator();
+        while (iterator.hasNext()) {
+            PacketSnapshot snapshot = iterator.next();
+            if (snapshot.origin() != TransferOrigin.OUTGOING) {
+                continue;
+            }
+            boolean move = snapshot.packet() instanceof ServerboundMovePlayerPacket;
             replaySnapshot(snapshot);
             iterator.remove();
             if (move) {
@@ -424,9 +498,8 @@ public final class BlinkManager {
     }
 
     private void flushSnapshot(PacketSnapshot snapshot) {
-        if (snapshot == null || snapshot.packet() == null) {
-            return;
-        }
+        // Disable and explicit flushes can run before the next tick sees a reconnect.
+        if (queueConnection == null || queueConnection != connection() || !queueConnection.isConnected()) return;
         runSilently(() -> {
             if (snapshot.origin() == TransferOrigin.OUTGOING) {
                 sendPacketSilently(snapshot.packet());

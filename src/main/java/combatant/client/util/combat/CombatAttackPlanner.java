@@ -20,8 +20,9 @@ import java.util.function.IntFunction;
 
 public final class CombatAttackPlanner {
     public static final CombatAttackPlanner INSTANCE = new CombatAttackPlanner();
-    private static final int LOOKAHEAD = 7;
-    private static final double RANGE_MARGIN = 0.15;
+    public static final int LOOKAHEAD = 10;
+    static final double RANGE_MARGIN = 0.15;
+    static final double AIRBORNE_RANGE_MARGIN = 0.03;
 
     private CombatAttackPlanner() {
     }
@@ -41,6 +42,14 @@ public final class CombatAttackPlanner {
     public Plan plan(LocalPlayer player, LivingEntity target, double reach,
                      boolean naturalCritAllowed, boolean ignoreSprint,
                      boolean jumpRequested, boolean autoJump, double forcedJumpMotion) {
+        return plan(player, target, reach, naturalCritAllowed, ignoreSprint,
+                jumpRequested, autoJump, forcedJumpMotion, false);
+    }
+
+    public Plan plan(LocalPlayer player, LivingEntity target, double reach,
+                     boolean naturalCritAllowed, boolean ignoreSprint,
+                     boolean jumpRequested, boolean autoJump, double forcedJumpMotion,
+                     boolean allowApexCrit) {
         AttackPressing pressing = AttackPressing.INSTANCE;
         if (player == null || target == null || !pressing.canHitTarget(target)) {
             return new Plan(-1, false, false);
@@ -51,11 +60,13 @@ public final class CombatAttackPlanner {
             readiness = StrikeReadiness.FULL;
         }
         boolean critAllowed = naturalCritAllowed && (!player.isSprinting() || ignoreSprint);
+        boolean apexNow = allowApexCrit && player.getDeltaMovement().y <= 0.0 && player.fallDistance == 0.0;
         Opportunity now = new Opportunity(readiness,
-                critAllowed && !player.onGround() && player.fallDistance > 0.0
+                critAllowed && !player.onGround() && (player.fallDistance > 0.0 || apexNow)
                         && AttackPressing.isChargedAt(player, 0), true, player.onGround());
         boolean pursueCritical = critAllowed && (!player.onGround() || jumpRequested || autoJump);
         boolean startJump = player.onGround() && autoJump && !jumpRequested;
+        double rangeMargin = effectiveRangeMargin(!player.onGround() || jumpRequested);
 
         return select(now, pursueCritical, startJump, tick -> {
             var simulation = player.onGround()
@@ -64,8 +75,8 @@ public final class CombatAttackPlanner {
             var snapshot = simulation != null ? simulation.getSnapshotAt(tick) : null;
             if (snapshot == null) return null;
             return new Opportunity(pressing.getStrikeReadiness(player, target, tick),
-                    isCriticalSnapshot(snapshot) && AttackPressing.isChargedAt(player, tick),
-                    inPredictedReach(player, target, snapshot, reach, tick), snapshot.onGround());
+                    isCriticalSnapshot(snapshot, allowApexCrit) && AttackPressing.isChargedAt(player, tick),
+                    inPredictedReach(player, target, snapshot, reach, rangeMargin, tick), snapshot.onGround());
         }, tick -> pressing.getStrikeReadiness(player, target, tick));
     }
 
@@ -94,15 +105,24 @@ public final class CombatAttackPlanner {
         return new Plan(-1, false, false);
     }
 
+    static double effectiveRangeMargin(boolean activeJumpOrAirborne) {
+        return activeJumpOrAirborne ? AIRBORNE_RANGE_MARGIN : RANGE_MARGIN;
+    }
+
     static boolean isCriticalSnapshot(PlayerSimulationCache.SimulatedPlayerSnapshot snapshot) {
-        return !snapshot.onGround() && snapshot.fallDistance() > 0.0
+        return isCriticalSnapshot(snapshot, false);
+    }
+
+    static boolean isCriticalSnapshot(PlayerSimulationCache.SimulatedPlayerSnapshot snapshot, boolean allowApexCrit) {
+        return !snapshot.onGround()
+                && (snapshot.fallDistance() > 0.0 || (allowApexCrit && snapshot.velocity().y <= 0.0))
                 && !snapshot.motion().touchingWater() && snapshot.motion().lavaHeight() <= 0.0
                 && !snapshot.motion().gliding();
     }
 
     private static boolean inPredictedReach(LocalPlayer player, LivingEntity target,
                                             PlayerSimulationCache.SimulatedPlayerSnapshot snapshot,
-                                            double reach, int tick) {
+                                            double reach, double rangeMargin, int tick) {
         Vec3 eyes = snapshot.pos().add(0.0, player.getEyeHeight(), 0.0);
         AABB box;
         if (target instanceof Player targetPlayer) {
@@ -116,7 +136,11 @@ public final class CombatAttackPlanner {
         double dx = Math.max(Math.max(box.minX - eyes.x, 0.0), eyes.x - box.maxX);
         double dy = Math.max(Math.max(box.minY - eyes.y, 0.0), eyes.y - box.maxY);
         double dz = Math.max(Math.max(box.minZ - eyes.z, 0.0), eyes.z - box.maxZ);
-        double maxReach = Math.max(0.0, reach - RANGE_MARGIN);
-        return dx * dx + dy * dy + dz * dz <= maxReach * maxReach;
+        return isWithinReach(dx * dx + dy * dy + dz * dz, reach, rangeMargin);
+    }
+
+    static boolean isWithinReach(double distSq, double reach, double rangeMargin) {
+        double maxReach = Math.max(0.0, reach - rangeMargin);
+        return distSq <= maxReach * maxReach;
     }
 }

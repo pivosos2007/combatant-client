@@ -114,7 +114,10 @@ public final class ConfigProfileStorage {
             return List.of();
         }
         try (var stream = Files.list(dir)) {
-            stream.filter(path -> Files.isRegularFile(path) && path.getFileName().toString().endsWith(EXTENSION))
+            stream.filter(Files::isRegularFile)
+                    .map(ConfigProfileStorage::primaryPath)
+                    .filter(path -> path.getFileName().toString().endsWith(EXTENSION))
+                    .distinct()
                     .forEach(path -> {
                         try {
                             AtomicFileStore.ReadResult read = AtomicFileStore.readRecovering(path, this::validProfileBytes);
@@ -231,7 +234,7 @@ public final class ConfigProfileStorage {
         ConfigProfileMeta newMeta = oldMeta.withName(newName.trim(), System.currentTimeMillis());
         Path oldPath = file(type, oldMeta.getId());
         Path newPath = file(type, newMeta.getId());
-        if (!oldMeta.getId().equals(newMeta.getId()) && Files.exists(newPath)) {
+        if (!oldMeta.getId().equals(newMeta.getId()) && profileFilesExist(newPath)) {
             throw new IOException("profile already exists: " + newMeta.name());
         }
         ConfigProfileSnapshot renamed = new ConfigProfileSnapshot(newMeta, old.entries());
@@ -274,7 +277,17 @@ public final class ConfigProfileStorage {
     }
 
     public boolean exists(ConfigProfileType type, String idOrName) {
-        return Files.exists(file(type, idOrName));
+        return profileFilesExist(file(type, idOrName));
+    }
+
+    private static boolean profileFilesExist(Path path) {
+        return Files.exists(path) || Files.isRegularFile(AtomicFileStore.backupOf(path));
+    }
+
+    private static Path primaryPath(Path path) {
+        String name = path.getFileName().toString();
+        if (!name.endsWith(EXTENSION + AtomicFileStore.BACKUP_SUFFIX)) return path;
+        return path.resolveSibling(name.substring(0, name.length() - AtomicFileStore.BACKUP_SUFFIX.length()));
     }
 
     public Path file(ConfigProfileType type, String idOrName) {
@@ -302,7 +315,7 @@ public final class ConfigProfileStorage {
                 Path candidateAbs = candidate.toAbsolutePath().normalize();
                 Path destAbs = dest.toAbsolutePath().normalize();
                 if (candidateAbs.equals(destAbs)) continue;
-                if (Files.exists(dest)) {
+                if (profileFilesExist(dest)) {
                     DebugLog.warn("Skipping loose config profile %s; target already exists at %s", candidateAbs, destAbs);
                     continue;
                 }

@@ -32,14 +32,15 @@ public abstract class PlayerInventoryMixin {
     @ModifyReturnValue(method = "getSelectedSlot", at = @At("RETURN"))
     private int combatant$silentSelectedSlot(int original) {
         Minecraft mc = Minecraft.getInstance();
-        if (player != mc.player || InventorySwap.INSTANCE.isClientView()) return original;
+        if (player != mc.player || !InventorySwap.INSTANCE.shouldUseEffectiveSelectedSlot()) return original;
         return InventorySwap.INSTANCE.effectiveSelectedSlot();
     }
 
     @ModifyReturnValue(method = "getSelectedItem", at = @At("RETURN"))
     private ItemStack combatant$silentSelectedStack(ItemStack original) {
         Minecraft mc = Minecraft.getInstance();
-        if (player == mc.player && InventorySwap.INSTANCE.isHotbarLeased() && !InventorySwap.INSTANCE.isClientView()) {
+        if (player == mc.player && InventorySwap.INSTANCE.isHotbarLeased()
+                && InventorySwap.INSTANCE.shouldUseEffectiveSelectedSlot()) {
             return getItem(InventorySwap.INSTANCE.effectiveSelectedSlot());
         }
 

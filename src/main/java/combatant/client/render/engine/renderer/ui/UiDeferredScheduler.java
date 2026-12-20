@@ -367,8 +367,8 @@ public final class UiDeferredScheduler {
         hudExtractedThisFrame = true;
     }
 
-    public static boolean hadHudExtractionThisFrame() {
-        return hudExtractedThisFrame;
+    public static boolean needsHudFallback(boolean vanillaHudExpected) {
+        return vanillaHudExpected && !hudExtractedThisFrame;
     }
 
     public static boolean shouldDefer() {

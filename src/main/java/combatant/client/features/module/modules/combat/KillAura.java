@@ -414,11 +414,28 @@ public class KillAura extends Module {
         if (criticalsSelection.get() == Criticals.SelectionMode.SMART
                 && canPlanNaturalCrit(criticals, candidate)) {
             CombatAttackPlanner.Plan plan = getSmartAttackPlan(candidate, criticals);
-            return plan.hasAttackWithin(safeTicks + (requireCrit ? 0 : 1));
+            if (!requireCrit) {
+                if (plan.hasAttackWithin(safeTicks + 1)) {
+                    return true;
+                }
+                if (plan.critical() && plan.attackTick() >= 0
+                        && (AttackPressing.INSTANCE.willCooldownComplete(mc.player, candidate, false, safeTicks)
+                        || !mc.player.onGround())) {
+                    return true;
+                }
+                return criticals != null && criticals.isEnabled() && criticals.isWaitingForKillAuraCrit(candidate);
+            }
+            if (!plan.hasAttackWithin(safeTicks)) {
+                return false;
+            }
+            return safeTicks != 0 || criticalHitAllowed(candidate, false);
         }
 
         boolean cooldownReady = AttackPressing.INSTANCE.willCooldownComplete(mc.player, candidate, false, safeTicks);
-        return cooldownReady && (!requireCrit || safeTicks != 0 || criticalHitAllowed(candidate));
+        if (!cooldownReady) {
+            return false;
+        }
+        return !requireCrit || safeTicks != 0 || criticalHitAllowed(candidate, false);
     }
 
     public boolean willAttackInTicks(int ticks) {
@@ -787,6 +804,11 @@ public class KillAura extends Module {
         return rot;
     }
 
+    int rotationLifetimeTicks() {
+        // Resolution advances the request clock before the attack phase checks ownership.
+        return rotationTiming.get() == RotationTiming.SNAP ? 2 : rotationResetTicks.get();
+    }
+
     private RotationTarget buildRotationTarget(Rotation rotation, Entity target) {
         List<RotationProcessor> processors = new ArrayList<>();
         AngleSmooth smooth = selectAngleSmooth();
@@ -817,7 +839,7 @@ public class KillAura extends Module {
                 rotation,
                 target,
                 processors,
-                rotationTiming.get() == RotationTiming.SNAP ? 1 : rotationResetTicks.get(),
+                rotationLifetimeTicks(),
                 rotationResetThreshold.get(),
                 true,
                 movementCorrection,
@@ -866,19 +888,32 @@ public class KillAura extends Module {
     }
 
     private boolean criticalHitAllowed(LivingEntity target) {
+        return criticalHitAllowed(target, true);
+    }
+
+    private boolean criticalHitAllowed(LivingEntity target, boolean advanceWaitState) {
         if (target == null || mc.player == null || isLegacyAttackProtocol() || mc.player.isFallFlying()) {
             return true;
         }
 
         Criticals criticals = Modules.get(Criticals.class);
-        if (criticalsSelection.get() == Criticals.SelectionMode.SMART
-                && canPlanNaturalCrit(criticals, target)) {
-            return getSmartAttackPlan(target, criticals).attackNow();
+        boolean canPlanNatural = canPlanNaturalCrit(criticals, target);
+        CombatAttackPlanner.Plan smartPlan = criticalsSelection.get() == Criticals.SelectionMode.SMART && canPlanNatural
+                ? getSmartAttackPlan(target, criticals)
+                : null;
+        if (criticals == null || !criticals.isEnabled()) {
+            return smartPlan == null || smartPlan.attackNow();
         }
-        if (criticals == null || !criticals.isEnabled()) return true;
         ClickScheduler gateClicker = isLegacyAttackProtocol() ? clicker : null;
-        return criticals.shouldAttackForKillAura(gateClicker, target, criticalsSelection.get(),
-                ignoresSprintForCrit());
+        return criticals.canAttackForKillAura(
+                gateClicker,
+                target,
+                criticalsSelection.get(),
+                ignoresSprintForCrit(),
+                canPlanNatural,
+                smartPlan,
+                advanceWaitState
+        );
     }
 
     private boolean ignoresSprintForCrit() {
@@ -903,9 +938,11 @@ public class KillAura extends Module {
     private CombatAttackPlanner.Plan getSmartAttackPlan(LivingEntity target, Criticals criticals,
                                                       boolean jumpRequested) {
         double jumpMotion = criticals != null ? criticals.getPlannedJumpMotion() : Double.NaN;
+        boolean autoJump = smartAutoJump.get() || (criticals != null && criticals.requestsAutoJump());
+        boolean allowApexCrit = criticals != null && criticals.usesApexAirPacketCrit();
         return CombatAttackPlanner.INSTANCE.plan(mc.player, target,
                 getEffectiveAttackRange(target), canPlanNaturalCrit(criticals, target),
-                ignoresSprintForCrit(), jumpRequested, smartAutoJump.get(), jumpMotion);
+                ignoresSprintForCrit(), jumpRequested, autoJump, jumpMotion, allowApexCrit);
     }
 
     private int calculateTicks(Rotation rotation) {
