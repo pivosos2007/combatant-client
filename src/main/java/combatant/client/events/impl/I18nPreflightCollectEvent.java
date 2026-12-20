@@ -62,8 +62,7 @@ public final class I18nPreflightCollectEvent extends Event {
     public I18nPreflightCollectEvent settingDefs(String path, SettingOwner owner, Iterable<SettingDef> defs) {
         if (owner == null || defs == null) return this;
         for (SettingDef def : defs) {
-            for (Setting setting : SettingFactory.fromDefs(java.util.List.of(def))) {
-                setting.setParent(owner);
+            for (Setting setting : SettingFactory.fromDefs(owner, java.util.List.of(def))) {
                 setting(path, setting);
             }
         }

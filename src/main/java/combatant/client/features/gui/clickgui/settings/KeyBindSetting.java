@@ -42,22 +42,14 @@ public class KeyBindSetting extends Setting {
         this.bind = bind;
         this.displayMode = displayMode;
         this.moduleToggle = moduleToggle;
+        text().setTranslationId(bind.value().getName());
+        if (moduleToggle) text().setFixedTranslationKey("setting.module.bind");
     }
 
     public ActionBind bind() { return bind; }
     public KeyBindValue getValue() { return bind.value(); }
     public BindMode mode() { return displayMode; }
     UiState ui() { return ui; }
-
-    @Override
-    public String getTranslationKey() {
-        return moduleToggle ? "setting.module.bind" : super.getTranslationKey();
-    }
-
-    @Override
-    protected String getTranslationId() {
-        return bind.value().getName();
-    }
 
     @Override
     public Object save() {

@@ -8,6 +8,7 @@
 package combatant.client.features.gui.clickgui.settings;
 
 import combatant.client.config.BindSetting;
+import combatant.client.config.CommonSetting;
 import combatant.client.config.SettingDef;
 import combatant.client.config.SettingId;
 import combatant.client.config.SettingOwner;
@@ -43,6 +44,7 @@ final class ModuleSettingsTest {
     @ModuleInfo(id = "test_module_presentation", displayName = "Test Module Presentation",
             category = ModuleCategory.MISC)
     private static final class PresentationModule extends Module {
+        @CommonSetting("presentation.flag")
         @SettingId("flag") private final BooleanValue flag = new BooleanValue("testPresentationFlag", false);
         @SettingId("probe_action") @BindSetting
         private final ActionBind action = new ActionBind(new KeyBindValue("probe_action", "NONE"), BindMode.PRESS);
@@ -99,6 +101,8 @@ final class ModuleSettingsTest {
             BooleanSetting flag = assertInstanceOf(BooleanSetting.class, rows.get(2));
             assertEquals("flag", flag.getName());
             assertSame(module, flag.getParent());
+            assertTrue(flag.text().translationKeys().contains("setting.common.presentation.flag"),
+                    "module field annotations must resolve into presentation text metadata");
             assertTrue(module.getSettingDefs().stream().anyMatch(def -> def.id().equals("flag")));
             assertTrue(module.getConfigValues().stream().anyMatch(value -> value.getName().equals("testPresentationFlag")));
 

@@ -9,19 +9,13 @@ package combatant.client.config;
 
 import combatant.client.config.model.Reason;
 import combatant.client.config.values.*;
-import java.lang.reflect.Field;
-import java.util.ArrayList;
-import java.util.IdentityHashMap;
-import java.util.List;
-import java.util.Map;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
-// @CommonSetting lives in this package (combatant.client.config); no import needed.
 
 /**
- * GUI-neutral setting descriptor. UI layer can build actual widgets from these.
+ * Immutable semantic declaration of one setting: identity, typed value and semantic
+ * kind/category/binding metadata. Localized text metadata is resolved by presentation.
  */
-// TODO: Expose sufficient semantic metadata for settings component resolution without embedding screen-specific geometry or rendering. Preserve existing IDs, grouping and serialization.
 public final class SettingDef {
 
     private final Kind kind;
@@ -30,9 +24,6 @@ public final class SettingDef {
     private final BindMode bindMode;
     private final PickerMode pickerMode;
     private final ActionBind actionBind;
-    private final List<String> commonI18nKeys = new ArrayList<>();
-    private boolean i18nNameEnabled = true;
-    private boolean i18nOptionsEnabled = true;
     private SettingDef(Kind kind, String id, ConfigValue<?> value) {
         this(kind, id, value, null, null, null);
     }
@@ -243,53 +234,6 @@ public final class SettingDef {
         return null;
     }
 
-    public static void applyI18nAnnotations(Object owner, Iterable<SettingDef> defs) {
-        if (owner == null || defs == null) return;
-        if (defs instanceof java.util.Collection<?> c && c.isEmpty()) return;
-
-        Map<ConfigValue<?>, SettingDef> defsByValue = new IdentityHashMap<>();
-        for (SettingDef def : defs) {
-            if (def != null && def.value() != null) {
-                defsByValue.put(def.value(), def);
-            }
-        }
-        if (defsByValue.isEmpty()) return;
-
-        Class<?> type = owner.getClass();
-        while (type != null && type != Object.class
-                && type != combatant.client.features.module.Module.class) {
-            for (Field field : type.getDeclaredFields()) {
-                DisableSettingI18n annotation = field.getAnnotation(DisableSettingI18n.class);
-                CommonSetting commonSetting = field.getAnnotation(CommonSetting.class);
-                if (annotation == null && commonSetting == null) continue;
-                if (!ConfigValue.class.isAssignableFrom(field.getType())) continue;
-
-                try {
-                    if (!field.canAccess(owner)) {
-                        field.setAccessible(true);
-                    }
-                    if (field.get(owner) instanceof ConfigValue<?> value) {
-                        SettingDef def = defsByValue.get(value);
-                        if (def != null) {
-                            if (annotation != null) {
-                                def.disableI18n(annotation.name(), annotation.options());
-                            }
-                            if (commonSetting != null) {
-                                for (String key : commonSetting.value()) {
-                                    def.common(key);
-                                }
-                            }
-                        }
-                    }
-                } catch (ReflectiveOperationException | RuntimeException failure) {
-                    throw new IllegalStateException("Failed to read setting annotations on "
-                            + type.getName() + "." + field.getName(), failure);
-                }
-            }
-            type = type.getSuperclass();
-        }
-    }
-
     public Kind kind() {
         return kind;
     }
@@ -317,22 +261,6 @@ public final class SettingDef {
     /** Runtime action handle for a bind declaration, when the declaration owns one. */
     public ActionBind actionBind() {
         return actionBind;
-    }
-
-    public String commonI18nKey() {
-        return commonI18nKeys.isEmpty() ? null : commonI18nKeys.get(0);
-    }
-
-    public List<String> commonI18nKeys() {
-        return List.copyOf(commonI18nKeys);
-    }
-
-    public boolean i18nNameEnabled() {
-        return i18nNameEnabled;
-    }
-
-    public boolean i18nOptionsEnabled() {
-        return i18nOptionsEnabled;
     }
 
     public SettingDef visibleWhen(BooleanSupplier condition) {
@@ -373,32 +301,6 @@ public final class SettingDef {
     public SettingDef unavailableWhen(BooleanSupplier unavailable, Supplier<Reason> reason) {
         if (value != null && unavailable != null) {
             value.unavailableWhen(unavailable, reason);
-        }
-        return this;
-    }
-
-    public SettingDef common(String key) {
-        addCommonKey(key);
-        return this;
-    }
-
-    private void addCommonKey(String key) {
-        if (key == null) return;
-        String normalized = key.trim();
-        if (normalized.startsWith("setting.common.")) {
-            normalized = normalized.substring("setting.common.".length());
-        }
-        if (!normalized.isBlank() && !commonI18nKeys.contains(normalized)) {
-            commonI18nKeys.add(normalized);
-        }
-    }
-
-    public SettingDef disableI18n(boolean name, boolean options) {
-        if (name) {
-            this.i18nNameEnabled = false;
-        }
-        if (options) {
-            this.i18nOptionsEnabled = false;
         }
         return this;
     }

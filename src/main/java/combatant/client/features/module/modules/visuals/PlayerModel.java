@@ -8,6 +8,8 @@ package combatant.client.features.module.modules.visuals;
 import combatant.client.config.DisableSettingI18n;
 import combatant.client.config.SettingDef;
 import combatant.client.config.SettingId;
+import combatant.client.config.SettingTextMetadata;
+import combatant.client.config.SettingTextMetadataProvider;
 import combatant.client.config.model.LoadResult;
 import combatant.client.config.values.*;
 import combatant.client.features.module.Module;
@@ -25,10 +27,11 @@ import org.joml.Matrix4f;
 
 @ModuleInfo(id = "playermodel", displayName = "PlayerModel", category = ModuleCategory.VISUALS,
         subcategory = ModuleSubcategory.COSMETIC, description = "module.playermodel.description")
-public final class PlayerModel extends Module {
+public final class PlayerModel extends Module implements SettingTextMetadataProvider {
     @SettingId
     @DisableSettingI18n(name = false, options = true)
     public final ModeValue model = hiddenModelValue("model");
+    // Profile-specific model values are declared dynamically in TargetProfile; text metadata is supplied below.
     @SettingId public final ModeValue textureResolution = createTextureResolutionValue();
     @SettingId public final ModeValue textureFiltering = new ModeValue("texture_filtering", "Linear", "Nearest", "Linear");
     @SettingId public final BooleanValue replacement = new BooleanValue("replacement", true);
@@ -67,6 +70,14 @@ public final class PlayerModel extends Module {
     public final TargetProfile staff = new TargetProfile(Target.STAFF);
     public final TargetProfile others = new TargetProfile(Target.OTHERS);
 
+    @Override
+    public SettingTextMetadata textMetadata(ConfigValue<?> value) {
+        if (value == enemies.model || value == friends.model || value == staff.model || value == others.model) {
+            return SettingTextMetadata.untranslatedOptions();
+        }
+        return null;
+    }
+
     public final class TargetProfile {
         public final Target target;
         public final BooleanValue replacement;
@@ -81,7 +92,7 @@ public final class PlayerModel extends Module {
             replacement = new BooleanValue(prefix + "replacement", false);
             setting(SettingDef.bool(replacement));
             model = hiddenModelValue(prefix + "model");
-            setting(SettingDef.mode(prefix + "model", model).disableI18n(false, true));
+            setting(SettingDef.mode(prefix + "model", model));
             offsetX = new NumberValue<Float>(prefix + "offset_x", 0f, -2f, 2f).visibleWhen(replacement::get);
             offsetY = new NumberValue<Float>(prefix + "offset_y", 0f, -2f, 2f).visibleWhen(replacement::get);
             offsetZ = new NumberValue<Float>(prefix + "offset_z", 0f, -2f, 2f).visibleWhen(replacement::get);

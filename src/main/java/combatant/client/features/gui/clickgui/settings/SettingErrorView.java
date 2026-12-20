@@ -283,9 +283,9 @@ public final class SettingErrorView {
             super("ErrorHandler");
             this.owner=owner;
             if (owner instanceof SettingOwner settingOwner) setParent(settingOwner);
-            setI18nEnabled(false,false);
+            text().setI18nEnabled(false,false);
+            text().setDisplayNameOverride(() -> FailureText.tr("card.name"));
         }
-        @Override public String getDisplayName() { return FailureText.tr("card.name"); }
         @Override public float getHeight() { return SettingErrorView.height(); }
         @Override public void render(float x,float y,float w,float mx,float my) {
             this.x=x;this.y=y;this.w=w;

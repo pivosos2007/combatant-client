@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.config.CommonSetting;
 import combatant.client.config.SettingId;
 import combatant.client.render.engine.text.TextRole;
 import combatant.client.render.engine.hud.HudRenderContributions;
@@ -329,7 +330,9 @@ public class NameTags extends Module implements WorldRenderContributions.Billboa
     @SettingId(SETTING_OTHER_ENCHANTS) private final BooleanGroupValue enchantOther = new BooleanGroupValue("nameTagsEnchantOther", List.of(OPTION_MENDING, OPTION_UNBREAKING, OPTION_VANISHING_CURSE, OPTION_LUNGE));
     @SettingId(SETTING_ILLEGAL_ENCHANTS_ALWAYS) private final BooleanValue illegalEnchantsAlways = new BooleanValue("nameTagsIllegalEnchantsAlways", true);
     @SettingId(SETTING_OPPONENT_APPLE_COOLDOWNS) private final BooleanValue opponentAppleCooldowns = new BooleanValue("nameTagsOpponentAppleCooldowns", true);
+    @CommonSetting("totem_pop.counter")
     private final BooleanValue totemPopCounter = TotemPopCounter.enabledValue();
+    @CommonSetting("totem_pop.reset_seconds")
     private final NumberValue<Integer> totemPopResetSeconds = TotemPopCounter.resetAfterSecondsValue();
     @SettingId(SETTING_PVP_PREFIX) private final BooleanValue pvpPrefix = new BooleanValue("nameTagsPvpPrefix", false);
     @SettingId(SETTING_PVP_PREFIX_COLOR) private final RGBColorValue pvpPrefixColor =
@@ -347,10 +350,8 @@ public class NameTags extends Module implements WorldRenderContributions.Billboa
 
     {
         getSettingDefs();
-        setting(SettingDef.bool(totemPopCounter)
-                .common("totem_pop.counter"));
+        setting(SettingDef.bool(totemPopCounter));
         setting(SettingDef.number(totemPopResetSeconds)
-                .common("totem_pop.reset_seconds")
                 .visibleWhen(totemPopCounter::get));
         setting(SettingDef.colorNoAlpha(SETTING_ILLEGAL_ENCHANT_COLOR, IllegalItemUtil.illegalColorValue()));
         setting(SettingDef.colorNoAlpha(SETTING_TOP_ENCHANT_COLOR, TopEnchantUtil.topColorValue()));

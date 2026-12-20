@@ -22,7 +22,7 @@ public enum I18nPreflightManager {
     ;
 
     public static void preflight(String reason) {
-        if (!Setting.prepareI18nPreflightPass()) {
+        if (!SettingI18n.prepareI18nPreflightPass()) {
             DebugLog.warnOnChange(
                     "i18n.preflight.language.not.ready",
                     reason,
@@ -39,7 +39,7 @@ public enum I18nPreflightManager {
             if (entry == null || entry.setting() == null) continue;
             Setting setting = entry.setting();
             ReportNode node = nodeFor(root, entry.path()).child(setting.getId());
-            try (AutoCloseable ignored = Setting.captureMissingI18n(node::missing)) {
+            try (AutoCloseable ignored = SettingI18n.captureMissingI18n(node::missing)) {
                 setting.preflightI18n();
             } catch (Exception e) {
                 DebugLog.warn("I18n preflight failed for %s/%s: %s", entry.path(), setting.getId(), e.getMessage());

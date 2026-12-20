@@ -795,12 +795,12 @@ final class XaeroMapSettingsPanel {
     private void addCombatantArrowSettings() {
         MapUiConfig config = MapUiConfig.get();
         ModeSetting mode = new ModeSetting(tr("gui.combatant.map.display.arrow_color", "Player arrow color"), config.arrowColorModeValue());
-        mode.setI18nEnabled(false, false);
+        mode.text().setI18nEnabled(false, false);
         mode.setParent(config);
         entries.add(new Entry(mode, Category.DISPLAY, "player arrow color theme custom"));
 
         ColorSetting color = new ColorSetting(tr("gui.combatant.map.display.arrow_custom", "Custom arrow color"), config.arrowCustomColorValue());
-        color.setI18nEnabled(false, false);
+        color.text().setI18nEnabled(false, false);
         color.setParent(config);
         color.visibleWhen(config::isCustomArrowColor);
         entries.add(new Entry(color, Category.DISPLAY, "custom player arrow color tint"));
@@ -812,7 +812,7 @@ final class XaeroMapSettingsPanel {
         BooleanSetting enabled = new BooleanSetting(
                 tr("gui.combatant.map.hud.enabled", "World HUD"),
                 config.hudEnabledValue());
-        enabled.setI18nEnabled(false, false);
+        enabled.text().setI18nEnabled(false, false);
         enabled.setParent(config);
         entries.add(new Entry(enabled, Category.DISPLAY,
                 "world hud markers overlay enable disable"));
@@ -820,7 +820,7 @@ final class XaeroMapSettingsPanel {
         BooleanSetting waypoints = new BooleanSetting(
                 tr("gui.combatant.map.hud.waypoints", "HUD waypoint markers"),
                 config.hudWaypointMarkersValue());
-        waypoints.setI18nEnabled(false, false);
+        waypoints.text().setI18nEnabled(false, false);
         waypoints.setParent(config);
         waypoints.visibleWhen(config::hudEnabled);
         entries.add(new Entry(waypoints, Category.WAYPOINTS,
@@ -829,7 +829,7 @@ final class XaeroMapSettingsPanel {
         BooleanSetting players = new BooleanSetting(
                 tr("gui.combatant.map.hud.players", "HUD distant players"),
                 config.hudPlayerMarkersValue());
-        players.setI18nEnabled(false, false);
+        players.text().setI18nEnabled(false, false);
         players.setParent(config);
         players.visibleWhen(config::hudEnabled);
         entries.add(new Entry(players, Category.PLAYERS,
@@ -838,7 +838,7 @@ final class XaeroMapSettingsPanel {
         SliderSetting<Integer> distance = new SliderSetting<>(
                 tr("gui.combatant.map.hud.player_distance", "Player HUD distance"),
                 config.hudPlayerMaxDistanceValue());
-        distance.setI18nEnabled(false, false);
+        distance.text().setI18nEnabled(false, false);
         distance.setParent(config);
         distance.sliderRange(32, 20_000);
         distance.visibleWhen(() -> config.hudEnabled() && config.hudPlayerMarkers());
@@ -873,7 +873,7 @@ final class XaeroMapSettingsPanel {
     private void addMapInfoBool(String key, String fallback, BooleanValue value,
                                 Supplier<Boolean> condition, String search) {
         BooleanSetting setting = new BooleanSetting(tr(key, fallback), value);
-        setting.setI18nEnabled(false, false);
+        setting.text().setI18nEnabled(false, false);
         setting.setParent(MapUiConfig.get());
         if (condition != null) setting.visibleWhen(condition);
         entries.add(new Entry(setting, Category.INFO, search));
@@ -886,7 +886,7 @@ final class XaeroMapSettingsPanel {
     private void addMapInfoNumber(String key, String fallback, NumberValue<Integer> value,
                                   int min, int max, Supplier<Boolean> condition) {
         SliderSetting<Integer> setting = new SliderSetting<>(tr(key, fallback), value);
-        setting.setI18nEnabled(false, false);
+        setting.text().setI18nEnabled(false, false);
         setting.setParent(MapUiConfig.get());
         setting.sliderRange(min, max);
         setting.visibleWhen(condition);
@@ -898,7 +898,7 @@ final class XaeroMapSettingsPanel {
         BooleanSetting advanced = new BooleanSetting(
                 tr("gui.combatant.map.players.advanced_markers", "Advanced player markers"),
                 config.advancedPlayerMarkersValue());
-        advanced.setI18nEnabled(false, false);
+        advanced.text().setI18nEnabled(false, false);
         advanced.setParent(config);
         entries.add(new Entry(advanced, Category.PLAYERS,
                 "advanced player markers heads names relations skins expanded display"));
@@ -906,7 +906,7 @@ final class XaeroMapSettingsPanel {
         BooleanSetting invisible = new BooleanSetting(
                 tr("gui.combatant.map.players.show_invisible", "Show invisible"),
                 config.showInvisibleRadarValue());
-        invisible.setI18nEnabled(false, false);
+        invisible.text().setI18nEnabled(false, false);
         invisible.setParent(config);
         entries.add(new Entry(invisible, Category.PLAYERS,
                 "show invisible hidden sneaking crouching radar entities players"));
@@ -923,7 +923,7 @@ final class XaeroMapSettingsPanel {
         BooleanSetting playerData = new BooleanSetting(
                 tr("gui.combatant.map.server.player_data", "Server player data"),
                 config.allowServerPlayerDataValue());
-        playerData.setI18nEnabled(false, false);
+        playerData.text().setI18nEnabled(false, false);
         playerData.setParent(config);
         entries.add(new Entry(playerData, Category.ADVANCED,
                 "server player data tracked positions telemetry xaerolib allow deny"));
@@ -931,7 +931,7 @@ final class XaeroMapSettingsPanel {
         BooleanSetting serverConfig = new BooleanSetting(
                 tr("gui.combatant.map.server.configuration", "Server map settings"),
                 config.allowServerConfigurationValue());
-        serverConfig.setI18nEnabled(false, false);
+        serverConfig.text().setI18nEnabled(false, false);
         serverConfig.setParent(config);
         entries.add(new Entry(serverConfig, Category.ADVANCED,
                 "server map settings config enforcement xaerolib allow deny"));
@@ -955,7 +955,7 @@ final class XaeroMapSettingsPanel {
                 value -> String.valueOf(value),
                 value -> labels.get(modes.indexOf(value))
         ));
-        setting.setI18nEnabled(false, false);
+        setting.text().setI18nEnabled(false, false);
         entries.add(new Entry(setting, Category.CAVE, "current cave mode off layered full"));
     }
 
@@ -991,7 +991,7 @@ final class XaeroMapSettingsPanel {
                     MapProcessor processor = processorSupplier.get();
                     if (processor != null) processor.updateCaveStart();
                 }));
-        setting.setI18nEnabled(false, false);
+        setting.text().setI18nEnabled(false, false);
         entries.add(new Entry(setting, Category.CAVE, searchText(option, name) + " auto y layer height"));
         boundXaeroOptions.add(option);
     }
@@ -1018,7 +1018,7 @@ final class XaeroMapSettingsPanel {
                     markProfiledDirty();
                 });
         TextListSetting setting = new TextListSetting(name, value, PickerMode.TEXT);
-        setting.setI18nEnabled(false, false);
+        setting.text().setI18nEnabled(false, false);
         attachUnavailableReason(setting, () -> profiledUnavailableReason(manager, option));
         entries.add(new Entry(setting, category, searchText(option, name) + " dimensions worlds"));
         boundXaeroOptions.add(option);
@@ -1063,7 +1063,7 @@ final class XaeroMapSettingsPanel {
             } else {
                 return false;
             }
-            setting.setI18nEnabled(false, false);
+            setting.text().setI18nEnabled(false, false);
             attachUnavailableReason(setting, unavailableReason);
             entries.add(new Entry(setting, category, searchText(option, name)));
             return true;
@@ -1154,16 +1154,15 @@ final class XaeroMapSettingsPanel {
         Set<String> skip = skipIds == null ? Set.of() : Set.of(skipIds);
         for (var def : config.getSettingDefs()) {
             if (def == null || skip.contains(def.getId())) continue;
-            Setting setting = SettingFactory.fromDef(def);
+            Setting setting = SettingFactory.fromDef(config, def);
             if (setting == null) continue;
-            setting.setParent(config);
             entries.add(new Entry(setting, category, (def.getId() + " " + setting.getName()).toLowerCase(Locale.ROOT)));
         }
     }
 
     private void addTargetingFrontend() {
         TargetPlayersSetting targets = new TargetPlayersSetting();
-        targets.setI18nEnabled(false, false);
+        targets.text().setI18nEnabled(false, false);
         entries.add(new Entry(targets, Category.TARGETS, "target players targeted locator triangulation tracking player list"));
     }
 
@@ -1172,7 +1171,7 @@ final class XaeroMapSettingsPanel {
                 "triangulation mode off data mining targeted collection workload"));
 
         TriangulationStatusSetting status = new TriangulationStatusSetting();
-        status.setI18nEnabled(false, false);
+        status.text().setI18nEnabled(false, false);
         entries.add(new Entry(status, Category.TRIANGULATION,
                 "triangulation resolver status telemetry observations bearings confidence uncertainty estimates data mining targeted"));
 
@@ -1184,12 +1183,12 @@ final class XaeroMapSettingsPanel {
         BooleanSetting duplexEnabled = new BooleanSetting(
                 tr("gui.combatant.map.duplex.enabled", "Enable Duplex listener"),
                 DuplexLocalConfig.get().enabledValue());
-        duplexEnabled.setI18nEnabled(false, false);
+        duplexEnabled.text().setI18nEnabled(false, false);
         duplexEnabled.setParent(DuplexLocalConfig.get());
         entries.add(new Entry(duplexEnabled, Category.TRIANGULATION,
                 "duplex enabled listener courier local ipc"));
         DuplexStatusSetting duplexStatus = new DuplexStatusSetting();
-        duplexStatus.setI18nEnabled(false, false);
+        duplexStatus.text().setI18nEnabled(false, false);
         entries.add(new Entry(duplexStatus, Category.TRIANGULATION,
                 "duplex status courier peer connected session endpoint bearings estimates error"));
 
@@ -1227,7 +1226,7 @@ final class XaeroMapSettingsPanel {
         addSubsystemSetting(MapLinkConfig.get(), Category.MAPLINK, "enabled");
 
         MapLinkStatusSetting status = new MapLinkStatusSetting();
-        status.setI18nEnabled(false, false);
+        status.text().setI18nEnabled(false, false);
         entries.add(new Entry(status, Category.MAPLINK, "maplink providers profiles status live stale players worlds server"));
 
         entries.add(new Entry(new SectionHeaderSetting(
@@ -1241,7 +1240,7 @@ final class XaeroMapSettingsPanel {
                         value -> updateSelectedMapLinkProfile(profile -> copyMapLinkProfile(profile, value,
                                 profile.serverMatcher(), profile.baseUrl(), profile.providerType(), profile.maxUpdateDelayMs(),
                                 profile.defaultY(), profile.dimensionMappings(), profile.requestHeaders()))));
-        displayName.setI18nEnabled(false, false);
+        displayName.text().setI18nEnabled(false, false);
         displayName.visibleWhen(this::hasSelectedMapLinkProfile);
         mapLinkEditorAnchor = displayName;
         entries.add(new Entry(displayName, Category.MAPLINK, "maplink profile name label"));
@@ -1251,7 +1250,7 @@ final class XaeroMapSettingsPanel {
                         value -> updateSelectedMapLinkProfile(profile -> copyMapLinkProfile(profile, profile.displayName(),
                                 value, profile.baseUrl(), profile.providerType(), profile.maxUpdateDelayMs(),
                                 profile.defaultY(), profile.dimensionMappings(), profile.requestHeaders()))));
-        serverMatcher.setI18nEnabled(false, false);
+        serverMatcher.text().setI18nEnabled(false, false);
         serverMatcher.visibleWhen(this::hasSelectedMapLinkProfile);
         entries.add(new Entry(serverMatcher, Category.MAPLINK, "maplink profile server matcher address host ip"));
 
@@ -1260,7 +1259,7 @@ final class XaeroMapSettingsPanel {
                         value -> updateSelectedMapLinkProfile(profile -> copyMapLinkProfile(profile, profile.displayName(),
                                 profile.serverMatcher(), value, profile.providerType(), profile.maxUpdateDelayMs(),
                                 profile.defaultY(), profile.dimensionMappings(), profile.requestHeaders()))));
-        baseUrl.setI18nEnabled(false, false);
+        baseUrl.text().setI18nEnabled(false, false);
         baseUrl.visibleWhen(this::hasSelectedMapLinkProfile);
         entries.add(new Entry(baseUrl, Category.MAPLINK, "maplink profile url base endpoint web map"));
 
@@ -1272,7 +1271,7 @@ final class XaeroMapSettingsPanel {
                                 profile.serverMatcher(), profile.baseUrl(), value, profile.maxUpdateDelayMs(),
                                 profile.defaultY(), profile.dimensionMappings(), profile.requestHeaders())),
                         () -> providers, MapLinkProviderType::name, XaeroMapSettingsPanel::mapLinkProviderLabel));
-        provider.setI18nEnabled(false, false);
+        provider.text().setI18nEnabled(false, false);
         provider.visibleWhen(this::hasSelectedMapLinkProfile);
         entries.add(new Entry(provider, Category.MAPLINK, "maplink provider bluemap dynmap liveatlas pl3x squaremap players json"));
 
@@ -1283,7 +1282,7 @@ final class XaeroMapSettingsPanel {
                                 profile.serverMatcher(), profile.baseUrl(), profile.providerType(), value,
                                 profile.defaultY(), profile.dimensionMappings(), profile.requestHeaders())),
                         MapLinkProfile.MIN_MAX_UPDATE_DELAY_MS, MapLinkProfile.MAX_MAX_UPDATE_DELAY_MS));
-        maxUpdateDelay.setI18nEnabled(false, false);
+        maxUpdateDelay.text().setI18nEnabled(false, false);
         maxUpdateDelay.visibleWhen(this::hasSelectedMapLinkProfile);
         entries.add(new Entry(maxUpdateDelay, Category.MAPLINK,
                 "maplink max update delay refresh interval polling provider cadence"));
@@ -1294,7 +1293,7 @@ final class XaeroMapSettingsPanel {
                                 profile.serverMatcher(), profile.baseUrl(), profile.providerType(), profile.maxUpdateDelayMs(),
                                 value, profile.dimensionMappings(), profile.requestHeaders())),
                         -100, 1000));
-        defaultY.setI18nEnabled(false, false);
+        defaultY.text().setI18nEnabled(false, false);
         defaultY.visibleWhen(this::hasSelectedMapLinkProfile);
         entries.add(new Entry(defaultY, Category.MAPLINK, "maplink fallback default y height"));
 
@@ -1309,9 +1308,8 @@ final class XaeroMapSettingsPanel {
         if (config == null || id == null) return;
         for (var def : config.getSettingDefs()) {
             if (def == null || !id.equals(def.getId())) continue;
-            Setting setting = SettingFactory.fromDef(def);
+            Setting setting = SettingFactory.fromDef(config, def);
             if (setting == null) return;
-            setting.setParent(config);
             entries.add(new Entry(setting, category, (def.getId() + " " + setting.getName()).toLowerCase(Locale.ROOT)));
             return;
         }
@@ -1937,7 +1935,7 @@ final class XaeroMapSettingsPanel {
             super(title == null ? "" : title);
             this.title = title == null ? "" : title;
             this.description = description == null ? "" : description;
-            setI18nEnabled(false, false);
+            text().setI18nEnabled(false, false);
             if (visible != null) visibleWhen(visible);
         }
 
@@ -2068,7 +2066,7 @@ final class XaeroMapSettingsPanel {
 
         private TriangulationModeSetting() {
             super("Triangulation mode");
-            setI18nEnabled(false, false);
+            text().setI18nEnabled(false, false);
         }
 
         @Override

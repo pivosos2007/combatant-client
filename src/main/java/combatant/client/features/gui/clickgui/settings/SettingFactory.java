@@ -8,6 +8,8 @@
 package combatant.client.features.gui.clickgui.settings;
 
 import combatant.client.config.SettingDef;
+import combatant.client.config.SettingOwner;
+import combatant.client.config.SettingTextMetadata;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.BindMode;
 import combatant.client.config.values.ColorListValue;
@@ -31,11 +33,11 @@ import java.util.List;
 public enum SettingFactory {
     ;
 
-    public static Setting fromDef(SettingDef def) {
+    public static Setting fromDef(SettingOwner owner, SettingDef def) {
         if (def == null) return null;
         if (def.kind() == SettingDef.Kind.GROUP) {
             if (!(def.value() instanceof OptionGroupValue group)) return null;
-            List<Setting> expanded = fromGroupDef(def, group);
+            List<Setting> expanded = fromGroupDef(owner, def, group);
             return expanded.isEmpty() ? null : expanded.getFirst();
         }
         Setting setting = switch (def.kind()) {
@@ -69,38 +71,33 @@ public enum SettingFactory {
                     : null;
             case GROUP -> null;
         };
-        if (setting != null) {
-            setting.setCommonI18nKeys(def.commonI18nKeys());
-            setting.setI18nEnabled(def.i18nNameEnabled(), def.i18nOptionsEnabled());
-        }
+        if (setting != null) setting.setParent(owner);
         return setting;
     }
 
-    public static List<Setting> fromDefs(List<SettingDef> defs) {
+    public static List<Setting> fromDefs(SettingOwner owner, List<SettingDef> defs) {
         if (defs == null || defs.isEmpty()) return List.of();
         List<Setting> out = new ArrayList<>();
         for (SettingDef def : defs) {
             if (def == null) continue;
             if (def.kind() == SettingDef.Kind.GROUP && def.value() instanceof OptionGroupValue group) {
-                out.addAll(fromGroupDef(def, group));
+                out.addAll(fromGroupDef(owner, def, group));
                 continue;
             }
-            Setting setting = fromDef(def);
+            Setting setting = fromDef(owner, def);
             if (setting != null) out.add(setting);
         }
         return out;
     }
 
-    private static List<Setting> fromGroupDef(SettingDef def, OptionGroupValue group) {
+    private static List<Setting> fromGroupDef(SettingOwner owner, SettingDef def, OptionGroupValue group) {
         List<Setting> out = new ArrayList<>();
+        SettingTextMetadata base = SettingTextResolver.metadataFor(owner, def.value());
         for (OptionGroupValue.OptionSection section : group.sections()) {
             String id = section.key().isEmpty() ? def.getId() : def.getId() + "_" + section.key();
             GroupSetting setting = new GroupSetting(id, group, section);
-            List<String> commonKeys = new ArrayList<>();
-            if (section.i18nKey() != null) commonKeys.add(section.i18nKey());
-            commonKeys.addAll(def.commonI18nKeys());
-            setting.setCommonI18nKeys(commonKeys);
-            setting.setI18nEnabled(def.i18nNameEnabled(), def.i18nOptionsEnabled());
+            setting.setParent(owner);
+            if (section.i18nKey() != null) setting.text().applyResolvedMetadata(base.withCommonKey(section.i18nKey()));
             setting.visibleWhen(section::visible);
             out.add(setting);
         }

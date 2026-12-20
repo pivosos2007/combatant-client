@@ -26,6 +26,12 @@ public class ModeSetting extends Setting {
     public ModeSetting(String name, Selection selection) {
         super(name, requireConfigValue(selection));
         this.selection = selection;
+        text().setOptionLabelOverride(optionId -> {
+            for (Selection.Option option : selection.options()) {
+                if (option.id().equals(optionId) && option.label() != null) return option.label();
+            }
+            return null;
+        });
     }
 
     private static ConfigValue requireConfigValue(Selection selection) {
@@ -46,14 +52,6 @@ public class ModeSetting extends Setting {
         return selection.options().stream().map(Selection.Option::id).toList();
     }
 
-    @Override
-    public String getOptionDisplayName(String optionId) {
-        for (Selection.Option option : selection.options()) {
-            if (option.id().equals(optionId) && option.label() != null) return option.label();
-        }
-        return super.getOptionDisplayName(optionId);
-    }
-
     String selectedId() {
         return selection.selectedId();
     }
@@ -66,7 +64,7 @@ public class ModeSetting extends Setting {
     public void preflightI18n() {
         super.preflightI18n();
         for (String opt : optionIds()) {
-            preflightOptionI18n(opt);
+            text().preflightOptionI18n(opt);
         }
     }
 

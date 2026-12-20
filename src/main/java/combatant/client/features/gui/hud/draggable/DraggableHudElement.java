@@ -7,6 +7,7 @@
 
 package combatant.client.features.gui.hud.draggable;
 
+import combatant.client.config.CommonSetting;
 import combatant.client.config.values.ConfigValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.events.impl.RenderPrewarmCollectEvent;
@@ -25,6 +26,7 @@ import java.util.Map;
 public abstract class DraggableHudElement extends BaseHudElement {
 
     private final DraggableLayoutValue layoutValue = new DraggableLayoutValue("layout");
+    @CommonSetting("setting.common.environmental_effects")
     protected final BooleanValue environmentalEffects = bool("environmental_effects", true);
     @Getter
     private boolean positionInitialized = false;

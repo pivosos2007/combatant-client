@@ -7,207 +7,61 @@
 
 package combatant.client.features.gui.clickgui.settings;
 
-import net.minecraft.client.resources.language.I18n;
-import combatant.client.config.ConfigLang;
 import combatant.client.config.SettingOwner;
-import combatant.client.config.model.LoadResult;
 import combatant.client.config.model.Reason;
 import combatant.client.config.model.SettingStatus;
 import combatant.client.config.values.ConfigValue;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
 import java.util.function.Supplier;
 
-// TODO: Separate setting metadata, config binding, i18n, availability, grouping and visibility from rendering, geometry, animation and input. Preserve save/load and validation contracts; remove imperative render/getHeight/mouse/key methods once all consumers migrate.
+/**
+ * Presentation widget base for one setting row: rendering/input, isolated widget visibility,
+ * model status projection and persistence convenience. Localized text metadata lives in
+ * {@link SettingText}; model ownership lives on {@code SettingOwner}/{@code ConfigValue}.
+ */
 public abstract class Setting {
 
     protected static final float LABEL_PAD = 6f;
-    private static final ThreadLocal<MissingI18nReporter> MISSING_REPORTER = new ThreadLocal<>();
-    private static boolean LANG_READY = false;
-    private static long languageGeneration;
     protected final ConfigValue<?> value;
     private final String name;
-    private final Map<String, String> cachedOptionDisplayNames = new HashMap<>();
+    private final SettingText text;
     private SettingOwner parent;
     private Supplier<Boolean> visibility = () -> true;
     private boolean lastVisible = true;
     private float visibilityAnim = 1f;
     private boolean visibilityInitialized;
     private long lastAnimTime = System.nanoTime();
-    private String cachedDisplayName;
-    private long cachedDisplayNameGeneration = -1L;
-    private long cachedOptionNamesGeneration = -1L;
-    private String cachedTranslationKey;
-    private SettingOwner cachedTranslationOwner;
-    private final List<String> commonI18nKeys = new ArrayList<>();
-    private boolean i18nNameEnabled = true;
-    private boolean i18nOptionsEnabled = true;
 
     public Setting(String name, ConfigValue<?> value) {
         this.name = name;
         this.value = value;
+        this.text = new SettingText(name, value);
     }
 
     public Setting(String name) {
         this.name = name;
         this.value = null;
+        this.text = new SettingText(name, null);
     }
 
     protected static float labelX(float x) {
         return x + LABEL_PAD;
     }
 
-    private static String resolveFirstTranslation(java.util.List<String> keys, boolean logIfMissing) {
-        if (keys == null || keys.isEmpty()) return null;
-
-        if (!ensureLangReady()) {
-            return null;
-        }
-
-        String firstLoggable = null;
-
-        for (String key : keys) {
-            if (key == null || key.isBlank()) continue;
-
-            boolean loggable = key.startsWith("setting.");
-            if (loggable && firstLoggable == null) {
-                firstLoggable = key;
-            }
-
-            String translated = I18n.get(key);
-            if (translated.startsWith("Format error:")) {
-                MissingI18nReporter reporter = MISSING_REPORTER.get();
-                if (reporter != null) {
-                    reporter.malformed(key);
-                }
-                continue;
-            }
-            if (!translated.equals(key)) {
-                return translated;
-            }
-        }
-
-        if (logIfMissing && firstLoggable != null) {
-            MissingI18nReporter reporter = MISSING_REPORTER.get();
-            if (reporter != null) {
-                reporter.missing(keys);
-            }
-        }
-
-        return null;
-    }
-
-    private static boolean ensureLangReady() {
-        if (LANG_READY) return true;
-        if (!I18n.get("setting.module.bind").equals("setting.module.bind")) {
-            LANG_READY = true;
-        }
-        return LANG_READY;
-    }
-
-    public static boolean isLanguageReady() {
-        return LANG_READY;
-    }
-
-    public static boolean prepareI18nPreflightPass() {
-        LANG_READY = false;
-        languageGeneration++;
-        return ensureLangReady();
-    }
-
-    static long languageGeneration() {
-        return languageGeneration;
-    }
-
-    public static AutoCloseable captureMissingI18n(MissingI18nReporter reporter) {
-        MissingI18nReporter previous = MISSING_REPORTER.get();
-        if (reporter == null) {
-            MISSING_REPORTER.remove();
-        } else {
-            MISSING_REPORTER.set(reporter);
-        }
-        return () -> {
-            if (previous == null) {
-                MISSING_REPORTER.remove();
-            } else {
-                MISSING_REPORTER.set(previous);
-            }
-        };
-    }
-
     public String getName() {
         return name;
     }
 
+    public SettingText text() {
+        return text;
+    }
+
     public String getDisplayName() {
-        if (LANG_READY && cachedDisplayName != null && cachedDisplayNameGeneration == languageGeneration) {
-            return cachedDisplayName;
-        }
-
-        if (i18nNameEnabled) {
-            String translated = resolveFirstTranslation(getTranslationKeys(), true);
-            if (translated != null) {
-                if (LANG_READY) {
-                    cachedDisplayName = translated;
-                    cachedDisplayNameGeneration = languageGeneration;
-                }
-                return translated;
-            }
-        }
-
-        ConfigValue<?> model = modelValue();
-        if (model != null) {
-            String fallback = ConfigLang.getName(model);
-            if (fallback != null && !fallback.isBlank() && !fallback.equals(model.getName())) {
-                if (LANG_READY) {
-                    cachedDisplayName = fallback;
-                    cachedDisplayNameGeneration = languageGeneration;
-                }
-                return fallback;
-            }
-        }
-
-        if (LANG_READY) {
-            cachedDisplayName = name;
-            cachedDisplayNameGeneration = languageGeneration;
-        }
-        return name;
+        return text.displayName();
     }
 
     public String getOptionDisplayName(String optionId) {
-        if (optionId == null || optionId.isBlank()) return optionId;
-
-        if (!i18nOptionsEnabled) {
-            return optionId;
-        }
-
-        if (LANG_READY) {
-            ensureOptionCacheGeneration();
-            String cached = cachedOptionDisplayNames.get(optionId);
-            if (cached != null) return cached;
-        }
-
-        java.util.List<String> optionKeys = optionTranslationKeys(optionId);
-
-        String translated = resolveFirstTranslation(optionKeys, true);
-        String resolved = translated != null ? translated : optionId;
-
-        if (LANG_READY) {
-            ensureOptionCacheGeneration();
-            cachedOptionDisplayNames.put(optionId, resolved);
-        }
-
-        return resolved;
-    }
-
-    private void ensureOptionCacheGeneration() {
-        if (cachedOptionNamesGeneration != languageGeneration) {
-            cachedOptionDisplayNames.clear();
-            cachedOptionNamesGeneration = languageGeneration;
-        }
+        return text.optionDisplayName(optionId);
     }
 
     private ConfigValue<?> modelValue() {
@@ -219,176 +73,17 @@ public abstract class Setting {
     }
 
     public void setParent(SettingOwner owner) {
-        if (parent != owner) {
-            parent = owner;
-            invalidateNameCaches();
-            return;
-        }
+        boolean ownerChanged = parent != owner;
         parent = owner;
-    }
-
-    public String getTranslationKey() {
-        if (parent == null) return null;
-        if (cachedTranslationKey != null && cachedTranslationOwner == parent) {
-            return cachedTranslationKey;
-        }
-        String prefix = parent.getTranslationKeyPrefix();
-        String id = getTranslationId();
-        if (prefix == null || id == null || prefix.isBlank() || id.isBlank()) return null;
-        cachedTranslationOwner = parent;
-        cachedTranslationKey = prefix + "." + id;
-        return cachedTranslationKey;
-    }
-
-    public java.util.List<String> getTranslationKeys() {
-        java.util.List<String> keys = new java.util.ArrayList<>(3);
-
-        String local = getTranslationKey();
-        if (local != null && !local.isBlank()) {
-            keys.add(local);
-
-            // Older keys were generated through getId(), which lower-cases the id.
-            // Keep that path as a fallback so existing translations such as
-            // nativeguardwindowsx8664 continue to resolve while camelCase ids work too.
-            String prefix = parent != null ? parent.getTranslationKeyPrefix() : null;
-            String legacyId = getId();
-            if (prefix != null && legacyId != null && !legacyId.isBlank()) {
-                String legacy = prefix + "." + legacyId;
-                if (!legacy.equals(local)) keys.add(legacy);
-            }
-        }
-
-        for (String commonI18nKey : commonI18nKeys) {
-            if (commonI18nKey != null && !commonI18nKey.isBlank()) {
-                keys.add("setting.common." + commonI18nKey);
-            }
-        }
-
-        String id = getTranslationId();
-        if (id != null && !id.isBlank()) {
-            keys.add("setting.common." + id);
-        }
-
-        return keys;
-    }
-
-    public void setCommonI18nKey(String key) {
-        ArrayList<String> keys = new ArrayList<>();
-        addCommonI18nKey(keys, key);
-        setCommonI18nKeys(keys);
-    }
-
-    public void setCommonI18nKeys(Iterable<String> keys) {
-        ArrayList<String> normalized = new ArrayList<>();
-        if (keys != null) {
-            for (String key : keys) {
-                addCommonI18nKey(normalized, key);
-            }
-        }
-        if (!commonI18nKeys.equals(normalized)) {
-            commonI18nKeys.clear();
-            commonI18nKeys.addAll(normalized);
-            invalidateNameCaches();
+        text.attachOwner(owner);
+        if (ownerChanged) {
+            text.applyResolvedMetadata(SettingTextResolver.metadataFor(owner, value));
         }
     }
 
-    private static void addCommonI18nKey(ArrayList<String> keys, String key) {
-        if (key == null) return;
-        String normalized = key.trim();
-        if (normalized.startsWith("setting.common.")) {
-            normalized = normalized.substring("setting.common.".length());
-        }
-        if (!normalized.isBlank() && !keys.contains(normalized)) {
-            keys.add(normalized);
-        }
-    }
-
-    public void setI18nEnabled(boolean name, boolean options) {
-        if (i18nNameEnabled != name || i18nOptionsEnabled != options) {
-            i18nNameEnabled = name;
-            i18nOptionsEnabled = options;
-            invalidateNameCaches();
-        }
-    }
-
-    /**
-     * Trigger i18n lookup so missing keys are logged early.
-     */
+    /** Triggers the presentation i18n lookup so missing keys are logged early. */
     public void preflightI18n() {
-        if (!i18nNameEnabled) return;
-        resolveFirstTranslation(getTranslationKeys(), true);
-    }
-
-    protected void preflightOptionI18n(String optionId) {
-        if (!i18nOptionsEnabled) return;
-        if (optionId == null || optionId.isBlank()) return;
-
-        resolveFirstTranslation(optionTranslationKeys(optionId), true);
-    }
-
-    private java.util.List<String> optionTranslationKeys(String optionId) {
-        ArrayList<String> optionKeys = new ArrayList<>();
-        if (optionId == null || optionId.isBlank()) return optionKeys;
-        ArrayList<String> variants = optionIdVariants(optionId);
-        for (String base : getTranslationKeys()) {
-            if (base == null || base.isBlank()) continue;
-            for (String variant : variants) {
-                addOptionKey(optionKeys, base, variant);
-            }
-        }
-        return optionKeys;
-    }
-
-    private static ArrayList<String> optionIdVariants(String optionId) {
-        ArrayList<String> variants = new ArrayList<>();
-        addVariant(variants, optionId);
-
-        String lower = optionId.toLowerCase(java.util.Locale.ROOT);
-        addVariant(variants, lower);
-        addNormalizedOptionVariants(variants, lower);
-        addVariant(variants, optionId.toUpperCase(java.util.Locale.ROOT));
-
-        if (!lower.isEmpty()) {
-            addVariant(variants, Character.toUpperCase(lower.charAt(0)) + lower.substring(1));
-        }
-
-        return variants;
-    }
-
-    private static void addNormalizedOptionVariants(ArrayList<String> variants, String lower) {
-        if (lower == null || lower.isBlank()) return;
-        String normalized = lower.trim()
-                .replace('-', '_')
-                .replace(' ', '_');
-        while (normalized.contains("__")) {
-            normalized = normalized.replace("__", "_");
-        }
-        normalized = stripEdgeUnderscores(normalized);
-        addVariant(variants, normalized);
-
-        String compact = normalized.replace("_", "");
-        addVariant(variants, compact);
-    }
-
-    private static String stripEdgeUnderscores(String value) {
-        int start = 0;
-        int end = value.length();
-        while (start < end && value.charAt(start) == '_') start++;
-        while (end > start && value.charAt(end - 1) == '_') end--;
-        return start == 0 && end == value.length() ? value : value.substring(start, end);
-    }
-
-    private static void addVariant(ArrayList<String> variants, String value) {
-        if (value != null && !value.isBlank() && !variants.contains(value)) {
-            variants.add(value);
-        }
-    }
-
-    private static void addOptionKey(ArrayList<String> keys, String base, String optionId) {
-        String key = base + ".option." + optionId;
-        if (!keys.contains(key)) {
-            keys.add(key);
-        }
+        text.preflightI18n();
     }
 
     public SettingStatus getStatus() {
@@ -518,12 +213,6 @@ public abstract class Setting {
         return name.toLowerCase(java.util.Locale.ROOT).replace(" ", "_");
     }
 
-    protected String getTranslationId() {
-        if (name == null || name.isBlank()) return name;
-        return name.replace(" ", "_");
-    }
-
-
     public Object save() {
         ConfigValue<?> model = modelValue();
         if (model != null)
@@ -643,25 +332,5 @@ public abstract class Setting {
      */
     public float getAnimatedHeight() {
         return getHeight() * visibilityAnim;
-    }
-
-    private void invalidateNameCaches() {
-        cachedDisplayName = null;
-        cachedDisplayNameGeneration = -1L;
-        cachedOptionNamesGeneration = -1L;
-        cachedTranslationKey = null;
-        cachedTranslationOwner = null;
-        cachedOptionDisplayNames.clear();
-    }
-
-    @FunctionalInterface
-    public interface MissingI18nReporter {
-        void missing(java.util.List<String> keyChain);
-
-        default void malformed(String key) {
-            if (key != null && !key.isBlank()) {
-                missing(java.util.List.of(key + " [format error]"));
-            }
-        }
     }
 }

@@ -119,19 +119,15 @@ public final class I18nAuditCommand implements ClientCommand {
         row.addProperty("path", path);
         row.addProperty("id", setting.getId());
         row.addProperty("type", setting.getClass().getSimpleName());
-        boolean nameEnabled = flag(setting, "i18nNameEnabled");
-        boolean optionsEnabled = flag(setting, "i18nOptionsEnabled");
+        boolean nameEnabled = setting.text().isNameI18nEnabled();
+        boolean optionsEnabled = setting.text().isOptionsI18nEnabled();
         row.addProperty("nameEnabled", nameEnabled);
-        row.add("keys", array(setting.getTranslationKeys()));
+        row.add("keys", array(setting.text().translationKeys()));
 
         JsonObject options = new JsonObject();
         if (optionsEnabled) {
-            Method optionKeys = Setting.class.getDeclaredMethod("optionTranslationKeys", String.class);
-            optionKeys.setAccessible(true);
             for (String option : optionIds(setting)) {
-                @SuppressWarnings("unchecked")
-                List<String> keys = (List<String>) optionKeys.invoke(setting, option);
-                options.add(option, array(keys));
+                options.add(option, array(setting.text().optionTranslationKeys(option)));
             }
         }
         row.add("options", options);
@@ -150,12 +146,6 @@ public final class I18nAuditCommand implements ClientCommand {
             return group.options().stream().map(OptionGroupValue.OptionHandle::id).toList();
         }
         return List.of();
-    }
-
-    private static boolean flag(Setting setting, String name) throws Exception {
-        Field field = Setting.class.getDeclaredField(name);
-        field.setAccessible(true);
-        return field.getBoolean(setting);
     }
 
     private static JsonArray array(List<String> values) {

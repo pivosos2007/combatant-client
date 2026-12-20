@@ -487,7 +487,7 @@ public final class ColorListSetting extends TextListSetting implements PickerDet
                     ? new RGBAColorValue("color_list_entry", hex)
                     : new RGBColorValue("color_list_entry", hex);
             setting = new ColorSetting(ClickGuiI18n.tr("clickgui.color_list.entry_color", "Colour"), value);
-            setting.setI18nEnabled(false, false);
+            setting.text().setI18nEnabled(false, false);
             synced = value.get();
         }
 

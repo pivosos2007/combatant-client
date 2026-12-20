@@ -53,8 +53,8 @@ public final class ModuleSettings {
             if (def.actionBind() != null) actionDefs.add(def);
             else settingDefs.add(def);
         }
-        rows.addAll(SettingFactory.fromDefs(actionDefs));
-        rows.addAll(SettingFactory.fromDefs(settingDefs));
+        rows.addAll(SettingFactory.fromDefs(module, actionDefs));
+        rows.addAll(SettingFactory.fromDefs(module, settingDefs));
         for (Setting setting : rows) {
             setting.setParent(module);
             setting.preflightI18n();

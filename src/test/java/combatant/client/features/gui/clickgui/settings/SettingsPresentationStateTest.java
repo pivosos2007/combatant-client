@@ -34,7 +34,7 @@ class SettingsPresentationStateTest {
     void modelVisibilityAndAvailabilityApplyToAdapterBackedSettings() {
         AtomicBoolean visible = new AtomicBoolean(false);
         ItemCooldownRulesValue rules = new ItemCooldownRulesValue("cooldown_rules", Map.of());
-        CooldownRulesSetting cooldown = (CooldownRulesSetting) SettingFactory.fromDef(
+        CooldownRulesSetting cooldown = (CooldownRulesSetting) SettingFactory.fromDef(null,
                 SettingDef.cooldownRules("cooldown_rules", rules)
                         .visibleWhen(visible::get)
                         .unavailableWhen(() -> !visible.get(), Reason.of("value.not_applicable", "rules")));
@@ -48,7 +48,7 @@ class SettingsPresentationStateTest {
 
         FlagSetValue<CombatProtocolHeuristicSource> sources = new FlagSetValue<>(
                 "protocol_heuristics", List.of(CombatProtocolHeuristicSource.values()));
-        ProtocolHeuristicsSetting protocol = (ProtocolHeuristicsSetting) SettingFactory.fromDef(
+        ProtocolHeuristicsSetting protocol = (ProtocolHeuristicsSetting) SettingFactory.fromDef(null,
                 SettingDef.protocolHeuristics("protocol_heuristics", sources).visibleWhen(visible::get));
         visible.set(false);
         assertFalse(protocol.isVisible());

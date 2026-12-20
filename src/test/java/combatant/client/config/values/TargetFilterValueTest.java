@@ -73,7 +73,7 @@ class TargetFilterValueTest {
         TargetFilterValue value = new TargetFilterValue("targets", false);
         SettingDef def = SettingDef.group("targets", value);
         List<combatant.client.features.gui.clickgui.settings.Setting> expanded =
-                SettingFactory.fromDefs(List.of(def));
+                SettingFactory.fromDefs(null, List.of(def));
         assertEquals(Section.values().length, expanded.size());
         assertEquals("targets", expanded.get(0).getId());
         assertEquals("targets_players", expanded.get(1).getId());

@@ -155,7 +155,6 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
     private void ensureDeclarationsScanned() {
         if (declarationsScanned) return;
         scanAnnotatedSettings();
-        SettingDef.applyI18nAnnotations(this, declaredSettingDefs);
     }
 
     private record PendingAnnotatedSetting(

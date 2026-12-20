@@ -8,6 +8,7 @@
 package combatant.client.features.gui.hud.nondraggable.impl;
 
 import combatant.client.config.SettingDef;
+import combatant.client.config.SettingTextMetadata;
 import combatant.client.compat.appleskin.AppleSkinIntegration;
 import combatant.client.mixininterface.IGuiGraphics;
 import combatant.client.render.engine.renderer.ui.UiDeferredScheduler;
@@ -700,6 +701,13 @@ public final class BetterTooltips extends AbstractHudElement {
     protected void collectExtraConfigValues(java.util.Map<String, ConfigValue<?>> values) {
         for (ConfigValue<?> value : guiGlassSettings.values()) values.put(value.getName(), value);
         for (ConfigValue<?> value : itemGlassSettings.values()) values.put(value.getName(), value);
+    }
+
+    @Override
+    public SettingTextMetadata textMetadata(ConfigValue<?> value) {
+        SettingTextMetadata metadata = guiGlassSettings.textMetadata(value);
+        if (metadata != null) return metadata;
+        return itemGlassSettings.textMetadata(value);
     }
 
     public List<SettingDef> getSettingsGroup(String groupId) {

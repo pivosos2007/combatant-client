@@ -75,7 +75,7 @@ public class GroupSetting extends Setting {
     public void preflightI18n() {
         super.preflightI18n();
         for (OptionHandle option : visibleOptions()) {
-            preflightOptionI18n(option.id());
+            text().preflightOptionI18n(option.id());
         }
     }
 

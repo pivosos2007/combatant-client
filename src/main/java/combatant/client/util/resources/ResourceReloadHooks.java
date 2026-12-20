@@ -13,7 +13,7 @@ import combatant.client.config.MainConfig;
 import combatant.client.features.module.Modules;
 import combatant.client.features.gui.clickgui.settings.I18nDuplicateScanner;
 import combatant.client.features.gui.clickgui.settings.I18nPreflightManager;
-import combatant.client.features.gui.clickgui.settings.Setting;
+import combatant.client.features.gui.clickgui.settings.SettingI18n;
 import net.minecraft.server.packs.resources.ResourceManager;
 import combatant.client.features.module.modules.visuals.NameTags;
 import combatant.client.util.resources.asset.AssetAutoLoader;
@@ -49,7 +49,7 @@ public enum ResourceReloadHooks {
             IrisRuntime.invalidateImportedGeometryResidency();
             MaterialRegistry.global().reload(manager);
 
-            Setting.prepareI18nPreflightPass();
+            SettingI18n.prepareI18nPreflightPass();
             if (isI18nDiagnosticsEnabled()) {
                 I18nDuplicateScanner.scan(manager, "resource reload");
                 I18nPreflightManager.preflight("resource reload");

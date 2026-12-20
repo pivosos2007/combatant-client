@@ -76,7 +76,7 @@ public final class MainSettingsComponent {
     }
 
     private static List<Setting> buildSettings(List<SettingDef> defs, SettingOwner owner, List<Setting> additional) {
-        List<Setting> out = new ArrayList<>(SettingFactory.fromDefs(defs));
+        List<Setting> out = new ArrayList<>(SettingFactory.fromDefs(owner, defs));
         if (additional != null) out.addAll(additional);
         for (Setting setting : out) {
             setting.setParent(owner);
