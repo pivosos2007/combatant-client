@@ -200,11 +200,15 @@ vec4 uiApplyShaderMaterial(vec4 paint, vec2 local) {
 #endif
 
 void main() {
+    vec2 logicalScale = uScreen.zw / max(uScreen.xy, vec2(1.0));
+#ifdef COMBATANT_ANALYTIC_CLIP
+    // Clip AA uses fwidth, which needs the whole quad before any coverage discard.
+    float clipCoverage = combatantClipCoverage(combatantClipDistance(combatantLogicalFragCoord()), logicalScale);
+#endif
     int packedFlags = int(floor(v_Params5.w + 0.5));
     int mode = packedFlags / 16;
     if (mode == 4) {
         vec2 local = warpedLocal(v_Local) - v_Rect.xy;
-        vec2 logicalScale = uScreen.zw / max(uScreen.xy, vec2(1.0));
         float alpha = spatialPaintCoverage(local, packedFlags & 15, logicalScale);
         if (alpha <= 0.001) discard;
         fragColor = spatialPaintColor(local);
@@ -213,7 +217,7 @@ void main() {
 #endif
         fragColor.a *= v_Color.a * alpha;
 #ifdef COMBATANT_ANALYTIC_CLIP
-        fragColor.a *= combatantClipCoverage(combatantClipDistance(combatantLogicalFragCoord()), logicalScale);
+        fragColor.a *= clipCoverage;
 #endif
         return;
     }
@@ -226,7 +230,6 @@ void main() {
     bool fill = (flags & 1) != 0;
     bool innerStroke = (flags & 2) != 0;
 
-    vec2 logicalScale = uScreen.zw / max(uScreen.xy, vec2(1.0));
     vec2 local = warpedLocal(v_Local) - v_Rect.xy;
     float d;
     if (mode == 1) {
@@ -267,8 +270,7 @@ void main() {
     fragColor.a *= alpha;
 #endif
 #ifdef COMBATANT_ANALYTIC_CLIP
-    vec2 clipPixel = uScreen.zw / max(uScreen.xy, vec2(1.0));
-    fragColor.a *= combatantClipCoverage(combatantClipDistance(combatantLogicalFragCoord()), clipPixel);
+    fragColor.a *= clipCoverage;
     if (fragColor.a <= 0.001) discard;
 #endif
 }

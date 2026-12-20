@@ -21,6 +21,16 @@ import static org.lwjgl.util.shaderc.Shaderc.*;
 
 final class UiNativePrimitiveClipShaderCompileTest {
     @Test
+    void clipDerivativesPrecedeAnyPrimitiveCoverageDiscard() throws Exception {
+        String body = Files.readString(Path.of(
+                "src/main/resources/assets/combatant/shaders/ui/primitives/ui_primitive_body.glsl"));
+        String main = body.substring(body.indexOf("void main()"));
+        int coverage = main.indexOf("combatantClipCoverage(");
+        assertTrue(coverage >= 0 && coverage < main.indexOf("discard;"));
+        assertEquals(coverage, main.lastIndexOf("combatantClipCoverage("));
+    }
+
+    @Test
     void compilesOrdinaryAndNativePrimitiveStagesForBothBackends() {
         ResourceManager resources = (ResourceManager) Proxy.newProxyInstance(
                 ResourceManager.class.getClassLoader(), new Class<?>[]{ResourceManager.class},
