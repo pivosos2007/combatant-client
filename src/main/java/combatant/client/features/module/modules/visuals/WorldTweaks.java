@@ -323,16 +323,7 @@ public class WorldTweaks extends Module {
     }
 
     public void applyFogOverride(FogData data) {
-        if (data == null) return;
-        float start = Math.max(0f, fogStart.get());
-        float end = Math.max(start + 1f, fogEnd.get());
-
-        data.environmentalStart = start;
-        data.environmentalEnd = end;
-        data.renderDistanceStart = start;
-        data.renderDistanceEnd = end;
-        data.skyEnd = end;
-        data.cloudEnd = end;
+        combatant.client.render.fog.FogControlPolicy.applyModifiedFog(data, fogStart.get(), fogEnd.get());
     }
 
     public boolean disableWaterFog() {

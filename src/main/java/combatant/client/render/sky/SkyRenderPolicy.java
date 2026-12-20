@@ -31,7 +31,14 @@ public final class SkyRenderPolicy {
     /** Current target for the vanilla SkyRenderer output, decided without binding GPU handles. */
     public enum VanillaSkyTargetRoute { MSAA_OVERRIDE, HDR_SCENE, STORED }
 
+    /** Frame-graph owner of the sky background for the current camera state. */
+    public enum SkyPassChoice { VANILLA, CUSTOM }
+
     private SkyRenderPolicy() {}
+
+    public static boolean shouldProvideSkyRenderer(boolean irisLoaded, boolean skyRendererPresent) {
+        return !irisLoaded && !skyRendererPresent;
+    }
 
     /**
      * Vanilla sky must land on the same attachment as the LevelRenderer clear/main/HDR-present
@@ -57,6 +64,27 @@ public final class SkyRenderPolicy {
                 && !shouldSkipSky(fogType, mobEffectBlocksSky);
     }
 
+    /**
+     * The vanilla sky may only be cancelled when the custom pass has valid camera matrices and
+     * concrete fog state. Otherwise the vanilla pass remains responsible for the background.
+     */
+    public static boolean canRenderCustomSky(FogType fogType, boolean mobEffectBlocksSky,
+                                             DimensionType.Skybox skybox, boolean irisLoaded,
+                                             boolean shaderSkyEnabled, boolean cameraMatricesValid,
+                                             boolean viewDeterminantValid, boolean projectionDeterminantValid) {
+        return shouldRenderCustomSky(fogType, mobEffectBlocksSky, skybox, irisLoaded, shaderSkyEnabled)
+                && cameraMatricesValid && viewDeterminantValid && projectionDeterminantValid;
+    }
+
+    public static SkyPassChoice skyPassChoice(FogType fogType, boolean mobEffectBlocksSky,
+                                              DimensionType.Skybox skybox, boolean irisLoaded,
+                                              boolean shaderSkyEnabled, boolean cameraMatricesValid,
+                                              boolean viewDeterminantValid, boolean projectionDeterminantValid) {
+        return canRenderCustomSky(fogType, mobEffectBlocksSky, skybox, irisLoaded, shaderSkyEnabled,
+                cameraMatricesValid, viewDeterminantValid, projectionDeterminantValid)
+                ? SkyPassChoice.CUSTOM : SkyPassChoice.VANILLA;
+    }
+
     /** Matches Minecraft 26.3 fog.glsl {@code linear_fog_value}. */
     public static float linearFogValue(float vertexDistance, float fogStart, float fogEnd) {
         if (vertexDistance <= fogStart) return 0.0f;
@@ -77,8 +105,8 @@ public final class SkyRenderPolicy {
      * the active water fog end instead of a fixed medium constant; non-water cameras leave the
      * sky untouched and the ceiling preserves a visible share of the custom sky.
      */
-    public static float waterSkyAttenuation(FogType fogType, float skyFogEnd) {
-        if (fogType != FogType.WATER) return 0.0f;
+    public static float waterSkyAttenuation(FogType fogType, float skyFogEnd, boolean suppressWaterMedium) {
+        if (fogType != FogType.WATER || suppressWaterMedium) return 0.0f;
         float visibility = Float.isFinite(skyFogEnd) && skyFogEnd > 1.0e-3f
                 ? skyFogEnd : DEFAULT_WATER_SKY_END;
         return Math.min(MAX_WATER_ATTENUATION, WATER_SKY_FOG_SCALE / visibility);

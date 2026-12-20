@@ -43,27 +43,27 @@ final class SkyWaterCompositionTest {
         assertFalse(SkyRenderPolicy.shouldSkipSky(FogType.WATER, false));
         assertTrue(SkyRenderPolicy.shouldRenderCustomSky(FogType.WATER, false,
                 DimensionType.Skybox.OVERWORLD, false, true));
-        float attenuation = SkyRenderPolicy.waterSkyAttenuation(FogType.WATER, 96.0f);
+        float attenuation = SkyRenderPolicy.waterSkyAttenuation(FogType.WATER, 96.0f, false);
         assertTrue(attenuation > 0.0f);
         assertTrue(attenuation < 1.0f, "Underwater sky must stay visible, not become flat fog");
         assertEquals(SkyRenderPolicy.WATER_SKY_FOG_SCALE / 96.0f, attenuation, 1.0e-6f);
         // Dry camera does not alter authored sky radiance.
-        assertEquals(0.0f, SkyRenderPolicy.waterSkyAttenuation(FogType.ATMOSPHERIC, 96.0f));
-        assertEquals(0.0f, SkyRenderPolicy.waterSkyAttenuation(FogType.NONE, 96.0f));
+        assertEquals(0.0f, SkyRenderPolicy.waterSkyAttenuation(FogType.ATMOSPHERIC, 96.0f, false));
+        assertEquals(0.0f, SkyRenderPolicy.waterSkyAttenuation(FogType.NONE, 96.0f, false));
         assertArrayEquals(SKY, customSkyPass(SKY, FogType.ATMOSPHERIC, 96.0f, WATER_FOG), 0.0f);
     }
 
     @Test
     void customWaterCompositionFollowsFogSkyEndAndPreservesBackgroundThroughWaterPass() {
-        float defaultVisibility = SkyRenderPolicy.waterSkyAttenuation(FogType.WATER, 96.0f);
-        float shortVisibility = SkyRenderPolicy.waterSkyAttenuation(FogType.WATER, 24.0f);
-        float longVisibility = SkyRenderPolicy.waterSkyAttenuation(FogType.WATER, 512.0f);
+        float defaultVisibility = SkyRenderPolicy.waterSkyAttenuation(FogType.WATER, 96.0f, false);
+        float shortVisibility = SkyRenderPolicy.waterSkyAttenuation(FogType.WATER, 24.0f, false);
+        float longVisibility = SkyRenderPolicy.waterSkyAttenuation(FogType.WATER, 512.0f, false);
         assertTrue(shortVisibility > defaultVisibility,
                 "Shorter water visibility must attenuate the sky more");
         assertTrue(longVisibility < defaultVisibility,
                 "Longer water visibility must attenuate the sky less");
         assertTrue(shortVisibility < 1.0f, "Even dense water keeps authored sky visible");
-        assertEquals(defaultVisibility, SkyRenderPolicy.waterSkyAttenuation(FogType.WATER, Float.NaN),
+        assertEquals(defaultVisibility, SkyRenderPolicy.waterSkyAttenuation(FogType.WATER, Float.NaN, false),
                 0.0f, "Missing fog data falls back to default water visibility");
 
         float[] customWaterSky = customSkyPass(SKY, FogType.WATER, 96.0f, WATER_FOG);
@@ -124,8 +124,8 @@ final class SkyWaterCompositionTest {
                 DimensionType.Skybox.OVERWORLD, true, true));
         assertFalse(SkyRenderPolicy.shouldRenderCustomSky(FogType.WATER, false,
                 DimensionType.Skybox.OVERWORLD, false, false));
-        assertEquals(0.0f, SkyRenderPolicy.waterSkyAttenuation(FogType.POWDER_SNOW, 24.0f));
-        assertEquals(0.0f, SkyRenderPolicy.waterSkyAttenuation(FogType.LAVA, 24.0f));
+        assertEquals(0.0f, SkyRenderPolicy.waterSkyAttenuation(FogType.POWDER_SNOW, 24.0f, false));
+        assertEquals(0.0f, SkyRenderPolicy.waterSkyAttenuation(FogType.LAVA, 24.0f, false));
     }
 
     @Test
@@ -150,7 +150,7 @@ final class SkyWaterCompositionTest {
     }
 
     private static float[] customSkyPass(float[] sky, FogType fogType, float skyFogEnd, float[] fogColor) {
-        return mix(sky, fogColor, SkyRenderPolicy.waterSkyAttenuation(fogType, skyFogEnd));
+        return mix(sky, fogColor, SkyRenderPolicy.waterSkyAttenuation(fogType, skyFogEnd, false));
     }
 
     private static float[] mix(float[] a, float[] b, float t) {
