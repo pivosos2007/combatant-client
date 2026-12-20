@@ -239,7 +239,7 @@ public final class OrderedUiBatcher {
     public static boolean emptyClipAtRecording() {
         if (RenderState.rendering3D) return false;
         return UiClipDecision.emptyIntersection(ClipFunction.currentSnapshot(),
-                ScissorFunction.currentSnapshot(), ViewportContext.current());
+                ScissorFunction.currentSnapshot(), ViewportContext.currentOrNull());
     }
 
     private static boolean culledEmptyClip() {

@@ -110,7 +110,7 @@ public final class UiClipDecision {
     }
 
     public static boolean emptyIntersection(UiClipSnapshot clip, UiScissorSnapshot recordedScissor) {
-        return emptyIntersection(clip, recordedScissor, ViewportContext.current());
+        return emptyIntersection(clip, recordedScissor, ViewportContext.currentOrNull());
     }
 
     public static @Nullable UiRect singleExactRect(UiClipSnapshot clip) {
