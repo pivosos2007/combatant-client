@@ -9,6 +9,7 @@ package combatant.client.features.gui.clickgui.layout.screen.settings.implement.
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiRuntime;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -18,6 +19,11 @@ import java.util.Map;
 public final class ConfigBindingsView {
     private final Map<String, UiNode> nodes = new HashMap<>();
     private Map<?, ?> colors;
+    private List<String> rowKeys = List.of();
+    private String focusedKey;
+    private boolean focusedKeyboardVisible;
+    private int focusedRowIndex = -1;
+    private long lastTreeRevision = Long.MIN_VALUE;
 
     public boolean update(UiRuntime runtime, Map<String, Object> props) {
         textChanged = false;
@@ -55,21 +61,93 @@ public final class ConfigBindingsView {
         button("remove", Boolean.TRUE.equals(props.get("canRemove")));
         button("current_world", Boolean.TRUE.equals(props.get("currentAvailable")));
         text("assigned", props.get("assignedSummary"));
-        visible("empty", ((List<?>) props.get("rows")).isEmpty());
-        for (Object row : (List<?>) props.get("rows")) {
+        List<?> rows = (List<?>) props.get("rows");
+        visible("empty", rows.isEmpty());
+        var currentRowKeys = new ArrayList<String>(rows.size());
+        for (Object row : rows) {
             Map<?, ?> entry = (Map<?, ?>) row;
-            rowSelection("rows:item:" + entry.get("context"), selected.equals(entry.get("context")));
+            String rowKey = "rows:item:" + entry.get("context");
+            rowSelection(rowKey, selected.equals(entry.get("context")));
+            currentRowKeys.add("assignments:" + rowKey);
         }
-        UiNode focused = runtime.input().state().focusedNode();
-        for (UiNode ancestor = focused; ancestor != null; ancestor = ancestor.parent()) {
-            if (!ancestor.state().visible() || ancestor.state().disabled()) {
-                runtime.input().focus(null);
-                break;
-            }
-        }
+        updateFocus(runtime, runtime.root(), currentRowKeys);
+        rowKeys = List.copyOf(currentRowKeys);
+        lastTreeRevision = runtime.treeRevision();
         // Structural updates are already laid out by CachedUiScriptRuntime.
         // Property changes that affect text bounds trigger the layout in the host.
         return textChanged;
+    }
+
+    /** Clears remembered owner focus when the bindings document opens or closes. */
+    void resetFocus() {
+        focusedKey = null;
+        focusedKeyboardVisible = false;
+        focusedRowIndex = -1;
+        rowKeys = List.of();
+        lastTreeRevision = Long.MIN_VALUE;
+    }
+
+    private void updateFocus(UiRuntime runtime, UiNode root, List<String> currentRowKeys) {
+        var input = runtime.input();
+        input.pruneInactive();
+        UiNode focused = input.state().focusedNode();
+        if (focused != null) {
+            rememberFocus(focused, currentRowKeys);
+            return;
+        }
+        if (focusedKey == null) return;
+        UiNode previous = nodes.get(focusedKey);
+        boolean lost = runtime.treeRevision() != lastTreeRevision || previous == null
+                || !previous.isInputEligible(root);
+        if (!lost) {
+            clearFocusMemory();
+            return;
+        }
+        UiNode restore = restoreTarget(root, currentRowKeys);
+        if (restore == null) {
+            clearFocusMemory();
+            return;
+        }
+        input.focus(restore);
+        restore.state().setFocusVisible(focusedKeyboardVisible);
+        focusedKey = restore.key();
+        focusedRowIndex = currentRowKeys.indexOf(focusedKey);
+    }
+
+    private void rememberFocus(UiNode focused, List<String> currentRowKeys) {
+        focusedKey = focused.key();
+        focusedKeyboardVisible = focused.state().focusVisible();
+        focusedRowIndex = currentRowKeys.indexOf(focusedKey);
+    }
+
+    private void clearFocusMemory() {
+        focusedKey = null;
+        focusedKeyboardVisible = false;
+        focusedRowIndex = -1;
+    }
+
+    private UiNode restoreTarget(UiNode root, List<String> currentRowKeys) {
+        UiNode same = nodes.get(focusedKey);
+        if (same != null && same.isInputEligible(root)) return same;
+        int previousIndex = rowKeys.indexOf(focusedKey);
+        if (previousIndex < 0) previousIndex = focusedRowIndex;
+        if (previousIndex < 0 || rowKeys.isEmpty()) return null;
+        int anchor = Math.min(previousIndex, rowKeys.size() - 1);
+        for (int distance = 1; distance <= rowKeys.size(); distance++) {
+            UiNode previous = rowCandidate(root, currentRowKeys, anchor - distance);
+            if (previous != null) return previous;
+            UiNode next = rowCandidate(root, currentRowKeys, anchor + distance);
+            if (next != null) return next;
+        }
+        return null;
+    }
+
+    private UiNode rowCandidate(UiNode root, List<String> currentRowKeys, int index) {
+        if (index < 0 || index >= rowKeys.size()) return null;
+        String key = rowKeys.get(index);
+        if (!currentRowKeys.contains(key)) return null;
+        UiNode node = nodes.get(key);
+        return node != null && node.isInputEligible(root) ? node : null;
     }
 
     private boolean textChanged;
