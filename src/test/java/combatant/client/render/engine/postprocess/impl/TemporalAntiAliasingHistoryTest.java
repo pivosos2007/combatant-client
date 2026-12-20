@@ -101,10 +101,7 @@ final class TemporalAntiAliasingHistoryTest {
     private static boolean validDepthHistory(boolean background, float historyDepth,
                                              float expectedProjectedDepth) {
         float expected = background ? BACKGROUND_DEPTH : expectedProjectedDepth;
-        float delta = Math.abs(historyDepth - expected);
-        float tolerance = background ? 0.00075f
-                : Math.max(0.00075f, 0.008f * Math.min(1.0f, Math.abs(expected - BACKGROUND_DEPTH)));
-        return delta <= tolerance;
+        return TaaHistoryPolicy.validDepthHistory(background, historyDepth, expected, BACKGROUND_DEPTH);
     }
 
     private static float previousHistoryDepth(boolean background, float historyDepth,
