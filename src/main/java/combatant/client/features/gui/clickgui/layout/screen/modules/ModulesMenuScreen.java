@@ -393,7 +393,7 @@ public final class ModulesMenuScreen {
         if (!isInteractive()) return false;
         if (isHintToggle(keyCode, modifiers)) {
             MainConfig config = MainConfig.get();
-            config.setClickGuiHintsEnabled(!config.isClickGuiHintsEnabled());
+            config.setClickGuiModulesHintsEnabled(!config.isClickGuiModulesHintsEnabled());
             return true;
         }
 
@@ -1490,7 +1490,7 @@ public final class ModulesMenuScreen {
 
     private void renderHints() {
         MainConfig config = MainConfig.get();
-        if (!config.isClickGuiHintsEnabled()) return;
+        if (!config.isClickGuiModulesHintsEnabled()) return;
 
         float alpha = easeOutCubic(screenAnim);
         ClickGuiHintOverlay.renderBottomLeft(

@@ -432,7 +432,7 @@ private static final float DROPDOWN_PANEL_W = 115.0f;
             if (hudContext) {
                 config.setClickGuiHudEditorHintsEnabled(!config.isClickGuiHudEditorHintsEnabled());
             } else {
-                config.setClickGuiHintsEnabled(!config.isClickGuiHintsEnabled());
+                config.setClickGuiModulesHintsEnabled(!config.isClickGuiModulesHintsEnabled());
             }
             return true;
         }
@@ -498,7 +498,7 @@ private static final float DROPDOWN_PANEL_W = 115.0f;
 
     private void renderSettingsPanelHints(float fallbackX, float fallbackY, float fallbackW, float fallbackH, float scale, float alpha) {
         MainConfig config = MainConfig.get();
-        if (hudContext || !isActive() || !config.isClickGuiHintsEnabled()) return;
+        if (hudContext || !isActive() || !config.isClickGuiModulesHintsEnabled()) return;
 
         float areaX = 0f;
         float areaY = 0f;

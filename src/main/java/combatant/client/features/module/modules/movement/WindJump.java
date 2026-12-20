@@ -12,8 +12,6 @@ import combatant.client.config.values.KeyBindValue;
 import combatant.client.config.BindSetting;
 import combatant.client.config.values.ActionBind;
 import combatant.client.config.SettingId;
-import lombok.Getter;
-import lombok.RequiredArgsConstructor;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.MultiPlayerGameMode;
 import net.minecraft.client.player.LocalPlayer;
@@ -25,7 +23,6 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
-import combatant.client.config.values.EnumValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.EventSync;
 import combatant.client.events.impl.MovementInputEvent;
@@ -49,7 +46,6 @@ import combatant.client.util.player.simulation.PlayerSimulationCache;
         description = "module.windjump.description")
 public class WindJump extends Module {
 
-    private static final String SETTING_ITEM_USAGE_MODE = "item_usage_mode";
     private static final String ACTION_WINDJUMP = "windjump";
     private static final String ACTION_WINDTHROW = "windthrow";
 
@@ -84,8 +80,6 @@ public class WindJump extends Module {
     private static final double JUMP_START_MAX_LEAD_TICKS = 0.28;
 
     private static final float THROW_PITCH = 90.0f; // straight down
-    @SettingId(SETTING_ITEM_USAGE_MODE) private final EnumValue<WindThrowMode> windThrowMode =
-            new EnumValue<>("windThrowMode", WindThrowMode.UNLOCKED, WindThrowMode.UNLOCKED, WindThrowMode.LEGIT);
     private PendingUse pendingUse = null;
     private int nextAllowedUseTick = 0;
     private int lastJumpAge = Integer.MIN_VALUE;
@@ -702,19 +696,6 @@ public class WindJump extends Module {
 
     private double effectiveWindChargeSpeed() {
         return WIND_CHARGE_SPEED * serverTickDelta();
-    }
-
-    @Getter
-    @RequiredArgsConstructor
-    private enum WindThrowMode implements EnumValue.IdProvider {
-        UNLOCKED("UNLOCKED"),
-        LEGIT("LEGIT");
-
-        private final String id;
-    @Override
-    public String id() {
-        return id;
-    }
     }
 
     private record UseSource(InteractionHand hand, int sourceScreenSlot, int targetScreenSlot, int hotbarSlot) {

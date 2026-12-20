@@ -136,8 +136,6 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
             new NumberValue<Float>("autocrystalFaceplaceHealth", 10.0f, 0.0f, 36.0f);
     @CommonSetting("max_self_damage") @SettingId private final NumberValue<Float> maxSelfDamage =
             new NumberValue<Float>("autocrystalMaxSelfDamage", 8.0f, 0.0f, 36.0f);
-    @SettingId private final NumberValue<Integer> confirmTime =
-            new NumberValue<Integer>("autocrystalConfirmTime", 150, 10, 2000).visibleWhen(placeEnabled::get);
     @CommonSetting({"placement.prediction", "predict_ticks"}) @SettingId private final NumberValue<Integer> predictTicks =
             new NumberValue<Integer>("autocrystalPredictTicks", 0, 0, 20);
     @CommonSetting("self_predict_ticks") @SettingId private final NumberValue<Integer> selfPredictTicks =

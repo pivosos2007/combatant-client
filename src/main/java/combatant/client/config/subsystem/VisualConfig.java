@@ -245,17 +245,9 @@ public final class VisualConfig extends SubsystemConfig implements SettingTextMe
         return clickGuiModulesHints.get();
     }
 
-    public boolean isClickGuiHintsEnabled() {
-        return clickGuiModulesHints.get();
-    }
-
     public void setClickGuiModulesHintsEnabled(boolean enabled) {
         clickGuiModulesHints.set(enabled);
         saveConfig();
-    }
-
-    public void setClickGuiHintsEnabled(boolean enabled) {
-        setClickGuiModulesHintsEnabled(enabled);
     }
 
     public boolean isClickGuiHudEditorHintsEnabled() {

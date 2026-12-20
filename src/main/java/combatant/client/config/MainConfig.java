@@ -116,24 +116,12 @@ public final class MainConfig implements ConfigAggregate, ConfigNameProvider, Se
         return visual.isClickGuiModulesHintsEnabled();
     }
 
-    public boolean isClickGuiHintsEnabled() {
-        return visual.isClickGuiHintsEnabled();
-    }
-
     public void setClickGuiModulesHintsEnabled(boolean enabled) {
         visual.setClickGuiModulesHintsEnabled(enabled);
     }
 
-    public void setClickGuiHintsEnabled(boolean enabled) {
-        visual.setClickGuiHintsEnabled(enabled);
-    }
-
     public boolean isClickGuiHudEditorHintsEnabled() {
         return visual.isClickGuiHudEditorHintsEnabled();
-    }
-
-    public boolean isModernSodiumGuiEnabled() {
-        return visual.isModernSodiumGuiEnabled();
     }
 
     public void setClickGuiHudEditorHintsEnabled(boolean enabled) {

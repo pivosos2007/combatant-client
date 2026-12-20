@@ -221,7 +221,7 @@ public final class MenuScreen {
 
     private void renderContextHints(float areaX, float areaY, float areaW, float areaH, float alpha) {
         MainConfig config = MainConfig.get();
-        if (!config.isClickGuiHintsEnabled()) return;
+        if (!config.isClickGuiModulesHintsEnabled()) return;
 
         String primary;
         String secondary;
@@ -424,7 +424,7 @@ public final class MenuScreen {
 
         if (isHintToggle(keyCode, modifiers)) {
             MainConfig config = MainConfig.get();
-            config.setClickGuiHintsEnabled(!config.isClickGuiHintsEnabled());
+            config.setClickGuiModulesHintsEnabled(!config.isClickGuiModulesHintsEnabled());
             return true;
         }
 

@@ -40,7 +40,6 @@ import combatant.client.util.combat.CombatEntityQuery;
 import combatant.client.util.combat.ExplosionDamageRules;
 import combatant.client.util.combat.ExplosionRenderUtil;
 import combatant.client.util.combat.RubberHandUseUtil;
-import combatant.client.util.item.FoodUtil;
 import combatant.client.util.entity.simulation.PositionExtrapolation;
 import combatant.client.util.player.inventory.InventorySearchScope;
 import combatant.client.util.player.inventory.InventorySwap;
@@ -107,7 +106,6 @@ public class AutoAnchor extends Module implements WorldRenderContributions.PostE
     @CommonSetting("self_predict_ticks") @SettingId("self_predict_ticks") private final NumberValue<Integer> selfPredictTicks = new NumberValue<Integer>("autoanchorSelfPredictTicks", 3, 0, 20);
     @CommonSetting("unsafe_dimension_only") @SettingId("unsafe_dimension_only") private final BooleanValue unsafeDimensionOnly = new BooleanValue("autoanchorUnsafeDimensionOnly", true);
     @CommonSetting("pause_mining") @SettingId("pause_mining") private final BooleanValue pauseMining = new BooleanValue("autoanchorPauseMining", true);
-    @CommonSetting("pause_eating") @SettingId("pause_eating") private final BooleanValue pauseEating = new BooleanValue("autoanchorPauseEating", true);
     @CommonSetting({"player.health_threshold", "pause_health", "health_threshold"}) @SettingId("pause_health") private final NumberValue<Float> pauseHealth = new NumberValue<Float>("autoanchorPauseHealth", 8.0f, 0.0f, 20.0f);
     @CommonSetting({"inventory.search_scope", "swap_scope"}) @SettingId("swap_scope") private final EnumValue<InventorySearchScope> swapScope = new EnumValue<>("autoanchorSwapScope", InventorySearchScope.FULL, InventorySearchScope.values());
     @CommonSetting({"inventory.swap_visibility", "swap_visibility"}) @SettingId("swap_visibility") private final EnumValue<InventorySwapVisibility> swapVisibility = new EnumValue<>("autoanchorSwapVisibility", InventorySwapVisibility.SILENT, InventorySwapVisibility.values());
