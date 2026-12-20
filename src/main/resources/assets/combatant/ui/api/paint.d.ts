@@ -48,6 +48,26 @@ export type UiLinearTextPaint = Readonly<{
   gradientAngle: number;
 }>;
 export type UiTextPaint = UiSolidTextPaint | UiLinearTextPaint;
+export type UiPathPaintFill = UiSolidFill | UiLinearFill;
+export type UiPathPaintOptions = Readonly<{
+  /** Nonnegative native float stroke width; omit to keep the native default. */
+  strokeWidth?: number;
+}> & (
+  | Readonly<{ stroke: UiPathPaintFill; fill?: never; baselineValue?: never }>
+  | Readonly<{ stroke?: UiPathPaintFill; fill: UiPathPaintFill; baselineValue?: number }>
+);
+/** Native ui.path paint fragment; path gradients follow path progress, not box angle/offset. */
+export type UiPathPaint = Readonly<{
+  stroke?: UiResolvedColor;
+  strokeStartColor?: UiResolvedColor;
+  strokeEndColor?: UiResolvedColor;
+  strokeWidth?: number;
+  area?: true;
+  fill?: UiResolvedColor;
+  fillStartColor?: UiResolvedColor;
+  fillEndColor?: UiResolvedColor;
+  baselineValue?: number;
+}>;
 /** Straight RGB bytes (not premultiplied), in red/green/blue order. */
 export type UiRgb = [red: number, green: number, blue: number];
 /** Straight RGBA bytes, with alpha last in this tuple only. */
@@ -98,6 +118,10 @@ export declare const paint: Readonly<{
   text(fill: UiSolidFill): UiSolidTextPaint;
   text(fill: UiLinearFill): UiLinearTextPaint;
   text(fill: UiSolidFill | UiLinearFill): UiTextPaint;
+  /** Lower path stroke and area fill fragments for ui.path. Uses solid or two-color linear
+   * paint only; linear angle must remain 90 and offset 0 because native path gradients follow
+   * path progress. Corner fills and baselineValue without fill are rejected. */
+  path(options: UiPathPaintOptions): UiPathPaint;
   solid(value: UiResolvedColor): UiSolidFill;
   /** Angle uses native degrees (0 = right, 90 = down); offset uses logical UI units. */
   linear(start: UiResolvedColor, end: UiResolvedColor, angle?: number, offset?: number): UiLinearFill;

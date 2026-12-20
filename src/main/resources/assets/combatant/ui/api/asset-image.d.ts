@@ -15,23 +15,34 @@ export type UiAssetImageOptions = Readonly<{
   key?: string;
   /** Applied to the image and the default passive placeholder. */
   style?: UiInlineStyle;
-  /** For versioned images, default follows the current native provider policy at draw time;
-   * legacy textures lower the observed metadata policy. Explicit filters remain constraints
-   * and must agree with the snapshot and the current native provider. */
+  /** For versioned texture/media-artwork images, default follows the current native provider
+   * policy at draw time; legacy textures lower the observed metadata policy. Explicit filters
+   * remain constraints and must agree with the snapshot and the current native provider.
+   * SVG, GUI-sprite and player-head branches do not read filterMode, so non-default sampling
+   * is rejected for them. */
   sampling?: 'default' | 'nearest' | 'linear';
+  /** Player-head outer skin overlay switch; omitted uses the native default true.
+   * Rejected for every other asset kind. */
+  secondLayer?: boolean;
 }> & (
   | Readonly<{ tint?: UiResolvedColor; alphaMask?: boolean; gradient?: never }>
-  /** Native two-color alpha-mask paint. Use paint.linear with offset zero.
-   * Angle is in degrees; the gradient colors supply the mask tint.
-   * Nonzero offsets and simultaneous solid tint are rejected. */
+  /** Native two-color paint. Use paint.linear with offset zero. For texture/media-artwork it
+   * supplies the alpha-mask tint; for SVG it selects the native linear gradient tint paint.
+   * Angle is in degrees. Nonzero offsets and simultaneous solid tint are rejected.
+   * GUI-sprite and player-head reject alphaMask:true and gradient. SVG rejects alphaMask:true
+   * without gradient. */
   | Readonly<{ alphaMask: true; gradient: UiLinearFill; tint?: never }>
 );
 
 /** Image presentation from detached metadata; no draw submission or resource ownership. */
 export declare const assetImage: Readonly<{
   /**
-   * Builds a passive native image for ready texture or versioned media-artwork metadata,
-   * otherwise a passive spacer. Versioned images require unspecified color encoding.
+   * Builds a passive native image for ready metadata of supported native image branches:
+   * texture and media-artwork (versioned or unversioned texture), unversioned SVG, GUI-sprite
+   * and player-head. Item metadata is not an image-node route. Unsupported kinds or options
+   * are rejected rather than dropped; otherwise a passive spacer is returned.
+   * Versioned images require unspecified color encoding; non-texture kinds must be unversioned.
+   * `secondLayer` lowers only for ready player-head metadata.
    * @param request - Original provider request; never substitute the resolved metadata ID.
    * @param metadata - Snapshot for that request, or null when no reference exists.
    * @param options - Key, style and supported sampling/tint or alpha-mask paint policy.

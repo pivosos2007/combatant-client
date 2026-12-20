@@ -177,3 +177,9 @@ export declare const collection: Readonly<{
     id: string, branches: Readonly<Record<B, (context: C) => UiNode>>
   ): UiConditionalBranch<B, C>;
 }>;
+
+/** @internal Read-only membership set returned by readKeySet. */
+export type UiKeySet = Readonly<{ has(key: UiCollectionKey): boolean }>;
+/** @internal Transient read-side membership shared by choice and tree presentations.
+ * Rejects non-arrays, invalid keys and duplicates; an empty array returns a shared empty set. */
+export declare function readKeySet(value: readonly UiCollectionKey[], label: string): UiKeySet;

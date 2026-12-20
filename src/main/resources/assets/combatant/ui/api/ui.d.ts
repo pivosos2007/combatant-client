@@ -177,89 +177,6 @@ export type UiInlineStyle = {
   blurBrightness?: number;
   blurAlpha?: number;
   liquidGlass?: boolean;
-  /** Optional Voronoi structure on top of the current material (primitive shapes only). */
-  structureMode?: "voronoi" | "voronoi-cracks" | "voronoi-crystal" | "voronoi-relief" | string;
-  structureCellSize?: number;
-  structureJitter?: number;
-  structureLineWidth?: number;
-  structureDepth?: number;
-  structureOpacity?: number;
-  structureSeed?: number;
-  structureColor?: string | number;
-  materialMode?: string;
-  materialAccent?: string | number;
-  materialDetailScale?: number;
-  materialRoughness?: number;
-  materialBevelStrength?: number;
-  materialResponse?: number;
-  /** Standard surfaces are procedural; set true to opt into the KTX PBR maps. Ice always uses its texture. */
-  materialMicrotexture?: boolean;
-  materialThemeSync?: boolean;
-  /** Physical scale of procedural grain or machining (larger means broader patterns). */
-  materialPatternScale?: number;
-  materialTileSize?: number;
-  materialNormalStrength?: number;
-  materialHeightStrength?: number;
-  materialRelief?: number;
-  materialRoughnessVariation?: number;
-  materialMetallic?: number;
-  materialSpecularStrength?: number;
-  materialTintStrength?: number;
-  materialAnisotropy?: number;
-  materialDirection?: number;
-  /** Explicit opt-in: samples a snapshot of the background, not the material's own output. */
-  materialSceneLighting?: boolean;
-  materialSceneSource?: "current" | "captured";
-  materialSceneStrength?: number;
-  materialSceneRadius?: number;
-  materialCoatOpacity?: number;
-  /** Local, deterministic ice material for solid primitives and optional glass composition. */
-  iceSeed?: number;
-  iceDensity?: number;
-  iceFrost?: number;
-  iceCracks?: number;
-  iceBlueAbsorption?: number;
-  /** Displacement of the captured background in framebuffer pixels; glass only. */
-  iceDisplacementPx?: number;
-  iceFacetContrast?: number;
-  /** Maximum extra clean-source reveal along ice fractures; glass only. */
-  iceClarity?: number;
-  /** Enable ice composition on liquid glass without replacing its optical model. */
-  glassIce?: boolean;
-  glassMaterial?: "ice" | string;
-  glassOptics?: "reactive-refraction" | "reactive-smoked" | "etched-glass" | "soft-lens" | string;
-  glassRefraction?: number;
-  glassBevelWidth?: number;
-  glassBevelDepth?: number;
-  /** Relative optical depth of the refracting medium; zero disables geometric bending. */
-  glassOpticalThickness?: number;
-  /** Refractive index of the lens medium. */
-  glassIOR?: number;
-  /** Surface and transmitted-image roughness [0..1]. */
-  glassRoughness?: number;
-  /** Frosted subsurface scattering [0..1]. */
-  glassFrost?: number;
-  /** Thin-film coating thickness in nanometers. */
-  glassFilmThicknessNm?: number;
-  /** Angular interference contribution [0..1]. */
-  glassFilmStrength?: number;
-  /** Pointer-reactive surface film response [0..1]. */
-  glassCoatingResponse?: number;
-  /** Fluid optical response only when explicitly enabled on this surface. */
-  glassInteraction?: boolean;
-  /** Optional liquidGL-like SDF deformation; never implied by reactive refraction. */
-  glassDeformShape?: boolean;
-  /** Opt-in ordered snapshot of underlying UI/lenses; incurs an extra capture. */
-  glassStacked?: boolean;
-  glassAberration?: number;
-  glassMagnification?: number;
-  glassTiltX?: number;
-  glassTiltY?: number;
-  glassSpecular?: boolean;
-  glassInteractionStrength?: number;
-  glassInteractionRadius?: number;
-  glassInteractionViscosity?: number;
-  glassCleanReveal?: number;
   clip?: boolean;
   marquee?: boolean;
   color?: string | number;
@@ -445,6 +362,46 @@ export type UiMaterialMetadata = Readonly<{
   id: string;
   parameters: readonly UiMaterialParameterMetadata[];
   defaultInputs: Readonly<{ lighting: "NONE" | "CAPTURED_SCENE" | "CURRENT_TARGET"; explicitBackdrop: boolean; materialTexture: boolean }>;
+}>;
+
+/** Exact node identity segment on the owner path; never a joined string or child index. */
+export type UiSurfaceMaterialPathSegment = Readonly<{
+  /** Stable reconciliation key of the node on the exact owner path. */
+  key: string;
+  /** Exact lower-case native node kind on the owner path. */
+  type: UiNodeType;
+}>;
+/** One owner-admitted material description; informational metadata only. */
+export type UiSurfaceMaterialEntry = Readonly<{
+  /** Root-to-node path including the root, preserving exact keys and native node kinds. */
+  path: readonly UiSurfaceMaterialPathSegment[];
+  /** Detached metadata from the current native definition; not a definition handle, lease or permission. */
+  material: UiMaterialMetadata;
+}>;
+/** Detached surface material metadata for one owner grant revision; never a resource grant. */
+export type UiSurfaceMaterials = Readonly<{
+  /** Exact positive owner revision (i64); values outside the safe integer range decode as bigint. */
+  revision: UiInt64;
+  /** Empty for an explicitly bound empty grant set; ordinary contexts omit surfaceMaterials entirely. */
+  entries: readonly UiSurfaceMaterialEntry[];
+}>;
+
+/** Per-render host inputs. Snapshot mutation is not a host state write or a mounted subscription. */
+export type UiRenderContext<P extends object = Record<string, unknown>> = Readonly<{
+  /** Exact host frame counter (i64). */
+  frame: UiInt64;
+  /** Host time value in seconds. */
+  time: number;
+  /** Delta time in seconds. */
+  delta: number;
+  /** Host surface width in logical UI units. */
+  width: number;
+  /** Host surface height in logical UI units. */
+  height: number;
+  /** Detached plain snapshot props; treat recursively as read-only. */
+  props: UiSnapshot<P>;
+  /** Detached owner material metadata for this exact grant revision; distinct from any same-named props field. Absent on ordinary contexts; an explicitly bound empty grant set is present with entries: []. Informational only: never a resource handle, grant, capability or native override. Mutation affects only this invocation. */
+  surfaceMaterials?: UiSurfaceMaterials;
 }>;
 // END GENERATED UI CONTRACT
 
@@ -1344,22 +1301,6 @@ export type UiSnapshotValue = null | undefined | boolean | number | bigint | str
 export type UiSnapshot<T> = T extends (...args: never[]) => unknown ? never
   : T extends object ? { readonly [K in keyof T]: UiSnapshot<T[K]> } : T;
 
-/** Per-render host inputs. Snapshot mutation is not a host state write or a mounted subscription. */
-export type UiRenderContext<P extends object = Record<string, unknown>> = Readonly<{
-  /** Exact host frame counter (i64). */
-  frame: UiInt64;
-  /** Host time value in seconds. */
-  time: number;
-  /** Delta time in seconds. */
-  delta: number;
-  /** Host surface width in logical UI units. */
-  width: number;
-  /** Host surface height in logical UI units. */
-  height: number;
-  /** Detached plain snapshot props; treat recursively as read-only. */
-  props: UiSnapshot<P>;
-}>;
-
 /** Synchronous script render function. Use ui.fragment to lower non-array iterables. */
 export type UiRenderFunction<P extends object = Record<string, unknown>> =
   (ctx: UiRenderContext<P>) => UiRenderOutput;
@@ -1370,3 +1311,33 @@ export type UiComponentModule<P extends object = Record<string, unknown>> = {
   meta?: Record<string, unknown>;
   render: UiRenderFunction<P>;
 };
+
+/** @internal Shared validation for sparse native flex factors. */
+export declare function normalizeFlexFactor(key: string, value: number | null | undefined): number | null | undefined;
+/** @internal Shared flex-basis normalization for node and layout authoring. */
+export declare function normalizeFlexBasis(value: UiInlineStyle["flexBasis"]): UiInlineStyle["flexBasis"];
+/** @internal Shared validation for sparse size, bounds and ratio authoring. */
+export declare function normalizeLayoutExtent(
+  key: "width" | "height" | "minWidth" | "minHeight" | "maxWidth" | "maxHeight" | "aspectRatio",
+  value: number | string | null | undefined
+): number | string | null | undefined;
+/** @internal Canonical scalar Grid wire field normalization shared with layout helpers. */
+export declare function normalizeGridValue(
+  key: "gridTemplateColumns" | "gridTemplateRows" | "gridRow" | "gridColumn" | "rowSpan" | "columnSpan",
+  value: number | string | null | undefined
+): number | string | null | undefined;
+/** @internal Attaches a library-owned authoring invariant to a normalized root, not a native capability. */
+export declare function guardComponentRoot<N extends UiNode, E>(
+  node: N, validate: (node: N, expected: E) => void, expected: E,
+  validateStyle?: (node: N, expected: E) => void
+): N;
+/** @internal Adds an invariant to a returned kit root without discarding its existing guard. */
+export declare function extendComponentRootGuard<N extends UiNode, E>(
+  node: N, validate: (node: N, expected: E) => void, expected: E
+): N;
+/** @internal Exact authored base key for a component with a direct native root. */
+export declare function componentBaseKey<P extends object, S extends string>(
+  component: UiSemanticComponent<P, S>, localKey?: string
+): string;
+/** @internal Tests a returned root's retained semantic chain, not descendants or key text. */
+export declare function hasNestedComponentType(node: UiNode, outerKey: string, type: string): boolean;

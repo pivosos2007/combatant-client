@@ -134,6 +134,91 @@ test('shared linear paint lowers only to native alpha-mask gradient props', () =
   assert.equal(Object.hasOwn(solid.props,'gradientEnabled'),false);
 });
 
+test('unversioned SVG, GUI-sprite and player-head metadata lower to their native image branches', () => {
+  const base = {...view, generation:0, revision:0n, sampling:'default', colorEncoding:'unspecified'};
+  for (const kind of ['svg', 'gui-sprite', 'player-head']) {
+    const metadata = {...base, kind, intrinsicWidth:Math.fround(24), intrinsicHeight:Math.fround(32)};
+    for (const options of [{}, {key:'asset'}, {style:{radius:4}}, {tint:'#70123456'}]) {
+      let calls = 0;
+      const node = assetImage.present(request, metadata, options, () => { calls++; return 'unavailable'; });
+      assert.equal(calls, 0);
+      assert.equal(node.type, 'image');
+      assert.equal(node.key, options.key ?? '');
+      assert.equal(node.props.asset, 'original');
+      assert.equal(node.props.assetType, 'custom-media');
+      assert.equal(node.props.intrinsicWidth, 20);
+      assert.equal(node.props.intrinsicHeight, 30);
+      assert.equal(node.props.interactive, false);
+      assert.equal(node.props.pointerEvents, 'none');
+      for (const field of ['filterMode', 'id', 'generation', 'revision', 'colorEncoding']) {
+        assert.equal(Object.hasOwn(node.props, field), false);
+      }
+      if (options.tint === undefined) assert.equal(Object.hasOwn(node.props, 'tint'), false);
+      else assert.equal(node.props.tint, '#70123456');
+      if (options.style !== undefined) assert.equal(node.style.borderRadius, 4);
+    }
+  }
+});
+
+test('SVG gradient paint uses native linear tint props; unsupported kind options reject', () => {
+  const base = {...view, generation:0, revision:0n, sampling:'default', colorEncoding:'unspecified'};
+  const svg = {...base, kind:'svg'};
+  const gradient = paint.linear('#00123456', '#abcdef', 37.2);
+  const node = assetImage.present(request, svg, {key:'icon', alphaMask:true, gradient});
+  assert.equal(node.type, 'image');
+  assert.equal(node.props.alphaMask, true);
+  assert.equal(node.props.gradientEnabled, true);
+  assert.equal(node.props.gradientStartColor, '#00123456');
+  assert.equal(node.props.gradientEndColor, '#FFABCDEF');
+  assert.equal(node.props.gradientAngle, Math.fround(37.2));
+  assert.equal(Object.hasOwn(node.props, 'tint'), false);
+  assert.equal(node.props.asset, 'original');
+  const tinted = assetImage.present(request, svg, {tint:'#70123456'});
+  assert.equal(tinted.props.tint, '#70123456');
+  assert.equal(Object.hasOwn(tinted.props, 'gradientEnabled'), false);
+
+  const unsupported = [
+    ['svg', {alphaMask:true}],
+    ['svg', {sampling:'linear'}],
+    ['svg', {sampling:'nearest'}],
+    ['gui-sprite', {sampling:'linear'}],
+    ['gui-sprite', {sampling:'nearest'}],
+    ['gui-sprite', {alphaMask:true}],
+    ['gui-sprite', {alphaMask:true, gradient}],
+    ['gui-sprite', {gradient}],
+    ['player-head', {sampling:'nearest'}],
+    ['player-head', {alphaMask:true}],
+    ['player-head', {alphaMask:true, gradient}],
+    ['player-head', {gradient}],
+  ];
+  for (const [kind, options] of unsupported) {
+    assert.throws(() => assetImage.present(request, {...base, kind}, options), TypeError,
+      `${kind} ${JSON.stringify(Object.keys(options))}`);
+  }
+  for (const kind of ['svg', 'gui-sprite', 'player-head']) {
+    for (const [generation, revision] of [[2n,0n], [0n,2n], [2,3]]) {
+      assert.throws(() => assetImage.present(request, {...base, kind, generation, revision}),
+        /Unsupported versioned image asset kind/);
+    }
+    for (const sampling of ['nearest', 'linear']) {
+      assert.throws(() => assetImage.present(request, {...base, kind, sampling}),
+        /sampling is unsupported/);
+    }
+  }
+  assert.throws(() => assetImage.present(request, {...base, kind:'item'}), /Unsupported image asset kind/);
+
+  const head = {...base, kind:'player-head'};
+  assert.equal(Object.hasOwn(assetImage.present(request, head, {}).props, 'secondLayer'), false);
+  assert.equal(assetImage.present(request, head, {secondLayer:false}).props.secondLayer, false);
+  assert.equal(assetImage.present(request, head, {secondLayer:true}).props.secondLayer, true);
+  for (const kind of ['svg', 'gui-sprite', 'texture']) {
+    assert.throws(() => assetImage.present(request, {...base, kind}, {secondLayer:false}), /player-head/);
+  }
+  for (const secondLayer of [0, 'true', null, {}]) {
+    assert.throws(() => assetImage.present(request, head, {secondLayer}), TypeError);
+  }
+});
+
 test('gradient rejects unsupported or ambiguous paint even before asset readiness', () => {
   const gradient = paint.linear('#ffffff','#000000');
   for (const options of [{gradient}, {alphaMask:false,gradient},
