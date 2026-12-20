@@ -15,6 +15,7 @@ import combatant.client.render.engine.ui.material.UiMaterialContract;
 import combatant.client.render.engine.ui.material.UiMaterialSpec;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -158,19 +159,21 @@ public final class UiScriptMaterials {
             return "float";
         }
         if (type == Integer.class && unit == UiMaterialContract.Unit.ARGB) return "argb";
+        if (type == Integer.class && parameter.intRange() != null) return "int";
         if (type == Boolean.class && unit == UiMaterialContract.Unit.VALUE) return "bool";
+        if (unit != UiMaterialContract.Unit.ARGB && unit != UiMaterialContract.Unit.VALUE
+                && parameter.range() != null) {
+            if (type == UiMaterialContract.Vector2.class) return "vec2";
+            if (type == UiMaterialContract.Vector3.class) return "vec3";
+            if (type == UiMaterialContract.Vector4.class) return "vec4";
+        }
         return null;
     }
 
     private static Object decode(UiMaterialContract.Parameter<?, ?> parameter, Object value) {
         String kind = kind(parameter);
         String name = parameter.name();
-        if ("float".equals(kind)) {
-            double number = finiteNumber(value, name);
-            float narrowed = (float) number;
-            if (!Float.isFinite(narrowed) || (narrowed == 0f && number != 0d)) throw invalid(name);
-            return narrowed;
-        }
+        if ("float".equals(kind)) return decodeFloat(value, name);
         if ("argb".equals(kind)) {
             if (value instanceof String text) return parseArgb(text, name);
             double number = finiteNumber(value, name);
@@ -179,8 +182,46 @@ public final class UiScriptMaterials {
             }
             return (int) (long) number;
         }
+        if ("int".equals(kind)) {
+            double number = finiteNumber(value, name);
+            if (number < Integer.MIN_VALUE || number > Integer.MAX_VALUE || number != Math.rint(number)
+                    || Double.doubleToRawLongBits(number) == Double.doubleToRawLongBits(-0.0)) {
+                throw invalid(name);
+            }
+            int decoded = (int) number;
+            var range = parameter.intRange();
+            if (range == null || decoded < range.min() || decoded > range.max()) throw invalid(name);
+            return decoded;
+        }
         if ("bool".equals(kind) && value instanceof Boolean flag) return flag;
+        if ("vec2".equals(kind) || "vec3".equals(kind) || "vec4".equals(kind)) {
+            int lanes = kind.equals("vec2") ? 2 : kind.equals("vec3") ? 3 : 4;
+            float[] components = vectorComponents(value, lanes, parameter, name);
+            if (lanes == 2) return new UiMaterialContract.Vector2(components[0], components[1]);
+            if (lanes == 3) return new UiMaterialContract.Vector3(components[0], components[1], components[2]);
+            return new UiMaterialContract.Vector4(components[0], components[1], components[2], components[3]);
+        }
         throw invalid(name);
+    }
+
+    private static float decodeFloat(Object value, String name) {
+        double number = finiteNumber(value, name);
+        float narrowed = (float) number;
+        if (!Float.isFinite(narrowed) || (narrowed == 0f && number != 0d)) throw invalid(name);
+        return narrowed;
+    }
+
+    private static float[] vectorComponents(Object value, int lanes, UiMaterialContract.Parameter<?, ?> parameter,
+                                             String name) {
+        if (!(value instanceof List<?> list) || list.size() != lanes) throw invalid(name);
+        var range = parameter.range();
+        var components = new float[lanes];
+        for (int i = 0; i < lanes; i++) {
+            float component = decodeFloat(list.get(i), name);
+            if (range != null && (component < range.min() || component > range.max())) throw invalid(name);
+            components[i] = component;
+        }
+        return components;
     }
 
     private static double finiteNumber(Object value, String name) {
