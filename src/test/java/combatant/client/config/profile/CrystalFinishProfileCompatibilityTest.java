@@ -55,7 +55,7 @@ final class CrystalFinishProfileCompatibilityTest {
                 }
             };
             ConfigProfileCatalogs.register(source);
-            assertEquals("FACETED", target.getConfigValue("targetEspCrystalFinish").get().toString());
+            assertEquals("FRESNEL", target.getConfigValue("targetEspCrystalFinish").get().toString());
             ConfigProfileMeta meta = new ConfigProfileMeta("crystal-finish", "Crystal Finish",
                     ConfigProfileType.HUD, "tester", 1L, 1L, ConfigProfileBinaryCodec.VERSION);
 
@@ -75,7 +75,7 @@ final class CrystalFinishProfileCompatibilityTest {
             assertEquals(0, rejected.missingValues());
             assertEquals(1, rejected.rejectedValues());
             assertEquals(0, rejected.preservedIntentValues());
-            assertEquals("FACETED", target.getConfigValue("targetEspCrystalFinish").get().toString());
+            assertEquals("FRESNEL", target.getConfigValue("targetEspCrystalFinish").get().toString());
             assertEquals("crystals", target.getConfigValue("targetEspMode").get());
             Path modulesRoot = directory.resolve("combatant").resolve("modules");
             assertFalse(Files.exists(modulesRoot),
@@ -91,6 +91,16 @@ final class CrystalFinishProfileCompatibilityTest {
             assertEquals("FRESNEL", target.getConfigValue("targetEspCrystalFinish").get().toString());
             ConfigSerializer.flushPending();
             assertTrue(Files.isRegularFile(modulesRoot.resolve("visuals").resolve("targetesp.json")));
+
+            ConfigProfileSnapshot legacyFaceted = new ConfigProfileSnapshot(meta.withUpdatedAt(3L),
+                    List.of(new ConfigProfileEntry(OWNER_ID, "TargetESP",
+                            Map.of("targetEspCrystalFinish", "faceted", "targetEspCrystalCount", 5))));
+            ConfigProfileApplier.ApplyResult migrated = ConfigProfileService.INSTANCE.applySnapshot(legacyFaceted);
+            assertEquals(1, migrated.appliedOwners());
+            assertEquals(0, migrated.rejectedValues());
+            assertEquals(0, migrated.preservedIntentValues());
+            assertEquals("FRESNEL", target.getConfigValue("targetEspCrystalFinish").get().toString());
+            assertEquals(5, target.getConfigValue("targetEspCrystalCount").get());
         } finally {
             if (source != null) ConfigProfileCatalogs.unregister(source);
             if (target != null) {
