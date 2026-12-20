@@ -11,10 +11,11 @@ import { layout } from '../../../layout.js';
 import { navigationShell } from './navigation-presentation.js';
 
 /** Compatibility raw keys are unique across the full source, including hidden
- * tree items. The colon is reserved by the existing Java action/key router. */
-export function requireViewKeys(entries) {
+ * tree items. The colon is reserved by the existing Java action/key router unless
+ * a consumer opts into raw context keys explicitly. */
+export function requireViewKeys(entries, allowReservedKeys = false) {
   for (const entry of entries) {
-    if (typeof entry.key !== 'string' || entry.key.includes(':')) {
+    if (typeof entry.key !== 'string' || (!allowReservedKeys && entry.key.includes(':'))) {
       throw new TypeError('Spectrum collection view IDs must be stable strings without colon.');
     }
   }
@@ -25,7 +26,7 @@ export function viewEntries(props, mode) {
   const entries = requireViewKeys(actionGroup.project(props.items === undefined ? [] : props.items, {
     selectionMode: mode, selectedKeys: mode === 'none' ? [] : props.selectedIds,
     disabled: !!props.disabled, readOnly: !!props.readOnly,
-  }));
+  }), props.allowReservedKeys === true);
   // These existing views treat selectionMode=none as display-only; it is not
   // a hidden activation route. Keep the native key/type but fence admission.
   return mode === 'none' ? entries.map(entry => ({ ...entry, blocked: true, action: null })) : entries;

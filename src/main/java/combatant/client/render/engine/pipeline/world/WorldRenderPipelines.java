@@ -750,7 +750,7 @@ public final class WorldRenderPipelines {
             .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/world_target_crystal"))
             .withDomain(PipelineDomain.WORLD)
             .withVertexFormat(CombatantVertexFormats.POS3_TEXTURE_COLOR_PARAMS2, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
-            .withVertexShader(shader("world/effects/world_totem_burst.vert"))
+            .withVertexShader(shader("world/effects/world_target_crystal.vert"))
             .withFragmentShader(shader("world/effects/world_target_crystal.frag"))
             .withShaderDefine(HdrPipelineVariants.MANAGED_COLOR)
             .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
@@ -764,7 +764,7 @@ public final class WorldRenderPipelines {
             .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/world_target_crystal_depth"))
             .withDomain(PipelineDomain.WORLD)
             .withVertexFormat(CombatantVertexFormats.POS3_TEXTURE_COLOR_PARAMS2, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
-            .withVertexShader(shader("world/effects/world_totem_burst.vert"))
+            .withVertexShader(shader("world/effects/world_target_crystal.vert"))
             .withFragmentShader(shader("world/effects/world_target_crystal.frag"))
             .withShaderDefine(HdrPipelineVariants.MANAGED_COLOR)
             .withDepthTestFunction(DepthTestFunction.GEQUAL_DEPTH_TEST)
@@ -773,7 +773,37 @@ public final class WorldRenderPipelines {
             .withCull(false)
             .build();
 
-    /** Local crystal halo without depth test; additive, camera-facing procedural quads. */
+    /** Fresnel edge ribbons without depth test; additive anti-aliased crystal edges. */
+    @PipelineRegister
+    public static final RenderPipeline WORLD_TARGET_CRYSTAL_EDGE = new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)
+            .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/world_target_crystal_edge"))
+            .withDomain(PipelineDomain.WORLD)
+            .withVertexFormat(CombatantVertexFormats.POS3_TEXTURE_COLOR_PARAMS2, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
+            .withVertexShader(shader("world/effects/world_target_crystal.vert"))
+            .withFragmentShader(shader("world/effects/world_target_crystal_edge.frag"))
+            .withShaderDefine(HdrPipelineVariants.MANAGED_COLOR)
+            .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+            .withDepthWrite(false)
+            .withBlend(BlendFunctions.ALPHA_ADDITIVE)
+            .withCull(false)
+            .build();
+
+    /** Fresnel edge ribbons against the existing entity-only depth attachment. */
+    @PipelineRegister
+    public static final RenderPipeline WORLD_TARGET_CRYSTAL_EDGE_DEPTH = new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)
+            .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/world_target_crystal_edge_depth"))
+            .withDomain(PipelineDomain.WORLD)
+            .withVertexFormat(CombatantVertexFormats.POS3_TEXTURE_COLOR_PARAMS2, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
+            .withVertexShader(shader("world/effects/world_target_crystal.vert"))
+            .withFragmentShader(shader("world/effects/world_target_crystal_edge.frag"))
+            .withShaderDefine(HdrPipelineVariants.MANAGED_COLOR)
+            .withDepthTestFunction(DepthTestFunction.GEQUAL_DEPTH_TEST)
+            .withDepthWrite(false)
+            .withBlend(BlendFunctions.ALPHA_ADDITIVE)
+            .withCull(false)
+            .build();
+
+    /** Emissive outer halo without depth test; additive camera-facing aura quads. */
     @PipelineRegister
     public static final RenderPipeline WORLD_TARGET_CRYSTAL_HALO = new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)
             .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/world_target_crystal_halo"))
@@ -788,7 +818,7 @@ public final class WorldRenderPipelines {
             .withCull(false)
             .build();
 
-    /** Local crystal halo against the existing entity-only depth attachment. */
+    /** Emissive outer halo against the existing entity-only depth attachment. */
     @PipelineRegister
     public static final RenderPipeline WORLD_TARGET_CRYSTAL_HALO_DEPTH = new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)
             .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/world_target_crystal_halo_depth"))

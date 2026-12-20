@@ -134,6 +134,10 @@ public enum CustomSkyboxRenderer {
                     mediumAttenuation, mediumRed, mediumGreen, mediumBlue);
             boolean hdrWorld = framebuffer.getColorTextureView().texture().getFormat()
                     == combatant.client.render.engine.hdr.SceneColor.FORMAT;
+            combatant.client.util.logging.SkyTaaDiagnostics.skyRender(camera.fogType,
+                    suppressWaterMedium, hdrWorld, mode.ordinal(),
+                    worldTweaks != null && worldTweaks.isFogModifyEnabled(),
+                    worldTweaks != null && worldTweaks.disableWaterFog());
             if (blackHole) {
                 var transfer = mc.getTextureManager().getTexture(TextureStorage.BLACK_HOLE_TRANSFER);
                 FullScreenRenderer.begin("Combatant Black Hole Sky")

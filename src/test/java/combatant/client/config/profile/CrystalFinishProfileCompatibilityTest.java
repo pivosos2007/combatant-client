@@ -1,0 +1,114 @@
+/*
+ * This file is part of the Combatant Client distribution.
+ * Copyright (c) 2026 pivosos2007.
+ *
+ * Licensed under the GNU General Public License v3.0.
+ */
+
+package combatant.client.config.profile;
+
+import combatant.client.config.ConfigObject;
+import combatant.client.config.ConfigSerializer;
+import combatant.client.config.ConfigTestSupport;
+import combatant.client.features.module.modules.visuals.TargetESP;
+import combatant.client.runtime.ClientRuntime;
+import combatant.client.runtime.error.ErrorHandler;
+import combatant.client.runtime.error.FailureIsolation;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+final class CrystalFinishProfileCompatibilityTest {
+    private static final String OWNER_ID = "hud.test:targetesp_crystal_finish";
+
+    @TempDir
+    Path directory;
+
+    @Test
+    void incompatibleSavedFinishIsRejectedWithoutChangingModelOrSaving() throws Exception {
+        ClientRuntime.markActive("CrystalFinishProfileCompatibilityTest setup");
+        FailureIsolation.clearSession();
+        TargetESP target = null;
+        ConfigProfileSource source = null;
+        try (ConfigTestSupport ignoredRoot = ConfigTestSupport.useRoot(directory.resolve("combatant"))) {
+            target = new TargetESP();
+            TargetESP owner = target;
+            source = new ConfigProfileSource() {
+                @Override
+                public List<Owner> owners(ConfigProfileType type) {
+                    return type == ConfigProfileType.HUD
+                            ? List.of(new Owner(OWNER_ID, "TargetESP", owner))
+                            : List.of();
+                }
+
+                @Override
+                public ConfigObject resolveOwner(String ownerId) {
+                    return OWNER_ID.equals(ownerId) ? owner : null;
+                }
+            };
+            ConfigProfileCatalogs.register(source);
+            assertEquals("FRESNEL", target.getConfigValue("targetEspCrystalFinish").get().toString());
+            ConfigProfileMeta meta = new ConfigProfileMeta("crystal-finish", "Crystal Finish",
+                    ConfigProfileType.HUD, "tester", 1L, 1L, ConfigProfileBinaryCodec.VERSION);
+
+            ConfigProfileSnapshot incompatible = new ConfigProfileSnapshot(meta, List.of(new ConfigProfileEntry(
+                    OWNER_ID, "TargetESP", Map.of(
+                    "targetEspCrystalFinish", "LEGACY_GLASS",
+                    "targetEspMode", "crystals"))));
+            ConfigProfileApplier.Inspection inspection = ConfigProfileService.INSTANCE.inspect(incompatible);
+            assertEquals(1, inspection.knownOwners());
+            assertEquals(0, inspection.unknownOwners());
+            assertEquals(2, inspection.knownValues());
+            assertEquals(0, inspection.unknownValues());
+
+            ConfigProfileApplier.ApplyResult rejected = ConfigProfileService.INSTANCE.applySnapshot(incompatible);
+            assertEquals(1, rejected.appliedOwners());
+            assertEquals(0, rejected.missingOwners());
+            assertEquals(0, rejected.missingValues());
+            assertEquals(1, rejected.rejectedValues());
+            assertEquals(0, rejected.preservedIntentValues());
+            assertEquals("FRESNEL", target.getConfigValue("targetEspCrystalFinish").get().toString());
+            assertEquals("crystals", target.getConfigValue("targetEspMode").get());
+            Path modulesRoot = directory.resolve("combatant").resolve("modules");
+            assertFalse(Files.exists(modulesRoot),
+                    "rejected profile values must not schedule a module rewrite");
+
+            ConfigProfileSnapshot compatible = new ConfigProfileSnapshot(meta.withUpdatedAt(2L),
+                    List.of(new ConfigProfileEntry(OWNER_ID, "TargetESP",
+                            Map.of("targetEspCrystalFinish", "fresnel"))));
+            ConfigProfileApplier.ApplyResult accepted = ConfigProfileService.INSTANCE.applySnapshot(compatible);
+            assertEquals(1, accepted.appliedOwners());
+            assertEquals(0, accepted.rejectedValues());
+            assertEquals(0, accepted.preservedIntentValues());
+            assertEquals("FRESNEL", target.getConfigValue("targetEspCrystalFinish").get().toString());
+            ConfigSerializer.flushPending();
+            assertTrue(Files.isRegularFile(modulesRoot.resolve("visuals").resolve("targetesp.json")));
+
+            ConfigProfileSnapshot legacyFaceted = new ConfigProfileSnapshot(meta.withUpdatedAt(3L),
+                    List.of(new ConfigProfileEntry(OWNER_ID, "TargetESP",
+                            Map.of("targetEspCrystalFinish", "faceted", "targetEspCrystalCount", 5))));
+            ConfigProfileApplier.ApplyResult migrated = ConfigProfileService.INSTANCE.applySnapshot(legacyFaceted);
+            assertEquals(1, migrated.appliedOwners());
+            assertEquals(0, migrated.rejectedValues());
+            assertEquals(0, migrated.preservedIntentValues());
+            assertEquals("FRESNEL", target.getConfigValue("targetEspCrystalFinish").get().toString());
+            assertEquals(5, target.getConfigValue("targetEspCrystalCount").get());
+        } finally {
+            if (source != null) ConfigProfileCatalogs.unregister(source);
+            if (target != null) {
+                target.toggleBind().detach();
+                ErrorHandler.unregister(target);
+            }
+            FailureIsolation.clearSession();
+            ClientRuntime.markActive("CrystalFinishProfileCompatibilityTest cleanup");
+        }
+    }
+}
