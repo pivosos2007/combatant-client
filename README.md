@@ -66,7 +66,7 @@ AppleSkin and GearDiff settings are available in **ClickGUI → Settings → Mai
 
 ## Optional mod compatibility
 
-Combatant includes compatibility integrations for Iris, ImmediatelyFast, ViaFabricPlus, Entity Culling, More Culling, Sodium Extra, Litematica, SeedCrackerX, Xaero's Minimap, and Xaero's World Map. Install the corresponding mod and its dependencies to use its integration.
+Combatant includes compatibility integrations for Iris, ViaFabricPlus, Entity Culling, More Culling, Sodium Extra, Litematica, SeedCrackerX, Xaero's Minimap, and Xaero's World Map. Install the corresponding mod and its dependencies to use its integration.
 
 The Xaero integration can create, list, and remove waypoints through the `@xaero` command; see [`Client Commands`](CLIENT_COMMANDS.md) for syntax and optional mod requirements.
 
