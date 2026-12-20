@@ -55,6 +55,30 @@ import net.minecraft.client.Minecraft;
 
 // TODO: Rebuild the existing multi-panel modules layout using shared search, category panels, subcategory navigation, module rows, scroll views, settings form and tooltips. Preserve glass passes, category effects, transitions and existing visual design; remove manual row rendering, hit tests and per-control animation state.
 public final class ModulesMenuScreen {
+    @FunctionalInterface
+    interface SettingRowRenderer {
+        void render(Setting setting, float x, float y, float width, float mouseX, float mouseY);
+    }
+
+    interface SettingScissor {
+        boolean push(float x, float y, float width, float height);
+
+        void pop();
+    }
+
+    private static final SettingRowRenderer SAFE_SETTING_RENDERER = Setting::renderSafely;
+    private static final SettingScissor MODULE_SETTING_SCISSOR = new SettingScissor() {
+        @Override
+        public boolean push(float x, float y, float width, float height) {
+            return ScissorFunction.pushRaw(x, y, width, height);
+        }
+
+        @Override
+        public void pop() {
+            ScissorFunction.pop();
+        }
+    };
+
     private UiGeometryComponent<UiCompoundSdf, UiPaint> compoundComponent;
     private final UiDrawContext commands = CombatantRenderSystem.ui().drawContext();
 
@@ -170,6 +194,51 @@ public final class ModulesMenuScreen {
 
     private static float textHeight(TextRenderer renderer, float size) {
         return LayoutRender2D.textHeight(renderer, size);
+    }
+
+    static boolean settingRowIntersectsViewport(float rowY, float rowHeight, float clipY, float clipHeight) {
+        return rowHeight > 0.0f && rowY + rowHeight > clipY && rowY < clipY + clipHeight;
+    }
+
+    static float renderSettingRows(
+            List<Setting> settings,
+            List<ModulesMenuPanel.SettingHit> hits,
+            float settingsX,
+            float settingsW,
+            float clipY,
+            float clipH,
+            float scroll,
+            float mouseX,
+            float mouseY,
+            SettingRowRenderer renderer,
+            SettingScissor scissor
+    ) {
+        float y = clipY - scroll;
+        float total = 0.0f;
+        for (Setting setting : settings) {
+            float vis = setting.updateVisibilitySafely();
+            if (!setting.isVisibilityTargetVisibleSafely() && vis <= 0.01f) continue;
+
+            float baseH = setting.getHeightSafely();
+            float h = baseH * vis;
+            if (h > 0.5f) {
+                hits.add(new ModulesMenuPanel.SettingHit(setting, settingsX, y, settingsW, h));
+                if (settingRowIntersectsViewport(y, h, clipY, clipH)) {
+                    float slide = (-baseH + baseH * vis) * 0.5f;
+                    boolean settingClipped = scissor.push(settingsX, y, settingsW, h);
+                    if (settingClipped) {
+                        try {
+                            renderer.render(setting, settingsX, y + slide, settingsW, mouseX, mouseY);
+                        } finally {
+                            scissor.pop();
+                        }
+                    }
+                }
+            }
+            y += h;
+            total += h;
+        }
+        return total;
     }
 
     static boolean inside(float mx, float my, float x, float y, float w, float h) {
