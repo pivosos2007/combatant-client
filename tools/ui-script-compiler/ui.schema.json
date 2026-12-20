@@ -119,6 +119,7 @@
     "flexBasis": "flexBasis",
     "display": "display",
     "flexDirection": "flexDirection",
+    "flexWrap": "flexWrap",
     "padding": "padding",
     "paddingX": "paddingX",
     "paddingHorizontal": "paddingHorizontal",
@@ -138,6 +139,7 @@
     "marginRight": "marginRight",
     "marginBottom": "marginBottom",
     "gap": "gap",
+    "lineGap": "lineGap",
     "position": "position",
     "absolute": "absolute",
     "x": "left",
@@ -148,8 +150,10 @@
     "bottom": "bottom",
     "align": "alignItems",
     "alignItems": "alignItems",
+    "alignSelf": "alignSelf",
     "justify": "justifyContent",
     "justifyContent": "justifyContent",
+    "alignContent": "alignContent",
     "overflow": "overflow",
     "fontSize": "fontSize",
     "lineHeight": "lineHeight",
@@ -179,6 +183,10 @@
       "x",
       "y",
       "col"
+    ],
+    "flexWrap": [
+      "nowrap",
+      "wrap"
     ],
     "position": [
       "absolute",
@@ -210,29 +218,67 @@
       "middle",
       "fill"
     ],
-    "justify": [
+    "alignSelf": [
       "start",
       "center",
       "end",
-      "between",
+      "stretch",
       "left",
       "right",
       "top",
       "bottom",
       "middle",
-      "space-between"
+      "fill"
+    ],
+    "alignContent": [
+      "start",
+      "center",
+      "end",
+      "stretch",
+      "between",
+      "around",
+      "evenly",
+      "left",
+      "right",
+      "top",
+      "bottom",
+      "middle",
+      "fill",
+      "space-between",
+      "space-around",
+      "space-evenly"
+    ],
+    "justify": [
+      "start",
+      "center",
+      "end",
+      "between",
+      "around",
+      "evenly",
+      "left",
+      "right",
+      "top",
+      "bottom",
+      "middle",
+      "space-between",
+      "space-around",
+      "space-evenly"
     ],
     "justifyContent": [
       "start",
       "center",
       "end",
       "between",
+      "around",
+      "evenly",
       "left",
       "right",
       "top",
       "bottom",
       "middle",
-      "space-between"
+      "space-between",
+      "space-around",
+      "space-evenly"
     ],
     "overflow": [
       "visible",
@@ -313,13 +359,34 @@
       "middle": "center",
       "fill": "stretch"
     },
+    "alignSelf": {
+      "left": "start",
+      "top": "start",
+      "right": "end",
+      "bottom": "end",
+      "middle": "center",
+      "fill": "stretch"
+    },
+    "alignContent": {
+      "left": "start",
+      "top": "start",
+      "right": "end",
+      "bottom": "end",
+      "middle": "center",
+      "fill": "stretch",
+      "space-between": "between",
+      "space-around": "around",
+      "space-evenly": "evenly"
+    },
     "justifyContent": {
       "left": "start",
       "top": "start",
       "right": "end",
       "bottom": "end",
       "middle": "center",
-      "space-between": "between"
+      "space-between": "between",
+      "space-around": "around",
+      "space-evenly": "evenly"
     },
     "overflow": {
       "clip": "hidden",
@@ -544,7 +611,25 @@
     {
       "key": "gap",
       "type": "number",
-      "layout": true
+      "doc": [
+        "Nonnegative logical main-axis gap between flex items and grid tracks:",
+        "finite numbers only; negative, nonfinite and non-numeric values are rejected."
+      ],
+      "layout": true,
+      "layoutDoc": [
+        "Nonnegative logical gap between flex items or grid tracks; omitted inherits."
+      ]
+    },
+    {
+      "key": "lineGap",
+      "type": "number",
+      "doc": [
+        "Nonnegative logical cross-axis gap between wrapped flex lines; omitted uses gap."
+      ],
+      "layout": true,
+      "layoutDoc": [
+        "Cross-axis gap between wrapped flex lines; falls back to gap when omitted."
+      ]
     },
     {
       "key": "grow",
@@ -609,6 +694,16 @@
     {
       "key": "flexDirection",
       "layout": true
+    },
+    {
+      "key": "flexWrap",
+      "layout": true,
+      "doc": [
+        "Flex-line wrapping for row and column containers: nowrap keeps one line; wrap breaks lines in available main-axis space."
+      ],
+      "layoutDoc": [
+        "Wraps flex items onto additional lines when main-axis space is exhausted."
+      ]
     },
     {
       "key": "position",
@@ -688,6 +783,16 @@
       "layout": true
     },
     {
+      "key": "alignSelf",
+      "layout": true,
+      "doc": [
+        "Cross-axis alignment override for this flex item; omitted inherits alignItems."
+      ],
+      "layoutDoc": [
+        "Per-item cross-axis alignment override inside a flex row or column."
+      ]
+    },
+    {
       "key": "justify",
       "doc": [
         "@deprecated Prefer justifyContent."
@@ -700,6 +805,16 @@
     {
       "key": "justifyContent",
       "layout": true
+    },
+    {
+      "key": "alignContent",
+      "layout": true,
+      "doc": [
+        "Cross-axis distribution of wrapped flex lines: start, center, end, stretch, between, around, evenly and compatible aliases."
+      ],
+      "layoutDoc": [
+        "Packs, stretches, or distributes wrapped flex lines on the cross axis."
+      ]
     },
     {
       "key": "overflow",
@@ -951,7 +1066,11 @@
   "materialParameterKinds": {
     "float": {"valueType": "number", "range": true, "units": ["SCALAR", "FRACTION", "LOGICAL_PX", "DEGREES", "NANOMETRES"]},
     "argb": {"valueType": "number", "range": false, "units": ["ARGB"]},
-    "bool": {"valueType": "boolean", "range": false, "units": ["VALUE"]}
+    "bool": {"valueType": "boolean", "range": false, "units": ["VALUE"]},
+    "int": {"valueType": "number", "range": true, "units": ["SCALAR", "FRACTION", "LOGICAL_PX", "DEGREES", "NANOMETRES", "VALUE"]},
+    "vec2": {"valueType": "number", "range": true, "units": ["SCALAR", "FRACTION", "LOGICAL_PX", "DEGREES", "NANOMETRES", "ARGB", "VALUE"]},
+    "vec3": {"valueType": "number", "range": true, "units": ["SCALAR", "FRACTION", "LOGICAL_PX", "DEGREES", "NANOMETRES", "ARGB", "VALUE"]},
+    "vec4": {"valueType": "number", "range": true, "units": ["SCALAR", "FRACTION", "LOGICAL_PX", "DEGREES", "NANOMETRES", "ARGB", "VALUE"]}
   },
   "materialLightingSources": ["NONE", "CAPTURED_SCENE", "CURRENT_TARGET"],
   "surfaceMaterials": {

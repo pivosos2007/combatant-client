@@ -36,11 +36,17 @@ export type UiPositionProfile = Readonly<
  * Scrolling modes (including their aliases) require an existing native scroll node. */
 export type UiViewportMode = NonNullable<UiInlineStyle['overflow']>;
 
+/** Native row/column flow profile. gap and lineGap are nonnegative finite logical extents.
+ * wrap selects single-line or multi-line flex wrapping; alignContent distributes flex lines;
+ * justify and alignContent accept the same aliases as canonical inline style. */
 export type UiFlowProfile = Readonly<{
   direction: NonNullable<UiInlineStyle['flexDirection']>;
   gap?: number;
+  lineGap?: number;
+  wrap?: NonNullable<UiInlineStyle['flexWrap']>;
   align?: UiInlineStyle['alignItems'];
   justify?: UiInlineStyle['justifyContent'];
+  alignContent?: UiInlineStyle['alignContent'];
 }>;
 
 /** Logical fixed extent or one or more native track tokens separated by whitespace. */
@@ -82,6 +88,8 @@ type UiLayoutFields = {
   spacing?: UiSpacingConstraints;
   position?: UiPositionProfile;
   viewport?: UiViewportMode;
+  /** Per-item cross-axis alignment override inside a flex row or column. */
+  alignSelf?: NonNullable<UiInlineStyle['alignSelf']>;
 };
 // A single profile chooses at most one container strategy, just like readLayout.
 // Independent responsive intervals can still switch strategies.
@@ -117,7 +125,9 @@ export declare const layout: Readonly<{
    * authored values are preserved. Native measure/arrange remains authoritative for actual size. */
   frame(constraints: UiFrameConstraints): UiModifier;
   /** Selects native row/column flow and clears any grid template on the existing container.
-   * Direction, alignment and justification use the same aliases as direct inline style. */
+   * Direction, alignment, justification, wrap, lineGap and alignContent use the same
+   * canonical names and aliases as direct inline style; gap/lineGap reject negative or
+   * nonfinite values. */
   flow(profile: UiFlowProfile): UiModifier;
   /** Native grid template override; null inherits and 'none' clears.
    * Alignment and justification use the same aliases as direct inline style. */
@@ -145,7 +155,9 @@ export declare const layout: Readonly<{
    * Does not replace the node, reset scroll state, override ancestor clips or establish a portal.
    */
   viewport(mode: UiViewportMode): UiModifier;
-  /** Compiles a single sparse layout profile using the same lowering as responsive profiles. */
+  /** Compiles a single sparse layout profile using the same lowering as responsive profiles.
+   * Supports wrapped flow fields and per-item alignSelf alongside frame, gridItem, spacing,
+   * position and viewport profiles. */
   profile(profile: UiLayoutProfile): UiModifier;
   /**
    * Compiles the profiles once. Select using a caller-supplied available width, in logical UI units

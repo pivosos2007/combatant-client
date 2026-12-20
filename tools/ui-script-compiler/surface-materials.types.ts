@@ -5,10 +5,10 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
-import { ui, type UiInt64, type UiMaterialMetadata, type UiRenderContext, type UiRenderFunction,
+import { ui, type UiInt64, type UiMaterialMetadata, type UiMaterialParameterMetadata, type UiRenderContext, type UiRenderFunction,
   type UiSurfaceMaterialEntry, type UiSurfaceMaterialPathSegment, type UiSurfaceMaterials }
   from '../../src/main/resources/assets/combatant/ui/api/ui.js';
-import { materials } from '../../src/main/resources/assets/combatant/ui/api/materials.js';
+import { materials, type UiMaterialResolvedValue } from '../../src/main/resources/assets/combatant/ui/api/materials.js';
 
 const empty: UiSurfaceMaterials = { revision: 1, entries: [] };
 const exactLarge: UiInt64 = 9007199254740993n;
@@ -25,8 +25,8 @@ const entry: UiSurfaceMaterialEntry = { path: [segment, { key: 'surface', type: 
 const bound: UiSurfaceMaterials = { revision: exactLarge, entries: [entry] };
 const family = materials.define(entry.material);
 const decoded = family.overrides({ strength: .25, tint: '#80123456' });
-const strength: number | boolean | undefined = decoded.strength;
-const tint: number | boolean | undefined = decoded.tint;
+const strength: UiMaterialResolvedValue<UiMaterialParameterMetadata> | undefined = decoded.strength;
+const tint: UiMaterialResolvedValue<UiMaterialParameterMetadata> | undefined = decoded.tint;
 
 type Props = { surfaceMaterials: string; level: number };
 const render: UiRenderFunction<Props> = ctx => {

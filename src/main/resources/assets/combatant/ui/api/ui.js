@@ -630,6 +630,15 @@ export function normalizeFlexFactor(key, value) {
   throw new TypeError(key + " must be a nonnegative finite native float.");
 }
 
+/** Shared nonnegative native gap validation for inline and layout authoring. */
+function normalizeStyleGap(key, value) {
+  if (value == null) return value;
+  if (typeof value === "number" && value >= 0 && Number.isFinite(Math.fround(value))) {
+    return value === 0 ? 0 : value;
+  }
+  throw new TypeError(key + " must be a nonnegative finite native float.");
+}
+
 /** @internal Shared flex-basis validation for node and layout authoring. */
 export function normalizeFlexBasis(value) {
   if (value == null || value === "auto") return value;
@@ -735,6 +744,7 @@ function finishGridLayer(target, layer) {
 function normalizeStyleValue(key, value) {
   if (key === "flexBasis") return normalizeFlexBasis(value);
   if (key === "flexGrow" || key === "flexShrink") return normalizeFlexFactor(key, value);
+  if (key === "gap" || key === "lineGap") return normalizeStyleGap(key, value);
   if (LAYOUT_EXTENT_KEYS.has(key)) return normalizeLayoutExtent(key, value);
   if (GRID_STYLE_KEYS.has(key)) return normalizeGridValue(key, value);
   if (typeof value !== "string") return value;

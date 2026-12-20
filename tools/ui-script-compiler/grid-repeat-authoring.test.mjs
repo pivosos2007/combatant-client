@@ -110,8 +110,12 @@ for (const mode of ['flow','relative','static']) {
   assert.throws(() => layout.position({mode,left:1}),TypeError);
 }
 // No new native modes are implied by accepting the existing alias vocabulary.
-for (const [field,value] of [['direction','row-reverse'],['align','baseline'],['justify','space-around']]) {
+for (const [field,value] of [['direction','row-reverse'],['align','baseline'],['justify','baseline']]) {
   assert.throws(() => layout.flow({direction:'row',[field]:value}),TypeError);
+}
+for (const [alias, canonical] of [['around','around'],['space-around','around'],['evenly','evenly'],['space-evenly','evenly']]) {
+  assert.equal(layout.flow({direction:'row',justify:alias})(node).style.justifyContent, canonical);
+  assert.equal(layout.grid({columns:[10],justify:alias})(node).style.justifyContent, canonical);
 }
 assert.throws(() => layout.grid({columns:[10],align:'baseline'}),TypeError);
 assert.throws(() => layout.viewport('overlay'),TypeError);

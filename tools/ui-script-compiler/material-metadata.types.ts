@@ -7,12 +7,17 @@
 import type { UiMaterialMetadata, UiMaterialParameterMetadata } from '../../src/main/resources/assets/combatant/ui/api/ui.js';
 
 function display(parameter: UiMaterialParameterMetadata): string {
-  if (parameter.kind === 'float') {
+  if (parameter.kind === 'float' || parameter.kind === 'int') {
     const value: number = parameter.defaultValue;
     const range: readonly [number, number] | null = parameter.range;
     return `${value} ${parameter.unit} ${range ?? ''}`;
   }
   if (parameter.kind === 'argb') return (parameter.defaultValue >>> 0).toString(16);
+  if (parameter.kind === 'vec2' || parameter.kind === 'vec3' || parameter.kind === 'vec4') {
+    const value: readonly number[] = parameter.defaultValue;
+    const range: readonly [number, number] | null = parameter.range;
+    return `${value.join(',')} ${parameter.unit} ${range ?? ''}`;
+  }
   const enabled: boolean = parameter.defaultValue;
   return String(enabled);
 }

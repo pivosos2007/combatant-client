@@ -16,7 +16,8 @@ const select = layout.responsive({flow:{direction:'column'}}, [{minWidth:200,lay
 ui.modify(ui.panel(),select(300));
 ui.modify(ui.panel(),layout.adaptive({},[{minHeight:50,layout:{grid:{columns}}}])(300,80));
 layout.flow({direction:'horizontal',align:'fill',justify:'space-between'})(ui.panel());
-layout.grid({columns,align:'middle',justify:'space-between'})(ui.panel());
+layout.flow({direction:'row',wrap:'wrap',lineGap:4,justify:'space-around',alignContent:'space-evenly'})(ui.panel());
+layout.grid({columns,align:'middle',justify:'space-around'})(ui.panel());
 layout.viewport('auto')(ui.scroll());
 layout.position({mode:'static'})(ui.panel());
 layout.responsiveFlow({direction:'vertical'},[{minWidth:100,flow:{direction:'x'}}])(100)(ui.panel());

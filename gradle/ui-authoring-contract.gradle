@@ -270,9 +270,17 @@ def declarationSection = { schema, styles ->
                   'export type UiMaterialParameterMetadata = Readonly<{',
                   '  name: string;',
                   '} & ('])
+    def materialDefaultType = { String kind, descriptor ->
+        switch (kind) {
+            case 'vec2': return 'readonly [number, number]'
+            case 'vec3': return 'readonly [number, number, number]'
+            case 'vec4': return 'readonly [number, number, number, number]'
+            default: return descriptor.valueType
+        }
+    }
     schema.materialParameterKinds.each { kind, descriptor ->
         String range = descriptor.range ? 'readonly [number, number] | null' : 'null'
-        lines.add("  | { kind: ${quote(kind)}; unit: ${union(descriptor.units)}; defaultValue: ${descriptor.valueType}; range: ${range} }".toString())
+        lines.add("  | { kind: ${quote(kind)}; unit: ${union(descriptor.units)}; defaultValue: ${materialDefaultType(kind, descriptor)}; range: ${range} }".toString())
     }
     lines.addAll([')>;', 'export type UiMaterialMetadata = Readonly<{',
                   '  id: string;',
