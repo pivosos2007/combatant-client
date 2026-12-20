@@ -23,7 +23,7 @@ public enum SkyboxShaderUniforms {
             .putMat4f().putMat4f().putVec4().putVec4().putVec4().putVec4()
             .putVec4().putVec4().putVec4().putVec4()
             .putVec4().putVec4().putVec4().putVec4().putVec4()
-            .putVec4().putVec4().putVec4().putVec4().putVec4().putVec4().putVec4().get();
+            .putVec4().putVec4().putVec4().putVec4().putVec4().putVec4().putVec4().putVec4().get();
     private static final Data DATA = new Data();
 
     public static void update(Matrix4f inverseProjection, Matrix4f inverseView,
@@ -36,7 +36,8 @@ public enum SkyboxShaderUniforms {
                               float starSeedX, float starSeedY, float cloudSeedX, float cloudSeedZ,
                               boolean distantClouds, boolean cirrus, float cloudDensity,
                               DreamSkyPalette palette, float thunder, float auroraIntensity, float auroraSpeed,
-                              int skyMode, float brightness, int tintMode, int primary, int secondary) {
+                              int skyMode, float brightness, int tintMode, int primary, int secondary,
+                              float mediumAttenuation, float mediumRed, float mediumGreen, float mediumBlue) {
         DATA.inverseProjection.set(inverseProjection);
         DATA.inverseView.set(inverseView);
         DATA.sky[0] = skyR;
@@ -88,6 +89,10 @@ public enum SkyboxShaderUniforms {
         DATA.ambience[5] = DreamSkyPalette.linearGreen(secondary);
         DATA.ambience[6] = DreamSkyPalette.linearBlue(secondary);
         DATA.ambience[7] = 0f;
+        DATA.medium[0] = mediumAttenuation;
+        DATA.medium[1] = mediumRed;
+        DATA.medium[2] = mediumGreen;
+        DATA.medium[3] = mediumBlue;
         CombatantRenderSystem.uniforms().writeCached(NAME, SIZE, 16, 1, true, DATA);
     }
 
@@ -108,6 +113,7 @@ public enum SkyboxShaderUniforms {
         private final float[] cloudOptions = new float[4];
         private final float[] palette = new float[40];
         private final float[] ambience = new float[8];
+        private final float[] medium = new float[4];
 
         @Override
         public void write(ByteBuffer buffer) {
@@ -124,6 +130,7 @@ public enum SkyboxShaderUniforms {
                     .putFloat(cloudOptions[0]).putFloat(cloudOptions[1]).putFloat(cloudOptions[2]).putFloat(cloudOptions[3]);
             for (float color : palette) colors.putFloat(color);
             for (float color : ambience) colors.putFloat(color);
+            for (float value : medium) colors.putFloat(value);
         }
     }
 }
