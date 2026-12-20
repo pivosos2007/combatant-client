@@ -22,7 +22,7 @@ import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.runtime.error.ErrorHandler;
 import combatant.client.runtime.error.FailureIsolation;
 import java.util.*;
-import java.util.function.Supplier;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.resources.language.I18n;
@@ -212,7 +212,7 @@ public abstract class BaseHudElement implements JsonConfigObject, ConfigNameProv
         return value;
     }
 
-    protected final <V extends ConfigValue<?>> V visibleWhen(V value, Supplier<Boolean> supplier) {
+    protected final <V extends ConfigValue<?>> V visibleWhen(V value, BooleanSupplier supplier) {
         SettingDef def = settingDefsByValue.get(value);
         if (def != null) {
             def.visibleWhen(supplier);

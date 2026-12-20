@@ -59,6 +59,26 @@ public interface Restriction {
     }
 
     /**
+     * A supplied refusal evaluated on every attempt; null means permitted, a missing or null
+     * reason falls back to {@code value.restricted}. Exceptions propagate to the value boundary
+     * so they are reported with the setting's owner identity.
+     */
+    static Restriction supplied(String id, Supplier<Reason> refusalSupplier) {
+        Objects.requireNonNull(id, "id");
+        Objects.requireNonNull(refusalSupplier, "refusalSupplier");
+        return new Restriction() {
+            @Override public String id() { return id; }
+
+            @Override public Reason refuse() {
+                Reason supplied = refusalSupplier.get();
+                return supplied != null ? supplied : Reason.of("value.restricted", id);
+            }
+
+            @Override public String toString() { return "Restriction.supplied[" + id + "]"; }
+        };
+    }
+
+    /**
      * Deterministic composition evaluating restrictions in registration order and failing closed
      * if any restriction throws a recoverable runtime exception.
      */
@@ -77,7 +97,7 @@ public interface Restriction {
                         reason = restriction.refuse();
                     } catch (RuntimeException ex) {
                         FailureBoundary.requireRecoverable(ex);
-                        return Reason.of("value.restriction_failed", restriction.id());
+                        return Reason.of("value.restriction_failed", restriction.id(), "");
                     }
                     if (reason != null) return reason;
                 }

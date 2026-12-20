@@ -7,8 +7,6 @@
 
 package combatant.client.features.gui.clickgui.settings;
 
-import combatant.client.features.gui.diagnostics.FailureText;
-
 import net.minecraft.client.resources.language.I18n;
 import combatant.client.config.ConfigLang;
 import combatant.client.config.SettingOwner;
@@ -22,7 +20,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
-import combatant.client.runtime.error.ErrorHandler;
 
 // TODO: Separate setting metadata, config binding, i18n, availability, grouping and visibility from rendering, geometry, animation and input. Preserve save/load and validation contracts; remove imperative render/getHeight/mouse/key methods once all consumers migrate.
 public abstract class Setting {
@@ -36,7 +33,6 @@ public abstract class Setting {
     private final Map<String, String> cachedOptionDisplayNames = new HashMap<>();
     private SettingOwner parent;
     private Supplier<Boolean> visibility = () -> true;
-    private Supplier<String> unavailableReason = () -> null;
     private boolean lastVisible = true;
     private float visibilityAnim = 1f;
     private boolean visibilityInitialized;
@@ -395,79 +391,41 @@ public abstract class Setting {
         }
     }
 
-    public Setting unavailableReason(Supplier<String> supplier) {
-        this.unavailableReason = supplier == null ? () -> null : supplier;
-        return this;
-    }
-
     public SettingStatus getStatus() {
         ConfigValue<?> model = modelValue();
+        SettingStatus base;
         if (model != null) {
-            return model.status();
+            base = model.status();
+        } else {
+            base = SettingStatus.of(true, null, true, null, true, null,
+                    SettingStatus.Health.OPERATIONAL, null);
         }
-        String reasonText = null;
+        if (widgetVisible()) return base;
+        Reason hidden = base.visible() ? Reason.of("value.hidden", name) : base.hiddenReason();
+        return SettingStatus.of(false, hidden, base.editable(), base.editRefusal(),
+                base.applicable(), base.inapplicableReason(), base.health(), base.healthReason());
+    }
+
+    private boolean widgetVisible() {
+        if (SettingIsolation.settingBlocked(this)) return true;
         try {
-            String raw = unavailableReason.get();
-            reasonText = raw == null || raw.isBlank() ? null : raw.trim();
+            return Boolean.TRUE.equals(visibility.get());
         } catch (RuntimeException e) {
-            SettingIsolation.reportSetting(this, "availability", e);
-            reasonText = "setting.failed";
+            SettingIsolation.reportSetting(this, "visibility", e);
+            return false;
         }
-        return SettingStatus.of(
-                isVisible(), null,
-                true, null,
-                reasonText == null, reasonText == null ? null : Reason.of(reasonText),
-                SettingStatus.Health.OPERATIONAL, null
-        );
     }
 
     public Reason getBlockingReason() {
-        ConfigValue<?> model = modelValue();
-        return model != null ? model.status().blockingReason() : null;
+        return getStatus().blockingReason();
     }
 
     public boolean isEditable() {
-        ConfigValue<?> model = modelValue();
-        return !SettingIsolation.settingBlocked(this)
-                && (model == null || model.status().canEdit())
-                && getUnavailableReason().isEmpty();
+        return !SettingIsolation.settingBlocked(this) && getBlockingReason() == null;
     }
 
     public boolean isAvailable() {
-        return !SettingIsolation.settingBlocked(this) && getUnavailableReason().isEmpty();
-    }
-
-    public String getUnavailableReason() {
-        if (SettingIsolation.settingBlocked(this)) return FailureText.tr("setting.blocked");
-        ConfigValue<?> model = modelValue();
-        if (model != null) {
-            Reason blocking = model.status().blockingReason();
-            if (blocking != null) return localizeReason(blocking);
-        }
-        try {
-            String reason = unavailableReason.get();
-            return reason == null ? "" : reason.trim();
-        } catch (RuntimeException e) {
-            SettingIsolation.reportSetting(this, "availability", e);
-            return FailureText.tr("setting.failed");
-        }
-    }
-
-    private static String localizeReason(Reason reason) {
-        String code = reason.code();
-        if (code == null || code.isBlank()) return "";
-        try {
-            String formatted = reason.args().isEmpty()
-                    ? I18n.get(code)
-                    : I18n.get(code, reason.args().toArray());
-            if (formatted != null && !formatted.isBlank()
-                    && !formatted.equals(code) && !formatted.startsWith("Format error:")) {
-                return formatted.trim();
-            }
-        } catch (RuntimeException ignored) {
-            // Headless unit test environments without initialized Minecraft I18n fall back to the reason code.
-        }
-        return code.trim();
+        return !SettingIsolation.settingBlocked(this) && getBlockingReason() == null;
     }
 
     /** Isolated setting boundary. Renderer/native failures are propagated. */
@@ -601,7 +559,6 @@ public abstract class Setting {
      * Called only from a recovery transaction.
      */
     public final boolean revalidatePresentation() {
-        unavailableReason.get();
         visibility.get();
         refreshFromValue();
         float height = getHeight();

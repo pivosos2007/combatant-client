@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 // @CommonSetting lives in this package (combatant.client.config); no import needed.
 
@@ -340,82 +341,44 @@ public final class SettingDef {
         return i18nOptionsEnabled;
     }
 
-    public SettingDef visibleWhen(Supplier<Boolean> supplier) {
-        if (value != null) {
-            value.visibleWhen(() -> supplier == null || Boolean.TRUE.equals(supplier.get()));
+    public SettingDef visibleWhen(BooleanSupplier condition) {
+        if (value != null && condition != null) {
+            value.visibleWhen(condition);
         }
         return this;
     }
 
-    public SettingDef editableWhen(Supplier<Boolean> blocked, Reason refusal) {
+    public SettingDef editableWhen(BooleanSupplier blocked, Reason refusal) {
         if (value != null && blocked != null) {
-            value.editableWhen(() -> Boolean.TRUE.equals(blocked.get()), refusal);
+            value.editableWhen(blocked, refusal);
         }
         return this;
     }
 
-    public SettingDef editableWhen(Supplier<Boolean> blocked, Supplier<Reason> refusalSupplier) {
+    public SettingDef editableWhen(BooleanSupplier blocked, Supplier<Reason> refusalSupplier) {
         if (value != null && blocked != null) {
-            value.editableWhen(() -> Boolean.TRUE.equals(blocked.get()), refusalSupplier);
+            value.editableWhen(blocked, refusalSupplier);
         }
         return this;
     }
 
-    public SettingDef applicableWhen(Supplier<Boolean> applicable, Reason inapplicableReason) {
-        if (value != null) {
-            value.applicableWhen(() -> applicable == null || Boolean.TRUE.equals(applicable.get()), inapplicableReason);
+    public SettingDef applicableWhen(BooleanSupplier applicable, Reason inapplicableReason) {
+        if (value != null && applicable != null) {
+            value.applicableWhen(applicable, inapplicableReason);
         }
         return this;
     }
 
-    public SettingDef unavailableWhen(Supplier<Boolean> supplier, Reason reason) {
-        if (value != null) {
-            if (supplier == null) {
-                value.applicableWhen(() -> true, reason);
-            } else {
-                value.unavailableWhen(() -> Boolean.TRUE.equals(supplier.get()), reason);
-            }
+    public SettingDef unavailableWhen(BooleanSupplier unavailable, Reason reason) {
+        if (value != null && unavailable != null) {
+            value.unavailableWhen(unavailable, reason);
         }
         return this;
     }
 
-    public SettingDef unavailableWhenReason(Supplier<Boolean> supplier, Supplier<Reason> reason) {
-        if (value != null) {
-            if (supplier == null) {
-                value.applicableWhen(() -> true, null);
-            } else {
-                value.unavailableWhenReason(() -> Boolean.TRUE.equals(supplier.get()), reason);
-            }
-        }
-        return this;
-    }
-
-    public SettingDef unavailableWhen(Supplier<Boolean> supplier, String reason) {
-        return unavailableWhen(supplier, () -> reason);
-    }
-
-    public SettingDef unavailableWhen(Supplier<Boolean> supplier, Supplier<String> reason) {
-        if (value != null) {
-            if (supplier == null) {
-                value.availableWhen(() -> true, reason);
-            } else {
-                value.unavailableWhen(() -> Boolean.TRUE.equals(supplier.get()), reason);
-            }
-        }
-        return this;
-    }
-
-    public SettingDef availableWhen(Supplier<Boolean> supplier, String reasonWhenUnavailable) {
-        return availableWhen(supplier, () -> reasonWhenUnavailable);
-    }
-
-    public SettingDef availableWhen(Supplier<Boolean> supplier, Supplier<String> reasonWhenUnavailable) {
-        if (value != null) {
-            if (supplier == null) {
-                value.availableWhen(() -> true, reasonWhenUnavailable);
-            } else {
-                value.availableWhen(() -> Boolean.TRUE.equals(supplier.get()), reasonWhenUnavailable);
-            }
+    public SettingDef unavailableWhen(BooleanSupplier unavailable, Supplier<Reason> reason) {
+        if (value != null && unavailable != null) {
+            value.unavailableWhen(unavailable, reason);
         }
         return this;
     }

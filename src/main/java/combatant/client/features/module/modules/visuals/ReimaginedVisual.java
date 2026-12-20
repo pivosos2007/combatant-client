@@ -13,6 +13,7 @@ import combatant.client.render.engine.world.WorldRenderContributions;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import combatant.client.config.model.Reason;
 import combatant.client.config.values.*;
 import combatant.client.features.module.*;
 import combatant.client.features.module.Module;
@@ -48,7 +49,6 @@ import combatant.client.util.logging.DebugLog;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.resources.language.I18n;
 import org.joml.Matrix4f;
 
 @ModuleInfo(id = "reimaginedvisual", displayName = "ReimaginedVisual", category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.COSMETIC,
@@ -94,10 +94,12 @@ public class ReimaginedVisual extends Module implements PostProcessPass, PostPro
     private static final String SETTING_DOF_MAX_RADIUS = "dof_max_radius";
     private static final String SETTING_DOF_QUALITY = "dof_quality";
     private static final String SETTING_DOF_DEBUG_COC = "dof_debug_coc";
-    private static final String IRIS_SHADER_SKYBOX_REASON_KEY = "setting.reimaginedvisual.skybox_shader.iris_blocked";
-    private static final String IRIS_SHADER_SKYBOX_REASON_FALLBACK = "Iris is loaded; ReimaginedVisual shader skybox is not used.";
-    private static final String IRIS_DOF_REASON_KEY = "setting.reimaginedvisual.depth_of_field.iris_blocked";
-    private static final String IRIS_DOF_REASON_FALLBACK = "Iris shaderpack pipeline is active.";
+    private static final Reason IRIS_SHADER_SKYBOX_REASON =
+            Reason.of("setting.reimaginedvisual.skybox_shader.iris_blocked");
+    private static final Reason IRIS_DOF_REASON =
+            Reason.of("setting.reimaginedvisual.depth_of_field.iris_blocked");
+    private static final Reason VEGETATION_WIND_REQUIRES_SODIUM =
+            Reason.of("setting.reimaginedvisual.vegetation_wind.requires_sodium");
     private static final List<BooleanGroupValue.Member> DEFAULT_EFFECTS = createDefaultEffects();
     private final Matrix4f dofProjection = new Matrix4f();
     private TextureTarget dofFocusTarget;
@@ -219,7 +221,7 @@ public class ReimaginedVisual extends Module implements PostProcessPass, PostPro
 
     private <V extends ConfigValue<?>> V windCompatibility(V value) {
         value.unavailableWhen(() -> IrisRuntime.isModLoaded() || !FabricLoader.getInstance().isModLoaded("sodium"),
-                () -> I18n.get("setting.reimaginedvisual.vegetation_wind.requires_sodium"));
+                VEGETATION_WIND_REQUIRES_SODIUM);
         return value;
     }
     public boolean isVegetationWindEnabled() { return isEnabled() && vegetationWind.get() && !IrisRuntime.isModLoaded() && FabricLoader.getInstance().isModLoaded("sodium"); }
@@ -598,13 +600,8 @@ public class ReimaginedVisual extends Module implements PostProcessPass, PostPro
         return IrisRuntime.isModLoaded();
     }
 
-    private String shaderSkyboxIrisReason() {
-        String translated = I18n.get(IRIS_SHADER_SKYBOX_REASON_KEY);
-        return IRIS_SHADER_SKYBOX_REASON_KEY.equals(translated) ? IRIS_SHADER_SKYBOX_REASON_FALLBACK : translated;
-    }
-
     private <V extends ConfigValue<?>> V shaderSkyboxNotAppliedWithIris(V value) {
-        value.unavailableWhen(this::isShaderSkyboxBlockedByIris, this::shaderSkyboxIrisReason);
+        value.unavailableWhen(this::isShaderSkyboxBlockedByIris, IRIS_SHADER_SKYBOX_REASON);
         return value;
     }
 
@@ -623,13 +620,8 @@ public class ReimaginedVisual extends Module implements PostProcessPass, PostPro
                 && !combatant.client.render.iris.IrisCompatibilityGuards.supportsCombatantDepthOfField();
     }
 
-    private String depthOfFieldIrisReason() {
-        String translated = I18n.get(IRIS_DOF_REASON_KEY);
-        return IRIS_DOF_REASON_KEY.equals(translated) ? IRIS_DOF_REASON_FALLBACK : translated;
-    }
-
     private <V extends ConfigValue<?>> V depthOfFieldNotAppliedWithIris(V value) {
-        value.unavailableWhen(this::isDepthOfFieldBlockedByIris, this::depthOfFieldIrisReason);
+        value.unavailableWhen(this::isDepthOfFieldBlockedByIris, IRIS_DOF_REASON);
         return value;
     }
 

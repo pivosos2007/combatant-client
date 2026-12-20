@@ -47,18 +47,26 @@ public abstract class ConfigValue<T> {
     private record Subscription(LongConsumer listener, ObserverPolicy policy) {
     }
 
+    private record VisibilityRule(BooleanSupplier condition, Reason hiddenReason) { }
+
+    private record ApplicabilityRule(BooleanSupplier applicable, Reason fixedReason,
+                                      Supplier<Reason> dynamicReason) { }
+
+    private record VisibilityState(boolean visible, Reason hiddenReason) { }
+
+    private record ApplicabilityState(boolean applicable, Reason inapplicableReason) { }
+
+    private static final VisibilityState VISIBLE = new VisibilityState(true, null);
+    private static final ApplicabilityState APPLICABLE = new ApplicabilityState(true, null);
+
     private final String name;
     protected T value;
     private long revision;
     private CopyOnWriteArrayList<Subscription> listeners;
     private boolean sensitive;
     private List<Restriction> restrictions;
-    private BooleanSupplier visibility;
-    private Reason hiddenReason;
-    private BooleanSupplier applicability;
-    private Reason inapplicableReason;
-    private Supplier<String> inapplicableReasonSupplier;
-    private Supplier<Reason> inapplicableTypedReasonSupplier;
+    private List<VisibilityRule> visibilityRules = List.of();
+    private List<ApplicabilityRule> applicabilityRules = List.of();
     private SettingOwner owner;
     private volatile Thread ownerThread = Thread.currentThread();
     private boolean disposed;
@@ -333,8 +341,11 @@ public abstract class ConfigValue<T> {
     }
 
     public final <V extends ConfigValue<T>> V visibleWhen(BooleanSupplier condition, Reason hiddenReason) {
-        this.visibility = Objects.requireNonNull(condition, "condition");
-        this.hiddenReason = hiddenReason;
+        Objects.requireNonNull(condition, "condition");
+        if (disposed) throw new IllegalStateException("Value disposed: " + name);
+        List<VisibilityRule> next = new ArrayList<>(visibilityRules);
+        next.add(new VisibilityRule(condition, hiddenReason));
+        visibilityRules = List.copyOf(next);
         return self();
     }
 
@@ -349,60 +360,40 @@ public abstract class ConfigValue<T> {
 
     /** Marks the value as not applicable to the current context; it stays readable. */
     public final <V extends ConfigValue<T>> V applicableWhen(BooleanSupplier applicable, Reason inapplicableReason) {
-        this.applicability = Objects.requireNonNull(applicable, "applicable");
-        this.inapplicableReason = inapplicableReason;
-        this.inapplicableReasonSupplier = null;
-        this.inapplicableTypedReasonSupplier = null;
-        return self();
+        return addApplicability(applicable, inapplicableReason, null);
     }
 
     /** Availability driven by a fixed typed reason. */
     public final <V extends ConfigValue<T>> V unavailableWhen(BooleanSupplier unavailable, Reason reason) {
         Objects.requireNonNull(unavailable, "unavailable");
-        this.applicability = () -> !unavailable.getAsBoolean();
-        this.inapplicableReason = reason;
-        this.inapplicableReasonSupplier = null;
-        this.inapplicableTypedReasonSupplier = null;
-        return self();
+        return addApplicability(() -> !unavailable.getAsBoolean(), reason, null);
     }
 
-    /** Availability driven by a typed reason supplier; fail-closed if null/throwing. */
-    public final <V extends ConfigValue<T>> V unavailableWhenReason(BooleanSupplier unavailable, Supplier<Reason> reason) {
+    /** Availability driven by a typed reason supplier; evaluated only while unavailable and fail-closed. */
+    public final <V extends ConfigValue<T>> V unavailableWhen(BooleanSupplier unavailable, Supplier<Reason> reason) {
         Objects.requireNonNull(unavailable, "unavailable");
-        this.applicability = () -> !unavailable.getAsBoolean();
-        this.inapplicableReason = null;
-        this.inapplicableReasonSupplier = null;
-        this.inapplicableTypedReasonSupplier = reason;
-        return self();
+        Objects.requireNonNull(reason, "reason");
+        return addApplicability(() -> !unavailable.getAsBoolean(), null, reason);
     }
 
-    /** Availability driven by a dynamic reason supplier; evaluated only while unavailable. */
-    public final <V extends ConfigValue<T>> V unavailableWhen(BooleanSupplier unavailable, Supplier<String> reason) {
-        Objects.requireNonNull(unavailable, "unavailable");
-        this.applicability = () -> !unavailable.getAsBoolean();
-        this.inapplicableReason = null;
-        this.inapplicableReasonSupplier = reason;
-        this.inapplicableTypedReasonSupplier = null;
+    private <V extends ConfigValue<T>> V addApplicability(BooleanSupplier applicable, Reason fixedReason,
+                                                           Supplier<Reason> dynamicReason) {
+        Objects.requireNonNull(applicable, "applicable");
+        if (disposed) throw new IllegalStateException("Value disposed: " + name);
+        List<ApplicabilityRule> next = new ArrayList<>(applicabilityRules);
+        next.add(new ApplicabilityRule(applicable, fixedReason, dynamicReason));
+        applicabilityRules = List.copyOf(next);
         return self();
-    }
-
-    public final <V extends ConfigValue<T>> V availableWhen(BooleanSupplier available, Supplier<String> reasonWhenUnavailable) {
-        Objects.requireNonNull(available, "available");
-        return unavailableWhen(() -> !available.getAsBoolean(), reasonWhenUnavailable);
     }
 
     /** Fail-closed visibility: a throwing condition hides the value. */
     public final boolean isVisible() {
-        if (visibility == null) return true;
-        Boolean evaluated = evaluate(visibility, "visibility");
-        return evaluated != null && evaluated;
+        return evaluateVisibility().visible();
     }
 
     /** Single-dimension applicability check without evaluating visibility or edit restrictions. */
     public final boolean isApplicable() {
-        if (applicability == null) return true;
-        Boolean evaluated = evaluate(applicability, "applicability");
-        return evaluated != null && evaluated;
+        return evaluateApplicability().applicable();
     }
 
     /** Single-dimension editability check without evaluating visibility or applicability. */
@@ -418,7 +409,7 @@ public abstract class ConfigValue<T> {
 
     /** Fail-closed availability: inapplicable, uneditable, or unhealthy values are unavailable. */
     public final boolean isAvailable() {
-        return unavailableReason() == null;
+        return status().blockingReason() == null;
     }
 
     /** Typed blocking reason (health, then applicability, then edit refusal), or null when editable. */
@@ -426,37 +417,58 @@ public abstract class ConfigValue<T> {
         return status().blockingReason();
     }
 
-    /**
-     * Evaluated unavailable reason code text, or null when available (includes edit refusal).
-     * Code-only legacy view; prefer {@link #blockingReason()} for the typed reason with arguments.
-     */
-    public final String unavailableReason() {
-        Reason blocking = status().blockingReason();
-        return blocking == null ? null : blocking.code();
+    private VisibilityState evaluateVisibility() {
+        for (VisibilityRule rule : visibilityRules) {
+            final boolean visible;
+            try {
+                visible = rule.condition().getAsBoolean();
+            } catch (RuntimeException ex) {
+                FailureBoundary.requireRecoverable(ex);
+                String incident = SettingFailure.report(this, "visibility", ex);
+                return new VisibilityState(false,
+                        Reason.of("value.restriction_failed", name, incident == null ? "" : incident));
+            }
+            if (!visible) {
+                return new VisibilityState(false, rule.hiddenReason() != null
+                        ? rule.hiddenReason() : Reason.of("value.hidden", name));
+            }
+        }
+        return VISIBLE;
     }
 
-    private Reason evaluateInapplicableReason() {
-        if (inapplicableTypedReasonSupplier != null) {
+    private ApplicabilityState evaluateApplicability() {
+        for (ApplicabilityRule rule : applicabilityRules) {
+            final boolean applicable;
             try {
-                Reason supplied = inapplicableTypedReasonSupplier.get();
+                applicable = rule.applicable().getAsBoolean();
+            } catch (RuntimeException ex) {
+                FailureBoundary.requireRecoverable(ex);
+                String incident = SettingFailure.report(this, "applicability", ex);
+                return new ApplicabilityState(false,
+                        Reason.of("value.restriction_failed", name, incident == null ? "" : incident));
+            }
+            if (!applicable) {
+                return new ApplicabilityState(false, resolveInapplicableReason(rule, true));
+            }
+        }
+        return APPLICABLE;
+    }
+
+    private Reason resolveInapplicableReason(ApplicabilityRule rule, boolean reportFailure) {
+        if (rule.dynamicReason() != null) {
+            try {
+                Reason supplied = rule.dynamicReason().get();
                 return supplied != null ? supplied : Reason.of("value.not_applicable", name);
             } catch (RuntimeException ex) {
                 FailureBoundary.requireRecoverable(ex);
-                SettingFailure.report(this, "applicability", ex);
-                return Reason.of("value.restriction_failed", name);
+                if (reportFailure) {
+                    String incident = SettingFailure.report(this, "applicability", ex);
+                    return Reason.of("value.restriction_failed", name, incident == null ? "" : incident);
+                }
+                throw ex;
             }
         }
-        if (inapplicableReasonSupplier != null) {
-            try {
-                String text = (String) inapplicableReasonSupplier.get();
-                return text == null || text.isBlank() ? Reason.of("value.restricted", name) : Reason.of(text);
-            } catch (RuntimeException ex) {
-                FailureBoundary.requireRecoverable(ex);
-                SettingFailure.report(this, "applicability", ex);
-                return Reason.of("value.restriction_failed", name);
-            }
-        }
-        return inapplicableReason != null ? inapplicableReason : Reason.of("value.not_applicable", name);
+        return rule.fixedReason() != null ? rule.fixedReason() : Reason.of("value.not_applicable", name);
     }
 
     public final <V extends ConfigValue<T>> V restrict(Restriction restriction) {
@@ -477,43 +489,12 @@ public abstract class ConfigValue<T> {
 
     /** Current presentation-independent state, evaluated on demand. */
     public final SettingStatus status() {
-        boolean visible = true;
-        Reason hidden = null;
-        if (visibility != null) {
-            Boolean evaluated = evaluate(visibility, "visibility");
-            if (evaluated == null) {
-                visible = false;
-                hidden = Reason.of("value.restriction_failed", name);
-            } else if (!evaluated) {
-                visible = false;
-                hidden = hiddenReason != null ? hiddenReason : Reason.of("value.hidden", name);
-            }
-        }
-        boolean applicable = true;
-        Reason inapplicable = null;
-        if (applicability != null) {
-            Boolean evaluated = evaluate(applicability, "applicability");
-            if (evaluated == null) {
-                applicable = false;
-                inapplicable = Reason.of("value.restriction_failed", name);
-            } else if (!evaluated) {
-                applicable = false;
-                inapplicable = evaluateInapplicableReason();
-            }
-        }
+        VisibilityState visibility = evaluateVisibility();
+        ApplicabilityState applicability = evaluateApplicability();
         Reason refusal = editRefusalReason();
-        return SettingStatus.of(visible, hidden, refusal == null, refusal,
-                applicable, inapplicable, SettingFailure.health(this), SettingFailure.healthReason(this));
-    }
-
-    private Boolean evaluate(BooleanSupplier supplier, String phase) {
-        try {
-            return supplier.getAsBoolean();
-        } catch (RuntimeException ex) {
-            FailureBoundary.requireRecoverable(ex);
-            SettingFailure.report(this, phase, ex);
-            return null;
-        }
+        return SettingStatus.of(visibility.visible(), visibility.hiddenReason(), refusal == null, refusal,
+                applicability.applicable(), applicability.inapplicableReason(),
+                SettingFailure.health(this), SettingFailure.healthReason(this));
     }
 
     // ---- owner lifetime ----------------------------------------------------------------------
@@ -536,11 +517,13 @@ public abstract class ConfigValue<T> {
     public boolean verifyRecovery() {
         checkOwnerThread();
         if (disposed) return false;
-        if (visibility != null) {
-            visibility.getAsBoolean();
+        for (VisibilityRule rule : visibilityRules) {
+            rule.condition().getAsBoolean();
         }
-        if (applicability != null) {
-            applicability.getAsBoolean();
+        for (ApplicabilityRule rule : applicabilityRules) {
+            if (!rule.applicable().getAsBoolean()) {
+                resolveInapplicableReason(rule, false);
+            }
         }
         List<Restriction> active = restrictions;
         if (active != null) {
@@ -563,11 +546,8 @@ public abstract class ConfigValue<T> {
     public final void dispose() {
         disposed = true;
         restrictions = null;
-        visibility = null;
-        applicability = null;
-        inapplicableReason = null;
-        inapplicableReasonSupplier = null;
-        inapplicableTypedReasonSupplier = null;
+        visibilityRules = List.of();
+        applicabilityRules = List.of();
         if (listeners != null) listeners.clear();
         SettingFailure.unregister(this);
     }

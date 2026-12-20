@@ -10,12 +10,15 @@ package combatant.client.features.gui.clickgui.sections;
 import combatant.client.config.values.PickerMode;
 
 import combatant.client.config.model.LoadResult;
+import combatant.client.config.model.Reason;
+import combatant.client.config.model.Restriction;
 import combatant.client.config.subsystem.DuplexLocalConfig;
 import combatant.client.config.subsystem.MapHeuristicConfig;
 import combatant.client.config.subsystem.MapLinkConfig;
 import combatant.client.config.subsystem.MapTriangulationConfig;
 import combatant.client.config.subsystem.MapUiConfig;
 import combatant.client.config.values.BooleanValue;
+import combatant.client.config.values.ConfigValue;
 import combatant.client.config.values.ModeValue;
 import combatant.client.config.values.ProviderSelectionValue;
 import combatant.client.config.values.NumberValue;
@@ -1016,7 +1019,7 @@ final class XaeroMapSettingsPanel {
                 });
         TextListSetting setting = new TextListSetting(name, value, PickerMode.TEXT);
         setting.setI18nEnabled(false, false);
-        setting.unavailableReason(() -> profiledUnavailableReason(manager, option));
+        attachUnavailableReason(setting, () -> profiledUnavailableReason(manager, option));
         entries.add(new Entry(setting, category, searchText(option, name) + " dimensions worlds"));
         boundXaeroOptions.add(option);
     }
@@ -1030,7 +1033,7 @@ final class XaeroMapSettingsPanel {
         }
     }
 
-    private <T> boolean add(ConfigOption<T> option, Category category, Supplier<T> getter, Consumer<T> setter, Supplier<String> unavailableReason) {
+    private <T> boolean add(ConfigOption<T> option, Category category, Supplier<T> getter, Consumer<T> setter, Supplier<Reason> unavailableReason) {
         if (option == null) return false;
         try {
             Setting setting;
@@ -1061,7 +1064,7 @@ final class XaeroMapSettingsPanel {
                 return false;
             }
             setting.setI18nEnabled(false, false);
-            if (unavailableReason != null) setting.unavailableReason(unavailableReason);
+            attachUnavailableReason(setting, unavailableReason);
             entries.add(new Entry(setting, category, searchText(option, name)));
             return true;
         } catch (RuntimeException | LinkageError error) {
@@ -1070,6 +1073,12 @@ final class XaeroMapSettingsPanel {
                     "Skipping unavailable Xaero World Map setting: " + id, error);
             return false;
         }
+    }
+
+    private static void attachUnavailableReason(Setting setting, Supplier<Reason> reason) {
+        if (setting == null || reason == null) return;
+        ConfigValue<?> value = setting.getConfigValue();
+        if (value != null) value.restrict(Restriction.supplied("xaero.profile_control", reason));
     }
 
     private void markProfiledDirty() {
@@ -1094,18 +1103,23 @@ final class XaeroMapSettingsPanel {
                 && manager.getServerSynced().getEffective(raw(option)) != null;
     }
 
-    private static String profiledUnavailableReason(ClientConfigManager manager, ConfigOption<?> option) {
+    private static Reason profiledUnavailableReason(ClientConfigManager manager, ConfigOption<?> option) {
         if (manager == null || option == null) return null;
         try {
             if (manager.getRedirectorManager().shouldDeactivateWidget(option)) {
                 var tooltip = manager.getRedirectorManager().getTooltip(option);
                 String detail = tooltip == null ? "" : LegacyTextUtil.stripLegacy(tooltip.getString()).trim();
-                return detail.isBlank() ? tr("gui.combatant.map.common.compatibility_override", "Controlled by compatibility settings") : detail;
+                return detail.isBlank()
+                        ? Reason.of("gui.combatant.map.common.compatibility_override")
+                        : Reason.of("gui.combatant.map.common.compatibility_override.detail", detail);
             }
-            if (isProfiledControlled(manager, option)) return tr("gui.combatant.map.common.server_controlled", "Controlled by server");
+            if (isProfiledControlled(manager, option)) {
+                return Reason.of("gui.combatant.map.common.server_controlled");
+            }
         } catch (RuntimeException | LinkageError error) {
             DebugLog.warnOnce("clickgui-map-xaero-override-" + option.getId(),
                     "Failed to resolve Xaero override state for " + option.getId(), error);
+            return Reason.of("gui.combatant.map.common.override_check_failed", error.getClass().getSimpleName());
         }
         return null;
     }

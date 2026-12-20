@@ -491,8 +491,7 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
     public final Reason availabilityReason() {
         if (ErrorHandler.blocked(this)) return Reason.of("combatant.error.module.blocked");
         try {
-            Reason reason = getUnavailabilityReason();
-            return reason == null || reason.code().isBlank() ? null : reason;
+            return getUnavailabilityReason();
         } catch (RuntimeException e) {
             FailureIsolation.reportModule(this, "availability", e);
             return Reason.of("combatant.error.module.availability_failed");
