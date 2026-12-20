@@ -31,8 +31,10 @@ import combatant.client.render.engine.uniform.impl.UiClipUniforms;
 import combatant.client.util.logging.DebugLog;
 import combatant.client.util.resources.RenderResourceReadiness;
 import net.minecraft.resources.Identifier;
+import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 
 /** Shared table-backed paint/material admission and submission, in the actual presentation frame. */
 final class UiNativeTablePaint {
@@ -205,28 +207,67 @@ final class UiNativeTablePaint {
         if (batch.shaderMaterial == null || batch.shaderMaterial.textures().isEmpty()) {
             if (!UiNativeClip.appendPair(rhi, batch.mesh, color, replay, admitted.pipeline(),
                     sceneBinding == null ? List.of() : List.of(sceneBinding), commandUniforms, commandTables, scissor, null, " [UI underlay]", primary, replays))
-                throw unsupported("target alias or table binding admission failed");
+                throw unsupported("target alias or material texture binding admission failed");
             return;
         }
-        try (var textures = new UiNativeMaterialTextures(rhi)) {
-            if (!textures.acquire(batch.shaderMaterial.textures(), color, replay)) {
+        final SampledTextureBinding materialScene = sceneBinding;
+        final List<NativeUniformBinding> publishedUniforms = commandUniforms;
+        final List<ReadOnlyTableBinding> publishedTables = commandTables;
+        appendTexturedMaterial(rhi, batch.shaderMaterial, color, replay, bindings -> {
+            var combined = bindings;
+            if (materialScene != null) {
+                var all = new ArrayList<>(bindings);
+                all.add(materialScene);
+                combined = List.copyOf(all);
+            }
+            return UiNativeClip.appendPair(rhi, batch.mesh, color, replay, admitted.pipeline(), combined,
+                    publishedUniforms, publishedTables, scissor, null, " [UI underlay]", primary, replays);
+        });
+    }
+
+    @FunctionalInterface
+    interface MaterialTexturePublisher {
+        boolean publish(List<SampledTextureBinding> bindings);
+    }
+
+    static void appendTexturedMaterial(CombatantRhi rhi, UiShaderMaterialSpec material,
+                                        GpuTextureView color, GpuTextureView replay,
+                                        MaterialTexturePublisher publisher) {
+        appendTexturedMaterial(rhi, material, color, replay, null, null, publisher);
+    }
+
+    static void appendTexturedMaterial(CombatantRhi rhi, UiShaderMaterialSpec material,
+                                       GpuTextureView color, GpuTextureView replay,
+                                       @Nullable BooleanSupplier recordingAuthority,
+                                       MaterialTexturePublisher publisher) {
+        appendTexturedMaterial(rhi, material, color, replay, recordingAuthority, null, publisher);
+    }
+
+    /** Shared acquisition/currency/publication sequence; authority and pre-transfer hooks are test seams. */
+    static void appendTexturedMaterial(CombatantRhi rhi, UiShaderMaterialSpec material,
+                                       GpuTextureView color, GpuTextureView replay,
+                                       @Nullable BooleanSupplier recordingAuthority,
+                                       @Nullable Runnable afterAcquire,
+                                       MaterialTexturePublisher publisher) {
+        try (var textures = new UiNativeMaterialTextures(rhi, recordingAuthority)) {
+            if (!textures.acquire(material.textures(), color, replay)) {
                 // A provider can retire or revise an input between recording and presentation.
                 // No GPU command has been published; the acquired prefix is released by close().
-                DebugLog.warnOnce("ui.material.texture.presentation-unavailable." + batch.shaderMaterial.shader(),
+                DebugLog.warnOnce("ui.material.texture.presentation-unavailable." + material.shader(),
                         "[UI] Material {} not drawn: texture unavailable, stale or incompatible at presentation",
-                        batch.shaderMaterial.shader());
+                        material.shader());
                 return;
             }
+            if (afterAcquire != null) afterAcquire.run();
             List<SampledTextureBinding> bindings = textures.bindings();
-            if (sceneBinding != null) {
-                var combined = new ArrayList<>(bindings);
-                combined.add(sceneBinding);
-                bindings = List.copyOf(combined);
-            }
             // Transfer before command publication, including a failure after mesh upload.
-            textures.transfer();
-            if (!UiNativeClip.appendPair(rhi, batch.mesh, color, replay, admitted.pipeline(), bindings,
-                    commandUniforms, commandTables, scissor, null, " [UI underlay]", primary, replays))
+            if (!textures.transfer()) {
+                DebugLog.warnOnce("ui.material.texture.presentation-revoked." + material.shader(),
+                        "[UI] Material {} not drawn: texture authority changed before submission",
+                        material.shader());
+                return;
+            }
+            if (!publisher.publish(bindings))
                 throw unsupported("target alias or material texture binding admission failed");
         }
     }
