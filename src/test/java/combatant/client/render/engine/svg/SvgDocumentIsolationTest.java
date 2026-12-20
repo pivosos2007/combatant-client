@@ -13,6 +13,7 @@ import combatant.client.render.engine.renderer.ui.UiCompositeGroup;
 import combatant.client.render.engine.renderer.ui.UiRendererSubsystem;
 import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
 import combatant.client.render.engine.renderer.ui.clip.UiClipStack;
+import combatant.client.render.engine.rhi.scissor.GlobalScissorState;
 import combatant.client.render.engine.ui.effect.UiBloom;
 import combatant.client.render.engine.ui.effect.UiCoverageFilter;
 import combatant.client.render.engine.ui.effect.UiSpatialEffect;
@@ -417,6 +418,76 @@ final class SvgDocumentIsolationTest {
         assertFalse(recordedOrder(batcher).isEmpty(), "next draw after failure records normally");
         assertSame(UiClipSnapshot.NONE, ClipFunction.currentSnapshot());
         assertEquals(0, ClipFunction.depth());
+    }
+
+    @Test
+    void assembledSvgRetainedGroupKeepsNestedRoundedClipShadowAndEmptyParentBoundary() {
+        var doc = parse("""
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" width="20" height="20">
+                  <defs>
+                    <linearGradient id="g" x1="0" y1="0" x2="1" y2="0">
+                      <stop offset="0" stop-color="#ff0000"/>
+                      <stop offset="1" stop-color="#0000ff"/>
+                    </linearGradient>
+                  </defs>
+                  <g opacity="0.5">
+                    <rect x="0" y="0" width="12" height="12" fill="url(#g)"/>
+                    <rect x="4" y="4" width="12" height="12" fill="#00ff00"/>
+                  </g>
+                </svg>
+                """);
+        assertCoverage(0.5, alpha(raster(doc, 20), 8, 8),
+                "overlapping SVG shapes keep group opacity 0.5 through the assembled group");
+
+        var plan = plan(doc);
+        var shadow = new UiSpatialEffect(UiSpatialEffect.Kind.SHADOW, UiSpatialEffect.Placement.OUTER,
+                new UiCoverageFilter(2f, 0f), 0f, 0f, 0xFF000000, 1f);
+        var root = plan.group(1f, 0, 0, 20, 20, List.of(shadow), null, null);
+        assertNotNull(root);
+        assertEquals(List.of(shadow), root.spatial());
+        assertFalse(root.emits());
+        var opacityChild = assertInstanceOf(UiCompositeGroup.Child.class, entries(root).getFirst());
+        assertEquals(0.5f, opacityChild.group().spec().opacity(), 1e-6f);
+        assertInstanceOf(UiCompositeGroup.Direct.class, entries(opacityChild.group()).getFirst(),
+                "adjacent SVG leaves coalesce inside their isolated painter group");
+
+        // Nested rounded clips and a local framebuffer scissor belong to the retained child boundary.
+        var retainedClipStack = new UiClipStack();
+        var outerRounded = retainedClipStack.push(UiShape.roundedRect(0, 0, 100, 100, 12));
+        var nestedRounded = retainedClipStack.push(UiShape.roundedRect(3, 3, 94, 94, 8));
+        assertNotNull(outerRounded);
+        assertNotNull(nestedRounded);
+        assertEquals(2, nestedRounded.primitives().size());
+        var localScissor = new GlobalScissorState.Snapshot(4, 5, 90, 88);
+        var retainedChild = new UiCompositeGroup.Child(root, nestedRounded, localScissor);
+        var retained = new UiCompositeGroup(
+                new combatant.client.render.engine.ui.effect.UiCompositeSpec(
+                        new combatant.client.render.engine.ui.effect.UiCompositeSpec.Blend(
+                                combatant.client.render.engine.renderer.ui.blend.UiBackdropBlendMode.NORMAL, 1f), 1f),
+                List.of(retainedChild), List.of(), null, null);
+        assertEquals(1, entries(retained).size());
+        var child = assertInstanceOf(UiCompositeGroup.Child.class, entries(retained).getFirst());
+        assertEquals(nestedRounded, child.clip());
+        assertEquals(localScissor, child.scissor());
+        assertEquals(List.of(shadow), child.group().spatial(),
+                "shadow remains on the isolated group and is clipped only at the final child stage");
+        assertTrue(child.clip().primitives().size() >= 2);
+
+        // An empty retained parent rectangle is rejected before any detached layer or compositor resource.
+        assertNull(plan.group(1f, 0, 0, 0, 20, List.of(), null, null));
+        assertNull(plan.group(1f, 0, 0, 20, 0, List.of(), null, null));
+        assertNull(plan.group(1f, Float.NaN, 0, 20, 20, List.of(), null, null));
+
+        var emptyClipStack = new UiClipStack();
+        var clippedA = emptyClipStack.push(UiShape.roundedRect(0, 0, 10, 10, 2));
+        var clippedB = emptyClipStack.push(UiShape.roundedRect(20, 20, 10, 10, 2));
+        assertNotNull(clippedA);
+        assertNotNull(clippedB);
+        assertEquals(0f, clippedB.logicalBounds().width());
+        var culled = new UiCompositeGroup.Child(root, clippedB, null);
+        var emptyParent = new UiCompositeGroup(retained.spec(), List.of(culled), List.of(), null, null);
+        assertTrue(emptyParent.spec().identity());
+        assertTrue(emptyParent.entries().isEmpty());
     }
 
     @Test

@@ -307,11 +307,23 @@ public final class UiSurfaceCompositor {
         Objects.requireNonNull(producer, "producer");
         replay = validateDestinations(primary, replay);
         if (spec.identity()) return;
+        // An empty enclosing hard clip cannot produce coverage; skip before source/filter resources.
+        if (emptyParentClip()) return;
         var parentClip = UiSpatialClip.capture();
         if (parentClip.active()) parentClip.requireViewport(requireCoverageViewport(primary.view()));
         Destination distinctReplay = replay;
         parentClip.withUnclipped(() -> compositeScopeUnclipped(primary, distinctReplay, spec,
                 producer, filter, argb, spatial, bloom, transportSource, parentClip, contentBlur));
+    }
+
+    private static boolean emptyParentClip() {
+        var shape = ClipFunction.currentSnapshot();
+        if (shape != null && shape.active()) {
+            var bounds = shape.logicalBounds();
+            if (!(bounds.width() > 0f && bounds.height() > 0f)) return true;
+        }
+        var scissor = GlobalScissorState.snapshot();
+        return scissor != null && (scissor.width() <= 0 || scissor.height() <= 0);
     }
 
     private static void compositeScopeUnclipped(Destination primary, @Nullable Destination replay,
