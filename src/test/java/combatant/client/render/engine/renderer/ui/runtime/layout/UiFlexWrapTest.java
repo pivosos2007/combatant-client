@@ -10,6 +10,7 @@ import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNodeSpec;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNodeType;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiProps;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiStyleLayoutDependency;
 import combatant.client.render.engine.renderer.ui.runtime.reconcile.UiReconciler;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiTextRenderer;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiAlign;
@@ -176,5 +177,31 @@ class UiFlexWrapTest {
         near(50, stretched.children().get(0).bounds().height());
         near(50, stretched.children().get(1).bounds().y());
         near(50, stretched.children().get(1).bounds().height());
+    }
+
+    @Test void wrappedFlexInputsInvalidateRetainedLayout() {
+        UiStyle base = UiStyle.builder().width(100).height(100).build();
+        List<UiStyle> changed = List.of(
+                UiStyle.builder(base).flexWrap(UiFlexWrap.WRAP).build(),
+                UiStyle.builder(base).lineGap(4).build(),
+                UiStyle.builder(base).alignSelf(UiAlign.END).build(),
+                UiStyle.builder(base).alignContent(UiAlignContent.END).build());
+        for (UiStyle next : changed) {
+            assertTrue(UiStyleLayoutDependency.requiresLayout(UiNodeType.ROW, base, next));
+        }
+        assertFalse(UiStyleLayoutDependency.requiresLayout(UiNodeType.ROW, base,
+                UiStyle.builder(base).build()));
+
+        var reconciler = new UiReconciler();
+        var root = reconciler.reconcile(null, node("root", UiNodeType.ROW, base, Map.of(),
+                box("a", 60, 20, UiStyle.DEFAULT), box("b", 60, 20, UiStyle.DEFAULT)));
+        layout(root, 100, 100);
+        assertFalse(root.measureDirty());
+        assertSame(root, reconciler.reconcile(root, node("root", UiNodeType.ROW, changed.getFirst(), Map.of(),
+                box("a", 60, 20, UiStyle.DEFAULT), box("b", 60, 20, UiStyle.DEFAULT))));
+        assertTrue(root.measureDirty());
+        assertTrue(root.assignmentDirty());
+        layout(root, 100, 100);
+        bounds(root.children().get(1), 0, 20, 60, 20);
     }
 }
