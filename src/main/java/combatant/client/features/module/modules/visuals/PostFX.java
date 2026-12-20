@@ -27,7 +27,6 @@ import combatant.client.render.engine.postprocess.PostProcessPass;
 import combatant.client.render.engine.renderer.FullScreenRenderer;
 import combatant.client.render.engine.uniform.impl.BloomUniforms;
 import combatant.client.render.engine.uniform.impl.PostFXUniforms;
-import combatant.client.runtime.error.ErrorHandler;
 import net.minecraft.client.Minecraft;
 
 @ModuleInfo(id = "postfx", displayName = "PostFX", category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.COSMETIC,
@@ -424,12 +423,11 @@ public class PostFX extends Module implements PostProcessPass, PostProcessManage
         fillColor(ubo, 24, 0xFFFFFFFF, 0.0f);
     }
 
-    /** Owned glow pass kept separate from grading and independently switchable at priority 4. */
+    /** Owned glow pass before grading at priority 4; owner activation gates both passes. */
     private final class BloomPass implements PostProcessPass {
         @Override
         public boolean isActive() {
-            return bloomEnabled.get() && bloomIntensity.get() > 0.0001f
-                    && ErrorHandler.canRun(PostFX.this) && clientReady();
+            return PostFX.this.isActive() && bloomEnabled.get() && bloomIntensity.get() > 0.0001f;
         }
 
         @Override

@@ -9,27 +9,37 @@ package combatant.client.features.module.modules.visuals;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import combatant.client.config.ConfigObject;
+import combatant.client.config.ConfigSerializer;
 import combatant.client.config.LegacyConfigMigration;
 import combatant.client.config.SettingDef;
 import combatant.client.config.values.BooleanValue;
+import combatant.client.config.values.ConfigValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.RGBColorValue;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModulePersistence;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import combatant.client.render.engine.postprocess.PostProcessContext;
+import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
 import combatant.client.render.engine.postprocess.PostProcessPass;
 import combatant.client.render.engine.postprocess.graph.PostProcessGraph;
 import combatant.client.runtime.ClientRuntime;
 import combatant.client.runtime.discovery.CombatantIndex;
 import combatant.client.runtime.error.ErrorHandler;
+import combatant.client.runtime.error.FailureBoundary;
 import combatant.client.runtime.error.FailureIsolation;
+import combatant.client.runtime.error.FailureRegistry;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.io.InputStream;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -40,7 +50,7 @@ import java.util.stream.Collectors;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * A2.4: PostFX owns Bloom as an independent priority-4 pass; the standalone module is gone.
+ * A2.0: PostFX owns the priority-4 Bloom pass and its owner switch gates both passes.
  * These checks cover configuration, toggles, ordering and localization, not GPU output.
  */
 final class PostFXBloomTest {
@@ -159,8 +169,19 @@ final class PostFXBloomTest {
         assertEquals(max, value.getMax());
     }
 
+    private static PostProcessExecutionContext untouchableExecution() {
+        GpuTextureView untouchable = (GpuTextureView) java.lang.reflect.Proxy.newProxyInstance(
+                GpuTextureView.class.getClassLoader(), new Class<?>[]{GpuTextureView.class},
+                (proxy, method, args) -> {
+                    throw new AssertionError("GPU view touched before owner admission: " + method.getName());
+                });
+        var context = new PostProcessContext(PostProcessPass.Phase.POST_HAND, 0f, null, null, null, null,
+                null, 64, 64, null);
+        return new PostProcessExecutionContext(context, null, untouchable, untouchable, null, null);
+    }
+
     @Test
-    void bloomPassKeepsPriorityFourOrderIndependentToggleAndZeroIntensity() throws Exception {
+    void bloomPassKeepsPriorityFourOrderOwnerAdmissionAndZeroIntensity() throws Exception {
         module = new TestPostFX();
         List<PostProcessPass> passes = module.postProcessPasses();
         assertEquals(2, passes.size());
@@ -183,37 +204,117 @@ final class PostFXBloomTest {
             assertEquals(List.of(bloom, module), ordered);
         }
 
+        // Matrix PostFX × Bloom: OFF/OFF, OFF/ON, ON/OFF, ON/ON.
         assertFalse(module.isActive());
-        assertFalse(bloom.isActive());
-
-        setEnabled(module, true);
-        assertTrue(module.isActive());
         assertFalse(bloom.isActive());
 
         BooleanValue bloomEnabled = (BooleanValue) module.getConfigValue("postFxBloomEnabled");
+        NumberValue<Float> intensity = (NumberValue<Float>) module.getConfigValue("postFxBloomIntensity");
+        RGBColorValue tint = (RGBColorValue) module.getConfigValue("postFxBloomTint");
+        @SuppressWarnings("unchecked")
+        ConfigValue<String> preset = (ConfigValue<String>) module.getConfigValue("postFxPreset");
+
+        // Changing the Bloom flag under a disabled owner keeps both passes inactive.
         assertTrue(bloomEnabled.set(true).isApplied());
+        assertFalse(module.isActive());
+        assertFalse(bloom.isActive());
+
+        setEnabled(module, true);
         assertTrue(module.isActive());
         assertTrue(bloom.isActive());
 
+        assertTrue(bloomEnabled.set(false).isApplied());
+        assertTrue(module.isActive());
+        assertFalse(bloom.isActive());
+
+        assertTrue(bloomEnabled.set(true).isApplied());
+        assertTrue(intensity.set(1.25f).isApplied());
+        assertTrue(tint.set("#336699").isApplied());
+        assertTrue(preset.set("Cinema").isApplied());
+        assertTrue(module.isActive());
+        assertTrue(bloom.isActive());
+
+        // Disabling the owner gates Bloom and retains all saved settings.
         setEnabled(module, false);
         assertFalse(module.isActive());
-        assertTrue(bloom.isActive(), "Bloom switch remains an independent glow-only pass");
+        assertFalse(bloom.isActive());
+        assertFalse(bloom.render(untouchableExecution()),
+                "render must refuse before touching GPU views when the owner is off");
+        assertTrue(bloomEnabled.get());
+        assertEquals(1.25f, intensity.get());
+        assertEquals("#336699", tint.get());
+        assertEquals("Cinema", preset.get());
+
+        assertTrue(bloomEnabled.set(false).isApplied());
+        assertFalse(bloom.isActive());
+        assertTrue(bloomEnabled.set(true).isApplied());
+        assertFalse(bloom.isActive());
 
         setEnabled(module, true);
-        @SuppressWarnings("unchecked")
-        NumberValue<Float> intensity = (NumberValue<Float>) module.getConfigValue("postFxBloomIntensity");
+        assertTrue(module.isActive());
+        assertTrue(bloom.isActive());
+        assertEquals(1.25f, intensity.get());
+        assertEquals("#336699", tint.get());
+        assertEquals("Cinema", preset.get());
+
         assertTrue(intensity.set(0.0f).isApplied());
         assertFalse(bloom.isActive());
         assertTrue(module.isActive());
         assertTrue(intensity.set(0.5f).isApplied());
         assertTrue(bloom.isActive());
-        assertTrue(bloomEnabled.set(false).isApplied());
-        assertFalse(bloom.isActive());
-        assertTrue(module.isActive());
 
-        assertTrue(bloomEnabled.set(true).isApplied());
         module.ready = false;
         assertFalse(module.isActive());
         assertFalse(bloom.isActive());
+        module.ready = true;
+        assertTrue(module.isActive());
+        assertTrue(bloom.isActive());
+
+        ErrorHandler.report(module, FailureRegistry.Scope.MODULE, "PostFXBloomTest",
+                "PostFX", "render", new IllegalStateException("blocked"), FailureBoundary.ISOLATE);
+        assertTrue(ErrorHandler.blocked(module));
+        assertFalse(module.isActive());
+        assertFalse(bloom.isActive());
+    }
+
+    @Test
+    void profileReadWithPostFxOffAndBloomOnKeepsFlagWhileBothPassesStayInactive() throws Exception {
+        module = new TestPostFX();
+        JsonObject profile = JsonParser.parseString("""
+                {
+                  "enabled": false,
+                  "postFxPreset": "Cinema",
+                  "postFxBloomEnabled": true,
+                  "postFxBloomIntensity": 1.1,
+                  "postFxBloomTint": "#112233"
+                }
+                """).getAsJsonObject();
+        Method apply = ConfigSerializer.class.getDeclaredMethod("applyJsonObject",
+                ConfigObject.class, JsonObject.class, Path.class);
+        apply.setAccessible(true);
+        apply.invoke(null, module, profile, Path.of("postfx-profile-off-bloom-on.json"));
+        ModulePersistence.applyConfiguredEnabledState(module);
+
+        PostProcessPass bloom = module.postProcessPasses().get(0);
+        assertEquals(Boolean.FALSE, ((BooleanValue) module.getConfigValue("enabled")).get());
+        assertEquals(Boolean.TRUE, ((BooleanValue) module.getConfigValue("postFxBloomEnabled")).get());
+        assertEquals(1.1f, ((NumberValue<Float>) module.getConfigValue("postFxBloomIntensity")).get());
+        assertEquals("#112233", ((RGBColorValue) module.getConfigValue("postFxBloomTint")).get());
+        assertEquals("Cinema", module.getConfigValue("postFxPreset").get());
+        assertFalse(module.isActive());
+        assertFalse(bloom.isActive());
+
+        setEnabled(module, true);
+        assertTrue(module.isActive());
+        assertTrue(bloom.isActive());
+        assertEquals("Cinema", module.getConfigValue("postFxPreset").get());
+
+        apply.invoke(null, module, profile, Path.of("postfx-profile-off-bloom-on-again.json"));
+        ModulePersistence.applyConfiguredEnabledState(module);
+        assertFalse(module.isActive());
+        assertFalse(bloom.isActive());
+        assertEquals(Boolean.TRUE, ((BooleanValue) module.getConfigValue("postFxBloomEnabled")).get());
+        assertEquals(1.1f, ((NumberValue<Float>) module.getConfigValue("postFxBloomIntensity")).get());
+        assertEquals("#112233", ((RGBColorValue) module.getConfigValue("postFxBloomTint")).get());
     }
 }
