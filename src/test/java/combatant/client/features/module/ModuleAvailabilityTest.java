@@ -7,6 +7,7 @@
 
 package combatant.client.features.module;
 
+import combatant.client.config.model.MutationResult;
 import combatant.client.config.model.Reason;
 import combatant.client.runtime.ClientRuntime;
 import combatant.client.runtime.error.ErrorHandler;
@@ -52,15 +53,31 @@ final class ModuleAvailabilityTest {
             module.reason = Reason.of("combatant.error.module.autobed.nether_end_only");
             assertFalse(module.isAvailable());
             assertEquals("combatant.error.module.autobed.nether_end_only", module.availabilityReason().code());
+            MutationResult refused = module.setEnabled(true);
+            assertEquals(MutationResult.Outcome.PROHIBITED, refused.outcome());
+            assertEquals("combatant.error.module.autobed.nether_end_only", refused.reason().code());
+            assertFalse(module.isEnabled());
+            assertEquals(Boolean.FALSE, module.getConfigValue("enabled").get());
+
+            // A persisted desired state stays configured while runtime activation is refused.
+            assertTrue(((combatant.client.config.values.BooleanValue) module.getConfigValue("enabled")).set(true).isApplied());
+            ModulePersistence.applyConfiguredEnabledState(module);
+            assertFalse(module.isLifecycleEnabled());
+            assertEquals(Boolean.TRUE, module.getConfigValue("enabled").get());
 
             module.reason = null;
             assertTrue(module.isAvailable());
             assertNull(module.availabilityReason());
+            ModulePersistence.applyConfiguredEnabledState(module);
+            assertTrue(module.isEnabled());
+            assertEquals(MutationResult.Outcome.APPLIED, module.setEnabled(false).outcome());
 
             module.broken = true;
             Reason failure = module.availabilityReason();
             assertEquals("combatant.error.module.availability_failed", failure.code());
             assertFalse(module.isAvailable());
+            assertEquals(MutationResult.Outcome.PROHIBITED, module.setEnabled(true).outcome());
+            assertFalse(module.isEnabled());
         } finally {
             module.toggleBind().detach();
             ErrorHandler.unregister(module);

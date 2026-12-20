@@ -26,6 +26,12 @@ public interface Selection {
     record Option(String id, String label, boolean selectable, Reason disabledReason) {
         public Option {
             Objects.requireNonNull(id, "id");
+            if (selectable && disabledReason != null) {
+                throw new IllegalArgumentException("Selectable option cannot carry a disabled reason: " + id);
+            }
+            if (!selectable && disabledReason == null) {
+                throw new IllegalArgumentException("Disabled option requires a reason: " + id);
+            }
         }
 
         public static Option of(String id, String label) {

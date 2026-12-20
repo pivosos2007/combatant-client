@@ -34,6 +34,7 @@ public final class ProviderSelectionValue<T> extends ConfigValue<String> impleme
     private final Function<T, String> labelOf;
     private final Supplier<T> current;
     private final Consumer<T> applier;
+    private final OptionRestrictionSet optionRestrictions = new OptionRestrictionSet(this, "option");
     private List<T> pendingOptions;
     private String pendingApply;
     private String preservedIntent;
@@ -116,6 +117,21 @@ public final class ProviderSelectionValue<T> extends ConfigValue<String> impleme
         return super.get();
     }
 
+    /** Adds an interactive restriction for one option id, including ids supplied later by the provider. */
+    public ProviderSelectionValue<T> restrictOption(String optionId,
+                                                     combatant.client.config.model.Restriction restriction) {
+        if (optionId == null || optionId.isBlank()) {
+            throw new IllegalArgumentException("Blank provider option id: " + getName());
+        }
+        optionRestrictions.add(optionId, restriction);
+        return this;
+    }
+
+    @Override
+    protected Reason candidateRefusal(String candidate) {
+        return optionRestrictions.refusal(candidate);
+    }
+
     @Override
     public List<Selection.Option> options() {
         List<Selection.Option> options = new ArrayList<>();
@@ -124,7 +140,11 @@ public final class ProviderSelectionValue<T> extends ConfigValue<String> impleme
                 if (candidate == null) continue;
                 String id = idOf.apply(candidate);
                 if (id == null) continue;
-                options.add(Selection.Option.of(id, labelOf != null ? labelOf.apply(candidate) : null));
+                String label = labelOf != null ? labelOf.apply(candidate) : null;
+                Reason disabled = optionRestrictions.refusal(id);
+                options.add(disabled != null
+                        ? Selection.Option.disabled(id, label, disabled)
+                        : Selection.Option.of(id, label));
             }
         } catch (RuntimeException ex) {
             SettingFailure.report(this, "options", ex);

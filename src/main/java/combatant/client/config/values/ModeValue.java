@@ -27,6 +27,7 @@ public class ModeValue extends ConfigValue<String> implements Selection {
     private final List<String> options;
     private final Supplier<List<String>> dynamicOptions;
     private final Function<String, String> optionLabels;
+    private final OptionRestrictionSet optionRestrictions = new OptionRestrictionSet(this, "option");
     private List<String> pendingOptions;
 
     public ModeValue(String name, String def, String... opts) {
@@ -129,6 +130,20 @@ public class ModeValue extends ConfigValue<String> implements Selection {
         return set(available.get((i + 1) % available.size()));
     }
 
+    /** Adds an interactive restriction for one option id; static modes require a declared option. */
+    public ModeValue restrictOption(String optionId, combatant.client.config.model.Restriction restriction) {
+        if (optionId == null || optionId.isBlank() || (dynamicOptions == null && !options.contains(optionId))) {
+            throw new IllegalArgumentException("Unknown mode option '" + optionId + "': " + getName());
+        }
+        optionRestrictions.add(optionId, restriction);
+        return this;
+    }
+
+    @Override
+    protected Reason candidateRefusal(String candidate) {
+        return optionRestrictions.refusal(candidate);
+    }
+
     @Override
     public List<Selection.Option> options() {
         final List<String> available;
@@ -146,7 +161,11 @@ public class ModeValue extends ConfigValue<String> implements Selection {
         List<Selection.Option> result = new ArrayList<>(available.size());
         for (String option : available) {
             if (option == null) continue;
-            result.add(Selection.Option.of(option, optionLabel(option)));
+            String label = optionLabel(option);
+            Reason disabled = optionRestrictions.refusal(option);
+            result.add(disabled != null
+                    ? Selection.Option.disabled(option, label, disabled)
+                    : Selection.Option.of(option, label));
         }
         return List.copyOf(result);
     }

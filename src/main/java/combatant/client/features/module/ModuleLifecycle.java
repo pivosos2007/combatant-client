@@ -53,8 +53,14 @@ final class ModuleLifecycle {
         if (mc != null && !mc.isSameThread()) {
             return MutationResult.prohibited(Reason.of("module.transition_off_thread"));
         }
-        if (state && !ErrorHandler.canRun(module)) {
-            return MutationResult.prohibited(Reason.of("module.blocked"));
+        if (state) {
+            if (!ErrorHandler.canRun(module)) {
+                return MutationResult.prohibited(Reason.of("module.blocked"));
+            }
+            Reason unavailable = module.availabilityReason();
+            if (unavailable != null) {
+                return MutationResult.prohibited(unavailable);
+            }
         }
         if (persist && state && !RuntimeGate.canRunModules() && !(module instanceof RuntimeControlModule)) {
             return MutationResult.prohibited(Reason.of("module.runtime_unavailable"));

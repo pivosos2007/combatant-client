@@ -9,6 +9,8 @@ package combatant.client.config.values;
 
 import combatant.client.config.model.LoadResult;
 import combatant.client.config.model.MutationResult;
+import combatant.client.config.model.Reason;
+import combatant.client.config.model.Restriction;
 import combatant.client.config.model.SettingFailure;
 import combatant.client.config.model.SettingStatus;
 import combatant.client.runtime.error.ErrorHandler;
@@ -541,6 +543,74 @@ class SelectionContractTest {
         } finally {
             ErrorHandler.unregister(failsBeforeMutate);
             ErrorHandler.unregister(failsAfterMutate);
+        }
+    }
+
+    @Test
+    void optionRestrictionsDisableChoicesAndRejectWritesBeforeMutation() {
+        Reason blockedReason = Reason.of("value.option_unavailable", "mode_opts", "b");
+        Restriction blocked = Restriction.when("option_locked", () -> true, blockedReason);
+
+        ModeValue mode = new ModeValue("mode_opts", "a", "a", "b");
+        try {
+            mode.restrictOption("b", blocked);
+            assertTrue(mode.options().get(0).selectable());
+            Selection.Option disabled = mode.options().stream().filter(o -> o.id().equals("b")).findFirst().orElseThrow();
+            assertFalse(disabled.selectable());
+            assertEquals(blockedReason, disabled.disabledReason());
+            MutationResult selected = mode.select("b");
+            assertEquals(MutationResult.Outcome.PROHIBITED, selected.outcome());
+            assertEquals(blockedReason, selected.reason());
+            assertEquals("a", mode.get());
+            assertEquals(0L, mode.revision());
+            assertEquals(MutationResult.Outcome.PROHIBITED, mode.next().outcome());
+            assertEquals("a", mode.get());
+            assertThrows(IllegalArgumentException.class, () -> mode.restrictOption("missing", blocked));
+        } finally {
+            ErrorHandler.unregister(mode);
+        }
+
+        EnumValue<TestEnum> enumValue = new EnumValue<>("enum_opts", TestEnum.A, TestEnum.A, TestEnum.B);
+        try {
+            enumValue.restrictOption("B", blocked);
+            Selection.Option disabled = enumValue.options().stream().filter(o -> o.id().equals("b")).findFirst().orElseThrow();
+            assertFalse(disabled.selectable());
+            assertEquals(blockedReason, disabled.disabledReason());
+            assertEquals(MutationResult.Outcome.PROHIBITED, enumValue.select("b").outcome());
+            assertEquals(TestEnum.A, enumValue.get());
+            assertThrows(IllegalArgumentException.class, () -> enumValue.restrictOption("c", blocked));
+        } finally {
+            ErrorHandler.unregister(enumValue);
+        }
+
+        AtomicReference<String> external = new AtomicReference<>("alpha");
+        ProviderSelectionValue<String> selection = new ProviderSelectionValue<>(
+                "provider_opts", external::get, external::set,
+                () -> List.of("alpha", "beta"), s -> s, s -> "Label " + s);
+        try {
+            selection.restrictOption("beta", blocked);
+            Selection.Option disabled = selection.options().stream()
+                    .filter(o -> o.id().equals("beta")).findFirst().orElseThrow();
+            assertFalse(disabled.selectable());
+            assertEquals("Label beta", disabled.label());
+            assertEquals(MutationResult.Outcome.PROHIBITED, selection.select("beta").outcome());
+            assertEquals("alpha", external.get());
+        } finally {
+            ErrorHandler.unregister(selection);
+        }
+
+        ModeValue broken = new ModeValue("broken_opts", "a", "a", "b")
+                .restrictOption("b", Restriction.supplied("probe", () -> {
+                    throw new IllegalStateException("option predicate down");
+                }));
+        try {
+            MutationResult refused = broken.set("b");
+            assertEquals(MutationResult.Outcome.PROHIBITED, refused.outcome());
+            assertEquals("value.restriction_failed", refused.reason().code());
+            assertFalse(String.valueOf(refused.reason().args().get(1)).isBlank());
+            assertEquals("a", broken.get());
+        } finally {
+            ErrorHandler.unregister(broken);
         }
     }
 

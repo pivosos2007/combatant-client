@@ -489,12 +489,12 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
     }
 
     public final boolean isAvailable() {
-        return availabilityReason() == null && ErrorHandler.canRun(this);
+        return availabilityReason() == null;
     }
 
     /** Current typed availability refusal, or null when available. */
     public final Reason availabilityReason() {
-        if (ErrorHandler.blocked(this)) return Reason.of("combatant.error.module.blocked");
+        if (!ErrorHandler.canRun(this)) return Reason.of("combatant.error.module.blocked");
         try {
             return getUnavailabilityReason();
         } catch (RuntimeException e) {

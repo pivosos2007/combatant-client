@@ -135,6 +135,8 @@ public abstract class ConfigValue<T> {
             String incident = existing != null ? existing : SettingFailure.report(this, "normalize", ex);
             return MutationResult.failed(Reason.of("value.failed", name, incident == null ? "" : incident), incident);
         }
+        Reason optionRefusal = candidateRefusal(next);
+        if (optionRefusal != null) return MutationResult.prohibited(optionRefusal);
         Reason refusal = editRefusal();
         if (refusal != null) return MutationResult.prohibited(refusal);
         T before = get();
@@ -159,6 +161,9 @@ public abstract class ConfigValue<T> {
     }
 
     protected T normalizeValue(T candidate) { return Objects.requireNonNull(candidate, name); }
+
+    /** Interactive per-option restriction for selection values; persisted loads do not consult it. */
+    protected Reason candidateRefusal(T candidate) { return null; }
 
     protected boolean matchesCurrentValue(T current, T next) { return Objects.equals(current, next); }
 
