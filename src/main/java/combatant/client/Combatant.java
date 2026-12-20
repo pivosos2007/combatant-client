@@ -274,7 +274,6 @@ public class Combatant implements ClientModInitializer {
         CombatantRenderEngineBootstrap.init();
         PostProcessManager.initialize();
         MainConfig.get(); // Load global settings (debug flag)
-        AccountConfig.get();
         ProxyBackend.init();
         combatant.client.features.gui.chat.diagnostics.FailureDiagnostics.initialize();
         CommandManager.init();
@@ -306,6 +305,7 @@ public class Combatant implements ClientModInitializer {
         });
 
         combatant.client.runtime.discovery.ClientServices.start();
+        AccountConfig.get();
 
         // Enabled addons declare built-in module exclusions before auto-discovery.
         AddonManager.prepareModuleLoading();

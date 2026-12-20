@@ -347,7 +347,8 @@ public final class AccountConfig implements JsonConfigObject, ConfigNameProvider
         }
 
         clearAuthorizationRequired(entry.getName());
-        MicrosoftAuthService.loginWithRefreshToken(refreshToken)
+        MicrosoftAuthService auth = MicrosoftAuthService.get();
+        auth.loginWithRefreshToken(refreshToken)
                 .thenCompose(session -> {
                     entry.applyMicrosoftSession(session);
                     activeAccountName.set(session.name());
