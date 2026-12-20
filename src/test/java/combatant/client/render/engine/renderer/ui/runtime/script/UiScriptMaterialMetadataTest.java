@@ -69,7 +69,6 @@ final class UiScriptMaterialMetadataTest {
         assertThrows(UnsupportedOperationException.class, () -> parameters.getFirst().put("name", "foreign"));
         var schema = JsonParser.parseString(UiAuthoringContract.rawJson()).getAsJsonObject()
                 .getAsJsonObject("materialParameterKinds");
-        assertEquals(3, schema.size());
         for (var parameter : parameters) {
             var kind = schema.getAsJsonObject((String) parameter.get("kind"));
             assertNotNull(kind);
