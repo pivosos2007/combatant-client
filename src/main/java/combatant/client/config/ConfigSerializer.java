@@ -369,13 +369,17 @@ public enum ConfigSerializer {
 
         Module module = (Module) obj;
 
+        boolean usedLegacyAlias = false;
+        boolean usedLegacyMigration = false;
+        boolean rejected = false;
         JsonElement legacySettings = root.get("settings");
         if (legacySettings != null) {
-            ModulePersistence.applyLegacySettings(module, unwrapJsonElement(legacySettings));
+            ModulePersistence.LegacySettingsResult legacyOutcome =
+                    ModulePersistence.applyLegacySettings(module, unwrapJsonElement(legacySettings));
+            usedLegacyMigration = legacyOutcome.migrated();
+            rejected = legacyOutcome.rejected();
         }
 
-        boolean usedLegacyAlias = false;
-        boolean rejected = false;
         for (ConfigValue<?> v : obj.getConfigValues()) {
             JsonLookup lookup = findJsonElement(obj, root, v.getName());
             if (lookup.element() != null) {
@@ -398,7 +402,7 @@ public enum ConfigSerializer {
             }
         }
 
-        if (usedLegacyAlias && !rejected) {
+        if ((usedLegacyAlias || usedLegacyMigration) && !rejected) {
             requestSave(obj);
         }
     }
