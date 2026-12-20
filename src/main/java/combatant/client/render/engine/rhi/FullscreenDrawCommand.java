@@ -26,16 +26,30 @@ import java.util.OptionalInt;
  * implementations must never inherit the active world projection/model-view for this command.
  * Pipelines may still declare the legacy MeshData block; in that case the backend binds identity
  * transforms and only the viewport payload is meaningful.
+ *
+ * <p>Uniform and sampler lists are immutable copies borrowed from their owners. The builder does not
+ * validate binding names against pipeline metadata, uniform ranges or native handle liveness; those
+ * checks occur only in backend submission and device validation. Color and optional depth views must
+ * have matching dimensions when the command is built.</p>
  */
 public final class FullscreenDrawCommand {
+    /** Diagnostic command label. */
     public final String label;
+    /** Requested pipeline, possibly replaced by HDR attachment selection during build. */
     public final RenderPipeline pipeline;
+    /** Resolved pipeline metadata for {@link #pipeline}. */
     public final RenderPipelineSpec pipelineSpec;
+    /** Borrowed color target view, required. */
     public final GpuTextureView colorAttachment;
+    /** Optional borrowed depth target view sized to match {@link #colorAttachment}. */
     public final @Nullable GpuTextureView depthAttachment;
+    /** Packed ARGB clear request for the color target; empty loads existing contents. */
     public final OptionalInt clearColor;
+    /** Depth clear request; empty preserves existing depth when attached. */
     public final OptionalDouble clearDepth;
+    /** Immutable named uniform bindings applied in list order. */
     public final List<RhiUniformBinding> uniforms;
+    /** Immutable named sampler bindings applied in list order. */
     public final List<RhiSamplerBinding> samplers;
 
     private FullscreenDrawCommand(Builder b) {

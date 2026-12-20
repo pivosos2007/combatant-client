@@ -73,6 +73,9 @@ public record ShaderResourceLayout(List<ShaderResourceSlot> slots) {
      * Declared image and volume formats are compared when present; sampled volume views are
      * checked for logical liveness. This does not verify native ownership, device limits,
      * aliasing, shader reflection, other resource lifetimes or GPU synchronization.
+     * Duplicate binding numbers are detected across all supplied lists before any slot-kind
+     * checks. The outcome is declaration-level and does not prove that a backing descriptor's
+     * allocation intent or shader qualifier matches the declared access.
      *
      * @param buffers storage buffer bindings
      * @param sampled sampled 2D texture bindings

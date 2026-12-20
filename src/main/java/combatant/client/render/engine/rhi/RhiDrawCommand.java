@@ -28,23 +28,42 @@ import java.util.OptionalInt;
 /**
  * Describes one mesh submission with its attachments, pipeline, bindings and draw state.
  * A retargeted command shares the original mesh and buffer bindings; it does not acquire ownership of them.
+ *
+ * <p>Binding admission is split across layers: the builder validates that named uniforms and
+ * samplers belong to the resolved pipeline metadata when the pipeline domain is not
+ * {@code UNKNOWN}, while native range, alignment, slot, format and device checks remain in backend
+ * validation and submission. Uniform and sampler lists are immutable copies; duplicate names are
+ * not generally rejected, and backend pass binding applies list entries in order. Table-backed
+ * sampled bindings additionally retain frame leases checked by {@link #requireLiveTables}.</p>
  */
 public final class RhiDrawCommand implements RhiGraphicsCommand {
+    /** Diagnostic command label; nonblank or defaulted by the builder. */
     public final String label;
+    /** Render pipeline used to resolve variants and native compilation. */
     public final RenderPipeline pipeline;
+    /** Resolved pipeline metadata/configuration; non-null after build. */
     public final RenderPipelineSpec pipelineSpec;
+    /** Immutable ordered color attachment slots; index zero is always present. */
     public final List<RhiColorAttachment> colorAttachments;
     /** Compatibility alias for color slot zero. */
     public final GpuTextureView colorAttachment;
+    /** Borrowed depth attachment, or null when the pass has no depth slot. */
     public final @Nullable GpuTextureView depthAttachment;
     /** Compatibility alias for the clear value of color slot zero. */
     public final OptionalInt clearColor;
+    /** Optional depth clear request; empty loads existing depth when attached. */
     public final OptionalDouble clearDepth;
+    /** Borrowed mesh handle; owner keeps its allocation valid through submission. */
     public final GpuMeshHandle mesh;
+    /** Instance count passed to indexed draw; at least one. */
     public final int instanceCount;
+    /** Optional copied object-transform snapshot, or null for identity/model-matrix placement. */
     public final @Nullable Matrix4f transform;
+    /** Positive line width used by line primitives; nonpositive builder input defaults to one. */
     public final float lineWidth;
+    /** Immutable named uniform bindings borrowed from their owners. */
     public final List<RhiUniformBinding> uniforms;
+    /** Immutable named sampler bindings borrowed from their owners. */
     public final List<RhiSamplerBinding> samplers;
     private final List<ReadOnlyTableArena.Slice> tableLeases;
     public final boolean uiUnderlayReplay;
@@ -82,11 +101,17 @@ public final class RhiDrawCommand implements RhiGraphicsCommand {
         return false;
     }
 
-    /** Validates borrowed table ranges against the executing RHI generation. */
+    /**
+     * Validates borrowed table ranges against the executing RHI generation.
+     *
+     * @param backend active advanced shader backend owning the recorded table epoch
+     * @throws IllegalStateException if a borrowed table slice belongs to another backend or stale epoch
+     */
     public void requireLiveTables(AdvancedShaderBackend backend) {
         for (int i = 0; i < tableLeases.size(); i++) tableLeases.get(i).requireBackend(backend);
     }
 
+    /** @return whether any color slot carries an explicit clear request */
     public boolean clearsAnyColorAttachment() {
         for (RhiColorAttachment attachment : colorAttachments) {
             if (attachment.clearColor().isPresent()) return true;
@@ -129,7 +154,15 @@ public final class RhiDrawCommand implements RhiGraphicsCommand {
         return copy.build();
     }
 
-    /** Specializes a single-color draw without changing its mesh ownership or borrowed table ranges. */
+    /**
+     * Specializes a single-color load draw without changing its mesh ownership or borrowed table
+     * ranges. The replacement pipeline must match the original attachment and draw state; the
+     * configuration callback runs before normal builder validation.
+     *
+     * @param replacement pipeline to use for the specialized command
+     * @param configure callback adding or replacing bindings on the copied builder
+     * @return new command sharing the borrowed mesh and table leases
+     */
     public RhiDrawCommand withPipelineAndBindings(RenderPipeline replacement,
             java.util.function.Consumer<Builder> configure) {
         if (colorAttachments.size() != 1 || colorAttachment == null || depthAttachment != null
@@ -145,6 +178,7 @@ public final class RhiDrawCommand implements RhiGraphicsCommand {
         return copy.build();
     }
 
+    /** Mutable builder whose finished command takes immutable copies of its binding lists. */
     public static final class Builder {
         private final String label;
         private List<RhiUniformBinding> uniforms;
@@ -244,6 +278,10 @@ public final class RhiDrawCommand implements RhiGraphicsCommand {
             return this;
         }
 
+        /**
+         * Adds a named uniform binding unless either argument is null; no range or name check runs
+         * until {@link #build()} or backend submission.
+         */
         public Builder uniform(String name, GpuBufferSlice slice) {
             if (name != null && slice != null) {
                 if (uniforms == null) uniforms = new ArrayList<>(2);
@@ -252,6 +290,10 @@ public final class RhiDrawCommand implements RhiGraphicsCommand {
             return this;
         }
 
+        /**
+         * Adds a named sampler binding unless the name, view or sampler is null; handle liveness
+         * and device compatibility are not checked here.
+         */
         public Builder sampler(String name, GpuTextureView view, GpuSampler sampler) {
             if (name != null && view != null && sampler != null) {
                 if (samplers == null) samplers = new ArrayList<>(2);
@@ -260,7 +302,11 @@ public final class RhiDrawCommand implements RhiGraphicsCommand {
             return this;
         }
 
-        /** Binds a sampled table variant and retains its frame lease through replays. */
+        /**
+         * Binds a sampled table variant and retains its frame lease through replays.
+         *
+         * @throws IllegalArgumentException if the name is null/blank or the slice is null
+         */
         public Builder tableSampler(String name, ReadOnlyTableArena.Slice slice) {
             if (name == null || name.isBlank() || slice == null)
                 throw new IllegalArgumentException("Expected a named sampled table");
@@ -272,6 +318,14 @@ public final class RhiDrawCommand implements RhiGraphicsCommand {
             return this;
         }
 
+        /**
+         * Resolves pipeline metadata, validates declared binding names and table binding uniqueness,
+         * requires at least one color attachment and a non-null mesh, and copies builder state.
+         *
+         * @throws IllegalStateException for missing pipeline/mesh/color slot, unsupported transform,
+         *                               mismatched attachment dimensions or undeclared binding names
+         * @throws IllegalArgumentException for invalid color slot indices or duplicate table sampler names
+         */
         public RhiDrawCommand build() {
             if (pipeline == null) throw new IllegalStateException("RHI draw command without pipeline");
             if (pipelineSpec == null) pipelineSpec = RenderPipelineRegistry.global().require(pipeline);

@@ -9,6 +9,7 @@ package combatant.client.render.engine.rhi.upload;
 
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import combatant.client.render.engine.rhi.MeshValidity;
 import combatant.client.render.engine.rhi.RhiDrawSupport;
 import combatant.client.render.engine.rhi.RhiStats;
 import com.mojang.renderpearl.api.commands.CommandEncoder;
@@ -16,6 +17,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import org.jetbrains.annotations.Nullable;
 
 import java.nio.ByteBuffer;
+import java.util.Objects;
 import java.util.function.Supplier;
 
 /**
@@ -23,6 +25,9 @@ import java.util.function.Supplier;
  * <p>
  * A frame can use several arenas. Persistent arenas are reused after their frame fence completes. Spill arenas
  * are allocated only when persistent arenas are exhausted or a single mesh is larger than the configured ring.
+ * Each arena exposes one {@link MeshValidity} probe shared by its borrowed handles. A rejected write, mapping
+ * close or staged upload invalidates the probe and discards pending staged ranges so handles from the arena
+ * cannot pass validation; the arena can be reset only after its frame fence completes.
  */
 final class Blaze3dMeshArena implements PendingMeshFlushTarget, AutoCloseable {
     private final String name;
@@ -33,6 +38,7 @@ final class Blaze3dMeshArena implements PendingMeshFlushTarget, AutoCloseable {
     private final GpuBuffer vertexBuffer;
     private final GpuBuffer indexBuffer;
     private final boolean persistentMappedWrites;
+    private final UploadValidity uploadValidity = new UploadValidity();
     // BufferSubData uploads can be consolidated across all meshes submitted before the next draw.
     private static final boolean COALESCE_SUBDATA = Boolean.parseBoolean(
             System.getProperty("combatant.rhi.coalesceSubData", "true"));
@@ -75,6 +81,20 @@ final class Blaze3dMeshArena implements PendingMeshFlushTarget, AutoCloseable {
             throw t;
         }
         this.vertexBuffer = createdVertexBuffer;
+    }
+
+    /** Test seam accepting borrowed buffers without touching the render device. */
+    Blaze3dMeshArena(String name, int vertexCapacity, int indexCapacity, boolean persistent,
+                     boolean persistentMappedWrites, RhiStats stats,
+                     GpuBuffer vertexBuffer, GpuBuffer indexBuffer) {
+        this.name = Objects.requireNonNull(name, "name");
+        this.stats = Objects.requireNonNull(stats, "stats");
+        this.persistent = persistent;
+        this.vertexCapacity = vertexCapacity;
+        this.indexCapacity = indexCapacity;
+        this.persistentMappedWrites = persistentMappedWrites;
+        this.vertexBuffer = Objects.requireNonNull(vertexBuffer, "vertexBuffer");
+        this.indexBuffer = Objects.requireNonNull(indexBuffer, "indexBuffer");
     }
 
     @Override
@@ -138,6 +158,20 @@ final class Blaze3dMeshArena implements PendingMeshFlushTarget, AutoCloseable {
         return indexBuffer;
     }
 
+    /** @return shared liveness probe consulted by handles allocated from this arena */
+    MeshValidity uploadValidity() {
+        return uploadValidity;
+    }
+
+    /** Records that this arena's upload state must not be admitted or reused until frame reset. */
+    private void invalidateUploads() {
+        uploadValidity.invalidate();
+    }
+
+    private boolean uploadsValid() {
+        return uploadValidity.isValid();
+    }
+
     int vertexCapacity() {
         return vertexCapacity;
     }
@@ -180,17 +214,19 @@ final class Blaze3dMeshArena implements PendingMeshFlushTarget, AutoCloseable {
     }
 
     boolean canStartFrame() {
-        return !usedThisFrame && reclaimIfComplete();
+        return uploadsValid() && !usedThisFrame && reclaimIfComplete();
     }
 
     void resetForFrame() {
         vertexCursor = 0;
         indexCursor = 0;
         usedThisFrame = false;
+        uploadValidity.reset();
     }
 
     boolean canAllocate(int vertexBytes, int indexBytes, int vertexStride) {
         validateRequest(vertexBytes, indexBytes, vertexStride);
+        if (!uploadsValid()) return false;
         int alignedVertexCursor = align(vertexCursor, Math.max(4, vertexStride));
         int alignedIndexCursor = align(indexCursor, Integer.BYTES);
         return alignedVertexCursor + vertexBytes <= vertexCapacity && alignedIndexCursor + indexBytes <= indexCapacity;
@@ -198,6 +234,9 @@ final class Blaze3dMeshArena implements PendingMeshFlushTarget, AutoCloseable {
 
     Blaze3dMeshAllocation allocate(int vertexBytes, int indexBytes, int vertexStride) {
         validateRequest(vertexBytes, indexBytes, vertexStride);
+        if (!uploadsValid()) {
+            throw new IllegalStateException("Dynamic mesh arena upload failed; arena requires frame retirement: " + name);
+        }
         int alignedVertexCursor = align(vertexCursor, Math.max(4, vertexStride));
         int alignedIndexCursor = align(indexCursor, Integer.BYTES);
         if (alignedVertexCursor + vertexBytes > vertexCapacity || alignedIndexCursor + indexBytes > indexCapacity) {
@@ -268,6 +307,7 @@ final class Blaze3dMeshArena implements PendingMeshFlushTarget, AutoCloseable {
             mesh.copyVerticesTo(vertexMapping.data(), vertexOffsetBytes);
             mesh.copyIndicesTo(indexMapping.data(), indexOffsetBytes);
         } catch (RuntimeException | Error t) {
+            invalidateUploads();
             try {
                 closeMappings();
             } catch (Throwable suppressed) {
@@ -278,25 +318,78 @@ final class Blaze3dMeshArena implements PendingMeshFlushTarget, AutoCloseable {
         DynamicMeshWrites.track(this);
     }
 
+    private boolean hasPendingStagedUploads() {
+        return (stagedVertices != null && stagedVertices.hasPending())
+                || (stagedIndices != null && stagedIndices.hasPending());
+    }
+
+    /** Identifies the destination buffer family for one staged range write. */
+    @FunctionalInterface
+    interface StagedUpload {
+        void write(int offset, ByteBuffer bytes);
+    }
+
+    /**
+     * Attempts both staged drains even when the first throws, clears both staging buffers and
+     * rethrows the first failure with later failures suppressed. A failed write therefore cannot
+     * leave index work tracked for a later allocation without its vertex upload.
+     */
+    static void drainStagedUploads(CoalescedMeshStaging vertices, CoalescedMeshStaging indices,
+                                   StagedUpload vertexUpload, StagedUpload indexUpload) {
+        Objects.requireNonNull(vertexUpload, "vertexUpload");
+        Objects.requireNonNull(indexUpload, "indexUpload");
+        Throwable failure = null;
+        if (vertices != null && vertices.hasPending()) {
+            try {
+                vertices.drain((offset, bytes) -> vertexUpload.write(offset, bytes));
+            } catch (RuntimeException | Error error) {
+                failure = mergeFailure(failure, error);
+            }
+        }
+        if (indices != null && indices.hasPending()) {
+            try {
+                indices.drain((offset, bytes) -> indexUpload.write(offset, bytes));
+            } catch (RuntimeException | Error error) {
+                failure = mergeFailure(failure, error);
+            }
+        }
+        if (failure instanceof Error error) throw error;
+        if (failure instanceof RuntimeException runtime) throw runtime;
+    }
+
     /** Publishes staged BufferSubData ranges before a draw can consume this arena. */
     @Override
     public void flushStagedUploads() {
-        if ((stagedVertices == null || !stagedVertices.hasPending())
-                && (stagedIndices == null || !stagedIndices.hasPending())) return;
-        CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
-        if (stagedVertices != null) {
-            stagedVertices.drain((offset, bytes) -> {
-                int length = bytes.remaining();
-                encoder.writeToBuffer(vertexBuffer.slice(offset, length), bytes);
-                stats.dynamicSubDataGpuWrite(length);
-            });
+        if (!hasPendingStagedUploads()) return;
+        CommandEncoder encoder;
+        try {
+            encoder = RenderSystem.getDevice().createCommandEncoder();
+        } catch (RuntimeException | Error failure) {
+            invalidateUploads();
+            clearStagedUploads();
+            throw failure;
         }
-        if (stagedIndices != null) {
-            stagedIndices.drain((offset, bytes) -> {
-                int length = bytes.remaining();
-                encoder.writeToBuffer(indexBuffer.slice(offset, length), bytes);
-                stats.dynamicSubDataGpuWrite(length);
-            });
+        flushStagedUploads(encoder);
+    }
+
+    /** Drains staged ranges through the supplied encoder; package-visible for failure tests. */
+    void flushStagedUploads(CommandEncoder encoder) {
+        if (!hasPendingStagedUploads()) return;
+        try {
+            drainStagedUploads(stagedVertices, stagedIndices,
+                    (offset, bytes) -> {
+                        int length = bytes.remaining();
+                        encoder.writeToBuffer(vertexBuffer.slice(offset, length), bytes);
+                        stats.dynamicSubDataGpuWrite(length);
+                    },
+                    (offset, bytes) -> {
+                        int length = bytes.remaining();
+                        encoder.writeToBuffer(indexBuffer.slice(offset, length), bytes);
+                        stats.dynamicSubDataGpuWrite(length);
+                    });
+        } catch (RuntimeException | Error failure) {
+            invalidateUploads();
+            throw failure;
         }
     }
 
@@ -307,11 +400,38 @@ final class Blaze3dMeshArena implements PendingMeshFlushTarget, AutoCloseable {
         GpuBufferSlice.MappedView indices = indexMapping;
         vertexMapping = null;
         indexMapping = null;
-        try {
-            if (vertices != null) vertices.close();
-        } finally {
-            if (indices != null) indices.close();
+        Throwable failure = null;
+        if (vertices != null) {
+            try {
+                vertices.close();
+            } catch (RuntimeException | Error error) {
+                failure = mergeFailure(failure, error);
+            }
         }
+        if (indices != null) {
+            try {
+                indices.close();
+            } catch (RuntimeException | Error error) {
+                failure = mergeFailure(failure, error);
+            }
+        }
+        if (failure != null) {
+            invalidateUploads();
+            if (failure instanceof Error error) throw error;
+            throw (RuntimeException) failure;
+        }
+    }
+
+    /** Keeps the first failure at the highest severity without self-suppression. */
+    private static Throwable mergeFailure(Throwable failure, Throwable next) {
+        if (failure == null) return next;
+        if (failure == next) return failure;
+        if (next instanceof Error && !(failure instanceof Error)) {
+            next.addSuppressed(failure);
+            return next;
+        }
+        failure.addSuppressed(next);
+        return failure;
     }
 
     void writeAllocation(int vertexOffsetBytes, int vertexBytes, ByteBuffer vertexSrc,
@@ -322,16 +442,27 @@ final class Blaze3dMeshArena implements PendingMeshFlushTarget, AutoCloseable {
         if (COALESCE_SUBDATA && !persistentMappedWrites) {
             if (stagedVertices == null) stagedVertices = new CoalescedMeshStaging();
             if (stagedIndices == null) stagedIndices = new CoalescedMeshStaging();
-            stagedVertices.append(vertexOffsetBytes, vertexBytes, vertexSrc);
-            stagedIndices.append(indexOffsetBytes, indexBytes, indexSrc);
+            try {
+                stagedVertices.append(vertexOffsetBytes, vertexBytes, vertexSrc);
+                stagedIndices.append(indexOffsetBytes, indexBytes, indexSrc);
+            } catch (RuntimeException | Error failure) {
+                invalidateUploads();
+                clearStagedUploads();
+                throw failure;
+            }
             DynamicMeshWrites.track(this);
             return;
         }
-        CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
-        write(name + " vertex upload", vertexBuffer.slice(vertexOffsetBytes, vertexBytes), vertexSrc, vertexBytes, encoder);
-        stats.dynamicSubDataGpuWrite(vertexBytes);
-        write(name + " index upload", indexBuffer.slice(indexOffsetBytes, indexBytes), indexSrc, indexBytes, encoder);
-        stats.dynamicSubDataGpuWrite(indexBytes);
+        try {
+            CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
+            write(name + " vertex upload", vertexBuffer.slice(vertexOffsetBytes, vertexBytes), vertexSrc, vertexBytes, encoder);
+            stats.dynamicSubDataGpuWrite(vertexBytes);
+            write(name + " index upload", indexBuffer.slice(indexOffsetBytes, indexBytes), indexSrc, indexBytes, encoder);
+            stats.dynamicSubDataGpuWrite(indexBytes);
+        } catch (RuntimeException | Error failure) {
+            invalidateUploads();
+            throw failure;
+        }
     }
 
     private void validateRange(String owner, int offsetBytes, int bytes, int capacity) {
@@ -356,6 +487,24 @@ final class Blaze3dMeshArena implements PendingMeshFlushTarget, AutoCloseable {
     private void clearStagedUploads() {
         if (stagedVertices != null) stagedVertices.clear();
         if (stagedIndices != null) stagedIndices.clear();
+    }
+
+    /** Volatile validity flag shared by every handle borrowed from this arena. */
+    private static final class UploadValidity implements MeshValidity {
+        private volatile boolean valid = true;
+
+        @Override
+        public boolean isValid() {
+            return valid;
+        }
+
+        void invalidate() {
+            valid = false;
+        }
+
+        void reset() {
+            valid = true;
+        }
     }
 
     @Override
