@@ -28,9 +28,28 @@ public enum ModuleManager {
     private static final Map<Class<? extends Module>, Module> byType = new IdentityHashMap<>();
     private static final Map<Module, OwnerScope> owners = new IdentityHashMap<>();
     private static Module[] modulesSnapshot = new Module[0];
+    private static volatile Module[] tickSubscribers = new Module[0];
+    private static volatile Module[] frameSubscribers = new Module[0];
     private static List<String> softPanicEnabledModules = Collections.emptyList();
     private static boolean runtimeReleased = false;
     private static volatile long registrationRevision;
+
+    private record CallbackFlags(boolean tick, boolean frame) { }
+
+    private static final ClassValue<CallbackFlags> CALLBACK_FLAGS = new ClassValue<>() {
+        @Override
+        protected CallbackFlags computeValue(Class<?> type) {
+            return new CallbackFlags(overrides(type, "onTick"), overrides(type, "onFrame", float.class));
+        }
+
+        private boolean overrides(Class<?> type, String name, Class<?>... parameters) {
+            try {
+                return type.getMethod(name, parameters).getDeclaringClass() != Module.class;
+            } catch (NoSuchMethodException missing) {
+                return false;
+            }
+        }
+    };
 
     public static void register(Module module) {
         if (runtimeReleased || RuntimeGate.isJarReplacementMode()) return;
@@ -128,7 +147,23 @@ public enum ModuleManager {
     }
 
     private static void rebuildSnapshots() {
-        modulesSnapshot = modules.toArray(Module[]::new);
+        Module[] snapshot = modules.toArray(Module[]::new);
+        modulesSnapshot = snapshot;
+        List<Module> tick = new ArrayList<>();
+        List<Module> frame = new ArrayList<>();
+        for (Module module : snapshot) {
+            CallbackFlags flags = CALLBACK_FLAGS.get(module.getClass());
+            boolean extensionHooks = ModuleExtensionManager.hasExtensions(module);
+            if (flags.tick() || extensionHooks) tick.add(module);
+            if (flags.frame() || extensionHooks) frame.add(module);
+        }
+        tickSubscribers = tick.toArray(Module[]::new);
+        frameSubscribers = frame.toArray(Module[]::new);
+    }
+
+    /** Rebuilds phase subscriber arrays after addon extension ownership changes. */
+    public static void refreshPhaseSubscriptions() {
+        rebuildSnapshots();
     }
 
     public static Module get(String name) {
@@ -179,7 +214,7 @@ public enum ModuleManager {
         FailureIsolation.drain();
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || !RuntimeGate.canRunModules()) return;
-        for (Module m : modulesSnapshot) runModule(m, "tick", () -> {
+        for (Module m : tickSubscribers) runModule(m, "tick", () -> {
             if (ModuleExtensionManager.beforeTick(m)) {
                 m.onTick();
                 ModuleExtensionManager.afterTick(m);
@@ -190,7 +225,7 @@ public enum ModuleManager {
     public static void frameAll(float frameDeltaTicks) {
         FailureIsolation.drain();
         if (!RuntimeGate.canRunModules()) return;
-        for (Module m : modulesSnapshot) runModule(m, "frame", () -> {
+        for (Module m : frameSubscribers) runModule(m, "frame", () -> {
             if (ModuleExtensionManager.beforeFrame(m, frameDeltaTicks)) {
                 m.onFrame(frameDeltaTicks);
                 ModuleExtensionManager.afterFrame(m, frameDeltaTicks);
@@ -364,6 +399,8 @@ public enum ModuleManager {
         byId.clear();
         byType.clear();
         modulesSnapshot = new Module[0];
+        tickSubscribers = new Module[0];
+        frameSubscribers = new Module[0];
         registrationRevision++;
         context.increment("module_references_released", moduleCount);
     }

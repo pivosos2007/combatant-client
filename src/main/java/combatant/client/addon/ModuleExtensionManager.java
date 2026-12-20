@@ -44,6 +44,7 @@ public enum ModuleExtensionManager {
         }
         RegisteredExtension registered = new RegisteredExtension(addonId, extension, context);
         EXTENSIONS.computeIfAbsent(normalized, ignored -> new ArrayList<>()).add(registered);
+        ModuleManager.refreshPhaseSubscriptions();
         return true;
     }
 
@@ -65,6 +66,7 @@ public enum ModuleExtensionManager {
             }
             if (list.isEmpty()) iterator.remove();
         }
+        if (removed > 0) ModuleManager.refreshPhaseSubscriptions();
         return removed;
     }
 
@@ -76,7 +78,15 @@ public enum ModuleExtensionManager {
         for (int i = list.size() - 1; i >= 0; i--) {
             release(list.get(i));
         }
+        ModuleManager.refreshPhaseSubscriptions();
         return list.size();
+    }
+
+    /** Whether any registered extension currently targets this module. */
+    public static boolean hasExtensions(Module module) {
+        if (module == null) return false;
+        List<RegisteredExtension> list = EXTENSIONS.get(normalize(module.name()));
+        return list != null && !list.isEmpty();
     }
 
     private static void release(RegisteredExtension registered) {
