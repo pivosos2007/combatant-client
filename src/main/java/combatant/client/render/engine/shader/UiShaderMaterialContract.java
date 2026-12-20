@@ -35,15 +35,20 @@ public final class UiShaderMaterialContract {
     private UiShaderMaterialContract() {}
 
     public enum Kind {
-        FLOAT("float", "float", "uiMaterialFloat"),
-        ARGB("argb", "vec4", "uiMaterialColor"),
-        BOOL("bool", "bool", "uiMaterialBool"),
-        TEXTURE("texture", "vec4", null),
-        SCENE("scene", "vec4", null);
+        FLOAT("float", "float", "uiMaterialFloat", 1),
+        INT("int", "int", "uiMaterialInt", 1),
+        ARGB("argb", "vec4", "uiMaterialColor", 1),
+        BOOL("bool", "bool", "uiMaterialBool", 1),
+        VEC2("vec2", "vec2", "uiMaterialVec2", 2),
+        VEC3("vec3", "vec3", "uiMaterialVec3", 3),
+        VEC4("vec4", "vec4", "uiMaterialVec4", 4),
+        TEXTURE("texture", "vec4", null, 0),
+        SCENE("scene", "vec4", null, 0);
         boolean sampled() { return this == TEXTURE || this == SCENE; }
         private final String token, glsl, reader;
-        Kind(String token, String glsl, String reader) {
-            this.token = token; this.glsl = glsl; this.reader = reader;
+        private final int words;
+        Kind(String token, String glsl, String reader, int words) {
+            this.token = token; this.glsl = glsl; this.reader = reader; this.words = words;
         }
         static Kind parse(String token) {
             for (Kind kind : values()) if (kind.token.equals(token)) return kind;
@@ -138,7 +143,9 @@ public final class UiShaderMaterialContract {
         var out = new StringBuilder(2048 + source.length());
         out.append(variant.storage() || variant.clipMode() == 1 || variant.gradientMode() == 1 ? "#version 430 core\n" : "#version 420 core\n");
         out.append("#define COMBATANT_SHADER_MATERIAL 1\n#define COMBATANT_CLIP_NATIVE_COORDS 1\n");
-        out.append("#define COMBATANT_MATERIAL_PARAMETER_COUNT ").append(slots.stream().filter(slot -> !slot.kind().sampled()).count()).append('\n');
+        int wordCount = 0;
+        for (Slot slot : slots) if (!slot.kind().sampled()) wordCount = Math.addExact(wordCount, slot.kind().words);
+        out.append("#define COMBATANT_MATERIAL_PARAMETER_COUNT ").append(wordCount).append('\n');
         if (variant.gradientMode() >= 0) {
             out.append("#define COMBATANT_GRADIENT_TABLE 1\n#define COMBATANT_MATERIAL_COMBINED 1\n");
             if (variant.gradientMode() == 1) out.append("#define COMBATANT_GRADIENT_STORAGE 1\n");
@@ -167,7 +174,8 @@ public final class UiShaderMaterialContract {
                 }
             } else {
                 out.append(slot.kind().glsl).append(" uiParam_").append(slot.name()).append("() { return ")
-                        .append(slot.kind().reader).append('(').append(word++).append("); }\n");
+                        .append(slot.kind().reader).append('(').append(word).append("); }\n");
+                word += slot.kind().words;
             }
         }
         out.append('\n').append(source).append('\n');

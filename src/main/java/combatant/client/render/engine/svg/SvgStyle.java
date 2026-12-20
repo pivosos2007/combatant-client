@@ -19,7 +19,6 @@ final class SvgStyle {
     float strokeWidth;
     float fillOpacity;
     float strokeOpacity;
-    float groupOpacity;
     int lineCap;
     int lineJoin;
     float miterLimit;
@@ -34,7 +33,6 @@ final class SvgStyle {
         s.strokeWidth = 1.0f;
         s.fillOpacity = 1.0f;
         s.strokeOpacity = 1.0f;
-        s.groupOpacity = 1.0f;
         s.lineCap = BasicStroke.CAP_BUTT;
         s.lineJoin = BasicStroke.JOIN_MITER;
         s.miterLimit = 4.0f;
@@ -53,7 +51,6 @@ final class SvgStyle {
         out.strokeWidth = strokeWidth;
         out.fillOpacity = fillOpacity;
         out.strokeOpacity = strokeOpacity;
-        out.groupOpacity = groupOpacity;
         out.lineCap = lineCap;
         out.lineJoin = lineJoin;
         out.miterLimit = miterLimit;

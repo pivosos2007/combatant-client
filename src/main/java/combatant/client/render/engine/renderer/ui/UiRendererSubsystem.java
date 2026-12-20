@@ -7,6 +7,8 @@
 
 package combatant.client.render.engine.renderer.ui;
 
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.render.engine.command.UiCommandKind;
 import combatant.client.render.engine.command.UiSemanticCommandBuffer;
 import combatant.client.render.engine.command.UiStatsSnapshot;
@@ -15,6 +17,8 @@ import combatant.client.render.engine.core.RenderFrameContext;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.renderer.ui.context.UiFlushReason;
 import combatant.client.render.engine.rhi.CombatantRhi;
+import combatant.client.render.engine.ui.effect.UiCompositeSpec;
+import net.minecraft.client.Minecraft;
 import java.util.ArrayList;
 import java.util.Objects;
 import java.util.function.Consumer;
@@ -139,6 +143,50 @@ public final class UiRendererSubsystem {
     private void requireRootRecording() {
         if (recordingIsolated)
             throw new IllegalStateException("Use the detached isolated source batcher, not root UI ingress");
+    }
+
+    public boolean isRecordingIsolated() { return recordingIsolated; }
+
+    /** Whether a synchronous isolated group can execute against the live primary screen target now. */
+    public boolean canSubmitScreenComposite() {
+        if (UiDeferredScheduler.shouldDefer() || executing || batcher.isFlushing() || recordingIsolated
+                || batcher.hudBackdropContribution) {
+            return false;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.getWindow() == null || mc.gameRenderer == null) return false;
+        RenderTarget target = mc.gameRenderer.mainRenderTarget();
+        if (target == null) return false;
+        GpuTextureView view = target.getColorTextureView();
+        var viewport = UiNativeClip.compatibleViewport();
+        return view != null && viewport != null && UiNativeClip.compatibleTarget(view, viewport, null);
+    }
+
+    /**
+     * Submits a detached document group against the live primary screen target. Replay/underlay
+     * and color/emission pair ownership remain owner-supplied contracts; unavailable contexts
+     * return false so the caller can choose an admitted fallback before any GPU work.
+     */
+    public boolean submitScreenComposite(UiCompositeGroup group) {
+        Objects.requireNonNull(group, "group");
+        if (group.spec().identity()) return true;
+        if (!canSubmitScreenComposite()) return false;
+        submitComposite(UiCompositeSubmission.group(this::resolveScreenDestinations, group));
+        return true;
+    }
+
+    private UiCompositeSubmission.Destinations resolveScreenDestinations(RenderFrameContext context,
+                                                                         CombatantRhi rhi) {
+        RenderTarget target = context != null && context.framebuffer() != null
+                ? context.framebuffer().mainFramebuffer() : null;
+        if (target == null) {
+            Minecraft mc = Minecraft.getInstance();
+            target = mc != null && mc.gameRenderer != null ? mc.gameRenderer.mainRenderTarget() : null;
+        }
+        GpuTextureView view = target != null ? target.getColorTextureView() : null;
+        if (view == null) throw new IllegalStateException("UI composition requires the live primary screen target");
+        return new UiCompositeSubmission.Destinations(
+                new UiSurfaceCompositor.Destination(view, UiCompositeSpec.AlphaEncoding.OPAQUE), null);
     }
 
     public UiSemanticCommandBuffer semanticCommands() {

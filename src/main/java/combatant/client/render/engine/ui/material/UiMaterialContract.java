@@ -38,12 +38,47 @@ public final class UiMaterialContract {
         }
     }
 
+    public record IntRange(int min, int max) {
+        public IntRange {
+            if (min > max) throw new IllegalArgumentException("Invalid integer material parameter range");
+        }
+    }
+
+    public record Vector2(float x, float y) {
+        public Vector2 {
+            requireFinite(x, "x");
+            requireFinite(y, "y");
+        }
+    }
+
+    public record Vector3(float x, float y, float z) {
+        public Vector3 {
+            requireFinite(x, "x");
+            requireFinite(y, "y");
+            requireFinite(z, "z");
+        }
+    }
+
+    public record Vector4(float x, float y, float z, float w) {
+        public Vector4 {
+            requireFinite(x, "x");
+            requireFinite(y, "y");
+            requireFinite(z, "z");
+            requireFinite(w, "w");
+        }
+    }
+
     /** Parameter metadata is a CPU value contract, independent of GPU layout. */
     public record Parameter<T, V>(String name, Class<V> valueType, Unit unit,
-                                  FloatRange range, Function<T, V> read, boolean writable) {
+                                  FloatRange range, IntRange intRange, Function<T, V> read, boolean writable) {
         public Parameter(String name, Class<V> valueType, Unit unit,
                          FloatRange range, Function<T, V> read) {
-            this(name, valueType, unit, range, read, false);
+            this(name, valueType, unit, range, null, read, false);
+        }
+
+        public Parameter(String name, Class<V> valueType, Unit unit,
+                         FloatRange range, Function<T, V> read, boolean writable) {
+            this(name, valueType, unit, range, null, read, writable);
         }
 
         public Parameter {
@@ -51,7 +86,13 @@ public final class UiMaterialContract {
             Objects.requireNonNull(valueType, "valueType");
             Objects.requireNonNull(unit, "unit");
             Objects.requireNonNull(read, "read");
-            if (range != null && valueType != Float.class) throw new IllegalArgumentException("Range requires Float");
+            if (range != null && valueType != Float.class && valueType != Vector2.class
+                    && valueType != Vector3.class && valueType != Vector4.class)
+                throw new IllegalArgumentException("Range requires Float or vector");
+            if (intRange != null && valueType != Integer.class)
+                throw new IllegalArgumentException("Integer range requires Integer");
+            if (range != null && intRange != null)
+                throw new IllegalArgumentException("A material parameter has one range kind");
         }
 
         public V value(T instance) {
@@ -64,31 +105,83 @@ public final class UiMaterialContract {
             }
             V value = valueType.cast(candidate);
             if (range != null) {
-                float f = Float.class.cast(value);
-                if (!Float.isFinite(f) || f < range.min() || f > range.max()) {
-                    throw new IllegalArgumentException("Material parameter outside range: " + name);
+                if (value instanceof Float f) {
+                    if (!Float.isFinite(f) || f < range.min() || f > range.max()) {
+                        throw new IllegalArgumentException("Material parameter outside range: " + name);
+                    }
+                } else if (value instanceof Vector2 v) {
+                    requireRange(v.x(), range);
+                    requireRange(v.y(), range);
+                } else if (value instanceof Vector3 v) {
+                    requireRange(v.x(), range);
+                    requireRange(v.y(), range);
+                    requireRange(v.z(), range);
+                } else if (value instanceof Vector4 v) {
+                    requireRange(v.x(), range);
+                    requireRange(v.y(), range);
+                    requireRange(v.z(), range);
+                    requireRange(v.w(), range);
                 }
+            }
+            if (intRange != null) {
+                int i = (Integer) value;
+                if (i < intRange.min() || i > intRange.max())
+                    throw new IllegalArgumentException("Material parameter outside range: " + name);
             }
             return value;
         }
 
+        private void requireRange(float value, FloatRange range) {
+            if (!Float.isFinite(value) || value < range.min() || value > range.max())
+                throw new IllegalArgumentException("Material parameter outside range: " + name);
+        }
+
         public static <T> Parameter<T, Float> floating(String name, Unit unit, float min, float max,
                                                        Function<T, Float> read) {
-            return new Parameter<>(name, Float.class, unit, new FloatRange(min, max), read);
+            return new Parameter<>(name, Float.class, unit, new FloatRange(min, max), null, read, false);
         }
 
         public static <T, V> Parameter<T, V> value(String name, Class<V> type, Unit unit, Function<T, V> read) {
-            return new Parameter<>(name, type, unit, null, read);
+            return new Parameter<>(name, type, unit, null, null, read, false);
         }
 
         public static <T> Parameter<T, Float> writableFloating(String name, Unit unit, float min, float max,
                                                                Function<T, Float> read) {
-            return new Parameter<>(name, Float.class, unit, new FloatRange(min, max), read, true);
+            return new Parameter<>(name, Float.class, unit, new FloatRange(min, max), null, read, true);
         }
 
         public static <T, V> Parameter<T, V> writableValue(String name, Class<V> type, Unit unit, Function<T, V> read) {
-            return new Parameter<>(name, type, unit, null, read, true);
+            return new Parameter<>(name, type, unit, null, null, read, true);
         }
+
+        public static <T> Parameter<T, Integer> integer(String name, Unit unit, Function<T, Integer> read) {
+            return new Parameter<>(name, Integer.class, unit, null, null, read, false);
+        }
+
+        public static <T> Parameter<T, Integer> writableInt(String name, Unit unit, int min, int max,
+                                                            Function<T, Integer> read) {
+            return new Parameter<>(name, Integer.class, unit, null, new IntRange(min, max), read, true);
+        }
+
+        public static <T> Parameter<T, Vector2> writableVector2(String name, Unit unit, float min, float max,
+                                                                 Function<T, Vector2> read) {
+            return new Parameter<>(name, Vector2.class, unit, new FloatRange(min, max), null, read, true);
+        }
+
+        public static <T> Parameter<T, Vector3> writableVector3(String name, Unit unit, float min, float max,
+                                                                 Function<T, Vector3> read) {
+            return new Parameter<>(name, Vector3.class, unit, new FloatRange(min, max), null, read, true);
+        }
+
+        public static <T> Parameter<T, Vector4> writableVector4(String name, Unit unit, float min, float max,
+                                                                 Function<T, Vector4> read) {
+            return new Parameter<>(name, Vector4.class, unit, new FloatRange(min, max), null, read, true);
+        }
+    }
+
+    private static void requireFinite(float value, String component) {
+        if (!Float.isFinite(value))
+            throw new IllegalArgumentException("Nonfinite material vector component: " + component);
     }
 
     /** Complete, validated parameter values for one construction, including unchanged base values. */
@@ -104,6 +197,10 @@ public final class UiMaterialContract {
         }
 
         public float floating(String name) { return get(name, Float.class); }
+        public int integer(String name) { return get(name, Integer.class); }
+        public Vector2 vector2(String name) { return get(name, Vector2.class); }
+        public Vector3 vector3(String name) { return get(name, Vector3.class); }
+        public Vector4 vector4(String name) { return get(name, Vector4.class); }
     }
 
     /** Constructs a new immutable typed value in one operation. Factories may derive read-only

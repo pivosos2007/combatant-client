@@ -79,6 +79,7 @@ public final class UiRenderDispatcher {
     }
 
     public static void flushBatch(UiFlushReason reason) {
+        if (CombatantRenderSystem.ui().isRecordingIsolated()) return;
         OrderedUiBatcher batcher = CombatantRenderSystem.ui().batcher();
         boolean pending = batcher.hasPendingWork() || CombatantRenderSystem.ui().hasPendingCommands();
         if (pending) CombatantRenderSystem.ui().batchStats().noteFlushReason(reason);
