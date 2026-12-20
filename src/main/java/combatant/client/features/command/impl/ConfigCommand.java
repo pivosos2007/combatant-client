@@ -7,6 +7,7 @@
 
 package combatant.client.features.command.impl;
 
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import combatant.client.config.ConfigPaths;
 import combatant.client.config.ConfigSerializer;
 import combatant.client.features.command.ClientCommand;
@@ -15,40 +16,38 @@ import combatant.client.features.command.CommandInfo;
 import combatant.client.features.command.CommandOutput;
 import combatant.client.features.module.ModulePersistence;
 
-import java.util.List;
-import java.util.Locale;
+import static combatant.client.features.command.Commands.executes;
+import static combatant.client.features.command.Commands.literal;
 
 @CommandInfo(
         id = "config",
         aliases = {"cfg", "settings"},
-        usage = "@config [save|load|path]",
         descriptionKey = "command.config.description"
 )
 public final class ConfigCommand implements ClientCommand {
     @Override
-    public boolean execute(CommandContext ctx) {
-        String action = ctx.arg(0) == null ? "save" : ctx.arg(0).toLowerCase(Locale.ROOT);
-        switch (action) {
-            case "save" -> {
-                ModulePersistence.saveAll();
-                ConfigSerializer.saveAll();
-                CommandOutput.success("Client config saved.");
-            }
-            case "load", "reload" -> {
-                ConfigSerializer.loadAll();
-                ModulePersistence.loadAll();
-                CommandOutput.success("Client config reloaded.");
-            }
-            case "path", "folder" -> CommandOutput.send("Config directory: " + ConfigPaths.root().toAbsolutePath());
-            default -> CommandOutput.warning("Usage: " + metadata().usage());
-        }
-        return true;
+    public LiteralArgumentBuilder<CommandContext> declaration(LiteralArgumentBuilder<CommandContext> root) {
+        return executes(root, ctx -> save())
+                .then(executes(literal("save"), ctx -> save()))
+                .then(executes(literal("load"), ctx -> load()))
+                .then(executes(literal("reload"), ctx -> load()))
+                .then(executes(literal("path"), ctx -> path()))
+                .then(executes(literal("folder"), ctx -> path()));
     }
 
-    @Override
-    public List<String> suggest(CommandContext ctx, int argIndex, String token) {
-        if (argIndex != 1) return List.of();
-        String lower = token == null ? "" : token.toLowerCase(Locale.ROOT);
-        return List.of("save", "load", "path").stream().filter(value -> value.startsWith(lower)).toList();
+    private void save() {
+        ModulePersistence.saveAll();
+        ConfigSerializer.saveAll();
+        CommandOutput.success("Client config saved.");
+    }
+
+    private void load() {
+        ConfigSerializer.loadAll();
+        ModulePersistence.loadAll();
+        CommandOutput.success("Client config reloaded.");
+    }
+
+    private void path() {
+        CommandOutput.send("Config directory: " + ConfigPaths.root().toAbsolutePath());
     }
 }

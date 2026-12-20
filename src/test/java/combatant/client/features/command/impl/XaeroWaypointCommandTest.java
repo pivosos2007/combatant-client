@@ -7,24 +7,30 @@
 
 package combatant.client.features.command.impl;
 
+import com.mojang.brigadier.StringReader;
+import com.mojang.brigadier.arguments.ArgumentType;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import combatant.client.features.command.CommandArguments;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class XaeroWaypointCommandTest {
     @Test
-    void parsesAbsoluteAndCurrentCoordinates() {
-        assertEquals(120, XaeroWaypointCommand.parseCoordinate("120", 7));
-        assertEquals(-300, XaeroWaypointCommand.parseCoordinate("-300", 7));
-        assertEquals(7, XaeroWaypointCommand.parseCoordinate("~", 7));
+    void parsesAbsoluteAndCurrentCoordinates() throws Exception {
+        ArgumentType<CommandArguments.XaeroCoordinate> type = CommandArguments.xaeroCoordinate();
+        assertEquals(120, type.parse(new StringReader("120")).resolve(7));
+        assertEquals(-300, type.parse(new StringReader("-300")).resolve(7));
+        assertEquals(7, type.parse(new StringReader("~")).resolve(7));
     }
 
     @Test
     void rejectsInvalidCoordinates() {
-        assertNull(XaeroWaypointCommand.parseCoordinate(null, 7));
-        assertNull(XaeroWaypointCommand.parseCoordinate("", 7));
-        assertNull(XaeroWaypointCommand.parseCoordinate("abc", 7));
-        assertNull(XaeroWaypointCommand.parseCoordinate("~2", 7));
+        ArgumentType<CommandArguments.XaeroCoordinate> type = CommandArguments.xaeroCoordinate();
+        assertThrows(CommandSyntaxException.class, () -> type.parse(new StringReader("")));
+        assertThrows(CommandSyntaxException.class, () -> type.parse(new StringReader("  ")));
+        assertThrows(CommandSyntaxException.class, () -> type.parse(new StringReader("abc")));
+        assertThrows(CommandSyntaxException.class, () -> type.parse(new StringReader("~2")));
     }
 }

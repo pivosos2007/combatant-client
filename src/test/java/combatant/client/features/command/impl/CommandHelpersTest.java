@@ -7,7 +7,12 @@
 
 package combatant.client.features.command.impl;
 
+import com.mojang.brigadier.StringReader;
+import com.mojang.brigadier.arguments.ArgumentType;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import combatant.client.features.command.CommandArguments;
 import combatant.client.features.command.CommandContext;
+import combatant.client.features.command.CommandSuggestions;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -17,36 +22,36 @@ import static org.junit.jupiter.api.Assertions.*;
 final class CommandHelpersTest {
 
     @Test
-    void waypointParseCoordinateAcceptsFiniteAndRelativeAndRejectsNonFinite() {
-        assertEquals(42.5, WaypointCommand.parseCoordinate("42.5", 10.0));
-        assertEquals(10.0, WaypointCommand.parseCoordinate("~", 10.0));
-        assertEquals(-0.5, WaypointCommand.parseCoordinate("~-10.5", 10.0));
+    void waypointCoordinateArgumentAcceptsFiniteAndRelativeAndRejectsNonFinite() throws Exception {
+        ArgumentType<CommandArguments.WaypointCoordinate> type = CommandArguments.waypointCoordinate();
+        assertEquals(42.5, type.parse(new StringReader("42.5")).resolve(10.0));
+        assertEquals(10.0, type.parse(new StringReader("~")).resolve(10.0));
+        assertEquals(-0.5, type.parse(new StringReader("~-10.5")).resolve(10.0));
 
-        assertThrows(NumberFormatException.class, () -> WaypointCommand.parseCoordinate("NaN", 10.0));
-        assertThrows(NumberFormatException.class, () -> WaypointCommand.parseCoordinate("Infinity", 10.0));
-        assertThrows(NumberFormatException.class, () -> WaypointCommand.parseCoordinate("-Infinity", 10.0));
-        assertThrows(NumberFormatException.class, () -> WaypointCommand.parseCoordinate("~NaN", 10.0));
-        assertThrows(NumberFormatException.class, () -> WaypointCommand.parseCoordinate("~Infinity", 10.0));
-        assertThrows(NumberFormatException.class, () -> WaypointCommand.parseCoordinate("", 10.0));
-        assertThrows(NumberFormatException.class, () -> WaypointCommand.parseCoordinate("  ", 10.0));
-        assertThrows(NumberFormatException.class, () -> WaypointCommand.parseCoordinate(null, 10.0));
+        assertThrows(CommandSyntaxException.class, () -> type.parse(new StringReader("NaN")));
+        assertThrows(CommandSyntaxException.class, () -> type.parse(new StringReader("Infinity")));
+        assertThrows(CommandSyntaxException.class, () -> type.parse(new StringReader("-Infinity")));
+        assertThrows(CommandSyntaxException.class, () -> type.parse(new StringReader("~NaN")));
+        assertThrows(CommandSyntaxException.class, () -> type.parse(new StringReader("~Infinity")));
+        assertThrows(CommandSyntaxException.class, () -> type.parse(new StringReader("")));
+        assertThrows(CommandSyntaxException.class, () -> type.parse(new StringReader("  ")));
     }
 
     @Test
-    void bindCommandSuggestFiltersKeysAndChordsByPrefix() {
-        BindCommand cmd = new BindCommand();
+    void bindChordSuggestionsFilterKeysAndChordsByPrefix() {
+        CommandSuggestions suggestions = CommandSuggestions.bindChords();
         CommandContext ctx = new CommandContext(null, "@bind killaura ", "bind", List.of("killaura", ""));
 
-        List<String> defaults = cmd.suggest(ctx, 2, "");
+        List<String> defaults = suggestions.suggest(ctx, "");
         assertEquals(List.of("NONE", "R", "V", "LEFT_CTRL+R"), defaults);
 
-        List<String> leftMatches = cmd.suggest(ctx, 2, "LEF");
+        List<String> leftMatches = suggestions.suggest(ctx, "LEF");
         assertTrue(leftMatches.contains("LEFT_CTRL"));
         assertTrue(leftMatches.contains("LEFT_SHIFT"));
         assertFalse(leftMatches.contains("R"));
         assertFalse(leftMatches.contains("NONE"));
 
-        List<String> chordMatches = cmd.suggest(ctx, 2, "LEFT_CTRL+R");
+        List<String> chordMatches = suggestions.suggest(ctx, "LEFT_CTRL+R");
         assertTrue(chordMatches.contains("LEFT_CTRL+R"));
         assertTrue(chordMatches.contains("LEFT_CTRL+RIGHT"));
         assertFalse(chordMatches.contains("LEFT_CTRL+NONE"));

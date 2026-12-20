@@ -7,8 +7,9 @@
 
 package combatant.client.features.command;
 
-import java.util.List;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 
+/** Declares one client command as a Brigadier tree rooted at the command's metadata id. */
 public interface ClientCommand {
     default CommandMetadata metadata() {
         return CommandMetadata.from(this);
@@ -18,9 +19,5 @@ public interface ClientCommand {
         return true;
     }
 
-    default List<String> suggest(CommandContext ctx, int argIndex, String token) {
-        return List.of();
-    }
-
-    boolean execute(CommandContext ctx);
+    LiteralArgumentBuilder<CommandContext> declaration(LiteralArgumentBuilder<CommandContext> root);
 }

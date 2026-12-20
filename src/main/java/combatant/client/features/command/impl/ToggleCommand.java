@@ -7,41 +7,48 @@
 
 package combatant.client.features.command.impl;
 
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import combatant.client.config.ConfigLang;
 import combatant.client.config.model.Reason;
 import combatant.client.features.command.ClientCommand;
+import combatant.client.features.command.CommandArguments;
 import combatant.client.features.command.CommandContext;
 import combatant.client.features.command.CommandInfo;
 import combatant.client.features.command.CommandOutput;
+import combatant.client.features.command.CommandSuggestions;
+import combatant.client.features.command.ToggleState;
 import combatant.client.features.module.Module;
 
-import java.util.List;
-import java.util.Locale;
+import static combatant.client.features.command.Commands.argument;
+import static combatant.client.features.command.Commands.executes;
 
 @CommandInfo(
         id = "toggle",
         aliases = "t",
-        usage = "@toggle <module> [on|off|toggle]",
         descriptionKey = "command.toggle.description"
 )
 public final class ToggleCommand implements ClientCommand {
     @Override
-    public boolean execute(CommandContext ctx) {
-        Module module = CommandUtils.findModule(ctx.arg(0));
-        if (module == null) {
-            CommandOutput.error(ctx.arg(0) == null ? "Usage: " + metadata().usage() : "Module not found: " + ctx.arg(0));
-            return true;
-        }
-        String stateArg = ctx.arg(1);
-        if (!CommandUtils.isState(stateArg)) {
-            CommandOutput.warning("Usage: " + metadata().usage());
-            return true;
-        }
-        boolean next = CommandUtils.parseState(stateArg, module.isEnabled());
+    public LiteralArgumentBuilder<CommandContext> declaration(LiteralArgumentBuilder<CommandContext> root) {
+        RequiredArgumentBuilder<CommandContext, ToggleState> state =
+                argument("state", CommandArguments.toggleState(), CommandSuggestions.of("on", "off", "toggle"));
+        RequiredArgumentBuilder<CommandContext, Module> module =
+                argument("module", CommandArguments.module(), CommandSuggestions.modules());
+        module = executes(module, this::toggle);
+        module.then(executes(state, this::toggle));
+        root.then(module);
+        return root;
+    }
+
+    private void toggle(CommandContext ctx) {
+        Module module = ctx.argument("module", Module.class);
+        ToggleState state = ctx.argument("state", ToggleState.class);
+        boolean next = (state == null ? ToggleState.TOGGLE : state).apply(module.isEnabled());
         Reason unavailable = module.availabilityReason();
         if (next && unavailable != null) {
             CommandOutput.error(module.getDisplayName() + " is unavailable: " + ConfigLang.localizeReason(unavailable));
-            return true;
+            return;
         }
         module.setEnabled(next);
         if (module.isEnabled() == next) {
@@ -49,16 +56,5 @@ public final class ToggleCommand implements ClientCommand {
         } else {
             CommandOutput.error("Could not change " + module.getDisplayName() + '.');
         }
-        return true;
-    }
-
-    @Override
-    public List<String> suggest(CommandContext ctx, int argIndex, String token) {
-        if (argIndex == 1) return CommandUtils.suggestModules(token);
-        if (argIndex == 2) {
-            String lower = token == null ? "" : token.toLowerCase(Locale.ROOT);
-            return List.of("on", "off", "toggle").stream().filter(value -> value.startsWith(lower)).toList();
-        }
-        return List.of();
     }
 }

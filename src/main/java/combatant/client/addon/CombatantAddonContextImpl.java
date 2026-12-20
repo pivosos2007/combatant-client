@@ -214,13 +214,9 @@ final class CombatantAddonContextImpl implements CombatantAddonContext {
         }
 
         @Override
-        public java.util.List<String> suggest(combatant.client.features.command.CommandContext ctx, int argIndex, String token) {
-            return delegate.suggest(ctx, argIndex, token);
-        }
-
-        @Override
-        public boolean execute(combatant.client.features.command.CommandContext ctx) {
-            return isAvailable() && delegate.execute(ctx);
+        public com.mojang.brigadier.builder.LiteralArgumentBuilder<combatant.client.features.command.CommandContext> declaration(
+                com.mojang.brigadier.builder.LiteralArgumentBuilder<combatant.client.features.command.CommandContext> root) {
+            return delegate.declaration(root);
         }
     }
 }

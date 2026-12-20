@@ -25,20 +25,17 @@ public final class CommandMetadata {
 
     private final String id;
     private final List<String> aliases;
-    private final String usage;
     private final String description;
     private final boolean localizedDescription;
 
     private CommandMetadata(String id,
                             List<String> aliases,
-                            String usage,
                             String description,
                             boolean localizedDescription) {
         this.id = normalizeId(id);
         this.aliases = normalizeAliases(aliases, this.id);
-        this.usage = usage == null || usage.isBlank() ? "@" + this.id : usage.trim();
         if (description == null || description.isBlank()) {
-            this.description = this.usage;
+            this.description = "@" + this.id;
             this.localizedDescription = false;
         } else {
             this.description = description.trim();
@@ -52,10 +49,6 @@ public final class CommandMetadata {
 
     public List<String> aliases() {
         return aliases;
-    }
-
-    public String usage() {
-        return usage;
     }
 
     public String description() {
@@ -84,7 +77,7 @@ public final class CommandMetadata {
     }
 
     private static CommandMetadata from(CommandInfo info) {
-        return new CommandMetadata(info.id(), List.of(info.aliases()), info.usage(), info.descriptionKey(), true);
+        return new CommandMetadata(info.id(), List.of(info.aliases()), info.descriptionKey(), true);
     }
 
     private static String normalizeId(String id) {

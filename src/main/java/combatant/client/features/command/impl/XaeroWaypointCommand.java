@@ -7,159 +7,133 @@
 
 package combatant.client.features.command.impl;
 
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import combatant.client.compat.xaero.XaeroWaypointStore;
 import combatant.client.features.command.ClientCommand;
+import combatant.client.features.command.CommandArguments;
 import combatant.client.features.command.CommandContext;
 import combatant.client.features.command.CommandInfo;
 import combatant.client.features.command.CommandOutput;
+import combatant.client.features.command.CommandSuggestions;
 import net.fabricmc.loader.api.FabricLoader;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+
+import static combatant.client.features.command.Commands.argument;
+import static combatant.client.features.command.Commands.executes;
+import static combatant.client.features.command.Commands.literal;
 
 @CommandInfo(
         id = "xaero",
         aliases = {"xmark", "xwp", "marker"},
-        usage = "@xaero here [name...] | @xaero [add] <x|~> <y|~> <z|~> [name...] | @xaero remove [all|#|name] | @xaero list",
         descriptionKey = "command.xaero.description"
 )
 public final class XaeroWaypointCommand implements ClientCommand {
     private static final String CURRENT_COORDINATE = "~";
+    private static final List<String> CURRENT_KEYWORDS = List.of("here", "current", "position", "pos");
 
     @Override
-    public boolean execute(CommandContext ctx) {
-        String first = ctx.arg(0);
-        if (first == null || first.isBlank()) {
-            CommandOutput.warning("Usage: " + metadata().usage());
-            return true;
+    public LiteralArgumentBuilder<CommandContext> declaration(LiteralArgumentBuilder<CommandContext> root) {
+        for (String keyword : CURRENT_KEYWORDS) {
+            root.then(currentBranch(keyword));
         }
-
-        String action = first.toLowerCase(Locale.ROOT);
-        if (!isXaeroInstalled()) {
-            CommandOutput.error("Xaero's Minimap / World Map is not installed.");
-            return true;
-        }
-
-        if ("clear".equals(action) || "remove".equals(action) || "delete".equals(action) || "rm".equals(action)) {
-            String selector = joinName(ctx.args(), 1);
-            XaeroWaypointStore.RemoveResult result = XaeroWaypointStore.remove(selector);
-            if (result.success()) {
-                CommandOutput.success(result.message());
-            } else {
-                CommandOutput.error(result.message());
+        for (String name : List.of("add", "mark", "set")) {
+            LiteralArgumentBuilder<CommandContext> add = literal(name);
+            for (String keyword : CURRENT_KEYWORDS) {
+                add.then(currentBranch(keyword));
             }
-            return true;
+            add.then(coordinateChain());
+            root.then(add);
         }
-        if ("list".equals(action)) {
-            listMarkers();
-            return true;
+        root.then(coordinateChain());
+        for (String name : List.of("remove", "delete", "rm", "clear")) {
+            LiteralArgumentBuilder<CommandContext> remove = executes(literal(name), ctx -> remove(ctx, null));
+            remove.then(executes(argument("selector", CommandArguments.greedyString(),
+                    suggestionsForRemoveSelector()), ctx -> remove(ctx, ctx.string("selector"))));
+            root.then(remove);
         }
-
-        boolean explicitAdd = "add".equals(action) || "mark".equals(action) || "set".equals(action);
-        if (isCurrentPositionKeyword(action)) {
-            return addAtCurrentPosition(ctx, 1);
-        }
-        if (explicitAdd && isCurrentPositionKeyword(ctx.arg(1))) {
-            return addAtCurrentPosition(ctx, 2);
-        }
-
-        int offset = explicitAdd ? 1 : 0;
-        if (ctx.args().size() - offset < 3) {
-            CommandOutput.warning("Usage: " + metadata().usage());
-            return true;
-        }
-
-        boolean needsCurrentPosition = isCurrentCoordinate(ctx.arg(offset))
-                || isCurrentCoordinate(ctx.arg(offset + 1))
-                || isCurrentCoordinate(ctx.arg(offset + 2));
-        if (needsCurrentPosition && (ctx.mc() == null || ctx.mc().player == null)) {
-            CommandOutput.error("Current player position is unavailable.");
-            return true;
-        }
-
-        int currentX = needsCurrentPosition ? ctx.mc().player.getBlockX() : 0;
-        int currentY = needsCurrentPosition ? ctx.mc().player.getBlockY() : 0;
-        int currentZ = needsCurrentPosition ? ctx.mc().player.getBlockZ() : 0;
-        Integer x = parseCoordinate(ctx.arg(offset), currentX);
-        Integer y = parseCoordinate(ctx.arg(offset + 1), currentY);
-        Integer z = parseCoordinate(ctx.arg(offset + 2), currentZ);
-        if (x == null || y == null || z == null) {
-            CommandOutput.error("Invalid coordinates. Use an integer or ~ for the current coordinate.");
-            return true;
-        }
-
-        String name = joinName(ctx.args(), offset + 3);
-        return addMarker(x, y, z, name);
+        root.then(executes(literal("list"), ctx -> listMarkers()));
+        return root;
     }
 
-    private static boolean addAtCurrentPosition(CommandContext ctx, int nameOffset) {
+    private LiteralArgumentBuilder<CommandContext> currentBranch(String literalName) {
+        LiteralArgumentBuilder<CommandContext> branch = executes(literal(literalName), ctx -> addAtCurrentPosition(ctx, null));
+        branch.then(executes(argument("name", CommandArguments.greedyString()),
+                ctx -> addAtCurrentPosition(ctx, ctx.string("name"))));
+        return branch;
+    }
+
+    private RequiredArgumentBuilder<CommandContext, CommandArguments.XaeroCoordinate> coordinateChain() {
+        RequiredArgumentBuilder<CommandContext, String> name = argument("name", CommandArguments.greedyString());
+        name = executes(name, this::addMarkerAtCoordinates);
+        RequiredArgumentBuilder<CommandContext, CommandArguments.XaeroCoordinate> z =
+                argument("z", CommandArguments.xaeroCoordinate(), CommandSuggestions.of(CURRENT_COORDINATE));
+        z = executes(z, this::addMarkerAtCoordinates);
+        z.then(name);
+        RequiredArgumentBuilder<CommandContext, CommandArguments.XaeroCoordinate> y =
+                argument("y", CommandArguments.xaeroCoordinate(), CommandSuggestions.of(CURRENT_COORDINATE)).then(z);
+        return argument("x", CommandArguments.xaeroCoordinate(), CommandSuggestions.of(CURRENT_COORDINATE)).then(y);
+    }
+
+    private CommandSuggestions suggestionsForRemoveSelector() {
+        return (ctx, token) -> {
+            if (ctx.args().size() > 1) return List.of();
+            List<String> values = new java.util.ArrayList<>();
+            values.add("all");
+            int count = XaeroWaypointStore.markers().size();
+            for (int i = 1; i <= count; i++) values.add(Integer.toString(i));
+            return CommandSuggestions.matching(token, values);
+        };
+    }
+
+    private boolean requireXaero() {
+        if (isXaeroInstalled()) return true;
+        CommandOutput.error("Xaero's Minimap / World Map is not installed.");
+        return false;
+    }
+
+    private void remove(CommandContext ctx, String selector) {
+        if (!requireXaero()) return;
+        XaeroWaypointStore.RemoveResult result = XaeroWaypointStore.remove(selector);
+        if (result.success()) CommandOutput.success(result.message());
+        else CommandOutput.error(result.message());
+    }
+
+    private void addAtCurrentPosition(CommandContext ctx, String name) {
+        if (!requireXaero()) return;
         if (ctx.mc() == null || ctx.mc().player == null) {
             CommandOutput.error("Current player position is unavailable.");
-            return true;
+            return;
         }
-        return addMarker(
-                ctx.mc().player.getBlockX(),
-                ctx.mc().player.getBlockY(),
-                ctx.mc().player.getBlockZ(),
-                joinName(ctx.args(), nameOffset)
-        );
+        addMarker(ctx.mc().player.getBlockX(), ctx.mc().player.getBlockY(), ctx.mc().player.getBlockZ(), name);
     }
 
-    private static boolean addMarker(int x, int y, int z, String name) {
+    private void addMarkerAtCoordinates(CommandContext ctx) {
+        if (!requireXaero()) return;
+        CommandArguments.XaeroCoordinate x = ctx.argument("x", CommandArguments.XaeroCoordinate.class);
+        CommandArguments.XaeroCoordinate y = ctx.argument("y", CommandArguments.XaeroCoordinate.class);
+        CommandArguments.XaeroCoordinate z = ctx.argument("z", CommandArguments.XaeroCoordinate.class);
+        boolean needsCurrent = x.current() || y.current() || z.current();
+        if (needsCurrent && (ctx.mc() == null || ctx.mc().player == null)) {
+            CommandOutput.error("Current player position is unavailable.");
+            return;
+        }
+        int currentX = needsCurrent ? ctx.mc().player.getBlockX() : 0;
+        int currentY = needsCurrent ? ctx.mc().player.getBlockY() : 0;
+        int currentZ = needsCurrent ? ctx.mc().player.getBlockZ() : 0;
+        addMarker(x.resolve(currentX), y.resolve(currentY), z.resolve(currentZ), ctx.string("name"));
+    }
+
+    private static void addMarker(int x, int y, int z, String name) {
         XaeroWaypointStore.AddResult result = XaeroWaypointStore.addFromCurrentDimension(x, y, z, name, true);
-        if (result.success()) {
-            CommandOutput.success(result.message());
-        } else {
-            CommandOutput.error(result.message());
-        }
-        return true;
-    }
-
-    @Override
-    public List<String> suggest(CommandContext ctx, int argIndex, String token) {
-        String lower = token == null ? "" : token.toLowerCase(Locale.ROOT);
-        if (argIndex == 1) {
-            List<String> out = new ArrayList<>();
-            for (String value : List.of("add", "here", "remove", "clear", "list", CURRENT_COORDINATE)) {
-                if (value.startsWith(lower)) out.add(value);
-            }
-            return out;
-        }
-        if (argIndex == 2) {
-            String action = ctx.arg(0);
-            if (action != null && List.of("remove", "delete", "rm", "clear").contains(action.toLowerCase(Locale.ROOT))) {
-                List<String> out = new ArrayList<>();
-                for (String value : List.of("all")) {
-                    if (value.startsWith(lower)) out.add(value);
-                }
-                List<XaeroWaypointStore.Marker> markers = XaeroWaypointStore.markers();
-                for (int i = 1; i <= markers.size(); i++) {
-                    String value = Integer.toString(i);
-                    if (value.startsWith(lower)) out.add(value);
-                }
-                return out;
-            }
-        }
-        if (isCoordinateArgument(ctx, argIndex)) {
-            return CURRENT_COORDINATE.startsWith(lower) ? List.of(CURRENT_COORDINATE) : List.of();
-        }
-        return List.of();
-    }
-
-    private static boolean isCoordinateArgument(CommandContext ctx, int argIndex) {
-        String first = ctx.arg(0);
-        if (first == null) return false;
-        String action = first.toLowerCase(Locale.ROOT);
-        if (isCurrentPositionKeyword(action)) return false;
-        if ("add".equals(action) || "mark".equals(action) || "set".equals(action)) {
-            return !isCurrentPositionKeyword(ctx.arg(1)) && argIndex >= 2 && argIndex <= 4;
-        }
-        if (List.of("remove", "delete", "rm", "clear", "list").contains(action)) return false;
-        return argIndex >= 1 && argIndex <= 3;
+        if (result.success()) CommandOutput.success(result.message());
+        else CommandOutput.error(result.message());
     }
 
     private static void listMarkers() {
+        if (!requireXaeroStatic()) return;
         List<XaeroWaypointStore.Marker> markers = XaeroWaypointStore.markers();
         if (markers.isEmpty()) {
             CommandOutput.send("No Combatant Xaero markers.");
@@ -174,42 +148,14 @@ public final class XaeroWaypointCommand implements ClientCommand {
         }
     }
 
+    private static boolean requireXaeroStatic() {
+        if (isXaeroInstalled()) return true;
+        CommandOutput.error("Xaero's Minimap / World Map is not installed.");
+        return false;
+    }
+
     private static boolean isXaeroInstalled() {
         FabricLoader loader = FabricLoader.getInstance();
         return loader.isModLoaded("xaerominimap") || loader.isModLoaded("xaeroworldmap");
-    }
-
-    static Integer parseCoordinate(String value, int currentCoordinate) {
-        if (value == null || value.isBlank()) return null;
-        if (isCurrentCoordinate(value)) return currentCoordinate;
-        try {
-            return Integer.parseInt(value.trim());
-        } catch (NumberFormatException ignored) {
-            return null;
-        }
-    }
-
-    private static boolean isCurrentCoordinate(String value) {
-        return CURRENT_COORDINATE.equals(value == null ? null : value.trim());
-    }
-
-    private static boolean isCurrentPositionKeyword(String value) {
-        if (value == null) return false;
-        return switch (value.toLowerCase(Locale.ROOT)) {
-            case "here", "current", "position", "pos" -> true;
-            default -> false;
-        };
-    }
-
-    private static String joinName(List<String> args, int start) {
-        if (args == null || start >= args.size()) return null;
-        StringBuilder sb = new StringBuilder();
-        for (int i = start; i < args.size(); i++) {
-            String part = args.get(i);
-            if (part == null || part.isBlank()) continue;
-            if (!sb.isEmpty()) sb.append(' ');
-            sb.append(part.trim());
-        }
-        return sb.length() == 0 ? null : sb.toString();
     }
 }

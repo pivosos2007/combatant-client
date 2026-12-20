@@ -7,6 +7,8 @@
 
 package combatant.client.features.command;
 
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.StringRange;
 import com.mojang.brigadier.suggestion.Suggestion;
 import org.junit.jupiter.api.AfterEach;
@@ -16,6 +18,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
+import static combatant.client.features.command.Commands.argument;
+import static combatant.client.features.command.Commands.executes;
+import static combatant.client.features.command.Commands.literal;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class CommandManagerTest {
@@ -36,23 +41,32 @@ final class CommandManagerTest {
         registered.add(cmd);
     }
 
-    @CommandInfo(id = "itertest_echo", usage = "@itertest_echo <args>", descriptionKey = "test")
+    @CommandInfo(id = "itertest_echo", descriptionKey = "test")
     private static final class RecordingCommand implements ClientCommand {
         List<String> lastArgs;
 
         @Override
-        public boolean execute(CommandContext ctx) {
-            lastArgs = ctx.args();
-            return true;
-        }
-
-        @Override
-        public List<String> suggest(CommandContext ctx, int argIndex, String token) {
-            return List.of("suggestion:" + argIndex + ":" + token);
+        public LiteralArgumentBuilder<CommandContext> declaration(LiteralArgumentBuilder<CommandContext> root) {
+            RequiredArgumentBuilder<CommandContext, String> args = argument("args", CommandArguments.greedyString(),
+                    (ctx, token) -> List.of("suggestion:1:" + token));
+            args = executes(args, ctx -> lastArgs = ctx.args());
+            return executes(root, ctx -> lastArgs = List.of()).then(args);
         }
     }
 
-    @CommandInfo(id = "itertest_boom", usage = "@itertest_boom", descriptionKey = "test")
+    @CommandInfo(id = "itertest_tree", descriptionKey = "test")
+    private static final class TreeCommand implements ClientCommand {
+        String value;
+
+        @Override
+        public LiteralArgumentBuilder<CommandContext> declaration(LiteralArgumentBuilder<CommandContext> root) {
+            return root.then(literal("show").then(executes(argument("count", CommandArguments.integer()), ctx -> {
+                value = "show:" + ctx.integer("count");
+            })));
+        }
+    }
+
+    @CommandInfo(id = "itertest_boom", descriptionKey = "test")
     private static final class ThrowingCommand implements ClientCommand {
         private final boolean throwInAvailable;
 
@@ -67,17 +81,16 @@ final class CommandManagerTest {
         }
 
         @Override
-        public boolean execute(CommandContext ctx) {
-            throw new IllegalStateException("execute failed");
-        }
-
-        @Override
-        public List<String> suggest(CommandContext ctx, int argIndex, String token) {
-            throw new IllegalStateException("suggest failed");
+        public LiteralArgumentBuilder<CommandContext> declaration(LiteralArgumentBuilder<CommandContext> root) {
+            return executes(root, ctx -> {
+                throw new IllegalStateException("execute failed");
+            }).then(argument("arg", CommandArguments.string(), (ctx, token) -> {
+                throw new IllegalStateException("suggest failed");
+            }));
         }
     }
 
-    @CommandInfo(id = "itertest_boom_avail", usage = "@itertest_boom_avail", descriptionKey = "test")
+    @CommandInfo(id = "itertest_boom_avail", descriptionKey = "test")
     private static final class ThrowingAvailableCommand implements ClientCommand {
         @Override
         public boolean isAvailable() {
@@ -85,19 +98,18 @@ final class CommandManagerTest {
         }
 
         @Override
-        public boolean execute(CommandContext ctx) {
-            return true;
+        public LiteralArgumentBuilder<CommandContext> declaration(LiteralArgumentBuilder<CommandContext> root) {
+            return executes(root, ctx -> { });
         }
     }
 
-    @CommandInfo(id = "itertest_iris", aliases = {"irisalias"}, usage = "@itertest_iris", descriptionKey = "test")
+    @CommandInfo(id = "itertest_iris", aliases = {"irisalias"}, descriptionKey = "test")
     private static final class TurkishLocaleCommand implements ClientCommand {
         boolean executed;
 
         @Override
-        public boolean execute(CommandContext ctx) {
-            executed = true;
-            return true;
+        public LiteralArgumentBuilder<CommandContext> declaration(LiteralArgumentBuilder<CommandContext> root) {
+            return executes(root, ctx -> executed = true);
         }
     }
 
@@ -131,38 +143,55 @@ final class CommandManagerTest {
         RecordingCommand cmd = new RecordingCommand();
         registerTemp(cmd);
 
-        // "@h" -> range [1, 2]
         List<Suggestion> hSuggestions = CommandManager.suggest("@h", 2);
         assertFalse(hSuggestions.isEmpty());
         assertTrue(hSuggestions.stream().allMatch(s -> s.getRange().equals(StringRange.between(1, 2))));
         assertTrue(hSuggestions.stream().anyMatch(s -> s.getText().equals("help")));
 
-        // "@ help" -> range [2, 6]
         List<Suggestion> spaceCmd = CommandManager.suggest("@ help", 6);
         assertFalse(spaceCmd.isEmpty());
         assertTrue(spaceCmd.stream().allMatch(s -> s.getRange().equals(StringRange.between(2, 6))));
         assertTrue(spaceCmd.stream().anyMatch(s -> s.getText().equals("help")));
 
-        // "@itertest_echo\tki" -> range [15, 17]
         String tabInput = "@itertest_echo\tki";
         List<Suggestion> tabSug = CommandManager.suggest(tabInput, tabInput.length());
         assertEquals(1, tabSug.size());
         assertEquals(StringRange.between(15, 17), tabSug.getFirst().getRange());
         assertEquals("suggestion:1:ki", tabSug.getFirst().getText());
 
-        // "@itertest_echo  ki" -> range [16, 18]
         String multiSpaceInput = "@itertest_echo  ki";
         List<Suggestion> multiSug = CommandManager.suggest(multiSpaceInput, multiSpaceInput.length());
         assertEquals(1, multiSug.size());
         assertEquals(StringRange.between(16, 18), multiSug.getFirst().getRange());
         assertEquals("suggestion:1:ki", multiSug.getFirst().getText());
 
-        // "@itertest_echo \"arg with sp" -> range [15, 27]
         String quotedInput = "@itertest_echo \"arg with sp";
         List<Suggestion> quotedSug = CommandManager.suggest(quotedInput, quotedInput.length());
         assertEquals(1, quotedSug.size());
         assertEquals(StringRange.between(15, quotedInput.length()), quotedSug.getFirst().getRange());
         assertEquals("suggestion:1:arg with sp", quotedSug.getFirst().getText());
+    }
+
+    @Test
+    void declarativeTreeParsesTypedArgumentsAndGeneratesUsage() {
+        TreeCommand cmd = new TreeCommand();
+        registerTemp(cmd);
+
+        assertTrue(CommandManager.usage(cmd).contains("@itertest_tree"));
+        assertTrue(CommandManager.usage(cmd).contains("show"));
+
+        assertTrue(CommandManager.handle("@itertest_tree show 7"));
+        assertEquals("show:7", cmd.value);
+
+        assertTrue(CommandManager.handle("@itertest_tree show"));
+        assertEquals("show:7", cmd.value);
+        assertTrue(CommandManager.handle("@itertest_tree show nope"));
+        assertEquals("show:7", cmd.value);
+        assertTrue(CommandManager.handle("@itertest_tree unknown"));
+
+        List<Suggestion> literalSuggestions = CommandManager.suggest("@itertest_tree sh", "@itertest_tree sh".length());
+        assertEquals(1, literalSuggestions.size());
+        assertEquals("show", literalSuggestions.getFirst().getText());
     }
 
     @Test

@@ -7,7 +7,10 @@
 
 package combatant.client.features.command.impl;
 
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import combatant.client.features.command.ClientCommand;
+import combatant.client.features.command.CommandArguments;
 import combatant.client.features.command.CommandContext;
 import combatant.client.features.command.CommandInfo;
 import combatant.client.features.command.CommandOutput;
@@ -17,81 +20,71 @@ import net.minecraft.client.Minecraft;
 import java.util.List;
 import java.util.Locale;
 
+import static combatant.client.features.command.Commands.argument;
+import static combatant.client.features.command.Commands.executes;
+import static combatant.client.features.command.Commands.literal;
+
 @CommandInfo(
         id = "waypoint",
         aliases = {"wp", "waypoints"},
-        usage = "@waypoint add <name> [x y z] | @waypoint remove <name> | @waypoint list | @waypoint clear",
         descriptionKey = "command.waypoint.description"
 )
 public final class WaypointCommand implements ClientCommand {
     @Override
-    public boolean execute(CommandContext ctx) {
-        Minecraft mc = ctx.mc();
-        String action = ctx.arg(0);
-        if (action == null || action.isBlank()) {
-            CommandOutput.warning("Usage: " + metadata().usage());
-            return true;
+    public LiteralArgumentBuilder<CommandContext> declaration(LiteralArgumentBuilder<CommandContext> root) {
+        root.then(addBranch("add"));
+        root.then(addBranch("set"));
+
+        for (String alias : List.of("remove", "delete", "rm")) {
+            root.then(literal(alias).then(executes(argument("name", CommandArguments.string()), this::remove)));
         }
+        root.then(executes(literal("list"), this::list));
+        root.then(executes(literal("clear"), this::clear));
+        return root;
+    }
+
+    private LiteralArgumentBuilder<CommandContext> addBranch(String literalName) {
+        RequiredArgumentBuilder<CommandContext, CommandArguments.WaypointCoordinate> z =
+                executes(argument("z", CommandArguments.waypointCoordinate()), this::addAtCoordinates);
+        RequiredArgumentBuilder<CommandContext, CommandArguments.WaypointCoordinate> y =
+                argument("y", CommandArguments.waypointCoordinate()).then(z);
+        RequiredArgumentBuilder<CommandContext, CommandArguments.WaypointCoordinate> x =
+                argument("x", CommandArguments.waypointCoordinate()).then(y);
+        RequiredArgumentBuilder<CommandContext, String> name =
+                executes(argument("name", CommandArguments.string()), this::addHere);
+        name.then(x);
+        return literal(literalName).then(name);
+    }
+
+    private boolean requireWorld(CommandContext ctx) {
+        Minecraft mc = ctx.mc();
         if (mc == null || mc.level == null || mc.player == null) {
             CommandOutput.error("Join a world first.");
-            return true;
-        }
-
-        WaypointStore store = WaypointStore.get();
-        switch (action.toLowerCase(Locale.ROOT)) {
-            case "add", "set" -> add(ctx, mc, store);
-            case "remove", "delete", "rm" -> {
-                String name = ctx.arg(1);
-                if (name == null) {
-                    CommandOutput.warning("Usage: @waypoint remove <name>");
-                } else if (store.remove(mc, name)) {
-                    CommandOutput.success("Removed waypoint '" + name + "'.");
-                } else {
-                    CommandOutput.error("No waypoint named '" + name + "'.");
-                }
-            }
-            case "list" -> {
-                List<WaypointStore.Waypoint> all = store.list(mc);
-                if (all.isEmpty()) {
-                    CommandOutput.send("No waypoints.");
-                    break;
-                }
-                CommandOutput.send("Waypoints (" + all.size() + "):");
-                for (WaypointStore.Waypoint w : all) {
-                    CommandOutput.send(String.format(Locale.ROOT, "%s: %d %d %d (%s)",
-                            w.name(), (int) Math.floor(w.x()), (int) Math.floor(w.y()), (int) Math.floor(w.z()),
-                            w.dimension()));
-                }
-            }
-            case "clear" -> CommandOutput.success("Removed " + store.clear(mc) + " waypoint(s).");
-            default -> CommandOutput.warning("Usage: " + metadata().usage());
+            return false;
         }
         return true;
     }
 
-    private void add(CommandContext ctx, Minecraft mc, WaypointStore store) {
-        String name = ctx.arg(1);
-        if (name == null || name.isBlank()) {
-            CommandOutput.warning("Usage: @waypoint add <name> [x y z]");
-            return;
-        }
-        double x = mc.player.getX();
-        double y = mc.player.getY();
-        double z = mc.player.getZ();
-        if (ctx.args().size() > 2) {
-            if (ctx.args().size() < 5) {
-                CommandOutput.warning("Usage: @waypoint add <name> [x y z]");
-                return;
-            }
-            try {
-                x = parseCoordinate(ctx.arg(2), x);
-                y = parseCoordinate(ctx.arg(3), y);
-                z = parseCoordinate(ctx.arg(4), z);
-            } catch (NumberFormatException e) {
-                CommandOutput.error("Coordinates must be numbers or ~.");
-                return;
-            }
-        }
+    private void addHere(CommandContext ctx) {
+        if (!requireWorld(ctx)) return;
+        addAtPosition(ctx, ctx.mc().player.getX(), ctx.mc().player.getY(), ctx.mc().player.getZ());
+    }
+
+    private void addAtCoordinates(CommandContext ctx) {
+        if (!requireWorld(ctx)) return;
+        CommandArguments.WaypointCoordinate xCoord = ctx.argument("x", CommandArguments.WaypointCoordinate.class);
+        CommandArguments.WaypointCoordinate yCoord = ctx.argument("y", CommandArguments.WaypointCoordinate.class);
+        CommandArguments.WaypointCoordinate zCoord = ctx.argument("z", CommandArguments.WaypointCoordinate.class);
+        addAtPosition(ctx,
+                xCoord.resolve(ctx.mc().player.getX()),
+                yCoord.resolve(ctx.mc().player.getY()),
+                zCoord.resolve(ctx.mc().player.getZ()));
+    }
+
+    private void addAtPosition(CommandContext ctx, double x, double y, double z) {
+        String name = ctx.string("name");
+        Minecraft mc = ctx.mc();
+        WaypointStore store = WaypointStore.get();
         WaypointStore.Waypoint waypoint = new WaypointStore.Waypoint(
                 name, x, y, z, mc.level.dimension().identifier().toString(),
                 WaypointStore.DEFAULT_COLOR, System.currentTimeMillis());
@@ -103,22 +96,36 @@ public final class WaypointCommand implements ClientCommand {
         }
     }
 
-    static double parseCoordinate(String raw, double current) {
-        if (raw == null || raw.isBlank()) {
-            throw new NumberFormatException("Blank coordinate");
-        }
-        String trimmed = raw.trim();
-        double parsed;
-        if (trimmed.equals("~")) {
-            parsed = current;
-        } else if (trimmed.startsWith("~")) {
-            parsed = current + Double.parseDouble(trimmed.substring(1));
+    private void remove(CommandContext ctx) {
+        if (!requireWorld(ctx)) return;
+        String name = ctx.string("name");
+        WaypointStore store = WaypointStore.get();
+        if (store.remove(ctx.mc(), name)) {
+            CommandOutput.success("Removed waypoint '" + name + "'.");
         } else {
-            parsed = Double.parseDouble(trimmed);
+            CommandOutput.error("No waypoint named '" + name + "'.");
         }
-        if (!Double.isFinite(parsed)) {
-            throw new NumberFormatException("Non-finite coordinate: " + raw);
+    }
+
+    private void list(CommandContext ctx) {
+        if (!requireWorld(ctx)) return;
+        WaypointStore store = WaypointStore.get();
+        List<WaypointStore.Waypoint> all = store.list(ctx.mc());
+        if (all.isEmpty()) {
+            CommandOutput.send("No waypoints.");
+            return;
         }
-        return parsed;
+        CommandOutput.send("Waypoints (" + all.size() + "):");
+        for (WaypointStore.Waypoint w : all) {
+            CommandOutput.send(String.format(Locale.ROOT, "%s: %d %d %d (%s)",
+                    w.name(), (int) Math.floor(w.x()), (int) Math.floor(w.y()), (int) Math.floor(w.z()),
+                    w.dimension()));
+        }
+    }
+
+    private void clear(CommandContext ctx) {
+        if (!requireWorld(ctx)) return;
+        WaypointStore store = WaypointStore.get();
+        CommandOutput.success("Removed " + store.clear(ctx.mc()) + " waypoint(s).");
     }
 }

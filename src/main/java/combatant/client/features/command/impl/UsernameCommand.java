@@ -7,26 +7,31 @@
 
 package combatant.client.features.command.impl;
 
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import combatant.client.features.command.ClientCommand;
 import combatant.client.features.command.CommandContext;
 import combatant.client.features.command.CommandInfo;
 import combatant.client.features.command.CommandOutput;
 
+import static combatant.client.features.command.Commands.executes;
+
 @CommandInfo(
         id = "username",
         aliases = {"name", "ign", "whoami"},
-        usage = "@username",
         descriptionKey = "command.username.description"
 )
 public final class UsernameCommand implements ClientCommand {
     @Override
-    public boolean execute(CommandContext ctx) {
+    public LiteralArgumentBuilder<CommandContext> declaration(LiteralArgumentBuilder<CommandContext> root) {
+        return executes(root, this::show);
+    }
+
+    private void show(CommandContext ctx) {
         if (ctx.mc() == null || ctx.mc().player == null) {
             CommandOutput.error("Player is unavailable.");
-            return true;
+            return;
         }
         var profile = ctx.mc().player.getGameProfile();
         CommandOutput.send("Username: " + profile.name() + " | UUID: " + profile.id());
-        return true;
     }
 }
