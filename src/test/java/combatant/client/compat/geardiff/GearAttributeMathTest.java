@@ -56,4 +56,23 @@ class GearAttributeMathTest {
         assertFalse(active.containsKey("second"));
         assertEquals(1, replacement.size());
     }
+
+    @Test
+    void replacementReplacesRemovedIdAndMissingRemovalsAreHarmless() {
+        var active = new LinkedHashMap<String, AttributeMath.Mod>();
+        active.put("keep", add(2));
+        active.put("swap", add(5));
+        var replacement = new LinkedHashMap<String, AttributeMath.Mod>();
+        replacement.put("swap", add(-1));
+        replacement.put("added", add(3));
+
+        assertEquals(5.0, GearAttributeMath.afterSwap(1, active, Set.of("swap", "absent"), replacement), 1e-9);
+        assertEquals(2, active.size());
+        assertEquals(5.0, active.get("swap").amount(), 1e-9);
+        assertFalse(active.containsKey("added"));
+        assertEquals(2, replacement.size());
+
+        assertEquals(3.0, GearAttributeMath.afterSwap(3, Map.of(), Set.of("missing"), Map.of()), 1e-9);
+        assertEquals(0.0, GearAttributeMath.afterSwap(0, Map.of(), Set.of(), Map.of()), 1e-9);
+    }
 }

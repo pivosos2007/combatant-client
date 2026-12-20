@@ -33,7 +33,7 @@ final class CrystalFinishProfileCompatibilityTest {
     Path directory;
 
     @Test
-    void incompatibleSavedFinishIsRejectedWithoutChangingModelOrSaving() throws Exception {
+    void incompatibleSavedFinishIsRejectedWhileLegacyAliasResolvesAgainstCurrentEnum() throws Exception {
         ClientRuntime.markActive("CrystalFinishProfileCompatibilityTest setup");
         FailureIsolation.clearSession();
         TargetESP target = null;
@@ -81,18 +81,29 @@ final class CrystalFinishProfileCompatibilityTest {
             assertFalse(Files.exists(modulesRoot),
                     "rejected profile values must not schedule a module rewrite");
 
-            ConfigProfileSnapshot compatible = new ConfigProfileSnapshot(meta.withUpdatedAt(2L),
+            ConfigProfileSnapshot legacyAlias = new ConfigProfileSnapshot(meta.withUpdatedAt(2L),
                     List.of(new ConfigProfileEntry(OWNER_ID, "TargetESP",
-                            Map.of("targetEspCrystalFinish", "fresnel"))));
-            ConfigProfileApplier.ApplyResult accepted = ConfigProfileService.INSTANCE.applySnapshot(compatible);
+                            Map.of("targetEspCrystalFinish", "FACETED"))));
+            ConfigProfileApplier.ApplyResult aliasAccepted = ConfigProfileService.INSTANCE.applySnapshot(legacyAlias);
+            assertEquals(1, aliasAccepted.appliedOwners());
+            assertEquals(0, aliasAccepted.rejectedValues());
+            assertEquals(0, aliasAccepted.preservedIntentValues());
+            assertEquals("FRESNEL", target.getConfigValue("targetEspCrystalFinish").get().toString());
+
+            ConfigProfileSnapshot emissive = new ConfigProfileSnapshot(meta.withUpdatedAt(3L),
+                    List.of(new ConfigProfileEntry(OWNER_ID, "TargetESP",
+                            Map.of("targetEspCrystalFinish", "EMISSIVE"))));
+            ConfigProfileApplier.ApplyResult accepted = ConfigProfileService.INSTANCE.applySnapshot(emissive);
             assertEquals(1, accepted.appliedOwners());
             assertEquals(0, accepted.rejectedValues());
             assertEquals(0, accepted.preservedIntentValues());
-            assertEquals("FRESNEL", target.getConfigValue("targetEspCrystalFinish").get().toString());
+            assertEquals("EMISSIVE", target.getConfigValue("targetEspCrystalFinish").get().toString());
             ConfigSerializer.flushPending();
-            assertTrue(Files.isRegularFile(modulesRoot.resolve("visuals").resolve("targetesp.json")));
+            Path saved = modulesRoot.resolve("visuals").resolve("targetesp.json");
+            assertTrue(Files.isRegularFile(saved));
+            assertTrue(Files.readString(saved).contains("\"targetEspCrystalFinish\": \"emissive\""));
 
-            ConfigProfileSnapshot legacyFaceted = new ConfigProfileSnapshot(meta.withUpdatedAt(3L),
+            ConfigProfileSnapshot legacyFaceted = new ConfigProfileSnapshot(meta.withUpdatedAt(4L),
                     List.of(new ConfigProfileEntry(OWNER_ID, "TargetESP",
                             Map.of("targetEspCrystalFinish", "faceted", "targetEspCrystalCount", 5))));
             ConfigProfileApplier.ApplyResult migrated = ConfigProfileService.INSTANCE.applySnapshot(legacyFaceted);
@@ -101,6 +112,9 @@ final class CrystalFinishProfileCompatibilityTest {
             assertEquals(0, migrated.preservedIntentValues());
             assertEquals("FRESNEL", target.getConfigValue("targetEspCrystalFinish").get().toString());
             assertEquals(5, target.getConfigValue("targetEspCrystalCount").get());
+            ConfigSerializer.flushPending();
+            assertTrue(Files.readString(saved).contains("\"targetEspCrystalFinish\": \"fresnel\""));
+            assertTrue(Files.readString(saved).contains("\"targetEspCrystalCount\": 5"));
         } finally {
             if (source != null) ConfigProfileCatalogs.unregister(source);
             if (target != null) {
