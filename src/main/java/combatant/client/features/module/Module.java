@@ -530,6 +530,10 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         lifecycle.applyLoadedActivation(configuredEnabled, configuredSource);
     }
 
+    MutationResult applyConfiguredEnabledState(boolean configuredEnabled, ModuleActivationSource configuredSource) {
+        return lifecycle.applyConfiguredState(configuredEnabled, configuredSource, true);
+    }
+
     /** Typed unavailability reason, or null while the feature may activate. */
     protected Reason getUnavailabilityReason() {
         return null;

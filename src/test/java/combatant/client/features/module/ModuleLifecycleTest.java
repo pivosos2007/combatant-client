@@ -126,13 +126,69 @@ final class ModuleLifecycleTest {
         LifecycleModule module = new LifecycleModule();
 
         assertEquals(MutationResult.Outcome.APPLIED, module.setEnabled(true).outcome());
+        assertEquals(ModuleActivationSource.MANUAL, module.getActivationSource());
         assertEquals(MutationResult.Outcome.APPLIED, module.setRuntimeEnabledTransient(false).outcome());
         assertFalse(module.isEnabled());
+        assertEquals(ModuleActivationSource.MANUAL, module.getActivationSource());
         assertEquals(Boolean.TRUE, module.getConfigValue("enabled").get());
         assertEquals(MutationResult.Outcome.APPLIED, module.setRuntimeEnabledTransient(true).outcome());
         assertTrue(module.isEnabled());
+        assertEquals(ModuleActivationSource.MANUAL, module.getActivationSource());
         assertEquals(MutationResult.Outcome.APPLIED, module.setRuntimeEnabledTransient(false).outcome());
         assertFalse(module.isLifecycleEnabled());
+    }
+
+    @ModuleInfo(id = "test_configured_source_module", displayName = "Test Configured Source", category = ModuleCategory.MISC)
+    private static final class ConfiguredSourceModule extends Module {
+        private ModuleActivationSource sourceInEnable;
+        private ModuleActivationSource sourceInDisable;
+
+        @Override
+        public void onEnable() {
+            sourceInEnable = getActivationSource();
+        }
+
+        @Override
+        public void onDisable() {
+            sourceInDisable = getActivationSource();
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void configuredActivationAssignsSourceBeforeCallbacksWithoutRewritingConfiguredValues() {
+        ConfiguredSourceModule module = new ConfiguredSourceModule();
+        try {
+            module.applyLoadedActivation(true, ModuleActivationSource.CONFIG);
+            assertTrue(module.isEnabled());
+            assertEquals(ModuleActivationSource.CONFIG, module.getActivationSource());
+            assertEquals(ModuleActivationSource.CONFIG, module.sourceInEnable);
+
+            module.applyLoadedActivation(false, ModuleActivationSource.KEYBIND);
+            assertFalse(module.isLifecycleEnabled());
+            assertEquals(ModuleActivationSource.NONE, module.getActivationSource());
+            assertEquals(ModuleActivationSource.NONE, module.sourceInDisable);
+
+            combatant.client.config.values.BooleanValue enabled =
+                    (combatant.client.config.values.BooleanValue) module.getConfigValue("enabled");
+            combatant.client.config.values.EnumValue<ModuleActivationSource> source =
+                    (combatant.client.config.values.EnumValue<ModuleActivationSource>)
+                            module.getConfigValue("activation_source");
+            assertTrue(enabled.set(true).isApplied());
+            assertTrue(source.set(ModuleActivationSource.KEYBIND).isApplied());
+
+            MutationResult result = ModulePersistence.applyConfiguredEnabledState(module);
+            assertEquals(MutationResult.Outcome.APPLIED, result.outcome());
+            assertTrue(module.isEnabled());
+            assertEquals(ModuleActivationSource.KEYBIND, module.getActivationSource());
+            assertEquals(ModuleActivationSource.KEYBIND, module.sourceInEnable);
+            assertEquals(Boolean.TRUE, enabled.get());
+            assertEquals(ModuleActivationSource.KEYBIND, source.get());
+        } finally {
+            if (module.isLifecycleEnabled()) module.setRuntimeEnabledTransient(false);
+            module.toggleBind().detach();
+            ErrorHandler.unregister(module);
+        }
     }
 
     @ModuleInfo(id = "test_failing_enable_module", displayName = "Test Failing Enable", category = ModuleCategory.MISC)

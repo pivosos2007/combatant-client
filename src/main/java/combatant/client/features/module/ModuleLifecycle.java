@@ -41,14 +41,20 @@ final class ModuleLifecycle {
     }
 
     MutationResult setEnabled(boolean state, ModuleActivationSource source) {
-        return transition(state, source, true);
+        return transition(state, source, true, true, true);
     }
 
     MutationResult setRuntimeEnabledTransient(boolean state) {
-        return transition(state, ModuleActivationSource.NONE, false);
+        return transition(state, ModuleActivationSource.NONE, false, false, false);
     }
 
-    private MutationResult transition(boolean state, ModuleActivationSource source, boolean persist) {
+    MutationResult applyConfiguredState(boolean configuredEnabled, ModuleActivationSource configuredSource,
+                                        boolean enforceRuntimeGate) {
+        return transition(configuredEnabled, configuredSource, false, true, enforceRuntimeGate);
+    }
+
+    private MutationResult transition(boolean state, ModuleActivationSource source, boolean persist,
+                                      boolean assignSource, boolean enforceRuntimeGate) {
         Minecraft mc = Minecraft.getInstance();
         if (mc != null && !mc.isSameThread()) {
             return MutationResult.prohibited(Reason.of("module.transition_off_thread"));
@@ -62,12 +68,19 @@ final class ModuleLifecycle {
                 return MutationResult.prohibited(unavailable);
             }
         }
-        if (persist && state && !RuntimeGate.canRunModules() && !(module instanceof RuntimeControlModule)) {
+        if ((persist || enforceRuntimeGate) && state && !RuntimeGate.canRunModules()
+                && !(module instanceof RuntimeControlModule)) {
             return MutationResult.prohibited(Reason.of("module.runtime_unavailable"));
         }
         ModuleActivationSource normalized = normalizeActivationSource(state, source);
         if (enabled == state) {
-            if (!persist) return MutationResult.unchanged();
+            if (!persist) {
+                if (!assignSource) return MutationResult.unchanged();
+                if (!state) module.discardPendingActions();
+                if (activationSource == normalized) return MutationResult.unchanged();
+                activationSource = normalized;
+                return MutationResult.applied();
+            }
             if (!state) module.discardPendingActions();
             if (activationSource == normalized
                     && module.configuredEnabled() == enabled
@@ -96,7 +109,7 @@ final class ModuleLifecycle {
             }
             module.discardPendingActions();
             enabled = state;
-            if (persist) activationSource = normalized;
+            if (assignSource) activationSource = normalized;
             if (state) {
                 failureCleanupAttempted = false;
                 module.onEnable();
@@ -168,10 +181,7 @@ final class ModuleLifecycle {
     }
 
     void applyLoadedActivation(boolean configuredEnabled, ModuleActivationSource configuredSource) {
-        enabled = false;
-        activationSource = ModuleActivationSource.NONE;
-        setRuntimeEnabledTransient(configuredEnabled);
-        if (enabled) activationSource = normalizeActivationSource(true, configuredSource);
+        applyConfiguredState(configuredEnabled, configuredSource, false);
     }
 
     private String currentIncidentId() {

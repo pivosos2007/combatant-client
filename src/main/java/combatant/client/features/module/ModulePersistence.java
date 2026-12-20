@@ -11,6 +11,7 @@ import combatant.client.config.ConfigSerializer;
 import combatant.client.config.LegacyConfigMigration;
 import combatant.client.config.SettingDef;
 import combatant.client.config.values.ConfigValue;
+import combatant.client.config.model.MutationResult;
 import combatant.client.config.values.OptionGroupValue;
 import combatant.client.runtime.error.ErrorHandler;
 import combatant.client.runtime.error.FailureIsolation;
@@ -66,9 +67,13 @@ public final class ModulePersistence {
         }
     }
 
-    public static void applyConfiguredEnabledState(Module module) {
-        if (module == null) return;
-        module.setEnabled(module.configuredEnabled(), module.configuredActivationSource());
+    /**
+     * Applies the already loaded configured activation to runtime state without rewriting
+     * configured values or scheduling another save.
+     */
+    public static MutationResult applyConfiguredEnabledState(Module module) {
+        if (module == null) return MutationResult.unchanged();
+        return module.applyConfiguredEnabledState(module.configuredEnabled(), module.configuredActivationSource());
     }
 
     /** Applies settings stored in the older map-based configuration representation. */
