@@ -48,4 +48,29 @@ class SurvivalHudLayerTest {
         assertEquals(0.8f, food.hungerRatio(), 1e-6f);
         assertEquals(0.25f, food.saturationRatio(), 1e-6f);
     }
+
+    @Test
+    void snapshotRecordsClampInvalidClientInputsAndContextualState() {
+        var health = new SurvivalHudSnapshot.Health(-5f, Float.NaN, Float.POSITIVE_INFINITY);
+        assertEquals(0f, health.base());
+        assertEquals(1f, health.maxBase());
+        assertEquals(0f, health.absorption());
+        assertEquals(0f, health.total());
+        assertEquals(0f, health.baseRatio());
+
+        var emptyFood = new SurvivalHudSnapshot.Food(-3, Float.NaN);
+        assertEquals(0, emptyFood.hunger());
+        assertEquals(0f, emptyFood.saturation());
+        assertEquals(0f, emptyFood.hungerRatio());
+        var cappedFood = new SurvivalHudSnapshot.Food(40, 30f);
+        assertEquals(1f, cappedFood.hungerRatio());
+        assertEquals(1f, cappedFood.saturationRatio());
+
+        var contextual = new SurvivalHudSnapshot.Contextual(-2, 2f, false, 0.7f, 5);
+        assertEquals(0, contextual.experienceLevel());
+        assertEquals(1f, contextual.experienceProgress());
+        assertFalse(contextual.jumpActive());
+        assertEquals(0f, contextual.jumpCharge());
+        assertEquals(0, contextual.jumpCooldown());
+    }
 }
