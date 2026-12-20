@@ -909,79 +909,81 @@ public final class ModulesMenuScreen {
         float clipH = panel.h - (moduleHeaderH + SEPARATOR_H) * scale - 0.5f * scale;
 
         boolean clipped = ScissorFunction.pushRaw(panel.x, clipY, panel.w, clipH);
-        LayoutRender2D.flushRenderer();
-        float listW = Math.max(1.0f, panel.w - 7.0f * scale);
-
-        float y = listY - panel.modulesSmoothScroll;
-        float total = 0.0f;
-
-        boolean globalSearch = ClickGuiSearch.isActive() || ClickGuiSearch.hasQuery();
-        ModuleSubcategoryDefinition subcategoryFilter = globalSearch ? null : panel.activeSubcategory();
-        List<ModuleComponent.CardEntry> entries = ModulesMenuResolver.buildCards(panel.category, subcategoryFilter);
-        boolean panelShapeClip = false;
         try {
-            for (ModuleComponent.CardEntry entry : entries) {
-                if (!ClickGuiSearch.matches(entry.title(), entry.searchAliases())) continue;
-
-                if (y + MODULE_ROW_H * scale >= clipY && y <= clipY + clipH) {
-                    float rowH = MODULE_ROW_H * scale;
-                    boolean hover = inside(mouseX, mouseY, pageX, y, listW, rowH);
-                    float hoverAnim = panel.hoverAnim(entry.getId(), hover);
-                    if (hover && panel.selected == null) {
-                        captureHoverDescription(entry.getId(), entry.description(), panel.category);
-                    }
-                    renderModuleRowHover(panel, entry.getId(), pageX, y, listW, rowH,
-                            mouseX, mouseY, alpha, hoverAnim);
-                }
-
-                y += MODULE_ROW_H * scale;
-                total += MODULE_ROW_H * scale;
-            }
-
             LayoutRender2D.flushRenderer();
-            panelShapeClip = ClipFunction.pushRoundedRectAnalyticRequired(
-                    panel.x, panel.y, panel.w, panel.h, PANEL_RADIUS * scale);
-            // Every standalone TextRenderer.end() is an execution boundary. Without this scope,
-            // each visible module label splits otherwise compatible shape/text work into another
-            // tiny mesh upload, render pass and pipeline round-trip. The complete row list shares
-            // one scissor and one shape clip, so batching its foreground text preserves ordering.
-            LayoutRender2D.beginTextBatch();
+            float listW = Math.max(1.0f, panel.w - 7.0f * scale);
+
+            float y = listY - panel.modulesSmoothScroll;
+            float total = 0.0f;
+
+            boolean globalSearch = ClickGuiSearch.isActive() || ClickGuiSearch.hasQuery();
+            ModuleSubcategoryDefinition subcategoryFilter = globalSearch ? null : panel.activeSubcategory();
+            List<ModuleComponent.CardEntry> entries = ModulesMenuResolver.buildCards(panel.category, subcategoryFilter);
+            boolean panelShapeClip = false;
             try {
-                y = listY - panel.modulesSmoothScroll;
                 for (ModuleComponent.CardEntry entry : entries) {
                     if (!ClickGuiSearch.matches(entry.title(), entry.searchAliases())) continue;
+
                     if (y + MODULE_ROW_H * scale >= clipY && y <= clipY + clipH) {
-                        renderModuleRow(panel, entry, pageX, y, listW, alpha,
-                                panel.hoverAnimValue(entry.getId()));
+                        float rowH = MODULE_ROW_H * scale;
+                        boolean hover = inside(mouseX, mouseY, pageX, y, listW, rowH);
+                        float hoverAnim = panel.hoverAnim(entry.getId(), hover);
+                        if (hover && panel.selected == null) {
+                            captureHoverDescription(entry.getId(), entry.description(), panel.category);
+                        }
+                        renderModuleRowHover(panel, entry.getId(), pageX, y, listW, rowH,
+                                mouseX, mouseY, alpha, hoverAnim);
                     }
+
                     y += MODULE_ROW_H * scale;
+                    total += MODULE_ROW_H * scale;
                 }
 
-                // Enabled checkmarks do not overlap the row dividers. Emitting them after the
-                // geometry layer keeps exact visible ordering while preventing every SVG from
-                // splitting one compatible analytic geometry batch into another render pass.
-                y = listY - panel.modulesSmoothScroll;
-                for (ModuleComponent.CardEntry entry : entries) {
-                    if (!ClickGuiSearch.matches(entry.title(), entry.searchAliases())) continue;
-                    if (y + MODULE_ROW_H * scale >= clipY && y <= clipY + clipH) {
-                        renderModuleRowCheck(panel, entry, pageX, y, listW, alpha);
+                LayoutRender2D.flushRenderer();
+                panelShapeClip = ClipFunction.pushRoundedRectAnalyticRequired(
+                        panel.x, panel.y, panel.w, panel.h, PANEL_RADIUS * scale);
+                // Every standalone TextRenderer.end() is an execution boundary. Without this scope,
+                // each visible module label splits otherwise compatible shape/text work into another
+                // tiny mesh upload, render pass and pipeline round-trip. The complete row list shares
+                // one scissor and one shape clip, so batching its foreground text preserves ordering.
+                LayoutRender2D.beginTextBatch();
+                try {
+                    y = listY - panel.modulesSmoothScroll;
+                    for (ModuleComponent.CardEntry entry : entries) {
+                        if (!ClickGuiSearch.matches(entry.title(), entry.searchAliases())) continue;
+                        if (y + MODULE_ROW_H * scale >= clipY && y <= clipY + clipH) {
+                            renderModuleRow(panel, entry, pageX, y, listW, alpha,
+                                    panel.hoverAnimValue(entry.getId()));
+                        }
+                        y += MODULE_ROW_H * scale;
                     }
-                    y += MODULE_ROW_H * scale;
+
+                    // Enabled checkmarks do not overlap the row dividers. Emitting them after the
+                    // geometry layer keeps exact visible ordering while preventing every SVG from
+                    // splitting one compatible analytic geometry batch into another render pass.
+                    y = listY - panel.modulesSmoothScroll;
+                    for (ModuleComponent.CardEntry entry : entries) {
+                        if (!ClickGuiSearch.matches(entry.title(), entry.searchAliases())) continue;
+                        if (y + MODULE_ROW_H * scale >= clipY && y <= clipY + clipH) {
+                            renderModuleRowCheck(panel, entry, pageX, y, listW, alpha);
+                        }
+                        y += MODULE_ROW_H * scale;
+                    }
+                } finally {
+                    LayoutRender2D.endTextBatch();
                 }
             } finally {
-                LayoutRender2D.endTextBatch();
+                LayoutRender2D.flushRenderer();
+                if (panelShapeClip) ClipFunction.pop();
             }
+
+            panel.maxModulesScroll = Math.max(0.0f, total - clipH);
+            panel.modulesScroll = ScalarInterpolation.clampIeee(panel.modulesScroll, 0.0f, panel.maxModulesScroll);
+            panel.modulesSmoothScroll = ScalarInterpolation.lerpClampedNativePrecision(panel.modulesSmoothScroll, panel.modulesScroll, 0.22f);
+            panel.modulesSmoothScroll = ScalarInterpolation.snapWithinIeee(panel.modulesSmoothScroll, panel.modulesScroll, 0.05f);
         } finally {
-            LayoutRender2D.flushRenderer();
-            if (panelShapeClip) ClipFunction.pop();
+            if (clipped) ScissorFunction.pop();
         }
-
-        panel.maxModulesScroll = Math.max(0.0f, total - clipH);
-        panel.modulesScroll = ScalarInterpolation.clampIeee(panel.modulesScroll, 0.0f, panel.maxModulesScroll);
-        panel.modulesSmoothScroll = ScalarInterpolation.lerpClampedNativePrecision(panel.modulesSmoothScroll, panel.modulesScroll, 0.22f);
-        panel.modulesSmoothScroll = ScalarInterpolation.snapWithinIeee(panel.modulesSmoothScroll, panel.modulesScroll, 0.05f);
-
-        if (clipped) ScissorFunction.pop();
 
         renderScrollbar(panel, panel.modulesSmoothScroll, panel.maxModulesScroll, clipY, clipH, alpha, mouseX, mouseY);
     }
@@ -1371,149 +1373,132 @@ public final class ModulesMenuScreen {
         float backRowH = 20.0f * scale;
         boolean pageClip = ScissorFunction.pushRaw(panel.x, panel.y, panel.w, panel.h);
         try {
-
-        boolean headerClip = ScissorFunction.pushRaw(panel.x, panel.y, panel.w, panel.h);
-        try {
-
-        if (inside(mouseX, mouseY, pageX, backRowY, panel.w, backRowH)) {
-            int hoverBg = withAlpha(ModulesMenuStyle.rowHover(), alpha);
-            LayoutRender2D.roundedQuad(
-                    pageX + 3.0f * scale,
-                    backRowY + scale,
-                    panel.w - 6.0f * scale,
-                    backRowH - 2.0f * scale,
-                    5.0f * scale,
-                    hoverBg,
-                    hoverBg,
-                    hoverBg,
-                    hoverBg
-            );
-        }
-
-        String title = panel.selectedTitle == null ? "Settings" : panel.selectedTitle;
-        title = LayoutRender2D.fitText(regular, title, 8.0f * scale, panel.w - 18.0f * scale);
-
-        LayoutRender2D.drawText(
-                regular,
-                title,
-                pageX + TEXT_LEFT_PADDING * scale,
-                settingsTop + middle(textHeight(regular, 8.0f * scale), BASE_HEADER_H * scale) - scale,
-                8.0f * scale,
-                withAlpha(ModulesMenuStyle.text(), alpha),
-                false
-        );
-
-        } finally { if (headerClip) ScissorFunction.pop(); }
-
-        float clipY = settingsTop + BASE_HEADER_H * scale;
-        float clipH = panel.h - BASE_HEADER_H * 2.0f * scale - SEPARATOR_H * scale - 0.5f * scale - 5.0f * scale;
-
-        boolean clipped = ScissorFunction.pushRaw(settingsX, clipY, settingsW, clipH);
-        try {
-
-        float y = clipY - panel.settingsSmoothScroll;
-        float total = 0.0f;
-
-        panel.previewHits.clear();
-        for (var previewAction : ModulesMenuResolver.previewActions(panel.selected)) {
-            float actionH = 20.0f * scale;
-            float actionGap = 5.0f * scale;
-            float hitTop = Math.max(y, clipY);
-            float hitBottom = Math.min(y + actionH, clipY + clipH);
-            if (hitBottom > hitTop) {
-                panel.previewHits.add(new ModulesMenuPanel.PreviewHit(
-                        previewAction.id(), settingsX, hitTop, settingsW, hitBottom - hitTop));
-            }
-            if (y + actionH >= clipY && y <= clipY + clipH) {
-                boolean hovered = inside(mouseX, mouseY, settingsX, y, settingsW, actionH);
-                float previewHover = panel.hoverAnim(PREVIEW_ACTION_HOVER_KEY + ":" + previewAction.id(), hovered);
-                int left = withAlpha(mix(ModulesMenuStyle.panelBgGlassDark(), ModulesMenuStyle.rowHover(), previewHover),
-                        alpha * (0.72f + 0.20f * previewHover));
-                int right = withAlpha(mix(ModulesMenuStyle.panelStroke(), ModulesMenuStyle.categoryFxPrimary(panel.category, 1.0f), previewHover),
-                        alpha * (0.46f + 0.08f * previewHover));
-                LayoutRender2D.roundedQuad(settingsX, y, settingsW, actionH, 6.0f * scale, left, right, right, left);
-                LayoutRender2D.roundedStrokeQuad(
-                        settingsX, y, settingsW, actionH, 6.0f * scale, 0.45f * scale,
-                        withAlpha(ModulesMenuStyle.textMuted(), alpha * 0.34f),
-                        withAlpha(ModulesMenuStyle.text(), alpha * 0.18f),
-                        withAlpha(ModulesMenuStyle.text(), alpha * 0.14f),
-                        withAlpha(ModulesMenuStyle.textMuted(), alpha * 0.28f)
+            if (inside(mouseX, mouseY, pageX, backRowY, panel.w, backRowH)) {
+                int hoverBg = withAlpha(ModulesMenuStyle.rowHover(), alpha);
+                LayoutRender2D.roundedQuad(
+                        pageX + 3.0f * scale,
+                        backRowY + scale,
+                        panel.w - 6.0f * scale,
+                        backRowH - 2.0f * scale,
+                        5.0f * scale,
+                        hoverBg,
+                        hoverBg,
+                        hoverBg,
+                        hoverBg
                 );
-                float icon = 7.0f * scale;
-                CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("combatant:svg/eye", settingsX + 8.0f * scale, y + (actionH - icon) * 0.5f, icon, icon,
-                        SvgRenderOptions.overrideColor(withAlpha(ModulesMenuStyle.text(), alpha))));
-                String previewLabel = previewAction.label();
-                float previewSize = 7.2f * scale;
-                float previewWidth = Math.max(1.0f, settingsW - 28.0f * scale);
-                String previewKey = panel.selected + ":" + previewAction.id();
-                boolean labelHover = hovered && inside(mouseX, mouseY, settingsX, clipY, settingsW, clipH);
-                float marqueeSeconds = -1f;
-                if (labelHover && LayoutRender2D.textWidth(medium, previewLabel, previewSize) > previewWidth + 0.5f) {
-                    long start = panel.previewMarqueeStarted.computeIfAbsent(previewKey, ignored -> System.nanoTime());
-                    marqueeSeconds = Math.max(0f, (System.nanoTime() - start) * 1e-9f);
-                } else {
-                    panel.previewMarqueeStarted.remove(previewKey);
-                }
-                LayoutRender2D.drawMarqueeText(medium, previewLabel,
-                        settingsX + 19.0f * scale,
-                        y + middle(textHeight(medium, previewSize), actionH),
-                        previewSize, previewWidth,
-                        withAlpha(ModulesMenuStyle.text(), alpha),
-                        marqueeSeconds, 24.0f * scale, 16.0f * scale, 11.0f * scale);
-                if (hovered) SystemCursor.set(SystemCursor.CursorType.HAND);
-            } else {
-                panel.previewMarqueeStarted.remove(panel.selected + ":" + previewAction.id());
             }
-            y += actionH + actionGap;
-            total += actionH + actionGap;
-        }
 
-        Module selectedModule = ModulesMenuResolver.moduleById(panel.selected);
-        if (selectedModule != null) {
-            List<Setting> desired = SettingErrorView.withDiagnostics(selectedModule, ModuleSettings.get(selectedModule));
-            if (!panel.selectedSettings.equals(desired)) {
-                panel.selectedSettings.clear();
-                panel.selectedSettings.addAll(desired);
-            }
-        }
-        try (SettingRenderContext.Scope ignored = SettingRenderContext.push(SettingRenderSurface.MODULES, scale)) {
-            for (Setting setting : panel.selectedSettings) {
-                float vis = setting.updateVisibilitySafely();
-                if (!setting.isVisibilityTargetVisibleSafely() && vis <= 0.01f) continue;
+            String title = panel.selectedTitle == null ? "Settings" : panel.selectedTitle;
+            title = LayoutRender2D.fitText(regular, title, 8.0f * scale, panel.w - 18.0f * scale);
 
-                float baseH = setting.getHeightSafely();
-                float h = baseH * vis;
+            LayoutRender2D.drawText(
+                    regular,
+                    title,
+                    pageX + TEXT_LEFT_PADDING * scale,
+                    settingsTop + middle(textHeight(regular, 8.0f * scale), BASE_HEADER_H * scale) - scale,
+                    8.0f * scale,
+                    withAlpha(ModulesMenuStyle.text(), alpha),
+                    false
+            );
 
-                if (h > 0.5f) {
-                    panel.settingHits.add(new ModulesMenuPanel.SettingHit(setting, settingsX, y, settingsW, h));
+            float clipY = settingsTop + BASE_HEADER_H * scale;
+            float clipH = panel.h - BASE_HEADER_H * 2.0f * scale - SEPARATOR_H * scale - 0.5f * scale - 5.0f * scale;
 
-                    if (y + h >= clipY && y <= clipY + clipH) {
-                        float slide = (-baseH + baseH * vis) * 0.5f;
+            boolean clipped = ScissorFunction.pushRaw(settingsX, clipY, settingsW, clipH);
+            try {
+                float y = clipY - panel.settingsSmoothScroll;
+                float total = 0.0f;
 
-                        boolean settingClipped = ScissorFunction.pushRaw(settingsX, y, settingsW, h);
-
-                        try {
-                            setting.renderSafely(settingsX, y + slide, settingsW, mouseX, mouseY);
-                        } finally {
-                            if (settingClipped) ScissorFunction.pop();
+                panel.previewHits.clear();
+                for (var previewAction : ModulesMenuResolver.previewActions(panel.selected)) {
+                    float actionH = 20.0f * scale;
+                    float actionGap = 5.0f * scale;
+                    float hitTop = Math.max(y, clipY);
+                    float hitBottom = Math.min(y + actionH, clipY + clipH);
+                    if (hitBottom > hitTop) {
+                        panel.previewHits.add(new ModulesMenuPanel.PreviewHit(
+                                previewAction.id(), settingsX, hitTop, settingsW, hitBottom - hitTop));
+                    }
+                    if (y + actionH >= clipY && y <= clipY + clipH) {
+                        boolean hovered = inside(mouseX, mouseY, settingsX, y, settingsW, actionH);
+                        float previewHover = panel.hoverAnim(PREVIEW_ACTION_HOVER_KEY + ":" + previewAction.id(), hovered);
+                        int left = withAlpha(mix(ModulesMenuStyle.panelBgGlassDark(), ModulesMenuStyle.rowHover(), previewHover),
+                                alpha * (0.72f + 0.20f * previewHover));
+                        int right = withAlpha(mix(ModulesMenuStyle.panelStroke(), ModulesMenuStyle.categoryFxPrimary(panel.category, 1.0f), previewHover),
+                                alpha * (0.46f + 0.08f * previewHover));
+                        LayoutRender2D.roundedQuad(settingsX, y, settingsW, actionH, 6.0f * scale, left, right, right, left);
+                        LayoutRender2D.roundedStrokeQuad(
+                                settingsX, y, settingsW, actionH, 6.0f * scale, 0.45f * scale,
+                                withAlpha(ModulesMenuStyle.textMuted(), alpha * 0.34f),
+                                withAlpha(ModulesMenuStyle.text(), alpha * 0.18f),
+                                withAlpha(ModulesMenuStyle.text(), alpha * 0.14f),
+                                withAlpha(ModulesMenuStyle.textMuted(), alpha * 0.28f)
+                        );
+                        float icon = 7.0f * scale;
+                        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("combatant:svg/eye", settingsX + 8.0f * scale, y + (actionH - icon) * 0.5f, icon, icon,
+                                SvgRenderOptions.overrideColor(withAlpha(ModulesMenuStyle.text(), alpha))));
+                        String previewLabel = previewAction.label();
+                        float previewSize = 7.2f * scale;
+                        float previewWidth = Math.max(1.0f, settingsW - 28.0f * scale);
+                        String previewKey = panel.selected + ":" + previewAction.id();
+                        boolean labelHover = hovered && inside(mouseX, mouseY, settingsX, clipY, settingsW, clipH);
+                        float marqueeSeconds = -1f;
+                        if (labelHover && LayoutRender2D.textWidth(medium, previewLabel, previewSize) > previewWidth + 0.5f) {
+                            long start = panel.previewMarqueeStarted.computeIfAbsent(previewKey, ignored -> System.nanoTime());
+                            marqueeSeconds = Math.max(0f, (System.nanoTime() - start) * 1e-9f);
+                        } else {
+                            panel.previewMarqueeStarted.remove(previewKey);
                         }
+                        LayoutRender2D.drawMarqueeText(medium, previewLabel,
+                                settingsX + 19.0f * scale,
+                                y + middle(textHeight(medium, previewSize), actionH),
+                                previewSize, previewWidth,
+                                withAlpha(ModulesMenuStyle.text(), alpha),
+                                marqueeSeconds, 24.0f * scale, 16.0f * scale, 11.0f * scale);
+                        if (hovered) SystemCursor.set(SystemCursor.CursorType.HAND);
+                    } else {
+                        panel.previewMarqueeStarted.remove(panel.selected + ":" + previewAction.id());
+                    }
+                    y += actionH + actionGap;
+                    total += actionH + actionGap;
+                }
+
+                Module selectedModule = ModulesMenuResolver.moduleById(panel.selected);
+                if (selectedModule != null) {
+                    List<Setting> desired = SettingErrorView.withDiagnostics(selectedModule, ModuleSettings.get(selectedModule));
+                    if (!panel.selectedSettings.equals(desired)) {
+                        panel.selectedSettings.clear();
+                        panel.selectedSettings.addAll(desired);
                     }
                 }
+                try (SettingRenderContext.Scope ignored = SettingRenderContext.push(SettingRenderSurface.MODULES, scale)) {
+                    total += renderSettingRows(
+                            panel.selectedSettings,
+                            panel.settingHits,
+                            settingsX,
+                            settingsW,
+                            clipY,
+                            clipH,
+                            panel.settingsSmoothScroll,
+                            mouseX,
+                            mouseY,
+                            SAFE_SETTING_RENDERER,
+                            MODULE_SETTING_SCISSOR
+                    );
+                }
 
-                y += h;
-                total += h;
+                panel.maxSettingsScroll = Math.max(0.0f, total - clipH);
+                panel.settingsScroll = ScalarInterpolation.clampIeee(panel.settingsScroll, 0.0f, panel.maxSettingsScroll);
+                panel.settingsSmoothScroll = ScalarInterpolation.lerpClampedNativePrecision(panel.settingsSmoothScroll, panel.settingsScroll, 0.20f);
+                panel.settingsSmoothScroll = ScalarInterpolation.snapWithinIeee(panel.settingsSmoothScroll, panel.settingsScroll, 0.05f);
+            } finally {
+                if (clipped) ScissorFunction.pop();
             }
+
+            renderScrollbar(panel, panel.settingsSmoothScroll, panel.maxSettingsScroll, clipY, clipH, alpha, mouseX, mouseY);
+        } finally {
+            if (pageClip) ScissorFunction.pop();
         }
-
-        panel.maxSettingsScroll = Math.max(0.0f, total - clipH);
-        panel.settingsScroll = ScalarInterpolation.clampIeee(panel.settingsScroll, 0.0f, panel.maxSettingsScroll);
-        panel.settingsSmoothScroll = ScalarInterpolation.lerpClampedNativePrecision(panel.settingsSmoothScroll, panel.settingsScroll, 0.20f);
-        panel.settingsSmoothScroll = ScalarInterpolation.snapWithinIeee(panel.settingsSmoothScroll, panel.settingsScroll, 0.05f);
-
-        } finally { if (clipped) ScissorFunction.pop(); }
-
-        renderScrollbar(panel, panel.settingsSmoothScroll, panel.maxSettingsScroll, clipY, clipH, alpha, mouseX, mouseY);
-        } finally { if (pageClip) ScissorFunction.pop(); }
     }
 
     private void renderSearchGlass(float alphaFactor) {
