@@ -152,6 +152,11 @@ final class TargetCrystalShaderCompileTest {
             assertFalse(block.contains("world_totem_burst.vert"));
             assertTrue(block.contains("withDepthWrite(false)"));
         }
+        for (String block : new String[]{crystalNoDepth, crystalDepth, edgeNoDepth, edgeDepth,
+                haloNoDepth, haloDepth}) {
+            assertFalse(block.contains(".withSampler("), "crystal light uses no added texture");
+            assertFalse(block.contains(".withUniform("), "crystal material adds no shared uniform buffer");
+        }
         assertTrue(crystalNoDepth.contains("NO_DEPTH_TEST"));
         assertTrue(crystalDepth.contains("GEQUAL_DEPTH_TEST"));
         assertTrue(crystalNoDepth.contains("BlendFunctions.ALPHA)"));

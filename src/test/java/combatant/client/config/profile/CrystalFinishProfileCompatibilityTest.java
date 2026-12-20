@@ -102,6 +102,19 @@ final class CrystalFinishProfileCompatibilityTest {
             Path saved = modulesRoot.resolve("visuals").resolve("targetesp.json");
             assertTrue(Files.isRegularFile(saved));
             assertTrue(Files.readString(saved).contains("\"targetEspCrystalFinish\": \"emissive\""));
+
+            ConfigProfileSnapshot legacyFaceted = new ConfigProfileSnapshot(meta.withUpdatedAt(4L),
+                    List.of(new ConfigProfileEntry(OWNER_ID, "TargetESP",
+                            Map.of("targetEspCrystalFinish", "faceted", "targetEspCrystalCount", 5))));
+            ConfigProfileApplier.ApplyResult migrated = ConfigProfileService.INSTANCE.applySnapshot(legacyFaceted);
+            assertEquals(1, migrated.appliedOwners());
+            assertEquals(0, migrated.rejectedValues());
+            assertEquals(0, migrated.preservedIntentValues());
+            assertEquals("FRESNEL", target.getConfigValue("targetEspCrystalFinish").get().toString());
+            assertEquals(5, target.getConfigValue("targetEspCrystalCount").get());
+            ConfigSerializer.flushPending();
+            assertTrue(Files.readString(saved).contains("\"targetEspCrystalFinish\": \"fresnel\""));
+            assertTrue(Files.readString(saved).contains("\"targetEspCrystalCount\": 5"));
         } finally {
             if (source != null) ConfigProfileCatalogs.unregister(source);
             if (target != null) {
