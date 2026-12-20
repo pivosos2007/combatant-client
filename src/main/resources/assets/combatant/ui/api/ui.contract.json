@@ -568,9 +568,7 @@
         "FRACTION",
         "LOGICAL_PX",
         "DEGREES",
-        "NANOMETRES",
-        "ARGB",
-        "VALUE"
+        "NANOMETRES"
       ]
     },
     "vec3": {
@@ -581,9 +579,7 @@
         "FRACTION",
         "LOGICAL_PX",
         "DEGREES",
-        "NANOMETRES",
-        "ARGB",
-        "VALUE"
+        "NANOMETRES"
       ]
     },
     "vec4": {
@@ -594,9 +590,7 @@
         "FRACTION",
         "LOGICAL_PX",
         "DEGREES",
-        "NANOMETRES",
-        "ARGB",
-        "VALUE"
+        "NANOMETRES"
       ]
     }
   },

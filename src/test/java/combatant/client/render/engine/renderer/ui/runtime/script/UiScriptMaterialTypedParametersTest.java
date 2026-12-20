@@ -60,9 +60,8 @@ final class UiScriptMaterialTypedParametersTest {
                 parameters.stream().map(parameter -> parameter.get("kind")).toList());
         var mode = parameters.get(0);
         assertEquals(-2, mode.get("defaultValue"));
-        assertNull(mode.get("range"));
-        assertTrue(mode.containsKey("range"));
-        assertEquals(List.of(-2, 3), mode.get("intRange"));
+        assertEquals(List.of(-2, 3), mode.get("range"));
+        assertFalse(mode.containsKey("intRange"));
         assertEquals("VALUE", mode.get("unit"));
         var offset = parameters.get(1);
         assertEquals(List.of(-8f, 8f), offset.get("defaultValue"));

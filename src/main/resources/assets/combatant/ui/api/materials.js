@@ -7,7 +7,7 @@
 
 // BEGIN GENERATED UI CONTRACT
 // Generated from tools/ui-script-compiler/ui.schema.json; run generateUiApiContract to update.
-const materialUnits = Object.freeze({"float":["SCALAR","FRACTION","LOGICAL_PX","DEGREES","NANOMETRES"],"argb":["ARGB"],"bool":["VALUE"],"int":["SCALAR","FRACTION","LOGICAL_PX","DEGREES","NANOMETRES","VALUE"],"vec2":["SCALAR","FRACTION","LOGICAL_PX","DEGREES","NANOMETRES","ARGB","VALUE"],"vec3":["SCALAR","FRACTION","LOGICAL_PX","DEGREES","NANOMETRES","ARGB","VALUE"],"vec4":["SCALAR","FRACTION","LOGICAL_PX","DEGREES","NANOMETRES","ARGB","VALUE"]});
+const materialUnits = Object.freeze({"float":["SCALAR","FRACTION","LOGICAL_PX","DEGREES","NANOMETRES"],"argb":["ARGB"],"bool":["VALUE"],"int":["SCALAR","FRACTION","LOGICAL_PX","DEGREES","NANOMETRES","VALUE"],"vec2":["SCALAR","FRACTION","LOGICAL_PX","DEGREES","NANOMETRES"],"vec3":["SCALAR","FRACTION","LOGICAL_PX","DEGREES","NANOMETRES"],"vec4":["SCALAR","FRACTION","LOGICAL_PX","DEGREES","NANOMETRES"]});
 const lightingSources = Object.freeze(["NONE","CAPTURED_SCENE","CURRENT_TARGET"]);
 // END GENERATED UI CONTRACT
 

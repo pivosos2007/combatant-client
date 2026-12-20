@@ -62,6 +62,8 @@ const badDefaultLength: UiMaterialParameterMetadata = { name: 'axis', unit: 'SCA
 const badDefaultType: UiMaterialParameterMetadata = { name: 'axis', unit: 'SCALAR', kind: 'vec3', defaultValue: [0, '1', 1], range: [0, 1] };
 // @ts-expect-error int parameter unit must be an admitted unit
 const badIntUnit: UiMaterialParameterMetadata = { name: 'mode', unit: 'ARGB', kind: 'int', defaultValue: 0, range: [-2, 3] };
+// @ts-expect-error vector components require a numeric unit
+const badVectorUnit: UiMaterialParameterMetadata = { name: 'axis', unit: 'ARGB', kind: 'vec3', defaultValue: [0, 0, 0], range: [0, 1] };
 // @ts-expect-error vector range is a two-component interval, not a per-component tuple
 const badRange: UiMaterialParameterMetadata = { name: 'axis', unit: 'SCALAR', kind: 'vec3', defaultValue: [0, 0, 0], range: [0, 1, 1] };
 // @ts-expect-error metadata is immutable, including nested default tuples
@@ -74,4 +76,4 @@ const badResolved: number = resolved.axis;
 family.overrides({ tint: 'red' });
 void [mode, axis, offset, bounds, tint, enabled, vec3Value, vec2Value, vec4Value, intValue,
   intParameter, vec2Parameter, vec3Parameter, vec4Parameter,
-  badDefaultLength, badDefaultType, badIntUnit, badRange, badResolved];
+  badDefaultLength, badDefaultType, badIntUnit, badVectorUnit, badRange, badResolved];

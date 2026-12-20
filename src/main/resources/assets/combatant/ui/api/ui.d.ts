@@ -377,9 +377,9 @@ export type UiMaterialParameterMetadata = Readonly<{
   | { kind: "argb"; unit: "ARGB"; defaultValue: number; range: null }
   | { kind: "bool"; unit: "VALUE"; defaultValue: boolean; range: null }
   | { kind: "int"; unit: "SCALAR" | "FRACTION" | "LOGICAL_PX" | "DEGREES" | "NANOMETRES" | "VALUE"; defaultValue: number; range: readonly [number, number] | null }
-  | { kind: "vec2"; unit: "SCALAR" | "FRACTION" | "LOGICAL_PX" | "DEGREES" | "NANOMETRES" | "ARGB" | "VALUE"; defaultValue: readonly [number, number]; range: readonly [number, number] | null }
-  | { kind: "vec3"; unit: "SCALAR" | "FRACTION" | "LOGICAL_PX" | "DEGREES" | "NANOMETRES" | "ARGB" | "VALUE"; defaultValue: readonly [number, number, number]; range: readonly [number, number] | null }
-  | { kind: "vec4"; unit: "SCALAR" | "FRACTION" | "LOGICAL_PX" | "DEGREES" | "NANOMETRES" | "ARGB" | "VALUE"; defaultValue: readonly [number, number, number, number]; range: readonly [number, number] | null }
+  | { kind: "vec2"; unit: "SCALAR" | "FRACTION" | "LOGICAL_PX" | "DEGREES" | "NANOMETRES"; defaultValue: readonly [number, number]; range: readonly [number, number] | null }
+  | { kind: "vec3"; unit: "SCALAR" | "FRACTION" | "LOGICAL_PX" | "DEGREES" | "NANOMETRES"; defaultValue: readonly [number, number, number]; range: readonly [number, number] | null }
+  | { kind: "vec4"; unit: "SCALAR" | "FRACTION" | "LOGICAL_PX" | "DEGREES" | "NANOMETRES"; defaultValue: readonly [number, number, number, number]; range: readonly [number, number] | null }
 )>;
 export type UiMaterialMetadata = Readonly<{
   id: string;

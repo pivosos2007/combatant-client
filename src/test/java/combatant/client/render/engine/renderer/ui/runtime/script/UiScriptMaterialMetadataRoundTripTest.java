@@ -59,12 +59,7 @@ class UiScriptMaterialMetadataRoundTripTest {
         }
         var contract = JsonParser.parseString(UiAuthoringContract.rawJson()).getAsJsonObject();
         var kinds = contract.getAsJsonObject("materialParameterKinds");
-        // A1 and A2 may land separately; a published kind must match natively, and once any new
-        // kind is published the paired contract must include the complete shared matrix.
-        assertTrue(expected.keySet().containsAll(kinds.keySet()));
-        boolean publishesNewKinds = kinds.keySet().stream()
-                .anyMatch(kind -> !Set.of("float", "argb", "bool").contains(kind));
-        if (publishesNewKinds) assertEquals(expected.keySet(), kinds.keySet());
+        assertEquals(expected.keySet(), kinds.keySet());
         for (String kind : kinds.keySet()) {
             Set<String> units = new HashSet<>();
             for (var unit : kinds.getAsJsonObject(kind).getAsJsonArray("units")) {

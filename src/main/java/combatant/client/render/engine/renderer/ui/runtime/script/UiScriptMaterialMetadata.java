@@ -33,12 +33,13 @@ public final class UiScriptMaterialMetadata {
             record.put("unit", parameter.unit().name());
             record.put("kind", kind);
             record.put("defaultValue", defaultValue);
-            var range = parameter.range();
-            record.put("range", range == null ? null : List.of(range.min(), range.max()));
             if ("int".equals(kind)) {
                 var intRange = parameter.intRange();
                 if (intRange == null) throw new IllegalArgumentException("Missing material integer range: " + parameter.name());
-                record.put("intRange", List.of(intRange.min(), intRange.max()));
+                record.put("range", List.of(intRange.min(), intRange.max()));
+            } else {
+                var range = parameter.range();
+                record.put("range", range == null ? null : List.of(range.min(), range.max()));
             }
             // Null denotes an unbounded native schema; Map.copyOf does not admit null.
             parameters.add(Collections.unmodifiableMap(record));

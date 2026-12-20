@@ -143,11 +143,11 @@ for (const kind of ['vec2', 'vec3', 'vec4']) {
   ] });
   assert.deepEqual(valid.overrides({ value: entries }).value, entries.map(Math.fround));
 }
-for (const unit of ['SCALAR', 'FRACTION', 'LOGICAL_PX', 'DEGREES', 'NANOMETRES', 'ARGB', 'VALUE']) {
+for (const unit of ['SCALAR', 'FRACTION', 'LOGICAL_PX', 'DEGREES', 'NANOMETRES']) {
   const valid = clone(); valid.parameters[1].unit = unit;
   assert.equal(materials.define(valid).metadata.parameters[1].unit, unit);
 }
-for (const unit of ['METRES', 'scalar', '', null]) {
+for (const unit of ['ARGB', 'VALUE', 'METRES', 'scalar', '', null]) {
   const invalid = clone(); invalid.parameters[1].unit = unit;
   assert.throws(() => materials.define(invalid));
 }
