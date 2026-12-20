@@ -7,15 +7,14 @@
 
 package combatant.client.render.compat;
 
+import combatant.client.compat.OptionalMod;
 import dev.tr7zw.entityculling.access.Cullable;
-import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.world.entity.Entity;
 
 public enum EntityCullingCompat {
     ;
 
-    private static final boolean ENTITY_CULLING_LOADED =
-            FabricLoader.getInstance().isModLoaded("entityculling");
+    private static final boolean ENTITY_CULLING_LOADED = OptionalMod.ENTITY_CULLING.isLoaded();
 
     public static void forceVisibleForShaderEsp(Entity entity) {
         if (entity == null || !ENTITY_CULLING_LOADED) {

@@ -23,7 +23,7 @@ import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.features.theme.Themes;
-import net.fabricmc.loader.api.FabricLoader;
+import combatant.client.compat.OptionalMod;
 import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.CombatantWorldMatrices;
@@ -220,11 +220,11 @@ public class ReimaginedVisual extends Module implements PostProcessPass, PostPro
     @SettingId("wind_gusts") private final BooleanValue windGusts = windCompatibility(new BooleanValue("wind_gusts", true).visibleWhen(vegetationWind::get));
 
     private <V extends ConfigValue<?>> V windCompatibility(V value) {
-        value.unavailableWhen(() -> IrisRuntime.isModLoaded() || !FabricLoader.getInstance().isModLoaded("sodium"),
+        value.unavailableWhen(() -> IrisRuntime.isModLoaded() || !OptionalMod.SODIUM.isLoaded(),
                 VEGETATION_WIND_REQUIRES_SODIUM);
         return value;
     }
-    public boolean isVegetationWindEnabled() { return isEnabled() && vegetationWind.get() && !IrisRuntime.isModLoaded() && FabricLoader.getInstance().isModLoaded("sodium"); }
+    public boolean isVegetationWindEnabled() { return isEnabled() && vegetationWind.get() && !IrisRuntime.isModLoaded() && OptionalMod.SODIUM.isLoaded(); }
     public float windGrassStrength() { return windGrass.get(); }
     public float windLeavesStrength() { return windLeaves.get(); }
     public float windSpeed() { return windSpeed.get(); }

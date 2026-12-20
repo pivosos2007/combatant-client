@@ -7,38 +7,27 @@
 
 package combatant.client.render.engine.compat.immediatelyfast;
 
-import net.fabricmc.loader.api.FabricLoader;
-import net.fabricmc.loader.api.ModContainer;
-import combatant.client.util.logging.DebugLog;
+import combatant.client.compat.OptionalMod;
 
 public enum ImmediatelyFastRuntime {
     ;
-    private static final String MOD_ID = "immediatelyfast";
-    private static volatile boolean loggedConfigFailure;
 
     public static ImmediatelyFastRuntimeSnapshot snapshot() {
-        FabricLoader loader = FabricLoader.getInstance();
-        if (!loader.isModLoaded(MOD_ID)) {
+        if (!OptionalMod.IMMEDIATELY_FAST.isLoaded()) {
             return ImmediatelyFastRuntimeSnapshot.UNLOADED;
         }
 
-        String version = loader.getModContainer(MOD_ID)
-                .map(ImmediatelyFastRuntime::versionOf)
-                .orElse("");
-
+        String version = OptionalMod.IMMEDIATELY_FAST.version();
         try {
             return ImmediatelyFastBridge.snapshot(version);
         } catch (LinkageError | RuntimeException t) {
-            if (!loggedConfigFailure) {
-                loggedConfigFailure = true;
-                DebugLog.warn("[ImmediatelyFastCompat] Runtime probe failed: " + t);
-            }
+            OptionalMod.IMMEDIATELY_FAST.reportFailureOnce("runtime probe", t);
             return ImmediatelyFastBridge.defaults(version, t.getClass().getSimpleName());
         }
     }
 
     public static boolean isModLoaded() {
-        return FabricLoader.getInstance().isModLoaded(MOD_ID);
+        return OptionalMod.IMMEDIATELY_FAST.isLoaded();
     }
 
     public static boolean framebufferPassesModified() {
@@ -55,9 +44,5 @@ public enum ImmediatelyFastRuntime {
 
     public static boolean transientBufferHandlingModified() {
         return snapshot().transientBufferHandlingModified();
-    }
-
-    private static String versionOf(ModContainer mod) {
-        return mod.getMetadata().getVersion().getFriendlyString();
     }
 }

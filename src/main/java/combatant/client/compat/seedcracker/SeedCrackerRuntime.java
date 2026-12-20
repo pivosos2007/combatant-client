@@ -14,7 +14,7 @@ import combatant.client.features.gui.chat.actions.MessageActionRegistry;
 import combatant.client.util.combat.protocol.ProtocolUtil;
 import combatant.client.util.logging.DebugLog;
 import combatant.client.runtime.RuntimeGate;
-import net.fabricmc.loader.api.FabricLoader;
+import combatant.client.compat.OptionalMod;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.ChunkPos;
@@ -24,7 +24,7 @@ import java.util.Map;
 import java.util.Set;
 
 public final class SeedCrackerRuntime {
-    private static final boolean PRESENT = FabricLoader.getInstance().isModLoaded("seedcrackerx");
+    private static final boolean PRESENT = OptionalMod.SEEDCRACKER_X.isLoaded();
     private static final String ACTION_TYPE = "combatant:seedoffer";
     private static final String ACTION_OWNER = "combatant.seed";
     private static MessageActionRegistry.Registration registration;

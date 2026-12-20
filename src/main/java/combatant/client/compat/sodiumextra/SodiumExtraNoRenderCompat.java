@@ -7,9 +7,9 @@
 
 package combatant.client.compat.sodiumextra;
 
+import combatant.client.compat.OptionalMod;
 import combatant.client.config.values.OptionGroupValue;
 import combatant.client.util.logging.DebugLog;
-import net.fabricmc.loader.api.FabricLoader;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -31,15 +31,16 @@ import java.util.Map;
  * continues using its own hooks; Sodium Extra simply stops being synchronized.</p>
  */
 public final class SodiumExtraNoRenderCompat {
-    private static final String MOD_ID = "sodium-extra";
     private static final String CLIENT_CLASS =
             "me/flashyreese/mods/sodiumextra/client/SodiumExtraClientMod.class";
     private static final String OPTIONS_CLASS =
             "me/flashyreese/mods/sodiumextra/client/config/SodiumExtraGameOptions.class";
 
-    private static final boolean LOADED = FabricLoader.getInstance().isModLoaded(MOD_ID);
-    private static final String VERSION = resolveVersion();
-    private static final boolean COMPATIBLE_CONTRACT = LOADED && hasResource(CLIENT_CLASS) && hasResource(OPTIONS_CLASS);
+    private static final boolean LOADED = OptionalMod.SODIUM_EXTRA.isLoaded();
+    private static final String VERSION = OptionalMod.SODIUM_EXTRA.versionOr("<not loaded>");
+    private static final boolean COMPATIBLE_CONTRACT = LOADED
+            && OptionalMod.SODIUM_EXTRA.providesResource(CLIENT_CLASS)
+            && OptionalMod.SODIUM_EXTRA.providesResource(OPTIONS_CLASS);
     private static volatile boolean bridgeResolved;
     private static volatile Bridge bridge;
 
@@ -113,17 +114,6 @@ public final class SodiumExtraNoRenderCompat {
             }
             return bridge;
         }
-    }
-
-    private static boolean hasResource(String path) {
-        return SodiumExtraNoRenderCompat.class.getClassLoader().getResource(path) != null;
-    }
-
-    private static String resolveVersion() {
-        return FabricLoader.getInstance()
-                .getModContainer(MOD_ID)
-                .map(container -> container.getMetadata().getVersion().getFriendlyString())
-                .orElse("<not loaded>");
     }
 
     private static Map<String, Boolean> hiddenSnapshot(OptionGroupValue group) {

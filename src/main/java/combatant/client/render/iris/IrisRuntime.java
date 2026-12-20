@@ -10,14 +10,14 @@ package combatant.client.render.iris;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.blaze3d.vertex.PoseStack;
-import net.fabricmc.loader.api.FabricLoader;
+import combatant.client.compat.OptionalMod;
 import net.minecraft.client.renderer.SubmitNodeStorage;
 import net.minecraft.world.item.ItemStack;
 import combatant.client.util.logging.DebugLog;
 
 public enum IrisRuntime {
     ;
-    private static final boolean MOD_LOADED = FabricLoader.getInstance().isModLoaded("iris");
+    private static final boolean MOD_LOADED = OptionalMod.IRIS.isLoaded();
     private static final IrisIntegrationEpochTracker INTEGRATION_EPOCH = new IrisIntegrationEpochTracker();
     private static volatile boolean loggedApiFailure;
 

@@ -16,7 +16,7 @@ import combatant.client.features.command.CommandContext;
 import combatant.client.features.command.CommandInfo;
 import combatant.client.features.command.CommandOutput;
 import combatant.client.features.command.CommandSuggestions;
-import net.fabricmc.loader.api.FabricLoader;
+import combatant.client.compat.OptionalMod;
 
 import java.util.List;
 import java.util.Locale;
@@ -155,7 +155,6 @@ public final class XaeroWaypointCommand implements ClientCommand {
     }
 
     private static boolean isXaeroInstalled() {
-        FabricLoader loader = FabricLoader.getInstance();
-        return loader.isModLoaded("xaerominimap") || loader.isModLoaded("xaeroworldmap");
+        return OptionalMod.XAERO_MINIMAP.isLoaded() || OptionalMod.XAERO_WORLDMAP.isLoaded();
     }
 }

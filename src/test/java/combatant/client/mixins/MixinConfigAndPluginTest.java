@@ -148,6 +148,10 @@ final class MixinConfigAndPluginTest {
         assertFalse(CombatantMixinPlugin.shouldApplyMixin(
                 "combatant.client.mixins.sodium.DevDeferredSodiumShaderChunkRendererMixin",
                 mod -> "sodium".equals(mod) || "iris".equals(mod)));
+        assertFalse(CombatantMixinPlugin.shouldApplyMixin(
+                "combatant.client.mixins.sodium.SodiumFutureMixin", mod -> false));
+        assertTrue(CombatantMixinPlugin.shouldApplyMixin(
+                "combatant.client.mixins.sodium.SodiumFutureMixin", "sodium"::equals));
     }
 
     @Test
