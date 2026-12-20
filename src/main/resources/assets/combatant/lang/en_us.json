@@ -31,6 +31,7 @@
   "clickgui.settings.config.assignments.unsaved_remove": "Removal — not saved",
   "clickgui.settings.config.assignments.unchanged": "No changes",
   "clickgui.settings.config.assignments.remove_confirm": "Apply",
+  "clickgui.settings.config.assignments.discard_hint": "Discard unsaved changes",
   "setting.playermodel.texture_resolution": "Relative texture quality",
   "setting.playermodel.texture_filtering": "Texture filtering",
   "setting.playermodel.texture_filtering.option.Nearest": "Nearest",

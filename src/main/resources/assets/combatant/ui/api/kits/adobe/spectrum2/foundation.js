@@ -32,10 +32,12 @@ export class SpectrumFoundation {
     return ui.roundedRect({key,x,y,w,h,radius,fill,stroke,strokeWidth,interactive:false,...extra});
   }
   static text(key,value,x,y,w,h,opts={}) {
-    const sz=ui.num(opts.size,16);
+    const sz=ui.num(opts.size,16), textStyle=opts.wrap
+      ? {whiteSpace:'normal',overflowWrap:'break-word',maxLines:ui.num(opts.maxLines,3)}
+      : opts.ellipsis ? {whiteSpace:'nowrap',textOverflow:'ellipsis',maxLines:1} : null;
     return ui.text({key,text:String(value??''),color:opts.color||SpectrumFoundation.dark.text,
       verticalAlign:opts.wrap?'top':'center',interactive:false,
-      ...(opts.wrap?{style:ui.style({whiteSpace:'normal',overflowWrap:'break-word',maxLines:ui.num(opts.maxLines,3)})}:{}),
+      ...(textStyle?{style:ui.style(textStyle)}:{}),
       ...(opts.colorReactive?{colorReactive:opts.colorReactive,stateSource:'parent'}:{}),
       class:ui.abs(x,y,w,h,`font-${opts.strong?'SourceSans3-semibold':'SourceSans3'} font-size-${ui.fmt(sz)} line-height-${ui.fmt(sz+6)} text-align-${opts.align||'left'}`)});
   }

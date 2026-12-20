@@ -24,7 +24,7 @@ export class SpectrumTextField {
         Math.max(0,start),8,Math.max(0,Math.min(viewW,end)-Math.max(0,start)),fieldH-16,2,
         SpectrumFoundation.withOpacity(p.accent,.33))]:[]),
       SpectrumFoundation.text(`${key}:value`,value||props.placeholder||'',-scroll,0,viewW+scroll,fieldH,
-        {size:fontSize,color:disabled?p.disabled:value?p.text:p.muted}),
+        {size:fontSize,color:disabled?p.disabled:value?p.text:p.muted,ellipsis:true}),
       ...(focused && end<=start?[SpectrumFoundation.rect(`${key}:caret`,
         Math.max(0,Math.min(viewW-2,ui.num(props.caretOffset,0)-scroll)),10,1.5,fieldH-20,0,p.text)]:[])
     ];

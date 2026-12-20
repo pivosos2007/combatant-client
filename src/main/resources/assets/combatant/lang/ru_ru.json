@@ -31,6 +31,7 @@
   "clickgui.settings.config.assignments.unsaved_remove": "Удаление — не сохранено",
   "clickgui.settings.config.assignments.unchanged": "Изменений нет",
   "clickgui.settings.config.assignments.remove_confirm": "Применить",
+  "clickgui.settings.config.assignments.discard_hint": "Отменить несохранённые изменения",
   "setting.playermodel.texture_resolution": "Качество текстуры от оригинала",
   "setting.playermodel.texture_filtering": "Фильтрация текстур",
   "setting.playermodel.texture_filtering.option.Nearest": "Ближайший пиксель",
