@@ -116,6 +116,10 @@ public final class UiDrawContext {
         try {
             if (component.transform().active()) warp = RenderWarpStack.push(component.transform());
             opacity *= component.opacity();
+            if (combatant.client.render.engine.renderer.ui.OrderedUiBatcher.emptyClipAtRecording()) {
+                combatant.client.render.engine.core.CombatantRenderSystem.ui().frameCost().recordEmptyClipSkip();
+                return;
+            }
             auto = owner.beginAutoBatch();
             component.encode(this);
         } finally {

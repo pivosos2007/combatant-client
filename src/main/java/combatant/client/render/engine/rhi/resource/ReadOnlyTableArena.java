@@ -86,6 +86,22 @@ public final class ReadOnlyTableArena implements AutoCloseable {
     private long peakReservedGpuBytes;
     private long storageUploadedBytes;
     private long sampledUploadedBytes;
+    private static volatile Runnable uploadObserver;
+
+    /** Installs a frame-scoped observer for completed new table uploads; cache hits are excluded. */
+    public static void setUploadObserver(Runnable observer) {
+        uploadObserver = observer;
+    }
+
+    private static void notifyUpload() {
+        Runnable observer = uploadObserver;
+        if (observer == null) return;
+        try {
+            observer.run();
+        } catch (RuntimeException | Error ignored) {
+            // Diagnostics must never change upload behavior.
+        }
+    }
 
     /**
      * Serializes an immutable source into a borrowed native little-endian word buffer.
@@ -279,6 +295,7 @@ public final class ReadOnlyTableArena implements AutoCloseable {
                 page.storage.upload(source.duplicate(), offset);
                 page.payloadBytes += bytes;
                 storageUploadedBytes += bytes;
+                notifyUpload();
                 return new Slice(this, page, epoch, offset, bytes / 4);
             }
         }
@@ -295,6 +312,7 @@ public final class ReadOnlyTableArena implements AutoCloseable {
         uploadTexture(page, row, words, source.duplicate());
         page.payloadBytes += bytes;
         sampledUploadedBytes += bytes;
+        notifyUpload();
         return new Slice(this, page, epoch, (long) row * page.width, words);
     }
 

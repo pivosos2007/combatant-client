@@ -325,6 +325,7 @@ public enum CombatantRenderSystem {
             activeRhi.beginFrame(frameId);
             UNIFORMS.beginFrame(frameId);
             TextRenderSystem.beginFrame();
+            UI.frameCost().beginFrame(frameId);
             sodiumFrame = SODIUM.beginFrame();
             frameOpen = true;
             submissionEnded = false;

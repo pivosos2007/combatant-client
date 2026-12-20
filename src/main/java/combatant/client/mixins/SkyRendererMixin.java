@@ -23,9 +23,12 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import combatant.client.render.engine.hdr.HdrScene;
 import combatant.client.render.engine.msaa.MsaaWorldTarget;
 import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.visuals.NoRender;
+import combatant.client.render.iris.IrisRuntime;
+import combatant.client.render.sky.SkyRenderPolicy;
 
 @Mixin(SkyRenderer.class)
 public abstract class SkyRendererMixin {
@@ -43,7 +46,15 @@ public abstract class SkyRendererMixin {
     )
     private RenderTarget combatant$currentWorldTarget(SkyRenderer instance) {
         RenderTarget msaa = MsaaWorldTarget.getFramebufferOverride();
-        return msaa != null ? msaa : renderTarget;
+        return switch (SkyRenderPolicy.vanillaSkyTargetRoute(msaa != null, HdrScene.active(),
+                IrisRuntime.isModLoaded())) {
+            case MSAA_OVERRIDE -> msaa;
+            case HDR_SCENE -> {
+                RenderTarget scene = HdrScene.target();
+                yield scene != null ? scene : renderTarget;
+            }
+            case STORED -> renderTarget;
+        };
     }
 
 @Unique

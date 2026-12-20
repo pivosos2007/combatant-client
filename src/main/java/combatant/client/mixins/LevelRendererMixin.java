@@ -59,6 +59,7 @@ import combatant.client.render.engine.msaa.MsaaWorldTarget;
 import combatant.client.render.engine.world.VanillaBeforeTranslucentPass;
 import combatant.client.render.iris.IrisRuntime;
 import combatant.client.render.sky.CustomSkyboxRenderer;
+import combatant.client.render.sky.SkyRenderPolicy;
 import net.minecraft.client.CloudStatus;
 import net.minecraft.client.renderer.CloudRenderer;
 import net.minecraft.client.renderer.oit.OitStage;
@@ -122,12 +123,9 @@ public abstract class LevelRendererMixin {
 
     @Unique
     private static boolean shouldSkipSky(net.minecraft.client.renderer.state.level.CameraRenderState cameraRenderState) {
-        FogType submersion = cameraRenderState.fogType;
-        if (submersion == FogType.POWDER_SNOW || submersion == FogType.LAVA) {
-            return true;
-        }
-        return cameraRenderState.entityRenderState != null
-                && cameraRenderState.entityRenderState.doesMobEffectBlockSky;
+        return SkyRenderPolicy.shouldSkipSky(cameraRenderState.fogType,
+                cameraRenderState.entityRenderState != null
+                        && cameraRenderState.entityRenderState.doesMobEffectBlockSky);
     }
 
     @Inject(method = "render", at = @At("HEAD"))

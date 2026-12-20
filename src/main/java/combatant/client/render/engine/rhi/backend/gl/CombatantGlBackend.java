@@ -30,6 +30,8 @@ import combatant.client.render.engine.rhi.resource.RenderResourceManager;
 import combatant.client.render.engine.rhi.upload.RhiTeardownBarrier;
 import combatant.client.render.engine.rhi.shader.AdvancedShaderBackend;
 import combatant.client.render.engine.rhi.shader.PatchDrawCommand;
+import combatant.client.render.engine.rhi.scissor.GlobalScissorState;
+import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
 import combatant.client.render.engine.rhi.state.PipelineStateBackend;
 import combatant.client.render.engine.rhi.upload.Blaze3dDynamicMeshBackend;
 import combatant.client.render.engine.rhi.upload.Blaze3dPersistentMeshBackend;
@@ -290,10 +292,23 @@ public final class CombatantGlBackend implements CombatantRhi {
                 if (pushMv) RenderSystem.getModelViewStack().pushMatrix();
                 if (command.transform != null) RenderSystem.getModelViewStack().mul(command.transform);
 
-                BindingCounts emitted = bindDrawState(pass, command, bindPipeline, bindings);
-                stats.pipelineUse(command.pipeline, command.pipelineSpec, emitted.uniforms(), emitted.samplers(), bindPipeline);
-                command.mesh.drawIndexed(pass, command.label, command.instanceCount);
-                stats.drawCall();
+                NativeDrawScissor clip = commandScissor(command);
+                if (clip == null) {
+                    BindingCounts emitted = bindDrawState(pass, command, bindPipeline, bindings);
+                    stats.pipelineUse(command.pipeline, command.pipelineSpec, emitted.uniforms(), emitted.samplers(), bindPipeline);
+                    command.mesh.drawIndexed(pass, command.label, command.instanceCount);
+                    stats.drawCall();
+                } else if (!clip.empty()) {
+                    applyCommandScissor(pass, clip, command);
+                    try {
+                        BindingCounts emitted = bindDrawState(pass, command, bindPipeline, bindings);
+                        stats.pipelineUse(command.pipeline, command.pipelineSpec, emitted.uniforms(), emitted.samplers(), bindPipeline);
+                        command.mesh.drawIndexed(pass, command.label, command.instanceCount);
+                        stats.drawCall();
+                    } finally {
+                        restorePassScissor(pass, command);
+                    }
+                }
             } finally {
                 RenderState.lineWidth = previousLineWidth;
                 if (pushMv) RenderSystem.getModelViewStack().popMatrix();
@@ -316,6 +331,10 @@ public final class CombatantGlBackend implements CombatantRhi {
                 RenderState.lineWidth = first.lineWidth > 0.0f ? first.lineWidth : previousLineWidth;
                 if (pushMv) RenderSystem.getModelViewStack().pushMatrix();
                 if (first.transform != null) RenderSystem.getModelViewStack().mul(first.transform);
+                NativeDrawScissor clip = commandScissor(first);
+                if (clip != null && clip.empty()) return;
+                if (clip != null) applyCommandScissor(pass, clip, first);
+                try {
                 BindingCounts emitted = bindDrawState(pass, first, bindPipeline, bindings);
 
                 int drawCount = end - start;
@@ -338,6 +357,9 @@ public final class CombatantGlBackend implements CombatantRhi {
                     stats.pipelineUse(command.pipeline, command.pipelineSpec, 0, 0, false);
                 }
                 stats.multiDrawCall(drawCount);
+                } finally {
+                    if (clip != null) restorePassScissor(pass, first);
+                }
             } finally {
                 RenderState.lineWidth = previousLineWidth;
                 if (pushMv) RenderSystem.getModelViewStack().popMatrix();
@@ -403,6 +425,23 @@ public final class CombatantGlBackend implements CombatantRhi {
         return new BindingCounts(uniformBinds, samplerBinds);
     }
 
+    private static NativeDrawScissor commandScissor(RhiDrawCommand command) {
+        return command == null || command.scissor == null ? null
+                : command.scissor.intersectTarget(command.colorAttachment.getWidth(0), command.colorAttachment.getHeight(0));
+    }
+
+    private static void applyCommandScissor(RenderPass pass, NativeDrawScissor clip, RhiDrawCommand command) {
+        pass.enableScissor(clip.x(), clip.glY(command.colorAttachment.getHeight(0)), clip.width(), clip.height());
+    }
+
+    private static void restorePassScissor(RenderPass pass, RhiDrawCommand command) {
+        int width = command.colorAttachment.getWidth(0);
+        int height = command.colorAttachment.getHeight(0);
+        if (!GlobalScissorState.applyTo(pass, new RenderPass.RenderArea(0, 0, width, height))) {
+            pass.disableScissor();
+        }
+    }
+
     private static boolean multiDrawCandidate(RhiDrawCommand command) {
         return drawable(command)
                 && command.instanceCount == 1
@@ -417,6 +456,7 @@ public final class CombatantGlBackend implements CombatantRhi {
                 && first.mesh.indexType() == next.mesh.indexType()
                 && Float.compare(first.lineWidth, next.lineWidth) == 0
                 && java.util.Objects.equals(first.transform, next.transform)
+                && java.util.Objects.equals(first.scissor, next.scissor)
                 && first.uniforms.equals(next.uniforms)
                 && first.samplers.equals(next.samplers);
     }

@@ -17,6 +17,7 @@ import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.TextureStorage;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.CombatantWorldMatrices;
+import combatant.client.render.engine.hdr.SceneColor;
 import combatant.client.render.engine.pipeline.world.EnvironmentPipelines;
 import combatant.client.render.engine.renderer.FullScreenRenderer;
 import combatant.client.render.engine.renderer.MeshRenderer;
@@ -38,7 +39,9 @@ public enum CustomSkyboxRenderer {
         ReimaginedVisual visual = Modules.get(ReimaginedVisual.class);
         if (camera == null || camera.viewRotationMatrix == null || camera.projectionMatrix == null
                 || sky == null || fog == null || framebuffer == null || visual == null
-                || !visual.isShaderSkyboxEnabled() || IrisRuntime.isModLoaded()) {
+                || !SkyRenderPolicy.shouldRenderCustomSky(camera.fogType,
+                        camera.entityRenderState != null && camera.entityRenderState.doesMobEffectBlockSky,
+                        sky.skybox, IrisRuntime.isModLoaded(), visual.isShaderSkyboxEnabled())) {
             return;
         }
 
@@ -83,6 +86,20 @@ public enum CustomSkyboxRenderer {
             }
             ReimaginedVisual.SkyboxMode mode = visual.skyboxMode();
             boolean blackHole = mode == ReimaginedVisual.SkyboxMode.BLACK_HOLE;
+            float mediumAttenuation = SkyRenderPolicy.waterSkyAttenuation(camera.fogType,
+                    camera.fogData != null ? camera.fogData.skyEnd : Float.NaN);
+            float mediumRed;
+            float mediumGreen;
+            float mediumBlue;
+            if (camera.fogData != null && camera.fogData.color != null) {
+                mediumRed = SceneColor.srgbToLinear(camera.fogData.color.x);
+                mediumGreen = SceneColor.srgbToLinear(camera.fogData.color.y);
+                mediumBlue = SceneColor.srgbToLinear(camera.fogData.color.z);
+            } else {
+                mediumRed = SceneColor.srgbToLinear(sky.skyColor.x());
+                mediumGreen = SceneColor.srgbToLinear(sky.skyColor.y());
+                mediumBlue = SceneColor.srgbToLinear(sky.skyColor.z());
+            }
             SkyboxShaderUniforms.update(
                     new Matrix4f(projection).invert(), new Matrix4f(view).invert(),
                     sky.skyColor.x(), sky.skyColor.y(), sky.skyColor.z(),
@@ -99,7 +116,8 @@ public enum CustomSkyboxRenderer {
                     visual.dreamCloudDensity(), visual.dreamSkyPalette(), thunder,
                     visual.isDreamAuroraEnabled() ? visual.dreamAuroraIntensity() : 0f,
                     visual.dreamAuroraSpeed(), mode.ordinal(), visual.ambienceSkyBrightness(),
-                    visual.ambienceSkyTintMode(), visual.ambienceSkyPrimary(), visual.ambienceSkySecondary());
+                    visual.ambienceSkyTintMode(), visual.ambienceSkyPrimary(), visual.ambienceSkySecondary(),
+                    mediumAttenuation, mediumRed, mediumGreen, mediumBlue);
             boolean hdrWorld = framebuffer.getColorTextureView().texture().getFormat()
                     == combatant.client.render.engine.hdr.SceneColor.FORMAT;
             if (blackHole) {

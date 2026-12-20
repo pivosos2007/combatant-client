@@ -42,6 +42,10 @@ public final class UiRenderDescriptor {
                 ? analyticClipPipeline : pipeline;
     }
 
+    public RenderPipeline pipelineFor(boolean analyticClip) {
+        return analyticClip && analyticClipPipeline != null ? analyticClipPipeline : pipeline;
+    }
+
     public boolean supportsAnalyticClip() { return analyticClipPipeline != null; }
     public boolean requiresMaterialScene() { return (requirements & SCENE) != 0; }
     public boolean usesMaterialTexture() { return (requirements & MATERIAL_TEXTURE) != 0; }
