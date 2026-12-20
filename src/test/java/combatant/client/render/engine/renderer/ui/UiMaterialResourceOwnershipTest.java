@@ -8,6 +8,7 @@
 package combatant.client.render.engine.renderer.ui;
 
 import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.commands.GpuFence;
 import com.mojang.renderpearl.api.textures.AddressMode;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
@@ -23,7 +24,9 @@ import combatant.client.render.engine.renderer.ui.runtime.render.UiScopedAssetTe
 import combatant.client.render.engine.rhi.CombatantRhi;
 import combatant.client.render.engine.rhi.resource.RenderResourceManager;
 import combatant.client.render.engine.rhi.shader.SampledTextureBinding;
+import combatant.client.render.engine.rhi.upload.Blaze3dFrameFence;
 import combatant.client.render.engine.shader.UiShaderMaterialContract;
+import combatant.client.render.engine.ui.effect.UiCompositeSpec;
 import combatant.client.render.engine.ui.material.UiMaterialContract;
 import combatant.client.render.engine.ui.material.UiMaterialTextureInput;
 import combatant.client.render.engine.ui.material.UiShaderMaterialSpec;
@@ -36,6 +39,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalDouble;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -55,15 +59,15 @@ final class UiMaterialResourceOwnershipTest {
              var owner = new OwnerScope(getClass(), OwnerScope.Lifetime.DOCUMENT, () -> true);
              var nextOwner = new OwnerScope(getClass(), OwnerScope.Lifetime.DOCUMENT, () -> true)) {
             var registration = registry.registerScoped("test", UiAssetKind.TEXTURE, owner, provider);
-            var retained = retained(registry);
+            var retained = retained(registry, 1);
             var access = new UiScopedAssetTextureAccess(registry);
             var bound = resolve(retained, registry, access);
             assertNotNull(bound);
             assertTrue(bound.texturesBound());
             assertEquals(registration.generation(), bound.textures().getFirst().expected().generation());
 
-            var color = new TestView(new TestTexture(GpuFormat.RGBA8_UNORM, 320, 180), 0, 1);
-            var replay = new TestView(new TestTexture(GpuFormat.RGBA8_UNORM, 320, 180), 0, 1);
+            var color = view(GpuFormat.RGBA8_UNORM, 320, 180);
+            var replay = view(GpuFormat.RGBA8_UNORM, 320, 180);
             var rhi = backend(resources);
             var published = new ArrayList<SampledTextureBinding>();
             UiNativeTablePaint.appendTexturedMaterial(rhi, bound, color, replay, () -> true, () -> {
@@ -104,12 +108,12 @@ final class UiMaterialResourceOwnershipTest {
         try (var resources = new RenderResourceManager();
              var owner = new OwnerScope(getClass(), OwnerScope.Lifetime.DOCUMENT, () -> true)) {
             registry.registerScoped("test", UiAssetKind.TEXTURE, owner, provider);
-            var retained = retained(registry);
+            var retained = retained(registry, 1);
             var bound = resolve(retained, registry, new UiScopedAssetTextureAccess(registry));
             assertNotNull(bound);
             assertTrue(bound.texturesBound());
-            var color = new TestView(new TestTexture(GpuFormat.RGBA8_UNORM, 320, 180), 0, 1);
-            var replay = new TestView(new TestTexture(GpuFormat.RGBA8_UNORM, 320, 180), 0, 1);
+            var color = view(GpuFormat.RGBA8_UNORM, 320, 180);
+            var replay = view(GpuFormat.RGBA8_UNORM, 320, 180);
             var rhi = backend(resources);
             UiNativeTablePaint.appendTexturedMaterial(rhi, bound, color, replay, () -> true, bindings -> {
                 published.addAll(bindings);
@@ -127,10 +131,193 @@ final class UiMaterialResourceOwnershipTest {
         assertEquals(1, lease.closes, "frame retirement releases the published pin exactly once");
     }
 
-    private static UiRetainedMaterial<UiShaderMaterialSpec> retained(UiAssetRegistry registry) {
-        var input = UiMaterialTextureInput.deferred(REQUEST);
-        var definition = UiShaderMaterialSpec.definition(MATERIAL_ID, SHADER_ID, List.of(),
-                List.of(new UiShaderMaterialSpec.Texture("image", input)));
+    @Test
+    void successfulPrimaryReplayRepeatedUnderlayResizeAndFenceReleaseStaySeparateAndExactlyOnce() throws Exception {
+        var registry = new UiAssetRegistry();
+        var provider = new TestProvider();
+        try (var resources = new RenderResourceManager();
+             var owner = new OwnerScope(getClass(), OwnerScope.Lifetime.DOCUMENT, () -> true)) {
+            registry.registerScoped("test", UiAssetKind.TEXTURE, owner, provider);
+            var bound = resolve(retained(registry, 1), registry, new UiScopedAssetTextureAccess(registry));
+            assertNotNull(bound);
+            var color = view(GpuFormat.RGBA8_UNORM, 320, 180);
+            var replay = view(GpuFormat.RGBA8_UNORM, 320, 180);
+            var emission = view(GpuFormat.RGBA16_FLOAT, 320, 180);
+            var rhi = backend(resources);
+            List<SampledTextureBinding> primary = new ArrayList<>();
+            List<SampledTextureBinding> replayCommands = new ArrayList<>();
+            for (int i = 0; i < 2; i++) {
+                int command = i;
+                UiNativeTablePaint.appendTexturedMaterial(rhi, bound, color, replay, () -> true, bindings -> {
+                    primary.addAll(bindings);
+                    replayCommands.addAll(bindings);
+                    provider.events.add("publish-" + command);
+                    return true;
+                });
+            }
+            assertEquals(2, provider.leases.size());
+            assertEquals(2, primary.size());
+            assertEquals(2, replayCommands.size());
+            assertSame(provider.leases.get(0).view, primary.get(0).texture());
+            assertSame(provider.leases.get(1).view, primary.get(1).texture());
+            for (var lease : provider.leases) assertEquals(0, lease.closes);
+            assertTrue(resources.hasPendingFrameResources());
+
+            // Resize invalidates target pools, not independently pinned sampled material views.
+            resources.onResize();
+            for (var lease : provider.leases) assertEquals(0, lease.closes);
+            assertTrue(resources.hasPendingFrameResources());
+
+            // Color and independent linear-energy planes stay distinct RGBA8 / RGBA16F contracts.
+            assertEquals(GpuFormat.RGBA8_UNORM, color.texture().getFormat());
+            assertEquals(GpuFormat.RGBA16_FLOAT, emission.texture().getFormat());
+            var destination = new UiSurfaceCompositor.Destination(color,
+                    UiCompositeSpec.AlphaEncoding.PREMULTIPLIED, emission);
+            assertSame(emission, destination.emission());
+            assertDoesNotThrow(() -> UiSpatialLayers.requireEmissionLayout(color, emission));
+            assertThrows(IllegalArgumentException.class, () -> new UiSurfaceCompositor.Destination(color,
+                    UiCompositeSpec.AlphaEncoding.PREMULTIPLIED, color));
+
+            var gpuFence = new TestFence();
+            seal(resources, gpuFence);
+            resources.onFramePresented();
+            for (var lease : provider.leases) {
+                assertEquals(0, lease.closes, "pending fence must keep every material pin alive");
+            }
+            assertFalse(provider.events.contains("release"));
+            gpuFence.completed = true;
+            resources.onFramePresented();
+            for (var lease : provider.leases) assertEquals(1, lease.closes);
+            int lastPublish = Math.max(provider.events.indexOf("publish-0"),
+                    provider.events.indexOf("publish-1"));
+            int firstRelease = provider.events.indexOf("release");
+            assertTrue(lastPublish >= 0 && firstRelease > lastPublish,
+                    "every command publication must precede fence-owned release");
+            resources.onFramePresented();
+            for (var lease : provider.leases) assertEquals(1, lease.closes, "release is not repeated");
+        }
+    }
+
+    @Test
+    void partialAcquireFailureDiscardsPrefixWithoutPublicationOrRetirement() throws Exception {
+        var registry = new UiAssetRegistry();
+        var provider = new TestProvider();
+        provider.failAtAcquire = 2;
+        try (var resources = new RenderResourceManager();
+             var owner = new OwnerScope(getClass(), OwnerScope.Lifetime.DOCUMENT, () -> true)) {
+            registry.registerScoped("test", UiAssetKind.TEXTURE, owner, provider);
+            var bound = resolve(retained(registry, 2), registry, new UiScopedAssetTextureAccess(registry));
+            assertNotNull(bound);
+            var published = new ArrayList<SampledTextureBinding>();
+            UiNativeTablePaint.appendTexturedMaterial(backend(resources), bound,
+                    view(GpuFormat.RGBA8_UNORM, 320, 180), null, () -> true, bindings -> {
+                        published.addAll(bindings);
+                        return true;
+                    });
+            assertTrue(published.isEmpty());
+            assertEquals(2, provider.acquireCalls);
+            assertEquals(1, provider.acquired);
+            assertEquals(1, provider.leases.size());
+            assertEquals(1, provider.leases.getFirst().closes);
+            assertFalse(resources.hasPendingFrameResources());
+        }
+    }
+
+    @Test
+    void exceptionAfterAcquireBeforeTransferDiscardsPinsAndSkipsPublication() throws Exception {
+        var registry = new UiAssetRegistry();
+        var provider = new TestProvider();
+        try (var resources = new RenderResourceManager();
+             var owner = new OwnerScope(getClass(), OwnerScope.Lifetime.DOCUMENT, () -> true)) {
+            registry.registerScoped("test", UiAssetKind.TEXTURE, owner, provider);
+            var bound = resolve(retained(registry, 1), registry, new UiScopedAssetTextureAccess(registry));
+            assertNotNull(bound);
+            var failure = new IllegalStateException("failed before transfer");
+            var published = new ArrayList<SampledTextureBinding>();
+            assertSame(failure, assertThrows(IllegalStateException.class,
+                    () -> UiNativeTablePaint.appendTexturedMaterial(backend(resources), bound,
+                            view(GpuFormat.RGBA8_UNORM, 320, 180), null, () -> true,
+                            () -> { throw failure; }, bindings -> {
+                                published.addAll(bindings);
+                                return true;
+                            })));
+            assertTrue(published.isEmpty());
+            assertEquals(1, provider.acquired);
+            assertEquals(1, provider.leases.getFirst().closes);
+            assertFalse(resources.hasPendingFrameResources());
+        }
+    }
+
+    @Test
+    void exceptionAfterTransferKeepsPinsUntilFenceAndReleasesExactlyOnce() throws Exception {
+        var registry = new UiAssetRegistry();
+        var provider = new TestProvider();
+        try (var resources = new RenderResourceManager();
+             var owner = new OwnerScope(getClass(), OwnerScope.Lifetime.DOCUMENT, () -> true)) {
+            registry.registerScoped("test", UiAssetKind.TEXTURE, owner, provider);
+            var bound = resolve(retained(registry, 1), registry, new UiScopedAssetTextureAccess(registry));
+            assertNotNull(bound);
+            var failure = new IllegalArgumentException("failed after transfer");
+            var published = new ArrayList<SampledTextureBinding>();
+            assertSame(failure, assertThrows(IllegalArgumentException.class,
+                    () -> UiNativeTablePaint.appendTexturedMaterial(backend(resources), bound,
+                            view(GpuFormat.RGBA8_UNORM, 320, 180),
+                            view(GpuFormat.RGBA8_UNORM, 320, 180), () -> true, bindings -> {
+                                published.addAll(bindings);
+                                provider.events.add("last-read");
+                                throw failure;
+                            })));
+            assertEquals(1, published.size());
+            assertEquals(1, provider.acquired);
+            var lease = provider.leases.getFirst();
+            assertEquals(0, lease.closes, "failed publication still retires transferred pins by fence");
+            assertTrue(resources.hasPendingFrameResources());
+            var gpuFence = new TestFence();
+            seal(resources, gpuFence);
+            resources.onFramePresented();
+            assertEquals(0, lease.closes);
+            gpuFence.completed = true;
+            resources.onFramePresented();
+            assertEquals(1, lease.closes);
+            assertTrue(provider.events.indexOf("release") > provider.events.indexOf("last-read"));
+            resources.onFramePresented();
+            assertEquals(1, lease.closes);
+        }
+    }
+
+    @Test
+    void replacedTargetAfterAcquireRefusesTransferWithoutRetiringPins() throws Exception {
+        var registry = new UiAssetRegistry();
+        var provider = new TestProvider();
+        try (var resources = new RenderResourceManager();
+             var owner = new OwnerScope(getClass(), OwnerScope.Lifetime.DOCUMENT, () -> true)) {
+            registry.registerScoped("test", UiAssetKind.TEXTURE, owner, provider);
+            var bound = resolve(retained(registry, 1), registry, new UiScopedAssetTextureAccess(registry));
+            assertNotNull(bound);
+            var color = view(GpuFormat.RGBA8_UNORM, 320, 180);
+            var published = new ArrayList<SampledTextureBinding>();
+            UiNativeTablePaint.appendTexturedMaterial(backend(resources), bound, color,
+                    view(GpuFormat.RGBA8_UNORM, 320, 180), () -> true, color::close, bindings -> {
+                        published.addAll(bindings);
+                        return true;
+                    });
+            assertTrue(published.isEmpty());
+            assertEquals(1, provider.leases.getFirst().closes);
+            assertFalse(resources.hasPendingFrameResources());
+        }
+    }
+
+    private static TestView view(GpuFormat format, int width, int height) {
+        return new TestView(new TestTexture(format, width, height), 0, 1);
+    }
+
+    private static UiRetainedMaterial<UiShaderMaterialSpec> retained(UiAssetRegistry registry, int textureCount) {
+        var textures = new ArrayList<UiShaderMaterialSpec.Texture>();
+        for (int i = 0; i < textureCount; i++) {
+            textures.add(new UiShaderMaterialSpec.Texture(textureCount == 1 ? "image" : "image" + i,
+                    UiMaterialTextureInput.deferred(REQUEST)));
+        }
+        var definition = UiShaderMaterialSpec.definition(MATERIAL_ID, SHADER_ID, List.of(), textures);
         var admission = new UiMaterialContract.Admission<>(definition, () -> definition, inputs -> true);
         var grants = UiRetainedMaterial.ResourceGrants.capture(registry, admission);
         var instance = admission.instantiate(Map.of());
@@ -153,10 +340,36 @@ final class UiMaterialResourceOwnershipTest {
                 });
     }
 
+    private static void seal(RenderResourceManager resources, TestFence gpuFence) throws Exception {
+        var constructor = Blaze3dFrameFence.class.getDeclaredConstructor(GpuFence.class);
+        constructor.setAccessible(true);
+        var fence = (Blaze3dFrameFence) constructor.newInstance(gpuFence);
+        resources.sealFrameResources(fence);
+        fence.release();
+    }
+
+    private static final class TestFence implements GpuFence {
+        boolean completed;
+        int polls;
+        int closes;
+
+        @Override public boolean awaitCompletion(long timeout) {
+            assertEquals(0L, timeout);
+            polls++;
+            return completed;
+        }
+
+        @Override public void close() { closes++; }
+    }
+
     private static final class TestProvider implements UiScopedAssetTextureAccess.Provider {
         int resolved;
         int acquired;
+        int acquireCalls;
+        int failAtAcquire = -1;
         TestLease lastLease;
+        final List<TestLease> leases = new ArrayList<>();
+        final List<String> events = new ArrayList<>();
 
         @Override public UiAssetRef resolve(UiProps props, String type, String id, float width, float height) {
             resolved++;
@@ -167,10 +380,14 @@ final class UiMaterialResourceOwnershipTest {
 
         @Override public UiAssetTextureAccess.Lease acquire(UiProps request, UiAssetRef expected,
                                                              RenderResourceManager resources) {
-            acquired++;
+            acquireCalls++;
+            if (failAtAcquire > 0 && acquireCalls == failAtAcquire) return null;
             var texture = new TestTexture(GpuFormat.RGBA8_UNORM, 32, 32);
-            lastLease = new TestLease(expected, resources, texture);
-            return lastLease;
+            var lease = new TestLease(expected, resources, texture, events);
+            acquired++;
+            lastLease = lease;
+            leases.add(lease);
+            return lease;
         }
     }
 
@@ -180,14 +397,16 @@ final class UiMaterialResourceOwnershipTest {
         final TestTexture texture;
         final TestView view;
         final TestSampler sampler = new TestSampler();
+        final Consumer<String> events;
         boolean current = true;
         int closes;
 
-        TestLease(UiAssetRef reference, RenderResourceManager resources, TestTexture texture) {
+        TestLease(UiAssetRef reference, RenderResourceManager resources, TestTexture texture, List<String> events) {
             this.reference = reference;
             this.resources = resources;
             this.texture = texture;
             this.view = new TestView(texture, 0, 1);
+            this.events = events::add;
         }
 
         @Override public UiAssetRef reference() { return reference; }
@@ -195,7 +414,10 @@ final class UiMaterialResourceOwnershipTest {
         @Override public GpuTextureView view() { return view; }
         @Override public GpuSampler sampler() { return sampler; }
         @Override public boolean isCurrent() { return current && closes == 0; }
-        @Override public void close() { closes++; }
+        @Override public void close() {
+            closes++;
+            events.accept("release");
+        }
     }
 
     private static final class TestTexture implements GpuTexture {
