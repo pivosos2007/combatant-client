@@ -468,12 +468,17 @@ public abstract class LevelRendererMixin {
         WorldTweaks worldTweaks = Modules.get(WorldTweaks.class);
         if (worldTweaks != null) worldTweaks.applySkyOverrides(sky);
         ReimaginedVisual visual = Modules.get(ReimaginedVisual.class);
-        if (visual == null || !visual.isShaderSkyboxEnabled()) return;
+        if (visual == null || !CustomSkyboxRenderer.canRender(cameraRenderState, fog, sky, visual)) return;
         FramePass pass = frameGraphBuilder.addPass("combatant_sky");
         targets.main = pass.readsAndWrites(targets.main);
         ResourceHandle<RenderTarget> skyFramebuffer = targets.main;
-        pass.executes(() -> CustomSkyboxRenderer.render(cameraRenderState, fog, sky,
-                combatant$getFramebuffer(skyFramebuffer)));
+        pass.executes(() -> {
+            if (!CustomSkyboxRenderer.render(cameraRenderState, fog, sky,
+                    combatant$getFramebuffer(skyFramebuffer))) {
+                net.minecraft.client.renderer.SkyRenderer fallback = accessor.combatant$getSkyRendering();
+                if (fallback != null) fallback.render(fog, sky);
+            }
+        });
         ci.cancel();
     }
 
