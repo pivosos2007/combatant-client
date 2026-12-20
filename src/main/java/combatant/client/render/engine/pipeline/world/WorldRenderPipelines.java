@@ -773,6 +773,36 @@ public final class WorldRenderPipelines {
             .withCull(false)
             .build();
 
+    /** Local crystal halo without depth test; additive, camera-facing procedural quads. */
+    @PipelineRegister
+    public static final RenderPipeline WORLD_TARGET_CRYSTAL_HALO = new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)
+            .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/world_target_crystal_halo"))
+            .withDomain(PipelineDomain.WORLD)
+            .withVertexFormat(DefaultVertexFormat.POSITION_TEX_COLOR, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
+            .withVertexShader(shader("common/texture/pos_tex_color.vert"))
+            .withFragmentShader(shader("world/effects/world_target_crystal_halo.frag"))
+            .withShaderDefine(HdrPipelineVariants.MANAGED_COLOR)
+            .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+            .withDepthWrite(false)
+            .withBlend(BlendFunctions.ALPHA_ADDITIVE)
+            .withCull(false)
+            .build();
+
+    /** Local crystal halo against the existing entity-only depth attachment. */
+    @PipelineRegister
+    public static final RenderPipeline WORLD_TARGET_CRYSTAL_HALO_DEPTH = new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)
+            .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/world_target_crystal_halo_depth"))
+            .withDomain(PipelineDomain.WORLD)
+            .withVertexFormat(DefaultVertexFormat.POSITION_TEX_COLOR, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
+            .withVertexShader(shader("common/texture/pos_tex_color.vert"))
+            .withFragmentShader(shader("world/effects/world_target_crystal_halo.frag"))
+            .withShaderDefine(HdrPipelineVariants.MANAGED_COLOR)
+            .withDepthTestFunction(DepthTestFunction.GEQUAL_DEPTH_TEST)
+            .withDepthWrite(false)
+            .withBlend(BlendFunctions.ALPHA_ADDITIVE)
+            .withCull(false)
+            .build();
+
     @PipelineRegister
     public static final RenderPipeline WORLD_COLORED_LINES_DEPTH = new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)
             .withLineSmooth()
