@@ -84,6 +84,34 @@ final class SkyWaterCompositionTest {
     }
 
     @Test
+    void vanillaSkyFallbackStaysOnTheHdrSceneTargetInsteadOfBeingOverwrittenByFogPresent() {
+        assertEquals(SkyRenderPolicy.VanillaSkyTargetRoute.HDR_SCENE,
+                SkyRenderPolicy.vanillaSkyTargetRoute(false, true, false));
+        assertEquals(SkyRenderPolicy.VanillaSkyTargetRoute.MSAA_OVERRIDE,
+                SkyRenderPolicy.vanillaSkyTargetRoute(true, true, false));
+        assertEquals(SkyRenderPolicy.VanillaSkyTargetRoute.STORED,
+                SkyRenderPolicy.vanillaSkyTargetRoute(false, false, false));
+        assertEquals(SkyRenderPolicy.VanillaSkyTargetRoute.STORED,
+                SkyRenderPolicy.vanillaSkyTargetRoute(false, true, true));
+
+        // Clear -> sky -> opaque/water load -> HdrScene.present order. Under water the HDR clear
+        // colour is the linearised water fog colour. If SkyRenderer still writes the stored raw
+        // SDR main target, present copies the fog-only HDR scene over it and the sky vanishes.
+        float[] hdrScene = WATER_FOG.clone();
+        float[] rawMain = SKY.clone();
+        float[] legacyPresent = hdrScene.clone();
+        assertArrayEquals(WATER_FOG, legacyPresent, 1.0e-6f,
+                "raw-main sky is overwritten by the fog-coloured HDR scene");
+        assertNotEquals(rawMain[2], legacyPresent[2]);
+
+        var route = SkyRenderPolicy.vanillaSkyTargetRoute(false, true, false);
+        if (route == SkyRenderPolicy.VanillaSkyTargetRoute.HDR_SCENE) hdrScene = SKY.clone();
+        float[] fixedPresent = hdrScene.clone();
+        assertArrayEquals(SKY, fixedPresent, 1.0e-6f,
+                "routing SkyRenderer into HdrScene.target preserves the sky through present");
+    }
+
+    @Test
     void powderSnowLavaMobEffectDimensionsAndIrisKeepExistingPolicy() {
         assertTrue(SkyRenderPolicy.shouldSkipSky(FogType.POWDER_SNOW, false));
         assertTrue(SkyRenderPolicy.shouldSkipSky(FogType.LAVA, false));

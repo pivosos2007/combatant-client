@@ -28,7 +28,22 @@ public final class SkyRenderPolicy {
     public static final float WATER_SKY_FOG_SCALE = 56.0f;
     public static final float MAX_WATER_ATTENUATION = 0.72f;
 
+    /** Current target for the vanilla SkyRenderer output, decided without binding GPU handles. */
+    public enum VanillaSkyTargetRoute { MSAA_OVERRIDE, HDR_SCENE, STORED }
+
     private SkyRenderPolicy() {}
+
+    /**
+     * Vanilla sky must land on the same attachment as the LevelRenderer clear/main/HDR-present
+     * scene. Without MSAA, an HDR-active frame keeps the world in HdrScene.target(), while the
+     * stored SkyRenderer target is the raw SDR main target that HdrScene.present() overwrites.
+     */
+    public static VanillaSkyTargetRoute vanillaSkyTargetRoute(boolean hasMsaaOverride,
+                                                               boolean hdrActive, boolean irisLoaded) {
+        if (hasMsaaOverride) return VanillaSkyTargetRoute.MSAA_OVERRIDE;
+        if (!irisLoaded && hdrActive) return VanillaSkyTargetRoute.HDR_SCENE;
+        return VanillaSkyTargetRoute.STORED;
+    }
 
     public static boolean shouldSkipSky(FogType fogType, boolean mobEffectBlocksSky) {
         return fogType == FogType.POWDER_SNOW || fogType == FogType.LAVA || mobEffectBlocksSky;
