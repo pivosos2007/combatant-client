@@ -76,6 +76,7 @@
     "marginRight",
     "marginBottom",
     "gap",
+    "lineGap",
     "grow",
     "flexGrow",
     "shrink",
@@ -83,6 +84,7 @@
     "flexBasis",
     "display",
     "flexDirection",
+    "flexWrap",
     "position",
     "absolute",
     "left",
@@ -93,8 +95,10 @@
     "y",
     "align",
     "alignItems",
+    "alignSelf",
     "justify",
     "justifyContent",
+    "alignContent",
     "overflow",
     "radius",
     "borderRadius",
@@ -162,6 +166,7 @@
     "flexBasis": "flexBasis",
     "display": "display",
     "flexDirection": "flexDirection",
+    "flexWrap": "flexWrap",
     "padding": "padding",
     "paddingX": "paddingX",
     "paddingHorizontal": "paddingHorizontal",
@@ -181,6 +186,7 @@
     "marginRight": "marginRight",
     "marginBottom": "marginBottom",
     "gap": "gap",
+    "lineGap": "lineGap",
     "position": "position",
     "absolute": "absolute",
     "x": "left",
@@ -191,8 +197,10 @@
     "bottom": "bottom",
     "align": "alignItems",
     "alignItems": "alignItems",
+    "alignSelf": "alignSelf",
     "justify": "justifyContent",
     "justifyContent": "justifyContent",
+    "alignContent": "alignContent",
     "overflow": "overflow",
     "fontSize": "fontSize",
     "lineHeight": "lineHeight",
@@ -222,6 +230,10 @@
       "x",
       "y",
       "col"
+    ],
+    "flexWrap": [
+      "nowrap",
+      "wrap"
     ],
     "position": [
       "absolute",
@@ -253,29 +265,67 @@
       "middle",
       "fill"
     ],
-    "justify": [
+    "alignSelf": [
       "start",
       "center",
       "end",
-      "between",
+      "stretch",
       "left",
       "right",
       "top",
       "bottom",
       "middle",
-      "space-between"
+      "fill"
+    ],
+    "alignContent": [
+      "start",
+      "center",
+      "end",
+      "stretch",
+      "between",
+      "around",
+      "evenly",
+      "left",
+      "right",
+      "top",
+      "bottom",
+      "middle",
+      "fill",
+      "space-between",
+      "space-around",
+      "space-evenly"
+    ],
+    "justify": [
+      "start",
+      "center",
+      "end",
+      "between",
+      "around",
+      "evenly",
+      "left",
+      "right",
+      "top",
+      "bottom",
+      "middle",
+      "space-between",
+      "space-around",
+      "space-evenly"
     ],
     "justifyContent": [
       "start",
       "center",
       "end",
       "between",
+      "around",
+      "evenly",
       "left",
       "right",
       "top",
       "bottom",
       "middle",
-      "space-between"
+      "space-between",
+      "space-around",
+      "space-evenly"
     ],
     "overflow": [
       "visible",
@@ -356,13 +406,34 @@
       "middle": "center",
       "fill": "stretch"
     },
+    "alignSelf": {
+      "left": "start",
+      "top": "start",
+      "right": "end",
+      "bottom": "end",
+      "middle": "center",
+      "fill": "stretch"
+    },
+    "alignContent": {
+      "left": "start",
+      "top": "start",
+      "right": "end",
+      "bottom": "end",
+      "middle": "center",
+      "fill": "stretch",
+      "space-between": "between",
+      "space-around": "around",
+      "space-evenly": "evenly"
+    },
     "justifyContent": {
       "left": "start",
       "top": "start",
       "right": "end",
       "bottom": "end",
       "middle": "center",
-      "space-between": "between"
+      "space-between": "between",
+      "space-around": "around",
+      "space-evenly": "evenly"
     },
     "overflow": {
       "clip": "hidden",

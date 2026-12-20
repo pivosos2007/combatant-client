@@ -89,6 +89,7 @@ public final class UiInlineStyle {
         applyAxisInsets(builder, false, true);
 
         applyNumber(builder::gap, "gap");
+        applyNumber(builder::lineGap, "linegap");
         Float grow = firstNumber("flexgrow", "grow");
         if (grow != null) builder.grow(grow);
         Float shrink = firstNumber("flexshrink", "shrink");
@@ -107,6 +108,12 @@ public final class UiInlineStyle {
             UiFlexDirection parsed = UiFlexDirection.parse(flexDirection, null);
             if (parsed != null) builder.flexDirection(parsed);
             else invalid("UI inline style 'flexDirection' has unknown value '" + flexDirection + "'.");
+        }
+        String flexWrap = text("flexwrap");
+        if (flexWrap != null) {
+            UiFlexWrap parsed = UiFlexWrap.parse(flexWrap, null);
+            if (parsed != null) builder.flexWrap(parsed);
+            else invalid("UI inline style 'flexWrap' has unknown value '" + flexWrap + "'.");
         }
 
         String position = text("position");
@@ -134,11 +141,23 @@ public final class UiInlineStyle {
             if (parsed != null) builder.align(parsed);
             else invalid("UI inline style 'alignItems' has unknown value '" + align + "'.");
         }
+        String alignSelf = text("alignself");
+        if (alignSelf != null) {
+            UiAlign parsed = UiAlign.parse(alignSelf, null);
+            if (parsed != null) builder.alignSelf(parsed);
+            else invalid("UI inline style 'alignSelf' has unknown value '" + alignSelf + "'.");
+        }
         String justify = firstText("justifycontent", "justify");
         if (justify != null) {
             UiJustify parsed = UiJustify.parse(justify, null);
             if (parsed != null) builder.justify(parsed);
             else invalid("UI inline style 'justifyContent' has unknown value '" + justify + "'.");
+        }
+        String alignContent = text("aligncontent");
+        if (alignContent != null) {
+            UiAlignContent parsed = UiAlignContent.parse(alignContent, null);
+            if (parsed != null) builder.alignContent(parsed);
+            else invalid("UI inline style 'alignContent' has unknown value '" + alignContent + "'.");
         }
         String overflow = text("overflow");
         if (overflow != null) {

@@ -75,7 +75,7 @@ export type UiEventAliases = {
 export type UiAlign = "start" | "center" | "end" | "stretch";
 
 /** Main-axis free-space placement used by row/column/stack assignment. */
-export type UiJustify = "start" | "center" | "end" | "between";
+export type UiJustify = "start" | "center" | "end" | "between" | "around" | "evenly";
 
 /** Overflow mode. Non-visible modes clip and may use scroll state. */
 export type UiOverflow = "visible" | "hidden" | "scroll-x" | "scroll-y" | "scroll";
@@ -123,7 +123,11 @@ export type UiInlineStyle = {
   marginTop?: number;
   marginRight?: number;
   marginBottom?: number;
+  /** Nonnegative logical main-axis gap between flex items and grid tracks: */
+  /** finite numbers only; negative, nonfinite and non-numeric values are rejected. */
   gap?: number;
+  /** Nonnegative logical cross-axis gap between wrapped flex lines; omitted uses gap. */
+  lineGap?: number;
   /** @deprecated Prefer flexGrow. */
   grow?: number;
   flexGrow?: number;
@@ -136,6 +140,8 @@ export type UiInlineStyle = {
   /** Browser-like container flow. display:flex defaults to row; block maps to vertical flow. */
   display?: "flex" | "block";
   flexDirection?: "row" | "column" | "horizontal" | "vertical" | "x" | "y" | "col";
+  /** Flex-line wrapping for row and column containers: nowrap keeps one line; wrap breaks lines in available main-axis space. */
+  flexWrap?: "nowrap" | "wrap";
   position?: "absolute" | "relative" | "static" | "flow";
   /** @deprecated Prefer position: "absolute" or "relative". */
   absolute?: boolean;
@@ -150,9 +156,13 @@ export type UiInlineStyle = {
   /** @deprecated Prefer alignItems. */
   align?: "start" | "center" | "end" | "stretch" | "left" | "right" | "top" | "bottom" | "middle" | "fill";
   alignItems?: "start" | "center" | "end" | "stretch" | "left" | "right" | "top" | "bottom" | "middle" | "fill";
+  /** Cross-axis alignment override for this flex item; omitted inherits alignItems. */
+  alignSelf?: "start" | "center" | "end" | "stretch" | "left" | "right" | "top" | "bottom" | "middle" | "fill";
   /** @deprecated Prefer justifyContent. */
-  justify?: "start" | "center" | "end" | "between" | "left" | "right" | "top" | "bottom" | "middle" | "space-between";
-  justifyContent?: "start" | "center" | "end" | "between" | "left" | "right" | "top" | "bottom" | "middle" | "space-between";
+  justify?: "start" | "center" | "end" | "between" | "around" | "evenly" | "left" | "right" | "top" | "bottom" | "middle" | "space-between" | "space-around" | "space-evenly";
+  justifyContent?: "start" | "center" | "end" | "between" | "around" | "evenly" | "left" | "right" | "top" | "bottom" | "middle" | "space-between" | "space-around" | "space-evenly";
+  /** Cross-axis distribution of wrapped flex lines: start, center, end, stretch, between, around, evenly and compatible aliases. */
+  alignContent?: "start" | "center" | "end" | "stretch" | "between" | "around" | "evenly" | "left" | "right" | "top" | "bottom" | "middle" | "fill" | "space-between" | "space-around" | "space-evenly";
   overflow?: "visible" | "hidden" | "clip" | "scroll-x" | "scroll-y" | "scroll" | "x" | "y" | "auto";
   /** @deprecated Prefer borderRadius for ordinary layout boxes. */
   radius?: number;
@@ -257,7 +267,10 @@ export type UiLayoutProps = {
   marginTop?: UiInlineStyle["marginTop"];
   marginRight?: UiInlineStyle["marginRight"];
   marginBottom?: UiInlineStyle["marginBottom"];
+  /** Nonnegative logical gap between flex items or grid tracks; omitted inherits. */
   gap?: UiInlineStyle["gap"];
+  /** Cross-axis gap between wrapped flex lines; falls back to gap when omitted. */
+  lineGap?: UiInlineStyle["lineGap"];
   /** @deprecated Prefer style.flexGrow (or flexGrow while using legacy promoted props). */
   grow?: UiInlineStyle["grow"];
   /** Main-axis grow weight inside row/column layout. */
@@ -271,6 +284,8 @@ export type UiLayoutProps = {
   /** Browser-style flow aliases promoted into inline style. */
   display?: UiInlineStyle["display"];
   flexDirection?: UiInlineStyle["flexDirection"];
+  /** Wraps flex items onto additional lines when main-axis space is exhausted. */
+  flexWrap?: UiInlineStyle["flexWrap"];
   /** Browser-style position. Canonical values are absolute or relative; static/flow remain legacy aliases. */
   position?: UiInlineStyle["position"];
   /** Removes the node from normal parent flow and uses x/y offsets. */
@@ -287,9 +302,13 @@ export type UiLayoutProps = {
   /** Parent-controlled cross-axis alignment. left/right/top/bottom are web-style aliases. */
   align?: UiInlineStyle["align"];
   alignItems?: UiInlineStyle["alignItems"];
+  /** Per-item cross-axis alignment override inside a flex row or column. */
+  alignSelf?: UiInlineStyle["alignSelf"];
   /** Parent-controlled main-axis placement. */
   justify?: UiInlineStyle["justify"];
   justifyContent?: UiInlineStyle["justifyContent"];
+  /** Packs, stretches, or distributes wrapped flex lines on the cross axis. */
+  alignContent?: UiInlineStyle["alignContent"];
   /** Overflow and scroll behavior. */
   overflow?: UiInlineStyle["overflow"];
 };

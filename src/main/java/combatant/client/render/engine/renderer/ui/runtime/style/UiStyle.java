@@ -782,7 +782,9 @@ public final class UiStyle {
         }
 
         public Builder gap(float gap) {
-            this.gap = gap;
+            if (!Float.isFinite(gap) || gap < 0.0f)
+                throw new IllegalArgumentException("Invalid flex gap");
+            this.gap = gap == 0.0f ? 0.0f : gap;
             return this;
         }
 
