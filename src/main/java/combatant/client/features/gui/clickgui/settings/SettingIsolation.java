@@ -45,7 +45,7 @@ public final class SettingIsolation {
 
     public static void reportSetting(Setting setting, String phase, Throwable cause) {
         if (setting == null) throw FailureBoundary.propagate(cause);
-        ErrorHandler.report(setting, Scope.SETTING,
+        ErrorHandler.report(setting, Scope.PRESENTATION,
                 setting.getParent() instanceof Module module ? module.name() : "settings",
                 setting.getName(), phase, cause, FailureBoundary.ISOLATE);
         ErrorHandler.quarantine(setting);
@@ -78,7 +78,7 @@ public final class SettingIsolation {
         ConfigValue<?> value = setting.getConfigValue();
         Failure modelFailure = value == null ? null : ErrorHandler.failure(value);
         if (value != null && modelFailure != null && modelFailure.state() == State.QUARANTINED) {
-            return SettingFailure.retry(value, value::verifyRecovery);
+            return SettingFailure.retry(value);
         }
         Object key = setting;
         Failure failure = ErrorHandler.failure(key);

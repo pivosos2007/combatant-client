@@ -13,6 +13,8 @@ import combatant.client.runtime.discovery.CombatantIndex;
 import combatant.client.runtime.time.MonotonicClock;
 import net.minecraft.client.Minecraft;
 import combatant.client.config.model.LoadResult;
+import combatant.client.config.model.SettingFailure;
+import combatant.client.runtime.error.FailureBoundary;
 
 import combatant.client.config.subsystem.ConfigSubsystem;
 import combatant.client.config.values.FlagSetValue;
@@ -348,57 +350,52 @@ public enum ConfigSerializer {
     }
 
     private static void loadModule(ConfigObject obj) {
-        try {
-            Path path = moduleFile(obj);
-            String txt = readConfigText(path, JSON_VALIDATOR);
-            if (txt == null) {
-                DebugLog.config("Config defaults created: %s", path.toAbsolutePath());
-                save(obj);
-                return;
-            }
+        Path path = moduleFile(obj);
+        String txt = readConfigText(path, JSON_VALIDATOR);
+        if (txt == null) {
+            DebugLog.config("Config defaults created: %s", path.toAbsolutePath());
+            save(obj);
+            return;
+        }
 
-            DebugLog.config("Config loading: %s", path.toAbsolutePath());
+        DebugLog.config("Config loading: %s", path.toAbsolutePath());
 
-            JsonElement parsed = GSON.fromJson(txt, JsonElement.class);
-            if (!(parsed instanceof JsonObject root)) return;
+        JsonElement parsed = GSON.fromJson(txt, JsonElement.class);
+        if (!(parsed instanceof JsonObject root)) return;
 
-            Module module = (Module) obj;
+        Module module = (Module) obj;
 
-            JsonElement legacySettings = root.get("settings");
-            if (legacySettings != null) {
-                ModulePersistence.applyLegacySettings(module, unwrapJsonElement(legacySettings));
-            }
+        JsonElement legacySettings = root.get("settings");
+        if (legacySettings != null) {
+            ModulePersistence.applyLegacySettings(module, unwrapJsonElement(legacySettings));
+        }
 
-            boolean usedLegacyAlias = false;
-            boolean rejected = false;
-            for (ConfigValue<?> v : obj.getConfigValues()) {
-                JsonLookup lookup = findJsonElement(obj, root, v.getName());
-                if (lookup.element() != null) {
-                    boolean ok = applyJsonValue(obj, v, unwrapJsonElement(lookup.element()), path);
-                    rejected |= !ok;
-                    if (ok && lookup.alias()) usedLegacyAlias = true;
-                } else if (v instanceof FlagSetValue<?> group) {
-                    LoadResult migrated = group.loadLegacy(key -> unwrapJsonElement(root.get(key)));
-                    if (migrated.status() != LoadResult.Status.IGNORED) {
-                        boolean ok = migrated.status() != LoadResult.Status.INVALID
-                                && migrated.status() != LoadResult.Status.FAILED;
-                        if (!ok) {
-                            DebugLog.config("Rejected legacy grouped value %s#%s from %s: %s",
-                                    obj.getClass().getSimpleName(), v.getName(),
-                                    path == null ? "<memory>" : path.toAbsolutePath(), migrated.reason());
-                        }
-                        rejected |= !ok;
-                        if (ok) usedLegacyAlias = true;
+        boolean usedLegacyAlias = false;
+        boolean rejected = false;
+        for (ConfigValue<?> v : obj.getConfigValues()) {
+            JsonLookup lookup = findJsonElement(obj, root, v.getName());
+            if (lookup.element() != null) {
+                boolean ok = applyJsonValue(obj, v, unwrapJsonElement(lookup.element()), path);
+                rejected |= !ok;
+                if (ok && lookup.alias()) usedLegacyAlias = true;
+            } else if (v instanceof FlagSetValue<?> group) {
+                LoadResult migrated = group.loadLegacy(key -> unwrapJsonElement(root.get(key)));
+                if (migrated.status() != LoadResult.Status.IGNORED) {
+                    boolean ok = migrated.status() != LoadResult.Status.INVALID
+                            && migrated.status() != LoadResult.Status.FAILED;
+                    if (!ok) {
+                        DebugLog.config("Rejected legacy grouped value %s#%s from %s: %s",
+                                obj.getClass().getSimpleName(), v.getName(),
+                                path == null ? "<memory>" : path.toAbsolutePath(), migrated.reason());
                     }
+                    rejected |= !ok;
+                    if (ok) usedLegacyAlias = true;
                 }
             }
+        }
 
-            if (usedLegacyAlias && !rejected) {
-                requestSave(obj);
-            }
-
-        } catch (Exception e) {
-            DebugLog.error("Failed to load config %s", e, fileOf(obj).toAbsolutePath());
+        if (usedLegacyAlias && !rejected) {
+            requestSave(obj);
         }
     }
 
@@ -493,8 +490,6 @@ public enum ConfigSerializer {
 
             ApplyOutcome outcome = applyJson5MapOutcome(obj, map, path);
 
-            if (obj instanceof Module module) {
-                }
             if (outcome.shouldScheduleSave()) {
                 requestSave(obj);
             }
@@ -647,8 +642,12 @@ public enum ConfigSerializer {
             }
             return true;
         } catch (RuntimeException e) {
-            DebugLog.error("Failed to load config value %s#%s from %s", e,
-                    obj.getClass().getSimpleName(), v.getName(), path == null ? "<memory>" : path.toAbsolutePath());
+            FailureBoundary.requireRecoverable(e);
+            String incident = SettingFailure.report(v, "load", e);
+            DebugLog.error("Failed to load config value %s#%s from %s (incident %s)", e,
+                    obj.getClass().getSimpleName(), v.getName(),
+                    path == null ? "<memory>" : path.toAbsolutePath(),
+                    incident == null ? "unreported" : incident);
             return false;
         }
     }

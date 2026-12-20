@@ -80,9 +80,15 @@ public final class ItemCooldownRulesValue extends ConfigValue<Map<String, ItemCo
     }
 
     /** Restores the constructor defaults as one ordered replacement. */
-    public void resetToDefaults() {
-        if (value == defaults) return;
-        publish(new LinkedHashMap<>(defaults));
+    public MutationResult resetToDefaults() {
+        MutationResult gate = editGate();
+        if (gate != null) return gate;
+        if (sameOrderAndRules(value, defaults)) return MutationResult.unchanged();
+        var next = new LinkedHashMap<>(defaults);
+        String incident = publish(next);
+        return incident != null
+                ? MutationResult.failedAfterMutation(Reason.of("value.observer_failed", getName(), incident), incident)
+                : MutationResult.applied();
     }
 
     private String publish(LinkedHashMap<String, Rule> next) {
@@ -147,8 +153,10 @@ public final class ItemCooldownRulesValue extends ConfigValue<Map<String, ItemCo
         if (candidate.equals(value.get(normalized))) return MutationResult.unchanged();
         var next = new LinkedHashMap(value);
         next.put(normalized, candidate);
-        publish(next);
-        return MutationResult.applied();
+        String incident = publish(next);
+        return incident != null
+                ? MutationResult.failedAfterMutation(Reason.of("value.observer_failed", getName(), incident), incident)
+                : MutationResult.applied();
     }
 
     public MutationResult removeRule(String itemId) {
@@ -159,8 +167,10 @@ public final class ItemCooldownRulesValue extends ConfigValue<Map<String, ItemCo
         if (!value.containsKey(normalized)) return MutationResult.unchanged();
         var next = new LinkedHashMap(value);
         next.remove(normalized);
-        publish(next);
-        return MutationResult.applied();
+        String incident = publish(next);
+        return incident != null
+                ? MutationResult.failedAfterMutation(Reason.of("value.observer_failed", getName(), incident), incident)
+                : MutationResult.applied();
     }
 
     public boolean containsRule(String itemId) {
@@ -171,7 +181,9 @@ public final class ItemCooldownRulesValue extends ConfigValue<Map<String, ItemCo
     /** Replaces picker membership in its supplied order, retaining every surviving rule and
      * using the configured default for new IDs. Legacy picker normalization is retained here;
      * typed UI proposals must use the strict whole-rule write boundary instead. */
-    public void replaceItemIds(Set<String> ids) {
+    public MutationResult replaceItemIds(Set<String> ids) {
+        MutationResult gate = editGate();
+        if (gate != null) return gate;
         var next = new LinkedHashMap<String, Rule>();
         if (ids != null) {
             for (String raw : ids) {
@@ -181,7 +193,11 @@ public final class ItemCooldownRulesValue extends ConfigValue<Map<String, ItemCo
                 next.put(id, existing != null ? existing : getDefaultRule(id));
             }
         }
-        publish(next);
+        if (sameOrderAndRules(value, next)) return MutationResult.unchanged();
+        String incident = publish(next);
+        return incident != null
+                ? MutationResult.failedAfterMutation(Reason.of("value.observer_failed", getName(), incident), incident)
+                : MutationResult.applied();
     }
 
     /** The same immutable ordered snapshot as get(); safe to retain across later edits. */
@@ -230,8 +246,13 @@ public final class ItemCooldownRulesValue extends ConfigValue<Map<String, ItemCo
             if (parsed != null) next.put(itemId, parsed.normalized());
         }
         boolean changed = !sameOrderAndRules(value, next);
-        publish(next);
-        return changed ? LoadResult.applied() : LoadResult.unchanged();
+        if (!changed) return LoadResult.unchanged();
+        String incident = publish(next);
+        if (incident != null) {
+            return LoadResult.failedAfterMutation(
+                    combatant.client.config.model.Reason.of("value.observer_failed", getName(), incident), incident);
+        }
+        return LoadResult.applied();
     }
 
     @Override

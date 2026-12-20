@@ -264,9 +264,8 @@ public final class SettingDef {
                 if (annotation == null && commonSetting == null) continue;
                 if (!ConfigValue.class.isAssignableFrom(field.getType())) continue;
 
-                boolean accessible = field.canAccess(owner);
                 try {
-                    if (!accessible) {
+                    if (!field.canAccess(owner)) {
                         field.setAccessible(true);
                     }
                     if (field.get(owner) instanceof ConfigValue<?> value) {
@@ -282,14 +281,9 @@ public final class SettingDef {
                             }
                         }
                     }
-                } catch (Throwable ignored) {
-                } finally {
-                    if (!accessible) {
-                        try {
-                            field.setAccessible(false);
-                        } catch (Throwable ignored) {
-                        }
-                    }
+                } catch (ReflectiveOperationException | RuntimeException failure) {
+                    throw new IllegalStateException("Failed to read setting annotations on "
+                            + type.getName() + "." + field.getName(), failure);
                 }
             }
             type = type.getSuperclass();

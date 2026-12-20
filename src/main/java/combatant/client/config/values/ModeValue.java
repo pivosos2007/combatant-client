@@ -109,7 +109,19 @@ public class ModeValue extends ConfigValue<String> implements Selection {
     public MutationResult next() {
         MutationResult gate = editGate();
         if (gate != null) return gate;
-        List<String> available = getOptions();
+        final List<String> available;
+        if (dynamicOptions == null) {
+            available = options;
+        } else {
+            try {
+                available = dynamicOptions.get();
+            } catch (RuntimeException ex) {
+                return providerFailure(ex);
+            }
+            if (available == null) {
+                return providerFailure(new IllegalStateException("Option provider returned null"));
+            }
+        }
         if (available.isEmpty()) {
             return MutationResult.prohibited(Reason.of("value.option_unavailable", getName(), String.valueOf(value)));
         }

@@ -61,7 +61,8 @@ public final class ModulePersistence {
         if (module == null) return;
         try {
             ConfigSerializer.requestSave(module);
-        } catch (Throwable ignored) {
+        } catch (RuntimeException | LinkageError failure) {
+            DebugLog.error("Failed to schedule module config save: " + module.name(), failure);
         }
     }
 

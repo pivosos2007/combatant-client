@@ -6,6 +6,7 @@ import combatant.client.features.gui.clickgui.settings.Setting;
 import combatant.client.features.gui.clickgui.settings.SettingIsolation;
 import combatant.client.runtime.error.ErrorHandler;
 import combatant.client.runtime.error.FailureIsolation;
+import combatant.client.runtime.error.FailureRegistry;
 import combatant.client.runtime.error.FailureRegistry.State;
 import org.junit.jupiter.api.Test;
 
@@ -122,6 +123,7 @@ class SettingFailureRecoveryTest {
             SettingIsolation.reportSetting(first, "render", new RuntimeException("boom"));
             assertNull(ErrorHandler.failure(value));
             assertNotNull(ErrorHandler.failure(first));
+            assertEquals(FailureRegistry.Scope.PRESENTATION, ErrorHandler.failure(first).scope());
             assertTrue(SettingIsolation.settingBlocked(first));
 
             Setting recreated = testSetting(value);
@@ -151,6 +153,7 @@ class SettingFailureRecoveryTest {
             // Reporting model failure auto-quarantines without manual ErrorHandler.quarantine
             SettingFailure.report(value, "restriction", new IllegalStateException("predicate down"));
             assertEquals(SettingStatus.Health.QUARANTINED, SettingFailure.health(value));
+            assertEquals(FailureRegistry.Scope.SETTING, ErrorHandler.failure(value).scope());
 
             // Recreating the widget cannot clear the model incident
             assertTrue(SettingIsolation.settingBlocked(recreated));

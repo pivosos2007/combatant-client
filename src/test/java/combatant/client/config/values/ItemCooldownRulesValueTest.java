@@ -211,4 +211,19 @@ class ItemCooldownRulesValueTest {
         assertEquals(new Rule(true, 3600, 1, 12, Scope.PVP_GRACE,
                 Trigger.CONSUME_FINISH, UseBlockMode.WINDOW), model.getRule(A));
     }
+
+    @Test void requiredObserverFailureIsReportedAfterRuleMutation() {
+        var model = model();
+        model.subscribeRequired(rev -> {
+            throw new IllegalStateException("observer down");
+        });
+        try {
+            var result = model.putRule(C, EDITED);
+            assertEquals(combatant.client.config.model.MutationResult.Outcome.FAILED, result.outcome());
+            assertTrue(result.stateChanged());
+            assertEquals("value.observer_failed", result.reason().code());
+        } finally {
+            combatant.client.runtime.error.ErrorHandler.unregister(model);
+        }
+    }
 }

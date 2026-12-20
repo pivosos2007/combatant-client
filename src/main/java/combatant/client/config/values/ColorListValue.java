@@ -176,33 +176,6 @@ public final class ColorListValue extends ItemIdSetValue {
         return entrySnapshot = List.copyOf(result);
     }
 
-    /**
-     * Replaces membership, order and explicit colours in one model publication.
-     * Rejects duplicate normalized IDs and invalid colour literals before changing any field.
-     * RGB overrides accept six hex digits; alpha-capable overrides also accept eight.
-     */
-    public MutationResult replaceEntries(List<Entry> entries) {
-        MutationResult gate = editGate();
-        if (gate != null) return gate;
-        Objects.requireNonNull(entries);
-        Set<String> ids = new LinkedHashSet<>();
-        Map<String, ColorValue> colors = new LinkedHashMap<>();
-        boolean alpha = supportsAlpha();
-        for (Entry entry : entries) {
-            Objects.requireNonNull(entry);
-            String id = canonicalId(entry.id());
-            if (id == null || !ids.add(id)) {
-                throw new IllegalArgumentException("Invalid or duplicate color-list ID");
-            }
-            String color = entry.override();
-            if (color != null) {
-                if (ColorValue.Semantic.parse(color, alpha) == null) throw new IllegalArgumentException("Invalid color-list override");
-                colors.put(id, newColor(color));
-            }
-        }
-        return publish(Collections.unmodifiableSet(ids), colors);
-    }
-
     /** Null override inherits the independent fallback; explicit white is not inheritance. */
     public record ColorEntry(String id, ColorValue.Semantic override) { }
 
@@ -309,13 +282,9 @@ public final class ColorListValue extends ItemIdSetValue {
     private MutationResult publish(Set<String> ids, Map<String, ColorValue> next) {
         boolean sameIds = sameOrder(value, ids);
         if (sameIds && sameOverrides(next)) return MutationResult.unchanged();
-        Map<String, ColorValue> snapshot = next.isEmpty() ? Map.of() : Collections.unmodifiableMap(next);
         overrides = new LinkedHashMap(next);
-        if (!sameIds) value = new LinkedHashSet(ids);
-        entrySnapshot = null;
-        semanticEntries = null;
-        semanticEntriesRead = false;
-        editorSnapshot = null;
+        if (!sameIds) value = Collections.unmodifiableSet(new LinkedHashSet<>(ids));
+        invalidateCaches();
         String incident = notifyChanged();
         if (incident != null) {
             return MutationResult.failedAfterMutation(Reason.of("value.observer_failed", getName(), incident), incident);
@@ -360,24 +329,45 @@ public final class ColorListValue extends ItemIdSetValue {
         LinkedHashSet<String> ids = new LinkedHashSet<>();
         Map<String, String> colors = new LinkedHashMap<>();
         if (json instanceof List<?> list) {
-            for (Object o : list) {
-                if (o instanceof String s) {
-                    String id = normalizeStatic(s);
-                    if (id != null) ids.add(id);
-                } else if (o instanceof Map<?, ?> m && m.get("id") instanceof String s) {
-                    String id = normalizeStatic(s);
-                    if (id == null) continue;
+            for (Object element : list) {
+                if (element instanceof String raw) {
+                    String id = normalizeStatic(raw);
+                    if (id == null) {
+                        return LoadResult.invalid(Reason.of("value.invalid", getName(), "entry " + String.valueOf(element)));
+                    }
                     ids.add(id);
-                    if (m.get("color") instanceof String c && !c.isBlank()) colors.put(id, c);
+                } else if (element instanceof Map<?, ?> row) {
+                    if (!(row.get("id") instanceof String raw)) {
+                        return LoadResult.invalid(Reason.of("value.invalid", getName(), "entry " + String.valueOf(element)));
+                    }
+                    String id = normalizeStatic(raw);
+                    if (id == null) {
+                        return LoadResult.invalid(Reason.of("value.invalid", getName(), "entry " + raw));
+                    }
+                    ids.add(id);
+                    Object colorValue = row.get("color");
+                    if (colorValue != null) {
+                        if (!(colorValue instanceof String color)) {
+                            return LoadResult.invalid(Reason.of("value.invalid", getName(), "color " + String.valueOf(colorValue)));
+                        }
+                        if (!color.isBlank()) colors.put(id, color);
+                    }
+                } else {
+                    return LoadResult.invalid(Reason.of("value.invalid", getName(), "entry " + String.valueOf(element)));
                 }
             }
         } else if (json instanceof Map<?, ?> map) {
-            for (Map.Entry<?, ?> e : map.entrySet()) {
-                if (!(e.getKey() instanceof String s)) continue;
-                String id = normalizeStatic(s);
-                if (id == null) continue;
+            for (Map.Entry<?, ?> entry : map.entrySet()) {
+                if (!(entry.getKey() instanceof String raw)) {
+                    return LoadResult.invalid(Reason.of("value.invalid", getName(), "entry " + String.valueOf(entry.getKey())));
+                }
+                String id = normalizeStatic(raw);
+                if (id == null) return LoadResult.invalid(Reason.of("value.invalid", getName(), "entry " + raw));
+                if (!(entry.getValue() instanceof String color)) {
+                    return LoadResult.invalid(Reason.of("value.invalid", getName(), "color " + String.valueOf(entry.getValue())));
+                }
                 ids.add(id);
-                if (e.getValue() instanceof String c && !c.isBlank()) colors.put(id, c);
+                if (!color.isBlank()) colors.put(id, color);
             }
         } else {
             return LoadResult.ignored();
@@ -397,15 +387,15 @@ public final class ColorListValue extends ItemIdSetValue {
         } catch (RuntimeException ex) {
             return LoadResult.invalid(Reason.of("value.invalid", getName(), String.valueOf(ex.getMessage())));
         }
-        boolean idsChanged = !Objects.equals(get(), ids);
-        value = ids;
-        overrides.clear();
-        overrides.putAll(parsedOverrides);
-        if (idsChanged || !previousColors.equals(nextColors)) {
-            invalidateCaches();
-            changed();
-            return LoadResult.applied();
+        boolean changed = !sameOrder(value, ids) || !previousColors.equals(nextColors);
+        if (!changed) return LoadResult.unchanged();
+        value = Collections.unmodifiableSet(ids);
+        overrides = new LinkedHashMap<>(parsedOverrides);
+        invalidateCaches();
+        String incident = notifyChanged();
+        if (incident != null) {
+            return LoadResult.failedAfterMutation(Reason.of("value.observer_failed", getName(), incident), incident);
         }
-        return LoadResult.unchanged();
+        return LoadResult.applied();
     }
 }

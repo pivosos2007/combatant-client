@@ -20,6 +20,8 @@ import combatant.client.features.gui.hud.nondraggable.StaticHudElementRegistry;
 import combatant.client.features.theme.Themes;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleManager;
+import combatant.client.runtime.error.FailureBoundary;
+import combatant.client.util.logging.DebugLog;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -145,7 +147,9 @@ public final class ConfigProfileCollector {
                 String username = mc.getUser().getName();
                 if (username != null && !username.isBlank()) return username;
             }
-        } catch (Throwable ignored) {
+        } catch (RuntimeException failure) {
+            FailureBoundary.requireRecoverable(failure);
+            DebugLog.error("Could not resolve current session author name", failure);
         }
         return "Unknown";
     }

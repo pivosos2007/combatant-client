@@ -3689,6 +3689,7 @@
   "combatant.error.state.unknown": "Неизвестно",
   "combatant.error.scope.module": "Модуль",
   "combatant.error.scope.setting": "Настройка",
+  "combatant.error.scope.presentation": "Интерфейс",
   "combatant.error.scope.component": "Компонент",
   "combatant.error.phase.unknown": "неизвестный этап",
   "combatant.error.phase.tick": "Тик",

@@ -14,7 +14,9 @@ import combatant.client.config.model.Reason;
 import combatant.client.config.model.Restriction;
 import combatant.client.config.model.SettingFailure;
 import combatant.client.config.model.SettingStatus;
+import combatant.client.runtime.error.ErrorHandler;
 import combatant.client.runtime.error.FailureBoundary;
+import combatant.client.runtime.error.FailureRegistry.Failure;
 import combatant.client.util.logging.DebugLog;
 import java.util.ArrayList;
 import java.util.List;
@@ -70,6 +72,7 @@ public abstract class ConfigValue<T> {
     private SettingOwner owner;
     private volatile Thread ownerThread = Thread.currentThread();
     private boolean disposed;
+    private T pendingWriteCandidate;
 
     public ConfigValue(String name, T def) {
         this.name = name;
@@ -136,6 +139,7 @@ public abstract class ConfigValue<T> {
         if (refusal != null) return MutationResult.prohibited(refusal);
         T before = get();
         if (matchesCurrentValue(before, next)) return MutationResult.unchanged();
+        pendingWriteCandidate = next;
         try {
             writeValue(next);
         } catch (RuntimeException ex) {
@@ -146,6 +150,7 @@ public abstract class ConfigValue<T> {
                     ? MutationResult.failedAfterMutation(reason, incident)
                     : MutationResult.failed(reason, incident);
         }
+        pendingWriteCandidate = null;
         String observerIncident = notifyChanged();
         if (observerIncident != null) {
             return MutationResult.failedAfterMutation(Reason.of("value.observer_failed", name, observerIncident), observerIncident);
@@ -188,6 +193,7 @@ public abstract class ConfigValue<T> {
         }
         T before = get();
         if (matchesCurrentValue(before, next)) return LoadResult.unchanged();
+        pendingWriteCandidate = next;
         try {
             writeValue(next);
         } catch (RuntimeException ex) {
@@ -198,6 +204,7 @@ public abstract class ConfigValue<T> {
                     ? LoadResult.failedAfterMutation(reason, incident)
                     : LoadResult.failed(reason, incident);
         }
+        pendingWriteCandidate = null;
         String observerIncident = notifyChanged();
         if (observerIncident != null) {
             return LoadResult.failedAfterMutation(Reason.of("value.observer_failed", name, observerIncident), observerIncident);
@@ -517,6 +524,11 @@ public abstract class ConfigValue<T> {
     public boolean verifyRecovery() {
         checkOwnerThread();
         if (disposed) return false;
+        Failure failure = ErrorHandler.failure(this);
+        String failedPhase = failure == null ? null : failure.phase();
+        if (pendingWriteCandidate == null && ("write".equals(failedPhase) || "normalize".equals(failedPhase))) {
+            return false;
+        }
         for (VisibilityRule rule : visibilityRules) {
             rule.condition().getAsBoolean();
         }
@@ -530,6 +542,16 @@ public abstract class ConfigValue<T> {
             for (Restriction restriction : active) {
                 restriction.refuse();
             }
+        }
+        if (pendingWriteCandidate != null) {
+            T candidate = pendingWriteCandidate;
+            writeValue(candidate);
+            pendingWriteCandidate = null;
+            String incident = notifyChanged();
+            if (incident != null) {
+                throw new IllegalStateException("Recovered observer failed: " + incident);
+            }
+            return true;
         }
         CopyOnWriteArrayList<Subscription> current = listeners;
         if (current != null) {
@@ -548,6 +570,7 @@ public abstract class ConfigValue<T> {
         restrictions = null;
         visibilityRules = List.of();
         applicabilityRules = List.of();
+        pendingWriteCandidate = null;
         if (listeners != null) listeners.clear();
         SettingFailure.unregister(this);
     }

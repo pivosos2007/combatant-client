@@ -278,7 +278,8 @@ public final class ActionBind implements AutoCloseable {
         if (hudToggleState == null) return false;
         try {
             return hudToggleState.getAsBoolean();
-        } catch (Throwable ignored) {
+        } catch (RuntimeException failure) {
+            DebugLog.error("HUD toggle state supplier failed", failure);
             return false;
         }
     }

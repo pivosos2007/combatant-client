@@ -7,6 +7,9 @@
 
 package combatant.client.config.values;
 
+import combatant.client.config.model.LoadResult;
+import combatant.client.config.model.MutationResult;
+import combatant.client.runtime.error.ErrorHandler;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -85,14 +88,19 @@ class SetValueTest {
         }
     }
 
-    @Test void deserializationPublishesOneOrderedReplacementAndIgnoresInvalidShape() throws Exception {
+    @Test void deserializationPublishesOneOrderedReplacementAndRejectsMalformedEntries() throws Exception {
         var model = new SetValue("text", ordered("a", "b"));
         var observed = new ArrayList<List<String>>();
         try (var listener = model.subscribe(rev -> observed.add(List.copyOf(model.get())))) {
             model.fromJson(Map.of("a", true));
             model.fromJson(null);
             assertEquals(0L, model.revision());
-            model.fromJson(Arrays.asList("b", 17, "a", null, "b"));
+            assertEquals(LoadResult.Status.INVALID,
+                    model.fromJson(Arrays.asList("b", 17, "a", null, "b")).status());
+            assertEquals(List.of("a", "b"), List.copyOf(model.get()));
+            assertEquals(0L, model.revision());
+            assertEquals(LoadResult.Status.APPLIED,
+                    model.fromJson(Arrays.asList("b", "a", "b")).status());
             assertEquals(List.of("b", "a"), List.copyOf(model.get()));
             assertEquals(List.of("b", "a"), model.toJson());
             var current = model.get();
@@ -100,6 +108,51 @@ class SetValueTest {
             assertSame(current, model.get());
             assertEquals(List.of(List.of("b", "a")), observed);
             assertEquals(1L, model.revision());
+        }
+    }
+
+    @Test void writeFailureIsRecoveredOnlyByReplayingTheFailedWrite() {
+        var fail = new java.util.concurrent.atomic.AtomicBoolean(true);
+        var failing = new SetValue("failing", ordered("a")) {
+            @Override
+            protected void writeValue(Set<String> next) {
+                if (fail.get()) throw new IllegalStateException("sink down");
+                super.writeValue(next);
+            }
+        };
+        try {
+            MutationResult result = failing.set(ordered("b"));
+            assertEquals(MutationResult.Outcome.FAILED, result.outcome());
+            assertNotNull(result.incidentId());
+            assertFalse(result.stateChanged());
+            assertEquals(MutationResult.Outcome.PROHIBITED, failing.set(ordered("c")).outcome());
+            assertEquals(List.of("a"), List.copyOf(failing.get()));
+
+            assertFalse(combatant.client.config.model.SettingFailure.retry(failing));
+            assertEquals(combatant.client.config.model.SettingStatus.Health.QUARANTINED,
+                    combatant.client.config.model.SettingFailure.health(failing));
+
+            fail.set(false);
+            assertTrue(combatant.client.config.model.SettingFailure.retry(failing));
+            assertEquals(List.of("b"), List.copyOf(failing.get()));
+            assertEquals(combatant.client.config.model.SettingStatus.Health.OPERATIONAL,
+                    combatant.client.config.model.SettingFailure.health(failing));
+        } finally {
+            ErrorHandler.unregister(failing);
+        }
+
+        var observed = new SetValue("observed", ordered("a"));
+        observed.subscribeRequired(rev -> {
+            throw new IllegalStateException("required down");
+        });
+        try {
+            MutationResult result = observed.set(ordered("b"));
+            assertEquals(MutationResult.Outcome.FAILED, result.outcome());
+            assertTrue(result.stateChanged());
+            assertEquals("value.observer_failed", result.reason().code());
+            assertEquals(1L, observed.revision());
+        } finally {
+            ErrorHandler.unregister(observed);
         }
     }
 

@@ -3860,6 +3860,7 @@
   "combatant.error.state.unknown": "Unknown",
   "combatant.error.scope.module": "Module",
   "combatant.error.scope.setting": "Setting",
+  "combatant.error.scope.presentation": "Presentation",
   "combatant.error.scope.component": "Component",
   "combatant.error.phase.unknown": "unknown phase",
   "combatant.error.phase.tick": "Tick",

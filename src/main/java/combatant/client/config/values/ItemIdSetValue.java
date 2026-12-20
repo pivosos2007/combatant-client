@@ -8,7 +8,6 @@
 package combatant.client.config.values;
 
 import combatant.client.config.model.LoadResult;
-import combatant.client.config.model.MutationResult;
 import combatant.client.config.model.Reason;
 
 import java.util.Collections;
@@ -49,6 +48,23 @@ public class ItemIdSetValue extends ConfigValue<Set<String>> {
         return Collections.unmodifiableSet(copy);
     }
 
+    private static Set<String> validatedIds(Set<?> source) {
+        LinkedHashSet<String> copy = new LinkedHashSet<>();
+        if (source != null) {
+            for (Object element : source) {
+                if (!(element instanceof String raw)) {
+                    throw new IllegalArgumentException("Item-list entries must be strings");
+                }
+                String normalized = normalizeStatic(raw);
+                if (normalized == null) {
+                    throw new IllegalArgumentException("Item-list entries must not be blank");
+                }
+                copy.add(normalized);
+            }
+        }
+        return Collections.unmodifiableSet(copy);
+    }
+
     protected static String normalizeStatic(String s) {
         if (s == null || s.isBlank()) return null;
         s = s.trim().toLowerCase(Locale.ROOT);
@@ -57,22 +73,15 @@ public class ItemIdSetValue extends ConfigValue<Set<String>> {
     }
 
     @Override
-    public MutationResult set(Set<String> v) {
-        MutationResult gate = editGate();
-        if (gate != null) return gate;
-        var next = Collections.unmodifiableSet(normalizeCopy(v));
-        if (sameOrder(value, next)) return MutationResult.unchanged();
-        writeValue(next);
-        String incident = changed();
-        return incident != null
-                ? MutationResult.failedAfterMutation(Reason.of("value.observer_failed", getName(), incident), incident)
-                : MutationResult.applied();
+    protected Set<String> normalizeValue(Set<String> candidate) {
+        return validatedIds(candidate);
     }
 
     @Override
-    protected Set<String> normalizeValue(Set<String> candidate) {
-        return normalizeCopy(candidate);
+    protected boolean matchesCurrentValue(Set<String> current, Set<String> next) {
+        return sameOrder(current, next);
     }
+
     /** Returns the normalized resource ID, or null if its syntax is invalid. */
     public static String canonicalId(String raw) {
         String id = normalizeStatic(raw);
@@ -123,29 +132,21 @@ public class ItemIdSetValue extends ConfigValue<Set<String>> {
 
     @Override
     public LoadResult fromJson(Object json) {
-        checkOwnerThread();
-        if (disposed()) return LoadResult.failed(combatant.client.config.model.Reason.of("value.disposed", getName()), null);
-        if (!combatant.client.config.model.SettingFailure.canRun(this)) {
-            var reason = combatant.client.config.model.SettingFailure.healthReason(this);
-            return LoadResult.failed(reason != null ? reason : combatant.client.config.model.Reason.of("value.unhealthy", getName()), null);
-        }
         if (!(json instanceof List<?> list)) {
             return LoadResult.ignored();
         }
         LinkedHashSet<String> copy = new LinkedHashSet<>();
-        for (Object o : list) {
-            if (o instanceof String s) {
-                String norm = normalizeStatic(s);
-                if (norm != null) copy.add(norm);
+        for (Object element : list) {
+            if (!(element instanceof String raw)) {
+                return LoadResult.invalid(Reason.of("value.invalid", getName(),
+                        "entry " + String.valueOf(element)));
             }
+            String normalized = normalizeStatic(raw);
+            if (normalized == null) {
+                return LoadResult.invalid(Reason.of("value.invalid", getName(), "entry " + raw));
+            }
+            copy.add(normalized);
         }
-        var next = Collections.unmodifiableSet(copy);
-        if (sameOrder(value, next)) return LoadResult.unchanged();
-        writeValue(next);
-        String incident = notifyChanged();
-        if (incident != null) {
-            return LoadResult.failedAfterMutation(combatant.client.config.model.Reason.of("value.observer_failed", getName(), incident), incident);
-        }
-        return LoadResult.applied();
+        return applyLoaded(Collections.unmodifiableSet(copy));
     }
 }

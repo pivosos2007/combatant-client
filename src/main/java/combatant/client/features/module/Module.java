@@ -427,17 +427,25 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
 
     /** Permanent owner removal: release owned registrations, subscriptions and failure records. */
     final void releaseOwnerResources() {
+        RuntimeException failure = null;
         try { ModuleExtensionManager.unregisterModule(this); }
-        catch (RuntimeException ignored) { }
+        catch (RuntimeException error) { failure = error; }
         for (ActionBind bind : ownedActionBinds) {
             try { bind.detach(); }
-            catch (RuntimeException ignored) { }
+            catch (RuntimeException error) {
+                if (failure == null) failure = error;
+                else if (error != failure) failure.addSuppressed(error);
+            }
         }
         for (ConfigValue<?> value : getConfigValues()) {
             try { value.dispose(); }
-            catch (RuntimeException ignored) { }
+            catch (RuntimeException error) {
+                if (failure == null) failure = error;
+                else if (error != failure) failure.addSuppressed(error);
+            }
         }
         extensionSettingsByOwner.clear();
+        if (failure != null) throw failure;
     }
 
     public boolean isShownInModuleList() {
@@ -446,11 +454,8 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
 
     public void setShownInModuleList(boolean value) {
         if (moduleListVisibleValue.get() == value) return;
-        moduleListVisibleValue.set(value);
-        try {
-            ConfigSerializer.requestSave(this);
-        } catch (Throwable ignored) {
-        }
+        if (!moduleListVisibleValue.set(value).isApplied()) return;
+        saveConfig();
     }
 
     public void toggleShownInModuleList() {

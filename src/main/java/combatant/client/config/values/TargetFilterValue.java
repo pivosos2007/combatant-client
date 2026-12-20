@@ -321,7 +321,13 @@ public final class TargetFilterValue extends ConfigValue<TargetFilterValue.Snaps
         MutationResult gate = editGate();
         if (gate != null) return gate;
         if (candidate == null) return MutationResult.invalid(Reason.of("value.invalid", getName(), "null"));
-        Snapshot next = normalizeValue(candidate);
+        final Snapshot next;
+        try {
+            next = normalizeValue(candidate);
+        } catch (IllegalArgumentException | NullPointerException invalid) {
+            return MutationResult.invalid(Reason.of("value.invalid", getName(),
+                    invalid.getMessage() == null ? "null" : invalid.getMessage()));
+        }
         for (TargetFilterFlag flag : TargetFilterFlag.values()) {
             boolean desired = next.configured(flag);
             if (desired == value.configured(flag)) continue;

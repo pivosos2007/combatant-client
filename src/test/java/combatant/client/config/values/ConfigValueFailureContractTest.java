@@ -10,6 +10,8 @@ package combatant.client.config.values;
 import combatant.client.config.model.LoadResult;
 import combatant.client.config.model.MutationResult;
 import combatant.client.config.model.Reason;
+import combatant.client.config.model.SettingFailure;
+import combatant.client.config.model.SettingStatus;
 import combatant.client.runtime.error.ErrorHandler;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -62,6 +64,9 @@ class ConfigValueFailureContractTest {
             assertFalse(normFail.stateChanged());
             assertNotNull(normFail.incidentId());
             assertNotNull(ErrorHandler.failure(value));
+            // A normalize failure has no replayable candidate; default recovery must not clear it falsely.
+            assertFalse(SettingFailure.retry(value));
+            assertEquals(SettingStatus.Health.QUARANTINED, SettingFailure.health(value));
             ErrorHandler.unregister(value);
 
             // Write failure before mutating state -> FAILED, stateChanged=false, incident reported

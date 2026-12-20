@@ -21,6 +21,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -86,12 +87,18 @@ class SelectionContractTest {
             MutationResult emptyReject = mode.set("light");
             assertEquals(MutationResult.Outcome.PROHIBITED, emptyReject.outcome());
             assertEquals("dark", mode.get());
+            assertEquals(MutationResult.Outcome.PROHIBITED, mode.next().outcome());
 
-            // Throwing dynamic provider -> FAILED with incident
+            // Throwing dynamic provider -> FAILED with incident, never an apparently empty option list.
             explode.set(true);
+            MutationResult nextFailed = mode.next();
+            assertEquals(MutationResult.Outcome.FAILED, nextFailed.outcome());
+            assertNotNull(nextFailed.incidentId());
+            ErrorHandler.unregister(mode);
             MutationResult failed = mode.set("light");
             assertEquals(MutationResult.Outcome.FAILED, failed.outcome());
             assertEquals("dark", mode.get());
+            assertNotNull(failed.incidentId());
             ErrorHandler.unregister(mode);
 
             // Once option becomes available, interactive set succeeds
@@ -99,6 +106,8 @@ class SelectionContractTest {
             options.set(List.of("dark", "light"));
             assertEquals(MutationResult.Outcome.APPLIED, mode.set("light").outcome());
             assertEquals("light", mode.get());
+            assertEquals(MutationResult.Outcome.APPLIED, mode.next().outcome());
+            assertEquals("dark", mode.get());
         } finally {
             ErrorHandler.unregister(mode);
         }
