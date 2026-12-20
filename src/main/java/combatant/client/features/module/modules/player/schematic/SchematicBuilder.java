@@ -82,7 +82,7 @@ import java.util.concurrent.ThreadLocalRandom;
 @ModuleInfo(
         id = "schematicbuilder",
         displayName = "SchematicBuilder",
-        aliases = {"Printer", "LitematicaPrinter", "AutoBuild"},
+        aliases = {"AutoBuild"},
         category = ModuleCategory.PLAYER, subcategory = ModuleSubcategory.AUTOMATION,
         description = "module.schematicbuilder.description", listed = false,
         requiredMods = {"litematica"})

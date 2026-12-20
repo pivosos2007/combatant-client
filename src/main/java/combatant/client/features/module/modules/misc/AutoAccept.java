@@ -43,7 +43,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 @ModuleInfo(
         id = "autoaccept",
         displayName = "AutoAccept",
-        aliases = {"AutoTPA", "AutoTpAccept"},
+        aliases = {"AutoTpAccept"},
         category = ModuleCategory.MISC,
         subcategory = ModuleSubcategory.UTILITY,
         description = "module.autoaccept.description")

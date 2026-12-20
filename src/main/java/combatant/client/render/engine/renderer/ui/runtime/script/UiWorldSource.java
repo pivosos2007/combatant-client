@@ -35,7 +35,7 @@ public final class UiWorldSource implements ClientServiceProvider {
         source = UiScriptSources.register(owner, SCHEMA);
         // Register cleanup before installing the listener so partial startup is reversible.
         owner.own(() -> Events.BUS.unregister(this));
-        Events.BUS.registerIsolated(this);
+        Events.BUS.register(this);
         // Services start inside Minecraft's constructor, before its client-thread owner is initialized.
         publish(source, Status.LOADING, 0, null);
     }

@@ -26,6 +26,8 @@ import org.junit.jupiter.api.Test;
 import java.lang.reflect.Field;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -78,14 +80,21 @@ final class AddonLifecycleTest {
     void failedModuleExtensionRegistrationIsNotRetained() throws Exception {
         ExtensionTargetModule module = new ExtensionTargetModule();
         ModuleManager.register(module);
+        AtomicBoolean unregisterCalled = new AtomicBoolean();
         CombatantModuleExtension failing = new CombatantModuleExtension() {
             @Override
             public void onRegister(ModuleExtensionContext context) {
                 throw new IllegalStateException("registration failed");
             }
+
+            @Override
+            public void onUnregister(ModuleExtensionContext context) {
+                unregisterCalled.set(true);
+            }
         };
 
         assertFalse(ModuleExtensionManager.register(ADDON_ID, module.name(), failing));
+        assertFalse(unregisterCalled.get());
 
         Field extensionsField = ModuleExtensionManager.class.getDeclaredField("EXTENSIONS");
         extensionsField.setAccessible(true);
@@ -137,14 +146,25 @@ final class AddonLifecycleTest {
 
         RemovalTargetModule removalModule = new RemovalTargetModule();
         ModuleManager.register(removalModule);
+        AtomicInteger moduleUnregisterCalls = new AtomicInteger();
+        AtomicBoolean settingPresentDuringUnregister = new AtomicBoolean();
         CombatantModuleExtension moduleExtension = new CombatantModuleExtension() {
             @Override
             public void onRegister(ModuleExtensionContext context) {
                 context.addSetting(SettingDef.bool("module_flag", new BooleanValue("test_addon_module_flag", false)));
             }
+
+            @Override
+            public void onUnregister(ModuleExtensionContext context) {
+                moduleUnregisterCalls.incrementAndGet();
+                settingPresentDuringUnregister.set(context.module().getConfigValue("test_addon_module_flag") != null);
+                throw new IllegalStateException("extension cleanup hook failed");
+            }
         };
         assertTrue(ModuleExtensionManager.register("test_addon_module_removal", removalModule.name(), moduleExtension));
         assertEquals(1, ModuleExtensionManager.unregisterModule(removalModule));
+        assertEquals(1, moduleUnregisterCalls.get());
+        assertTrue(settingPresentDuringUnregister.get());
         assertNull(removalModule.getConfigValue("test_addon_module_flag"));
     }
 

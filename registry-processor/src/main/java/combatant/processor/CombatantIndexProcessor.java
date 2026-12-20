@@ -21,6 +21,7 @@ import javax.lang.model.element.AnnotationValue;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
+import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.tools.Diagnostic;
 import javax.tools.FileObject;
@@ -31,6 +32,7 @@ import java.io.Writer;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -43,11 +45,9 @@ public final class CombatantIndexProcessor extends AbstractProcessor {
     static final String INDEX_NAME_OPTION = "combatant.indexName";
 
     private static final Map<String, String> TYPE_ANNOTATIONS = Map.ofEntries(
-            Map.entry("combatant.client.features.module.ModuleInfo", "MODULE"),
             Map.entry("combatant.client.render.engine.postprocess.PostProcessRegister", "POST_PROCESS"),
             Map.entry("combatant.client.features.gui.hud.HudElementRegister", "HUD"),
             Map.entry("combatant.client.features.gui.hud.HudElementInfo", "HUD"),
-            Map.entry("combatant.client.features.command.CommandInfo", "COMMAND"),
             Map.entry("combatant.client.features.gui.clickgui.sections.ClickGuiSectionInfo", "CLICK_GUI"),
             Map.entry("combatant.client.util.sound.SoundCatalog", "SOUND"),
             Map.entry("combatant.client.util.resources.asset.TextureCatalog", "TEXTURE_CATALOG"),
@@ -56,6 +56,23 @@ public final class CombatantIndexProcessor extends AbstractProcessor {
             Map.entry("combatant.client.util.resources.asset.ResourceCatalog", "RESOURCE_CATALOG"),
             Map.entry("combatant.client.util.resources.asset.UiScriptAsset", "UI_SCRIPT")
     );
+    private static final String MODULE_INFO = "combatant.client.features.module.ModuleInfo";
+    private static final String MODULE = "combatant.client.features.module.Module";
+    private static final String COMMAND_INFO = "combatant.client.features.command.CommandInfo";
+    private static final String CLIENT_COMMAND = "combatant.client.features.command.ClientCommand";
+    private static final String EVENT_HANDLER = "combatant.client.events.EventHandler";
+    private static final String EVENT = "combatant.client.events.Event";
+    private static final String SETTING_ID = "combatant.client.config.SettingId";
+    private static final String BIND_SETTING = "combatant.client.config.BindSetting";
+    private static final String SETTING_PICKER = "combatant.client.config.SettingPicker";
+    private static final String COMMON_SETTING = "combatant.client.config.CommonSetting";
+    private static final String DISABLE_SETTING_I18N = "combatant.client.config.DisableSettingI18n";
+    private static final String CONFIG_VALUE = "combatant.client.config.values.ConfigValue";
+    private static final String ACTION_BIND = "combatant.client.config.values.ActionBind";
+    private static final String KEY_BIND_VALUE = "combatant.client.config.values.KeyBindValue";
+    private static final String SET_VALUE = "combatant.client.config.values.SetValue";
+    private static final String ITEM_ID_SET_VALUE = "combatant.client.config.values.ItemIdSetValue";
+    private static final String COLOR_LIST_VALUE = "combatant.client.config.values.ColorListValue";
     private static final String ASSET_LOAD = "combatant.client.util.resources.asset.AssetLoad";
     private static final String MODULE_LIST_INFO_PROVIDER = "combatant.client.features.module.ModuleListInfoProvider";
     private static final String CONFIG_OBJECT = "combatant.client.config.ConfigObject";
@@ -64,6 +81,11 @@ public final class CombatantIndexProcessor extends AbstractProcessor {
     private static final String RENDER_PIPELINE = "com.mojang.renderpearl.api.pipeline.RenderPipeline";
 
     private final Map<String, Set<String>> entries = new TreeMap<>();
+    private final Set<String> processedTypes = new HashSet<>();
+    private final Map<String, String> moduleIds = new TreeMap<>();
+    private final Map<String, String> moduleAliases = new TreeMap<>();
+    private final Map<String, String> commandIds = new TreeMap<>();
+    private final Map<String, String> commandAliases = new TreeMap<>();
     private boolean written;
     private boolean typedWritten;
     private static final String CLIENT_SERVICE = "combatant.client.runtime.discovery.ClientService";
@@ -104,6 +126,9 @@ public final class CombatantIndexProcessor extends AbstractProcessor {
 
     private void collect(TypeElement type) {
         String binaryName = processingEnv.getElementUtils().getBinaryName(type).toString();
+        if (!processedTypes.add(binaryName)) return;
+        if (hasAnnotation(type, MODULE_INFO) && validateModule(type)) add("MODULE", binaryName);
+        if (hasAnnotation(type, COMMAND_INFO) && validateCommand(type)) add("COMMAND", binaryName);
         for (Map.Entry<String, String> annotation : TYPE_ANNOTATIONS.entrySet()) {
             if (hasAnnotation(type, annotation.getKey())) add(annotation.getValue(), binaryName);
         }
@@ -113,25 +138,298 @@ public final class CombatantIndexProcessor extends AbstractProcessor {
 
         boolean hasAssetHook = false;
         boolean hasModuleListProvider = false;
+        Map<String, Element> explicitSettingIds = new TreeMap<>();
         for (Element enclosed : type.getEnclosedElements()) {
             if (enclosed.getKind() == ElementKind.METHOD && hasAnnotation(enclosed, ASSET_LOAD)) {
                 hasAssetHook = true;
             }
-            if (enclosed instanceof ExecutableElement method && hasAnnotation(method, MODULE_LIST_INFO_PROVIDER)) {
-                if (hasModuleListProvider) {
-                    error(method, "Only one @ModuleListInfoProvider is allowed per module class");
-                } else {
-                    collectModuleListProvider(type, binaryName, method);
+            if (enclosed instanceof ExecutableElement method) {
+                if (hasAnnotation(method, EVENT_HANDLER)) validateEventHandler(method);
+                if (hasAnnotation(method, MODULE_LIST_INFO_PROVIDER)) {
+                    if (hasModuleListProvider) {
+                        error(method, "Only one @ModuleListInfoProvider is allowed per module class");
+                    } else {
+                        collectModuleListProvider(type, binaryName, method);
+                    }
+                    hasModuleListProvider = true;
                 }
-                hasModuleListProvider = true;
             }
-            if (enclosed instanceof VariableElement field && hasAnnotation(field, PIPELINE_REGISTER)) {
-                collectPipeline(binaryName, field);
+            if (enclosed instanceof VariableElement field) {
+                if (hasAnnotation(field, PIPELINE_REGISTER)) collectPipeline(binaryName, field);
+                validateSettingField(field, explicitSettingIds);
             }
             if (enclosed instanceof TypeElement nested) collect(nested);
         }
         if (hasAssetHook) add("ASSET_HOOK", binaryName);
         if (declaresConfigSingleton(type)) add("CONFIG", binaryName);
+    }
+
+    private boolean validateModule(TypeElement type) {
+        boolean valid = true;
+        if (!concreteClass(type)) {
+            error(type, "@ModuleInfo requires a concrete top-level or static nested class");
+            return false;
+        }
+        if (!isSubtype(type.asType(), MODULE)) {
+            error(type, "@ModuleInfo requires a Module subclass");
+            valid = false;
+        }
+        if (!hasNoArgConstructor(type)) {
+            error(type, "@ModuleInfo requires a no-argument constructor");
+            valid = false;
+        }
+        Map<String, AnnotationValue> values = annotationValues(type, MODULE_INFO);
+        String id = stringValue(values, "id");
+        if (invalidIdentifier(id)) {
+            error(type, "@ModuleInfo id must be non-blank and contain no whitespace");
+            valid = false;
+        }
+        String displayName = stringValue(values, "displayName");
+        if (displayName == null || displayName.isBlank()) {
+            error(type, "@ModuleInfo displayName must not be blank");
+            valid = false;
+        }
+        String owner = type.getQualifiedName().toString();
+        String idKey = normalizeKey(id);
+        if (!idKey.isEmpty()) {
+            String existingAlias = moduleAliases.get(idKey);
+            if (existingAlias != null && !existingAlias.equals(owner)) {
+                error(type, "Duplicate @ModuleInfo id '" + id + "': conflicts with alias declared by " + existingAlias);
+                valid = false;
+            }
+            String existingId = moduleIds.putIfAbsent(idKey, owner);
+            if (existingId != null && !existingId.equals(owner)) {
+                error(type, "Duplicate @ModuleInfo id '" + id + "'; already declared by " + existingId);
+                valid = false;
+            }
+        }
+        Set<String> localAliases = new HashSet<>();
+        for (String alias : stringList(values, "aliases")) {
+            if (invalidIdentifier(alias)) {
+                error(type, "@ModuleInfo alias must be non-blank and contain no whitespace: '" + alias + "'");
+                valid = false;
+                continue;
+            }
+            String aliasKey = normalizeKey(alias);
+            if (aliasKey.equals(idKey)) {
+                error(type, "@ModuleInfo alias must differ from its module id: '" + alias + "'");
+                valid = false;
+                continue;
+            }
+            if (!localAliases.add(aliasKey)) {
+                error(type, "Duplicate @ModuleInfo alias on " + owner + ": '" + alias + "'");
+                valid = false;
+                continue;
+            }
+            String existingId = moduleIds.get(aliasKey);
+            if (existingId != null && !existingId.equals(owner)) {
+                error(type, "@ModuleInfo alias '" + alias + "' conflicts with module id declared by " + existingId);
+                valid = false;
+                continue;
+            }
+            String existingAlias = moduleAliases.putIfAbsent(aliasKey, owner);
+            if (existingAlias != null && !existingAlias.equals(owner)) {
+                error(type, "Duplicate @ModuleInfo alias '" + alias + "'; already declared by " + existingAlias);
+                valid = false;
+            }
+        }
+        for (String mod : stringList(values, "requiredMods")) {
+            if (invalidIdentifier(mod)) {
+                error(type, "@ModuleInfo requiredMods entries must be non-blank and contain no whitespace: '" + mod + "'");
+                valid = false;
+            }
+        }
+        return valid;
+    }
+
+    private boolean validateCommand(TypeElement type) {
+        boolean valid = true;
+        if (!concreteClass(type)) {
+            error(type, "@CommandInfo requires a concrete top-level or static nested class");
+            return false;
+        }
+        if (!isSubtype(type.asType(), CLIENT_COMMAND)) {
+            error(type, "@CommandInfo requires a ClientCommand implementation");
+            valid = false;
+        }
+        if (!hasNoArgConstructor(type)) {
+            error(type, "@CommandInfo requires a no-argument constructor");
+            valid = false;
+        }
+        Map<String, AnnotationValue> values = annotationValues(type, COMMAND_INFO);
+        String rawId = stringValue(values, "id");
+        String id = normalizeCommandId(rawId);
+        if (id == null) {
+            error(type, "@CommandInfo id must be non-blank and contain no whitespace");
+            valid = false;
+        }
+        String owner = type.getQualifiedName().toString();
+        if (id != null) {
+            String existingAlias = commandAliases.get(id);
+            if (existingAlias != null && !existingAlias.equals(owner)) {
+                error(type, "Duplicate @CommandInfo id '" + rawId + "': conflicts with alias declared by " + existingAlias);
+                valid = false;
+            }
+            String existingId = commandIds.putIfAbsent(id, owner);
+            if (existingId != null && !existingId.equals(owner)) {
+                error(type, "Duplicate @CommandInfo id '" + rawId + "'; already declared by " + existingId);
+                valid = false;
+            }
+        }
+        Set<String> localAliases = new HashSet<>();
+        for (String rawAlias : stringList(values, "aliases")) {
+            String alias = normalizeCommandId(rawAlias);
+            if (alias == null) {
+                error(type, "@CommandInfo alias must be non-blank and contain no whitespace: '" + rawAlias + "'");
+                valid = false;
+                continue;
+            }
+            if (alias.equals(id)) {
+                error(type, "@CommandInfo alias must differ from its command id: '" + rawAlias + "'");
+                valid = false;
+                continue;
+            }
+            if (!localAliases.add(alias)) {
+                error(type, "Duplicate @CommandInfo alias on " + owner + ": '" + rawAlias + "'");
+                valid = false;
+                continue;
+            }
+            String existingId = commandIds.get(alias);
+            if (existingId != null && !existingId.equals(owner)) {
+                error(type, "@CommandInfo alias '" + rawAlias + "' conflicts with command id declared by " + existingId);
+                valid = false;
+                continue;
+            }
+            String existingAlias = commandAliases.putIfAbsent(alias, owner);
+            if (existingAlias != null && !existingAlias.equals(owner)) {
+                error(type, "Duplicate @CommandInfo alias '" + rawAlias + "'; already declared by " + existingAlias);
+                valid = false;
+            }
+        }
+        return valid;
+    }
+
+    private void validateEventHandler(ExecutableElement method) {
+        if (method.getParameters().size() != 1) {
+            error(method, "@EventHandler requires exactly one Event parameter");
+        } else if (!isSubtype(method.getParameters().get(0).asType(), EVENT)) {
+            error(method, "@EventHandler parameter must be an Event subclass");
+        }
+        if (method.getReturnType().getKind() != TypeKind.VOID) {
+            error(method, "@EventHandler method must return void");
+        }
+        if (method.getModifiers().contains(Modifier.ABSTRACT)) {
+            error(method, "@EventHandler method must not be abstract");
+        }
+    }
+
+    private void validateSettingField(VariableElement field, Map<String, Element> explicitSettingIds) {
+        boolean settingId = hasAnnotation(field, SETTING_ID);
+        boolean bind = hasAnnotation(field, BIND_SETTING);
+        boolean picker = hasAnnotation(field, SETTING_PICKER);
+        boolean common = hasAnnotation(field, COMMON_SETTING);
+        boolean disableI18n = hasAnnotation(field, DISABLE_SETTING_I18N);
+        if (!(settingId || bind || picker || common || disableI18n)) return;
+
+        if (field.getModifiers().contains(Modifier.STATIC)) {
+            error(field, "Setting annotations require an instance field");
+            return;
+        }
+        boolean configValue = isSubtype(field.asType(), CONFIG_VALUE);
+        boolean actionBind = isSubtype(field.asType(), ACTION_BIND);
+        if (settingId || bind) {
+            if (!configValue && !actionBind) {
+                error(field, "@SettingId/@BindSetting requires a ConfigValue or ActionBind field");
+            } else if (actionBind) {
+                if (settingId && !bind) error(field, "@BindSetting is required for an ActionBind field");
+            } else if (bind && !isSubtype(field.asType(), KEY_BIND_VALUE)) {
+                error(field, "@BindSetting field must be ActionBind or KeyBindValue");
+            }
+        }
+        if (picker) {
+            if (!settingId) error(field, "@SettingPicker requires @SettingId");
+            if (!isSubtype(field.asType(), SET_VALUE)
+                    && !isSubtype(field.asType(), ITEM_ID_SET_VALUE)
+                    && !isSubtype(field.asType(), COLOR_LIST_VALUE)) {
+                error(field, "@SettingPicker requires a SetValue, ItemIdSetValue or ColorListValue field");
+            }
+        }
+        if (common) {
+            List<String> keys = stringList(annotationValues(field, COMMON_SETTING), "value");
+            if (keys.isEmpty()) error(field, "@CommonSetting requires at least one translation key");
+            for (String key : keys) {
+                if (key == null || key.isBlank()) error(field, "@CommonSetting translation keys must not be blank");
+            }
+        }
+        if (settingId) {
+            String explicit = stringValue(annotationValues(field, SETTING_ID), "value");
+            if (explicit != null && !explicit.isBlank()) {
+                if (explicit.chars().anyMatch(Character::isWhitespace) || !explicit.equals(explicit.trim())) {
+                    error(field, "@SettingId value must not contain whitespace: '" + explicit + "'");
+                } else {
+                    Element previous = explicitSettingIds.putIfAbsent(explicit, field);
+                    if (previous != null) {
+                        error(field, "Duplicate @SettingId '" + explicit + "' in " + field.getEnclosingElement());
+                    }
+                }
+            }
+        }
+    }
+
+    private boolean concreteClass(TypeElement type) {
+        if (type.getKind() != ElementKind.CLASS || type.getModifiers().contains(Modifier.ABSTRACT)) return false;
+        return !(type.getEnclosingElement() instanceof TypeElement) || type.getModifiers().contains(Modifier.STATIC);
+    }
+
+    private boolean hasNoArgConstructor(TypeElement type) {
+        boolean declared = false;
+        for (Element enclosed : type.getEnclosedElements()) {
+            if (enclosed.getKind() != ElementKind.CONSTRUCTOR) continue;
+            declared = true;
+            if (((ExecutableElement) enclosed).getParameters().isEmpty()) return true;
+        }
+        return !declared;
+    }
+
+    private boolean isSubtype(TypeMirror candidate, String contractName) {
+        TypeElement contract = processingEnv.getElementUtils().getTypeElement(contractName);
+        if (contract == null) return false;
+        return processingEnv.getTypeUtils().isAssignable(
+                processingEnv.getTypeUtils().erasure(candidate),
+                processingEnv.getTypeUtils().erasure(contract.asType()));
+    }
+
+    private static String stringValue(Map<String, AnnotationValue> values, String key) {
+        AnnotationValue value = values.get(key);
+        Object raw = value == null ? null : value.getValue();
+        return raw instanceof String string ? string : null;
+    }
+
+    private static List<String> stringList(Map<String, AnnotationValue> values, String key) {
+        AnnotationValue value = values.get(key);
+        if (value == null || !(value.getValue() instanceof List<?> raw)) return List.of();
+        List<String> out = new ArrayList<>(raw.size());
+        for (Object item : raw) {
+            if (item instanceof AnnotationValue entry && entry.getValue() instanceof String string) out.add(string);
+        }
+        return out;
+    }
+
+    private static boolean invalidIdentifier(String value) {
+        return value == null || value.isBlank() || value.chars().anyMatch(Character::isWhitespace)
+                || !value.equals(value.trim());
+    }
+
+    private static String normalizeKey(String value) {
+        return value == null ? "" : value.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private static String normalizeCommandId(String raw) {
+        if (raw == null) return null;
+        String value = raw.trim().toLowerCase(Locale.ROOT);
+        if (!value.isEmpty() && value.charAt(0) == '@') value = value.substring(1);
+        if (value.isEmpty() || value.chars().anyMatch(Character::isWhitespace)) return null;
+        return value;
     }
 
     private boolean isMainIndex() {
@@ -142,9 +440,9 @@ public final class CombatantIndexProcessor extends AbstractProcessor {
         processingEnv.getMessager().printMessage(Diagnostic.Kind.ERROR, message, element);
     }
 
-    private Map<String, AnnotationValue> annotationValues(TypeElement type, String name) {
+    private Map<String, AnnotationValue> annotationValues(Element element, String name) {
         Map<String, AnnotationValue> result = new TreeMap<>();
-        for (AnnotationMirror annotation : type.getAnnotationMirrors()) {
+        for (AnnotationMirror annotation : element.getAnnotationMirrors()) {
             if (!annotation.getAnnotationType().toString().equals(name)) continue;
             processingEnv.getElementUtils().getElementValuesWithDefaults(annotation).forEach(
                     (key, value) -> result.put(key.getSimpleName().toString(), value));

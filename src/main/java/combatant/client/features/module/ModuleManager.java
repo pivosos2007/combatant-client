@@ -25,6 +25,7 @@ public enum ModuleManager {
     private static final List<Module> modules = new ArrayList<>();
     private static final List<Module> modulesView = Collections.unmodifiableList(modules);
     private static final Map<String, Module> byId = new LinkedHashMap<>();
+    private static final Map<String, Module> byAlias = new LinkedHashMap<>();
     private static final Map<Class<? extends Module>, Module> byType = new IdentityHashMap<>();
     private static final Map<Module, OwnerScope> owners = new IdentityHashMap<>();
     private static Module[] modulesSnapshot = new Module[0];
@@ -52,21 +53,31 @@ public enum ModuleManager {
     };
 
     public static void register(Module module) {
-        if (runtimeReleased || RuntimeGate.isJarReplacementMode()) return;
         if (module == null) {
             DebugLog.error("Skipping null module registration");
+            return;
+        }
+        if (runtimeReleased || RuntimeGate.isJarReplacementMode()) {
+            cleanupRejectedModule(module);
             return;
         }
 
         String id = module.name();
         if (id == null || id.isBlank()) {
             DebugLog.error("Skipping module with blank id: %s", null, module.getClass().getName());
+            cleanupRejectedModule(module);
             return;
         }
 
         Class<? extends Module> type = module.getClass();
         if (!hasModuleMetadata(type)) {
             DebugLog.error("Skipping module without metadata annotation: %s", null, type.getName());
+            cleanupRejectedModule(module);
+            return;
+        }
+
+        if (modules.contains(module)) {
+            DebugLog.error("Skipping duplicate module instance: %s", null, type.getName());
             return;
         }
 
@@ -75,18 +86,40 @@ public enum ModuleManager {
         if (existingById != null) {
             DebugLog.error("Skipping duplicate module id '%s': existing=%s duplicate=%s",
                     null, normalizedId, existingById.getClass().getName(), type.getName());
+            cleanupRejectedModule(module);
             return;
         }
 
         Module existingByType = byType.get(type);
         if (existingByType != null) {
             DebugLog.error("Skipping duplicate module class: %s", null, type.getName());
+            cleanupRejectedModule(module);
             return;
         }
 
-        if (modules.contains(module)) {
-            DebugLog.error("Skipping duplicate module instance: %s", null, type.getName());
+        Module idAliasOwner = byAlias.get(normalizedId);
+        if (idAliasOwner != null) {
+            DebugLog.error("Skipping module id '%s' conflicting with alias of %s: duplicate=%s",
+                    null, normalizedId, idAliasOwner.getClass().getName(), type.getName());
+            cleanupRejectedModule(module);
             return;
+        }
+        for (String alias : module.getAliases()) {
+            String aliasKey = normalizeName(alias);
+            Module idOwner = byId.get(aliasKey);
+            if (idOwner != null) {
+                DebugLog.error("Skipping module alias '%s' conflicting with module id of %s: duplicate=%s",
+                        null, alias, idOwner.getClass().getName(), type.getName());
+                cleanupRejectedModule(module);
+                return;
+            }
+            Module aliasOwner = byAlias.get(aliasKey);
+            if (aliasOwner != null) {
+                DebugLog.error("Skipping duplicate module alias '%s': existing=%s duplicate=%s",
+                        null, alias, aliasOwner.getClass().getName(), type.getName());
+                cleanupRejectedModule(module);
+                return;
+            }
         }
 
         // Registration survives soft panic; activation does not.
@@ -98,6 +131,7 @@ public enum ModuleManager {
             owners.put(module, owner);
             modules.add(module);
             byId.put(normalizedId, module);
+            for (String alias : module.getAliases()) byAlias.put(normalizeName(alias), module);
             byType.put(type, module);
             rebuildSnapshots();
             Events.BUS.register(module, module, module::isEnabled,
@@ -107,15 +141,25 @@ public enum ModuleManager {
             owners.remove(module);
             modules.remove(module);
             byId.remove(normalizedId, module);
+            for (String alias : module.getAliases()) byAlias.remove(normalizeName(alias), module);
             byType.remove(type, module);
             try { Events.BUS.unregister(module); }
             catch (RuntimeException cleanup) { if (cleanup != failure) failure.addSuppressed(cleanup); }
             rebuildSnapshots();
             try { owner.close(); }
             catch (RuntimeException cleanup) { if (cleanup != failure) failure.addSuppressed(cleanup); }
+            try { module.discardRejectedRegistration(); }
+            catch (RuntimeException cleanup) { if (cleanup != failure) failure.addSuppressed(cleanup); }
             throw failure;
         }
         registrationRevision++;
+    }
+
+    private static void cleanupRejectedModule(Module module) {
+        try { module.discardRejectedRegistration(); }
+        catch (RuntimeException cleanup) {
+            DebugLog.error("Module registration cleanup failed: %s", cleanup, module.getClass().getName());
+        }
     }
 
     /** Monotonic change marker for independent provider indexes built from the registry. */
@@ -397,6 +441,7 @@ public enum ModuleManager {
         Events.BUS.clear();
         modules.clear();
         byId.clear();
+        byAlias.clear();
         byType.clear();
         modulesSnapshot = new Module[0];
         tickSubscribers = new Module[0];

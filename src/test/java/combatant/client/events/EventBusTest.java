@@ -338,7 +338,7 @@ final class EventBusTest {
                 throw new IllegalStateException("isolated listener failure");
             }
         };
-        bus.registerIsolated(listener);
+        bus.register(listener);
         assertTrue(bus.hasListeners(ChildEvent.class));
 
         bus.post(new ChildEvent());
@@ -352,7 +352,7 @@ final class EventBusTest {
 
     @Test
     void hasListenersIsFalseWhileRuntimeInactive() {
-        bus.registerIsolated(new Object() {
+        bus.register(new Object() {
             @EventHandler
             void onEvent(ChildEvent event) {
             }
@@ -407,5 +407,38 @@ final class EventBusTest {
         owner.close();
         bus.post(new ChildEvent());
         assertEquals(1, scopedCalls.get());
+    }
+
+    @Test
+    void invalidHandlerSignaturesAreRejectedWithoutPartialRegistration() {
+        Object mixed = new Object() {
+            @EventHandler
+            void valid(ChildEvent event) {
+            }
+
+            @EventHandler
+            void wrongParameter(String value) {
+            }
+        };
+        assertThrows(IllegalArgumentException.class, () -> bus.register(mixed));
+        assertFalse(bus.hasListeners(ChildEvent.class));
+        assertEquals(0, bus.listenerCount());
+
+        Object missingParameter = new Object() {
+            @EventHandler
+            void missing() {
+            }
+        };
+        assertThrows(IllegalArgumentException.class, () -> bus.register(missingParameter));
+
+        Object wrongReturn = new Object() {
+            @EventHandler
+            int returnsInt(ChildEvent event) {
+                return 0;
+            }
+        };
+        assertThrows(IllegalArgumentException.class, () -> bus.register(wrongReturn));
+        assertFalse(bus.hasListeners(ChildEvent.class));
+        assertEquals(0, bus.listenerCount());
     }
 }

@@ -61,7 +61,7 @@ public final class RotationDebugCommand implements ClientCommand {
         enabled = value;
         if (value) {
             LISTENER.reset();
-            Events.BUS.registerIsolated(LISTENER);
+            Events.BUS.register(LISTENER);
         } else {
             Events.BUS.unregister(LISTENER);
         }

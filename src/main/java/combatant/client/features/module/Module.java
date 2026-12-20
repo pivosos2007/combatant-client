@@ -32,6 +32,7 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
     private final ModuleCategory category;
     private final ModuleSubcategory subcategory;
     private final String subcategoryId;
+    private final boolean listed;
     private final BooleanValue enabledValue;
     private final EnumValue<ModuleActivationSource> activationSourceValue =
             new EnumValue<>("activation_source", ModuleActivationSource.NONE, ModuleActivationSource.class);
@@ -54,13 +55,21 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
             throw new IllegalStateException(getClass().getName() + " must be annotated with @ModuleInfo");
         }
 
-        this.name = info.id().toLowerCase(Locale.ROOT);
-        this.displayName = info.displayName();
-        this.aliases = normalizeAliases(info.aliases());
+        String rawId = info.id();
+        requireIdentifier(rawId, "id");
+        String rawDisplayName = info.displayName();
+        if (rawDisplayName == null || rawDisplayName.isBlank()) {
+            throw new IllegalArgumentException(getClass().getName() + " must declare a non-blank @ModuleInfo displayName");
+        }
+        requireRequiredMods(info.requiredMods());
+        this.name = rawId.toLowerCase(Locale.ROOT);
+        this.displayName = rawDisplayName;
+        this.aliases = normalizeAliases(this.name, info.aliases());
         this.description = info.description();
         this.category = info.category();
         this.subcategory = info.subcategory();
         this.subcategoryId = info.subcategoryId() == null ? "" : info.subcategoryId().trim();
+        this.listed = info.listed();
         this.lifecycle = new ModuleLifecycle(this);
         this.enabledValue = new BooleanValue("enabled", info.enabledByDefault());
         this.enabledValue.attachOwner(this);
@@ -75,13 +84,36 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         this.toggleBind.attach(CombatantInput.bindings(), this.name);
     }
 
-    private static List<String> normalizeAliases(String[] aliases) {
+    private static void requireIdentifier(String value, String field) {
+        if (value == null || value.isBlank() || value.chars().anyMatch(Character::isWhitespace)
+                || !value.equals(value.trim())) {
+            throw new IllegalArgumentException("@ModuleInfo " + field + " must be non-blank and contain no whitespace: '"
+                    + value + "'");
+        }
+    }
+
+    private static void requireRequiredMods(String[] requiredMods) {
+        if (requiredMods == null) return;
+        for (String mod : requiredMods) {
+            requireIdentifier(mod, "requiredMods entry");
+        }
+    }
+
+    private static List<String> normalizeAliases(String id, String[] aliases) {
         if (aliases == null || aliases.length == 0) return List.of();
 
         List<String> out = new ArrayList<>(aliases.length);
+        Set<String> seen = new HashSet<>();
         for (String alias : aliases) {
-            if (alias == null || alias.isBlank()) continue;
-            out.add(alias.trim());
+            requireIdentifier(alias, "alias");
+            String key = alias.toLowerCase(Locale.ROOT);
+            if (key.equals(id)) {
+                throw new IllegalArgumentException("@ModuleInfo alias must differ from module id '" + id + "': " + alias);
+            }
+            if (!seen.add(key)) {
+                throw new IllegalArgumentException("Duplicate @ModuleInfo alias on module '" + id + "': " + alias);
+            }
+            out.add(alias);
         }
         return List.copyOf(out);
     }
@@ -429,6 +461,22 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         RuntimeException failure = null;
         try { ModuleExtensionManager.unregisterModule(this); }
         catch (RuntimeException error) { failure = error; }
+        RuntimeException ownedFailure = releaseOwnedRegistrations();
+        if (ownedFailure != null) {
+            if (failure == null) failure = ownedFailure;
+            else if (ownedFailure != failure) failure.addSuppressed(ownedFailure);
+        }
+        if (failure != null) throw failure;
+    }
+
+    /** Releases this instance's bindings and values after registration was refused. */
+    final void discardRejectedRegistration() {
+        RuntimeException failure = releaseOwnedRegistrations();
+        if (failure != null) throw failure;
+    }
+
+    private RuntimeException releaseOwnedRegistrations() {
+        RuntimeException failure = null;
         for (ActionBind bind : ownedActionBinds) {
             try { bind.detach(); }
             catch (RuntimeException error) {
@@ -444,7 +492,7 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
             }
         }
         extensionSettingsByOwner.clear();
-        if (failure != null) throw failure;
+        return failure;
     }
 
     public boolean isShownInModuleList() {
@@ -556,8 +604,7 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
 
     /** Whether the ClickGUI Modules tab lists this module; see {@link ModuleInfo#listed()}. */
     public boolean isListedInModulesTab() {
-        ModuleInfo info = getClass().getAnnotation(ModuleInfo.class);
-        return info == null || info.listed();
+        return listed;
     }
 
     public ModuleSubcategory getSubcategory() {

@@ -9,9 +9,13 @@ package combatant.client.api.v0.module;
 
 import combatant.client.features.module.Module;
 
-/** Defines hooks around module registration, lifecycle, ticking and frame updates. */
+/** Defines hooks around module registration, unregistration, lifecycle, ticking and frame updates. */
 public interface CombatantModuleExtension {
     default void onRegister(ModuleExtensionContext context) {
+    }
+
+    /** Releases callbacks, listeners and other resources registered by {@link #onRegister}. */
+    default void onUnregister(ModuleExtensionContext context) {
     }
 
     default boolean beforeEnable(Module module) {

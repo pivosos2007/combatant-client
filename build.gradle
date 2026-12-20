@@ -245,6 +245,7 @@ dependencies {
     testAnnotationProcessor 'org.projectlombok:lombok:1.18.46'
     testImplementation platform('org.junit:junit-bom:5.12.2')
     testImplementation 'org.junit.jupiter:junit-jupiter'
+    testImplementation project(':registry-processor')
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
     devCompileOnly project(':profiler-agent')
     devCompileOnly 'org.projectlombok:lombok:1.18.46'

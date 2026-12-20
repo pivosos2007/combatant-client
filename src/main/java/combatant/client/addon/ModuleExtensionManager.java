@@ -10,6 +10,7 @@ package combatant.client.addon;
 import combatant.client.api.v0.module.CombatantModuleExtension;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleManager;
+import combatant.client.runtime.error.FailureBoundary;
 import combatant.client.util.logging.DebugLog;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -39,6 +40,7 @@ public enum ModuleExtensionManager {
             } catch (Throwable cleanupFailure) {
                 t.addSuppressed(cleanupFailure);
             }
+            FailureBoundary.requireRecoverable(t);
             DebugLog.error("[Addons] Module extension registration failed: %s", t, normalized);
             return false;
         }
@@ -90,12 +92,22 @@ public enum ModuleExtensionManager {
     }
 
     private static void release(RegisteredExtension registered) {
+        Throwable failure = null;
+        try {
+            registered.extension().onUnregister(registered.context());
+        } catch (Throwable t) {
+            failure = t;
+        }
         try {
             registered.context().rollback();
-        } catch (RuntimeException failure) {
-            DebugLog.error("[Addons] Module extension cleanup failed: addon=%s module=%s",
-                    failure, registered.addonId(), registered.extension().getClass().getName());
+        } catch (Throwable cleanupFailure) {
+            if (failure == null) failure = cleanupFailure;
+            else if (cleanupFailure != failure) failure.addSuppressed(cleanupFailure);
         }
+        if (failure == null) return;
+        FailureBoundary.requireRecoverable(failure);
+        DebugLog.error("[Addons] Module extension cleanup failed: addon=%s module=%s",
+                failure, registered.addonId(), registered.extension().getClass().getName());
     }
 
     public static int count() {
