@@ -24,6 +24,18 @@ public interface LevelRendererAccessor {
     @Accessor("skyRenderer")
     SkyRenderer combatant$getSkyRendering();
 
+    @Accessor("skyRenderer")
+    void combatant$setSkyRendering(SkyRenderer skyRenderer);
+
+    @Accessor("gameRenderer")
+    net.minecraft.client.renderer.GameRenderer combatant$getGameRenderer();
+
+    @Accessor("textureManager")
+    net.minecraft.client.renderer.texture.TextureManager combatant$getTextureManager();
+
+    @Accessor("atlasManager")
+    net.minecraft.client.resources.model.sprite.AtlasManager combatant$getAtlasManager();
+
     @Accessor("submitNodeStorage")
     SubmitNodeStorage combatant$getEntityRenderCommandQueue();
 

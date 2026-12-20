@@ -68,7 +68,11 @@ public class FogRendererMixin {
                                           float skyDarkness,
                                           Vector4f color, CallbackInfo ci) {
         WorldTweaks module = Modules.get(WorldTweaks.class);
-        if (module == null || !module.isFogModifyEnabled()) return;
+        if (module == null) return;
+        net.minecraft.world.level.material.FogType fluid = camera != null
+                ? camera.getFluidInCamera() : net.minecraft.world.level.material.FogType.NONE;
+        if (!combatant.client.render.fog.FogControlPolicy.shouldApplyCustomFogColor(
+                fluid, module.isFogControlEnabled(), module.isFogModifyEnabled())) return;
 
         int argb = module.getFogColorArgb();
         float r = ((argb >> 16) & 0xFF) / 255f;
