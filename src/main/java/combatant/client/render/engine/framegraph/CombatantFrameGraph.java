@@ -30,7 +30,19 @@ import java.util.function.Consumer;
 
 /**
  * Combatant frame graph front-end and physical lifetime owner.
- * Logical resource identity remains stable while the compiler selects reusable physical allocations.
+ *
+ * <p>Logical resource identity remains stable while the compiler selects reusable physical
+ * allocations. Passes execute in registration/phase order; there is no reordering, culling or
+ * command replay. {@link #compileFrame()} and execution with declared resources compile the full
+ * enabled frame so transient lifetimes and aliases can span phases; a phase execution only invokes
+ * its own phase nodes. Physical entries are materialized once per participating phase execution
+ * from the current plan, and a changed plan invalidates logical validity when a key moves to a
+ * different entry. Transient reads are validated before each pass callback, dependency and alias
+ * reuse hazards lower to backend barriers through the active RHI, and writes become valid after
+ * the callback returns normally. Callback failure aborts later nodes without marking their writes.
+ * External resources are caller-owned and receive no allocation or validity tracking. Physical
+ * allocations remain owned by the pool scope until {@link #clear()}, {@link #close()} or a backend
+ * change releases that scope; this graph does not itself wait for GPU completion.</p>
  */
 public final class CombatantFrameGraph implements AutoCloseable {
     private final PassScheduler scheduler = new PassScheduler();
@@ -97,6 +109,12 @@ public final class CombatantFrameGraph implements AutoCloseable {
         return compileFrame().debugDump();
     }
 
+    /**
+     * Executes enabled nodes of one phase inside the ambient Combatant frame context. The active
+     * phase scope establishes/refreshes that context before callbacks; {@code baseContext} is only
+     * a fallback when no ambient context survives scope entry. Declared-resource frames compile
+     * the complete enabled frame for alias planning but invoke only nodes of {@code phase}.
+     */
     public void execute(RenderPhase phase, RenderFrameContext baseContext) {
         RenderPhase resolvedPhase = phase == null ? RenderPhase.NONE : phase;
         boolean framePhysicalPlanning = !resources.isEmpty();

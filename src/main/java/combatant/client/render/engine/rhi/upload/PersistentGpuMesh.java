@@ -66,17 +66,43 @@ public final class PersistentGpuMesh implements AutoCloseable {
     }
 
     /**
-     * Marks the owner closed, then closes the vertex and index buffers in order,
-     * skipping buffers already reported closed, and invokes the bookkeeping callback.
-     * If either buffer close throws, later steps are skipped. The logical flag remains
-     * closed and subsequent calls do not retry failed cleanup. No GPU wait is issued.
+     * Marks the owner closed, then attempts vertex and index buffer close and bookkeeping
+     * independently in that order. If several steps throw, the first failure is rethrown with
+     * later failures suppressed and errors taking precedence. The logical flag remains closed
+     * and subsequent calls do not retry failed cleanup. No GPU wait is issued.
      */
     @Override
     public void close() {
         if (closed) return;
         closed = true;
-        if (!vertexBuffer.isClosed()) vertexBuffer.close();
-        if (!indexBuffer.isClosed()) indexBuffer.close();
-        onClose.accept(this);
+        Throwable failure = null;
+        try {
+            if (!vertexBuffer.isClosed()) vertexBuffer.close();
+        } catch (RuntimeException | Error next) {
+            failure = mergeFailure(failure, next);
+        }
+        try {
+            if (!indexBuffer.isClosed()) indexBuffer.close();
+        } catch (RuntimeException | Error next) {
+            failure = mergeFailure(failure, next);
+        }
+        try {
+            onClose.accept(this);
+        } catch (RuntimeException | Error next) {
+            failure = mergeFailure(failure, next);
+        }
+        if (failure instanceof Error error) throw error;
+        if (failure instanceof RuntimeException runtime) throw runtime;
+    }
+
+    private static Throwable mergeFailure(Throwable failure, Throwable next) {
+        if (failure == null) return next;
+        if (failure == next) return failure;
+        if (next instanceof Error && !(failure instanceof Error)) {
+            next.addSuppressed(failure);
+            return next;
+        }
+        failure.addSuppressed(next);
+        return failure;
     }
 }

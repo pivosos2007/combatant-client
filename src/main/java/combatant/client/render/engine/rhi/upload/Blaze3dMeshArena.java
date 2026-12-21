@@ -27,7 +27,9 @@ import java.util.function.Supplier;
  * are allocated only when persistent arenas are exhausted or a single mesh is larger than the configured ring.
  * Each arena exposes one {@link MeshValidity} probe shared by its borrowed handles. A rejected write, mapping
  * close or staged upload invalidates the probe and discards pending staged ranges so handles from the arena
- * cannot pass validation; the arena can be reset only after its frame fence completes.
+ * cannot pass validation; the arena can be reset only after its frame fence completes. Completion is latched
+ * before fence release: if the final native close fails, cleanup is retried without polling the zero-reference
+ * wrapper or reusing the arena until the release succeeds.
  */
 final class Blaze3dMeshArena implements PendingMeshFlushTarget, AutoCloseable {
     private final String name;
@@ -53,6 +55,7 @@ final class Blaze3dMeshArena implements PendingMeshFlushTarget, AutoCloseable {
     boolean trackedForFlush;
     private boolean usedThisFrame;
     private @Nullable Blaze3dFrameFence fence;
+    private boolean fenceCompletionObserved;
 
     Blaze3dMeshArena(String name, int vertexCapacity, int indexCapacity, boolean persistent,
                      boolean persistentMappedWrites, RhiStats stats) {
@@ -206,7 +209,12 @@ final class Blaze3dMeshArena implements PendingMeshFlushTarget, AutoCloseable {
 
     boolean reclaimIfComplete() {
         if (fence == null) return true;
-        if (!fence.isCompleted()) return false;
+        if (!fenceCompletionObserved) {
+            if (!fence.isCompleted()) return false;
+            fenceCompletionObserved = true;
+        }
+        // If the final native close fails, keep the wrapper for cleanup retry and skip
+        // polling it again: a zero-reference wrapper rejects isCompleted().
         fence.release();
         fence = null;
         resetForFrame();
@@ -221,6 +229,7 @@ final class Blaze3dMeshArena implements PendingMeshFlushTarget, AutoCloseable {
         vertexCursor = 0;
         indexCursor = 0;
         usedThisFrame = false;
+        fenceCompletionObserved = false;
         uploadValidity.reset();
     }
 
@@ -482,6 +491,7 @@ final class Blaze3dMeshArena implements PendingMeshFlushTarget, AutoCloseable {
         if (!usedThisFrame) return;
         if (fence != null) fence.release();
         fence = frameFence;
+        fenceCompletionObserved = false;
     }
 
     private void clearStagedUploads() {
@@ -515,8 +525,11 @@ final class Blaze3dMeshArena implements PendingMeshFlushTarget, AutoCloseable {
                 RhiDrawSupport.step("closeMappings", this::closeMappings),
                 RhiDrawSupport.step("fence", () -> {
                     Blaze3dFrameFence activeFence = fence;
-                    fence = null;
-                    if (activeFence != null) activeFence.release();
+                    if (activeFence != null) {
+                        activeFence.release();
+                        fence = null;
+                        fenceCompletionObserved = false;
+                    }
                 }),
                 RhiDrawSupport.step("vertexBuffer", () -> {
                     if (!vertexBuffer.isClosed()) vertexBuffer.close();

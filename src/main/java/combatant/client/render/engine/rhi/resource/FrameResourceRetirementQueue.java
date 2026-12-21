@@ -19,7 +19,9 @@ import java.util.Objects;
  * Resources remain pending until sealed behind a fence covering their last GPU use; regular drains
  * visit sealed batches in submission order. Only terminal teardown may bypass fence completion,
  * after the caller has independently stopped GPU use. The queue is not synchronized and does not
- * deduplicate resources; each accepted entry represents one cleanup obligation.
+ * deduplicate resources; each accepted entry represents one cleanup obligation. A failed final
+ * fence release keeps its empty batch for a later cleanup retry without polling a zero-reference
+ * fence wrapper or replaying already attempted resource callbacks.
  */
 public final class FrameResourceRetirementQueue {
     private static final Logger LOGGER = LoggerFactory.getLogger("Combatant/RhiRetirement");
@@ -133,6 +135,7 @@ public final class FrameResourceRetirementQueue {
      * Attempts cleanup in submission order without waiting, stopping at the first incomplete fence
      * or when the budget is exhausted. Ordinary close exceptions are counted and logged; errors and
      * interruption abort the drain after bookkeeping. A failed cleanup item is never invoked again.
+     * A retained empty batch retries only its fence release and is never polled through the wrapper.
      * @param budget maximum number of cleanup work items to attempt; nonpositive values do nothing
      * @throws IllegalStateException if cleanup is interrupted, with the interrupt flag restored
      */
@@ -140,7 +143,9 @@ public final class FrameResourceRetirementQueue {
         if (budget <= 0) return;
         while (budget > 0 && !sealed.isEmpty()) {
             RetiredFrame frame = sealed.getFirst();
-            if (!frame.fence().isCompleted()) {
+            // An empty retained batch is a pending fence close, not an allocatable GPU frame.
+            // Retrying its release must not poll a zero-reference fence wrapper.
+            if (!frame.resources().isEmpty() && !frame.fence().isCompleted()) {
                 fenceBlockedDrains++;
                 return;
             }
@@ -167,10 +172,12 @@ public final class FrameResourceRetirementQueue {
                 }
             }
             if (frame.resources().isEmpty()) {
-                sealed.removeFirst();
                 try {
                     frame.fence().release();
+                    sealed.removeFirst();
                 } catch (RuntimeException | Error next) {
+                    // The wrapper retains its native handle at zero references. Keep the empty
+                    // batch at the head so a later drain retries cleanup without re-polling it.
                     failure = mergeFailure(failure, next);
                 }
             }
@@ -197,10 +204,13 @@ public final class FrameResourceRetirementQueue {
      * drain this queue or continually enqueue new work. Independent cleanup failures are aggregated
      * and reported after draining, with errors taking precedence over exceptions. No failed callback
      * is retried and an empty backlog does not establish that physical destruction succeeded.
+     * Batches whose final fence release throws remain queued after already closed resources are
+     * removed, so a later drain can retry the fence cleanup without replaying resource callbacks.
      * @throws IllegalStateException wrapping a checked cleanup exception
      */
     public void drainAll() {
         Throwable failure = null;
+        ArrayDeque<RetiredFrame> failedRelease = new ArrayDeque<>();
         while (!sealed.isEmpty() || !pending.isEmpty()) {
             if (!sealed.isEmpty()) {
                 RetiredFrame frame = sealed.removeFirst();
@@ -216,6 +226,7 @@ public final class FrameResourceRetirementQueue {
                     frame.fence().release();
                 } catch (RuntimeException | Error next) {
                     failure = mergeFailure(failure, next);
+                    failedRelease.addLast(frame);
                 }
             } else {
                 AutoCloseable resource = pending.removeFirst();
@@ -228,6 +239,7 @@ public final class FrameResourceRetirementQueue {
                 }
             }
         }
+        sealed.addAll(failedRelease);
         throwFailure(failure);
     }
 

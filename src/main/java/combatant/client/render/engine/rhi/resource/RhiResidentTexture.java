@@ -321,6 +321,8 @@ public final class RhiResidentTexture implements AutoCloseable {
     /**
      * Logically retires this sampling owner. Existing pins remain responsible for their release;
      * no new pins can be admitted. Repeated calls do not retry failed retirement scheduling.
+     * Disposal failures are aggregated by the retirement callback: all handles are attempted and
+     * later failures are suppressed under the first failure with errors taking precedence.
      */
     @Override public void close() {
         RenderSystem.assertOnRenderThread();
@@ -336,23 +338,66 @@ public final class RhiResidentTexture implements AutoCloseable {
      */
     private void retireHandles() {
         image.resources.retire(() -> {
-            try { sampler.close(); }
-            finally { image.release(); }
+            Throwable failure = null;
+            try {
+                sampler.close();
+            } catch (RuntimeException | Error next) {
+                failure = mergeFailure(failure, next);
+            }
+            try {
+                image.release();
+            } catch (RuntimeException | Error next) {
+                failure = mergeFailure(failure, next);
+            }
+            throwFailure(failure);
         });
     }
 
     /**
-     * Attempts sampler, view and texture disposal in that order. Nested finally blocks ensure
-     * later attempts but do not aggregate simultaneous failures. The caller provides safe timing.
+     * Attempts sampler, view and texture disposal in that order. Every step is attempted;
+     * simultaneous failures retain the first failure and suppress later ones with errors
+     * taking precedence. The caller provides safe timing.
      */
-    private static void destroy(GpuTexture texture, GpuTextureView view, SamplerCache.OwnedSampler sampler) {
-        try {
-            if (sampler != null) sampler.close();
-        } finally {
+    static void destroy(GpuTexture texture, GpuTextureView view, SamplerCache.OwnedSampler sampler) {
+        Throwable failure = null;
+        if (sampler != null) {
             try {
-                if (view != null) view.close();
-            } finally { texture.close(); }
+                sampler.close();
+            } catch (RuntimeException | Error next) {
+                failure = mergeFailure(failure, next);
+            }
         }
+        if (view != null) {
+            try {
+                view.close();
+            } catch (RuntimeException | Error next) {
+                failure = mergeFailure(failure, next);
+            }
+        }
+        if (texture != null) {
+            try {
+                texture.close();
+            } catch (RuntimeException | Error next) {
+                failure = mergeFailure(failure, next);
+            }
+        }
+        throwFailure(failure);
+    }
+
+    private static Throwable mergeFailure(Throwable failure, Throwable next) {
+        if (failure == null) return next;
+        if (failure == next) return failure;
+        if (next instanceof Error && !(failure instanceof Error)) {
+            next.addSuppressed(failure);
+            return next;
+        }
+        failure.addSuppressed(next);
+        return failure;
+    }
+
+    private static void throwFailure(Throwable failure) {
+        if (failure instanceof Error error) throw error;
+        if (failure instanceof RuntimeException runtime) throw runtime;
     }
 
     /**

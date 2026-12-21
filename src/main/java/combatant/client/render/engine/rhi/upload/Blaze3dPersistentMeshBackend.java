@@ -44,9 +44,9 @@ public final class Blaze3dPersistentMeshBackend implements PersistentMeshBackend
     /**
      * {@inheritDoc}
      * <p>Creates buffers from the remaining payload bytes in duplicate source views. If setup
-     * fails, attempts to close already allocated buffers. A failed vertex-buffer close
-     * can mask the original failure and skip index-buffer cleanup; this is not an
-     * all-or-nothing resource transaction.
+     * fails, attempts to close both already allocated buffers independently and preserves the
+     * original failure with cleanup failures suppressed; this is not an all-or-nothing
+     * resource transaction.
      */
     @Override
     public PersistentGpuMesh upload(String label, ByteBuffer vertices, int vertexStride,
@@ -99,8 +99,8 @@ public final class Blaze3dPersistentMeshBackend implements PersistentMeshBackend
                 stats.meshUpload(vertexBytes, indexBytes);
                 return allocation;
             } catch (RuntimeException | Error failure) {
-                if (vertexBuffer != null && !vertexBuffer.isClosed()) vertexBuffer.close();
-                if (indexBuffer != null && !indexBuffer.isClosed()) indexBuffer.close();
+                cleanup(failure, vertexBuffer);
+                cleanup(failure, indexBuffer);
                 throw failure;
             }
         }
@@ -120,15 +120,42 @@ public final class Blaze3dPersistentMeshBackend implements PersistentMeshBackend
 
     /**
      * {@inheritDoc}
-     * <p>Iterates a snapshot because successful mesh closes remove themselves from
-     * the identity set. The first thrown close failure stops the traversal; unvisited
-     * entries remain tracked. The owner must prevent new submissions during shutdown.
+     * <p>Attempts every tracked mesh in identity-set iteration order even when one close fails,
+     * aggregates failures with the first failure primary and later failures suppressed, then
+     * clears tracking. The owner must prevent new submissions during shutdown.
      */
     @Override
     public void close() {
+        Throwable failure = null;
         for (PersistentGpuMesh mesh : live.toArray(PersistentGpuMesh[]::new)) {
-            mesh.close();
+            try {
+                mesh.close();
+            } catch (RuntimeException | Error next) {
+                failure = mergeFailure(failure, next);
+            }
         }
         live.clear();
+        if (failure instanceof Error error) throw error;
+        if (failure instanceof RuntimeException runtime) throw runtime;
+    }
+
+    private static void cleanup(Throwable primary, GpuBuffer buffer) {
+        if (buffer == null || buffer.isClosed()) return;
+        try {
+            buffer.close();
+        } catch (RuntimeException | Error next) {
+            if (next != primary) primary.addSuppressed(next);
+        }
+    }
+
+    private static Throwable mergeFailure(Throwable failure, Throwable next) {
+        if (failure == null) return next;
+        if (failure == next) return failure;
+        if (next instanceof Error && !(failure instanceof Error)) {
+            next.addSuppressed(failure);
+            return next;
+        }
+        failure.addSuppressed(next);
+        return failure;
     }
 }
