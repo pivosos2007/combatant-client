@@ -156,3 +156,50 @@ assert.equal(specialMotions.motions.__proto__.durationMs, 0);
 assert.equal(specialMotions.motions.constructor.durationMs, 12);
 assert.equal(Object.getPrototypeOf(specialMotions.motions), null);
 assert.equal(Object.keys(theme.define(input).motions).length, 0);
+
+// Built-in references resolve recursively into frozen style/descriptor values
+// without mutating the authored layers or consulting a native resource.
+const resolved = theme.resolve(child, {
+  padding: theme.ref('spacing', 'md'), color: theme.ref('colors', 'accent'),
+  fontSize: theme.ref('typography', 'body', 'fontSize'), height: theme.ref('metrics', 'controlHeight'),
+  radius: theme.ref('radii', 'md'), opacity: theme.ref('interaction', 'disabledOpacity'),
+  shadow: { color: theme.ref('colors', 'border'), blur: 4 },
+  nested: [theme.ref('spacing', 'sm'), { value: theme.ref('colors', 'text') }],
+  literal: [1, true, null, 'plain', undefined],
+});
+assert.deepEqual(resolved, {
+  padding: 10, color: color.normalize('#ff445566'), fontSize: 14, height: 20,
+  radius: 4, opacity: .5, shadow: { color: color.normalize('#ff102030'), blur: 4 },
+  nested: [4, { value: color.normalize('#ff102030') }], literal: [1, true, null, 'plain', undefined],
+});
+assert.ok(Object.isFrozen(resolved) && Object.isFrozen(resolved.shadow) &&
+  Object.isFrozen(resolved.nested) && Object.isFrozen(resolved.nested[1]));
+assert.equal(resolved.literal[1], true);
+assert.throws(() => { resolved.nested[1].value = '#000000'; });
+assert.throws(() => theme.ref('colors', 'missing'), TypeError);
+const authoredPadding = theme.ref('spacing', 'md');
+const authoredResolve = { padding: authoredPadding, nested: { color: theme.ref('colors', 'accent') } };
+assert.equal(theme.resolve(child, authoredResolve).padding, 10);
+assert.equal(authoredResolve.padding, authoredPadding);
+assert.equal(theme.resolve(child, null), null);
+assert.equal(theme.resolve(child, undefined), undefined);
+assert.equal(theme.resolve(child, 5), 5);
+assert.equal(theme.resolve(child, 'text'), 'text');
+assert.throws(() => theme.resolve({}, {}), TypeError);
+assert.throws(() => theme.resolve(child, new Date()), TypeError);
+assert.throws(() => theme.resolve(child, () => 1), TypeError);
+let resolveGetterReads = 0;
+assert.throws(() => theme.resolve(child, { get value() { resolveGetterReads++; return 1; } }), TypeError);
+assert.equal(resolveGetterReads, 0);
+const sparseResolve = new Array(1);
+assert.throws(() => theme.resolve(child, sparseResolve), TypeError);
+const cyclicResolve = { value: 1 };
+cyclicResolve.self = cyclicResolve;
+assert.throws(() => theme.resolve(child, cyclicResolve), TypeError);
+let deepResolve = { pad: theme.ref('spacing', 'md') };
+for (let i = 0; i < 64; i++) deepResolve = { next: deepResolve };
+assert.throws(() => theme.resolve(child, deepResolve), RangeError);
+const protoResolve = theme.resolve(child, { ['__proto__']: theme.ref('colors', 'accent') });
+assert.equal(Object.getPrototypeOf(protoResolve), Object.prototype);
+assert.equal(Object.getOwnPropertyDescriptor(protoResolve, '__proto__').value, color.normalize('#ff445566'));
+console.log('theme resolve fixtures passed');

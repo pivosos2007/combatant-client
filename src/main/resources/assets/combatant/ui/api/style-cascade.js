@@ -7,6 +7,7 @@
 
 import { ui } from './ui.js';
 import { nativeDimension, compileSizeBounds, containsSize } from './layout-size.js';
+import { theme } from './theme.js';
 
 // Bounds apply to each detached declaration/context, not to the native tree.
 const MAX_RULES = 256, MAX_TERMS = 32, MAX_ANCESTORS = 64;
@@ -233,11 +234,15 @@ function prepare(compiled, context) {
  * The caller supplies complete context snapshots, including canonical node types
  * when required by a selector. Selection does not inspect the eventual target node.
  * @param {ReadonlyArray<object>} rules up to 256 selector/style pairs
+ * @param {object} [options] Optional theme scope resolved for built-in token references in rule styles.
  * @returns {Function} a frozen resolver with a prepared-context selection method
- * @throws {TypeError} for invalid selectors or style declarations
+ * @throws {TypeError} for invalid selectors, options, theme values or style declarations
  * @throws {RangeError} for declarations beyond their bounds
  */
-function define(rules) {
+function define(rules, options) {
+  const optionsRecord = options === undefined ? EMPTY : record(options, 'Cascade options', ['theme']);
+  const themeScope = field(optionsRecord, 'theme');
+  if (themeScope !== undefined) theme.resolve(themeScope, EMPTY);
   const compiled = list(rules, MAX_RULES, 'Cascade rules').map((rule, order) => {
     record(rule, `Rule ${order}`, ['when', 'style']);
     const when = field(rule, 'when');
@@ -246,7 +251,9 @@ function define(rules) {
     const parent = rawParent === undefined ? undefined : simpleSelector(rawParent, `Rule ${order} parent`);
     const rawAncestor = field(when, 'ancestor');
     const ancestor = rawAncestor === undefined ? undefined : simpleSelector(rawAncestor, `Rule ${order} ancestor`);
-    const style = record(field(rule, 'style'), `Rule ${order} style`);
+    const authoredStyle = field(rule, 'style');
+    const style = record(themeScope === undefined ? authoredStyle : theme.resolve(themeScope, authoredStyle),
+      `Rule ${order} style`);
     return { self, parent, ancestor, order,
       specificity: self.specificity + (parent?.specificity ?? 0) + (ancestor?.specificity ?? 0),
       typeSpecificity: self.typeSpecificity + (parent?.typeSpecificity ?? 0) + (ancestor?.typeSpecificity ?? 0),

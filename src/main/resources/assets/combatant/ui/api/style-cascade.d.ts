@@ -6,6 +6,7 @@
  */
 
 import type { UiInlineStyle, UiModifier, UiNodeType } from './ui.js';
+import type { UiThemeReference, UiThemeScope, UiThemeValue } from './theme.js';
 
 /** Complete caller-supplied logical size, in native binary32 precision. */
 export type UiCascadeSize = Readonly<{ width: number; height: number }>;
@@ -51,8 +52,16 @@ export type UiCascadeContext = UiCascadeContextEntry & Readonly<{
   /** At most 64 explicit ancestor snapshots, nearest parent first. The current node is not an ancestor. */
   ancestors?: readonly UiCascadeContextEntry[];
 }>;
+/** Style layer whose leaf values may also be built-in theme token references. */
+export type UiCascadeStyle<T = UiInlineStyle> =
+  T extends UiThemeReference<infer R> ? R
+  : T extends readonly (infer U)[] ? readonly UiCascadeStyle<U>[]
+  : T extends object ? { readonly [K in keyof T]?: UiCascadeStyle<T[K]> | UiThemeReference<UiThemeValue> }
+  : T | UiThemeReference<UiThemeValue>;
 /** One selector and one style layer, compiled through the canonical style modifier. */
-export type UiCascadeRule = Readonly<{ when: UiCascadeSelector; style: UiInlineStyle }>;
+export type UiCascadeRule = Readonly<{ when: UiCascadeSelector; style: UiCascadeStyle }>;
+/** Optional immutable theme scope used to resolve token references in every rule style. */
+export type UiCascadeOptions = Readonly<{ theme?: UiThemeScope }>;
 /** Fixed type/class/scope and ancestor snapshot. Current-node states and size are passed separately. */
 export type UiPreparedCascadeContext = Readonly<Omit<UiCascadeContext, 'states' | 'size'> & { states?: never; size?: never }>;
 /** Selects from captured structural eligibility. Omitted states and size are unknown;
@@ -91,5 +100,5 @@ export declare const styleCascade: Readonly<{
    * @throws TypeError for invalid selectors or style declarations
    * @throws RangeError for exceeded bounds
    */
-  define(rules: readonly UiCascadeRule[]): UiCascade;
+  define(rules: readonly UiCascadeRule[], options?: UiCascadeOptions): UiCascade;
 }>;
