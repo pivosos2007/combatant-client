@@ -376,6 +376,11 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
             }
         }
 
+        AutoSneak autoSneak = Modules.get(AutoSneak.class);
+        if (autoSneak != null && autoSneak.overridesLocalInput()) {
+            input = autoSneak.applyLocalInputOverride(input);
+        }
+
         if (!combatant$sameInput(original, input)) {
             combatant$applyPlayerInput(input);
         }

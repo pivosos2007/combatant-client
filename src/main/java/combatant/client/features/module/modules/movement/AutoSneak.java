@@ -11,7 +11,6 @@ import combatant.client.config.SettingId;
 import combatant.client.config.values.EnumValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.MovementInputEvent;
-import combatant.client.events.impl.PacketEvent;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -19,7 +18,7 @@ import combatant.client.features.module.ModuleSubcategory;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import net.minecraft.client.Minecraft;
-import net.minecraft.network.protocol.game.ServerboundPlayerInputPacket;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.player.Input;
 
 @ModuleInfo(
@@ -35,41 +34,55 @@ public final class AutoSneak extends Module {
 
     @EventHandler
     private void onMovementInput(MovementInputEvent event) {
-        if (isEnabled() && mode.get() == Mode.INPUT) event.setSneak(true);
+        if (eventRequestsSneak(mode.get(), isEnabled(), canForceSneak(mc.player))) {
+            event.setSneak(true);
+        }
     }
 
-    @EventHandler(priority = 100)
-    private void onPacketSend(PacketEvent.Send event) {
-        if (!isEnabled() || mode.get() != Mode.PACKET) return;
-        if (!(event.getPacket() instanceof ServerboundPlayerInputPacket packet)) return;
+    public boolean overridesLocalInput() {
+        return mode.get() == Mode.PACKET && isEnabled() && canForceSneak(mc.player);
+    }
 
-        Input input = packet.input();
-        if (input.shift()) return;
+    public Input applyLocalInputOverride(Input input) {
+        return applyEffectiveInput(mode.get(), isEnabled(), canForceSneak(mc.player), input);
+    }
 
-        event.cancel();
-        if (mc.getConnection() != null) {
-            mc.getConnection().send(new ServerboundPlayerInputPacket(new Input(
-                    input.forward(),
-                    input.backward(),
-                    input.left(),
-                    input.right(),
-                    input.jump(),
-                    true,
-                    input.sprint()
-            )));
+    static boolean eventRequestsSneak(Mode mode, boolean enabled, boolean allowed) {
+        return enabled && allowed && mode == Mode.INPUT;
+    }
+
+    static Input applyEffectiveInput(Mode mode, boolean enabled, boolean allowed, Input input) {
+        if (!enabled || !allowed || mode != Mode.PACKET) {
+            return input;
         }
+        return AutoSneakState.withSneak(input, true);
+    }
+
+    public static boolean canForceSneak(LocalPlayer player) {
+        if (player == null) {
+            return false;
+        }
+        return AutoSneakState.canForceSneak(
+                player.getAbilities().flying,
+                player.isSwimming(),
+                player.isInWater(),
+                player.isPassenger(),
+                player.isFallFlying(),
+                player.isSleeping()
+        );
     }
 
     @Getter
     @RequiredArgsConstructor
-    private enum Mode implements EnumValue.IdProvider {
+    enum Mode implements EnumValue.IdProvider {
         INPUT("input"),
         PACKET("packet");
 
         private final String id;
-    @Override
-    public String id() {
-        return id;
-    }
+
+        @Override
+        public String id() {
+            return id;
+        }
     }
 }
