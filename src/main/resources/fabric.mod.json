@@ -45,7 +45,6 @@
   },
   "suggests": {
     "iris": "1.11.7+mc26.3",
-    "immediatelyfast": "*",
     "viafabricplus": "*",
     "seedcrackerx": ">=2.16.2",
     "sodium-extra": "*"

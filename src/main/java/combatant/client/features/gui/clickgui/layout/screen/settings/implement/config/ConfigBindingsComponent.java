@@ -14,16 +14,15 @@ import combatant.client.features.gui.clickgui.layout.screen.settings.SettingsGui
 import combatant.client.features.gui.hud.script.HudScriptLayouts;
 import combatant.client.features.theme.Theme;
 import combatant.client.input.InputKeys;
-import combatant.client.input.InputModifierMask;
 import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
 import combatant.client.util.FastFps;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
-import combatant.client.render.engine.renderer.ui.runtime.action.UiActionContext;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiBounds;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNodeType;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiRuntime;
+import combatant.client.render.engine.renderer.ui.runtime.input.UiKeyboardEvent;
 import combatant.client.render.engine.renderer.ui.runtime.input.UiPointerEvent;
 import combatant.client.render.engine.renderer.ui.runtime.input.UiScrollEvent;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiProjectionMode;
@@ -90,13 +89,18 @@ public final class ConfigBindingsComponent {
         appliedRuntime = null;
         appliedRevision = Long.MIN_VALUE;
         viewDirty = true;
+        view.resetFocus();
         open = true;
     }
 
     public void close() {
         open = false;
+        if (runtime != null) {
+            runtime.input().cancelPointer();
+            runtime.input().focus(null);
+        }
         blurField();
-        if (runtime != null) runtime.input().focus(null);
+        view.resetFocus();
     }
 
     public boolean isActive() {
@@ -156,6 +160,8 @@ public final class ConfigBindingsComponent {
             if (view.update(runtime, cachedProps))
                 runtime.layout(BuiltinFontCatalog.ONEST_REGULAR.renderer(), 0, 0, w, h);
             viewDirty = false;
+            UiNode focused = runtime.input().state().focusedNode();
+            if (focused != null) revealFocused(focused);
         }
         runtime.input().setCoordinateTransform(transform);
         float alpha = reveal * LayoutRender2D.getRenderAlphaMultiplier();
@@ -239,6 +245,9 @@ public final class ConfigBindingsComponent {
     private void registerActions() {
         runtime.actions().clear();
         action("back", this::close);
+        action("address", () -> {
+            if (!fieldFocused) focusAddressEditor(true);
+        });
         action("new_server", () -> {
             newServer();
             focusAddressEditor(false);
@@ -341,13 +350,29 @@ public final class ConfigBindingsComponent {
         UiNode fieldNode = find(runtime.root(), "assignments:address");
         if (fieldNode == null) return;
         runtime.input().focus(fieldNode);
-        UiBounds bounds = transform.bounds(fieldNode.bounds());
-        address.layout(bounds.x() + 15f, bounds.width() - 30f,
-                BuiltinFontCatalog.ONEST_REGULAR.renderer(), 20f);
+        layoutAddressEditor(fieldNode);
         if (selectAll) address.selectAll();
         else address.moveToEnd();
         fieldFocused = true;
         modelDirty = true;
+    }
+
+    private void layoutAddressEditor(UiNode fieldNode) {
+        UiBounds bounds = transform.bounds(fieldNode.bounds());
+        address.layout(bounds.x() + 15f, bounds.width() - 30f,
+                BuiltinFontCatalog.ONEST_REGULAR.renderer(), 20f);
+    }
+
+    private void syncFieldFocus(UiNode focused) {
+        if (focused != null && "assignments:address".equals(focused.key()) && !pendingRemoval) {
+            if (!fieldFocused) {
+                layoutAddressEditor(focused);
+                fieldFocused = true;
+                modelDirty = true;
+            }
+        } else if (fieldFocused) {
+            blurField();
+        }
     }
 
     private void blurField() {
@@ -371,30 +396,16 @@ public final class ConfigBindingsComponent {
     public boolean click(float mx, float my, int button) {
         if (!open || runtime == null || button != InputKeys.MOUSE_LEFT) return isActive();
         UiPointerEvent event = new UiPointerEvent(mx, my, 0);
-        var input = runtime.input();
-        UiNode previous = input.state().pressedNode();
-        if (previous != null) previous.state().setActive(false);
-        input.state().setPressedNode(null);
-        input.pointerDown(runtime.root(), event);
-        UiNode pressed = input.state().pressedNode();
-        if (pressed != null) pressed.state().setActive(false);
-        input.state().setPressedNode(null);
-
-        // SpectrumTextField contains a viewport stack which can be the deepest hit.
-        // Its button is an ancestor, so checking pressed.key() loses field clicks.
         UiNode fieldNode = find(runtime.root(), "assignments:address");
-        if (!pendingRemoval && fieldNode != null && contains(transform.bounds(fieldNode.bounds()), mx, my)) {
+        boolean fieldClick = !pendingRemoval && fieldNode != null
+                && contains(transform.bounds(fieldNode.bounds()), mx, my);
+        runtime.input().pointerDown(runtime.root(), event);
+        if (fieldClick) {
             focusAddressEditor(false);
             address.beginDrag(mx, false);
-            modelDirty = true;
-            return true;
+        } else if (fieldFocused) {
+            blurField();
         }
-        // Only real action nodes dispatch actions. Never dispatch on a nested
-        // viewport/stack with no action, or accidentally focus the text editor.
-        String selectedAction = pressed == null ? null : pressed.events().get("click");
-        if (selectedAction != null && !selectedAction.isBlank())
-            runtime.actions().dispatch(selectedAction, new UiActionContext(pressed, null, event));
-        else blurField();
         modelDirty = true;
         return true;
     }
@@ -417,30 +428,27 @@ public final class ConfigBindingsComponent {
     public boolean keyPressed(int key, int scan, int modifiers) {
         if (!open) return isActive();
         modelDirty = true;
+        if (runtime != null && key == InputKeys.ESCAPE && runtime.input().cancelInteraction(runtime.root()))
+            return true;
         if (key == InputKeys.ESCAPE) {
             if (fieldFocused) blurField();
             else close();
-        } else if (runtime == null) {
             return true;
-        } else if (key == InputKeys.TAB) {
-            var controls = new ArrayList<UiNode>();
-            focusable(runtime.root(), controls);
-            if (!controls.isEmpty()) {
-                int index = controls.indexOf(runtime.input().state().focusedNode());
-                int step = (modifiers & InputModifierMask.SHIFT) != 0 ? -1 : 1;
-                UiNode next = controls.get(Math.floorMod(index + step, controls.size()));
-                blurField();
-                runtime.input().focus(next);
-                fieldFocused = next.key().equals("assignments:address");
-                revealFocused(next);
+        }
+        if (runtime == null) return true;
+        if (key == InputKeys.TAB) {
+            if (runtime.input().keyDown(runtime.root(), new UiKeyboardEvent(key, key, modifiers, false))) {
+                UiNode focused = runtime.input().state().focusedNode();
+                syncFieldFocus(focused);
+                if (focused != null) revealFocused(focused);
             }
-        } else if (fieldFocused) {
+            return true;
+        }
+        if (fieldFocused) {
             if (key == InputKeys.ENTER || key == InputKeys.KP_ENTER) blurField();
             else address.keyPressed(key, scan, modifiers);
         } else if (key == InputKeys.ENTER || key == InputKeys.KP_ENTER || key == InputKeys.SPACE) {
-            UiNode focused = runtime.input().state().focusedNode();
-            if (focused != null && !focused.state().disabled()) runtime.actions().dispatch(
-                    focused.events().get("click"), new UiActionContext(focused, null, null));
+            runtime.input().keyDown(runtime.root(), new UiKeyboardEvent(key, key, modifiers, false));
         }
         return true;
     }
@@ -451,12 +459,6 @@ public final class ConfigBindingsComponent {
             modelDirty = true;
         }
         return isActive();
-    }
-
-    private void focusable(UiNode node, List<UiNode> result) {
-        if (node == null || !node.state().visible()) return;
-        if (!node.state().disabled() && node.events().containsKey("click")) result.add(node);
-        for (UiNode child : node.children()) focusable(child, result);
     }
 
     private static void revealFocused(UiNode node) {

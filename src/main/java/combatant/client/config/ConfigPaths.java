@@ -11,6 +11,7 @@ import net.fabricmc.loader.api.FabricLoader;
 
 import java.nio.file.Path;
 import java.util.Locale;
+import java.util.Objects;
 
 /**
  * Resolves configuration paths under the active storage root.
@@ -48,9 +49,20 @@ public enum ConfigPaths {
         return Storage.MANAGER;
     }
 
+    private static volatile Path testRoot;
+
+    /** Package-private test seam: redirects storage paths without opening the live root or acquiring its leases. */
+    static AutoCloseable useRootForTests(Path root) {
+        Objects.requireNonNull(root, "root");
+        Path previous = testRoot;
+        testRoot = root;
+        return () -> testRoot = previous;
+    }
+
     /** Returns the active root selected by the bootstrap metadata, not necessarily the default root. */
     public static Path root() {
-        return manager().root();
+        Path override = testRoot;
+        return override != null ? override : manager().root();
     }
 
     public static Path profilesRoot() {

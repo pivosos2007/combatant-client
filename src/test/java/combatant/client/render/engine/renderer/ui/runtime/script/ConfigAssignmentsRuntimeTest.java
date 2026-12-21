@@ -6,18 +6,25 @@
  */
 package combatant.client.render.engine.renderer.ui.runtime.script;
 
-import combatant.client.render.engine.color.RenderColor;
+import combatant.client.features.gui.clickgui.layout.screen.settings.implement.config.ConfigBindingsComponent;
 import combatant.client.features.gui.clickgui.layout.screen.settings.implement.config.ConfigBindingsView;
+import combatant.client.input.InputKeys;
+import combatant.client.input.InputModifierMask;
+import combatant.client.render.engine.color.RenderColor;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiProps;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiRuntime;
+import combatant.client.render.engine.renderer.ui.runtime.input.UiKeyboardEvent;
 import combatant.client.render.engine.renderer.ui.runtime.input.UiPointerEvent;
 import combatant.client.render.engine.renderer.ui.runtime.input.UiScrollEvent;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiRenderTransform;
 import combatant.client.render.engine.text.TextRenderer;
+import combatant.client.util.text.SingleLineTextInput;
 import net.minecraft.server.packs.resources.ResourceManager;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -210,6 +217,312 @@ class ConfigAssignmentsRuntimeTest {
             assertEquals("server0", text.props().get("text"));
             assertSame(root, runtime.root());
         } finally { runtime.releaseDocument(); }
+    }
+
+    @Test
+    void viewRestoresNearestRowAndStableKeyAcrossListReplacement() throws Exception {
+        var module = loadAssignmentsModule();
+        var view = new ConfigBindingsView();
+        var values = props(false);
+        try (var engine = new JavetUiEngine(); var instance = engine.openInstance()) {
+            var runtime = new UiRuntime();
+            try {
+                var tree = render(instance, module, values, 1);
+                runtime.setTree(tree.root());
+                runtime.layout(new MetricsFont(), 0, 0, 716, 422);
+                view.update(runtime, values);
+
+                UiNode row1 = require(runtime.root(), "assignments:rows:item:server1");
+                runtime.input().focus(row1);
+                assertSame(row1, runtime.input().state().focusedNode());
+                assertTrue(row1.state().focusVisible());
+                view.update(runtime, values);
+
+                // Removing the focused middle row moves focus to the previous neighbor.
+                var withoutServer1 = props(false);
+                withoutServer1.put("rows", rowsExcept(withoutServer1, "server1"));
+                var next = render(instance, module, withoutServer1, 2);
+                runtime.setTree(next.root());
+                runtime.layout(new MetricsFont(), 0, 0, 716, 422);
+                assertNull(runtime.input().state().focusedNode());
+                view.update(runtime, withoutServer1);
+                UiNode restored = runtime.input().state().focusedNode();
+                assertNotNull(restored);
+                assertEquals("assignments:rows:item:server0", restored.key());
+                assertTrue(restored.state().focusVisible());
+                assertSame(require(runtime.root(), "assignments:rows:item:server0"), restored);
+
+                // Stable identity wins over row position; pointer-visible flag is preserved.
+                UiNode row2 = require(runtime.root(), "assignments:rows:item:server2");
+                runtime.input().focus(row2);
+                row2.state().setFocusVisible(false);
+                view.update(runtime, withoutServer1);
+                var reordered = props(false);
+                reordered.put("rows", rowsInOrder(withoutServer1,
+                        "server3", "server2", "server0", "server29"));
+                var reorderedTree = render(instance, module, reordered, 3);
+                runtime.setTree(reorderedTree.root());
+                runtime.layout(new MetricsFont(), 0, 0, 716, 422);
+                view.update(runtime, reordered);
+                UiNode moved = runtime.input().state().focusedNode();
+                assertNotNull(moved);
+                assertEquals("assignments:rows:item:server2", moved.key());
+                assertFalse(moved.state().focusVisible());
+                assertSame(require(runtime.root(), "assignments:rows:item:server2"), moved);
+
+                // Removing the first surviving row moves focus to the next surviving row.
+                UiNode first = require(runtime.root(), "assignments:rows:item:server3");
+                runtime.input().focus(first);
+                view.update(runtime, reordered);
+                var withoutServer3 = props(false);
+                withoutServer3.put("rows", rowsExcept(reordered, "server3"));
+                var firstRemoved = render(instance, module, withoutServer3, 4);
+                runtime.setTree(firstRemoved.root());
+                runtime.layout(new MetricsFont(), 0, 0, 716, 422);
+                view.update(runtime, withoutServer3);
+                UiNode nextSurvivor = runtime.input().state().focusedNode();
+                assertNotNull(nextSurvivor);
+                assertEquals("assignments:rows:item:server2", nextSurvivor.key());
+                assertTrue(nextSurvivor.state().focusVisible());
+
+                // A disabled address control loses focus instead of being restored.
+                UiNode address = require(runtime.root(), "assignments:address");
+                runtime.input().focus(address);
+                view.update(runtime, withoutServer3);
+                withoutServer3.put("fieldDisabled", true);
+                withoutServer3.put("fieldEditing", false);
+                withoutServer3.put("pendingRemoval", true);
+                view.update(runtime, withoutServer3);
+                assertNull(runtime.input().state().focusedNode());
+                assertTrue(address.state().disabled());
+            } finally {
+                runtime.releaseDocument();
+            }
+        }
+    }
+
+    @Test
+    void componentTabTraversalUsesRuntimeFocusAndRevealsScrolledRows() throws Exception {
+        var module = loadAssignmentsModule();
+        var values = props(false);
+        try (var engine = new JavetUiEngine(); var instance = engine.openInstance()) {
+            var runtime = new UiRuntime();
+            try {
+                runtime.setTree(render(instance, module, values, 1).root());
+                runtime.layout(new MetricsFont(), 0, 0, 716, 422);
+                var component = attachComponent(runtime, values);
+
+                var seen = new ArrayList<String>();
+                float revealAtLastRow = -1f;
+                for (int i = 0; i < 31; i++) {
+                    component.keyPressed(InputKeys.TAB, InputKeys.TAB, 0);
+                    UiNode focused = runtime.input().state().focusedNode();
+                    assertNotNull(focused);
+                    assertTrue(focused.state().focusVisible(), focused.key());
+                    seen.add(focused.key());
+                    if (focused.key().equals("assignments:rows:item:server29")) {
+                        revealAtLastRow = require(runtime.root(), "assignments:list").state().targetScrollY();
+                    }
+                }
+                assertEquals(31, seen.size());
+                assertEquals("assignments:back", seen.getFirst());
+                assertEquals("assignments:rows:item:server29", seen.getLast());
+                for (String key : List.of("assignments:rows:item:server0", "assignments:rows:item:server29")) {
+                    assertTrue(seen.contains(key), () -> "Missing focus target " + key + " in " + seen);
+                }
+                assertTrue(revealAtLastRow > 0f, "Offscreen row must be revealed in its scroll owner");
+
+                // Shift+Tab uses the runtime traversal in reverse order.
+                UiNode row1 = require(runtime.root(), "assignments:rows:item:server1");
+                runtime.input().focus(row1);
+                component.keyPressed(InputKeys.TAB, InputKeys.TAB, InputModifierMask.SHIFT);
+                assertEquals("assignments:rows:item:server0", runtime.input().state().focusedNode().key());
+                assertTrue(runtime.input().state().focusedNode().state().focusVisible());
+
+                // Wheel scrolling keeps focus on the current row and moves the scroll target.
+                UiNode list = require(runtime.root(), "assignments:list");
+                float beforeScroll = list.state().targetScrollY();
+                UiNode beforeFocus = runtime.input().state().focusedNode();
+                component.scroll(list.bounds().x() + 20, list.bounds().y() + 20, 4);
+                assertSame(beforeFocus, runtime.input().state().focusedNode());
+                assertEquals("assignments:rows:item:server0", runtime.input().state().focusedNode().key());
+                assertNotEquals(beforeScroll, list.state().targetScrollY());
+            } finally {
+                runtime.releaseDocument();
+            }
+        }
+    }
+
+    @Test
+    void componentActivationEscapeAndCloseFollowNativeInputRules() throws Exception {
+        var module = loadAssignmentsModule();
+        var values = props(false);
+        try (var engine = new JavetUiEngine(); var instance = engine.openInstance()) {
+            var runtime = new UiRuntime();
+            try {
+                runtime.setTree(render(instance, module, values, 1).root());
+                runtime.layout(new MetricsFont(), 0, 0, 716, 422);
+                var component = attachComponent(runtime, values);
+                var activations = new AtomicInteger();
+                runtime.actions().register("assignments:edit:server1", context -> {
+                    activations.incrementAndGet();
+                    return true;
+                });
+                UiNode row = require(runtime.root(), "assignments:rows:item:server1");
+                runtime.input().focus(row);
+
+                component.keyPressed(InputKeys.ENTER, InputKeys.ENTER, 0);
+                assertEquals(1, activations.get());
+                component.keyPressed(InputKeys.SPACE, InputKeys.SPACE, 0);
+                assertEquals(2, activations.get());
+
+                float rowX = row.bounds().x() + row.bounds().width() / 2f;
+                float rowY = row.bounds().y() + row.bounds().height() / 2f;
+                component.click(rowX, rowY, InputKeys.MOUSE_LEFT);
+                assertEquals(2, activations.get(), "Press alone must not activate the row");
+                assertNotNull(runtime.input().state().pressedNode());
+                component.mouseReleased(rowX, rowY, InputKeys.MOUSE_LEFT);
+                assertEquals(3, activations.get());
+                component.mouseReleased(rowX, rowY, InputKeys.MOUSE_LEFT);
+                assertEquals(3, activations.get());
+
+                // Escape cancels the live pointer interaction before it can activate on release.
+                component.click(rowX, rowY, InputKeys.MOUSE_LEFT);
+                assertNotNull(runtime.input().state().pressedNode());
+                component.keyPressed(InputKeys.ESCAPE, InputKeys.ESCAPE, 0);
+                assertNull(runtime.input().state().pressedNode());
+                assertTrue(component.isActive());
+                component.mouseReleased(rowX, rowY, InputKeys.MOUSE_LEFT);
+                assertEquals(3, activations.get());
+                component.keyPressed(InputKeys.ESCAPE, InputKeys.ESCAPE, 0);
+                assertFalse(component.isActive());
+
+                // A stale release after close cannot activate anything.
+                component.mouseReleased(rowX, rowY, InputKeys.MOUSE_LEFT);
+                assertEquals(3, activations.get());
+            } finally {
+                runtime.releaseDocument();
+            }
+        }
+    }
+
+    @Test
+    void componentCloseCancelsCapturedPressBeforeRelease() throws Exception {
+        var module = loadAssignmentsModule();
+        var values = props(false);
+        try (var engine = new JavetUiEngine(); var instance = engine.openInstance()) {
+            var runtime = new UiRuntime();
+            try {
+                runtime.setTree(render(instance, module, values, 1).root());
+                runtime.layout(new MetricsFont(), 0, 0, 716, 422);
+                var component = attachComponent(runtime, values);
+                var activations = new AtomicInteger();
+                runtime.actions().register("assignments:edit:server1", context -> {
+                    activations.incrementAndGet();
+                    return true;
+                });
+                UiNode row = require(runtime.root(), "assignments:rows:item:server1");
+                float x = row.bounds().x() + row.bounds().width() / 2f;
+                float y = row.bounds().y() + row.bounds().height() / 2f;
+                component.click(x, y, InputKeys.MOUSE_LEFT);
+                assertNotNull(runtime.input().state().pressedNode());
+                component.close();
+                assertNull(runtime.input().state().pressedNode());
+                assertNull(runtime.input().state().focusedNode());
+                assertFalse(component.isActive());
+                component.mouseReleased(x, y, InputKeys.MOUSE_LEFT);
+                assertEquals(0, activations.get());
+            } finally {
+                runtime.releaseDocument();
+            }
+        }
+    }
+
+    private static ConfigBindingsComponent attachComponent(UiRuntime runtime, Map<String, Object> props) throws Exception {
+        var component = new ConfigBindingsComponent();
+        setField(component, "runtime", runtime);
+        setField(component, "open", true);
+        setField(component, "profileId", "p1");
+        setField(component, "profileName", "Profile 0");
+        var assignments = new LinkedHashMap<String, String>();
+        for (Object row : (List<?>) props.get("rows")) {
+            assignments.put((String) ((Map<?, ?>) row).get("context"), "p1");
+        }
+        setField(component, "assignments", assignments);
+        ((SingleLineTextInput) getField(component, "address")).setText((String) props.get("value"));
+        Method register = ConfigBindingsComponent.class.getDeclaredMethod("registerActions");
+        register.setAccessible(true);
+        register.invoke(component);
+        ((ConfigBindingsView) getField(component, "view")).update(runtime, new LinkedHashMap<>(props));
+        return component;
+    }
+
+    private static void setField(Object target, String name, Object value) throws Exception {
+        Field field = target.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        field.set(target, value);
+    }
+
+    private static Object getField(Object target, String name) throws Exception {
+        Field field = target.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(target);
+    }
+
+    private static UiScriptModule loadAssignmentsModule() throws Exception {
+        ResourceManager resources = (ResourceManager) Proxy.newProxyInstance(
+                ConfigAssignmentsRuntimeTest.class.getClassLoader(), new Class<?>[]{ResourceManager.class},
+                (proxy, method, args) -> {
+                    if (method.getName().equals("listResources")) return Map.of();
+                    throw new AssertionError("Missing UI source: " + method.getName());
+                });
+        return new UiScriptModuleLoader().load(resources,
+                UiScriptModuleId.of("combatant:modules/clickgui/config_assignments"));
+    }
+
+    private static UiScriptRenderResult render(UiScriptEngine.Instance instance, UiScriptModule module,
+                                               Map<String, Object> props, long frame) {
+        var result = instance.render(module, new UiScriptRenderContext(frame, 0, 0, 716, 422,
+                new UiProps(props)));
+        assertTrue(result.success(), () -> String.valueOf(result.error()));
+        return result;
+    }
+
+    private static UiNode require(UiNode root, String key) {
+        UiNode node = find(root, key);
+        assertNotNull(node, key);
+        return node;
+    }
+
+    private static List<Map<String, String>> rowsExcept(Map<String, Object> props, String omitted) {
+        var rows = new ArrayList<Map<String, String>>();
+        for (Object row : (List<?>) props.get("rows")) {
+            Map<?, ?> entry = (Map<?, ?>) row;
+            if (!omitted.equals(entry.get("context"))) {
+                rows.add(Map.of("context", (String) entry.get("context"),
+                        "label", (String) entry.get("label"), "description", (String) entry.get("description")));
+            }
+        }
+        return rows;
+    }
+
+    private static List<Map<String, String>> rowsInOrder(Map<String, Object> props, String... contexts) {
+        var byContext = new LinkedHashMap<String, Map<String, String>>();
+        for (Object row : (List<?>) props.get("rows")) {
+            Map<?, ?> entry = (Map<?, ?>) row;
+            String context = (String) entry.get("context");
+            byContext.put(context, Map.of("context", context, "label", (String) entry.get("label"),
+                    "description", (String) entry.get("description")));
+        }
+        var rows = new ArrayList<Map<String, String>>();
+        for (String context : contexts) {
+            Map<String, String> row = byContext.get(context);
+            if (row != null) rows.add(row);
+        }
+        for (Map.Entry<String, Map<String, String>> entry : byContext.entrySet()) {
+            if (!List.of(contexts).contains(entry.getKey())) rows.add(entry.getValue());
+        }
+        return rows;
     }
 
     private static boolean selected(UiNode node) {

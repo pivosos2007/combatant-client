@@ -23,13 +23,13 @@ void main() {
     if (d2 >= 1.0) discard;
 
     float d = sqrt(d2);
-    float skirt = exp(-d2 * 3.2);
-    float inner = 1.0 - smoothstep(0.0, 0.48, d);
-    float edge = 1.0 - smoothstep(0.58, 1.0, d);
-    float shape = sat((skirt * 0.62 + inner * 0.38) * edge);
+    float falloff = exp(-d2 * 2.7);
+    float edge = 1.0 - smoothstep(0.55, 1.0, d);
+    float shape = sat(falloff * edge);
     float alpha = shape * material.a;
     if (alpha <= 0.002) discard;
 
-    vec3 tint = mix(material.rgb, combatantMaterialColor(vec3(1.0)), 0.16 * shape);
-    color = vec4(tint, sat(alpha));
+    vec3 base = max(material.rgb, combatantMaterialColor(vec3(0.03)));
+    vec3 tint = mix(base, combatantMaterialColor(vec3(0.96, 0.98, 1.0)), 0.20 * shape);
+    color = vec4(combatantMaterialOutput(tint), sat(alpha));
 }

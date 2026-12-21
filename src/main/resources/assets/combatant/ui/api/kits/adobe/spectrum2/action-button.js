@@ -41,7 +41,8 @@ export class SpectrumActionButton {
           align:icon?'left':'center'})]:[])
     ];
     return ui.button({key,class:ui.abs(0,0,width,height,SpectrumFoundation.cursor(disabled)),
-      stateValues:{selected,disabled},stateMotions:{hover:{durationMs:140,easing:'out-cubic'},
+      interactive:true,disabled,stateValues:{selected,disabled},
+      stateMotions:{hover:{durationMs:140,easing:'out-cubic'},
         press:{durationMs:100,easing:'out-cubic'},selected:{durationMs:160,easing:'out-cubic'}},
       ...(disabled?{}:{onClick:props.onClick}),children});
   }
