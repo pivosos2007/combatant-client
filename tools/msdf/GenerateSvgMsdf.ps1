@@ -10,7 +10,7 @@ param(
     [int]$Dimension = 64,
     [int]$PxRange = 4,
     [string]$Type = "mtsdf",
-    [string]$PreprocessorClasspath = "build/classes/java/main",
+    [string]$PreprocessorClasspath = "build/classes/java/svgMsdfTool",
     [string]$JavaExe = "java",
     [string]$PreprocessorClassesRoot = "build/classes/java/svgMsdfTool",
     [string]$CacheRoot = ".gradle/combatant/msdf",

@@ -81,8 +81,8 @@ function Save-MsdfCacheEntry {
     try {
         [System.IO.File]::WriteAllLines($tmp, [string[]]$record, [System.Text.Encoding]::ASCII)
         if ([System.IO.File]::Exists($Marker)) {
-            # Windows PowerShell/.NET Framework rejects Replace with a null backup path;
-            # provide an explicit temporary backup and remove it after the atomic swap.
+            # Windows PowerShell converts a null backup path to an empty string, which
+            # File.Replace rejects; provide a temporary backup and remove it after the swap.
             [System.IO.File]::Replace($tmp, $Marker, $backup)
             if ([System.IO.File]::Exists($backup)) { [System.IO.File]::Delete($backup) }
         } else {
