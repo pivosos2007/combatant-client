@@ -429,6 +429,23 @@ public final class UiComponentIdentity {
         return new StateKey<>(instance -> new BooleanCell(instance, initial));
     }
 
+    /** Stored ARGB8 color; all 32 bits are preserved exactly, including unsigned-style alpha. */
+    public static StateKey<ColorCell> colorState(int argb) {
+        return new StateKey<>(instance -> new ColorCell(instance, argb));
+    }
+
+    public static StateKey<Vector2Cell> vector2State(float x, float y) {
+        return new StateKey<>(instance -> new Vector2Cell(instance, x, y));
+    }
+
+    public static StateKey<Vector3Cell> vector3State(float x, float y, float z) {
+        return new StateKey<>(instance -> new Vector3Cell(instance, x, y, z));
+    }
+
+    public static StateKey<Vector4Cell> vector4State(float x, float y, float z, float w) {
+        return new StateKey<>(instance -> new Vector4Cell(instance, x, y, z, w));
+    }
+
     /** One replaceable resource scope per stable declaration key, sharing the component state capacity. */
     public static StateKey<EffectCell> effectState() {
         return new StateKey<>(EffectCell::new);
@@ -1469,6 +1486,107 @@ public final class UiComponentIdentity {
             requireWritable();
             if (value == next) return false;
             value = next;
+            changed();
+            return true;
+        }
+    }
+
+    /** Stored packed ARGB8 value with exact bit equality and no implicit color conversion. */
+    public static final class ColorCell extends Cell {
+        private int argb;
+        private ColorCell(UiComponentIdentity instance, int argb) { super(instance); this.argb = argb; }
+        public int get() { requireMounted(); return argb; }
+        public boolean set(int next) {
+            requireWritable();
+            if (argb == next) return false;
+            argb = next;
+            changed();
+            return true;
+        }
+    }
+
+    private static float finiteComponent(float value, String component) {
+        if (!Float.isFinite(value)) throw new IllegalArgumentException("Nonfinite UI vector component: " + component);
+        return value;
+    }
+
+    /** Stored finite float pair with raw IEEE bit equality and no per-read boxing. */
+    public static final class Vector2Cell extends Cell {
+        private float x, y;
+        private Vector2Cell(UiComponentIdentity instance, float x, float y) {
+            super(instance);
+            this.x = finiteComponent(x, "x");
+            this.y = finiteComponent(y, "y");
+        }
+        public float x() { requireMounted(); return x; }
+        public float y() { requireMounted(); return y; }
+        public boolean set(float nextX, float nextY) {
+            requireWritable();
+            float nx = finiteComponent(nextX, "x");
+            float ny = finiteComponent(nextY, "y");
+            if (Float.floatToRawIntBits(x) == Float.floatToRawIntBits(nx)
+                    && Float.floatToRawIntBits(y) == Float.floatToRawIntBits(ny)) return false;
+            x = nx;
+            y = ny;
+            changed();
+            return true;
+        }
+    }
+
+    public static final class Vector3Cell extends Cell {
+        private float x, y, z;
+        private Vector3Cell(UiComponentIdentity instance, float x, float y, float z) {
+            super(instance);
+            this.x = finiteComponent(x, "x");
+            this.y = finiteComponent(y, "y");
+            this.z = finiteComponent(z, "z");
+        }
+        public float x() { requireMounted(); return x; }
+        public float y() { requireMounted(); return y; }
+        public float z() { requireMounted(); return z; }
+        public boolean set(float nextX, float nextY, float nextZ) {
+            requireWritable();
+            float nx = finiteComponent(nextX, "x");
+            float ny = finiteComponent(nextY, "y");
+            float nz = finiteComponent(nextZ, "z");
+            if (Float.floatToRawIntBits(x) == Float.floatToRawIntBits(nx)
+                    && Float.floatToRawIntBits(y) == Float.floatToRawIntBits(ny)
+                    && Float.floatToRawIntBits(z) == Float.floatToRawIntBits(nz)) return false;
+            x = nx;
+            y = ny;
+            z = nz;
+            changed();
+            return true;
+        }
+    }
+
+    public static final class Vector4Cell extends Cell {
+        private float x, y, z, w;
+        private Vector4Cell(UiComponentIdentity instance, float x, float y, float z, float w) {
+            super(instance);
+            this.x = finiteComponent(x, "x");
+            this.y = finiteComponent(y, "y");
+            this.z = finiteComponent(z, "z");
+            this.w = finiteComponent(w, "w");
+        }
+        public float x() { requireMounted(); return x; }
+        public float y() { requireMounted(); return y; }
+        public float z() { requireMounted(); return z; }
+        public float w() { requireMounted(); return w; }
+        public boolean set(float nextX, float nextY, float nextZ, float nextW) {
+            requireWritable();
+            float nx = finiteComponent(nextX, "x");
+            float ny = finiteComponent(nextY, "y");
+            float nz = finiteComponent(nextZ, "z");
+            float nw = finiteComponent(nextW, "w");
+            if (Float.floatToRawIntBits(x) == Float.floatToRawIntBits(nx)
+                    && Float.floatToRawIntBits(y) == Float.floatToRawIntBits(ny)
+                    && Float.floatToRawIntBits(z) == Float.floatToRawIntBits(nz)
+                    && Float.floatToRawIntBits(w) == Float.floatToRawIntBits(nw)) return false;
+            x = nx;
+            y = ny;
+            z = nz;
+            w = nw;
             changed();
             return true;
         }
