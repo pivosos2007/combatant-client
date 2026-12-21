@@ -5,7 +5,7 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
-package combatant.client.compat.appleskin;
+package combatant.client.features.food;
 
 import net.minecraft.SharedConstants;
 import net.minecraft.server.Bootstrap;
@@ -70,7 +70,7 @@ final class FoodTooltipTest {
     }
 
     @Test
-    void colorHelperMatchesAppleSkinPacking() {
+    void colorHelperPacksTooltipColors() {
         assertEquals(0xFFFFFFFF, FoodTextures.argbFromRGBA(1f, 1f, 1f, 1f));
         assertEquals(0x7FFFFFFF, FoodTextures.argbFromRGBA(1f, 1f, 1f, 0.5f));
         assertEquals(0xFF102030, FoodTextures.argbFromRGBA(16 / 255f, 32 / 255f, 48 / 255f, 1f));
@@ -118,7 +118,7 @@ final class FoodTooltipTest {
     }
 
     @Test
-    void ret03AppleSkinResourcesAreOwnedUnderCombatantNamespace() throws Exception {
+    void foodResourcesAreOwnedUnderCombatantNamespace() throws Exception {
         try (InputStream in = FoodTooltipTest.class.getResourceAsStream("/assets/combatant/lang/en_us.json")) {
             String json = new String(in.readAllBytes(), StandardCharsets.UTF_8);
             assertFalse(json.contains("use AppleSkin"));

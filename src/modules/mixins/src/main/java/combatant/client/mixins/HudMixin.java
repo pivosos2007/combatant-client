@@ -9,8 +9,8 @@
 
 package combatant.client.mixins;
 
-import combatant.client.compat.appleskin.AppleSkinIntegration;
-import combatant.client.compat.appleskin.FoodHudOverlay;
+import combatant.client.features.food.FoodDisplay;
+import combatant.client.features.food.FoodHudOverlay;
 import combatant.client.events.Events;
 import combatant.client.events.impl.PvpOverlayEvent;
 import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
@@ -368,8 +368,8 @@ public abstract class HudMixin {
         if (!SurvivalBars.replacesHealth(mc, clientPlayer)
                 && !SurvivalBars.replacesArmor(mc, clientPlayer)) return;
         var healthPreview = SurvivalBars.replacesHealth(mc, clientPlayer)
-                ? AppleSkinIntegration.healthPreview(clientPlayer)
-                : AppleSkinIntegration.HealthPreview.NONE;
+                ? FoodDisplay.healthPreview(clientPlayer)
+                : FoodDisplay.HealthPreview.NONE;
 
         CombatantRenderSystem.ensureFrameContext();
         try (RenderPhaseScope ignored = CombatantRenderSystem.phase(RenderPhase.HUD_MAIN)) {

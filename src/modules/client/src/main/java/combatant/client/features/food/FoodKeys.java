@@ -7,7 +7,7 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
-package combatant.client.compat.appleskin;
+package combatant.client.features.food;
 
 import com.mojang.blaze3d.platform.InputConstants;
 

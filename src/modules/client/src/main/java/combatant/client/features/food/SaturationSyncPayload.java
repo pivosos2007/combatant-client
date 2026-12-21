@@ -7,7 +7,7 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
-package combatant.client.compat.appleskin;
+package combatant.client.features.food;
 
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -15,22 +15,22 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload.Type;
 import net.minecraft.resources.Identifier;
 
-public record ExhaustionSyncPayload(float exhaustion) implements CustomPacketPayload {
-    public static final StreamCodec<FriendlyByteBuf, ExhaustionSyncPayload> CODEC = CustomPacketPayload.codec(
-            ExhaustionSyncPayload::write, ExhaustionSyncPayload::new);
-    public static final Type<ExhaustionSyncPayload> ID =
-            new Type<>(Identifier.fromNamespaceAndPath("appleskin", "exhaustion"));
+public record SaturationSyncPayload(float saturation) implements CustomPacketPayload {
+    public static final StreamCodec<FriendlyByteBuf, SaturationSyncPayload> CODEC = CustomPacketPayload.codec(
+            SaturationSyncPayload::write, SaturationSyncPayload::new);
+    public static final Type<SaturationSyncPayload> ID =
+            new Type<>(Identifier.fromNamespaceAndPath("appleskin", "saturation"));
 
-    public ExhaustionSyncPayload(FriendlyByteBuf buf) {
+    public SaturationSyncPayload(FriendlyByteBuf buf) {
         this(buf.readFloat());
     }
 
     public void write(FriendlyByteBuf buf) {
-        buf.writeFloat(this.exhaustion);
+        buf.writeFloat(this.saturation);
     }
 
-    public float getExhaustion() {
-        return this.exhaustion;
+    public float getSaturation() {
+        return this.saturation;
     }
 
     @Override

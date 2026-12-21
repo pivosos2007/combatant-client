@@ -7,7 +7,7 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
-package combatant.client.compat.appleskin;
+package combatant.client.features.food;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.debug.DebugScreenDisplayer;
@@ -42,7 +42,7 @@ public final class FoodDebugEntry implements DebugScreenEntry {
     @Override
     public void display(DebugScreenDisplayer lines, @Nullable Level world,
                         @Nullable LevelChunk clientChunk, @Nullable LevelChunk chunk) {
-        if (world == null || !AppleSkinIntegration.showDebugInfo()) return;
+        if (world == null || !FoodDisplay.showDebugInfo()) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.player == null) return;
         FoodData stats = mc.player.getFoodData();

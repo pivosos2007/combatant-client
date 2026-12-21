@@ -5,18 +5,18 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
-package combatant.client.compat.appleskin;
+package combatant.client.features.food;
 
-import combatant.client.config.subsystem.AppleSkinConfig;
+import combatant.client.config.subsystem.FoodConfig;
 import combatant.client.runtime.ClientRuntime;
 import combatant.client.runtime.ClientRuntimeState;
 import net.minecraft.world.entity.player.Player;
 
-public final class AppleSkinIntegration {
-    private AppleSkinIntegration() { }
+public final class FoodDisplay {
+    private FoodDisplay() { }
 
     public static boolean isEnabled() {
-        return permitsDisplay(ClientRuntime.state()) && AppleSkinConfig.get().enabled();
+        return permitsDisplay(ClientRuntime.state()) && FoodConfig.get().enabled();
     }
 
     static boolean permitsDisplay(ClientRuntimeState state) {
@@ -24,11 +24,11 @@ public final class AppleSkinIntegration {
     }
 
     public static boolean showVanillaHud() {
-        return isEnabled() && AppleSkinConfig.get().vanillaHud();
+        return isEnabled() && FoodConfig.get().vanillaHud();
     }
 
     public static boolean showDebugInfo() {
-        return isEnabled() && AppleSkinConfig.get().debugInfo();
+        return isEnabled() && FoodConfig.get().debugInfo();
     }
 
     /** A forecast of the absolute health target and normalized flash opacity for the held food. */

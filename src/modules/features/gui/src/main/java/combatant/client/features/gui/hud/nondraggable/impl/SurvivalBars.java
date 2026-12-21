@@ -10,7 +10,7 @@ import combatant.client.config.values.BooleanGroupValue;
 import combatant.client.config.CommonSetting;
 
 import combatant.client.config.values.BooleanValue;
-import combatant.client.compat.appleskin.AppleSkinIntegration;
+import combatant.client.features.food.FoodDisplay;
 import combatant.client.features.gui.hud.HudRenderUtil;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.ModeValue;
@@ -148,7 +148,7 @@ public final class SurvivalBars extends AbstractHudElement {
     /** Anchor and row spacing are vanilla logical GUI units; draw commands use framebuffer units. */
     public void render(UiDrawContext context, Minecraft mc, LocalPlayer player,
                        int left, int bottom, int rowSpacing, float vanillaMax, int vanillaAbsorption,
-                       AppleSkinIntegration.HealthPreview healthPreview) {
+                       FoodDisplay.HealthPreview healthPreview) {
         if (!active(mc, player)) return;
         SurvivalHudSnapshot snapshot = SurvivalHudFrame.current(player);
         update(player, snapshot);
@@ -202,7 +202,7 @@ public final class SurvivalBars extends AbstractHudElement {
     private void draw(UiDrawContext ctx, SurvivalHudSnapshot state, Layout l,
                       boolean showHealth, boolean showArmor,
                       float health, float absorb, float armor, float protection, float thorns, float fold,
-                      AppleSkinIntegration.HealthPreview healthPreview) {
+                      FoodDisplay.HealthPreview healthPreview) {
         double previousOpacity = ctx.colorOpacity();
         ctx.colorOpacity(previousOpacity * opacity.get() / 255.0);
         try {
@@ -409,7 +409,7 @@ public final class SurvivalBars extends AbstractHudElement {
                     draw(canvas.renderer(), s, new Layout(left, y, y - (sections.get(OPTION_HEALTH) ? ARMOR_HEIGHT : VANILLA_ROW_STEP), canvas.guiScale()),
                             sections.get(OPTION_HEALTH), sections.get(OPTION_ARMOR),
                             s.health().baseRatio(), s.health().absorptionRatio(), s.armor().baseReduction(),
-                            s.armor().effectiveReduction(), Math.min(1f, s.armor().thornsLevel() / 12f), sections.get(OPTION_EQUIPMENT) ? 1f : 0f, new AppleSkinIntegration.HealthPreview(19f, 0.65f));
+                            s.armor().effectiveReduction(), Math.min(1f, s.armor().thornsLevel() / 12f), sections.get(OPTION_EQUIPMENT) ? 1f : 0f, new FoodDisplay.HealthPreview(19f, 0.65f));
                 }, PreviewCatalog.PreviewSpace.FRAMEBUFFER);
     }
 }

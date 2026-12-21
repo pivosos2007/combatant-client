@@ -8,9 +8,9 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
-package combatant.client.compat.appleskin;
+package combatant.client.features.food;
 
-import combatant.client.config.subsystem.AppleSkinConfig;
+import combatant.client.config.subsystem.FoodConfig;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
@@ -77,14 +77,14 @@ public final class FoodTooltipOverlay implements ClientTooltipComponent, Tooltip
 
     public static void appendToTooltip(ItemStack stack, @Nullable Player player, TooltipFlag type,
                                        List<Component> tooltip) {
-        if (!AppleSkinIntegration.isEnabled() || stack == null || stack.isEmpty() || tooltip == null || type == null) {
+        if (!FoodDisplay.isEnabled() || stack == null || stack.isEmpty() || tooltip == null || type == null) {
             return;
         }
         if (!type.isCreative()
                 && stack.getOrDefault(DataComponents.TOOLTIP_DISPLAY, TooltipDisplay.DEFAULT).hideTooltip()) {
             return;
         }
-        AppleSkinConfig config = AppleSkinConfig.get();
+        FoodConfig config = FoodConfig.get();
         boolean show = (config.showFoodValuesInTooltip() && FoodKeys.isShiftKeyDown())
                 || config.showFoodValuesInTooltipAlways();
         if (!show || !FoodHelper.isFood(stack)) return;

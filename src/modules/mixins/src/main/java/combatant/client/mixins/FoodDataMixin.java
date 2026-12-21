@@ -7,9 +7,9 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
-package combatant.client.mixins.appleskin;
+package combatant.client.mixins;
 
-import combatant.client.compat.appleskin.FoodExhaustionAccess;
+import combatant.client.features.food.FoodExhaustionAccess;
 import net.minecraft.world.food.FoodData;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;

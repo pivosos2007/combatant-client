@@ -34,7 +34,7 @@ public final class MainSettingsRegistry {
         register(new InventorySettingsContributor());
         register(new RuntimeSettingsContributor());
         register(new SeedCrackerSettingsContributor());
-        register(new AppleSkinSettingsContributor());
+        register(new FoodSettingsContributor());
         register(new GearDiffSettingsContributor());
     }
 

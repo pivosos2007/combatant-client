@@ -7,13 +7,14 @@
 
 package combatant.client.compat;
 
-import combatant.client.compat.appleskin.AppleSkinIntegration;
 import combatant.client.compat.geardiff.GearDiffOptions;
 import combatant.client.config.ConfigTestSupport;
 import combatant.client.config.SettingDef;
-import combatant.client.config.subsystem.AppleSkinConfig;
+import combatant.client.config.subsystem.FoodConfig;
 import combatant.client.config.subsystem.GearDiffSettings;
 import combatant.client.config.values.ConfigValue;
+import combatant.client.features.food.FoodDisplay;
+import combatant.client.features.gui.clickgui.layout.screen.settings.subsystem.FoodSettingsContributor;
 import combatant.client.runtime.ClientRuntime;
 import combatant.client.runtime.ClientRuntimeTestSupport;
 import combatant.client.runtime.error.FailureIsolation;
@@ -34,17 +35,24 @@ final class Ret03ContractTest {
     Path directory;
 
     @Test
-    void appleSkinGateAndSettingsRemainCombatantOwned() throws Exception {
+    void foodGateAndSettingsRemainCombatantOwned() throws Exception {
         ClientRuntime.markActive("Ret03ContractTest setup");
         FailureIsolation.clearSession();
         try (ConfigTestSupport ignored = ConfigTestSupport.useRoot(directory.resolve("combatant"))) {
-            AppleSkinConfig config = AppleSkinConfig.get();
+            FoodConfig config = FoodConfig.get();
+            FoodSettingsContributor settings = new FoodSettingsContributor();
+            assertEquals("food", settings.id());
+            assertEquals("clickgui.settings.main.food", settings.titleKey());
+            assertEquals("Food", settings.fallbackTitle());
+            assertEquals(config, settings.owner());
+            assertEquals("appleskin", config.getConfigName());
+            assertEquals("appleskin_config", config.name());
             List<SettingDef> defs = config.getSettingDefs();
             Map<String, Object> original = snapshot(defs);
             try {
-                assertTrue(AppleSkinIntegration.isEnabled());
-                assertTrue(AppleSkinIntegration.showVanillaHud());
-                assertTrue(AppleSkinIntegration.showDebugInfo());
+                assertTrue(FoodDisplay.isEnabled());
+                assertTrue(FoodDisplay.showVanillaHud());
+                assertTrue(FoodDisplay.showDebugInfo());
                 assertTrue(config.showFoodValuesInTooltip());
                 assertTrue(config.showFoodValuesInTooltipAlways());
                 assertTrue(config.showSaturationHudOverlay());
@@ -56,15 +64,15 @@ final class Ret03ContractTest {
                 assertEquals(0.65f, config.maxHudOverlayFlashAlpha(), 1e-6f);
 
                 setValue(defs, "enabled", false);
-                assertFalse(AppleSkinIntegration.isEnabled());
-                assertFalse(AppleSkinIntegration.showVanillaHud());
-                assertFalse(AppleSkinIntegration.showDebugInfo());
+                assertFalse(FoodDisplay.isEnabled());
+                assertFalse(FoodDisplay.showVanillaHud());
+                assertFalse(FoodDisplay.showDebugInfo());
                 setValue(defs, "enabled", true);
                 setValue(defs, "vanilla_hud", false);
-                assertTrue(AppleSkinIntegration.isEnabled());
-                assertFalse(AppleSkinIntegration.showVanillaHud());
+                assertTrue(FoodDisplay.isEnabled());
+                assertFalse(FoodDisplay.showVanillaHud());
                 setValue(defs, "debug_info", false);
-                assertFalse(AppleSkinIntegration.showDebugInfo());
+                assertFalse(FoodDisplay.showDebugInfo());
 
                 setValue(defs, "showFoodValuesInTooltip", false);
                 setValue(defs, "showSaturationHudOverlay", false);
@@ -74,9 +82,9 @@ final class Ret03ContractTest {
                 assertEquals(0.25f, config.maxHudOverlayFlashAlpha(), 1e-6f);
 
                 ClientRuntimeTestSupport.resetToBootingWithNoOpServices();
-                assertFalse(AppleSkinIntegration.isEnabled());
-                assertFalse(AppleSkinIntegration.showVanillaHud());
-                assertFalse(AppleSkinIntegration.showDebugInfo());
+                assertFalse(FoodDisplay.isEnabled());
+                assertFalse(FoodDisplay.showVanillaHud());
+                assertFalse(FoodDisplay.showDebugInfo());
             } finally {
                 restore(defs, original);
                 ClientRuntimeTestSupport.resetToBootingWithNoOpServices();

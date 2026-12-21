@@ -181,6 +181,7 @@
   "clickgui.settings.main.visual": "Visual",
   "clickgui.settings.main.security": "Security",
   "clickgui.settings.main.inventory": "Inventory",
+  "clickgui.settings.main.food": "Food",
   "clickgui.settings.main.runtime": "Runtime",
   "clickgui.settings.tab.configs": "Configs",
   "notification.config.folder_path": "Profiles folder: %s",

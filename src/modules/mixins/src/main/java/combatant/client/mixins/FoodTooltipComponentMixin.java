@@ -7,9 +7,9 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
-package combatant.client.mixins.appleskin;
+package combatant.client.mixins;
 
-import combatant.client.compat.appleskin.FoodTooltipOverlay;
+import combatant.client.features.food.FoodTooltipOverlay;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.inventory.tooltip.TooltipComponent;

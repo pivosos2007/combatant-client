@@ -9,8 +9,8 @@ package combatant.client.features.gui.hud.nondraggable.impl;
 
 import combatant.client.config.SettingDef;
 import combatant.client.config.SettingTextMetadata;
-import combatant.client.compat.appleskin.AppleSkinIntegration;
-import combatant.client.compat.appleskin.FoodTooltipOverlay;
+import combatant.client.features.food.FoodDisplay;
+import combatant.client.features.food.FoodTooltipOverlay;
 import combatant.client.mixininterface.IGuiGraphics;
 import combatant.client.render.engine.renderer.ui.UiDeferredScheduler;
 import combatant.client.render.engine.renderer.ui.context.UiLayer;
@@ -337,7 +337,7 @@ public final class BetterTooltips extends AbstractHudElement {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null) return;
         Screen currentScreen = ClientScreen.current(mc);
-        FoodTooltipOverlay food = foodTooltipExtracted && AppleSkinIntegration.isEnabled() ? FOOD_OVERLAY : null;
+        FoodTooltipOverlay food = foodTooltipExtracted && FoodDisplay.isEnabled() ? FOOD_OVERLAY : null;
         PreviewLayout preview = hasTooltip() && food == null ? buildShulkerPreviewLayout() : null;
         BetterTooltips module = INSTANCE;
         float foodScale = Math.clamp(module.itemScale.get() * TOOLTIP_SCALE_OVERRIDE, 0.5f, 1.6f);

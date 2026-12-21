@@ -11,7 +11,7 @@ import combatant.client.render.engine.hud.HudRenderContributions;
 import combatant.client.addon.AddonManager;
 import combatant.client.automation.AutomationRuntime;
 import combatant.client.discord.DiscordPresence;
-import combatant.client.compat.appleskin.FoodSyncRuntime;
+import combatant.client.features.food.FoodSyncRuntime;
 import combatant.client.compat.geardiff.GearCompare;
 import combatant.client.compat.seedcracker.SeedCrackerRuntime;
 import combatant.client.config.MainConfig;

@@ -14,8 +14,8 @@ import combatant.client.config.values.NumberValue;
 import java.util.List;
 
 @ConfigSubsystem(value = "appleskin", settingOwner = "appleskin_config")
-public final class AppleSkinConfig extends SubsystemConfig {
-    public static final AppleSkinConfig INSTANCE = new AppleSkinConfig();
+public final class FoodConfig extends SubsystemConfig {
+    public static final FoodConfig INSTANCE = new FoodConfig();
 
     private final BooleanValue enabled = bool("enabled", true);
     private final BooleanValue vanillaHud = bool("vanilla_hud", true);
@@ -30,11 +30,11 @@ public final class AppleSkinConfig extends SubsystemConfig {
     private final BooleanValue showVanillaAnimationsOverlay = bool("showVanillaAnimationsOverlay", true);
     private final NumberValue<Float> maxHudOverlayFlashAlpha = number("maxHudOverlayFlashAlpha", 0.65f, 0f, 1f);
 
-    private AppleSkinConfig() {
+    private FoodConfig() {
         loadConfig();
     }
 
-    public static AppleSkinConfig get() { return INSTANCE; }
+    public static FoodConfig get() { return INSTANCE; }
 
     public boolean enabled() { return enabled.get(); }
     public boolean vanillaHud() { return vanillaHud.get(); }

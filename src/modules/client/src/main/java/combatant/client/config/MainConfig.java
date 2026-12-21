@@ -7,7 +7,7 @@
 
 package combatant.client.config;
 
-import combatant.client.config.subsystem.AppleSkinConfig;
+import combatant.client.config.subsystem.FoodConfig;
 import combatant.client.config.subsystem.GearDiffSettings;
 import combatant.client.config.subsystem.InventoryConfig;
 import combatant.client.config.subsystem.RuntimeConfig;
@@ -32,9 +32,9 @@ public final class MainConfig implements ConfigAggregate, ConfigNameProvider, Se
     private final SecurityConfig security = SecurityConfig.get();
     private final InventoryConfig inventory = InventoryConfig.get();
     private final RuntimeConfig runtime = RuntimeConfig.get();
-    private final AppleSkinConfig appleSkin = AppleSkinConfig.get();
+    private final FoodConfig food = FoodConfig.get();
     private final GearDiffSettings gearDiff = GearDiffSettings.get();
-    private final List<? extends ConfigObject> children = List.of(visual, security, inventory, runtime, appleSkin, gearDiff);
+    private final List<? extends ConfigObject> children = List.of(visual, security, inventory, runtime, food, gearDiff);
 
     private MainConfig() {
     }

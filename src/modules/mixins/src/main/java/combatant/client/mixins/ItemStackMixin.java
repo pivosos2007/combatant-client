@@ -18,7 +18,7 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-import combatant.client.compat.appleskin.FoodTooltipOverlay;
+import combatant.client.features.food.FoodTooltipOverlay;
 import combatant.client.features.gui.hud.nondraggable.impl.BetterTooltips;
 import combatant.client.util.item.IllegalItemUtil;
 import combatant.client.util.item.RarityColorUtil;

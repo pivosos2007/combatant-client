@@ -5,7 +5,7 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
-package combatant.client.compat.appleskin;
+package combatant.client.features.food;
 
 /** Mixed into FoodData so the client can apply exhaustion values synchronized by a supporting server. */
 public interface FoodExhaustionAccess {

@@ -181,6 +181,7 @@
   "clickgui.settings.main.visual": "Визуал",
   "clickgui.settings.main.security": "Безопасность",
   "clickgui.settings.main.inventory": "Инвентарь",
+  "clickgui.settings.main.food": "Еда",
   "clickgui.settings.main.runtime": "Система",
   "clickgui.settings.tab.configs": "Конфиги",
   "notification.config.folder_path": "Папка профилей: %s",

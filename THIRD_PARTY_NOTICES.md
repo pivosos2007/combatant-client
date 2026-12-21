@@ -30,7 +30,7 @@ food tooltip and HUD overlay layout, the food debug statistics, and the
 client/server synchronization flow including the compatible
 `appleskin:saturation`, `appleskin:exhaustion` and
 `appleskin:natural_regeneration` payload identifiers and codecs. The rewritten
-implementation lives in `combatant.client.compat.appleskin` and Combatant-owned
+implementation lives in `combatant.client.features.food` and Combatant-owned
 mixins; the original mod metadata, entrypoints, config loader, GUI classes and
 nested JAR are not distributed. Combatant's existing `appleskin` subsystem
 settings remain the configuration source. Two unmodified textures from the

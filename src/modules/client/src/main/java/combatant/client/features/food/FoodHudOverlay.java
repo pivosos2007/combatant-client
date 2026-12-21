@@ -8,9 +8,9 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
-package combatant.client.compat.appleskin;
+package combatant.client.features.food;
 
-import combatant.client.config.subsystem.AppleSkinConfig;
+import combatant.client.config.subsystem.FoodConfig;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.RenderPipelines;
@@ -44,8 +44,8 @@ public final class FoodHudOverlay {
     }
 
     public void onClientTick() {
-        AppleSkinConfig config = AppleSkinConfig.get();
-        if (!AppleSkinIntegration.permitsDisplay(combatant.client.runtime.ClientRuntime.state())) {
+        FoodConfig config = FoodConfig.get();
+        if (!FoodDisplay.permitsDisplay(combatant.client.runtime.ClientRuntime.state())) {
             resetFlash();
             return;
         }
@@ -70,8 +70,8 @@ public final class FoodHudOverlay {
 
     public void onPreRenderFood(GuiGraphicsExtractor context, Player player, int top, int right) {
         if (player == null || context == null) return;
-        if (!AppleSkinIntegration.showVanillaHud()) return;
-        AppleSkinConfig config = AppleSkinConfig.get();
+        if (!FoodDisplay.showVanillaHud()) return;
+        FoodConfig config = FoodConfig.get();
         if (!config.showFoodExhaustionHudUnderlay()) return;
         float exhaustion = FoodExhaustion.get(player);
         drawExhaustionOverlay(context, exhaustion, right, top, 1.0f);
@@ -79,8 +79,8 @@ public final class FoodHudOverlay {
 
     public void onPostRenderFood(GuiGraphicsExtractor context, Player player, int top, int right) {
         if (player == null || context == null) return;
-        if (!AppleSkinIntegration.showVanillaHud()) return;
-        AppleSkinConfig config = AppleSkinConfig.get();
+        if (!FoodDisplay.showVanillaHud()) return;
+        FoodConfig config = FoodConfig.get();
         if (!shouldRenderAnyOverlays(config)) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.gui == null || mc.gui.hud == null) return;
@@ -117,8 +117,8 @@ public final class FoodHudOverlay {
                                    int regeneratingHeartIndex, float maxHealth, int lastHealth, int health,
                                    int absorption, boolean blinking) {
         if (player == null || context == null) return;
-        if (!AppleSkinIntegration.showVanillaHud()) return;
-        AppleSkinConfig config = AppleSkinConfig.get();
+        if (!FoodDisplay.showVanillaHud()) return;
+        FoodConfig config = FoodConfig.get();
         if (!shouldRenderAnyOverlays(config)) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.gui == null || mc.gui.hud == null) return;
@@ -138,37 +138,37 @@ public final class FoodHudOverlay {
         }
     }
 
-    public AppleSkinIntegration.HealthPreview healthPreview(@Nullable Player player) {
-        if (player == null || !AppleSkinIntegration.showVanillaHud()) {
-            return AppleSkinIntegration.HealthPreview.NONE;
+    public FoodDisplay.HealthPreview healthPreview(@Nullable Player player) {
+        if (player == null || !FoodDisplay.showVanillaHud()) {
+            return FoodDisplay.HealthPreview.NONE;
         }
-        AppleSkinConfig config = AppleSkinConfig.get();
-        if (!shouldRenderAnyOverlays(config)) return AppleSkinIntegration.HealthPreview.NONE;
+        FoodConfig config = FoodConfig.get();
+        if (!shouldRenderAnyOverlays(config)) return FoodDisplay.HealthPreview.NONE;
         Minecraft mc = Minecraft.getInstance();
-        if (mc == null || mc.gui == null || mc.gui.hud == null) return AppleSkinIntegration.HealthPreview.NONE;
+        if (mc == null || mc.gui == null || mc.gui.hud == null) return FoodDisplay.HealthPreview.NONE;
         int ticks = guiTicks(mc);
         FoodHelper.QueriedFoodResult result = heldFood.result(ticks, player);
         if (result == null) {
             resetFlash();
-            return AppleSkinIntegration.HealthPreview.NONE;
+            return FoodDisplay.HealthPreview.NONE;
         }
         if (!shouldShowEstimatedHealth(player, config, ticks, mc)) {
-            return AppleSkinIntegration.HealthPreview.NONE;
+            return FoodDisplay.HealthPreview.NONE;
         }
         float foodHealthIncrement = FoodHelper.getEstimatedHealthIncrement(player,
                 new ConsumableFood(result.modifiedFoodComponent(), result.consumableComponent()));
         float currentHealth = player.getHealth();
         float modifiedHealth = Math.min(currentHealth + foodHealthIncrement, player.getMaxHealth());
-        if (currentHealth >= modifiedHealth) return AppleSkinIntegration.HealthPreview.NONE;
-        return new AppleSkinIntegration.HealthPreview(modifiedHealth, flashAlpha);
+        if (currentHealth >= modifiedHealth) return FoodDisplay.HealthPreview.NONE;
+        return new FoodDisplay.HealthPreview(modifiedHealth, flashAlpha);
     }
 
-    private static boolean shouldRenderAnyOverlays(AppleSkinConfig config) {
+    private static boolean shouldRenderAnyOverlays(FoodConfig config) {
         return config.showFoodValuesHudOverlay() || config.showSaturationHudOverlay()
                 || config.showFoodHealthHudOverlay();
     }
 
-    private boolean shouldShowEstimatedHealth(Player player, AppleSkinConfig config, int guiTicks, Minecraft mc) {
+    private boolean shouldShowEstimatedHealth(Player player, FoodConfig config, int guiTicks, Minecraft mc) {
         if (!config.showFoodHealthHudOverlay()) return false;
         if (barOffsets.healthBarOffsets(guiTicks, player).isEmpty()) return false;
         FoodData stats = player.getFoodData();
@@ -284,7 +284,7 @@ public final class FoodHudOverlay {
             lastGuiTick = 0;
         }
 
-        private void query(Player player, AppleSkinConfig config) {
+        private void query(Player player, FoodConfig config) {
             ItemStack heldItem = player.getMainHandItem();
             FoodHelper.QueriedFoodResult heldFood = FoodHelper.query(heldItem, player);
             boolean canConsume = heldFood != null && FoodHelper.canConsume(player, heldFood.modifiedFoodComponent());
@@ -299,7 +299,7 @@ public final class FoodHudOverlay {
 
         FoodHelper.QueriedFoodResult result(int guiTick, Player player) {
             if (guiTick != lastGuiTick) {
-                query(player, AppleSkinConfig.get());
+                query(player, FoodConfig.get());
                 lastGuiTick = guiTick;
             }
             return result;
@@ -327,7 +327,7 @@ public final class FoodHudOverlay {
             int healthRowHeight = Math.max(10 - (healthRows - 2), 3);
             boolean shouldAnimatedHealth = false;
             boolean shouldAnimatedFood = false;
-            if (AppleSkinConfig.get().showVanillaAnimationsOverlay()) {
+            if (FoodConfig.get().showVanillaAnimationsOverlay()) {
                 FoodData hungerManager = player.getFoodData();
                 float saturationLevel = hungerManager.getSaturationLevel();
                 int foodLevel = hungerManager.getFoodLevel();

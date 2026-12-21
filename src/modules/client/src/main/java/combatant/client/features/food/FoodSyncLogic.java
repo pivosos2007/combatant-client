@@ -5,7 +5,7 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
-package combatant.client.compat.appleskin;
+package combatant.client.features.food;
 
 public final class FoodSyncLogic {
     public static final float MAX_SATURATION = 20.0f;

@@ -22,7 +22,7 @@
     "ProjectileUtilMixin",
     "ReloadableResourceManagerMixin",
     "SlimeBlockMixin",
-    "appleskin.FoodDataMixin",
+    "FoodDataMixin",
     "accessors.AbstractBoatAccessor",
     "accessors.BlockItemInvoker",
     "accessors.ClientboundExplodePacketAccessor",
@@ -40,7 +40,7 @@
     "accessors.WorldAccessor"
   ],
   "client": [
-    "appleskin.FoodTooltipComponentMixin",
+    "FoodTooltipComponentMixin",
     "AbstractClientPlayerMixin",
     "AbstractContainerScreenMixin",
     "AbstractSelectionListMixin",
