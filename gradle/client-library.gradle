@@ -1,0 +1,17 @@
+// Loom resolves one game version for the entire client. Internal project dependencies
+// are declared by each library and never come from the assembled distribution.
+base.archivesName = "combatant" + project.path.replace(':', '-')
+def game = rootProject.configurations
+sourceSets.main.compileClasspath += game.compileClasspath
+sourceSets.test.compileClasspath += game.compileClasspath
+sourceSets.test.runtimeClasspath += game.runtimeClasspath
+
+dependencies {
+    annotationProcessor 'org.projectlombok:lombok:1.18.46'
+    annotationProcessor project(':registry-processor')
+}
+
+def indexName = project.path == ':client:runtime' ? 'main' : project.path.substring(1).replace(':', '-')
+tasks.named('compileJava', JavaCompile) {
+    options.compilerArgs.add("-Acombatant.indexName=${indexName}".toString())
+}

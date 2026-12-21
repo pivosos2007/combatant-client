@@ -44,7 +44,7 @@ import static org.junit.jupiter.api.Assumptions.assumeFalse;
  */
 class SchematicBuilderAnticheatTest {
 
-    private static final Path SOURCES = Path.of("src", "main", "java", "combatant", "client", "features", "module",
+    private static final Path SOURCES = Path.of("features", "src", "main", "java", "combatant", "client", "features", "module",
             "modules", "player", "schematic");
     private static final Path SCHEMATICS = Path.of("run", "schematics");
     private static final Pattern ACTIONS = Pattern.compile(

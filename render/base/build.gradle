@@ -1,0 +1,10 @@
+plugins {
+    id 'combatant.java-conventions'
+}
+
+apply from: rootProject.file('gradle/client-library.gradle')
+
+dependencies {
+    implementation project(':render:rhi')
+    implementation project(':ui:foundation')
+}

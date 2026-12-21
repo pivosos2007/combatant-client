@@ -16,7 +16,19 @@ pluginManagement {
     }
 }
 
+rootProject.name = 'combatant'
+
 include 'registry-processor', 'profiler-agent'
 include 'render:ui-effects'
 include 'core:animation'
 include 'core:color'
+
+include 'core:common'
+include 'render:rhi'
+include 'render:model'
+include 'ui:foundation'
+include 'render:base'
+include 'client:runtime'
+include 'features'
+include 'frontend'
+include 'client:bootstrap'

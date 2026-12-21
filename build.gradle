@@ -176,7 +176,7 @@ sourceSets {
         java.include("CodegenSmoke.java")
     }
     uiScriptCompilerTool {
-        java.srcDirs("tools/ui-script-compiler", "src/main/java")
+        java.srcDirs("tools/ui-script-compiler", "ui/foundation/src/main/java")
         java.include("UiScriptPreprocessor.java", "combatant/client/render/engine/renderer/ui/runtime/script/UiScriptCompilerProgram.java")
         resources.srcDir("src/main/resources")
         resources.include("assets/combatant/script-compiler/**", "assets/combatant/ui/api/ui.contract.json")
@@ -204,7 +204,12 @@ sourceSets {
     }
 }
 
-def clientModulePaths = [':render:ui-effects', ':core:animation', ':core:color']
+def standaloneModules = [':render:ui-effects', ':core:animation', ':core:color']
+def gameModules = [':core:common', ':render:rhi', ':render:model', ':ui:foundation',
+                   ':render:base', ':client:runtime', ':features', ':frontend', ':client:bootstrap']
+def clientModulePaths = standaloneModules + gameModules
+def clientJavaRoots = clientModulePaths.collect { project(it).file('src/main/java') }
+def clientSources = files(clientJavaRoots.collect { dir -> fileTree(dir) { include '**/*.java' } })
 
 configurations {
     clientModules {
@@ -219,16 +224,22 @@ configurations {
     modImplementation
     compileOnly.extendsFrom bundledLibrary, linuxBundledLibrary
     runtimeOnly.extendsFrom bundledLibrary, linuxBundledLibrary
-    implementation.extendsFrom modImplementation, clientModules
+    implementation.extendsFrom modImplementation
+    testImplementation.extendsFrom clientModules
     runtimeOnly.extendsFrom modImplementation
-    devImplementation.extendsFrom implementation
+    devImplementation.extendsFrom implementation, clientModules
     devCompileOnly.extendsFrom compileOnly
     devAnnotationProcessor.extendsFrom annotationProcessor
     devTestImplementation.extendsFrom testImplementation
     devTestRuntimeOnly.extendsFrom testRuntimeOnly
-    duplexCourierImplementation.extendsFrom implementation
+    duplexCourierImplementation.extendsFrom implementation, clientModules
     duplexCourierCompileOnly.extendsFrom compileOnly
 }
+
+sourceSets.main.compileClasspath += configurations.clientModules
+sourceSets.main.runtimeClasspath += configurations.clientModules
+sourceSets.svgMsdfTool.compileClasspath += configurations.clientModules
+sourceSets.svgMsdfTool.runtimeClasspath += configurations.clientModules
 
 loom {
     mods {
@@ -375,9 +386,9 @@ tasks.register("verifyGeneratedUniformPacking", JavaExec) {
     dependsOn tasks.named("verifyUniformCodegen")
     inputs.files(file("tools/uniform-codegen/CodegenSmoke.java"),
             file("tools/uniform-codegen/UniformCodegen.java"),
-            file("src/main/java/combatant/client/render/engine/uniform/ShaderUniformBindings.java"),
-            file("src/main/java/combatant/client/render/engine/rhi/shader/Std430Type.java"),
-            file("src/main/java/combatant/client/render/engine/rhi/shader/Std430StructLayout.java"))
+            file("client/runtime/src/main/java/combatant/client/render/engine/uniform/ShaderUniformBindings.java"),
+            file("render/rhi/src/main/java/combatant/client/render/engine/rhi/shader/Std430Type.java"),
+            file("render/rhi/src/main/java/combatant/client/render/engine/rhi/shader/Std430StructLayout.java"))
     // CodegenSmoke invokes compiled generator subprocesses to test persistent cache state.
     dependsOn tasks.named("compileCodegenSmokeJava")
     classpath = files(sourceSets.codegenSmoke.runtimeClasspath, sourceSets.uniformCodegen.output.classesDirs)
@@ -388,11 +399,9 @@ tasks.register("verifyGeneratedUniformPacking", JavaExec) {
 tasks.register("verifyUniformSourceBoundary") {
     group = "verification"
     description = "Rejects direct main-source dependencies on verification-only generated uniform classes."
-    inputs.dir(file("src/main/java"))
+    inputs.files(clientSources)
     doLast {
-        def offenders = fileTree("src/main/java") {
-            include "**/*.java"
-        }.files.findAll { it.getText("UTF-8").contains("combatant.client.render.engine.uniform.generated") }
+        def offenders = clientSources.files.findAll { it.getText("UTF-8").contains("combatant.client.render.engine.uniform.generated") }
         if (!offenders.isEmpty()) {
             throw new GradleException("Main sources import generated uniform classes: " +
                     offenders.collect { project.relativePath(it) }.join(", "))
@@ -429,7 +438,7 @@ tasks.register("verifyUniformBindingContracts", UniformCodegenTask) {
     outputs.file(verifiedUniformBindingsStamp)
     dependsOn tasks.named("generateUniformBindings")
     generatorClasspath.from(sourceSets.uniformCodegen.output.classesDirs)
-    trackedFiles.from(fileTree("src/main/java") { include "**/*.java" })
+    trackedFiles.from(clientSources)
     trackedFiles.from(generatedUniformResources.map { dir ->
         new File(dir.asFile, "combatant/uniform-bindings-v3.tsv")
     })
@@ -437,7 +446,7 @@ tasks.register("verifyUniformBindingContracts", UniformCodegenTask) {
     generatorArguments.set([
             "verify",
             generatedUniformResources.get().file("combatant/uniform-bindings-v3.tsv").asFile.absolutePath,
-            file("src/main/java").absolutePath,
+            clientJavaRoots.collect { it.absolutePath }.join(File.pathSeparator),
             layout.buildDirectory.dir("cache/uniform-verification").get().asFile.absolutePath,
             file("tools/uniform-codegen/UniformCodegen.java").absolutePath
     ])
@@ -450,22 +459,19 @@ tasks.register("verifyUniformBindingContracts", UniformCodegenTask) {
 }
 
 tasks.named("compileJava") {
-    dependsOn tasks.named("verifyUniformBindingContracts")
-}
-
-tasks.named("compileJava") {
-    dependsOn tasks.named("verifyUiApiContract")
+    dependsOn configurations.clientModules
+    dependsOn tasks.named("verifyUniformBindingContracts"), tasks.named("verifyUiApiContract")
 }
 
 def validateMixinStructure = tasks.register("validateMixinStructure") {
     group = "verification"
     description = "Validates Mixin config membership, target ownership and static handlers."
     def roots = [
-            [source: file("src/main/java"), config: file("src/main/resources/combatant.mixins.json")],
+            [source: project(":client:bootstrap").file("src/main/java"), config: file("src/main/resources/combatant.mixins.json")],
             [source: file("src/dev/java"), config: file("src/dev/resources/combatant-dev.mixins.json")]
     ]
     inputs.files(roots.collect { it.config })
-    inputs.files(roots.collect { fileTree(it.source) { include "**/*.java" } })
+    inputs.files(clientSources, fileTree("src/dev/java") { include "**/*.java" })
 
     doLast {
         def failures = []
@@ -483,7 +489,8 @@ def validateMixinStructure = tasks.register("validateMixinStructure") {
             duplicateEntries.each { failures.add("${root.config}: duplicate Mixin entry ${it}") }
             configuredByRoot[root.source.absolutePath] = entries as Set
 
-            fileTree(root.source) { include "**/*.java" }.files.each { source ->
+            def sources = root.source == project(":client:bootstrap").file("src/main/java") ? clientSources : fileTree(root.source) { include "**/*.java" }
+            sources.files.each { source ->
                 def text = source.getText("UTF-8")
                 if (!(text =~ /@Mixin\s*\(/).find()) return
                 def packageMatch = text =~ /(?m)^package\s+([\w.]+)\s*;/
@@ -526,7 +533,7 @@ def validateMixinStructure = tasks.register("validateMixinStructure") {
             }
         }
 
-        def mainConfigured = configuredByRoot[file("src/main/java").absolutePath]
+        def mainConfigured = configuredByRoot[project(":client:bootstrap").file("src/main/java").absolutePath]
         def devConfigured = configuredByRoot[file("src/dev/java").absolutePath]
         def activeMixins = (mainConfigured + devConfigured).findAll { allSources.containsKey(it) }
         configuredByRoot.each { rootPath, configured ->
@@ -946,7 +953,7 @@ def validateMixins = tasks.register("validateMixins", JavaCompile) {
     group = "verification"
     description = "Validates Mixin targets and hooks with the SpongePowered annotation processor."
     dependsOn validateMixinStructure, validateMixinSignatures
-    source = sourceSets.main.java + sourceSets.dev.java
+    source = clientSources + sourceSets.dev.java
     classpath = sourceSets.dev.compileClasspath
     destinationDirectory = layout.buildDirectory.dir("mixin-validation/classes")
     javaCompiler = javaToolchains.compilerFor {
@@ -1268,10 +1275,6 @@ tasks.named("compileCodegenSmokeJava", JavaCompile) {
     options.compilerArgs.add("-proc:none")
 }
 
-tasks.named("compileJava", JavaCompile) {
-    options.compilerArgs.add("-Acombatant.indexName=main")
-}
-
 tasks.named("compileDevJava", JavaCompile) {
     options.compilerArgs.add("-Acombatant.indexName=dev")
 }
@@ -1467,7 +1470,16 @@ tasks.register("verifyBundledModules") {
         if (artifacts.size() != clientModulePaths.size()) {
             throw new GradleException("Expected one Java artifact per client module, found ${artifacts}")
         }
+        def registry = new TreeSet<String>()
         new java.util.zip.ZipFile(archive).withCloseable { rootJar ->
+            rootJar.entries().each { entry ->
+                if (!entry.name.startsWith("META-INF/combatant/index/") || !entry.name.endsWith(".idx")) return
+                rootJar.getInputStream(entry).withCloseable { stream ->
+                    stream.eachLine('UTF-8') { line ->
+                        if (line.contains('\t') && !line.startsWith('#')) registry.add(line)
+                    }
+                }
+            }
             def owned = new HashSet<String>()
             artifacts.each { artifact ->
                 if (rootJar.getEntry("META-INF/jars/${artifact.name}") != null) {
@@ -1497,6 +1509,18 @@ tasks.register("verifyBundledModules") {
              'combatant.client.runtime.animation.AnimationValueType',
              'combatant.client.render.engine.color.RenderColor'].each { name ->
                 Class.forName(name, true, loader)
+            }
+            def stack = loader.loadClass('combatant.client.render.engine.renderer.ui.effect.UiEffectStack')
+            stack.getMethod('snapshot').invoke(stack.getConstructor().newInstance())
+            def index = loader.loadClass('combatant.client.runtime.discovery.CombatantIndex')
+            def kind = loader.loadClass('combatant.client.runtime.discovery.CombatantIndex$Kind')
+            def entries = index.getMethod('entries', kind)
+            def discovered = new TreeSet<String>()
+            kind.enumConstants.each { key ->
+                entries.invoke(null, key).each { value -> discovered.add(key.name() + '\t' + value) }
+            }
+            if (registry.empty || registry != discovered) {
+                throw new GradleException("Component index mismatch, missing: ${registry - discovered}, unexpected: ${discovered - registry}")
             }
         }
     }
@@ -1540,7 +1564,7 @@ tasks.named('check') {
 tasks.register('verifyModuleBoundaries') {
     group = 'verification'
     description = 'Rejects forbidden dependencies in standalone client modules.'
-    inputs.files(clientModulePaths.collect { path ->
+    inputs.files(standaloneModules.collect { path ->
         fileTree(project(path).file('src/main/java')) { include '**/*.java' }
     })
     doLast {
@@ -1549,7 +1573,7 @@ tasks.register('verifyModuleBoundaries') {
                 'combatant.client.features.', 'combatant.client.render.engine.renderer.ui.runtime.'
         ]
         def failures = []
-        clientModulePaths.each { path ->
+        standaloneModules.each { path ->
             def sourceRoot = project(path).file('src/main/java')
             fileTree(sourceRoot) { include '**/*.java' }.files.sort().each { source ->
                 source.readLines('UTF-8').eachWithIndex { line, index ->
