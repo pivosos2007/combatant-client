@@ -73,7 +73,7 @@ final class SvgGradients {
             elements.putIfAbsent(id, e);
         }
         ambiguous.forEach(elements::remove);
-        var inheritedColors = inheritedColors(root);
+        var inheritedColors = new IdentityHashMap<Element, Integer>();
         var resolved = new HashMap<String, Definition>();
         for (String id : elements.keySet()) {
             try {
@@ -86,28 +86,28 @@ final class SvgGradients {
         return Map.copyOf(resolved);
     }
 
-    /** CSS color is inherited, so currentColor on a stop observes document ancestors as well as the gradient. */
-    private static Map<Element, String> inheritedColors(Element root) {
-        var colors = new IdentityHashMap<Element, String>();
+    /** Resolve only ancestors of used stops. On the color property itself, currentColor inherits. */
+    private static int currentColor(Element stop, Map<Element, Integer> colors) {
         var stack = new ArrayDeque<Element>();
-        colors.put(root, resolveDeclaredColor(root, "black"));
-        stack.push(root);
-        while (!stack.isEmpty()) {
-            Element parent = stack.pop();
-            String inherited = colors.get(parent);
-            for (Node child = parent.getFirstChild(); child != null; child = child.getNextSibling()) {
-                if (!(child instanceof Element element)) continue;
-                colors.put(element, resolveDeclaredColor(element, inherited));
-                stack.push(element);
+        int inherited = 0xff000000;
+        for (Node node = stop; node instanceof Element element; node = node.getParentNode()) {
+            Integer resolved = colors.get(element);
+            if (resolved != null) {
+                inherited = resolved;
+                break;
             }
+            stack.push(element);
         }
-        return colors;
-    }
-
-    private static String resolveDeclaredColor(Element element, String inherited) {
-        String declared = declaredStyleValue(element, "color");
-        if (declared == null) return inherited;
-        return SvgStyleUtil.parsePaint(declared, 0xFF000000) == null ? inherited : declared;
+        while (!stack.isEmpty()) {
+            Element element = stack.pop();
+            String declared = declaredStyleValue(element, "color");
+            if (declared != null) {
+                Integer parsed = SvgStyleUtil.parsePaint(declared, inherited);
+                if (parsed != null) inherited = parsed;
+            }
+            colors.put(element, inherited);
+        }
+        return inherited;
     }
 
     private static boolean gradientTag(Element element) {
@@ -118,7 +118,7 @@ final class SvgGradients {
     private record Raw(boolean radial, Map<String, String> attributes, List<Stop> stops) {}
 
     private static Raw inherit(String id, Map<String, Element> elements, Set<String> visiting,
-                               Map<Element, String> inheritedColors) {
+                               Map<Element, Integer> inheritedColors) {
         Element e = elements.get(id);
         if (e == null || visiting.size() >= MAX_REFERENCE_DEPTH || !visiting.add(id))
             throw new IllegalArgumentException("Invalid SVG gradient reference");
@@ -143,11 +143,9 @@ final class SvgGradients {
             for (Node node = e.getFirstChild(); node != null; node = node.getNextSibling()) {
                 if (!(node instanceof Element stop) || !"stop".equals(stop.getTagName())) continue;
                 if (own.size() >= MAX_STOPS) throw new IllegalArgumentException("SVG gradient stop budget");
-                String inheritedColor = inheritedColors.get(e);
-                if (inheritedColor == null) inheritedColor = styleValue(e, "color", "black");
-                Integer currentColor = SvgStyleUtil.parsePaint(styleValue(stop, "color", inheritedColor), 0xFF000000);
-                Integer color = SvgStyleUtil.parsePaint(styleValue(stop, "stop-color", "black"),
-                        currentColor == null ? 0xFF000000 : currentColor);
+                String paint = styleValue(stop, "stop-color", "black");
+                int current = "currentColor".equalsIgnoreCase(paint) ? currentColor(stop, inheritedColors) : 0xff000000;
+                Integer color = SvgStyleUtil.parsePaint(paint, current);
                 if (color == null) throw new IllegalArgumentException("Invalid SVG gradient stop color");
                 float alpha = scalar(styleValue(stop, "stop-opacity", "1"));
                 float offset = scalar(styleValue(stop, "offset", "0"));

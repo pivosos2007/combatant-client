@@ -118,6 +118,21 @@ final class SvgGradientsTest {
     }
 
     @Test
+    void currentColorOnColorRetainsAncestorColorAtGradientAndStop() throws Exception {
+        var root = xml("""
+                <g color="#3090ab">
+                  <linearGradient id="chain" style="color:currentColor">
+                    <stop stop-color="currentColor"/>
+                    <stop offset="1" color="currentColor" stop-color="currentColor"/>
+                  </linearGradient>
+                </g>
+                """);
+        var stops = SvgGradients.parse(root).get("chain").stops();
+        assertEquals(0xff3090ab, stops.color(0));
+        assertEquals(0xff3090ab, stops.color(1));
+    }
+
+    @Test
     void gradientStopsInheritDocumentColorForCurrentColor() throws Exception {
         var root = xml("""
                 <g color="#ff0000">
