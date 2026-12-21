@@ -12,9 +12,9 @@ import com.mojang.renderpearl.api.commands.RenderPass;
 /**
  * Backend-neutral pending scissor for Combatant immediate/RHI submissions.
  *
- * <p>The stored rectangle uses bottom-left framebuffer coordinates matching
- * {@link combatant.client.render.helpers.ScissorFunction}. Both OpenGL and
- * RenderPearl's bottom-up Vulkan {@code mainRenderTarget} share this origin,
+ * <p>The stored rectangle uses bottom-left framebuffer coordinates shared by the
+ * legacy scissor helper. Both OpenGL and RenderPearl's bottom-up Vulkan
+ * {@code mainRenderTarget} share this origin,
  * so {@link #applyTo} passes bottom-left Y directly to {@link RenderPass#enableScissor}.</p>
  */
 public final class GlobalScissorState {

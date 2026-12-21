@@ -16,6 +16,10 @@ import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.core.ViewportContext;
 import combatant.client.render.engine.renderer.MeshRenderer;
 import combatant.client.render.engine.rhi.*;
+import combatant.client.render.engine.rhi.backend.RhiDrawBatchPlanner;
+import combatant.client.render.engine.rhi.backend.RhiDrawBindingPlan;
+import combatant.client.render.engine.rhi.backend.RhiPassAttachmentPlan;
+import combatant.client.render.engine.rhi.backend.RhiPassBindingCache;
 import combatant.client.render.engine.rhi.backend.vulkan.msaa.VulkanMsaaControl;
 import combatant.client.render.engine.rhi.backend.vulkan.state.VulkanPipelineStateBackend;
 import combatant.client.render.engine.rhi.backend.vulkan.util.VulkanPipelineVariants;
@@ -32,8 +36,8 @@ import combatant.client.render.engine.rhi.upload.RhiTeardownBarrier;
 import combatant.client.render.engine.rhi.shader.AdvancedShaderBackend;
 import combatant.client.render.engine.rhi.shader.PatchDrawCommand;
 import combatant.client.render.engine.rhi.shader.RhiResourceBarrier;
-import combatant.client.render.engine.rhi.scissor.GlobalScissorState;
 import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
+import combatant.client.render.engine.rhi.scissor.RhiScissorPlan;
 import combatant.client.render.engine.rhi.state.PipelineStateBackend;
 import combatant.client.render.engine.rhi.upload.Blaze3dDynamicMeshBackend;
 import combatant.client.render.engine.rhi.upload.Blaze3dPersistentMeshBackend;
@@ -43,16 +47,10 @@ import combatant.client.render.engine.rhi.upload.PersistentMeshBackend;
 import combatant.client.render.engine.uniform.impl.MeshUniforms;
 import combatant.client.util.logging.DebugLog;
 import combatant.client.render.engine.uniform.impl.UIBatchUniforms;
-import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.Optional;
 import java.util.OptionalDouble;
-import java.util.OptionalInt;
 import org.joml.Matrix4f;
-import org.joml.Vector4f;
-import org.joml.Vector4fc;
 
 /**
  * Combatant RHI backend for Mojang's Vulkan renderer.
@@ -80,16 +78,6 @@ public final class CombatantVulkanBackend implements CombatantRhi {
 
     public CombatantVulkanBackend() {
         VulkanRenderStateBridge.setVulkanBackendActive(true);
-    }
-
-    private static Optional<Vector4fc> clearColor(OptionalInt clearColor) {
-        if (clearColor == null || clearColor.isEmpty()) return Optional.empty();
-        int argb = clearColor.getAsInt();
-        float a = ((argb >>> 24) & 0xFF) / 255.0f;
-        float r = ((argb >>> 16) & 0xFF) / 255.0f;
-        float g = ((argb >>> 8) & 0xFF) / 255.0f;
-        float b = (argb & 0xFF) / 255.0f;
-        return Optional.of(new Vector4f(r, g, b, a));
     }
 
     private Matrix4f meshModelView(RhiDrawCommand command) {
@@ -206,21 +194,17 @@ public final class CombatantVulkanBackend implements CombatantRhi {
                 }
                 if (!(next instanceof RhiDrawCommand first))
                     throw new IllegalArgumentException("Unknown graphics command: " + next.getClass().getName());
-                if (!drawable(first)) { cursor++; continue; }
+                if (!RhiDrawBatchPlanner.drawable(first.mesh)) { cursor++; continue; }
                 int end = cursor + 1;
                 while (end < commands.size() && commands.get(end) instanceof RhiDrawCommand ordinary
-                        && sharesRenderPass(first, ordinary)) end++;
+                        && RhiDrawBatchPlanner.sharesRenderPass(first.colorAttachments, first.depthAttachment,
+                                ordinary.mesh, ordinary.colorAttachments, ordinary.depthAttachment,
+                                ordinary.clearDepth.isPresent())) end++;
                 drawPass(encoder, commands, cursor, end);
                 cursor = end;
             }
         } finally {
-            closeMeshes(commands);
-        }
-    }
-
-    private static void closeMeshes(List<? extends RhiGraphicsCommand> commands) {
-        for (RhiGraphicsCommand command : commands) {
-            if (command != null && command.mesh() != null) command.mesh().close();
+            RhiDrawSupport.closeMeshes(commands);
         }
     }
 
@@ -229,7 +213,7 @@ public final class CombatantVulkanBackend implements CombatantRhi {
         stats.renderPass(first.colorAttachments, first.depthAttachment);
         try (RenderPass pass = createPass(encoder, first.label, first.colorAttachments, first.depthAttachment, first.clearDepth)) {
             RenderSystem.bindDefaultUniforms(pass);
-            PassBindingCache bindings = new PassBindingCache();
+            RhiPassBindingCache bindings = new RhiPassBindingCache();
             com.mojang.renderpearl.api.pipeline.RenderPipeline activePipeline = null;
             for (int i = start; i < end; i++) {
                 RhiDrawCommand command = (RhiDrawCommand) commands.get(i);
@@ -253,7 +237,7 @@ public final class CombatantVulkanBackend implements CombatantRhi {
     private void drawInPass(RenderPass pass,
                             RhiDrawCommand command,
                             boolean bindPipeline,
-                            PassBindingCache bindings) {
+                            RhiPassBindingCache bindings) {
         command.requireLiveTables(advancedShaders);
         command.mesh.validateForDraw(command.label);
         {
@@ -266,22 +250,23 @@ public final class CombatantVulkanBackend implements CombatantRhi {
 
                 RenderPipelineSpec resolvedSpec = command.pipelineSpec != null
                         ? command.pipelineSpec : pipelines.require(command.pipeline);
+                RhiDrawBindingPlan requirements = RhiDrawBindingPlan.resolve(resolvedSpec.metadata(), command.pipeline,
+                        command.hasUniform("UIBatch"), command.hasUniform("DynamicTransforms"), dynamicTransformsUse);
                 GpuBufferSlice meshData = null;
-                if (requiresMeshData(resolvedSpec)) {
+                if (requirements.meshData()) {
                     MeshUniforms.update(MeshRenderer.copyProjection(projectionScratch), meshModelView(command),
                             command.colorAttachment.getWidth(0), command.colorAttachment.getHeight(0));
                     meshData = MeshUniforms.get();
                 }
                 GpuBufferSlice uiBatch = null;
-                if (requiresUiBatch(resolvedSpec) && !command.hasUniform("UIBatch")) {
+                if (requirements.uiBatch()) {
                     ViewportContext viewport = ViewportContext.current();
                     UIBatchUniforms.update(
                             viewport != null ? viewport.framebufferWidth() : command.colorAttachment.getWidth(0),
                             viewport != null ? viewport.framebufferHeight() : command.colorAttachment.getHeight(0));
                     uiBatch = UIBatchUniforms.get();
                 }
-                GpuBufferSlice dynamicTransforms = RhiDrawSupport.pipelineUsesDynamicTransforms(dynamicTransformsUse, command.pipeline)
-                        && !command.hasUniform("DynamicTransforms")
+                GpuBufferSlice dynamicTransforms = requirements.dynamicTransforms()
                         ? RenderSystem.getDynamicUniforms().writeTransform(RenderSystem.getModelViewMatrixCopy())
                         : null;
 
@@ -306,97 +291,24 @@ public final class CombatantVulkanBackend implements CombatantRhi {
                         samplerBinds,
                         bindPipeline
                 );
-                NativeDrawScissor clip = commandScissor(command);
+                RhiScissorPlan scissor = new RhiScissorPlan(command.scissor,
+                        command.colorAttachment.getWidth(0), command.colorAttachment.getHeight(0));
+                NativeDrawScissor clip = scissor.effective();
                 if (clip == null) {
                     command.mesh.drawIndexed(pass, command.label, command.instanceCount);
                     stats.drawCall();
                 } else if (!clip.empty()) {
-                    applyCommandScissor(pass, clip, command);
+                    scissor.apply(pass, clip);
                     try {
                         command.mesh.drawIndexed(pass, command.label, command.instanceCount);
                         stats.drawCall();
                     } finally {
-                        restorePassScissor(pass, command);
+                        scissor.restore(pass);
                     }
                 }
             } finally {
                 RenderState.lineWidth = previousLineWidth;
                 if (pushMv) RenderSystem.getModelViewStack().popMatrix();
-            }
-        }
-    }
-
-    private static NativeDrawScissor commandScissor(RhiDrawCommand command) {
-        return command == null || command.scissor == null ? null
-                : command.scissor.intersectTarget(command.colorAttachment.getWidth(0), command.colorAttachment.getHeight(0));
-    }
-
-    private static void applyCommandScissor(RenderPass pass, NativeDrawScissor clip, RhiDrawCommand command) {
-        pass.enableScissor(clip.x(), clip.glY(command.colorAttachment.getHeight(0)), clip.width(), clip.height());
-    }
-
-    private static void restorePassScissor(RenderPass pass, RhiDrawCommand command) {
-        int width = command.colorAttachment.getWidth(0);
-        int height = command.colorAttachment.getHeight(0);
-        if (!GlobalScissorState.applyTo(pass, new RenderPass.RenderArea(0, 0, width, height))) {
-            pass.disableScissor();
-        }
-    }
-
-    private static boolean drawable(RhiDrawCommand command) {
-        return command != null && command.mesh != null && command.mesh.indexCount() > 0;
-    }
-
-    private static boolean sharesRenderPass(RhiDrawCommand first, RhiDrawCommand next) {
-        if (!drawable(next)) return false;
-        return RenderPassCompatibility.canContinue(
-                first.colorAttachments, first.depthAttachment,
-                next.colorAttachments, next.depthAttachment,
-                next.clearDepth.isPresent()
-        );
-    }
-
-    private static boolean requiresMeshData(RenderPipelineSpec pipeline) {
-        return pipeline != null && pipeline.metadata().requiresUniform("MeshData");
-    }
-
-    private static boolean requiresUiBatch(RenderPipelineSpec pipeline) {
-        return pipeline != null && pipeline.metadata().requiresUniform("UIBatch");
-    }
-
-    /** Avoids descriptor/buffer setter churn inside one compatible Vulkan dynamic-rendering scope. */
-    private static final class PassBindingCache {
-        private final Map<String, GpuBufferSlice> uniforms = new HashMap<>();
-        private final Map<String, RhiSamplerBinding> samplers = new HashMap<>();
-        private com.mojang.renderpearl.api.buffers.GpuBuffer vertexBuffer;
-        private com.mojang.renderpearl.api.buffers.GpuBuffer indexBuffer;
-        private com.mojang.renderpearl.api.pipeline.IndexType indexType;
-
-        boolean bindUniform(RenderPass pass, String name, GpuBufferSlice slice) {
-            if (slice.equals(uniforms.get(name))) return false;
-            pass.setUniform(name, slice);
-            uniforms.put(name, slice);
-            return true;
-        }
-
-        boolean bindSampler(RenderPass pass, RhiSamplerBinding binding) {
-            RhiSamplerBinding previous = samplers.get(binding.name());
-            if (previous != null && previous.view() == binding.view()
-                    && previous.sampler() == binding.sampler()) return false;
-            pass.setUniform(binding.name(), binding.view(), binding.sampler());
-            samplers.put(binding.name(), binding);
-            return true;
-        }
-
-        void bindMesh(RenderPass pass, GpuMeshHandle mesh) {
-            if (vertexBuffer != mesh.vertexBuffer()) {
-                pass.setVertexBuffer(0, mesh.vertexBuffer().slice());
-                vertexBuffer = mesh.vertexBuffer();
-            }
-            if (indexBuffer != mesh.indexBuffer() || indexType != mesh.indexType()) {
-                pass.setIndexBuffer(mesh.indexBuffer(), mesh.indexType());
-                indexBuffer = mesh.indexBuffer();
-                indexType = mesh.indexType();
             }
         }
     }
@@ -415,14 +327,11 @@ public final class CombatantVulkanBackend implements CombatantRhi {
             );
             GpuBufferSlice meshData = MeshUniforms.get();
 
-            RenderPassDescriptor.Builder descriptor = RenderPassDescriptor.builder(() -> command.label)
-                    .withColorAttachment(command.colorAttachment, clearColor(command.clearColor))
-                    .withRenderArea(new RenderPass.RenderArea(
-                            0, 0, command.colorAttachment.getWidth(0), command.colorAttachment.getHeight(0)
-                    ));
-            if (command.depthAttachment != null) {
-                descriptor.withDepthAttachment(command.depthAttachment, command.clearDepth);
-            }
+            RhiPassAttachmentPlan attachmentPlan = RhiPassAttachmentPlan.validate(command.label,
+                    List.of(new RhiColorAttachment(command.colorAttachment, command.clearColor)),
+                    command.depthAttachment, command.clearDepth);
+            RenderPassDescriptor.Builder descriptor = RenderPassDescriptor.builder(() -> command.label);
+            attachmentPlan.apply(descriptor);
             stats.renderPass(command.colorAttachment, command.depthAttachment);
             try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(descriptor.build())) {
                 RenderSystem.bindDefaultUniforms(pass);
@@ -452,48 +361,9 @@ public final class CombatantVulkanBackend implements CombatantRhi {
                                   List<RhiColorAttachment> colors,
                                   com.mojang.renderpearl.api.textures.GpuTextureView depth,
                                   OptionalDouble clearDepth) {
+        RhiPassAttachmentPlan plan = RhiPassAttachmentPlan.validate(label, colors, depth, clearDepth);
         RenderPassDescriptor.Builder descriptor = RenderPassDescriptor.builder(() -> label);
-        int width = -1;
-        int height = -1;
-        for (RhiColorAttachment color : colors) {
-            if (color.isUnused()) {
-                descriptor.withUnusedColorAttachment();
-                continue;
-            }
-
-            int attachmentWidth = color.view().getWidth(0);
-            int attachmentHeight = color.view().getHeight(0);
-            if (width < 0) {
-                width = attachmentWidth;
-                height = attachmentHeight;
-            } else if (attachmentWidth != width || attachmentHeight != height) {
-                throw new IllegalArgumentException(
-                        "Render pass color attachment dimensions differ: expected=" + width + "x" + height
-                                + " actual=" + attachmentWidth + "x" + attachmentHeight
-                );
-            }
-            descriptor.withColorAttachment(color.view(), clearColor(color.clearColor()));
-        }
-
-        if (depth != null) {
-            int depthWidth = depth.getWidth(0);
-            int depthHeight = depth.getHeight(0);
-            if (width < 0) {
-                width = depthWidth;
-                height = depthHeight;
-            } else if (depthWidth != width || depthHeight != height) {
-                throw new IllegalArgumentException(
-                        "Render pass depth attachment dimensions differ: expected=" + width + "x" + height
-                                + " actual=" + depthWidth + "x" + depthHeight
-                );
-            }
-            descriptor.withDepthAttachment(depth, clearDepth);
-        }
-
-        if (width <= 0 || height <= 0) {
-            throw new IllegalArgumentException("Render pass requires at least one non-empty attachment: " + label);
-        }
-        descriptor.withRenderArea(new RenderPass.RenderArea(0, 0, width, height));
+        plan.apply(descriptor);
         return encoder.createRenderPass(descriptor.build());
     }
 
