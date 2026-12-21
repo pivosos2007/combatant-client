@@ -10,7 +10,6 @@ package combatant.client.config.subsystem;
 import combatant.client.config.SettingDef;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
-import squeek.appleskin.ModConfig;
 
 import java.util.List;
 
@@ -36,31 +35,22 @@ public final class AppleSkinConfig extends SubsystemConfig {
     }
 
     public static AppleSkinConfig get() { return INSTANCE; }
+
     public boolean enabled() { return enabled.get(); }
     public boolean vanillaHud() { return vanillaHud.get(); }
     public boolean debugInfo() { return debugInfo.get(); }
+    public boolean showFoodValuesInTooltip() { return showFoodValuesInTooltip.get(); }
+    public boolean showFoodValuesInTooltipAlways() { return showFoodValuesInTooltipAlways.get(); }
+    public boolean showSaturationHudOverlay() { return showSaturationHudOverlay.get(); }
+    public boolean showFoodValuesHudOverlay() { return showFoodValuesHudOverlay.get(); }
+    public boolean showFoodValuesHudOverlayWhenOffhand() { return showFoodValuesHudOverlayWhenOffhand.get(); }
+    public boolean showFoodExhaustionHudUnderlay() { return showFoodExhaustionHudUnderlay.get(); }
+    public boolean showFoodHealthHudOverlay() { return showFoodHealthHudOverlay.get(); }
+    public boolean showVanillaAnimationsOverlay() { return showVanillaAnimationsOverlay.get(); }
 
-    public void applyTo(ModConfig target) {
-        target.showFoodValuesInTooltip = showFoodValuesInTooltip.get();
-        target.showFoodValuesInTooltipAlways = showFoodValuesInTooltipAlways.get();
-        target.showSaturationHudOverlay = showSaturationHudOverlay.get();
-        target.showFoodValuesHudOverlay = showFoodValuesHudOverlay.get();
-        target.showFoodValuesHudOverlayWhenOffhand = showFoodValuesHudOverlayWhenOffhand.get();
-        target.showFoodExhaustionHudUnderlay = showFoodExhaustionHudUnderlay.get();
-        target.showFoodHealthHudOverlay = showFoodHealthHudOverlay.get();
-        target.showVanillaAnimationsOverlay = showVanillaAnimationsOverlay.get();
+    public float maxHudOverlayFlashAlpha() {
         float alpha = maxHudOverlayFlashAlpha.get();
-        target.maxHudOverlayFlashAlpha = Float.isFinite(alpha) ? Math.clamp(alpha, 0f, 1f) : 0.65f;
-    }
-
-    @Override
-    protected void afterLoad() {
-        if (ModConfig.INSTANCE != null) applyTo(ModConfig.INSTANCE);
-    }
-
-    @Override
-    protected void beforeSave() {
-        if (ModConfig.INSTANCE != null) applyTo(ModConfig.INSTANCE);
+        return Float.isFinite(alpha) ? Math.clamp(alpha, 0f, 1f) : 0.65f;
     }
 
     @Override

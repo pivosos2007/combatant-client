@@ -345,8 +345,7 @@ public abstract class HudMixin {
         if (!SurvivalBars.replacesHealth(mc, clientPlayer)
                 && !SurvivalBars.replacesArmor(mc, clientPlayer)) return;
         var healthPreview = SurvivalBars.replacesHealth(mc, clientPlayer)
-                ? AppleSkinIntegration.healthPreview(context, player, x, y, lines, regeneratingHeartIndex,
-                        maxHealth, lastHealth, health, absorption, blinking)
+                ? AppleSkinIntegration.healthPreview(clientPlayer)
                 : AppleSkinIntegration.HealthPreview.NONE;
 
         CombatantRenderSystem.ensureFrameContext();

@@ -4186,7 +4186,7 @@
   "hud.static.vanilla_bar.description": "Заменяет поддерживаемые ванильные полосы.",
   "hud.static.vanilla_buttons.description": "Меняет стиль ванильных кнопок.",
   "hud.static.survival_bars.title": "Полоски выживания",
-  "hud.static.survival_bars.description": "Отображает здоровье, защиту и экипировку. Голод и насыщение отображает AppleSkin.",
+  "hud.static.survival_bars.description": "Отображает здоровье, защиту и экипировку. Голод и насыщение показываются отдельно.",
   "setting.hud_element.survival_bars.sections": "Секции",
   "setting.hud_element.survival_bars.sections.option.health": "Здоровье",
   "setting.hud_element.survival_bars.sections.option.armor": "Броня",

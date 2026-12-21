@@ -18,6 +18,7 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+import combatant.client.compat.appleskin.FoodTooltipOverlay;
 import combatant.client.features.gui.hud.nondraggable.impl.BetterTooltips;
 import combatant.client.util.item.IllegalItemUtil;
 import combatant.client.util.item.RarityColorUtil;
@@ -57,10 +58,12 @@ public class ItemStackMixin {
         // colorization so the central tooltip hook can still select the item renderer.
         BetterTooltips.setLastTooltipStack(self);
 
-        BetterTooltips tooltips = BetterTooltips.get();
-        if (tooltips == null || !tooltips.isItemInfoColorizeEnabled()) return;
-
         List<Component> original = cir.getReturnValue();
+        BetterTooltips tooltips = BetterTooltips.get();
+        if (tooltips == null || !tooltips.isItemInfoColorizeEnabled()) {
+            FoodTooltipOverlay.appendToTooltip(self, player, type, original);
+            return;
+        }
         if (original == null || original.isEmpty()) return;
 
         List<Component> modified = new ArrayList<>(original);
@@ -102,6 +105,7 @@ public class ItemStackMixin {
             }
         }
 
+        FoodTooltipOverlay.appendToTooltip(self, player, type, modified);
         cir.setReturnValue(modified);
     }
 }

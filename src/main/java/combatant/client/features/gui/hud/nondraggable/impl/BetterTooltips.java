@@ -10,11 +10,10 @@ package combatant.client.features.gui.hud.nondraggable.impl;
 import combatant.client.config.SettingDef;
 import combatant.client.config.SettingTextMetadata;
 import combatant.client.compat.appleskin.AppleSkinIntegration;
+import combatant.client.compat.appleskin.FoodTooltipOverlay;
 import combatant.client.mixininterface.IGuiGraphics;
 import combatant.client.render.engine.renderer.ui.UiDeferredScheduler;
 import combatant.client.render.engine.renderer.ui.context.UiLayer;
-import squeek.appleskin.client.TooltipOverlayHandler.FoodOverlay;
-import squeek.appleskin.client.TooltipOverlayHandler.FoodOverlayTextComponent;
 import combatant.client.config.values.*;
 import combatant.client.features.gui.hud.AbstractHudElement;
 import combatant.client.features.gui.hud.HudElementRegister;
@@ -71,7 +70,7 @@ public final class BetterTooltips extends AbstractHudElement {
     private static int TOOLTIP_MOUSE_X;
     private static int TOOLTIP_MOUSE_Y;
     private static ItemStack TOOLTIP_STACK;
-    private static FoodOverlay FOOD_OVERLAY;
+    private static FoodTooltipOverlay FOOD_OVERLAY;
     private static boolean foodTooltipExtracted;
     private static ItemStack LAST_TOOLTIP_STACK;
     private static GuiGraphicsExtractor TOOLTIP_CTX;
@@ -219,14 +218,14 @@ public final class BetterTooltips extends AbstractHudElement {
                                                    boolean replaceExisting) {
         BetterTooltips tooltips = INSTANCE;
         if (components == null || components.isEmpty()) return false;
-        FoodOverlay foodOverlay = null;
+        FoodTooltipOverlay foodOverlay = null;
         List<FormattedCharSequence> lines = new ArrayList<>(components.size());
         for (ClientTooltipComponent component : components) {
-            if (component instanceof FoodOverlay food && foodOverlay == null) {
+            if (component instanceof FoodTooltipOverlay food && foodOverlay == null) {
                 foodOverlay = food;
             } else if (component instanceof ClientTextTooltip text) {
                 FormattedCharSequence sequence = ((ClientTextTooltipAccessor) (Object) text).combatant$getText();
-                if (sequence instanceof FoodOverlayTextComponent nativeFood && foodOverlay == null) {
+                if (sequence instanceof FoodTooltipOverlay.TextComponent nativeFood && foodOverlay == null) {
                     foodOverlay = nativeFood.foodOverlay;
                 } else if (sequence != null) {
                     lines.add(sequence);
@@ -338,7 +337,7 @@ public final class BetterTooltips extends AbstractHudElement {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null) return;
         Screen currentScreen = ClientScreen.current(mc);
-        FoodOverlay food = foodTooltipExtracted && AppleSkinIntegration.isEnabled() ? FOOD_OVERLAY : null;
+        FoodTooltipOverlay food = foodTooltipExtracted && AppleSkinIntegration.isEnabled() ? FOOD_OVERLAY : null;
         PreviewLayout preview = hasTooltip() && food == null ? buildShulkerPreviewLayout() : null;
         BetterTooltips module = INSTANCE;
         float foodScale = Math.clamp(module.itemScale.get() * TOOLTIP_SCALE_OVERRIDE, 0.5f, 1.6f);
@@ -379,7 +378,7 @@ public final class BetterTooltips extends AbstractHudElement {
         }
     }
 
-    private static void extractNativeFoodFooter(Minecraft mc, FoodOverlay food,
+    private static void extractNativeFoodFooter(Minecraft mc, FoodTooltipOverlay food,
                                                 BetterTooltipPresentation.Result bounds, float scale) {
         GuiGraphicsExtractor ctx = TOOLTIP_CTX;
         if (!(ctx instanceof IGuiGraphics graphics)) return;

@@ -24,13 +24,26 @@ License: `THIRD_PARTY_LICENSES/GearDiff-MIT.txt` (Copyright (c) 2026 FNT_1).
 
 ## AppleSkin 3.0.10 for Minecraft 26.3
 
-Combatant embeds AppleSkin by squeek502 under the Unlicense, retaining its API,
-HUD, tooltips, networking and upstream license. The bundled derivative removes
-the GUI integration classes and Mod Menu / Configured provider metadata.
-Combatant mixins replace native configuration persistence and AutoConfig registration.
+Combatant adapts AppleSkin 3.0.10 by squeek502 under the Unlicense. Adapted
+parts include the food/saturation/exhaustion/health-increment calculations, the
+food tooltip and HUD overlay layout, the food debug statistics, and the
+client/server synchronization flow including the compatible
+`appleskin:saturation`, `appleskin:exhaustion` and
+`appleskin:natural_regeneration` payload identifiers and codecs. The rewritten
+implementation lives in `combatant.client.compat.appleskin` and Combatant-owned
+mixins; the original mod metadata, entrypoints, config loader, GUI classes and
+nested JAR are not distributed. Combatant's existing `appleskin` subsystem
+settings remain the configuration source. Two unmodified textures from the
+AppleSkin artifact are copied into `assets/combatant/textures/`:
+`icons.png` (256×256, SHA-256
+`6301a0b572f0e4bf84b5ac82ee83352e2e6f953397f8ab487c6a5268fac9bd3d`) and
+`gui/sprites/tooltip_hunger_outline.png` (9×9, SHA-256
+`e1cc688809f21242d873a130fc4e204d765ca15aae89f116635d3ad6efd722c3`); both are
+copied unchanged under the same Unlicense terms as the source artifact.
 Source: https://github.com/squeek502/AppleSkin
 Artifact: https://cdn.modrinth.com/data/EsAfCjCV/versions/PHjDtQay/appleskin-fabric-mc26.3-3.0.10.jar
 Upstream SHA-1: `3d19e40c5f97186857db98e622c01c2cd0030497`.
+License: `THIRD_PARTY_LICENSES/AppleSkin-Unlicense.txt`.
 
 ## Lucide icons
 

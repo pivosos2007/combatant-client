@@ -4357,7 +4357,7 @@
   "hud.static.vanilla_bar.description": "Replaces supported vanilla status bars.",
   "hud.static.vanilla_buttons.description": "Restyles vanilla menu buttons.",
   "hud.static.survival_bars.title": "Survival Bars",
-  "hud.static.survival_bars.description": "Displays health, protection and equipment. Hunger and saturation use AppleSkin.",
+  "hud.static.survival_bars.description": "Displays health, protection and equipment. Hunger and saturation previews are drawn separately.",
   "setting.hud_element.survival_bars.sections": "Sections",
   "setting.hud_element.survival_bars.sections.option.health": "Health",
   "setting.hud_element.survival_bars.sections.option.armor": "Armor",

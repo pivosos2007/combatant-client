@@ -10,10 +10,10 @@ package combatant.client.compat.appleskin;
 import combatant.client.runtime.ClientRuntimeState;
 import combatant.client.runtime.ClientRuntimeTestSupport;
 import org.junit.jupiter.api.Test;
-import squeek.appleskin.api.event.HUDOverlayEvent;
-import squeek.appleskin.api.event.TooltipOverlayEvent;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 class AppleSkinIntegrationTest {
     @Test
@@ -25,7 +25,7 @@ class AppleSkinIntegrationTest {
     }
 
     @Test
-    void healthPreviewUsesAbsoluteTargetAndNativeFlashOpacity() {
+    void healthPreviewUsesAbsoluteTargetAndNormalizedFlashOpacity() {
         var preview = new AppleSkinIntegration.HealthPreview(18f, 0.65f);
         assertEquals(8f, preview.restoredHealth(10f, 20f), 1e-6f);
         assertEquals(2f, preview.restoredHealth(10f, 12f), 1e-6f);
@@ -37,7 +37,7 @@ class AppleSkinIntegrationTest {
     }
 
     @Test
-    void healthPreviewClampsBoundariesAndInactiveRuntimeReturnsNoneWithoutNativeHandler() {
+    void healthPreviewClampsBoundariesAndInactiveRuntimeReturnsNone() {
         var negative = new AppleSkinIntegration.HealthPreview(-4f, -0.5f);
         assertEquals(0f, negative.targetHealth());
         assertEquals(0f, negative.alpha());
@@ -55,39 +55,18 @@ class AppleSkinIntegrationTest {
             assertFalse(AppleSkinIntegration.showVanillaHud());
             assertFalse(AppleSkinIntegration.showDebugInfo());
             assertEquals(AppleSkinIntegration.HealthPreview.NONE,
-                    AppleSkinIntegration.healthPreview(null, null, 0, 0, 0, 0, 20f, 20, 20, 0, false));
-            assertDoesNotThrow(AppleSkinIntegration::syncConfig);
+                    AppleSkinIntegration.healthPreview(null));
         } finally {
             ClientRuntimeTestSupport.resetToBootingWithNoOpServices();
         }
     }
 
     @Test
-    void apiCancelsEveryOverlayWhileRuntimeIsInactive() {
-        new CombatantAppleSkinApi().registerEvents();
-
-        var saturation = new HUDOverlayEvent.Saturation(5f, 0, 0, null);
-        HUDOverlayEvent.Saturation.EVENT.invoker().interact(saturation);
-        assertTrue(saturation.isCanceled);
-
-        var exhaustion = new HUDOverlayEvent.Exhaustion(1f, 0, 0, null);
-        HUDOverlayEvent.Exhaustion.EVENT.invoker().interact(exhaustion);
-        assertTrue(exhaustion.isCanceled);
-
-        var hunger = new HUDOverlayEvent.HungerRestored(10, null, null, 0, 0, null);
-        HUDOverlayEvent.HungerRestored.EVENT.invoker().interact(hunger);
-        assertTrue(hunger.isCanceled);
-
-        var health = new HUDOverlayEvent.HealthRestored(10f, null, null, 0, 0, null);
-        HUDOverlayEvent.HealthRestored.EVENT.invoker().interact(health);
-        assertTrue(health.isCanceled);
-
-        var tooltip = new TooltipOverlayEvent.Pre(null, null, null);
-        TooltipOverlayEvent.Pre.EVENT.invoker().interact(tooltip);
-        assertTrue(tooltip.isCanceled);
-
-        var cachedTooltip = new TooltipOverlayEvent.Render(null, 0, 0, null, null, null);
-        TooltipOverlayEvent.Render.EVENT.invoker().interact(cachedTooltip);
-        assertTrue(cachedTooltip.isCanceled);
+    void foodDebugFormattingMatchesReferenceLayout() {
+        assertEquals("hunger: 18, sat: 12.5, exh: 0.00/4",
+                FoodDebugEntry.formatLine(18, 12.5f, 0.0f));
+        assertEquals("hunger: 20, sat: 5, exh: 1.50/4",
+                FoodDebugEntry.formatLine(20, 5.0f, 1.5f));
+        assertNotNull(FoodDebugEntry.ID);
     }
 }

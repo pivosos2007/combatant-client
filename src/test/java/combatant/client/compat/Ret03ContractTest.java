@@ -19,14 +19,12 @@ import combatant.client.runtime.ClientRuntimeTestSupport;
 import combatant.client.runtime.error.FailureIsolation;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import squeek.appleskin.ModConfig;
 
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -36,10 +34,9 @@ final class Ret03ContractTest {
     Path directory;
 
     @Test
-    void appleSkinGateAndNativeConfigMappingRemainCombatantOwned() throws Exception {
+    void appleSkinGateAndSettingsRemainCombatantOwned() throws Exception {
         ClientRuntime.markActive("Ret03ContractTest setup");
         FailureIsolation.clearSession();
-        ModConfig previousNative = ModConfig.INSTANCE;
         try (ConfigTestSupport ignored = ConfigTestSupport.useRoot(directory.resolve("combatant"))) {
             AppleSkinConfig config = AppleSkinConfig.get();
             List<SettingDef> defs = config.getSettingDefs();
@@ -48,6 +45,16 @@ final class Ret03ContractTest {
                 assertTrue(AppleSkinIntegration.isEnabled());
                 assertTrue(AppleSkinIntegration.showVanillaHud());
                 assertTrue(AppleSkinIntegration.showDebugInfo());
+                assertTrue(config.showFoodValuesInTooltip());
+                assertTrue(config.showFoodValuesInTooltipAlways());
+                assertTrue(config.showSaturationHudOverlay());
+                assertTrue(config.showFoodValuesHudOverlay());
+                assertTrue(config.showFoodValuesHudOverlayWhenOffhand());
+                assertTrue(config.showFoodExhaustionHudUnderlay());
+                assertTrue(config.showFoodHealthHudOverlay());
+                assertTrue(config.showVanillaAnimationsOverlay());
+                assertEquals(0.65f, config.maxHudOverlayFlashAlpha(), 1e-6f);
+
                 setValue(defs, "enabled", false);
                 assertFalse(AppleSkinIntegration.isEnabled());
                 assertFalse(AppleSkinIntegration.showVanillaHud());
@@ -60,24 +67,17 @@ final class Ret03ContractTest {
                 assertFalse(AppleSkinIntegration.showDebugInfo());
 
                 setValue(defs, "showFoodValuesInTooltip", false);
+                setValue(defs, "showSaturationHudOverlay", false);
                 setValue(defs, "maxHudOverlayFlashAlpha", 0.25f);
-                ModConfig target = new ModConfig();
-                config.applyTo(target);
-                assertFalse(target.showFoodValuesInTooltip);
-                assertEquals(0.25f, target.maxHudOverlayFlashAlpha, 1e-6f);
-                ModConfig.INSTANCE = target;
-                AppleSkinIntegration.syncConfig();
-                assertFalse(target.showFoodValuesInTooltip);
-                assertEquals(0.25f, target.maxHudOverlayFlashAlpha, 1e-6f);
-                ModConfig.INSTANCE = null;
-                assertDoesNotThrow(AppleSkinIntegration::syncConfig);
+                assertFalse(config.showFoodValuesInTooltip());
+                assertFalse(config.showSaturationHudOverlay());
+                assertEquals(0.25f, config.maxHudOverlayFlashAlpha(), 1e-6f);
 
                 ClientRuntimeTestSupport.resetToBootingWithNoOpServices();
                 assertFalse(AppleSkinIntegration.isEnabled());
                 assertFalse(AppleSkinIntegration.showVanillaHud());
                 assertFalse(AppleSkinIntegration.showDebugInfo());
             } finally {
-                ModConfig.INSTANCE = previousNative;
                 restore(defs, original);
                 ClientRuntimeTestSupport.resetToBootingWithNoOpServices();
                 FailureIsolation.clearSession();
@@ -131,6 +131,18 @@ final class Ret03ContractTest {
                 ClientRuntimeTestSupport.resetToBootingWithNoOpServices();
                 FailureIsolation.clearSession();
             }
+        }
+    }
+
+    @Test
+    void retiredAppleSkinAndGearDiffModClassesAreAbsent() {
+        for (String name : List.of(
+                "com.fnt.geardiff.AttributeMath",
+                "com.fnt.geardiff.GearDiffConfig",
+                "squeek.appleskin.ModConfig",
+                "squeek.appleskin.client.HUDOverlayHandler",
+                "squeek.appleskin.client.TooltipOverlayHandler")) {
+            org.junit.jupiter.api.Assertions.assertThrows(ClassNotFoundException.class, () -> Class.forName(name), name);
         }
     }
 

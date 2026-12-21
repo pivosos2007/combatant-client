@@ -134,7 +134,7 @@ final class MixinConfigAndPluginTest {
                         "Litematica mixin must not apply without litematica: " + fqcn);
                 assertTrue(CombatantMixinPlugin.shouldApplyMixin(fqcn, "litematica"::equals));
             } else {
-                // Core & bundled compat mixins (appleskin, geardiff, hmi_recode, security, accessors)
+                // Core and built-in compatibility mixins (food overlay, HMI, security, accessors)
                 assertTrue(CombatantMixinPlugin.shouldApplyMixin(fqcn, mod -> false),
                         "Core/bundled mixin must apply when no optional mods loaded: " + fqcn);
             }
