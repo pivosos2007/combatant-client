@@ -100,7 +100,8 @@ void main(){
     vec2 sub=vec2(fract(sampling.y*.5),fract(sampling.y*.25))*.45-.15;
     vec2 uv=(vec2(pixel)+.5+sub)/vec2(size);
     vec3 ray=dreamRay(uv);
-    float endDistance=dreamDepthLimit(u_Depth,uv,10000.);
+    float endDistance=dreamDepthLimit(u_Depth, uv, 10000., (vec2(pixel)+.5)/vec2(size),
+                                      1./vec2(size) + 1./outputSize.xy);
     int steps=clamp(int(outputSize.w+.5),12,64);
     vec4 nearLayer=vec4(0.);
     float lowDistance=0.;
@@ -131,8 +132,6 @@ void main(){
     // The high cirrus layer is behind near cumulus when looking from below.
     float alpha=nearLayer.a+(1.-nearLayer.a)*highLayer.a;
     vec3 premult=nearLayer.rgb*nearLayer.a+highLayer.rgb*highLayer.a*(1.-nearLayer.a);
-    imageStore(u_Far,pixel,vec4(alpha>.0001?premult/alpha:vec3(0.),alpha));
-    float denom=nearLayer.a+highLayer.a*(1.-nearLayer.a);
-    imageStore(u_FarDepth,pixel,vec4(denom>.0001?
-                (lowDistance*nearLayer.a+highDistance*highLayer.a*(1.-nearLayer.a))/denom:0.));
+    imageStore(u_Far,pixel,vec4(premult,alpha));
+    imageStore(u_FarDepth,pixel,vec4(lowDistance*nearLayer.a+highDistance*highLayer.a*(1.-nearLayer.a)));
 }

@@ -43,7 +43,7 @@ void main(){
     // Four-frame subpixel pattern. Motion reprojects the resulting samples.
     vec2 jitter=vec2(fract(sampling.y*.5)*.5,fract(sampling.y*.25)*.5)*.6;
     vec2 uv=(vec2(pixel)+.5+jitter-.15)/outputSize.xy;
-    float opaque=dreamDepthLimit(u_Depth,uv,outputSize.z);
+    float opaque=dreamDepthLimit(u_Depth, uv, outputSize.z, (vec2(pixel)+.5)/outputSize.xy, 1./outputSize.xy);
     if(opaque<=grid.w || shape.z<.002){
         imageStore(u_Output,pixel,vec4(0.));imageStore(u_CloudDepth,pixel,vec4(0.));return;
     }
@@ -64,7 +64,6 @@ void main(){
     vec3 integrated=vec3(0.);
     float transmittance=1.;
     float weightedDepth=0.;
-    float depthWeight=0.;
     for(int k=0;k<96;k++){
         if(k>=steps || transmittance<.02)break;
         float travel=interval.x+(float(k)+phase)*ds;
@@ -90,10 +89,9 @@ void main(){
         float contribution=transmittance*opacity;
         integrated+=contribution*scattering;
         weightedDepth+=travel*contribution;
-        depthWeight+=contribution;
         transmittance*=1.-opacity;
     }
     float alpha=clamp(1.-transmittance,0.,1.);
-    imageStore(u_Output,pixel,vec4(alpha>.0001?integrated/alpha:vec3(0.),alpha));
-    imageStore(u_CloudDepth,pixel,vec4(depthWeight>.0001?weightedDepth/depthWeight:0.));
+    imageStore(u_Output,pixel,vec4(integrated,alpha));
+    imageStore(u_CloudDepth,pixel,vec4(weightedDepth));
 }
