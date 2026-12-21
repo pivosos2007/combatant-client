@@ -11,7 +11,11 @@ dependencies {
     annotationProcessor project(':registry-processor')
 }
 
-def indexName = project.path == ':client' ? 'main' : project.path.substring(1).replace(':', '-')
+def moduleIndexNames = rootProject.gradle.ext.combatantModuleIndexNames
+def indexName = moduleIndexNames[project.path]
+if (indexName == null) {
+    throw new GradleException("Missing component index name for client library ${project.path}")
+}
 tasks.named('compileJava', JavaCompile) {
     options.compilerArgs.add("-Acombatant.indexName=${indexName}".toString())
 }

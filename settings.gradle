@@ -18,10 +18,23 @@ pluginManagement {
 
 rootProject.name = 'combatant'
 
-include 'registry-processor', 'profiler-agent'
-include 'client', 'runtime', 'util', 'mixins'
-include 'features:module', 'features:gui'
-include 'render:engine', 'render:engine:rhi', 'render:engine:renderer:ui'
+def toolProjects = ['registry-processor', 'profiler-agent']
+def standaloneModules = ['runtime']
+def gameModules = ['client', 'util', 'mixins',
+                   'features:module', 'features:gui',
+                   'render:engine', 'render:engine:rhi', 'render:engine:renderer:ui']
+include(*(toolProjects + standaloneModules + gameModules))
+
+def rootIndexNames = ['combatant', 'dev']
+def indexNameFor = { String module -> module == 'client' ? 'main' : module.replace(':', '-') }
+def moduleIndexNames = gameModules.collectEntries { [(':' + it): indexNameFor(it)] }
+gradle.ext.combatantStandaloneModulePaths = standaloneModules.collect { ':' + it }
+gradle.ext.combatantGameModulePaths = gameModules.collect { ':' + it }
+gradle.ext.combatantClientModulePaths = gradle.ext.combatantStandaloneModulePaths + gradle.ext.combatantGameModulePaths
+gradle.ext.combatantModuleIndexNames = moduleIndexNames
+gradle.ext.combatantRootIndexName = rootIndexNames[0]
+gradle.ext.combatantDevIndexName = rootIndexNames[1]
+gradle.ext.combatantIndexNames = (moduleIndexNames.values() + rootIndexNames).sort()
 
 void setModuleDirectories(ProjectDescriptor parent, File directory) {
     parent.children.each { module ->

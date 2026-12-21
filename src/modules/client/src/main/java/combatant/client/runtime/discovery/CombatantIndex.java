@@ -12,7 +12,9 @@ import combatant.client.util.logging.DebugLog;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.net.JarURLConnection;
 import java.net.URL;
+import java.net.URLConnection;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -23,15 +25,16 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
+import java.util.regex.Pattern;
 
 /** Runtime view of the component indexes emitted by the annotation processor. */
 public enum CombatantIndex {
     ;
 
-    private static final String[] INDEX_NAMES = {
-            "main", "combatant", "util", "render-engine-rhi", "render-engine", "render-engine-renderer-ui",
-            "features-module", "features-gui", "mixins", "dev"
-    };
+    private static final String INDEX_ROOT = "META-INF/combatant/index/";
+    private static final String INDEX_MANIFEST = INDEX_ROOT + "indexes.list";
+    private static final Pattern INDEX_NAME = Pattern.compile("[A-Za-z0-9_.-]+");
     private static final Map<String, Kind> KINDS_BY_NAME = buildKindsByName();
     private static volatile Map<Kind, List<String>> entries;
 
@@ -72,21 +75,75 @@ public enum CombatantIndex {
         synchronized (CombatantIndex.class) {
             snapshot = entries;
             if (snapshot != null) return snapshot;
-
-            EnumMap<Kind, Set<String>> collected = new EnumMap<>(Kind.class);
-            ClassLoader loader = CombatantIndex.class.getClassLoader();
-            for (String name : INDEX_NAMES) {
-                readResources(loader, "META-INF/combatant/index/" + name + ".idx", collected);
-            }
-
-            EnumMap<Kind, List<String>> frozen = new EnumMap<>(Kind.class);
-            for (Map.Entry<Kind, Set<String>> entry : collected.entrySet()) {
-                ArrayList<String> names = new ArrayList<>(entry.getValue());
-                names.sort(String.CASE_INSENSITIVE_ORDER);
-                frozen.put(entry.getKey(), List.copyOf(names));
-            }
-            entries = Collections.unmodifiableMap(frozen);
+            entries = Collections.unmodifiableMap(loadFrom(CombatantIndex.class.getClassLoader()));
             return entries;
+        }
+    }
+
+    static Map<Kind, List<String>> loadFrom(ClassLoader loader) {
+        EnumMap<Kind, Set<String>> collected = new EnumMap<>(Kind.class);
+        for (String name : readIndexNames(loader)) {
+            readResources(loader, INDEX_ROOT + name + ".idx", collected);
+        }
+
+        EnumMap<Kind, List<String>> frozen = new EnumMap<>(Kind.class);
+        for (Map.Entry<Kind, Set<String>> entry : collected.entrySet()) {
+            ArrayList<String> names = new ArrayList<>(entry.getValue());
+            names.sort(String.CASE_INSENSITIVE_ORDER);
+            frozen.put(entry.getKey(), List.copyOf(names));
+        }
+        return frozen;
+    }
+
+    static List<String> readIndexNames(ClassLoader loader) {
+        Set<String> names = new TreeSet<>();
+        Enumeration<URL> resources;
+        try {
+            resources = loader.getResources(INDEX_MANIFEST);
+        } catch (IOException | RuntimeException error) {
+            DebugLog.error("Failed to locate component index manifest", error);
+            return List.of();
+        }
+        while (resources.hasMoreElements()) {
+            URL resource = resources.nextElement();
+            try {
+                withResource(resource, reader -> {
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        String trimmed = line.trim();
+                        if (trimmed.isEmpty() || trimmed.startsWith("#")) continue;
+                        if (!INDEX_NAME.matcher(trimmed).matches()) {
+                            DebugLog.warn("Ignoring invalid component index name '%s' in %s", trimmed, resource);
+                            continue;
+                        }
+                        names.add(trimmed);
+                    }
+                });
+            } catch (IOException | RuntimeException error) {
+                DebugLog.error("Failed to read component index manifest (%s)", error, resource);
+            }
+        }
+        return List.copyOf(names);
+    }
+
+    @FunctionalInterface
+    private interface ResourceReader {
+        void read(BufferedReader reader) throws IOException;
+    }
+
+    private static void withResource(URL resource, ResourceReader action) throws IOException {
+        URLConnection connection = resource.openConnection();
+        connection.setUseCaches(false);
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                connection.getInputStream(), StandardCharsets.UTF_8))) {
+            action.read(reader);
+        } finally {
+            if (connection instanceof JarURLConnection jarConnection) {
+                try {
+                    jarConnection.getJarFile().close();
+                } catch (IOException ignored) {
+                }
+            }
         }
     }
 
@@ -103,9 +160,8 @@ public enum CombatantIndex {
 
         while (resources.hasMoreElements()) {
             URL resource = resources.nextElement();
-            try (BufferedReader reader = new BufferedReader(new InputStreamReader(
-                    resource.openStream(), StandardCharsets.UTF_8))) {
-                parseIndex(reader, collected, resource.toString());
+            try {
+                withResource(resource, reader -> parseIndex(reader, collected, resource.toString()));
             } catch (IOException | RuntimeException error) {
                 DebugLog.error("Failed to read generated component index %s (%s)", error, resourceName, resource);
             }

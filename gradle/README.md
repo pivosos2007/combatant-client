@@ -31,7 +31,11 @@ The root `clientModules` configuration lists each archive explicitly and is
 non-transitive.
 
 The registry processor generates separate indexes. The `:client` project owns
-`GeneratedClientIndex` and `main.idx`. Register new projects in `settings.gradle`
-and the root module list and include their index names in `CombatantIndex`.
-Run `verifyBundledModules` to check archive contents, initialize the UI effect
-stack and compare discovered entries with the packaged indexes.
+`GeneratedClientIndex` and `main.idx`. The project model in `settings.gradle`
+declares the client libraries and derives their deterministic index names; the
+root build generates `META-INF/combatant/index/indexes.list` for
+`CombatantIndex`, so new projects do not require manual index-name lists in
+Java or Gradle. Run `verifyBundledModules` to check archive contents, the index
+manifest, split-classpath and JAR loading and the UI effect stack;
+`verifyComponentDeclarations` rejects duplicate module and command IDs and
+aliases across projects.

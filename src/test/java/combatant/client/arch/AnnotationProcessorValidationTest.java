@@ -25,6 +25,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class AnnotationProcessorValidationTest {
@@ -148,9 +149,37 @@ final class AnnotationProcessorValidationTest {
                 || message.contains("conflicts with alias")), errors.toString());
     }
 
+    @Test
+    void indexIsSortedAndRemovesDeletedOrMovedDeclarations() throws Exception {
+        Map<String, String> first = new LinkedHashMap<>();
+        first.put("moved/Alpha.java", moduleSource("moved.Alpha", "alpha", "alpha_alias"));
+        first.put("moved/Beta.java", moduleSource("moved.Beta", "beta", ""));
+        assertTrue(compileInto(first, "alpha", tempDir.resolve("first")).isEmpty());
+        List<String> alphaLines = indexLines(tempDir.resolve("first"), "alpha");
+        assertEquals(List.of(
+                "MODULE\tmoved.Alpha",
+                "MODULE\tmoved.Beta"), alphaLines);
+
+        Map<String, String> deleted = new LinkedHashMap<>();
+        deleted.put("moved/Beta.java", moduleSource("moved.Beta", "beta", ""));
+        assertTrue(compileInto(deleted, "alpha", tempDir.resolve("after-delete")).isEmpty());
+        assertEquals(List.of("MODULE\tmoved.Beta"),
+                indexLines(tempDir.resolve("after-delete"), "alpha"));
+
+        Map<String, String> moved = new LinkedHashMap<>();
+        moved.put("moved/Alpha.java", moduleSource("moved.Alpha", "alpha", "alpha_alias"));
+        assertTrue(compileInto(moved, "beta", tempDir.resolve("after-move")).isEmpty());
+        assertEquals(List.of("MODULE\tmoved.Alpha"),
+                indexLines(tempDir.resolve("after-move"), "beta"));
+    }
+
     private List<String> compile(Map<String, String> sources) throws Exception {
-        Path sourceRoot = tempDir.resolve("sources");
-        Path classes = tempDir.resolve("classes");
+        return compileInto(sources, "test", tempDir);
+    }
+
+    private List<String> compileInto(Map<String, String> sources, String indexName, Path workDir) throws Exception {
+        Path sourceRoot = workDir.resolve("sources");
+        Path classes = workDir.resolve("classes");
         Files.createDirectories(classes);
         Map<String, Path> sourceFiles = new LinkedHashMap<>();
         Map<String, String> allSources = new LinkedHashMap<>(STUBS);
@@ -169,7 +198,8 @@ final class AnnotationProcessorValidationTest {
             List<Path> files = new ArrayList<>(sourceFiles.values());
             Iterable<? extends JavaFileObject> units = fileManager.getJavaFileObjectsFromPaths(files);
             JavaCompiler.CompilationTask task = compiler.getTask(null, fileManager, diagnostics,
-                    List.of("-d", classes.toString(), "-proc:only", "-Acombatant.indexName=test"), null, units);
+                    List.of("-d", classes.toString(), "-proc:only",
+                            "-Acombatant.indexName=" + indexName), null, units);
             task.setProcessors(List.of(new CombatantIndexProcessor()));
             task.call();
         }
@@ -178,6 +208,15 @@ final class AnnotationProcessorValidationTest {
             if (diagnostic.getKind() == Diagnostic.Kind.ERROR) errors.add(diagnostic.getMessage(null));
         }
         return errors;
+    }
+
+    private static List<String> indexLines(Path workDir, String indexName) throws Exception {
+        Path index = workDir.resolve("classes/META-INF/combatant/index/" + indexName + ".idx");
+        assertTrue(Files.isRegularFile(index), "Missing generated index: " + index);
+        return Files.readAllLines(index, StandardCharsets.UTF_8).stream()
+                .map(String::trim)
+                .filter(line -> !line.isEmpty() && !line.startsWith("#"))
+                .toList();
     }
 
     private static String moduleSource(String qualifiedName, String id, String aliases) {

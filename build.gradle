@@ -157,6 +157,10 @@ def generatedUniformCache = layout.buildDirectory.dir("cache/uniform-codegen")
 def javetNativeGeneratedResources = layout.buildDirectory.dir("generated/resources/javetNatives")
 // Shared first-party script compiler artifacts survive clean; their content keys are checked at runtime.
 def generatedUiScriptResources = layout.projectDirectory.dir(".gradle/combatant/generated/uiScripts")
+def generatedIndexManifestResources = layout.buildDirectory.dir("generated/resources/combatantIndexes")
+def combatantRootIndexName = gradle.ext.combatantRootIndexName
+def combatantDevIndexName = gradle.ext.combatantDevIndexName
+def combatantIndexNames = gradle.ext.combatantIndexNames as List<String>
 def javetVersion = "6.0.3"
 def targetJavaVersion = 25
 
@@ -164,6 +168,7 @@ sourceSets {
     main {
         resources.srcDir(svgMsdfGeneratedResources)
         resources.srcDir(generatedUniformResources)
+        resources.srcDir(generatedIndexManifestResources)
         // processResources adds the resolved natives separately; local debug copies may be stale.
         resources.exclude("javet/natives/**/*.dll", "javet/natives/**/*.so", "javet/natives/**/*.dylib")
     }
@@ -204,10 +209,9 @@ sourceSets {
     }
 }
 
-def standaloneModules = [':runtime']
-def gameModules = [':util', ':render:engine:rhi', ':render:engine', ':render:engine:renderer:ui',
-                   ':client', ':features:module', ':features:gui', ':mixins']
-def clientModulePaths = standaloneModules + gameModules
+def standaloneModules = gradle.ext.combatantStandaloneModulePaths as List<String>
+def gameModules = gradle.ext.combatantGameModulePaths as List<String>
+def clientModulePaths = gradle.ext.combatantClientModulePaths as List<String>
 def clientJavaRoots = [file('src/main/java')] + clientModulePaths.collect { project(it).file('src/main/java') }
 def clientSources = files(clientJavaRoots.collect { dir -> fileTree(dir) { include '**/*.java' } })
 
@@ -459,7 +463,7 @@ tasks.register("verifyUniformBindingContracts", UniformCodegenTask) {
 }
 
 tasks.named("compileJava", JavaCompile) {
-    options.compilerArgs.add("-Acombatant.indexName=combatant")
+    options.compilerArgs.add("-Acombatant.indexName=${combatantRootIndexName}".toString())
     dependsOn configurations.clientModules
     dependsOn tasks.named("verifyUniformBindingContracts"), tasks.named("verifyUiApiContract")
 }
@@ -1143,9 +1147,25 @@ tasks.register("syncJavetNatives", Copy) {
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 }
 
+tasks.register("generateIndexManifest") {
+    group = "build"
+    description = "Generates the deterministic component index manifest from the project model."
+    inputs.property("indexNames", combatantIndexNames)
+    outputs.dir(generatedIndexManifestResources)
+    doLast {
+        File indexDir = generatedIndexManifestResources.get().dir("META-INF/combatant/index").asFile
+        indexDir.mkdirs()
+        new File(indexDir, "indexes.list").setText(
+                "# Generated from the Combatant project model\n" + combatantIndexNames.join("\n") + "\n",
+                "UTF-8"
+        )
+    }
+}
+
 processResources {
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     exclude "assets/combatant/**/README.md"
+    dependsOn tasks.named("generateIndexManifest")
     dependsOn tasks.named("generateSvgMsdf")
     dependsOn tasks.named("unpackJavetNatives")
     from(javetNativeGeneratedResources)
@@ -1277,7 +1297,7 @@ tasks.named("compileCodegenSmokeJava", JavaCompile) {
 }
 
 tasks.named("compileDevJava", JavaCompile) {
-    options.compilerArgs.add("-Acombatant.indexName=dev")
+    options.compilerArgs.add("-Acombatant.indexName=${combatantDevIndexName}".toString())
 }
 
 tasks.named("compileDuplexCourierJava", JavaCompile) {
@@ -1458,28 +1478,169 @@ tasks.register("verifyBundledGeckoLib") {
     }
 }
 
+def verifyComponentDeclarations = tasks.register("verifyComponentDeclarations") {
+    group = "verification"
+    description = "Rejects duplicate component module and command IDs and aliases across client projects."
+    def modules = configurations.clientModules
+    inputs.files(modules)
+    inputs.files(sourceSets.main.output.classesDirs)
+    if (combatantDevEnabled.get()) {
+        inputs.files(sourceSets.dev.output.classesDirs)
+        dependsOn tasks.named("compileDevJava")
+    }
+    doLast {
+        def moduleIds = new TreeMap<String, String>()
+        def moduleAliases = new TreeMap<String, String>()
+        def commandIds = new TreeMap<String, String>()
+        def commandAliases = new TreeMap<String, String>()
+        def origins = new HashMap<String, String>()
+        def failures = []
+        def listValues = { Object value ->
+            if (value == null) return []
+            if (value instanceof List) return value.collect { it == null ? null : it.toString() }
+            if (value instanceof Object[]) return value.collect { it == null ? null : it.toString() }
+            return [value.toString()]
+        }
+        def normalizeModule = { String value -> value == null ? "" : value.trim().toLowerCase(Locale.ROOT) }
+        def normalizeCommand = { String value ->
+            if (value == null) return ""
+            String normalized = value.trim().toLowerCase(Locale.ROOT)
+            return normalized.startsWith("@") ? normalized.substring(1) : normalized
+        }
+        def addDeclaration = { String domain, boolean alias, String key, String owner, String origin, String raw ->
+            if (key == null || key.isBlank()) {
+                failures.add("Blank @${domain == 'MODULE' ? 'ModuleInfo' : 'CommandInfo'} ${alias ? 'alias' : 'id'} in ${owner} (${origin})")
+                return
+            }
+            Map<String, String> ids = domain == 'MODULE' ? moduleIds : commandIds
+            Map<String, String> aliases = domain == 'MODULE' ? moduleAliases : commandAliases
+            String label = "@${domain == 'MODULE' ? 'ModuleInfo' : 'CommandInfo'} ${alias ? 'alias' : 'id'} '${raw}'"
+            String conflictingOwner = (alias ? ids : aliases).get(key)
+            if (conflictingOwner != null && conflictingOwner != owner) {
+                failures.add("${label} conflicts with ${alias ? 'id' : 'alias'} of ${conflictingOwner} (${origins[conflictingOwner]}): also declared by ${owner} (${origin})")
+            }
+            String previous = (alias ? aliases : ids).putIfAbsent(key, owner)
+            if (previous != null && previous != owner) {
+                failures.add("Duplicate ${label}; declared by ${previous} (${origins[previous]}) and ${owner} (${origin})")
+            }
+        }
+        def scanClass = { byte[] bytes, String origin ->
+            ClassNode node = new ClassNode()
+            new ClassReader(bytes).accept(node, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES)
+            def annotations = []
+            if (node.visibleAnnotations != null) annotations.addAll(node.visibleAnnotations)
+            if (node.invisibleAnnotations != null) annotations.addAll(node.invisibleAnnotations)
+            if (annotations.isEmpty()) return
+            String owner = node.name.replace('/', '.')
+            origins.putIfAbsent(owner, origin)
+            annotations.each { AnnotationNode annotation ->
+                if (annotation.desc != 'Lcombatant/client/features/module/ModuleInfo;'
+                        && annotation.desc != 'Lcombatant/client/features/command/CommandInfo;') return
+                Map<String, Object> values = new HashMap<>()
+                if (annotation.values != null) {
+                    for (int i = 0; i < annotation.values.size(); i += 2) {
+                        values.put(annotation.values[i] as String, annotation.values[i + 1])
+                    }
+                }
+                if (annotation.desc == 'Lcombatant/client/features/module/ModuleInfo;') {
+                    String rawId = values.get('id')?.toString()
+                    addDeclaration('MODULE', false, normalizeModule(rawId), owner, origin, rawId)
+                    listValues(values.get('aliases')).each { String rawAlias ->
+                        addDeclaration('MODULE', true, normalizeModule(rawAlias), owner, origin, rawAlias)
+                    }
+                } else {
+                    String rawId = values.get('id')?.toString()
+                    addDeclaration('COMMAND', false, normalizeCommand(rawId), owner, origin, rawId)
+                    listValues(values.get('aliases')).each { String rawAlias ->
+                        addDeclaration('COMMAND', true, normalizeCommand(rawAlias), owner, origin, rawAlias)
+                    }
+                }
+            }
+        }
+        modules.files.each { File artifact ->
+            new java.util.zip.ZipFile(artifact).withCloseable { moduleJar ->
+                moduleJar.entries().each { entry ->
+                    if (entry.directory || !entry.name.endsWith('.class')) return
+                    moduleJar.getInputStream(entry).withCloseable { stream ->
+                        scanClass(stream.bytes, artifact.name)
+                    }
+                }
+            }
+        }
+        sourceSets.main.output.classesDirs.files.each { dir ->
+            fileTree(dir) { include '**/*.class' }.files.each { classFile ->
+                scanClass(classFile.bytes, 'root main')
+            }
+        }
+        if (combatantDevEnabled.get()) {
+            sourceSets.dev.output.classesDirs.files.each { dir ->
+                fileTree(dir) { include '**/*.class' }.files.each { classFile ->
+                    scanClass(classFile.bytes, 'root dev')
+                }
+            }
+        }
+        if (!failures.isEmpty()) {
+            failures.sort().each { logger.error("[Component declarations] ${it}") }
+            throw new GradleException("Component declaration validation failed with ${failures.size()} error(s)")
+        }
+    }
+}
+
 tasks.register("verifyBundledModules") {
     group = "verification"
-    description = "Checks that each internal module class belongs to the Combatant mod in the release jar."
+    description = "Checks internal modules, component index manifest and loading from jar and split classpath."
+    dependsOn verifyComponentDeclarations
     def bundle = tasks.named("jar").flatMap { it.archiveFile }
     def modules = configurations.clientModules
     inputs.file(bundle)
     inputs.files(modules)
+    inputs.property("indexNames", combatantIndexNames)
+    inputs.property("devEnabled", combatantDevEnabled.get())
     doLast {
         def archive = bundle.get().asFile
         def artifacts = modules.files
         if (artifacts.size() != clientModulePaths.size()) {
             throw new GradleException("Expected one Java artifact per client module, found ${artifacts}")
         }
+        def expectedIndexNames = combatantIndexNames
+        def requiredIndexNames = expectedIndexNames.findAll { it != combatantDevIndexName }
         def registry = new TreeSet<String>()
+        def actualIndexNames = new TreeSet<String>()
         new java.util.zip.ZipFile(archive).withCloseable { rootJar ->
+            def manifestEntry = rootJar.getEntry("META-INF/combatant/index/indexes.list")
+            if (manifestEntry == null) {
+                throw new GradleException("Missing component index manifest in ${archive.name}")
+            }
+            def manifestNames = []
+            rootJar.getInputStream(manifestEntry).withCloseable { stream ->
+                stream.eachLine('UTF-8') { line ->
+                    def trimmed = line.trim()
+                    if (trimmed && !trimmed.startsWith('#')) manifestNames.add(trimmed)
+                }
+            }
+            if (manifestNames != expectedIndexNames) {
+                throw new GradleException("Component index manifest mismatch: found ${manifestNames}, expected ${expectedIndexNames}")
+            }
             rootJar.entries().each { entry ->
                 if (!entry.name.startsWith("META-INF/combatant/index/") || !entry.name.endsWith(".idx")) return
+                def indexName = entry.name.substring("META-INF/combatant/index/".length(), entry.name.length() - 4)
+                if (!expectedIndexNames.contains(indexName)) {
+                    throw new GradleException("Undeclared component index in jar: ${entry.name}")
+                }
+                actualIndexNames.add(indexName)
                 rootJar.getInputStream(entry).withCloseable { stream ->
                     stream.eachLine('UTF-8') { line ->
                         if (line.contains('\t') && !line.startsWith('#')) registry.add(line)
                     }
                 }
+            }
+            requiredIndexNames.each { name ->
+                if (!actualIndexNames.contains(name)) {
+                    throw new GradleException("Missing component index ${name}.idx in ${archive.name}")
+                }
+            }
+            if (combatantDevEnabled.get() && !actualIndexNames.contains(combatantDevIndexName)) {
+                throw new GradleException("Missing development component index ${combatantDevIndexName}.idx in ${archive.name}")
             }
             def owned = new HashSet<String>()
             artifacts.each { artifact ->
@@ -1503,6 +1664,16 @@ tasks.register("verifyBundledModules") {
                 if (rootJar.getEntry(name) != null) throw new GradleException("Unexpected root shader: ${name}")
             }
         }
+        def readEntries = { ClassLoader loader ->
+            def index = loader.loadClass('combatant.client.runtime.discovery.CombatantIndex')
+            def kind = loader.loadClass('combatant.client.runtime.discovery.CombatantIndex$Kind')
+            def entries = index.getMethod('entries', kind)
+            def discovered = new TreeSet<String>()
+            kind.enumConstants.each { key ->
+                entries.invoke(null, key).each { value -> discovered.add(key.name() + '\t' + value) }
+            }
+            return discovered
+        }
         // Exclude the Gradle and development classpaths so they cannot mask a missing class.
         new URLClassLoader([archive.toURI().toURL()] as URL[], ClassLoader.getPlatformClassLoader()).withCloseable { loader ->
             ['combatant.client.render.engine.ui.effect.UiEffectScope',
@@ -1513,16 +1684,29 @@ tasks.register("verifyBundledModules") {
             }
             def stack = loader.loadClass('combatant.client.render.engine.renderer.ui.effect.UiEffectStack')
             stack.getMethod('snapshot').invoke(stack.getConstructor().newInstance())
-            def index = loader.loadClass('combatant.client.runtime.discovery.CombatantIndex')
-            def kind = loader.loadClass('combatant.client.runtime.discovery.CombatantIndex$Kind')
-            def entries = index.getMethod('entries', kind)
-            def discovered = new TreeSet<String>()
-            kind.enumConstants.each { key ->
-                entries.invoke(null, key).each { value -> discovered.add(key.name() + '\t' + value) }
-            }
+            def discovered = readEntries(loader)
             if (registry.empty || registry != discovered) {
                 throw new GradleException("Component index mismatch, missing: ${registry - discovered}, unexpected: ${discovered - registry}")
             }
+        }
+        def splitUrls = []
+        sourceSets.main.output.classesDirs.files.each { splitUrls.add(it.toURI().toURL()) }
+        def mainResourcesDir = sourceSets.main.output.resourcesDir
+        if (mainResourcesDir != null) splitUrls.add(mainResourcesDir.toURI().toURL())
+        artifacts.each { splitUrls.add(it.toURI().toURL()) }
+        if (combatantDevEnabled.get()) {
+            sourceSets.dev.output.classesDirs.files.each { splitUrls.add(it.toURI().toURL()) }
+            def devResourcesDir = sourceSets.dev.output.resourcesDir
+            if (devResourcesDir != null && devResourcesDir.exists()) splitUrls.add(devResourcesDir.toURI().toURL())
+        }
+        new URLClassLoader(splitUrls as URL[], ClassLoader.getPlatformClassLoader()).withCloseable { loader ->
+            def discovered = readEntries(loader)
+            if (registry.empty || registry != discovered) {
+                throw new GradleException("Split classpath component index mismatch, missing: ${registry - discovered}, unexpected: ${discovered - registry}")
+            }
+        }
+        if (combatantDevEnabled.get() && !registry.any { it.startsWith("MODULE\tcombatant.client.features.module.modules.misc.DevErrorProbe") }) {
+            throw new GradleException("Development component index was not discovered in the development distribution")
         }
     }
 }
@@ -1560,6 +1744,7 @@ tasks.register("buildDev") {
 tasks.named('check') {
     dependsOn clientModulePaths.collect { it + ':check' }
     dependsOn tasks.named('verifyModuleBoundaries')
+    dependsOn tasks.named('verifyComponentDeclarations')
 }
 
 tasks.register('verifyModuleBoundaries') {
