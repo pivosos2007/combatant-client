@@ -93,7 +93,7 @@ final class HdrShaderTest {
 
     private static void compileWorldMaterials(long compiler, long options, String functions) throws Exception {
         String pipelines = Files.readString(Path.of(
-                "client/runtime/src/main/java/combatant/client/render/engine/pipeline/world/WorldRenderPipelines.java"));
+                "src/modules/client/runtime/src/main/java/combatant/client/render/engine/pipeline/world/WorldRenderPipelines.java"));
         var fragments = Pattern.compile("\\.withFragmentShader\\(shader\\(\"([^\"]+)\"\\)\\)(.*?)\\.build\\(\\)",
                 Pattern.DOTALL).matcher(pipelines);
         var permutations = new HashSet<String>();

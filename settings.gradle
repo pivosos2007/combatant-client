@@ -6,7 +6,7 @@
  */
 
 pluginManagement {
-    includeBuild('build-logic')
+    includeBuild('src/modules/build-logic')
     repositories {
         maven {
             name = 'Fabric'
@@ -32,3 +32,10 @@ include 'client:runtime'
 include 'features'
 include 'frontend'
 include 'client:bootstrap'
+
+rootProject.children.each { module ->
+    module.projectDir = file("src/modules/${module.name}")
+    module.children.each { child ->
+        child.projectDir = new File(module.projectDir, child.name)
+    }
+}

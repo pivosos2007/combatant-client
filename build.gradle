@@ -176,7 +176,7 @@ sourceSets {
         java.include("CodegenSmoke.java")
     }
     uiScriptCompilerTool {
-        java.srcDirs("tools/ui-script-compiler", "ui/foundation/src/main/java")
+        java.srcDirs("tools/ui-script-compiler", project(":ui:foundation").file("src/main/java"))
         java.include("UiScriptPreprocessor.java", "combatant/client/render/engine/renderer/ui/runtime/script/UiScriptCompilerProgram.java")
         resources.srcDir("src/main/resources")
         resources.include("assets/combatant/script-compiler/**", "assets/combatant/ui/api/ui.contract.json")
@@ -386,9 +386,9 @@ tasks.register("verifyGeneratedUniformPacking", JavaExec) {
     dependsOn tasks.named("verifyUniformCodegen")
     inputs.files(file("tools/uniform-codegen/CodegenSmoke.java"),
             file("tools/uniform-codegen/UniformCodegen.java"),
-            file("client/runtime/src/main/java/combatant/client/render/engine/uniform/ShaderUniformBindings.java"),
-            file("render/rhi/src/main/java/combatant/client/render/engine/rhi/shader/Std430Type.java"),
-            file("render/rhi/src/main/java/combatant/client/render/engine/rhi/shader/Std430StructLayout.java"))
+            project(":client:runtime").file("src/main/java/combatant/client/render/engine/uniform/ShaderUniformBindings.java"),
+            project(":render:rhi").file("src/main/java/combatant/client/render/engine/rhi/shader/Std430Type.java"),
+            project(":render:rhi").file("src/main/java/combatant/client/render/engine/rhi/shader/Std430StructLayout.java"))
     // CodegenSmoke invokes compiled generator subprocesses to test persistent cache state.
     dependsOn tasks.named("compileCodegenSmokeJava")
     classpath = files(sourceSets.codegenSmoke.runtimeClasspath, sourceSets.uniformCodegen.output.classesDirs)

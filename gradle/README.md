@@ -2,7 +2,9 @@
 
 The root project owns Fabric metadata, resources, tooling, development sources,
 cross-project tests and the release archive. Production Java lives in Gradle
-subprojects. Java packages and resource identifiers are stable across moves.
+subprojects under `src/modules/`. For example, `:render:rhi` lives in
+`src/modules/render/rhi/`. The registry processor, profiler and included
+build logic also live under `src/modules/`. Java packages and resource identifiers are stable across moves.
 
 | Project | Contents |
 | --- | --- |
