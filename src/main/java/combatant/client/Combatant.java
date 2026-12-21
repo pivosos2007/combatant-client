@@ -11,6 +11,7 @@ import combatant.client.render.engine.hud.HudRenderContributions;
 import combatant.client.addon.AddonManager;
 import combatant.client.automation.AutomationRuntime;
 import combatant.client.discord.DiscordPresence;
+import combatant.client.compat.geardiff.GearCompare;
 import combatant.client.compat.seedcracker.SeedCrackerRuntime;
 import combatant.client.config.MainConfig;
 import combatant.client.events.Events;
@@ -274,6 +275,7 @@ public class Combatant implements ClientModInitializer {
         CombatantRenderEngineBootstrap.init();
         PostProcessManager.initialize();
         MainConfig.get(); // Load global settings (debug flag)
+        GearCompare.registerTooltip();
         ProxyBackend.init();
         combatant.client.features.gui.chat.diagnostics.FailureDiagnostics.initialize();
         CommandManager.init();

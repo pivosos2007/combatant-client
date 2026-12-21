@@ -1136,7 +1136,6 @@ tasks.register("syncJavetNatives", Copy) {
 }
 
 apply from: "gradle/appleskin.gradle"
-apply from: "gradle/geardiff.gradle"
 
 processResources {
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
@@ -1152,7 +1151,6 @@ processResources {
     inputs.property "version", project.version
     inputs.property "minecraft_version", project.minecraft_version
     inputs.property "appleskin_version", project.appleskin_version
-    inputs.property "geardiff_version", project.geardiff_version
     inputs.property "combatant_dev", combatantDevEnabled.get()
     filteringCharset "UTF-8"
 
@@ -1164,8 +1162,7 @@ processResources {
                 "minecraft_version": project.minecraft_version,
                 "loader_version": project.loader_version,
                 "geckolib_version": project.geckolib_version,
-                "appleskin_version": project.appleskin_version,
-                "geardiff_version": project.geardiff_version
+                "appleskin_version": project.appleskin_version
     }
 
     doLast {
@@ -1364,6 +1361,9 @@ jar {
     from("THIRD_PARTY_LICENSES/GeckoLib-MIT.txt") {
         into "THIRD_PARTY_LICENSES"
     }
+    from("THIRD_PARTY_LICENSES/GearDiff-MIT.txt") {
+        into "THIRD_PARTY_LICENSES"
+    }
     from("THIRD_PARTY_LICENSES/Jackson-Apache-2.0.txt") {
         into "THIRD_PARTY_LICENSES"
     }
@@ -1523,7 +1523,7 @@ tasks.register("verifyBundledModules") {
 tasks.named("assemble") {
     // 26.3 sources and runtime use the same names. The final artifact is jar, not remapJar.
     setDependsOn([tasks.named("jar"), tasks.named("verifyBundledGeckoLib"), tasks.named("verifyBundledAppleSkin"),
-                  tasks.named("verifyBundledGearDiff"), tasks.named("verifyBundledModules")])
+                  tasks.named("verifyBundledModules")])
 }
 
 // Gradle cannot accept an arbitrary global `--dev` flag for the built-in `build` task

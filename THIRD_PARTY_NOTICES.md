@@ -11,12 +11,16 @@ Combatant includes unmodified release libraries from Discord Inc. under
 
 ## GearDiff 1.3.0 for Minecraft 26.3
 
-Combatant embeds the unmodified Fabric GearDiff mod by FNT_1 under the MIT license.
-Its AttributeMath API is used for equipment attribute projections. Combatant's
-configuration mixin supplies live settings and suppresses native config-file I/O.
-Source artifact: https://www.curseforge.com/minecraft/mc-mods/geardiff/files/9864751
+Combatant adapts the equipment attribute math, gear comparison logic, tooltip
+layout and localized tooltip strings from Fabric GearDiff 1.3.0 by FNT_1 under
+the MIT License. The adapted code lives in `combatant.client.compat.geardiff`
+and is rewritten for Combatant's tooltip, settings and runtime lifecycle; the
+original mod metadata, entrypoint, config loader and nested JAR are not
+distributed. Combatant's existing `geardiff` subsystem settings remain the
+configuration source. Source artifact:
+https://www.curseforge.com/minecraft/mc-mods/geardiff/files/9864751
 SHA-256: `9042ff37a165c18cc07b2171997bcbea0f519c215d7a55098cab06a37b2b4a40`.
-The complete license is retained as `LICENSE_GearDiff` in the embedded jar.
+License: `THIRD_PARTY_LICENSES/GearDiff-MIT.txt` (Copyright (c) 2026 FNT_1).
 
 ## AppleSkin 3.0.10 for Minecraft 26.3
 

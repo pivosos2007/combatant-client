@@ -6851,5 +6851,18 @@
   "module.disable_cleanup_failed": "Module failed to clean up while disabling",
   "module.lifecycle_failed": "Module failed during %s",
   "module.transition_failed": "Module state transition failed",
-  "module.runtime_unavailable": "Module cannot change state while client logic is paused"
+  "module.runtime_unavailable": "Module cannot change state while client logic is paused",
+  "geardiff.tooltip.damage_melee": "Melee damage taken (10 HP hit)",
+  "geardiff.tooltip.damage_arrow": "Arrow damage taken (10 HP hit)",
+  "geardiff.tooltip.damage_fall": "Fall damage taken (10 HP fall)",
+  "geardiff.tooltip.cooldown": "Attack interval (s)",
+  "geardiff.tooltip.header": "Compared to %s:",
+  "geardiff.tooltip.empty_slot": "empty slot",
+  "geardiff.tooltip.no_change": "No difference",
+  "geardiff.tooltip.dps": "Damage per Second",
+  "geardiff.tooltip.durability": "Durability",
+  "geardiff.tooltip.hold_shift": "Hold Shift to compare with equipped",
+  "geardiff.tooltip.mining_speed": "Mining speed: %s",
+  "geardiff.tooltip.harvest_gain": "Can now harvest %s",
+  "geardiff.tooltip.harvest_loss": "Can no longer harvest %s"
 }

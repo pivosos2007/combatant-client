@@ -30,9 +30,6 @@
     },
     {
       "file": "META-INF/jars/appleskin-bundled.jar"
-    },
-    {
-      "file": "META-INF/jars/geardiff-bundled.jar"
     }
   ],
   "depends": {
@@ -40,8 +37,7 @@
     "fabricloader": ">=0.19.5",
     "minecraft": "${minecraft_version}",
     "geckolib": ">=${geckolib_version}",
-    "appleskin": "=${appleskin_version}",
-    "geardiff": "=${geardiff_version}"
+    "appleskin": "=${appleskin_version}"
   },
   "suggests": {
     "iris": "1.11.7+mc26.3",

@@ -7,7 +7,7 @@
 
 package combatant.client.config.subsystem;
 
-import com.fnt.geardiff.GearDiffConfig;
+import combatant.client.compat.geardiff.GearDiffOptions;
 import combatant.client.config.SettingDef;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.runtime.RuntimeGate;
@@ -29,25 +29,26 @@ public final class GearDiffSettings extends SubsystemConfig {
     private final BooleanValue showDurability = bool("showDurability", true);
     private final BooleanValue showEnchantments = bool("showEnchantments", true);
     private final BooleanValue hideUnchanged = bool("hideUnchanged", false);
-    private final GearDiffConfig nativeConfig = new GearDiffConfig();
 
     private GearDiffSettings() { loadConfig(); }
 
     public static GearDiffSettings get() { return INSTANCE; }
 
-    public GearDiffConfig nativeConfig() {
-        nativeConfig.enabled = enabled.get() && RuntimeGate.canRunClientLogic();
-        nativeConfig.requireShift = requireShift.get();
-        nativeConfig.compareWithEmptySlot = compareWithEmptySlot.get();
-        nativeConfig.showTotals = showTotals.get();
-        nativeConfig.showDamagePerSecond = showDamagePerSecond.get();
-        nativeConfig.showAttackCooldown = showAttackCooldown.get();
-        nativeConfig.showMiningProfile = showMiningProfile.get();
-        nativeConfig.showDefenseProfile = showDefenseProfile.get();
-        nativeConfig.showDurability = showDurability.get();
-        nativeConfig.showEnchantments = showEnchantments.get();
-        nativeConfig.hideUnchanged = hideUnchanged.get();
-        return nativeConfig;
+    /** Settings are read once per tooltip pass so comparisons use one consistent configuration. */
+    public GearDiffOptions options() {
+        return new GearDiffOptions(
+                enabled.get() && RuntimeGate.canRunClientLogic(),
+                requireShift.get(),
+                compareWithEmptySlot.get(),
+                showTotals.get(),
+                showDamagePerSecond.get(),
+                showAttackCooldown.get(),
+                showMiningProfile.get(),
+                showDefenseProfile.get(),
+                showDurability.get(),
+                showEnchantments.get(),
+                hideUnchanged.get()
+        );
     }
 
     @Override

@@ -6851,5 +6851,18 @@
   "module.disable_cleanup_failed": "Сбой очистки при отключении модуля",
   "module.lifecycle_failed": "Сбой модуля на этапе %s",
   "module.transition_failed": "Сбой переключения состояния модуля",
-  "module.runtime_unavailable": "Нельзя менять состояние модуля, пока логика клиента приостановлена"
+  "module.runtime_unavailable": "Нельзя менять состояние модуля, пока логика клиента приостановлена",
+  "geardiff.tooltip.damage_melee": "Урон от удара силой 10 ед.",
+  "geardiff.tooltip.damage_arrow": "Урон от стрелы силой 10 ед.",
+  "geardiff.tooltip.damage_fall": "Урон от падения на 10 ед.",
+  "geardiff.tooltip.cooldown": "Интервал атак (с)",
+  "geardiff.tooltip.header": "По сравнению с %s:",
+  "geardiff.tooltip.empty_slot": "пустым слотом",
+  "geardiff.tooltip.no_change": "Без разницы",
+  "geardiff.tooltip.dps": "Урон в секунду",
+  "geardiff.tooltip.durability": "Прочность",
+  "geardiff.tooltip.hold_shift": "Зажмите Shift для сравнения с надетым",
+  "geardiff.tooltip.mining_speed": "Скорость добычи: %s",
+  "geardiff.tooltip.harvest_gain": "Теперь можно добыть %s",
+  "geardiff.tooltip.harvest_loss": "Больше нельзя добыть %s"
 }

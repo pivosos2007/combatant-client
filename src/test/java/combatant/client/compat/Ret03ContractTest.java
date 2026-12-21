@@ -7,8 +7,8 @@
 
 package combatant.client.compat;
 
-import com.fnt.geardiff.GearDiffConfig;
 import combatant.client.compat.appleskin.AppleSkinIntegration;
+import combatant.client.compat.geardiff.GearDiffOptions;
 import combatant.client.config.ConfigTestSupport;
 import combatant.client.config.SettingDef;
 import combatant.client.config.subsystem.AppleSkinConfig;
@@ -29,7 +29,6 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class Ret03ContractTest {
@@ -87,7 +86,7 @@ final class Ret03ContractTest {
     }
 
     @Test
-    void gearDiffSettingsMapAllOptionsAndRuntimeGateToNativeConfig() throws Exception {
+    void gearDiffSettingsExposeAllOptionsAndRuntimeGate() throws Exception {
         ClientRuntime.markActive("Ret03ContractTest setup");
         FailureIsolation.clearSession();
         try (ConfigTestSupport ignored = ConfigTestSupport.useRoot(directory.resolve("combatant"))) {
@@ -95,35 +94,38 @@ final class Ret03ContractTest {
             List<SettingDef> defs = settings.getSettingDefs();
             Map<String, Object> original = snapshot(defs);
             try {
-                GearDiffConfig defaults = settings.nativeConfig();
-                assertTrue(defaults.enabled);
-                assertFalse(defaults.requireShift);
-                assertTrue(defaults.compareWithEmptySlot);
-                assertTrue(defaults.showTotals);
-                assertTrue(defaults.showDamagePerSecond);
-                assertTrue(defaults.showAttackCooldown);
-                assertTrue(defaults.showMiningProfile);
-                assertTrue(defaults.showDefenseProfile);
-                assertTrue(defaults.showDurability);
-                assertTrue(defaults.showEnchantments);
-                assertFalse(defaults.hideUnchanged);
+                GearDiffOptions defaults = settings.options();
+                assertTrue(defaults.enabled());
+                assertFalse(defaults.requireShift());
+                assertTrue(defaults.compareWithEmptySlot());
+                assertTrue(defaults.showTotals());
+                assertTrue(defaults.showDamagePerSecond());
+                assertTrue(defaults.showAttackCooldown());
+                assertTrue(defaults.showMiningProfile());
+                assertTrue(defaults.showDefenseProfile());
+                assertTrue(defaults.showDurability());
+                assertTrue(defaults.showEnchantments());
+                assertFalse(defaults.hideUnchanged());
+                assertEquals(List.of("enabled", "requireShift", "compareWithEmptySlot", "showTotals",
+                                "showDamagePerSecond", "showAttackCooldown", "showMiningProfile",
+                                "showDefenseProfile", "showDurability", "showEnchantments", "hideUnchanged"),
+                        defs.stream().map(SettingDef::id).toList());
 
                 setValue(defs, "requireShift", true);
                 setValue(defs, "showTotals", false);
                 setValue(defs, "hideUnchanged", true);
-                GearDiffConfig mapped = settings.nativeConfig();
-                assertSame(defaults, mapped);
-                assertTrue(mapped.enabled);
-                assertTrue(mapped.requireShift);
-                assertFalse(mapped.showTotals);
-                assertTrue(mapped.hideUnchanged);
+                GearDiffOptions mapped = settings.options();
+                assertTrue(mapped.enabled());
+                assertTrue(mapped.requireShift());
+                assertFalse(mapped.showTotals());
+                assertTrue(mapped.hideUnchanged());
 
                 ClientRuntimeTestSupport.resetToBootingWithNoOpServices();
-                GearDiffConfig gated = settings.nativeConfig();
-                assertFalse(gated.enabled);
-                assertTrue(gated.requireShift);
-                assertFalse(gated.showTotals);
-                assertTrue(gated.hideUnchanged);
+                GearDiffOptions gated = settings.options();
+                assertFalse(gated.enabled());
+                assertTrue(gated.requireShift());
+                assertFalse(gated.showTotals());
+                assertTrue(gated.hideUnchanged());
             } finally {
                 restore(defs, original);
                 ClientRuntimeTestSupport.resetToBootingWithNoOpServices();
