@@ -25,6 +25,35 @@ final class TemporalTaaResolveBehaviorTest {
     private static final int SIZE = 8;
 
     @Test
+    void stationaryOnePixelSilhouetteSurvivesVarianceClippingInBothDirections() throws Exception {
+        float bright = 0.65f / 1.65f;
+        float dark = 0.005f / 1.005f;
+        for (boolean skyCenter : new boolean[]{true, false}) {
+            float gamma = skyCenter ? 1.25f : 0.75f;
+            float mean = (bright + 2f * dark) / 3f;
+            float sigma = (float) Math.sqrt((bright * bright + 2f * dark * dark) / 3f - mean * mean);
+            float legacyHigh = mean + gamma * sigma;
+            assertTrue(legacyHigh < bright, "six opposite-layer taps clipped an unchanged center");
+
+            float[] taps = {dark, bright, dark, dark, bright, dark, dark, bright, dark};
+            for (int i = 0; i < taps.length; i++) {
+                boolean skyTap = (i % 3 == 1) == skyCenter;
+                if (skyTap != skyCenter) taps[i] = taps[4];
+            }
+            float correctedMean = 0;
+            for (float sample : taps) correctedMean += sample / taps.length;
+            assertEquals(bright, correctedMean, 1e-6f);
+            assertEquals(bright, Math.max(taps[4], legacyHigh), 1e-6f);
+        }
+        for (String name : new String[]{"taa_resolve.comp", "taa_resolve_hdr.comp"}) {
+            String source = Files.readString(Path.of("src/main/resources/assets/combatant/shaders/temporal", name));
+            assertTrue(source.contains("sky == background ? reinhard("));
+            assertTrue(source.contains("lo = min(e, max(lo, mean - gamma * sigma))"));
+            assertTrue(source.contains("hi = max(e, min(hi, mean + gamma * sigma))"));
+        }
+    }
+
+    @Test
     void pureSkyCenterWithDiagonalGeometryAtTwoPixelsKeepsBackgroundClassification() {
         int cx = 3, cy = 3;
         // Current frame: center is pure sky; geometry sits two pixels away diagonally.
