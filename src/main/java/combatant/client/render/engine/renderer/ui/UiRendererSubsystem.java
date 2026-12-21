@@ -331,7 +331,11 @@ public final class UiRendererSubsystem {
     /** Cancels CPU-side recordings at an abort or backend boundary; submitted pins remain fence-owned. */
     public void discardPending() {
         if (executing) throw new IllegalStateException("Cannot discard executing UI work");
-        discardRecording();
+        try {
+            discardRecording();
+        } finally {
+            UiSurfaceCompositor.discardTransientState();
+        }
     }
 
     private void discardRecording() {

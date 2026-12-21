@@ -67,9 +67,18 @@ public final class UiBlurResources {
     }
 
     public static void beginDeferredFrame() {
+        deferredFrameSerial++;
+        resetFrameBindings();
+    }
+
+    /** Drops borrowed frame handles and caches after a cancelled or aborted UI frame. */
+    public static void onFrameDiscarded() {
+        resetFrameBindings();
+    }
+
+    private static void resetFrameBindings() {
         UiSpatialBackdropPass.clear();
         REPLAY_BLUR_PLAN.clear();
-        deferredFrameSerial++;
         blurBeforeNextShapeClipRequested = false;
         pendingClipBlurFullFrame = false;
         pendingClipBlurBounds = null;
@@ -84,6 +93,7 @@ public final class UiBlurResources {
         UiSceneResources.beginFrame();
         glassOverlay = null;
         worldSourceReady = false;
+        UiSurfaceCompositor.discardTransientState();
         BLUR_REVISIONS.advanceAll();
         SURFACE_FRAME_CACHE.clear();
         CAPTURED_WORLD_FRAME_CACHE.clear();
@@ -326,21 +336,28 @@ public final class UiBlurResources {
             return compositeMesh;
         }
 
-        MeshBuilder mesh = new MeshBuilder(
-                CombatantVertexFormats.POS2_TEXTURE_COLOR,
-                com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES,
-                4,
-                6
-        );
-        mesh.begin();
-        int i1 = mesh.vec2(0.0, 0.0).raw2(0.0, 1.0).color(255, 255, 255, 255).next();
-        int i2 = mesh.vec2(0.0, height).raw2(0.0, 0.0).color(255, 255, 255, 255).next();
-        int i3 = mesh.vec2(width, height).raw2(1.0, 0.0).color(255, 255, 255, 255).next();
-        int i4 = mesh.vec2(width, 0.0).raw2(1.0, 1.0).color(255, 255, 255, 255).next();
-        mesh.quad(i1, i2, i3, i4);
-        mesh.end();
-
-        compositeMesh = mesh;
+        MeshBuilder mesh = compositeMesh;
+        if (mesh == null) {
+            mesh = new MeshBuilder(
+                    CombatantVertexFormats.POS2_TEXTURE_COLOR,
+                    com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES,
+                    4,
+                    6
+            );
+            compositeMesh = mesh;
+        }
+        try {
+            mesh.begin();
+            int i1 = mesh.vec2(0.0, 0.0).raw2(0.0, 1.0).color(255, 255, 255, 255).next();
+            int i2 = mesh.vec2(0.0, height).raw2(0.0, 0.0).color(255, 255, 255, 255).next();
+            int i3 = mesh.vec2(width, height).raw2(1.0, 0.0).color(255, 255, 255, 255).next();
+            int i4 = mesh.vec2(width, 0.0).raw2(1.0, 1.0).color(255, 255, 255, 255).next();
+            mesh.quad(i1, i2, i3, i4);
+            mesh.end();
+        } catch (RuntimeException | Error failure) {
+            releaseCachedMeshes();
+            throw failure;
+        }
         compositeWidth = width;
         compositeHeight = height;
         return compositeMesh;
@@ -585,6 +602,7 @@ public final class UiBlurResources {
         UiSpatialBackdropPass.clear();
         UiPbrTextureSets.close();
         COMPUTE_BLUR.close();
+        releaseCachedMeshes();
         effects = null;
         glassSource = null;
         uiUnderlay = null;
@@ -596,15 +614,29 @@ public final class UiBlurResources {
         blurBeforeNextShapeClipRequested = false;
         pendingClipBlurFullFrame = false;
         pendingClipBlurBounds = null;
-        blurRegionMesh = null;
         blurRegionMeshBounds = null;
         blurRegionTargetWidth = -1;
         blurRegionTargetHeight = -1;
         UI_UNDERLAY_REQUESTED.clear();
+        UiSurfaceCompositor.discardTransientState();
         BLUR_REVISIONS.advanceAll();
         SURFACE_FRAME_CACHE.clear();
         CAPTURED_WORLD_FRAME_CACHE.clear();
         UI_UNDERLAY_FRAME_CACHE.clear();
+    }
+
+    static void releaseCachedMeshes() {
+        MeshBuilder composite = compositeMesh;
+        MeshBuilder region = blurRegionMesh;
+        compositeMesh = null;
+        blurRegionMesh = null;
+        compositeWidth = -1;
+        compositeHeight = -1;
+        try {
+            if (composite != null) composite.close();
+        } finally {
+            if (region != null) region.close();
+        }
     }
 
     private static @Nullable UiRect union(@Nullable UiRect a, @Nullable UiRect b) {

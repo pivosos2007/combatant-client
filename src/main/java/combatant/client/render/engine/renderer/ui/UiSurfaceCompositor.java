@@ -113,11 +113,21 @@ public final class UiSurfaceCompositor {
     public static void compositePrepared(GpuTextureView source, AlphaEncoding sourceEncoding,
                                          Destination primary, @Nullable Destination replay, UiCompositeSpec spec) {
         requireExecution();
+        requireIndependentSample(source);
         if (SOURCES.hasWrittenEmission(source))
             throw new IllegalArgumentException("A paired source cannot be composited as color only");
         try (var stream = new UiCaptureDrawStream(0)) {
             compositePrepared(stream, source, sourceEncoding, primary, replay, spec);
         }
+    }
+
+    /** Drops logical isolated leases at a frame, reload or backend boundary; GPU storage is pool-owned. */
+    static void discardTransientState() {
+        SOURCES.reset();
+    }
+
+    static UiIsolatedSourceStack activeSourceStack() {
+        return SOURCES;
     }
 
     /**
@@ -166,6 +176,7 @@ public final class UiSurfaceCompositor {
                 clearSource(source);
                 submitted = true;
                 CombatantRenderSystem.rhi().drawMeshes(isolated);
+                lease.enterOutput();
                 compositePrepared(stream, source, AlphaEncoding.PREMULTIPLIED, primary, replay, spec);
             }
         } finally {
@@ -444,6 +455,7 @@ public final class UiSurfaceCompositor {
                 clearSource(clipMask);
                 parentClip.render(clipMask, viewport);
             }
+            lease.enterOutput();
             compositePrepared(stream, source, AlphaEncoding.PREMULTIPLIED, primary, replay, spec, emission, clipMask);
         }
     }

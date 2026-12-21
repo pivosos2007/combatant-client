@@ -9,6 +9,7 @@ package combatant.client.render.engine.renderer.ui;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.render.engine.rhi.RhiColorReplay;
 import combatant.client.render.engine.rhi.resource.TransientTargetDescriptor;
+import combatant.client.render.engine.ui.effect.UiCompositeSpec.AlphaEncoding;
 
 import java.util.ArrayDeque;
 import java.util.Objects;
@@ -34,18 +35,57 @@ final class UiIsolatedSourceStack {
         return view != null && top != null && RhiColorReplay.sharesTexture(view, top.emission);
     }
 
-    /** A paired source must be used with its exact energy plane. */
+    /**
+     * A destination may be either the current top producer source pair or, while the top
+     * lease is finalizing its output, that lease's own primary/replay pair. Any other live
+     * lease storage, including an ancestor source pair or an outer destination pair, is
+     * occupied and cannot be retargeted by a nested composition.
+     */
     void requireDestinationPair(UiSurfaceCompositor.Destination destination) {
+        Lease top = active.peek();
+        if (top == null) return;
+        boolean matched = false;
         for (Lease lease : active) {
-            if (RhiColorReplay.sharesTexture(destination.view(), lease.view)) {
-                if (lease.emission != destination.emission()
-                        || destination.encoding() != combatant.client.render.engine.ui.effect.UiCompositeSpec.AlphaEncoding.PREMULTIPLIED)
-                    throw new IllegalArgumentException("Isolated destination lost its color/energy contract");
-                return;
-            }
-            if (RhiColorReplay.sharesTexture(destination.emission(), lease.emission))
+            boolean primaryMatch = shares(destination.view(), lease.primary);
+            boolean replayMatch = shares(destination.view(), lease.replay);
+            boolean sourceMatch = shares(destination.view(), lease.view);
+            if (primaryMatch) {
+                if (lease != top || !lease.outputPhase || !lease.matchesDestination(
+                        destination, lease.primaryEncoding, lease.primaryEmission))
+                    throw new IllegalArgumentException("Destination is reserved by an active isolated composition");
+                matched = true;
+            } else if (replayMatch) {
+                if (lease != top || !lease.outputPhase || !lease.matchesDestination(
+                        destination, lease.replayEncoding, lease.replayEmission))
+                    throw new IllegalArgumentException("Replay destination is reserved by an active isolated composition");
+                matched = true;
+            } else if (shares(destination.emission(), lease.primaryEmission)
+                    || shares(destination.emission(), lease.replayEmission)) {
                 throw new IllegalArgumentException("Destination energy belongs to another isolated source");
+            }
+            if (sourceMatch) {
+                if (lease != top)
+                    throw new IllegalArgumentException("Nested composition cannot reuse an ancestor isolated source pair");
+                if (!lease.matchesSource(destination))
+                    throw new IllegalArgumentException("Isolated destination lost its color/energy contract");
+                matched = true;
+            } else if (shares(destination.emission(), lease.emission)) {
+                throw new IllegalArgumentException("Destination energy belongs to another isolated source");
+            }
         }
+        if (!matched && (shares(destination.view(), top.view)
+                || shares(destination.emission(), top.emission)))
+            throw new IllegalArgumentException("Isolated destination lost its color/energy contract");
+    }
+
+    private static boolean shares(GpuTextureView first, GpuTextureView second) {
+        return RhiColorReplay.sharesTexture(first, second);
+    }
+
+    /** Aborts render-thread logical leases at a frame, reload or backend boundary. */
+    void reset() {
+        for (Lease lease : active) lease.invalidate();
+        active.clear();
     }
 
     boolean hasWrittenEmission(GpuTextureView color) {
@@ -86,7 +126,9 @@ final class UiIsolatedSourceStack {
         private GpuTextureView primary;
         private GpuTextureView replay;
         private GpuTextureView emission, primaryEmission, replayEmission;
+        private AlphaEncoding primaryEncoding, replayEncoding;
         private boolean emissionWritten;
+        private boolean outputPhase;
         private boolean closed;
 
         private Lease(int depth) { this.depth = depth; }
@@ -121,8 +163,30 @@ final class UiIsolatedSourceStack {
         void protectDestinations(UiSurfaceCompositor.Destination primary,
                                  UiSurfaceCompositor.Destination replay) {
             requireTop();
-            primaryEmission = primary.emission();
-            replayEmission = replay == null ? null : replay.emission();
+            this.primary = primary.view();
+            this.primaryEmission = primary.emission();
+            this.primaryEncoding = primary.encoding();
+            if (replay != null) {
+                this.replay = replay.view();
+                this.replayEmission = replay.emission();
+                this.replayEncoding = replay.encoding();
+            }
+        }
+
+        /** The producer has finished; only now may this lease write its own destination pair. */
+        void enterOutput() {
+            requireTop();
+            if (view == null) throw new IllegalStateException("Isolated source is not bound");
+            outputPhase = true;
+        }
+
+        private boolean matchesSource(UiSurfaceCompositor.Destination destination) {
+            return destination.encoding() == AlphaEncoding.PREMULTIPLIED && emission == destination.emission();
+        }
+
+        private boolean matchesDestination(UiSurfaceCompositor.Destination destination,
+                                          AlphaEncoding encoding, GpuTextureView energy) {
+            return encoding == destination.encoding() && energy == destination.emission();
         }
 
         void bindEmission(GpuTextureView energy) {
@@ -143,6 +207,15 @@ final class UiIsolatedSourceStack {
                 throw new IllegalStateException("Isolated source lease is not the active scope");
         }
 
+        private void invalidate() {
+            view = null;
+            primary = null;
+            replay = null;
+            emission = primaryEmission = replayEmission = null;
+            primaryEncoding = replayEncoding = null;
+            closed = true;
+        }
+
         @Override public void close() {
             if (closed) return;
             requireTop();
@@ -151,6 +224,7 @@ final class UiIsolatedSourceStack {
             primary = null;
             replay = null;
             emission = primaryEmission = replayEmission = null;
+            primaryEncoding = replayEncoding = null;
             closed = true;
         }
     }

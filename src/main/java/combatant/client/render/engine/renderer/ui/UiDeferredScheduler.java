@@ -113,6 +113,7 @@ public final class UiDeferredScheduler {
         java.util.Arrays.fill(RECORDED_HUD_WORK, false);
         java.util.Arrays.fill(MARKED_HUD_WORK, false);
         lifecycle = Lifecycle.IDLE;
+        UiBlurResources.onFrameDiscarded();
         rethrowReleaseFailure(failure);
     }
 
