@@ -487,31 +487,40 @@ public final class UiTextRenderer {
         if (((startColor | endColor) >>> 24) == 0) return;
         float scale = Math.max(0.0001f, renderScale);
         drawGradient(resolve(fallback, style, backend), text, x, y, startColor, endColor, angleDeg,
-                style.fontSize() * scale, style.textShadow(), rawEllipsisWidth(style, scale));
+                style.fontSize() * scale, style.textShadow(), rawEllipsisWidth(style, scale), Float.NaN);
     }
 
     public void renderLineGradient(LayoutRequest request, TextLine line, float x, float y,
                                    int startColor, int endColor, float angleDeg, float renderScale) {
         if (line.text().isEmpty() || ((startColor | endColor) >>> 24) == 0) return;
+        float scale = Math.max(0.0001f, renderScale);
         drawGradient(currentRenderer(request), line.text(), x, y, startColor, endColor, angleDeg,
-                request.fontSize() * Math.max(0.0001f, renderScale), request.shadow(), Float.POSITIVE_INFINITY);
+                request.fontSize() * scale, request.shadow(), Float.POSITIVE_INFINITY, line.width() * scale);
     }
 
     private static void drawGradient(TextRenderer renderer, String text, float x, float y,
                                      int startColor, int endColor, float angleDeg,
-                                     float fontSize, boolean shadow, float ellipsisWidth) {
+                                     float fontSize, boolean shadow, float ellipsisWidth, float preparedWidth) {
         renderer.beginSize(fontSize, false, false);
         try {
             String renderText = paintText(renderer, text, shadow, ellipsisWidth);
+            float width = Float.isNaN(preparedWidth) ? (float) renderer.getWidth(renderText, shadow) : preparedWidth;
+            float height = (float) renderer.getHeight(shadow);
             renderer.renderQuadGradient(renderText, x, y, (idx, cp, x0, y0, x1, y1, out) ->
-                    linearGradientColors(x0, y0, x1, y1, startColor, endColor, angleDeg, out),
+                    linearGradientColors(x, y, width, height, x0, y0, x1, y1,
+                            startColor, endColor, angleDeg, out),
                     shadow);
         } finally {
             renderer.end();
         }
     }
 
-    private static void linearGradientColors(double x0,
+    /** Projects each glyph corner onto the gradient line of the complete rendered text line. */
+    private static void linearGradientColors(double lineX,
+                                             double lineY,
+                                             double lineWidth,
+                                             double lineHeight,
+                                             double x0,
                                              double y0,
                                              double x1,
                                              double y1,
@@ -519,8 +528,8 @@ public final class UiTextRenderer {
                                              int endColor,
                                              float angleDeg,
                                              int[] out) {
-        double width = Math.max(0.0001, Math.abs(x1 - x0));
-        double height = Math.max(0.0001, Math.abs(y1 - y0));
+        double width = Math.max(0.0001, lineWidth);
+        double height = Math.max(0.0001, lineHeight);
         double angle = Math.toRadians(angleDeg);
         double dirX = Math.cos(angle);
         double dirY = Math.sin(angle);
@@ -533,10 +542,17 @@ public final class UiTextRenderer {
         double max = Math.max(Math.max(p0, p1), Math.max(p2, p3));
         double range = Math.max(0.0001, max - min);
 
-        out[0] = mixArgb(startColor, endColor, (p0 - min) / range);
-        out[1] = mixArgb(startColor, endColor, (p2 - min) / range);
-        out[2] = mixArgb(startColor, endColor, (p3 - min) / range);
-        out[3] = mixArgb(startColor, endColor, (p1 - min) / range);
+        double left = x0 - lineX, right = x1 - lineX;
+        double top = y0 - lineY, bottom = y1 - lineY;
+        double q0 = left * dirX + top * dirY;
+        double q1 = left * dirX + bottom * dirY;
+        double q2 = right * dirX + bottom * dirY;
+        double q3 = right * dirX + top * dirY;
+
+        out[0] = mixArgb(startColor, endColor, (q0 - min) / range);
+        out[1] = mixArgb(startColor, endColor, (q1 - min) / range);
+        out[2] = mixArgb(startColor, endColor, (q2 - min) / range);
+        out[3] = mixArgb(startColor, endColor, (q3 - min) / range);
     }
 
     private static int mixArgb(int start, int end, double t) {
