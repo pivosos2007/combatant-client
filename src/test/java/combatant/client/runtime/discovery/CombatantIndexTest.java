@@ -26,6 +26,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class CombatantIndexTest {
@@ -109,6 +110,24 @@ final class CombatantIndexTest {
             assertEquals(List.of("combatant.client.Alpha", "combatant.client.Zeta"),
                     loaded.get(CombatantIndex.Kind.MODULE));
         }
+    }
+
+    @Test
+    void releasesJarHandlesAfterIndexLoading() throws Exception {
+        Path dir = tempDir.resolve("handles");
+        write(dir, "META-INF/combatant/index/indexes.list", "alpha\n");
+        write(dir, "META-INF/combatant/index/alpha.idx", "MODULE\tcombatant.client.Alpha\n");
+        Path jar = tempDir.resolve("handles.jar");
+        try (ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(jar))) {
+            addEntry(out, dir, "META-INF/combatant/index/indexes.list");
+            addEntry(out, dir, "META-INF/combatant/index/alpha.idx");
+        }
+        try (URLClassLoader loader = new URLClassLoader(new URL[]{jar.toUri().toURL()}, null)) {
+            assertEquals(List.of("combatant.client.Alpha"),
+                    CombatantIndex.loadFrom(loader).get(CombatantIndex.Kind.MODULE));
+        }
+        Files.delete(jar);
+        assertFalse(Files.exists(jar));
     }
 
     @Test

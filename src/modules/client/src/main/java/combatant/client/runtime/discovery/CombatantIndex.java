@@ -132,6 +132,8 @@ public enum CombatantIndex {
     }
 
     private static void withResource(URL resource, ResourceReader action) throws IOException {
+        // JarURLConnection caches JarFiles by default; disable caching and close the
+        // connection's own JarFile so Windows build daemons release the archive.
         URLConnection connection = resource.openConnection();
         connection.setUseCaches(false);
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(
