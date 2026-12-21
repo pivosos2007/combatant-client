@@ -7,8 +7,6 @@
 
 package combatant.client.render.engine.renderer.ui.blend;
 
-import net.minecraft.util.Mth;
-
 /**
  * Parameters of the existing optical backdrop material. A standard color mode uses the shared
  * straight-RGB blend kernel with the resolved optical backdrop treated as opaque. This record
@@ -39,7 +37,7 @@ public record UiBackdropBlendSpec(
         mode = mode != null ? mode : UiBackdropBlendMode.NORMAL;
         strength = finiteClamp01(strength);
         pivot = finiteClamp01(pivot);
-        softness = Float.isFinite(softness) ? Mth.clamp(softness, 0.001f, 0.5f) : 0.08f;
+        softness = Float.isFinite(softness) ? clamp(softness, 0.001f, 0.5f) : 0.08f;
     }
 
     public static UiBackdropBlendSpec of(UiBackdropBlendMode mode, float strength) {
@@ -117,6 +115,10 @@ public record UiBackdropBlendSpec(
     }
 
     private static float finiteClamp01(float value) {
-        return Float.isFinite(value) ? Mth.clamp(value, 0.0f, 1.0f) : 0.0f;
+        return Float.isFinite(value) ? clamp(value, 0.0f, 1.0f) : 0.0f;
+    }
+
+    private static float clamp(float value, float min, float max) {
+        return Math.max(min, Math.min(max, value));
     }
 }

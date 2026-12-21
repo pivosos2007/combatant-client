@@ -6,6 +6,7 @@
  */
 
 pluginManagement {
+    includeBuild('build-logic')
     repositories {
         maven {
             name = 'Fabric'
@@ -16,3 +17,6 @@ pluginManagement {
 }
 
 include 'registry-processor', 'profiler-agent'
+include 'render:ui-effects'
+include 'core:animation'
+include 'core:color'

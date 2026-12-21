@@ -256,6 +256,13 @@ dependencies {
     implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
 
 
+    implementation project(':render:ui-effects')
+    include project(':render:ui-effects')
+    implementation project(':core:animation')
+    include project(':core:animation')
+    implementation project(':core:color')
+    include project(':core:color')
+
     // Renderer targets. Sodium is required; Iris stays optional but available in dev runtime.
     modImplementation "maven.modrinth:sodium:${project.sodium_version}"
     compileOnly "maven.modrinth:iris:${project.iris_version}"
@@ -1439,9 +1446,84 @@ tasks.register("verifyBundledGeckoLib") {
     }
 }
 
+tasks.register("verifyBundledModules") {
+    group = "verification"
+    description = "Verifies standalone client modules are complete, non-duplicated nested jars in the distribution."
+    dependsOn tasks.named("jar")
+    inputs.file(tasks.named("jar").flatMap { it.archiveFile })
+    inputs.property("version", project.version)
+    doLast {
+        def archive = tasks.named("jar").get().archiveFile.get().asFile
+        def moduleVersion = project.version.toString()
+        def expected = [
+                ("META-INF/jars/combatant-ui-effects-${moduleVersion}.jar".toString()): [
+                        "combatant/client/render/engine/ui/effect/UiEffectChain.class",
+                        "combatant/client/render/engine/renderer/ui/blend/UiBackdropBlendMode.class"
+                ],
+                ("META-INF/jars/combatant-core-animation-${moduleVersion}.jar".toString()): [
+                        "combatant/client/runtime/animation/AnimationValueType.class",
+                        "combatant/client/runtime/animation/easing/Easing.class",
+                        "combatant/client/runtime/time/MonotonicClock.class"
+                ],
+                ("META-INF/jars/combatant-core-color-${moduleVersion}.jar".toString()): [
+                        "combatant/client/render/engine/color/RenderColor.class",
+                        "combatant/client/render/engine/color/ColorEffects.class"
+                ]
+        ]
+        new java.util.zip.ZipFile(archive).withCloseable { rootJar ->
+            def metadata = rootJar.getInputStream(rootJar.getEntry("fabric.mod.json")).withCloseable {
+                new groovy.json.JsonSlurper().parse(it)
+            }
+            def declaredNested = (metadata.jars ?: []).collect { it.file.toString() } as Set
+            def rootEntries = new HashSet<String>()
+            rootJar.entries().each { entry -> rootEntries.add(entry.name) }
+            expected.each { path, classes ->
+                if (!declaredNested.contains(path)) {
+                    throw new GradleException("fabric.mod.json does not declare nested module jar ${path}")
+                }
+                def entry = rootJar.getEntry(path)
+                if (entry == null) throw new GradleException("Missing nested module jar ${path}")
+                def nestedEntries = new HashSet<String>()
+                def nestedMetadata = null
+                rootJar.getInputStream(entry).withCloseable { stream ->
+                    new java.util.zip.ZipInputStream(stream).withCloseable { nested ->
+                        java.util.zip.ZipEntry file
+                        while ((file = nested.nextEntry) != null) {
+                            if (!nestedEntries.add(file.name)) {
+                                throw new GradleException("Duplicate nested entry ${file.name} in ${path}")
+                            }
+                            if (file.name == "fabric.mod.json") {
+                                nestedMetadata = new groovy.json.JsonSlurper().parseText(
+                                        new String(nested.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8))
+                            }
+                            if (file.name.endsWith(".class") && rootEntries.contains(file.name)) {
+                                throw new GradleException("Duplicate class ${file.name} exists in root jar and ${path}")
+                            }
+                        }
+                    }
+                }
+                if (nestedMetadata == null || nestedMetadata.custom?.get("fabric-loom:generated") != true) {
+                    throw new GradleException("Nested module ${path} lacks generated Loom metadata")
+                }
+                classes.each { name ->
+                    if (!nestedEntries.contains(name)) {
+                        throw new GradleException("Nested module ${path} is missing ${name}")
+                    }
+                }
+            }
+            expected.values().flatten().each { name ->
+                if (rootEntries.contains(name)) {
+                    throw new GradleException("Module class was flattened into root jar: ${name}")
+                }
+            }
+        }
+    }
+}
+
 tasks.named("assemble") {
     // 26.3 sources and runtime use the same names. The final artifact is jar, not remapJar.
-    setDependsOn([tasks.named("jar"), tasks.named("verifyBundledGeckoLib"), tasks.named("verifyBundledAppleSkin"), tasks.named("verifyBundledGearDiff")])
+    setDependsOn([tasks.named("jar"), tasks.named("verifyBundledGeckoLib"), tasks.named("verifyBundledAppleSkin"),
+                  tasks.named("verifyBundledGearDiff"), tasks.named("verifyBundledModules")])
 }
 
 // Gradle cannot accept an arbitrary global `--dev` flag for the built-in `build` task
@@ -1466,6 +1548,46 @@ tasks.register("buildDev") {
     dependsOn "build", "stageProfilerAgent"
     if (mixinValidationEnabled.get()) {
         dependsOn validateMixins
+    }
+}
+
+tasks.named('check') {
+    dependsOn project(':render:ui-effects').tasks.named('check')
+    dependsOn project(':core:animation').tasks.named('check')
+    dependsOn project(':core:color').tasks.named('check')
+    dependsOn tasks.named('verifyModuleBoundaries')
+}
+
+tasks.register('verifyModuleBoundaries') {
+    group = 'verification'
+    description = 'Rejects forbidden dependencies in standalone client modules.'
+    inputs.files(fileTree('render/ui-effects/src') { include '**/*.java' },
+            fileTree('core/animation/src') { include '**/*.java' },
+            fileTree('core/color/src') { include '**/*.java' })
+    doLast {
+        def roots = [':render:ui-effects', ':core:animation', ':core:color']
+        def forbidden = [
+                'net.minecraft.', 'net.fabricmc.', 'com.mojang.', 'org.lwjgl.', 'com.caoccao.',
+                'combatant.client.features.', 'combatant.client.render.engine.renderer.ui.runtime.'
+        ]
+        def failures = []
+        roots.each { path ->
+            def sourceRoot = project(path).file('src/main/java')
+            fileTree(sourceRoot) { include '**/*.java' }.files.sort().each { source ->
+                source.readLines('UTF-8').eachWithIndex { line, index ->
+                    def trimmed = line.trim()
+                    if (!trimmed.startsWith('import ')) return
+                    forbidden.each { prefix ->
+                        if (trimmed.contains(prefix)) {
+                            failures.add("${project(path).relativePath(source)}:${index + 1}: ${trimmed}")
+                        }
+                    }
+                }
+            }
+        }
+        if (!failures.isEmpty()) {
+            throw new GradleException('Standalone module boundary violation:\n' + failures.join('\n'))
+        }
     }
 }
 
