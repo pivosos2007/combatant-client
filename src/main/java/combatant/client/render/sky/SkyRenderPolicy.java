@@ -7,10 +7,11 @@
 
 package combatant.client.render.sky;
 
+import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.level.material.FogType;
 
-/** Pure visibility, fog-contract and water-medium policy for the Overworld dream sky. */
+/** Visibility and camera-medium policy for the custom Overworld sky. */
 public final class SkyRenderPolicy {
     /**
      * Vanilla sky disc radius passed to {@code fog_spherical_distance(Position)}; the water fog
@@ -50,6 +51,12 @@ public final class SkyRenderPolicy {
         if (hasMsaaOverride) return VanillaSkyTargetRoute.MSAA_OVERRIDE;
         if (!irisLoaded && hdrActive) return VanillaSkyTargetRoute.HDR_SCENE;
         return VanillaSkyTargetRoute.STORED;
+    }
+
+    public static void restoreWaterSky(CameraRenderState camera, boolean blindness, boolean darkness) {
+        if (camera.fogType == FogType.WATER && !blindness && !darkness) {
+            camera.entityRenderState.doesMobEffectBlockSky = false;
+        }
     }
 
     public static boolean shouldSkipSky(FogType fogType, boolean mobEffectBlocksSky) {

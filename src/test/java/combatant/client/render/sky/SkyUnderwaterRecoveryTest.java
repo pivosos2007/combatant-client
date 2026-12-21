@@ -10,6 +10,7 @@ package combatant.client.render.sky;
 import combatant.client.render.engine.hdr.SceneColor;
 import combatant.client.render.fog.FogControlPolicy;
 import net.minecraft.client.renderer.fog.FogData;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.level.material.FogType;
 import org.junit.jupiter.api.Test;
@@ -25,6 +26,28 @@ final class SkyUnderwaterRecoveryTest {
     private static final float WATER_FOG_SRGB_R = 0.05f;
     private static final float WATER_FOG_SRGB_G = 0.25f;
     private static final float WATER_FOG_SRGB_B = 0.45f;
+
+    @Test
+    void sodiumFluidCullIsNotARealMobEffectOnTheWaterCamera() {
+        CameraRenderState camera = new CameraRenderState();
+        camera.fogType = FogType.WATER;
+        camera.entityRenderState.doesMobEffectBlockSky = true;
+        SkyRenderPolicy.restoreWaterSky(camera, true, false);
+        assertTrue(camera.entityRenderState.doesMobEffectBlockSky);
+        SkyRenderPolicy.restoreWaterSky(camera, false, true);
+        assertTrue(camera.entityRenderState.doesMobEffectBlockSky);
+
+        SkyRenderPolicy.restoreWaterSky(camera, false, false);
+        assertTrue(SkyRenderPolicy.shouldRenderCustomSky(camera.fogType,
+                camera.entityRenderState.doesMobEffectBlockSky, DimensionType.Skybox.OVERWORLD, false, true));
+
+        for (FogType medium : new FogType[]{FogType.NONE, FogType.LAVA, FogType.POWDER_SNOW}) {
+            camera.fogType = medium;
+            camera.entityRenderState.doesMobEffectBlockSky = true;
+            SkyRenderPolicy.restoreWaterSky(camera, false, false);
+            assertTrue(camera.entityRenderState.doesMobEffectBlockSky);
+        }
+    }
 
     @Test
     void ownerSubmergedConfigurationKeepsAuthoredSkyInsteadOfWhiteFog() {
