@@ -2,7 +2,7 @@ plugins {
     id 'java-library'
 }
 
-group = providers.gradleProperty('maven_group').get()
+group = providers.gradleProperty('mod_id').get()
 version = providers.gradleProperty('mod_version').get()
 
 repositories {

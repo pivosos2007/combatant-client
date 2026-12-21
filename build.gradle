@@ -204,7 +204,13 @@ sourceSets {
     }
 }
 
+def clientModulePaths = [':render:ui-effects', ':core:animation', ':core:color']
+
 configurations {
+    clientModules {
+        canBeConsumed = false
+        transitive = false
+    }
     bundledLibrary
     linuxBundledLibrary
     javetNativeBundle
@@ -213,7 +219,7 @@ configurations {
     modImplementation
     compileOnly.extendsFrom bundledLibrary, linuxBundledLibrary
     runtimeOnly.extendsFrom bundledLibrary, linuxBundledLibrary
-    implementation.extendsFrom modImplementation
+    implementation.extendsFrom modImplementation, clientModules
     runtimeOnly.extendsFrom modImplementation
     devImplementation.extendsFrom implementation
     devCompileOnly.extendsFrom compileOnly
@@ -255,13 +261,7 @@ dependencies {
     implementation "net.fabricmc:fabric-loader:${project.loader_version}"
     implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
 
-
-    implementation project(':render:ui-effects')
-    include project(':render:ui-effects')
-    implementation project(':core:animation')
-    include project(':core:animation')
-    implementation project(':core:color')
-    include project(':core:color')
+    clientModulePaths.each { path -> clientModules project(path) }
 
     // Renderer targets. Sodium is required; Iris stays optional but available in dev runtime.
     modImplementation "maven.modrinth:sodium:${project.sodium_version}"
@@ -1326,6 +1326,12 @@ jar {
     from("LICENSE") {
         rename { "${it}_${project.archives_base_name}" }
     }
+    // Internal Java libraries share the client's package and mod identity.
+    dependsOn configurations.clientModules
+    from({ configurations.clientModules.collect { zipTree(it) } }) {
+        exclude 'META-INF/MANIFEST.MF'
+        duplicatesStrategy = DuplicatesStrategy.FAIL
+    }
     // A complete nested Fabric mod (metadata, entrypoints, mixins, class tweaker), not shaded classes.
     from({ configurations.geckoLibBundle.files }) {
         into "META-INF/jars"
@@ -1366,9 +1372,12 @@ jar {
     from("THIRD_PARTY_LICENSES/Jackson-Apache-2.0.txt") {
         into "THIRD_PARTY_LICENSES"
     }
-    from {
+    from({
         [configurations.bundledLibrary, configurations.linuxBundledLibrary]
                 .collectMany { configuration -> configuration.collect { it.isDirectory() ? it : zipTree(it) } }
+    }) {
+        // JglTF ships example shaders for its own renderer.
+        exclude 'pbr.vert', 'pbr.frag'
     }
     exclude "com/google/gson/**"
     exclude "org/slf4j/**"
@@ -1447,73 +1456,47 @@ tasks.register("verifyBundledGeckoLib") {
 
 tasks.register("verifyBundledModules") {
     group = "verification"
-    description = "Verifies standalone client modules are complete, non-duplicated nested jars in the distribution."
-    dependsOn tasks.named("jar")
-    inputs.file(tasks.named("jar").flatMap { it.archiveFile })
-    inputs.property("version", project.version)
+    description = "Checks that each internal module class belongs to the Combatant mod in the release jar."
+    def bundle = tasks.named("jar").flatMap { it.archiveFile }
+    def modules = configurations.clientModules
+    inputs.file(bundle)
+    inputs.files(modules)
     doLast {
-        def archive = tasks.named("jar").get().archiveFile.get().asFile
-        def moduleVersion = project.version.toString()
-        def expected = [
-                ("META-INF/jars/combatant-ui-effects-${moduleVersion}.jar".toString()): [
-                        "combatant/client/render/engine/ui/effect/UiEffectChain.class",
-                        "combatant/client/render/engine/renderer/ui/blend/UiBackdropBlendMode.class"
-                ],
-                ("META-INF/jars/combatant-core-animation-${moduleVersion}.jar".toString()): [
-                        "combatant/client/runtime/animation/AnimationValueType.class",
-                        "combatant/client/runtime/animation/easing/Easing.class",
-                        "combatant/client/runtime/time/MonotonicClock.class"
-                ],
-                ("META-INF/jars/combatant-core-color-${moduleVersion}.jar".toString()): [
-                        "combatant/client/render/engine/color/RenderColor.class",
-                        "combatant/client/render/engine/color/ColorEffects.class"
-                ]
-        ]
+        def archive = bundle.get().asFile
+        def artifacts = modules.files
+        if (artifacts.size() != clientModulePaths.size()) {
+            throw new GradleException("Expected one Java artifact per client module, found ${artifacts}")
+        }
         new java.util.zip.ZipFile(archive).withCloseable { rootJar ->
-            def metadata = rootJar.getInputStream(rootJar.getEntry("fabric.mod.json")).withCloseable {
-                new groovy.json.JsonSlurper().parse(it)
-            }
-            def declaredNested = (metadata.jars ?: []).collect { it.file.toString() } as Set
-            def rootEntries = new HashSet<String>()
-            rootJar.entries().each { entry -> rootEntries.add(entry.name) }
-            expected.each { path, classes ->
-                if (!declaredNested.contains(path)) {
-                    throw new GradleException("fabric.mod.json does not declare nested module jar ${path}")
+            def owned = new HashSet<String>()
+            artifacts.each { artifact ->
+                if (rootJar.getEntry("META-INF/jars/${artifact.name}") != null) {
+                    throw new GradleException("Internal module was packaged as a separate mod: ${artifact.name}")
                 }
-                def entry = rootJar.getEntry(path)
-                if (entry == null) throw new GradleException("Missing nested module jar ${path}")
-                def nestedEntries = new HashSet<String>()
-                def nestedMetadata = null
-                rootJar.getInputStream(entry).withCloseable { stream ->
-                    new java.util.zip.ZipInputStream(stream).withCloseable { nested ->
-                        java.util.zip.ZipEntry file
-                        while ((file = nested.nextEntry) != null) {
-                            if (!nestedEntries.add(file.name)) {
-                                throw new GradleException("Duplicate nested entry ${file.name} in ${path}")
-                            }
-                            if (file.name == "fabric.mod.json") {
-                                nestedMetadata = new groovy.json.JsonSlurper().parseText(
-                                        new String(nested.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8))
-                            }
-                            if (file.name.endsWith(".class") && rootEntries.contains(file.name)) {
-                                throw new GradleException("Duplicate class ${file.name} exists in root jar and ${path}")
-                            }
+                new java.util.zip.ZipFile(artifact).withCloseable { moduleJar ->
+                    moduleJar.entries().each { entry ->
+                        if (entry.directory || entry.name == 'META-INF/MANIFEST.MF') return
+                        if (!owned.add(entry.name)) {
+                            throw new GradleException("Duplicate internal module entry: ${entry.name}")
+                        }
+                        def packaged = rootJar.getEntry(entry.name)
+                        if (packaged == null || packaged.size != entry.size || packaged.crc != entry.crc) {
+                            throw new GradleException("Missing or mismatched ${entry.name} from ${artifact.name}")
                         }
                     }
                 }
-                if (nestedMetadata == null || nestedMetadata.custom?.get("fabric-loom:generated") != true) {
-                    throw new GradleException("Nested module ${path} lacks generated Loom metadata")
-                }
-                classes.each { name ->
-                    if (!nestedEntries.contains(name)) {
-                        throw new GradleException("Nested module ${path} is missing ${name}")
-                    }
-                }
             }
-            expected.values().flatten().each { name ->
-                if (rootEntries.contains(name)) {
-                    throw new GradleException("Module class was flattened into root jar: ${name}")
-                }
+            ['pbr.vert', 'pbr.frag'].each { name ->
+                if (rootJar.getEntry(name) != null) throw new GradleException("Unexpected root shader: ${name}")
+            }
+        }
+        // Exclude the Gradle and development classpaths so they cannot mask a missing class.
+        new URLClassLoader([archive.toURI().toURL()] as URL[], ClassLoader.getPlatformClassLoader()).withCloseable { loader ->
+            ['combatant.client.render.engine.ui.effect.UiEffectScope',
+             'combatant.client.render.engine.ui.effect.UiEffectChain',
+             'combatant.client.runtime.animation.AnimationValueType',
+             'combatant.client.render.engine.color.RenderColor'].each { name ->
+                Class.forName(name, true, loader)
             }
         }
     }
@@ -1550,26 +1533,23 @@ tasks.register("buildDev") {
 }
 
 tasks.named('check') {
-    dependsOn project(':render:ui-effects').tasks.named('check')
-    dependsOn project(':core:animation').tasks.named('check')
-    dependsOn project(':core:color').tasks.named('check')
+    dependsOn clientModulePaths.collect { it + ':check' }
     dependsOn tasks.named('verifyModuleBoundaries')
 }
 
 tasks.register('verifyModuleBoundaries') {
     group = 'verification'
     description = 'Rejects forbidden dependencies in standalone client modules.'
-    inputs.files(fileTree('render/ui-effects/src') { include '**/*.java' },
-            fileTree('core/animation/src') { include '**/*.java' },
-            fileTree('core/color/src') { include '**/*.java' })
+    inputs.files(clientModulePaths.collect { path ->
+        fileTree(project(path).file('src/main/java')) { include '**/*.java' }
+    })
     doLast {
-        def roots = [':render:ui-effects', ':core:animation', ':core:color']
         def forbidden = [
                 'net.minecraft.', 'net.fabricmc.', 'com.mojang.', 'org.lwjgl.', 'com.caoccao.',
                 'combatant.client.features.', 'combatant.client.render.engine.renderer.ui.runtime.'
         ]
         def failures = []
-        roots.each { path ->
+        clientModulePaths.each { path ->
             def sourceRoot = project(path).file('src/main/java')
             fileTree(sourceRoot) { include '**/*.java' }.files.sort().each { source ->
                 source.readLines('UTF-8').eachWithIndex { line, index ->
