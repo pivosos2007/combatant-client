@@ -28,9 +28,11 @@ import java.awt.geom.Rectangle2D;
 import java.awt.image.ColorModel;
 import java.awt.image.Raster;
 import java.awt.image.WritableRaster;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -71,16 +73,41 @@ final class SvgGradients {
             elements.putIfAbsent(id, e);
         }
         ambiguous.forEach(elements::remove);
+        var inheritedColors = inheritedColors(root);
         var resolved = new HashMap<String, Definition>();
         for (String id : elements.keySet()) {
             try {
-                Raw raw = inherit(id, elements, new HashSet<>());
+                Raw raw = inherit(id, elements, new HashSet<>(), inheritedColors);
                 resolved.put(id, definition(raw));
             } catch (IllegalArgumentException ignored) {
                 // Invalid definitions cannot silently become solid gradients.
             }
         }
         return Map.copyOf(resolved);
+    }
+
+    /** CSS color is inherited, so currentColor on a stop observes document ancestors as well as the gradient. */
+    private static Map<Element, String> inheritedColors(Element root) {
+        var colors = new IdentityHashMap<Element, String>();
+        var stack = new ArrayDeque<Element>();
+        colors.put(root, resolveDeclaredColor(root, "black"));
+        stack.push(root);
+        while (!stack.isEmpty()) {
+            Element parent = stack.pop();
+            String inherited = colors.get(parent);
+            for (Node child = parent.getFirstChild(); child != null; child = child.getNextSibling()) {
+                if (!(child instanceof Element element)) continue;
+                colors.put(element, resolveDeclaredColor(element, inherited));
+                stack.push(element);
+            }
+        }
+        return colors;
+    }
+
+    private static String resolveDeclaredColor(Element element, String inherited) {
+        String declared = declaredStyleValue(element, "color");
+        if (declared == null) return inherited;
+        return SvgStyleUtil.parsePaint(declared, 0xFF000000) == null ? inherited : declared;
     }
 
     private static boolean gradientTag(Element element) {
@@ -90,7 +117,8 @@ final class SvgGradients {
     private record Stop(float offset, int color) {}
     private record Raw(boolean radial, Map<String, String> attributes, List<Stop> stops) {}
 
-    private static Raw inherit(String id, Map<String, Element> elements, Set<String> visiting) {
+    private static Raw inherit(String id, Map<String, Element> elements, Set<String> visiting,
+                               Map<Element, String> inheritedColors) {
         Element e = elements.get(id);
         if (e == null || visiting.size() >= MAX_REFERENCE_DEPTH || !visiting.add(id))
             throw new IllegalArgumentException("Invalid SVG gradient reference");
@@ -101,7 +129,7 @@ final class SvgGradients {
             String href = e.hasAttribute("href") ? e.getAttribute("href") : e.getAttribute("xlink:href");
             if (!href.isBlank()) {
                 if (!href.startsWith("#")) throw new IllegalArgumentException("External SVG gradient reference");
-                Raw parent = inherit(href.substring(1), elements, visiting);
+                Raw parent = inherit(href.substring(1), elements, visiting, inheritedColors);
                 if (parent.radial != radial) throw new IllegalArgumentException("Cross-kind SVG gradient inheritance");
                 attributes.putAll(parent.attributes);
                 stops = parent.stops;
@@ -115,7 +143,8 @@ final class SvgGradients {
             for (Node node = e.getFirstChild(); node != null; node = node.getNextSibling()) {
                 if (!(node instanceof Element stop) || !"stop".equals(stop.getTagName())) continue;
                 if (own.size() >= MAX_STOPS) throw new IllegalArgumentException("SVG gradient stop budget");
-                String inheritedColor = styleValue(e, "color", "black");
+                String inheritedColor = inheritedColors.get(e);
+                if (inheritedColor == null) inheritedColor = styleValue(e, "color", "black");
                 Integer currentColor = SvgStyleUtil.parsePaint(styleValue(stop, "color", inheritedColor), 0xFF000000);
                 Integer color = SvgStyleUtil.parsePaint(styleValue(stop, "stop-color", "black"),
                         currentColor == null ? 0xFF000000 : currentColor);
@@ -133,7 +162,12 @@ final class SvgGradients {
     }
 
     private static String styleValue(Element element, String property, String fallback) {
-        String result = element.hasAttribute(property) ? element.getAttribute(property).trim() : fallback;
+        String result = declaredStyleValue(element, property);
+        return result == null ? fallback : result;
+    }
+
+    private static String declaredStyleValue(Element element, String property) {
+        String result = element.hasAttribute(property) ? element.getAttribute(property).trim() : null;
         // Inline style wins over the presentation attribute. External CSS is not evaluated.
         for (String declaration : element.getAttribute("style").split(";")) {
             int colon = declaration.indexOf(':');

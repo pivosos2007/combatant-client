@@ -118,6 +118,35 @@ final class SvgGradientsTest {
     }
 
     @Test
+    void gradientStopsInheritDocumentColorForCurrentColor() throws Exception {
+        var root = xml("""
+                <g color="#ff0000">
+                  <linearGradient id="inherited">
+                    <stop offset="0" stop-color="currentColor"/>
+                    <stop offset="1" stop-color="#0000ff"/>
+                  </linearGradient>
+                  <linearGradient id="own" color="#00ff00">
+                    <stop offset="0" stop-color="currentColor"/>
+                    <stop offset="1" stop-color="#0000ff"/>
+                  </linearGradient>
+                  <g style="color:rgb(0, 255, 255)">
+                    <defs>
+                      <radialGradient id="descendant">
+                        <stop offset="0" style="stop-color:currentColor"/>
+                        <stop offset="1" stop-color="#0000ff"/>
+                      </radialGradient>
+                    </defs>
+                  </g>
+                </g>
+                """);
+        var defs = SvgGradients.parse(root);
+        assertEquals(0xffff0000, defs.get("inherited").stops().color(0));
+        assertEquals(0xff00ff00, defs.get("own").stops().color(0),
+                "explicit gradient color overrides the document color");
+        assertEquals(0xff00ffff, defs.get("descendant").stops().color(0));
+    }
+
+    @Test
     void objectBoundsUseBezierExtremaAndUnexpandedGeometry() {
         var cubic = new Path2D.Double();
         cubic.moveTo(0, 0); cubic.curveTo(0, 100, 100, 100, 100, 0);
