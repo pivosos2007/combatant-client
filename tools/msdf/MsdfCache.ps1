@@ -75,16 +75,22 @@ function Save-MsdfCacheEntry {
     $parent = [System.IO.Path]::GetDirectoryName($Marker)
     [System.IO.Directory]::CreateDirectory($parent) | Out-Null
     $record = @('msdf-cache-v1', $Fingerprint, (Get-MsdfFileHash $Png), (Get-MsdfFileHash $Json))
-    $tmp = "$Marker.$([System.Guid]::NewGuid().ToString('N')).tmp"
+    $suffix = [System.Guid]::NewGuid().ToString('N')
+    $tmp = "$Marker.$suffix.tmp"
+    $backup = "$Marker.$suffix.bak"
     try {
         [System.IO.File]::WriteAllLines($tmp, [string[]]$record, [System.Text.Encoding]::ASCII)
         if ([System.IO.File]::Exists($Marker)) {
-            [System.IO.File]::Replace($tmp, $Marker, $null)
+            # Windows PowerShell/.NET Framework rejects Replace with a null backup path;
+            # provide an explicit temporary backup and remove it after the atomic swap.
+            [System.IO.File]::Replace($tmp, $Marker, $backup)
+            if ([System.IO.File]::Exists($backup)) { [System.IO.File]::Delete($backup) }
         } else {
             [System.IO.File]::Move($tmp, $Marker)
         }
     } finally {
         if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force }
+        if (Test-Path -LiteralPath $backup) { Remove-Item -LiteralPath $backup -Force }
     }
 }
 

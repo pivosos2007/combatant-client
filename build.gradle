@@ -188,8 +188,15 @@ sourceSets {
     }
     svgMsdfTool {
         java.srcDir("src/svgMsdfTool/java")
-        compileClasspath += sourceSets.main.output.classesDirs + sourceSets.main.compileClasspath
-        runtimeClasspath += output + compileClasspath
+        java.srcDir(project(":render:engine").file("src/main/java"))
+        java.include(
+                "combatant/client/render/engine/svg/SvgMsdfPreprocessor.java",
+                "combatant/client/render/engine/svg/SvgStyle.java",
+                "combatant/client/render/engine/svg/SvgStyleUtil.java",
+                "combatant/client/render/engine/svg/SvgPathParser.java",
+                "combatant/client/render/engine/svg/SvgRenderOptions.java",
+                "combatant/client/render/engine/svg/SvgColorMode.java"
+        )
     }
     dev {
         java.srcDir("src/dev/java")
@@ -225,6 +232,7 @@ configurations {
     javetNativeBundle
     geckoLibBundle
     mixinValidationProcessor
+    svgMsdfToolDependencies
     modImplementation
     compileOnly.extendsFrom bundledLibrary, linuxBundledLibrary
     runtimeOnly.extendsFrom bundledLibrary, linuxBundledLibrary
@@ -242,8 +250,8 @@ configurations {
 
 sourceSets.main.compileClasspath += configurations.clientModules
 sourceSets.main.runtimeClasspath += configurations.clientModules
-sourceSets.svgMsdfTool.compileClasspath += configurations.clientModules
-sourceSets.svgMsdfTool.runtimeClasspath += configurations.clientModules
+sourceSets.svgMsdfTool.compileClasspath = configurations.svgMsdfToolDependencies
+sourceSets.svgMsdfTool.runtimeClasspath = sourceSets.svgMsdfTool.output + configurations.svgMsdfToolDependencies
 
 loom {
     mods {
@@ -257,6 +265,7 @@ loom {
 }
 
 dependencies {
+    svgMsdfToolDependencies 'org.jetbrains:annotations:26.0.2'
     compileOnly 'org.projectlombok:lombok:1.18.46'
     annotationProcessor 'org.projectlombok:lombok:1.18.46'
     annotationProcessor project(':registry-processor')
@@ -1027,9 +1036,7 @@ tasks.register("generateSvgMsdf", Exec) {
     def script = file("tools/msdf/GenerateSvgMsdf.ps1")
     def cacheHelper = file("tools/msdf/MsdfCache.ps1")
     def preprocessorClassesRoot = sourceSets.svgMsdfTool.output.classesDirs.singleFile
-    def preprocessorClasspath = sourceSets.svgMsdfTool.output.classesDirs.asPath +
-            File.pathSeparator + sourceSets.main.output.classesDirs.asPath +
-            File.pathSeparator + sourceSets.main.compileClasspath.asPath
+    def preprocessorClasspath = sourceSets.svgMsdfTool.output.classesDirs.asPath
     def generatorJava = javaToolchains.launcherFor {
         languageVersion = JavaLanguageVersion.of(targetJavaVersion)
     }
@@ -1745,6 +1752,36 @@ tasks.named('check') {
     dependsOn clientModulePaths.collect { it + ':check' }
     dependsOn tasks.named('verifyModuleBoundaries')
     dependsOn tasks.named('verifyComponentDeclarations')
+    dependsOn tasks.named('verifySvgMsdfToolIsolation')
+}
+
+tasks.register("verifySvgMsdfToolIsolation") {
+    group = "verification"
+    description = "Ensures the SVG MSDF preprocessor compiles only its shared SVG sources."
+    def svgTool = sourceSets.svgMsdfTool
+    dependsOn tasks.named("compileSvgMsdfToolJava")
+    inputs.files(svgTool.output.classesDirs)
+    inputs.files(svgTool.compileClasspath)
+    inputs.files(project(":render:engine").file("src/main/java/combatant/client/render/engine/svg"))
+    doLast {
+        def foreign = svgTool.compileClasspath.files.findAll { !it.name.startsWith("annotations-") }
+        if (!foreign.isEmpty()) {
+            throw new GradleException("SVG MSDF tool classpath must contain only the annotations dependency, found: ${foreign}")
+        }
+        def output = svgTool.output.classesDirs.singleFile
+        ['SvgMsdfPreprocessor', 'SvgStyle', 'SvgStyleUtil', 'SvgPathParser',
+         'SvgRenderOptions', 'SvgColorMode'].each { name ->
+            if (!new File(output, "combatant/client/render/engine/svg/${name}.class").isFile()) {
+                throw new GradleException("SVG MSDF tool did not compile shared class ${name}")
+            }
+        }
+        if (new File(output, "combatant/client/render/engine/svg/SvgMeshBackend.class").exists()) {
+            throw new GradleException("SVG MSDF tool unexpectedly compiled the full SVG renderer")
+        }
+        if (!svgTool.java.srcDirs.contains(project(":render:engine").file("src/main/java"))) {
+            throw new GradleException("SVG MSDF tool does not share runtime SVG sources")
+        }
+    }
 }
 
 tasks.register('verifyModuleBoundaries') {
