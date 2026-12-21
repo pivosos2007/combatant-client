@@ -969,7 +969,7 @@ public class TargetESP extends Module implements WorldRenderContributions.PostEf
                     TargetCrystalGeometry.appendHaloBillboard(
                             haloMesh,
                             crystal.worldCenter(targetPos, orbitYawRad),
-                            crystal.worldAxis(targetPos, orbitYawRad, time),
+                            crystal.worldAxis(orbitYawRad, time),
                             crystal.haloAxisHalfExtent(scale, time),
                             crystal.haloCrossHalfExtent(scale, time),
                             cameraPos,

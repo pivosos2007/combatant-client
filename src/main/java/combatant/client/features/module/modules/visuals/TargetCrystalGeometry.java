@@ -147,18 +147,11 @@ final class TargetCrystalGeometry {
         Vec3 worldCenter(Vec3 targetPos, float orbitYawRad) {
             Vector3f center = new Vector3f((float) position.x, (float) position.y, (float) position.z);
             center.rotateY(orbitYawRad);
-            center.add((float) targetPos.x, (float) targetPos.y, (float) targetPos.z);
-            return new Vec3(center.x, center.y, center.z);
+            return targetPos.add(center.x, center.y, center.z);
         }
 
-        Vec3 worldAxis(Vec3 targetPos, float orbitYawRad, float renderTime) {
-            Vector3f bottom = transformVertex(new Vector3f(0.0f, 0.0f, 0.0f),
-                    orbitYawRad, targetPos, renderTime);
-            Vector3f top = transformVertex(new Vector3f(0.0f, 1.0f, 0.0f),
-                    orbitYawRad, targetPos, renderTime);
-            Vector3f axis = top.sub(bottom);
-            if (axis.lengthSquared() <= 1.0e-8f) axis.set(0.0f, 1.0f, 0.0f);
-            else axis.normalize();
+        Vec3 worldAxis(float orbitYawRad, float renderTime) {
+            Vector3f axis = transformOffset(new Vector3f(0.0f, 1.0f, 0.0f), orbitYawRad, renderTime).normalize();
             return new Vec3(axis.x, axis.y, axis.z);
         }
 
@@ -170,23 +163,21 @@ final class TargetCrystalGeometry {
             return BASE_SIZE * HALO_CROSS_FACTOR * sizeScale * visualScale * pulsation(renderTime);
         }
 
-        Vector3f transformVertex(Vector3f vertex, float orbitYawRad, Vec3 targetPos, float renderTime) {
+        private Vector3f transformOffset(Vector3f vertex, float orbitYawRad, float renderTime) {
             Vector3f transformed = new Vector3f(vertex).mul(pulsation(renderTime));
             transformed.rotateX((float) Math.toRadians(rotation.x));
             transformed.rotateY((float) Math.toRadians(rotation.y + selfRotationDeg(renderTime)));
             transformed.rotateZ((float) Math.toRadians(rotation.z));
-            transformed.add((float) position.x, (float) position.y, (float) position.z);
-            transformed.rotateY(orbitYawRad);
-            transformed.add((float) targetPos.x, (float) targetPos.y, (float) targetPos.z);
-            return transformed;
+            return transformed.rotateY(orbitYawRad);
         }
     }
 
+    // Facets and edge ribbons stay local until MeshBuilder subtracts the camera in double precision.
     private record Shape(Vector3f[] top,
                          Vector3f[] bottom,
                          Vector3f topPeak,
                          Vector3f bottomPeak,
-                         Vector3f center,
+                         Vec3 center,
                          float scale) {
     }
 
@@ -203,26 +194,22 @@ final class TargetCrystalGeometry {
         for (int i = 0; i < SIDES; i++) {
             float angle = (float) (Math.PI * 2.0 * i / SIDES);
             float localRadius = s * (0.94f + 0.08f * (float) Math.sin(angle * 3.0 + crystal.phase * TAU));
-            top[i] = crystal.transformVertex(
+            top[i] = crystal.transformOffset(
                     new Vector3f((float) Math.cos(angle) * localRadius, hPrism * 0.5f,
                             (float) Math.sin(angle) * localRadius),
-                    orbitYawRad, targetPos, time);
-            bottom[i] = crystal.transformVertex(
+                    orbitYawRad, time);
+            bottom[i] = crystal.transformOffset(
                     new Vector3f((float) Math.cos(angle) * localRadius, -hPrism * 0.5f,
                             (float) Math.sin(angle) * localRadius),
-                    orbitYawRad, targetPos, time);
+                    orbitYawRad, time);
         }
-        Vector3f topPeak = crystal.transformVertex(
+        Vector3f topPeak = crystal.transformOffset(
                 new Vector3f(0.0f, hPrism * 0.5f + hPyramid, 0.0f),
-                orbitYawRad, targetPos, time);
-        Vector3f bottomPeak = crystal.transformVertex(
+                orbitYawRad, time);
+        Vector3f bottomPeak = crystal.transformOffset(
                 new Vector3f(0.0f, -hPrism * 0.5f - hPyramid * 0.86f, 0.0f),
-                orbitYawRad, targetPos, time);
-        Vector3f center = new Vector3f((float) crystal.position.x, (float) crystal.position.y,
-                (float) crystal.position.z);
-        center.rotateY(orbitYawRad);
-        center.add((float) targetPos.x, (float) targetPos.y, (float) targetPos.z);
-        return new Shape(top, bottom, topPeak, bottomPeak, center, s);
+                orbitYawRad, time);
+        return new Shape(top, bottom, topPeak, bottomPeak, crystal.worldCenter(targetPos, orbitYawRad), s);
     }
 
     static void appendMaterialGeometry(MeshBuilder mesh,
@@ -268,7 +255,7 @@ final class TargetCrystalGeometry {
     }
 
     private static void appendFacetTriangle(MeshBuilder mesh,
-                                            Vector3f center,
+                                            Vec3 center,
                                             Vector3f a, float au, float av,
                                             Vector3f b, float bu, float bv,
                                             Vector3f c, float cu, float cv,
@@ -288,9 +275,9 @@ final class TargetCrystalGeometry {
         float nz = abx * acy - aby * acx;
         float n2 = nx * nx + ny * ny + nz * nz;
         if (n2 <= 1.0e-8f) return;
-        float mx = (a.x + b.x + c.x) / 3.0f - center.x;
-        float my = (a.y + b.y + c.y) / 3.0f - center.y;
-        float mz = (a.z + b.z + c.z) / 3.0f - center.z;
+        float mx = (a.x + b.x + c.x) / 3.0f;
+        float my = (a.y + b.y + c.y) / 3.0f;
+        float mz = (a.z + b.z + c.z) / 3.0f;
         if (nx * mx + ny * my + nz * mz < 0.0f) {
             Vector3f swapVertex = b;
             b = c;
@@ -310,16 +297,17 @@ final class TargetCrystalGeometry {
         ny *= invLen;
         nz *= invLen;
         float facetPhase = fraction(phase + crystalIndex * 0.173f + facetIndex * 0.071f);
-        int ia = addMaterialVertex(mesh, a, au, av, argb, time, hit, nx, ny, nz,
+        int ia = addMaterialVertex(mesh, center, a, au, av, argb, time, hit, nx, ny, nz,
                 facetPhase + faceKind, finish, finishIntensity);
-        int ib = addMaterialVertex(mesh, b, bu, bv, argb, time, hit, nx, ny, nz,
+        int ib = addMaterialVertex(mesh, center, b, bu, bv, argb, time, hit, nx, ny, nz,
                 facetPhase + faceKind, finish, finishIntensity);
-        int ic = addMaterialVertex(mesh, c, cu, cv, argb, time, hit, nx, ny, nz,
+        int ic = addMaterialVertex(mesh, center, c, cu, cv, argb, time, hit, nx, ny, nz,
                 facetPhase + faceKind, finish, finishIntensity);
         mesh.triangle(ia, ib, ic);
     }
 
     private static int addMaterialVertex(MeshBuilder mesh,
+                                         Vec3 center,
                                          Vector3f position,
                                          float u,
                                          float v,
@@ -332,7 +320,7 @@ final class TargetCrystalGeometry {
                                          float facetPhaseAndKind,
                                          Finish finish,
                                          float finishIntensity) {
-        mesh.vec3(position.x, position.y, position.z)
+        mesh.vec3(center.x + position.x, center.y + position.y, center.z + position.z)
                 .vec2(u, v)
                 .colorArgb(argb)
                 .vec4(time, finish.id, hit, finishIntensity)
@@ -383,9 +371,9 @@ final class TargetCrystalGeometry {
         Vector3f tangent = new Vector3f(end).sub(start);
         Vector3f midpoint = new Vector3f(start).add(end).mul(0.5f);
         Vector3f view = new Vector3f(
-                (float) (cameraPos.x - midpoint.x),
-                (float) (cameraPos.y - midpoint.y),
-                (float) (cameraPos.z - midpoint.z)
+                (float) (cameraPos.x - shape.center.x - midpoint.x),
+                (float) (cameraPos.y - shape.center.y - midpoint.y),
+                (float) (cameraPos.z - shape.center.z - midpoint.z)
         );
         float distance = view.length();
         if (distance < 1.0e-5f || !Float.isFinite(distance)) {
@@ -403,43 +391,22 @@ final class TargetCrystalGeometry {
         side.normalize();
         float halfWidth = edgeHalfWidth(shape.scale, distance);
         Vector3f offset = new Vector3f(side).mul(halfWidth);
-        Vector3f radial = new Vector3f(midpoint).sub(shape.center);
+        Vector3f radial = midpoint;
         if (radial.lengthSquared() < 1.0e-10f) radial.set(0.0f, 1.0f, 0.0f);
         else radial.normalize();
         Vector3f a0 = new Vector3f(start).sub(offset);
         Vector3f a1 = new Vector3f(start).add(offset);
         Vector3f b1 = new Vector3f(end).add(offset);
         Vector3f b0 = new Vector3f(end).sub(offset);
-        int i0 = addEdgeVertex(mesh, a0, 0.0f, 0.0f, argb, time, hit,
+        int i0 = addMaterialVertex(mesh, shape.center, a0, 0.0f, 0.0f, argb, time, hit,
                 radial.x, radial.y, radial.z, phase, finish, finishIntensity);
-        int i1 = addEdgeVertex(mesh, a1, 0.0f, 1.0f, argb, time, hit,
+        int i1 = addMaterialVertex(mesh, shape.center, a1, 0.0f, 1.0f, argb, time, hit,
                 radial.x, radial.y, radial.z, phase, finish, finishIntensity);
-        int i2 = addEdgeVertex(mesh, b1, 1.0f, 1.0f, argb, time, hit,
+        int i2 = addMaterialVertex(mesh, shape.center, b1, 1.0f, 1.0f, argb, time, hit,
                 radial.x, radial.y, radial.z, phase, finish, finishIntensity);
-        int i3 = addEdgeVertex(mesh, b0, 1.0f, 0.0f, argb, time, hit,
+        int i3 = addMaterialVertex(mesh, shape.center, b0, 1.0f, 0.0f, argb, time, hit,
                 radial.x, radial.y, radial.z, phase, finish, finishIntensity);
         mesh.quad(i0, i1, i2, i3);
-    }
-
-    private static int addEdgeVertex(MeshBuilder mesh,
-                                     Vector3f position,
-                                     float u,
-                                     float v,
-                                     int argb,
-                                     float time,
-                                     float hit,
-                                     float nx,
-                                     float ny,
-                                     float nz,
-                                     float phase,
-                                     Finish finish,
-                                     float finishIntensity) {
-        mesh.vec3(position.x, position.y, position.z)
-                .vec2(u, v)
-                .colorArgb(argb)
-                .vec4(time, finish.id, hit, finishIntensity)
-                .vec4(nx, ny, nz, phase);
-        return mesh.next();
     }
 
     static void appendHaloBillboard(MeshBuilder mesh,

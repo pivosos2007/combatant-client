@@ -259,7 +259,7 @@ final class TargetCrystalGeometryTest {
         var crystal = instances(9, 0.6f, 1.8f).getFirst();
         Vec3 cameraPos = new Vec3(2.0, 2.0, -5.0);
         Vec3 center = crystal.worldCenter(Vec3.ZERO, 0.4f);
-        Vec3 axis = crystal.worldAxis(Vec3.ZERO, 0.4f, 0.5f);
+        Vec3 axis = crystal.worldAxis(0.4f, 0.5f);
         float axisExtent = crystal.haloAxisHalfExtent(1.0f, 0.5f);
         float crossExtent = crystal.haloCrossHalfExtent(1.0f, 0.5f);
         assertTrue(axisExtent > crossExtent);
@@ -332,6 +332,43 @@ final class TargetCrystalGeometryTest {
                     assertEquals((byte) 0x33, vertices.get(22));
                 }
             }
+        }
+    }
+
+    @Test
+    void crystalFacesAndEdgeRibbonsKeepTheirShapeNearTheWorldBorder() {
+        var crystal = instances(1, 0.6f, 1.8f).getFirst();
+        Vec3 far = new Vec3(29_000_000.0, 64.0, -29_000_000.0);
+        for (boolean edges : new boolean[]{false, true}) {
+            float[] local = crystalPositions(crystal, Vec3.ZERO, edges);
+            float[] remote = crystalPositions(crystal, far, edges);
+            assertArrayEquals(local, remote, 1.0e-5f, edges ? "edge ribbons" : "facets");
+        }
+        Vec3 center = crystal.worldCenter(Vec3.ZERO, 0.4f);
+        assertEquals(0.0, center.distanceTo(crystal.worldCenter(far, 0.4f).subtract(far)), 1.0e-6);
+    }
+
+    private static float[] crystalPositions(TargetCrystalGeometry.Instance crystal, Vec3 target, boolean edges) {
+        try (MeshBuilder mesh = new MeshBuilder(CombatantVertexFormats.POS3_TEXTURE_COLOR_PARAMS2,
+                PrimitiveTopology.TRIANGLES)) {
+            Vec3 camera = target.add(2.0, 1.5, -4.0);
+            mesh.beginWorld(camera);
+            if (edges) {
+                TargetCrystalGeometry.appendEdgeRibbons(mesh, target, crystal, 0.4f, 1.25f, 1.0f,
+                        camera, 0xFF44AAEE, 0.0f, TargetCrystalGeometry.Finish.FRESNEL, 1.0f);
+            } else {
+                TargetCrystalGeometry.appendMaterialGeometry(mesh, target, crystal, 0.4f,
+                        0xFF44AAEE, 1.25f, 0, 0.0f, 1.0f, TargetCrystalGeometry.Finish.FRESNEL, 1.0f);
+            }
+            mesh.end();
+            assertEquals(edges ? TargetCrystalGeometry.EDGE_VERTICES_PER_CRYSTAL
+                    : TargetCrystalGeometry.VERTICES_PER_CRYSTAL, mesh.getVertexCount());
+            ByteBuffer vertices = mesh.vertexBufferView();
+            float[] positions = new float[mesh.getVertexCount() * 3];
+            for (int i = 0; i < positions.length; i++) {
+                positions[i] = vertices.getFloat(i / 3 * mesh.getVertexStride() + i % 3 * Float.BYTES);
+            }
+            return positions;
         }
     }
 
