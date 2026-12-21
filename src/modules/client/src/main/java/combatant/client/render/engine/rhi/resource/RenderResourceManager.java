@@ -34,7 +34,8 @@ public final class RenderResourceManager implements AutoCloseable {
     private final ResourceLeakTracker leakTracker = new ResourceLeakTracker();
     private final FrameResourceRetirementQueue retirementQueue = new FrameResourceRetirementQueue();
     private final FramebufferPool framebufferPool = new FramebufferPool(leakTracker, retirementQueue);
-    private final MsaaFramebufferPool msaaFramebufferPool = new MsaaFramebufferPool(leakTracker, retirementQueue);
+    private final MsaaFramebufferPool<MsaaFramebuffer> msaaFramebufferPool =
+            new MsaaFramebufferPool<>(leakTracker, retirementQueue, MsaaFramebuffer::new);
     private final TexturePool texturePool = new TexturePool(leakTracker, retirementQueue);
     private final FrameGraphPhysicalResourcePool frameGraphResources = new FrameGraphPhysicalResourcePool(retirementQueue);
     private final SamplerCache samplerCache = new SamplerCache();
@@ -314,7 +315,7 @@ public final class RenderResourceManager implements AutoCloseable {
     /**
      * @return borrowed multisample pool sharing the frame retirement lifecycle
      */
-    public MsaaFramebufferPool msaaFramebuffers() {
+    public MsaaFramebufferPool<MsaaFramebuffer> msaaFramebuffers() {
         return msaaFramebufferPool;
     }
 

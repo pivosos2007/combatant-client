@@ -28,7 +28,7 @@ public record FrameGraphPassContract(RenderPhase phase,
                                      String label,
                                      FrameGraphExecutionDomain executionDomain,
                                      List<FrameGraphResourceUse> resources,
-                                     boolean sideEffect) {
+                                     boolean sideEffect) implements FrameGraphPassResources {
     /**
      * @throws IllegalArgumentException if the label is blank or a key is declared more than once
      * @throws NullPointerException if resources contains null

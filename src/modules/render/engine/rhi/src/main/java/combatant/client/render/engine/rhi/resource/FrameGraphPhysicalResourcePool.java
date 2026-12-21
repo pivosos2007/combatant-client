@@ -7,23 +7,10 @@
 package combatant.client.render.engine.rhi.resource;
 
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.renderpearl.api.textures.GpuTexture;
-import com.mojang.renderpearl.api.textures.GpuTextureView;
-import combatant.client.render.engine.framegraph.FrameGraphBufferDescriptor;
 import combatant.client.render.engine.framegraph.FrameGraphPhysicalPlan;
 import combatant.client.render.engine.framegraph.FrameGraphPhysicalResourceDescriptor;
 import combatant.client.render.engine.framegraph.FrameGraphResourceKey;
 import combatant.client.render.engine.framegraph.FrameGraphResourceLifetime;
-import combatant.client.render.engine.framegraph.FrameGraphTextureDescriptor;
-import combatant.client.render.engine.framegraph.FrameGraphVolumeDescriptor;
-import combatant.client.render.engine.rhi.CombatantRhi;
-import combatant.client.render.engine.rhi.shader.RhiStorageBuffer;
-import combatant.client.render.engine.rhi.shader.RhiStorageImage;
-import combatant.client.render.engine.rhi.shader.RhiStorageVolume;
-import combatant.client.render.engine.rhi.shader.RhiTextureUsage;
-import combatant.client.render.engine.rhi.shader.StorageBufferDescriptor;
-import combatant.client.render.engine.rhi.shader.StorageImageDescriptor;
-import combatant.client.render.engine.rhi.shader.StorageVolumeDescriptor;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -46,9 +33,11 @@ import java.util.Set;
  *
  * <p>Use from the owning render thread; only materialization checks the thread explicitly.
  * Synchronization of the maps does not grant cross-thread GPU access or protect handles
- * after they are returned. The supplied RHI and current RenderSystem device must refer
- * to the same backend lifetime; scope ownership compares the RHI object identity, not
- * native device generation.
+ * after they are returned. The supplied allocator and any RenderSystem device it uses must
+ * refer to the same backend lifetime; scope ownership compares the allocator object identity,
+ * not native device generation. Concrete GPU-object creation is delegated through
+ * {@link FrameGraphPhysicalResourceAllocator}, keeping planning and reuse independent from
+ * concrete pipelines or framebuffer classes.
  */
 public final class FrameGraphPhysicalResourcePool implements AutoCloseable {
     private final FrameResourceRetirementQueue retirementQueue;
@@ -80,26 +69,27 @@ public final class FrameGraphPhysicalResourcePool implements AutoCloseable {
      * contents. Persistent allocations use the first logical key in their allocation
      * plan; the compiler must provide the intended one-key persistent mapping and
      * nonoverlapping transient alias intervals. Release a scope on its owning backend
-     * before using another RHI identity.
+     * before using another allocator identity.
      *
      * @param scopeToken non-null graph identity, compared by reference
      * @param plan the non-null compiled physical plan
-     * @param rhi the non-null active backend
+     * @param backend non-null active allocator whose identity represents the backend lifetime
      * @throws IllegalArgumentException if an argument is null, an allocation descriptor is
      *         unsupported, or the plan contains duplicate allocation IDs or logical keys
-     * @throws IllegalStateException if the scope belongs to another RHI or allocation fails with that exception
+     * @throws IllegalStateException if the scope belongs to another backend or allocation fails with that exception
      */
-    public synchronized void materialize(Object scopeToken, FrameGraphPhysicalPlan plan, CombatantRhi rhi) {
+    public synchronized void materialize(Object scopeToken, FrameGraphPhysicalPlan plan,
+                                         FrameGraphPhysicalResourceAllocator backend) {
         if (scopeToken == null) throw new IllegalArgumentException("scopeToken");
         if (plan == null) throw new IllegalArgumentException("plan");
-        if (rhi == null) throw new IllegalArgumentException("rhi");
+        if (backend == null) throw new IllegalArgumentException("backend");
         assertRenderThread.run();
         Scope previous = scopes.get(scopeToken);
-        if (previous != null && previous.owner != rhi) {
-            throw new IllegalStateException("Frame-graph scope belongs to another RHI");
+        if (previous != null && previous.owner != backend) {
+            throw new IllegalStateException("Frame-graph scope belongs to another backend");
         }
         Scope next = new Scope();
-        next.owner = rhi;
+        next.owner = backend;
         next.plan = plan;
         HashSet<Entry> retained = new HashSet<>();
         HashSet<Integer> allocationIds = new HashSet<>();
@@ -116,14 +106,14 @@ public final class FrameGraphPhysicalResourcePool implements AutoCloseable {
                     FrameGraphResourceKey logical = allocation.logicalResources().getFirst();
                     entry = previous == null ? null : previous.persistent.get(logical);
                     if (!compatible(entry, allocation.descriptor())) {
-                        entry = create(allocation, rhi);
+                        entry = create(allocation, backend);
                         created.add(entry);
                     }
                     next.persistent.put(logical, entry);
                 } else {
                     entry = previous == null ? null : previous.transientAllocations.get(allocation.allocationId());
                     if (!compatible(entry, allocation.descriptor())) {
-                        entry = create(allocation, rhi);
+                        entry = create(allocation, backend);
                         created.add(entry);
                     }
                     next.transientAllocations.put(allocation.allocationId(), entry);
@@ -272,64 +262,20 @@ public final class FrameGraphPhysicalResourcePool implements AutoCloseable {
     }
 
     /**
-     * Creates one owned allocation using the selected descriptor kind. Ordinary
-     * textures obtain a view from the current RenderSystem device; storage resources
-     * are created through the supplied RHI, preserving the buffer upload policy.
-     * Both must refer to the same backend. Descriptor compatibility is not a device
-     * feature or native sample-count check.
-     * No initial logical content validity is established here.
+     * Creates one owned allocation through the backend-neutral allocator. Planning, reuse keys,
+     * scope publication and retirement remain owned by this pool; concrete device objects are
+     * created at the allocation boundary. No initial logical content validity is established here.
      */
-    private Entry create(FrameGraphPhysicalPlan.PhysicalAllocationPlan allocation, CombatantRhi rhi) {
+    private Entry create(FrameGraphPhysicalPlan.PhysicalAllocationPlan allocation,
+                         FrameGraphPhysicalResourceAllocator backend) {
         String label = "combatant-framegraph-" + allocation.allocationId() + "-"
                 + allocation.logicalResources().getFirst().name().replace('.', '-');
-        FrameGraphPhysicalResourceDescriptor descriptor = allocation.descriptor();
-        if (descriptor instanceof FrameGraphTextureDescriptor texture) {
-            if (texture.storage()) {
-                RhiStorageImage image = rhi.advancedShaders().createStorageImage(new StorageImageDescriptor(
-                        label, texture.width(), texture.height(), texture.format(), texture.storageAccess(),
-                        texture.sampled(), texture.renderAttachment(), texture.mipLevels()));
-                try {
-                    return new Entry(new FrameGraphPhysicalResource(allocation.allocationId(), descriptor,
-                            image.view(), image, null, null, image));
-                } catch (RuntimeException | Error failure) {
-                    retirementQueue.retire(image);
-                    throw failure;
-                }
-            }
-            int nativeUsage = texture.usage() & ~RhiTextureUsage.STORAGE_IMAGE;
-            GpuTexture gpuTexture = texture.samples() > 1
-                    ? rhi.msaa().createTexture(label, nativeUsage, texture.format(), texture.width(), texture.height(), texture.samples())
-                    : RenderSystem.getDevice().createTexture(label, nativeUsage, texture.format(),
-                            texture.width(), texture.height(), 1, texture.mipLevels());
-            GpuTextureView view = null;
-            try {
-                view = RenderSystem.getDevice().createTextureView(gpuTexture);
-                OwnedTexture owned = new OwnedTexture(gpuTexture, view);
-                return new Entry(new FrameGraphPhysicalResource(allocation.allocationId(), descriptor,
-                        view, null, null, null, owned));
-            } catch (RuntimeException | Error t) {
-                // Keep both handles owned until queued initialization work has completed.
-                retirementQueue.retire(new OwnedTexture(gpuTexture, view));
-                throw t;
-            }
+        FrameGraphPhysicalResource resource = backend.allocate(
+                allocation.allocationId(), allocation.descriptor(), label, retirementQueue);
+        if (resource == null) {
+            throw new IllegalStateException("Frame-graph allocator returned null for " + label);
         }
-        if (descriptor instanceof FrameGraphVolumeDescriptor volumeDescriptor) {
-            StorageVolumeDescriptor volume = volumeDescriptor.volume();
-            RhiStorageVolume created = rhi.advancedShaders().createStorageVolume(new StorageVolumeDescriptor(
-                    label, volume.width(), volume.height(), volume.depth(), volume.format(), volume.access(),
-                    volume.usage(), volume.mipLevels()));
-            return new Entry(new FrameGraphPhysicalResource(allocation.allocationId(), descriptor,
-                    null, null, null, created, created));
-        }
-        if (descriptor instanceof FrameGraphBufferDescriptor bufferDescriptor) {
-            StorageBufferDescriptor buffer = bufferDescriptor.buffer();
-            RhiStorageBuffer created = rhi.advancedShaders().createStorageBuffer(new StorageBufferDescriptor(
-                    label, buffer.elementLayout(), buffer.elementCapacity(), buffer.access(),
-                    buffer.indirectSource(), buffer.gpuOwned(), buffer.staticUpload(), buffer.appendOnly()));
-            return new Entry(new FrameGraphPhysicalResource(allocation.allocationId(), descriptor,
-                    null, null, created, null, created));
-        }
-        throw new IllegalArgumentException("Unsupported frame-graph physical descriptor: " + descriptor.getClass().getName());
+        return new Entry(resource);
     }
 
     /**
@@ -372,7 +318,7 @@ public final class FrameGraphPhysicalResourcePool implements AutoCloseable {
      * Maps physical ownership and per-logical-key validity for one graph identity.
      */
     private static final class Scope {
-        CombatantRhi owner;
+        FrameGraphPhysicalResourceAllocator owner;
         FrameGraphPhysicalPlan plan = FrameGraphPhysicalPlan.EMPTY;
         Map<Integer, Entry> transientAllocations = new HashMap<>();
         Map<FrameGraphResourceKey, Entry> persistent = new HashMap<>();
@@ -382,32 +328,5 @@ public final class FrameGraphPhysicalResourcePool implements AutoCloseable {
 
     /** Owns one physical resource; all keys bound to this entry share its lifetime. */
     private record Entry(FrameGraphPhysicalResource resource) {
-    }
-
-    /**
-     * Owns an ordinary texture and its optional view. Attempts both closes in view-first
-     * order, preserving both distinct failures and giving an {@link Error} precedence.
-     */
-    private record OwnedTexture(GpuTexture texture, GpuTextureView view) implements AutoCloseable {
-        @Override
-        public void close() {
-            if (view != null) {
-                try {
-                    view.close();
-                } catch (RuntimeException | Error failure) {
-                    try {
-                        texture.close();
-                    } catch (RuntimeException | Error closeFailure) {
-                        if (closeFailure instanceof Error && !(failure instanceof Error)) {
-                            closeFailure.addSuppressed(failure);
-                            throw closeFailure;
-                        }
-                        if (failure != closeFailure) failure.addSuppressed(closeFailure);
-                    }
-                    throw failure;
-                }
-            }
-            texture.close();
-        }
     }
 }

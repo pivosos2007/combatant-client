@@ -17,6 +17,8 @@ import combatant.client.render.engine.framegraph.FrameGraphPassContract;
 import combatant.client.render.engine.framegraph.FrameGraphPhysicalPlan;
 import combatant.client.render.engine.framegraph.FrameGraphResourceKey;
 import combatant.client.render.engine.rhi.CombatantRhi;
+import combatant.client.render.engine.rhi.resource.FrameGraphPhysicalResourceAllocator;
+import combatant.client.render.engine.rhi.resource.RhiFrameGraphPhysicalResourceAllocator;
 import combatant.client.render.engine.rhi.shader.RhiResourceBarrier;
 import combatant.client.render.engine.rhi.shader.RhiStorageBuffer;
 import combatant.client.render.engine.rhi.shader.RhiStorageImage;
@@ -51,6 +53,7 @@ public final class DeferredPassGraph {
     private FrameGraphPhysicalPlan physicalPlan = FrameGraphPhysicalPlan.EMPTY;
     private DeferredFrameGraphResourcePlanner.Layout physicalLayout;
     private CombatantRhi physicalOwner;
+    private FrameGraphPhysicalResourceAllocator physicalAllocator;
     private long physicalFrameId = Long.MIN_VALUE;
     private long compileGeneration;
     private long physicalCompileGeneration = Long.MIN_VALUE;
@@ -70,6 +73,7 @@ public final class DeferredPassGraph {
     public synchronized void releasePhysicalResources(CombatantRhi owner) {
         CombatantRhi resolved = physicalOwner != null ? physicalOwner : owner;
         physicalOwner = null;
+        physicalAllocator = null;
         physicalPlan = FrameGraphPhysicalPlan.EMPTY;
         physicalLayout = null;
         physicalFrameId = Long.MIN_VALUE;
@@ -296,7 +300,8 @@ public final class DeferredPassGraph {
         boolean scopeMissing = !rhi.resources().frameGraphResources().hasScope(this);
         if (rebuild || scopeMissing) {
             if (scopeMissing && !rebuild) context.resources().detachFrameGraph();
-            rhi.resources().frameGraphResources().materialize(this, physicalPlan, rhi);
+            if (physicalAllocator == null) physicalAllocator = new RhiFrameGraphPhysicalResourceAllocator(rhi);
+            rhi.resources().frameGraphResources().materialize(this, physicalPlan, physicalAllocator);
         }
         context.resources().attachFrameGraph(this, rhi, physicalPlan);
     }

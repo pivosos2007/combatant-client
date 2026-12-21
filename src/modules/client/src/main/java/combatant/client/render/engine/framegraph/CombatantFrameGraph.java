@@ -12,7 +12,9 @@ import combatant.client.render.engine.core.RenderPhase;
 import combatant.client.render.engine.core.RenderPhaseScope;
 import combatant.client.render.engine.rhi.CombatantRhi;
 import combatant.client.render.engine.rhi.resource.FrameGraphPhysicalResource;
+import combatant.client.render.engine.rhi.resource.FrameGraphPhysicalResourceAllocator;
 import combatant.client.render.engine.rhi.resource.FrameGraphPhysicalResourcePool;
+import combatant.client.render.engine.rhi.resource.RhiFrameGraphPhysicalResourceAllocator;
 import combatant.client.render.engine.rhi.shader.RhiResourceBarrier;
 import combatant.client.render.engine.rhi.shader.RhiStorageBuffer;
 import combatant.client.render.engine.rhi.shader.RhiStorageImage;
@@ -48,6 +50,7 @@ public final class CombatantFrameGraph implements AutoCloseable {
     private final PassScheduler scheduler = new PassScheduler();
     private final FrameGraphResourceRegistry resources = new FrameGraphResourceRegistry();
     private CombatantRhi physicalOwner;
+    private FrameGraphPhysicalResourceAllocator physicalAllocator;
 
     public void add(RenderPhase phase, Consumer<RenderFrameContext> handler) {
         add(phase, phase == null ? "unnamed" : phase.name().toLowerCase(), handler);
@@ -141,11 +144,13 @@ public final class CombatantFrameGraph implements AutoCloseable {
                 // The previous backend may already have completed teardown.
             }
             physicalOwner = null;
+            physicalAllocator = null;
         }
         FrameGraphPhysicalResourcePool physicalPool = rhi.resources().frameGraphResources();
         boolean physicalPlanning = !compiled.physicalPlan().physicalAllocations().isEmpty();
         if (physicalPlanning) {
-            physicalPool.materialize(this, compiled.physicalPlan(), rhi);
+            if (physicalAllocator == null) physicalAllocator = new RhiFrameGraphPhysicalResourceAllocator(rhi);
+            physicalPool.materialize(this, compiled.physicalPlan(), physicalAllocator);
             physicalOwner = rhi;
         }
 
@@ -323,6 +328,7 @@ public final class CombatantFrameGraph implements AutoCloseable {
     private void releasePhysicalResources() {
         CombatantRhi owner = physicalOwner;
         physicalOwner = null;
+        physicalAllocator = null;
         if (owner == null) return;
         try {
             owner.resources().frameGraphResources().releaseScope(this);
