@@ -7,17 +7,9 @@
 
 package combatant.client.render.engine.prewarm;
 
-import combatant.client.config.values.PickerMode;
-
 import com.mojang.blaze3d.systems.RenderSystem;
-import combatant.client.addon.ClickGuiSectionManager;
 import combatant.client.events.Events;
 import combatant.client.events.impl.RenderPrewarmCollectEvent;
-import combatant.client.features.gui.clickgui.ClickGuiRenderer;
-import combatant.client.features.gui.clickgui.picker.PickerCatalogFactory;
-import combatant.client.features.gui.clickgui.picker.PickerEntryData;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
-import combatant.client.features.gui.hud.script.HudScriptLayouts;
 import combatant.client.render.engine.pipeline.ui.UiGlassVisualPipelines;
 import combatant.client.render.engine.renderer.ui.ItemBatchRenderer;
 import combatant.client.render.engine.renderer.ui.UiPbrTextureSets;
@@ -38,16 +30,12 @@ import java.util.List;
 import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.Identifier;
+import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.world.item.ItemStack;
 
 public enum RenderPrewarmManager {
     ;
 
-    private static final PickerMode[] ITEM_ATLAS_WARM_MODES = {
-            PickerMode.ITEMS,
-            PickerMode.BLOCKS
-    };
-    private static final int[] ITEM_ATLAS_WARM_LIMITS = {64, 32};
     private static final int ITEM_ATLAS_ITEMS_PER_TICK = Math.max(1,
             Integer.getInteger("combatant.render.prewarm.itemsPerTick", 1));
     private static final int SVG_MSDF_PER_TICK = Math.max(1,
@@ -81,15 +69,14 @@ public enum RenderPrewarmManager {
 
         long startedNs = System.nanoTime();
 
-        UiScriptStats uiScripts;
+        RenderPrewarmContributors.CpuStats cpuStats;
         if (gpuLifecycleReady) {
-            ClickGuiSectionManager.prewarm();
-            uiScripts = prewarmUiScripts();
+            cpuStats = prewarmCpuPhase();
             cpuPrewarmPending = false;
         } else {
-            // Defer section/script warmup until after startup resource reload + title screen.
+            // Defer registered CPU warmup until after startup resource reload and the client lifecycle barrier.
             cpuPrewarmPending = true;
-            uiScripts = new UiScriptStats(0, 0, 0);
+            cpuStats = RenderPrewarmContributors.CpuStats.ZERO;
         }
 
         // Registry-backed picker catalogs are not safe during Fabric's client entrypoint: 26.2
@@ -103,7 +90,7 @@ public enum RenderPrewarmManager {
         double elapsedMs = (System.nanoTime() - startedNs) / 1_000_000.0;
         DebugLog.renderThread("[Combatant][Prewarm] %s: cpu phase (%s); ui-scripts=%d changed, %d cached, %d errors; gpu=%s; deferred picker+item warmup armed (%.2f ms)",
                 reason, gpuLifecycleReady ? "immediate" : "deferred",
-                uiScripts.changed(), uiScripts.cached(), uiScripts.errors(),
+                cpuStats.changed(), cpuStats.cached(), cpuStats.errors(),
                 gpuLifecycleReady ? "ready" : "waiting-for-client-started", elapsedMs);
     }
 
@@ -154,10 +141,8 @@ public enum RenderPrewarmManager {
     private static void runReadyWarmup() {
         if (!warmupBarrierReady()) return;
 
-        if (pickerCatalogPending) {
-            if (PickerCatalogFactory.prewarmAsync()) {
-                pickerCatalogPending = false;
-            }
+        if (pickerCatalogPending && RenderPrewarmContributors.prepareCatalogWarmup()) {
+            pickerCatalogPending = false;
         }
 
         runPendingGpuPrewarm();
@@ -227,17 +212,21 @@ public enum RenderPrewarmManager {
             }
         }
 
-        if (atlasPopulationFailed || atlasWarmModeIndex >= ITEM_ATLAS_WARM_MODES.length) return;
+        if (atlasPopulationFailed) return;
+        int catalogCount = RenderPrewarmContributors.catalogCount();
+        if (catalogCount <= 0 || atlasWarmModeIndex >= catalogCount) return;
 
         if (atlasWarmStacks.isEmpty()) {
-            PickerMode mode = ITEM_ATLAS_WARM_MODES[atlasWarmModeIndex];
-            List<PickerEntryData> entries = PickerCatalogFactory.completedEntries(mode);
+            int declaredLimit = RenderPrewarmContributors.catalogItemLimit(atlasWarmModeIndex);
+            if (declaredLimit < 0) return;
+            List<ItemStack> entries = RenderPrewarmContributors.completedCatalogItems(
+                    atlasWarmModeIndex, declaredLimit);
             if (entries == null) return;
 
-            int limit = Math.min(ITEM_ATLAS_WARM_LIMITS[atlasWarmModeIndex], entries.size());
+            int limit = Math.max(0, Math.min(declaredLimit, entries.size()));
             ArrayList<ItemStack> stacks = new ArrayList<>(limit);
             for (int i = 0; i < entries.size() && stacks.size() < limit; i++) {
-                ItemStack stack = entries.get(i).stack();
+                ItemStack stack = entries.get(i);
                 if (stack != null && !stack.isEmpty()) stacks.add(stack);
             }
             atlasWarmStacks = List.copyOf(stacks);
@@ -267,7 +256,7 @@ public enum RenderPrewarmManager {
 
     /** Resource/language reload invalidates labels and model-backed atlas contents. */
     public static void invalidateDeferred() {
-        PickerCatalogFactory.invalidateAsyncCaches();
+        RenderPrewarmContributors.invalidateCatalogWarmup();
         pickerCatalogPending = true;
         LayoutRender2D.invalidateTextCaches();
         if (gpuLifecycleReady && RenderSystem.isOnRenderThread()) {
@@ -291,22 +280,16 @@ public enum RenderPrewarmManager {
         atlasWarmStacks = List.of();
     }
 
-    private static UiScriptStats prewarmUiScripts() {
+    private static RenderPrewarmContributors.CpuStats prewarmCpuPhase() {
         Minecraft mc = Minecraft.getInstance();
-        if (mc == null || mc.getResourceManager() == null) {
-            return new UiScriptStats(0, 0, 0);
-        }
-        var stats = HudScriptLayouts.prewarmRegistered(mc.getResourceManager());
-        return new UiScriptStats(stats.changed(), stats.unchanged(), stats.errors());
-    }
-
-    private record UiScriptStats(int changed, int cached, int errors) {
+        ResourceManager resources = mc == null ? null : mc.getResourceManager();
+        return RenderPrewarmContributors.runCpuWarmups(resources);
     }
 
     interface SliceExecutor {
         void prewarmCpu();
         void prewarmFonts(Set<FontInfo> fonts, Set<Enum<?>> fontAssets);
-        void prewarmClickGuiUiObjects();
+        void prewarmUiObjects();
         void prewarmSvg(Identifier id);
         void prewarmGlassShader(Identifier shader);
         void prewarmPbrMaterial(UiSurfaceMaterialSpec.Mode mode);
@@ -315,8 +298,7 @@ public enum RenderPrewarmManager {
     private static final SliceExecutor LIVE_EXECUTOR = new SliceExecutor() {
         @Override
         public void prewarmCpu() {
-            ClickGuiSectionManager.prewarm();
-            prewarmUiScripts();
+            prewarmCpuPhase();
         }
 
         @Override
@@ -327,12 +309,8 @@ public enum RenderPrewarmManager {
         }
 
         @Override
-        public void prewarmClickGuiUiObjects() {
-            try {
-                ClickGuiRenderer.prewarmUiObjects();
-            } catch (RuntimeException failure) {
-                DebugLog.warnOnce("prewarm-clickgui-ui", "Failed to prewarm ClickGUI UI objects", failure);
-            }
+        public void prewarmUiObjects() {
+            RenderPrewarmContributors.runUiWarmups();
         }
 
         @Override
@@ -375,7 +353,7 @@ public enum RenderPrewarmManager {
         private boolean fontsPending;
         private Set<FontInfo> fonts = Set.of();
         private Set<Enum<?>> fontAssets = Set.of();
-        private boolean clickGuiPending;
+        private boolean uiObjectsPending;
         private final Deque<Identifier> svgQueue = new ArrayDeque<>();
         private final Deque<Identifier> glassQueue = new ArrayDeque<>();
         private final Deque<UiSurfaceMaterialSpec.Mode> pbrQueue = new ArrayDeque<>();
@@ -387,7 +365,7 @@ public enum RenderPrewarmManager {
         void enqueueFull(boolean cpu,
                          Collection<FontInfo> fonts,
                          Collection<Enum<?>> fontAssets,
-                         boolean clickGui,
+                         boolean uiObjects,
                          Collection<Identifier> svgs,
                          Collection<Identifier> glassShaders,
                          Collection<UiSurfaceMaterialSpec.Mode> pbrMaterials) {
@@ -396,7 +374,7 @@ public enum RenderPrewarmManager {
             this.fonts = fonts == null || fonts.isEmpty() ? Set.of() : Set.copyOf(new LinkedHashSet<>(fonts));
             this.fontAssets = fontAssets == null || fontAssets.isEmpty() ? Set.of() : Set.copyOf(new LinkedHashSet<>(fontAssets));
             this.fontsPending = !this.fonts.isEmpty() || !this.fontAssets.isEmpty();
-            this.clickGuiPending = clickGui;
+            this.uiObjectsPending = uiObjects;
             if (svgs != null) this.svgQueue.addAll(svgs);
             enqueueMaterials(glassShaders, pbrMaterials);
         }
@@ -416,7 +394,7 @@ public enum RenderPrewarmManager {
         }
 
         boolean hasWork() {
-            return cpuPending || fontsPending || clickGuiPending
+            return cpuPending || fontsPending || uiObjectsPending
                     || !svgQueue.isEmpty() || !glassQueue.isEmpty() || !pbrQueue.isEmpty();
         }
 
@@ -435,9 +413,9 @@ public enum RenderPrewarmManager {
                 executor.prewarmFonts(f, fa);
                 return true;
             }
-            if (clickGuiPending) {
-                clickGuiPending = false;
-                executor.prewarmClickGuiUiObjects();
+            if (uiObjectsPending) {
+                uiObjectsPending = false;
+                executor.prewarmUiObjects();
                 return true;
             }
             if (!svgQueue.isEmpty()) {
@@ -462,7 +440,7 @@ public enum RenderPrewarmManager {
             fontsPending = false;
             fonts = Set.of();
             fontAssets = Set.of();
-            clickGuiPending = false;
+            uiObjectsPending = false;
             svgQueue.clear();
             glassQueue.clear();
             pbrQueue.clear();
