@@ -198,6 +198,11 @@ final class AutoSneakPacketMovementTest {
                         "modifyInput",
                         "Lnet/minecraft/client/player/LocalPlayer;isMovingSlowly()Z"),
                 "LocalPlayerMixin must exempt only the isMovingSlowly slowdown branch");
+        assertTrue(hasModifyExpressionValue(
+                        localPlayerMixin,
+                        "combatant$autoSneakCanStartSprinting",
+                        "canStartSprinting",
+                        "Lnet/minecraft/client/player/LocalPlayer;isMovingSlowly()Z"));
         FieldNode flag = findField(localPlayerMixin, "combatant$autoSneakOnlyShift");
         assertNotNull(flag);
         assertTrue((flag.access & org.objectweb.asm.Opcodes.ACC_STATIC) == 0);
@@ -229,7 +234,7 @@ final class AutoSneakPacketMovementTest {
         }
         Input beforeAutoSneak = physical;
         Input afterAutoSneak = AutoSneak.applyEffectiveInput(mode, true, true, beforeAutoSneak);
-        return AutoSneakState.addsSneak(beforeAutoSneak, afterAutoSneak);
+        return AutoSneakState.addsAutomaticSneak(physical, beforeAutoSneak, afterAutoSneak);
     }
 
     private static boolean crouching(

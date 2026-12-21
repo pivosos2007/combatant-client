@@ -54,7 +54,7 @@ final class AutoSneakMovementTest {
             automaticPacketSneak = false;
         } else {
             effective = AutoSneak.applyEffectiveInput(mode, enabled, allowed, physical);
-            automaticPacketSneak = AutoSneakState.addsSneak(physical, effective);
+            automaticPacketSneak = AutoSneakState.addsAutomaticSneak(physical, physical, effective);
         }
         boolean crouching = (effective.shift() || !canStand) && !visuallyCrawling;
         boolean movingSlowly = crouching || visuallyCrawling;
