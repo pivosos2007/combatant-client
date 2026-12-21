@@ -44,7 +44,7 @@ final class UiIsolatedSourceStack {
     void requireDestinationPair(UiSurfaceCompositor.Destination destination) {
         Lease top = active.peek();
         if (top == null) return;
-        boolean matched = false;
+        boolean writingOutput = false;
         for (Lease lease : active) {
             boolean primaryMatch = shares(destination.view(), lease.primary);
             boolean replayMatch = shares(destination.view(), lease.replay);
@@ -53,29 +53,28 @@ final class UiIsolatedSourceStack {
                 if (lease != top || !lease.outputPhase || !lease.matchesDestination(
                         destination, lease.primaryEncoding, lease.primaryEmission))
                     throw new IllegalArgumentException("Destination is reserved by an active isolated composition");
-                matched = true;
+                writingOutput = true;
             } else if (replayMatch) {
                 if (lease != top || !lease.outputPhase || !lease.matchesDestination(
                         destination, lease.replayEncoding, lease.replayEmission))
                     throw new IllegalArgumentException("Replay destination is reserved by an active isolated composition");
-                matched = true;
+                writingOutput = true;
             } else if (shares(destination.emission(), lease.primaryEmission)
                     || shares(destination.emission(), lease.replayEmission)) {
                 throw new IllegalArgumentException("Destination energy belongs to another isolated source");
             }
             if (sourceMatch) {
-                if (lease != top)
+                // A child's declared output can be its direct parent's still-open source.
+                boolean returningToParent = writingOutput && lease.depth == top.depth - 1
+                        && destination.view() == lease.view;
+                if (lease != top && !returningToParent)
                     throw new IllegalArgumentException("Nested composition cannot reuse an ancestor isolated source pair");
                 if (!lease.matchesSource(destination))
                     throw new IllegalArgumentException("Isolated destination lost its color/energy contract");
-                matched = true;
             } else if (shares(destination.emission(), lease.emission)) {
                 throw new IllegalArgumentException("Destination energy belongs to another isolated source");
             }
         }
-        if (!matched && (shares(destination.view(), top.view)
-                || shares(destination.emission(), top.emission)))
-            throw new IllegalArgumentException("Isolated destination lost its color/energy contract");
     }
 
     private static boolean shares(GpuTextureView first, GpuTextureView second) {
@@ -220,12 +219,7 @@ final class UiIsolatedSourceStack {
             if (closed) return;
             requireTop();
             active.pop();
-            view = null;
-            primary = null;
-            replay = null;
-            emission = primaryEmission = replayEmission = null;
-            primaryEncoding = replayEncoding = null;
-            closed = true;
+            invalidate();
         }
     }
 }

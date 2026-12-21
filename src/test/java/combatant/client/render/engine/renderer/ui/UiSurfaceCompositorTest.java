@@ -369,6 +369,11 @@ final class UiSurfaceCompositorTest {
                 child.bindEmission(childEnergy);
                 assertTrue(stack.isCurrentEmission(childEnergy));
                 assertFalse(stack.isCurrentEmission(rootEnergy));
+                assertThrows(IllegalArgumentException.class, () -> stack.requireDestinationPair(pair));
+                child.enterOutput();
+                assertDoesNotThrow(() -> stack.requireDestinationPair(pair));
+                assertThrows(IllegalArgumentException.class, () -> stack.requireDestinationPair(
+                        new Destination(rootColor, AlphaEncoding.PREMULTIPLIED, childEnergy)));
                 stack.noteEmissionWrite(rootEnergy);
             }
             assertSame(rootEnergy, root.writtenEmission());
@@ -431,6 +436,10 @@ final class UiSurfaceCompositorTest {
                         () -> stack.requireDestinationPair(parentPair));
                 assertThrows(IllegalArgumentException.class,
                         () -> stack.requireDestinationPair(replayPair));
+                child.enterOutput();
+                assertDoesNotThrow(() -> stack.requireDestinationPair(sourcePair));
+                assertThrows(IllegalArgumentException.class, () -> stack.requireDestinationPair(parentPair));
+                assertThrows(IllegalArgumentException.class, () -> stack.requireDestinationPair(replayPair));
             }
             root.enterOutput();
             assertDoesNotThrow(() -> stack.requireDestinationPair(parentPair));
