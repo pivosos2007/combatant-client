@@ -676,4 +676,97 @@ function exchange(catalog, handler) {
     });
 }
 
-export const motion = Object.freeze({define, transition, transitionGroup, timelineTargets, exchange});
+function timelineChild(value, where) {
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+        throw new TypeError(`${where}: expected a timeline node`);
+    }
+    return Object.freeze({...record(value, null, where)});
+}
+
+function timelineChildren(value, where) {
+    if (!Array.isArray(value) || Reflect.ownKeys(value).length !== value.length + 1) {
+        throw new TypeError(`${where}: expected a dense child list`);
+    }
+    return Object.freeze(denseArray(value, 0, 65536, where).map((child, i) => timelineChild(child, `${where}[${i}]`)));
+}
+
+/** Cold timeline-node constructors lower to the same native wire records as raw definitions. */
+function timelineTrack(name, options = {}) {
+    if (typeof name !== 'string' || !name.trim()) throw new TypeError('motion.track: invalid track name');
+    const o = record(options, ['target', 'priority', 'mode', 'weight'], 'motion.track');
+    const node = {kind: 'track', name};
+    if (o.target !== undefined) {
+        if (typeof o.target !== 'string' || !o.target.trim()) throw new TypeError('motion.track: invalid target name');
+        node.target = o.target;
+        node.priority = integer(optional(o.priority, 0), 'motion.track.priority', -2147483648, 2147483647);
+        node.mode = choice(optional(o.mode, 'replace'), ['replace', 'additive', 'weighted'], 'motion.track.mode');
+        node.weight = scalar(optional(o.weight, 1), 'motion.track.weight');
+        if (node.weight <= 0 || (node.mode !== 'weighted' && node.weight !== 1)) {
+            throw new RangeError('motion.track: invalid blend weight');
+        }
+    } else if (o.priority !== undefined || o.mode !== undefined || o.weight !== undefined) {
+        throw new TypeError('motion.track: blend options require a target');
+    }
+    return Object.freeze(node);
+}
+
+function timelineWait(durationMs) {
+    nanos(durationMs, 'motion.wait.durationMs');
+    return Object.freeze({kind: 'wait', durationMs});
+}
+
+function timelineMarker(id) {
+    return Object.freeze({kind: 'marker', id: integer(id, 'motion.marker.id', 0, 2147483647)});
+}
+
+function timelineSequence(children) {
+    return Object.freeze({kind: 'sequence', children: timelineChildren(children, 'motion.sequence.children')});
+}
+
+function timelineParallel(children) {
+    return Object.freeze({kind: 'parallel', children: timelineChildren(children, 'motion.parallel.children')});
+}
+
+function timelineStagger(intervalMs, children) {
+    nanos(intervalMs, 'motion.stagger.intervalMs');
+    return Object.freeze({kind: 'stagger', intervalMs,
+        children: timelineChildren(children, 'motion.stagger.children')});
+}
+
+function timelineAt(offsetMs, child) {
+    nanos(offsetMs, 'motion.at.offsetMs');
+    return Object.freeze({kind: 'at', offsetMs, child: timelineChild(child, 'motion.at.child')});
+}
+
+function timelineRate(numerator, denominator, child) {
+    return Object.freeze({kind: 'rate',
+        numerator: integer(numerator, 'motion.rate.numerator', 1, 2147483647),
+        denominator: integer(denominator, 'motion.rate.denominator', 1, 2147483647),
+        child: timelineChild(child, 'motion.rate.child')});
+}
+
+function timelineDefinition(targets, root, options = {}) {
+    const names = denseArray(targets, 1, 256, 'motion.timeline.targets');
+    const seen = new Set();
+    names.forEach((name, i) => {
+        if (typeof name !== 'string' || !name.trim() || seen.has(name)) {
+            throw new TypeError(`motion.timeline.targets[${i}]: invalid or duplicate target name`);
+        }
+        seen.add(name);
+    });
+    const o = record(options, ['delayMs', 'iterations', 'direction', 'fill'], 'motion.timeline');
+    if (o.delayMs !== undefined) nanos(o.delayMs, 'motion.timeline.delayMs');
+    if (o.iterations !== undefined && o.iterations !== 'infinite') {
+        integer(o.iterations, 'motion.timeline.iterations', 1, Number.MAX_SAFE_INTEGER);
+    }
+    if (o.direction !== undefined) {
+        choice(o.direction, ['normal', 'reverse', 'alternate', 'alternate-reverse'], 'motion.timeline.direction');
+    }
+    if (o.fill !== undefined) choice(o.fill, ['none', 'backwards', 'forwards', 'both'], 'motion.timeline.fill');
+    return Object.freeze({kind: 'timeline', targets: Object.freeze(names), root: timelineChild(root, 'motion.timeline.root'), ...o});
+}
+
+export const motion = Object.freeze({define, transition, transitionGroup, timelineTargets, exchange,
+    track: timelineTrack, wait: timelineWait, marker: timelineMarker,
+    sequence: timelineSequence, parallel: timelineParallel, stagger: timelineStagger,
+    at: timelineAt, rate: timelineRate, timeline: timelineDefinition});

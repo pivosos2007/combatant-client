@@ -180,4 +180,27 @@ const numeric=motion.define({
     12:{kind:'timeline',targets:['offset','opacity'],root:{kind:'track',name:'fade',target:'opacity'}},
 });
 const numericTargets:readonly ['offset','opacity']=motion.timelineTargets(numeric,'12');
-void numericTargets;
+
+const builtTimeline = motion.timeline(['opacity', 'offset'], motion.sequence([
+    motion.parallel([motion.track('fade', { target: 'opacity' }),
+        motion.stagger(10, [motion.track('fade'), motion.at(5, motion.wait(10))])]),
+    motion.marker(1), motion.rate(2, 1, motion.track('fade', { target: 'offset', mode: 'weighted', weight: .5 })),
+]), { delayMs: 5, iterations: 2, direction: 'alternate', fill: 'forwards' });
+const builtCatalog = motion.define({ fade: { kind: 'tween', from: 0, to: 1, durationMs: 100 }, show: builtTimeline });
+const builtTargets: readonly ['opacity', 'offset'] = motion.timelineTargets(builtCatalog, 'show');
+motion.exchange(builtCatalog, ctx => { if (ctx.ready) ctx.playback([{ name: 'show', address: { session: 1, token: 1, revision: 1 } }]); });
+// @ts-expect-error track target is an opaque target name
+motion.track('fade', { target: 1 });
+// @ts-expect-error only native blend modes are admitted
+motion.track('fade', { target: 'opacity', mode: 'multiply' });
+// @ts-expect-error timeline duration derives from the root
+motion.timeline(['opacity'], motion.wait(10), { durationMs: 10 });
+// @ts-expect-error timeline spacing options use declared timing names
+motion.timeline(['opacity'], motion.wait(10), { delay: 10 });
+// @ts-expect-error children must use timeline constructors or matching nodes
+motion.sequence([{ kind: 'unknown' }]);
+// @ts-expect-error numeric durations use numbers
+motion.wait('10');
+// @ts-expect-error iteration count is numeric or infinite
+motion.timeline(['opacity'], motion.wait(10), { iterations: 'forever' });
+void [builtTargets, builtCatalog];
