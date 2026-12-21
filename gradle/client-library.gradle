@@ -11,7 +11,7 @@ dependencies {
     annotationProcessor project(':registry-processor')
 }
 
-def indexName = project.path == ':client:runtime' ? 'main' : project.path.substring(1).replace(':', '-')
+def indexName = project.path == ':client' ? 'main' : project.path.substring(1).replace(':', '-')
 tasks.named('compileJava', JavaCompile) {
     options.compilerArgs.add("-Acombatant.indexName=${indexName}".toString())
 }

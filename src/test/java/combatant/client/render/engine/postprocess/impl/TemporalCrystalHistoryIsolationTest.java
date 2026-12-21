@@ -63,7 +63,7 @@ final class TemporalCrystalHistoryIsolationTest {
     @Test
     void preHandResolveRunsBeforePostProcessOverlaySubmission() throws Exception {
         String renderer = Files.readString(Path.of(
-                "src/modules/client/bootstrap/src/main/java/combatant/client/mixins/GameRendererMixin.java"));
+                "src/modules/mixins/src/main/java/combatant/client/mixins/GameRendererMixin.java"));
         int postProcess = renderer.indexOf("PostProcessManager.renderAll(PostProcessPass.Phase.PRE_HAND");
         int afterPost = renderer.indexOf("combatant$renderCombatantWorldAfterPreHandPostProcess(tickCounter)", postProcess);
         int overlays = renderer.indexOf("WorldRenderContributions.renderOverlays(", afterPost);
@@ -72,7 +72,7 @@ final class TemporalCrystalHistoryIsolationTest {
         assertTrue(overlays > afterPost,
                 "PostEffectOverlay (TargetESP crystals) must be submitted after PRE_HAND resolve");
         String worldContributions = Files.readString(Path.of(
-                "src/modules/client/runtime/src/main/java/combatant/client/render/engine/world/WorldRenderContributions.java"));
+                "src/modules/client/src/main/java/combatant/client/render/engine/world/WorldRenderContributions.java"));
         assertTrue(worldContributions.contains("participant instanceof PostEffectOverlay"));
     }
 

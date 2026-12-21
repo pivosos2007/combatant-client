@@ -1,7 +1,0 @@
-plugins {
-    id 'combatant.java-conventions'
-}
-
-base {
-    archivesName = 'combatant-core-animation'
-}

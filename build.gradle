@@ -176,7 +176,7 @@ sourceSets {
         java.include("CodegenSmoke.java")
     }
     uiScriptCompilerTool {
-        java.srcDirs("tools/ui-script-compiler", project(":ui:foundation").file("src/main/java"))
+        java.srcDirs("tools/ui-script-compiler", project(":render:engine:renderer:ui").file("src/main/java"))
         java.include("UiScriptPreprocessor.java", "combatant/client/render/engine/renderer/ui/runtime/script/UiScriptCompilerProgram.java")
         resources.srcDir("src/main/resources")
         resources.include("assets/combatant/script-compiler/**", "assets/combatant/ui/api/ui.contract.json")
@@ -204,11 +204,11 @@ sourceSets {
     }
 }
 
-def standaloneModules = [':render:ui-effects', ':core:animation', ':core:color']
-def gameModules = [':core:common', ':render:rhi', ':render:model', ':ui:foundation',
-                   ':render:base', ':client:runtime', ':features', ':frontend', ':client:bootstrap']
+def standaloneModules = [':runtime']
+def gameModules = [':util', ':render:engine:rhi', ':render:engine', ':render:engine:renderer:ui',
+                   ':client', ':features:module', ':features:gui', ':mixins']
 def clientModulePaths = standaloneModules + gameModules
-def clientJavaRoots = clientModulePaths.collect { project(it).file('src/main/java') }
+def clientJavaRoots = [file('src/main/java')] + clientModulePaths.collect { project(it).file('src/main/java') }
 def clientSources = files(clientJavaRoots.collect { dir -> fileTree(dir) { include '**/*.java' } })
 
 configurations {
@@ -386,9 +386,9 @@ tasks.register("verifyGeneratedUniformPacking", JavaExec) {
     dependsOn tasks.named("verifyUniformCodegen")
     inputs.files(file("tools/uniform-codegen/CodegenSmoke.java"),
             file("tools/uniform-codegen/UniformCodegen.java"),
-            project(":client:runtime").file("src/main/java/combatant/client/render/engine/uniform/ShaderUniformBindings.java"),
-            project(":render:rhi").file("src/main/java/combatant/client/render/engine/rhi/shader/Std430Type.java"),
-            project(":render:rhi").file("src/main/java/combatant/client/render/engine/rhi/shader/Std430StructLayout.java"))
+            project(":client").file("src/main/java/combatant/client/render/engine/uniform/ShaderUniformBindings.java"),
+            project(":render:engine:rhi").file("src/main/java/combatant/client/render/engine/rhi/shader/Std430Type.java"),
+            project(":render:engine:rhi").file("src/main/java/combatant/client/render/engine/rhi/shader/Std430StructLayout.java"))
     // CodegenSmoke invokes compiled generator subprocesses to test persistent cache state.
     dependsOn tasks.named("compileCodegenSmokeJava")
     classpath = files(sourceSets.codegenSmoke.runtimeClasspath, sourceSets.uniformCodegen.output.classesDirs)
@@ -458,7 +458,8 @@ tasks.register("verifyUniformBindingContracts", UniformCodegenTask) {
     }
 }
 
-tasks.named("compileJava") {
+tasks.named("compileJava", JavaCompile) {
+    options.compilerArgs.add("-Acombatant.indexName=combatant")
     dependsOn configurations.clientModules
     dependsOn tasks.named("verifyUniformBindingContracts"), tasks.named("verifyUiApiContract")
 }
@@ -467,7 +468,7 @@ def validateMixinStructure = tasks.register("validateMixinStructure") {
     group = "verification"
     description = "Validates Mixin config membership, target ownership and static handlers."
     def roots = [
-            [source: project(":client:bootstrap").file("src/main/java"), config: file("src/main/resources/combatant.mixins.json")],
+            [source: project(":mixins").file("src/main/java"), config: file("src/main/resources/combatant.mixins.json")],
             [source: file("src/dev/java"), config: file("src/dev/resources/combatant-dev.mixins.json")]
     ]
     inputs.files(roots.collect { it.config })
@@ -489,7 +490,7 @@ def validateMixinStructure = tasks.register("validateMixinStructure") {
             duplicateEntries.each { failures.add("${root.config}: duplicate Mixin entry ${it}") }
             configuredByRoot[root.source.absolutePath] = entries as Set
 
-            def sources = root.source == project(":client:bootstrap").file("src/main/java") ? clientSources : fileTree(root.source) { include "**/*.java" }
+            def sources = root.source == project(":mixins").file("src/main/java") ? clientSources : fileTree(root.source) { include "**/*.java" }
             sources.files.each { source ->
                 def text = source.getText("UTF-8")
                 if (!(text =~ /@Mixin\s*\(/).find()) return
@@ -533,7 +534,7 @@ def validateMixinStructure = tasks.register("validateMixinStructure") {
             }
         }
 
-        def mainConfigured = configuredByRoot[project(":client:bootstrap").file("src/main/java").absolutePath]
+        def mainConfigured = configuredByRoot[project(":mixins").file("src/main/java").absolutePath]
         def devConfigured = configuredByRoot[file("src/dev/java").absolutePath]
         def activeMixins = (mainConfigured + devConfigured).findAll { allSources.containsKey(it) }
         configuredByRoot.each { rootPath, configured ->

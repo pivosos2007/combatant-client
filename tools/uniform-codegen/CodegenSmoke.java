@@ -22,9 +22,9 @@ public final class CodegenSmoke {
     public static void main(String[] args) throws Exception {
         Path workspace = Path.of("").toAbsolutePath().normalize();
         Path generator = workspace.resolve("tools/uniform-codegen/UniformCodegen.java");
-        Path type = workspace.resolve("src/modules/render/rhi/src/main/java/combatant/client/render/engine/rhi/shader/Std430Type.java");
-        Path struct = workspace.resolve("src/modules/render/rhi/src/main/java/combatant/client/render/engine/rhi/shader/Std430StructLayout.java");
-        Path runtime = workspace.resolve("src/modules/client/runtime/src/main/java/combatant/client/render/engine/uniform/ShaderUniformBindings.java");
+        Path type = workspace.resolve("src/modules/render/engine/rhi/src/main/java/combatant/client/render/engine/rhi/shader/Std430Type.java");
+        Path struct = workspace.resolve("src/modules/render/engine/rhi/src/main/java/combatant/client/render/engine/rhi/shader/Std430StructLayout.java");
+        Path runtime = workspace.resolve("src/modules/client/src/main/java/combatant/client/render/engine/uniform/ShaderUniformBindings.java");
         Path temp = Files.createTempDirectory("combatant-uniform-binding-test-");
         try {
             Path shaders = Files.createDirectories(temp.resolve("shaders"));

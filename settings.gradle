@@ -19,23 +19,15 @@ pluginManagement {
 rootProject.name = 'combatant'
 
 include 'registry-processor', 'profiler-agent'
-include 'render:ui-effects'
-include 'core:animation'
-include 'core:color'
+include 'client', 'runtime', 'util', 'mixins'
+include 'features:module', 'features:gui'
+include 'render:engine', 'render:engine:rhi', 'render:engine:renderer:ui'
 
-include 'core:common'
-include 'render:rhi'
-include 'render:model'
-include 'ui:foundation'
-include 'render:base'
-include 'client:runtime'
-include 'features'
-include 'frontend'
-include 'client:bootstrap'
-
-rootProject.children.each { module ->
-    module.projectDir = file("src/modules/${module.name}")
-    module.children.each { child ->
-        child.projectDir = new File(module.projectDir, child.name)
+void setModuleDirectories(ProjectDescriptor parent, File directory) {
+    parent.children.each { module ->
+        module.projectDir = new File(directory, module.name)
+        setModuleDirectories(module, module.projectDir)
     }
 }
+
+setModuleDirectories(rootProject, file('src/modules'))

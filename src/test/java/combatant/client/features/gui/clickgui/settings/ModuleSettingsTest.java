@@ -209,7 +209,7 @@ final class ModuleSettingsTest {
     @Test
     void coreModuleManagerConfigAndProfileBodiesHaveNoPresentationReferences() throws IOException {
         List<Path> sources = new ArrayList<>();
-        for (String module : List.of("core/common", "client/runtime")) {
+        for (String module : List.of("client", "util")) {
             Path root = Path.of("src/modules", module, "src/main/java/combatant/client");
             for (String name : List.of("features/module", "config", "events", "util/combat")) {
                 Path dir = root.resolve(name);
@@ -219,7 +219,7 @@ final class ModuleSettingsTest {
                 }
             }
         }
-        sources.add(Path.of("src/modules/client/runtime/src/main/java/combatant/client/runtime/error/FailureIsolation.java"));
+        sources.add(Path.of("src/modules/client/src/main/java/combatant/client/runtime/error/FailureIsolation.java"));
 
         assertTrue(sources.stream().anyMatch(path -> path.getFileName().toString().equals("ModuleManager.java")));
         assertTrue(sources.stream().anyMatch(path -> path.getFileName().toString().equals("ConfigProfileApplier.java")));
