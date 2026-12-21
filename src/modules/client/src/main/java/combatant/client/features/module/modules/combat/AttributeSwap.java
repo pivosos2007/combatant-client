@@ -13,7 +13,7 @@ import combatant.client.config.values.BooleanGroupValue;
 import combatant.client.config.values.FlagSetValue;
 import combatant.client.config.CommonSetting;
 
-import combatant.client.compat.geardiff.GearAttributes;
+import combatant.client.util.item.GearAttributes;
 
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;

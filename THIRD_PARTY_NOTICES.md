@@ -13,8 +13,9 @@ Combatant includes unmodified release libraries from Discord Inc. under
 
 Combatant adapts the equipment attribute math, gear comparison logic, tooltip
 layout and localized tooltip strings from Fabric GearDiff 1.3.0 by FNT_1 under
-the MIT License. The adapted code lives in `combatant.client.compat.geardiff`
-and is rewritten for Combatant's tooltip, settings and runtime lifecycle; the
+the MIT License. The adapted comparison code lives in `combatant.client.compat.geardiff`,
+shared attribute projection utilities live in `combatant.client.util.item`,
+and both are rewritten for Combatant's tooltip, settings and runtime lifecycle; the
 original mod metadata, entrypoint, config loader and nested JAR are not
 distributed. Combatant's existing `geardiff` subsystem settings remain the
 configuration source. Source artifact:
@@ -32,8 +33,8 @@ client/server synchronization flow including the compatible
 `appleskin:natural_regeneration` payload identifiers and codecs. The rewritten
 implementation lives in `combatant.client.features.food` and Combatant-owned
 mixins; the original mod metadata, entrypoints, config loader, GUI classes and
-nested JAR are not distributed. Combatant's existing `appleskin` subsystem
-settings remain the configuration source. Two unmodified textures from the
+nested JAR are not distributed. Combatant's `food` subsystem config reads the
+previous `subsystems/appleskin.json` values when its own file is absent. Two unmodified textures from the
 AppleSkin artifact are copied into `assets/combatant/textures/`:
 `icons.png` (256×256, SHA-256
 `6301a0b572f0e4bf84b5ac82ee83352e2e6f953397f8ab487c6a5268fac9bd3d`) and

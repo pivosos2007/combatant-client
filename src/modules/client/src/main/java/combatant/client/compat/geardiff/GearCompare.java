@@ -11,6 +11,7 @@
 package combatant.client.compat.geardiff;
 
 import combatant.client.config.subsystem.GearDiffSettings;
+import combatant.client.util.item.GearAttributeMath;
 import net.fabricmc.fabric.api.client.item.v1.ItemTooltipCallback;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -73,6 +74,28 @@ public final class GearCompare {
         });
     }
 
+    enum Gate {
+        SKIP,
+        HOLD_SHIFT,
+        SHOW
+    }
+
+    static Gate gate(GearDiffOptions config, boolean hasPlayer, boolean hoveredValid, boolean hasTargetSlot,
+                     boolean sameObject, boolean equippedEmpty, boolean shiftDown) {
+        if (!config.enabled() || !hasPlayer || !hoveredValid || !hasTargetSlot) return Gate.SKIP;
+        if (sameObject) return Gate.SKIP;
+        if (equippedEmpty && !config.compareWithEmptySlot()) return Gate.SKIP;
+        if (config.requireShift() && !shiftDown) return Gate.HOLD_SHIFT;
+        return Gate.SHOW;
+    }
+
+    static List<Component> shiftHint() {
+        return List.of(
+                CommonComponents.EMPTY,
+                Component.translatable("geardiff.tooltip.hold_shift").withStyle(ChatFormatting.DARK_GRAY)
+        );
+    }
+
     public static void appendTooltip(ItemStack hovered, @Nullable Player player, List<Component> lines) {
         GearDiffOptions config = GearDiffSettings.get().options();
         if (!config.enabled() || player == null || hovered == null || hovered.isEmpty()) return;
@@ -82,11 +105,13 @@ public final class GearCompare {
         if (equipped == hovered) return;
         if (equipped.isEmpty() && !config.compareWithEmptySlot()) return;
         Minecraft minecraft = Minecraft.getInstance();
-        if (config.requireShift() && (minecraft == null || !minecraft.hasShiftDown())) {
-            lines.add(CommonComponents.EMPTY);
-            lines.add(Component.translatable("geardiff.tooltip.hold_shift").withStyle(ChatFormatting.DARK_GRAY));
+        boolean shiftDown = minecraft != null && minecraft.hasShiftDown();
+        Gate decision = gate(config, true, true, true, false, false, shiftDown);
+        if (decision == Gate.HOLD_SHIFT) {
+            lines.addAll(shiftHint());
             return;
         }
+        if (decision != Gate.SHOW) return;
         lines.addAll(buildSection(player, slot, hovered, equipped, config));
     }
 
@@ -151,77 +176,114 @@ public final class GearCompare {
                 addProtection(worn, part, before);
                 addProtection(part == slot ? hovered : worn, part, after);
             }
-
-            String[] scenarios = new String[]{"melee", "arrow", "fall"};
-            for (int i = 0; i < scenarios.length; i++) {
-                double oldDamage = GearAttributeMath.referenceDamage(armor[0], toughness[0], before[i], i == 2);
-                double newDamage = GearAttributeMath.referenceDamage(armor[1], toughness[1], after[i], i == 2);
-                if (Math.abs(oldDamage - newDamage) > 0.005) {
-                    body.add(changeLine(
-                            Component.translatable("geardiff.tooltip.damage_" + scenarios[i]),
-                            oldDamage,
-                            newDamage,
-                            newDamage < oldDamage,
-                            false,
-                            config.showTotals()
-                    ));
-                }
-            }
+            body.addAll(defenseProfileLines(armor, toughness, before, after, config));
         }
 
         if ((config.showDamagePerSecond() || config.showAttackCooldown()) && slot == EquipmentSlot.MAINHAND) {
             double[] speed = values(player, Attributes.ATTACK_SPEED, oldMods, newMods);
-            if (config.showDamagePerSecond()) {
-                double[] damage = values(player, Attributes.ATTACK_DAMAGE, oldMods, newMods);
-                double oldDps = damage[0] * speed[0];
-                double newDps = damage[1] * speed[1];
-                if (Math.abs(newDps - oldDps) > 0.005) {
-                    body.add(changeLine(Component.translatable("geardiff.tooltip.dps"),
-                            oldDps, newDps, newDps > oldDps, false, config.showTotals()));
-                }
+            double[] damage = config.showDamagePerSecond()
+                    ? values(player, Attributes.ATTACK_DAMAGE, oldMods, newMods) : new double[]{0.0, 0.0};
+            body.addAll(weaponProfileLines(speed, damage, config));
+        }
+
+        body.addAll(durabilityLines(hovered, equipped, config));
+
+        if (slot == EquipmentSlot.MAINHAND) {
+            body.addAll(miningProfileLines(hovered, equipped, config));
+        }
+
+        body.addAll(enchantmentProfileLines(hovered.getEnchantments(), equipped.getEnchantments(), config));
+
+        return assembleSection(body, config, equipped);
+    }
+
+    static List<Component> durabilityLines(ItemStack hovered, ItemStack equipped, GearDiffOptions config) {
+        if (!config.showDurability()) return List.of();
+        if (!hovered.isDamageableItem() && !equipped.isDamageableItem()) return List.of();
+        Component line = durabilityLine(hovered, equipped);
+        return line == null ? List.of() : List.of(line);
+    }
+
+    static List<Component> enchantmentProfileLines(ItemEnchantments hovered, ItemEnchantments equipped,
+                                                   GearDiffOptions config) {
+        if (!config.showEnchantments()) return List.of();
+        List<Component> lines = new ArrayList<>();
+        enchantmentLines(hovered, equipped, lines);
+        return lines;
+    }
+
+    static List<Component> defenseProfileLines(double[] armor, double[] toughness, int[] before, int[] after,
+                                               GearDiffOptions config) {
+        if (!config.showDefenseProfile()) return List.of();
+        List<Component> lines = new ArrayList<>();
+        String[] scenarios = new String[]{"melee", "arrow", "fall"};
+        for (int i = 0; i < scenarios.length; i++) {
+            double oldDamage = GearAttributeMath.referenceDamage(armor[0], toughness[0], before[i], i == 2);
+            double newDamage = GearAttributeMath.referenceDamage(armor[1], toughness[1], after[i], i == 2);
+            if (Math.abs(oldDamage - newDamage) > 0.005) {
+                lines.add(changeLine(
+                        Component.translatable("geardiff.tooltip.damage_" + scenarios[i]),
+                        oldDamage,
+                        newDamage,
+                        newDamage < oldDamage,
+                        false,
+                        config.showTotals()
+                ));
             }
-            if (config.showAttackCooldown() && speed[0] > EPSILON && speed[1] > EPSILON) {
-                double before = 1.0 / speed[0];
-                double after = 1.0 / speed[1];
-                if (Math.abs(after - before) > 0.005) {
-                    body.add(changeLine(Component.translatable("geardiff.tooltip.cooldown"),
-                            before, after, after < before, false, config.showTotals()));
-                }
+        }
+        return lines;
+    }
+
+    static List<Component> weaponProfileLines(double[] speed, double[] damage, GearDiffOptions config) {
+        List<Component> lines = new ArrayList<>();
+        if (config.showDamagePerSecond()) {
+            double oldDps = damage[0] * speed[0];
+            double newDps = damage[1] * speed[1];
+            if (Math.abs(newDps - oldDps) > 0.005) {
+                lines.add(changeLine(Component.translatable("geardiff.tooltip.dps"),
+                        oldDps, newDps, newDps > oldDps, false, config.showTotals()));
             }
         }
-
-        if (config.showDurability() && (hovered.isDamageableItem() || equipped.isDamageableItem())) {
-            Component line = durabilityLine(hovered, equipped);
-            if (line != null) body.add(line);
-        }
-
-        if (config.showMiningProfile() && slot == EquipmentSlot.MAINHAND
-                && (hovered.has(DataComponents.TOOL) || equipped.has(DataComponents.TOOL))) {
-            for (Block sample : List.of(Blocks.STONE, Blocks.OBSIDIAN, Blocks.OAK_LOG, Blocks.DIRT, Blocks.COBWEB)) {
-                BlockState state = sample.defaultBlockState();
-                double before = equipped.getDestroySpeed(state);
-                double after = hovered.getDestroySpeed(state);
-                if (Math.abs(after - before) > EPSILON) {
-                    body.add(changeLine(
-                            Component.translatable("geardiff.tooltip.mining_speed", sample.getName()),
-                            before, after, after > before, false, config.showTotals()));
-                }
-                if (state.requiresCorrectToolForDrops()
-                        && hovered.isCorrectToolForDrops(state) != equipped.isCorrectToolForDrops(state)) {
-                    boolean gainsDrops = hovered.isCorrectToolForDrops(state);
-                    body.add(Component.literal(" ")
-                            .append(Component.translatable(
-                                    gainsDrops ? "geardiff.tooltip.harvest_gain" : "geardiff.tooltip.harvest_loss",
-                                    sample.getName()))
-                            .withStyle(gainsDrops ? ChatFormatting.GREEN : ChatFormatting.RED));
-                }
+        if (config.showAttackCooldown() && speed[0] > EPSILON && speed[1] > EPSILON) {
+            double before = 1.0 / speed[0];
+            double after = 1.0 / speed[1];
+            if (Math.abs(after - before) > 0.005) {
+                lines.add(changeLine(Component.translatable("geardiff.tooltip.cooldown"),
+                        before, after, after < before, false, config.showTotals()));
             }
         }
+        return lines;
+    }
 
-        if (config.showEnchantments()) {
-            enchantmentLines(hovered.getEnchantments(), equipped.getEnchantments(), body);
+    static List<Component> miningProfileLines(ItemStack hovered, ItemStack equipped, GearDiffOptions config) {
+        if (!config.showMiningProfile()
+                || !(hovered.has(DataComponents.TOOL) || equipped.has(DataComponents.TOOL))) {
+            return List.of();
         }
+        List<Component> lines = new ArrayList<>();
+        for (Block sample : List.of(Blocks.STONE, Blocks.OBSIDIAN, Blocks.OAK_LOG, Blocks.DIRT, Blocks.COBWEB)) {
+            BlockState state = sample.defaultBlockState();
+            double before = equipped.getDestroySpeed(state);
+            double after = hovered.getDestroySpeed(state);
+            if (Math.abs(after - before) > EPSILON) {
+                lines.add(changeLine(
+                        Component.translatable("geardiff.tooltip.mining_speed", sample.getName()),
+                        before, after, after > before, false, config.showTotals()));
+            }
+            if (state.requiresCorrectToolForDrops()
+                    && hovered.isCorrectToolForDrops(state) != equipped.isCorrectToolForDrops(state)) {
+                boolean gainsDrops = hovered.isCorrectToolForDrops(state);
+                lines.add(Component.literal(" ")
+                        .append(Component.translatable(
+                                gainsDrops ? "geardiff.tooltip.harvest_gain" : "geardiff.tooltip.harvest_loss",
+                                sample.getName()))
+                        .withStyle(gainsDrops ? ChatFormatting.GREEN : ChatFormatting.RED));
+            }
+        }
+        return lines;
+    }
 
+    static List<Component> assembleSection(List<Component> body, GearDiffOptions config, ItemStack equipped) {
         if (body.isEmpty() && config.hideUnchanged()) return List.of();
 
         List<Component> section = new ArrayList<>();
@@ -279,7 +341,7 @@ public final class GearCompare {
         return new GearAttributeMath.Mod(modifier.operation().id(), modifier.amount());
     }
 
-    private static Component attributeLine(Holder<Attribute> attribute, double current, double next, boolean totals) {
+    static Component attributeLine(Holder<Attribute> attribute, double current, double next, boolean totals) {
         ChatFormatting style = attribute.value().getStyle(next > current);
         boolean better = style == ChatFormatting.BLUE;
         boolean neutral = style != ChatFormatting.BLUE && style != ChatFormatting.RED;
@@ -303,8 +365,8 @@ public final class GearCompare {
         return line;
     }
 
-    private static Component changeLine(Component name, double current, double next,
-                                        boolean better, boolean percent, boolean totals) {
+    static Component changeLine(Component name, double current, double next,
+                                boolean better, boolean percent, boolean totals) {
         MutableComponent line = Component.literal(" " + GearAttributeMath.signed(next - current, percent) + " ")
                 .append(name)
                 .withStyle(better ? ChatFormatting.GREEN : ChatFormatting.RED);
@@ -317,7 +379,7 @@ public final class GearCompare {
     }
 
     @Nullable
-    private static Component durabilityLine(ItemStack hovered, ItemStack equipped) {
+    static Component durabilityLine(ItemStack hovered, ItemStack equipped) {
         int newLeft = hovered.isDamageableItem() ? hovered.getMaxDamage() - hovered.getDamageValue() : -1;
         int oldLeft = equipped.isDamageableItem() ? equipped.getMaxDamage() - equipped.getDamageValue() : -1;
         if (newLeft == oldLeft) return null;
@@ -345,7 +407,7 @@ public final class GearCompare {
         }
     }
 
-    private static void enchantmentLines(ItemEnchantments hovered, ItemEnchantments equipped, List<Component> out) {
+    static void enchantmentLines(ItemEnchantments hovered, ItemEnchantments equipped, List<Component> out) {
         Set<Holder<Enchantment>> all = new LinkedHashSet<>(hovered.keySet());
         all.addAll(equipped.keySet());
         for (Holder<Enchantment> enchantment : all) {

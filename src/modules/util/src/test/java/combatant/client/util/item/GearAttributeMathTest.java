@@ -5,7 +5,7 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
-package combatant.client.compat.geardiff;
+package combatant.client.util.item;
 
 import org.junit.jupiter.api.Test;
 
