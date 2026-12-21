@@ -309,6 +309,13 @@ final class GrimNoStunAntiCheatTest {
         assertFalse(NoStun.shouldSendGrimFoodOppositeUse(
                 true, NoStun.Mode.GRIM, true, 0.5F, true, false, false,
                 31, 32, true, true, true, false, false));
+        // Denied item use and completed consumption both leave movement to vanilla.
+        assertFalse(NoStun.shouldSendGrimFoodOppositeUse(
+                true, NoStun.Mode.GRIM, true, 0.5F, true, false, false,
+                31, 32, true, false, false, false, false));
+        assertFalse(NoStun.shouldSendGrimFoodOppositeUse(
+                true, NoStun.Mode.GRIM, true, 0.5F, true, false, false,
+                0, 32, true, false, true, false, false));
         // Unsafe opposite hand or sprinting -> skipped
         assertFalse(NoStun.shouldSendGrimFoodOppositeUse(
                 true, NoStun.Mode.GRIM, true, 0.5F, true, false, true,

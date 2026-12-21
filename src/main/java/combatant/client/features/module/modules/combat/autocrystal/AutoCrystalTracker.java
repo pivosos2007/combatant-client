@@ -142,8 +142,9 @@ public final class AutoCrystalTracker {
     public boolean isAwaitingPositionBlocked(Minecraft mc, BlockPos pos) {
         if (mc == null || mc.player == null || pos == null) return false;
         AutoCrystalAttempt attempt = awaitingPositions.get(pos);
+        if (attempt == null) return false;
         int ping = Math.max(0, NetworkStatsUtil.getPing(mc));
-        return attempt != null && !attempt.shouldRemove(mc.player, System.nanoTime(), attemptIdleNanos(ping))
+        return !attempt.shouldRemove(mc.player, System.nanoTime(), attemptIdleNanos(ping))
                 && attempt.canSetBlocked(ping);
     }
 

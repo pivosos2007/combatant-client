@@ -26,6 +26,8 @@ import net.minecraft.util.Mth;
 import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.AttackRange;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -65,6 +67,8 @@ import combatant.client.util.combat.CombatBlockUseUtil;
 import combatant.client.util.combat.ExplosionRenderUtil;
 import combatant.client.util.entity.simulation.PositionExtrapolation;
 import combatant.client.util.player.inventory.InventorySwap;
+import combatant.client.util.player.inventory.InventoryActionKind;
+import combatant.client.util.player.inventory.PacketWindow;
 import combatant.client.util.player.simulation.PlayerSimulationCache;
 import combatant.client.util.target.TargetManager;
 import combatant.client.util.target.TargetingUtil;
@@ -393,11 +397,16 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
     }
 
     private boolean hasLiveTarget() {
-        return target != null && target.isAlive() && !target.isRemoved()
-                && target.level() == combatLevel && combatLevel.getEntity(target.getId()) == target
+        return currentTarget(target)
                 && TargetingUtil.matchesFilters(mc, target, targetToggles)
                 && TargetingUtil.distanceToEntityBoxSq(combatPlayer.getEyePosition(), target)
                 <= TARGET_SEARCH_RANGE * TARGET_SEARCH_RANGE;
+    }
+
+    private boolean currentTarget(LivingEntity candidate) {
+        return combatLevel != null && candidate != null && candidate.isAlive() && !candidate.isRemoved()
+                && candidate.level() == combatLevel && combatLevel.getEntity(candidate.getId()) == candidate
+                && Float.isFinite(ExplosionDamageRules.health(candidate));
     }
 
     /** Invalidates combat state without changing the user-selected base toggle or tick cadence. */
@@ -420,7 +429,8 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
         LivingEntity expectedTarget = target;
         return new RestrictedSingleUseAction(() -> {
             if (hasCombatContext() && revision == actionRevision
-                    && target == expectedTarget && hasLiveTarget()) {
+                    && target == expectedTarget && hasLiveTarget() && usesRotationSettings()
+                    && RotationManager.INSTANCE.ownsActiveRotation(this)) {
                 action.run();
             }
         });
@@ -495,11 +505,13 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
         }
 
         if (!hasPlaceDelayElapsed() || acted()) {
+            RotationManager.INSTANCE.clear(this);
             return;
         }
 
         AutoCrystalHand crystalHand = findCrystalHand(mc.player);
         if (crystalHand == null) {
+            RotationManager.INSTANCE.clear(this);
             return;
         }
 
@@ -822,8 +834,8 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
         bestBaseCandidate = basePlanner.findBest(
                 baseContext,
                 target,
-                List.of(target.position()),
-                Mth.ceil(placeRange.get()),
+                List.of(mc.player.getEyePosition()),
+                Mth.ceil(effPlaceRange()),
                 baseMinDamageDelta.get()
         );
         lastBaseScannedCount = basePlanner.lastScanned();
@@ -886,6 +898,9 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
             return AutoCrystalPlaceValidationResult.BLOCKED_AIR;
         }
 
+        if (calcPhase && crystalTracker.isAwaitingPositionBlocked(mc, pos)) {
+            return AutoCrystalPlaceValidationResult.AWAITING_SPAWN;
+        }
         if (isPositionBlockedByEntity(pos, calcPhase)) {
             return AutoCrystalPlaceValidationResult.BLOCKED_ENTITY;
         }
@@ -902,7 +917,7 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
                 calcPhase,
                 this::isDeadCrystal,
                 this::isCrystalBlocked,
-                this::canAttackCrystal
+                breakEnabled.get() ? this::canAttackCrystal : null
         );
         if (result.secondaryCrystal() != null) {
             secondaryCrystal = result.secondaryCrystal();
@@ -937,7 +952,7 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
         EndCrystal crystal = candidate.crystal();
         if (!usesRotationSettings()) {
             RotationManager.INSTANCE.clear(this);
-            attackCrystal(crystal, false);
+            attackCrystal(crystal);
             return true;
         }
 
@@ -951,7 +966,7 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
                 rotationResetThreshold.get(),
                 true,
                 movementCorrection.get(),
-                guardedCombatAction(() -> attackCrystal(crystal, true))
+                guardedCombatAction(() -> attackCrystal(crystal))
         );
         RotationManager.INSTANCE.setRotationTarget(rotationTarget, ROTATION_PRIORITY, this);
         return true;
@@ -1034,11 +1049,7 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
         BlockHitResult click = rotationClick(refreshed.hitResult(), isStrictMode());
         if (click == null) return;
         long revision = actionRevision;
-        if (hand.hotbarSlot() >= 0
-                && !InventorySwap.INSTANCE.leaseHotbar(this, hand.hotbarSlot(), BASE_HOTBAR_RESET_TICKS)) {
-            return;
-        }
-        if (!hasCombatContext() || revision != actionRevision || !hasLiveTarget()) return;
+        if (!prepareBlockUse(hand, Items.OBSIDIAN, BASE_HOTBAR_RESET_TICKS, revision)) return;
 
         float damageDelta = refreshed.damage() - getCurrentCrystalDamage();
         markActed();
@@ -1099,11 +1110,7 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
         }
 
         long revision = actionRevision;
-        if (hand.hotbarSlot() >= 0
-                && !InventorySwap.INSTANCE.leaseHotbar(this, hand.hotbarSlot(), HOTBAR_RESET_TICKS)) {
-            return;
-        }
-        if (!hasCombatContext() || revision != actionRevision || !hasLiveTarget()) return;
+        if (!prepareBlockUse(hand, Items.END_CRYSTAL, HOTBAR_RESET_TICKS, revision)) return;
 
         markActed();
         boolean accepted = CombatBlockUseUtil.useOn(mc, hand.hand(), hitResult);
@@ -1116,11 +1123,25 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
         markPlaced(pos, placeData.damage(), placeData.selfDamage(), hitResult.getLocation());
     }
 
-    /**
-     * {@code callback} is true inside the rotation callback, where the rotation about to be sent is already chosen;
-     * false before the tick's rotation step, where only the last sent rotation exists.
-     */
-    private void attackCrystal(EndCrystal crystal, boolean callback) {
+    private boolean actionAllowed(InventoryActionKind kind) {
+        return !isStrictMode() || (!PacketWindow.INSTANCE.isPostMovement() && PacketWindow.INSTANCE.actionAllowed(kind));
+    }
+
+    private boolean prepareBlockUse(AutoCrystalHand hand, Item item, int resetTicks, long revision) {
+        if (!actionAllowed(InventoryActionKind.BLOCK_INTERACT)) return false;
+        InventorySwap swap = InventorySwap.INSTANCE;
+        int slot = hand.hotbarSlot();
+        // A deferred lease must survive until the next legal slot window.
+        if (slot >= 0 && !swap.leaseHotbar(this, slot, resetTicks)) return false;
+        if (hasCombatContext() && revision == actionRevision && hasLiveTarget() && !acted()
+                && actionAllowed(InventoryActionKind.BLOCK_INTERACT) && swap.attackSlotReady()
+                && (slot < 0 || swap.isHotbarLeasedBy(this) && swap.effectiveSelectedSlot() == slot)
+                && combatPlayer.getItemInHand(hand.hand()).is(item)) return true;
+        if (slot >= 0) swap.releaseHotbar(this);
+        return false;
+    }
+
+    private void attackCrystal(EndCrystal crystal) {
         LocalPlayer player = mc.player;
         if (!hasCombatContext() || !hasLiveTarget() || !breakEnabled.get()
                 || crystal == null || crystal.level() != combatLevel
@@ -1142,12 +1163,12 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
         ItemStack weapon = player.getMainHandItem();
         AttackRange weaponRange = isStrictMode() ? weapon.get(DataComponents.ATTACK_RANGE) : null;
         if (!weapon.isItemEnabled(combatLevel.enabledFeatures()) || player.cannotAttackWithItem(weapon, 0)
-                || !rotationHitsCrystal(crystal, weaponRange, callback)) {
+                || !rotationHitsCrystal(crystal, weaponRange)) {
             debugLog("break-skip reason=reach id=%d", crystal.getId());
             return;
         }
 
-        if (!InventorySwap.INSTANCE.attackSlotReady()) {
+        if (!actionAllowed(InventoryActionKind.ATTACK_ENTITY) || !InventorySwap.INSTANCE.attackSlotReady()) {
             debugLog("break-skip reason=slot-not-ready id=%d", crystal.getId());
             return;
         }
@@ -1199,7 +1220,7 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
             for (EndCrystal crystal : spawned) {
                 if (!hasCombatContext() || revision != actionRevision || acted()) break;
                 if (combatLevel.getEntity(crystal.getId()) == crystal && !isDeadCrystal(crystal.getId())) {
-                    attackCrystal(crystal, false);
+                    attackCrystal(crystal);
                 }
             }
         }
@@ -1211,22 +1232,18 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
         }
     }
 
-    /**
-     * The rotations the next movement packet may carry: the pending rotation (or the camera rotation when none is
-     * pending, which is what the packet falls back to), and for actions sent before the tick's rotation step also the
-     * last one the server saw. All of them have to satisfy GrimAC, since which one ends up sent is not settled yet.
-     */
-    private List<Rotation> outgoingRotations(boolean callback) {
+    /** Rotation callbacks run before movement, so the previous server view still matters. */
+    private List<Rotation> outgoingRotations() {
         LocalPlayer player = mc.player;
         if (player == null) return List.of();
         Rotation pending = RotationManager.INSTANCE.getCurrentRotation();
         Rotation next = pending != null ? pending : new Rotation(player.getYRot(), player.getXRot());
-        Rotation server = callback ? null : RotationManager.INSTANCE.getServerRotation();
-        if (server == null || server == Rotation.ZERO) return List.of(next);
+        Rotation server = RotationManager.INSTANCE.getServerRotation();
+        if (server == null || server == Rotation.ZERO) return List.of();
         return List.of(next, server);
     }
 
-    private boolean rotationHitsCrystal(EndCrystal crystal, AttackRange weaponRange, boolean callback) {
+    private boolean rotationHitsCrystal(EndCrystal crystal, AttackRange weaponRange) {
         LocalPlayer player = mc.player;
         if (player == null || crystal == null) return false;
         Vec3 eye = player.getEyePosition();
@@ -1247,7 +1264,7 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
                     && AutoCrystalInteractionUtil.rayHitsBox(eye, direction, crystal.getBoundingBox(), effectiveWallReach);
         }
         Vec3 sent = FaceVisibility.serverEyePosition(player);
-        List<Rotation> rotations = outgoingRotations(callback);
+        List<Rotation> rotations = outgoingRotations();
         if (rotations.isEmpty()) return false;
         for (Rotation rotation : rotations) {
             Vec3 direction = rotation.directionVector();
@@ -1282,7 +1299,7 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
                     ? planned : null;
         }
         Rotation server = RotationManager.INSTANCE.getServerRotation();
-        if (server == null) return null;
+        if (server == null || server == Rotation.ZERO) return null;
         Direction face = requireFace ? planned.getDirection() : null;
         Rotation pending = RotationManager.INSTANCE.getCurrentRotation();
         Vec3 direction = pending != null ? pending.directionVector() : player.getLookAngle();
@@ -1466,7 +1483,10 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
                 priority.get()
         );
 
-        return TargetingUtil.findBestTarget(mc, settings);
+        for (LivingEntity candidate : TargetingUtil.findTargets(mc, settings)) {
+            if (currentTarget(candidate)) return candidate;
+        }
+        return null;
     }
 
     private void debugState() {

@@ -10,6 +10,7 @@ package combatant.client.util.player;
 import combatant.client.events.impl.MovementInputEvent;
 import combatant.client.util.screen.ClientScreen;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.effect.MobEffects;
@@ -26,6 +27,7 @@ public final class ElytraRecastUtil {
     private final Minecraft client = Minecraft.getInstance();
     private Object owner;
     private LocalPlayer pilot;
+    private ClientLevel pilotLevel;
     private JumpSequence sequence;
     private boolean requireJumpHeld;
 
@@ -33,14 +35,14 @@ public final class ElytraRecastUtil {
     }
 
     public static boolean isElytraUsable(ItemStack stack) {
-        return stack.is(Items.ELYTRA) && stack.has(DataComponents.GLIDER)
+        return stack != null && !stack.isEmpty() && stack.is(Items.ELYTRA) && stack.has(DataComponents.GLIDER)
                 && (!stack.isDamageableItem() || stack.getMaxDamage() - stack.getDamageValue() > 1);
     }
 
     public void request(Object requester, LocalPlayer player, Mode mode,
                         boolean requireJumpHeld, boolean autoWalk, int delayTicks) {
         if (requester == null) return;
-        if (pilot != null && pilot != client.player) reset(owner);
+        discardStaleSession();
         if (owner != null) {
             if (owner != requester) return;
             tick(requester, player);
@@ -49,11 +51,13 @@ public final class ElytraRecastUtil {
         if (!canAttempt(player, requireJumpHeld)) return;
         this.requireJumpHeld = requireJumpHeld;
         pilot = player;
+        pilotLevel = client.level;
         owner = requester;
         sequence = new JumpSequence(mode, player.input.keyPresses.jump(), autoWalk, delayTicks);
     }
 
     public void tick(Object requester, LocalPlayer player) {
+        discardStaleSession();
         if (!isActive(requester)) return;
         if (pilot != player || sequence.finished(player.tickCount) || !canAttempt(player, requireJumpHeld)) {
             reset(requester);
@@ -61,7 +65,7 @@ public final class ElytraRecastUtil {
     }
 
     public boolean handleMovementInput(Object requester, MovementInputEvent event) {
-        if (!isActive(requester)) return false;
+        if (!isActive(requester) || event == null) return false;
         tick(requester, client.player);
         return isActive(requester) && sequence.apply(event, pilot.tickCount);
     }
@@ -71,18 +75,30 @@ public final class ElytraRecastUtil {
     }
 
     public boolean isOwnedByOther(Object requester) {
+        discardStaleSession();
         return owner != null && owner != requester;
+    }
+
+    private void discardStaleSession() {
+        if (owner != null && !sameSession(pilot, pilotLevel, client.player, client.level)) reset(owner);
+    }
+
+    static boolean sameSession(Object pilot, Object pilotLevel, Object player, Object level) {
+        return pilot != null && pilotLevel != null && pilot == player && pilotLevel == level;
     }
 
     public void reset(Object requester) {
         if (!isActive(requester)) return;
         owner = null;
         pilot = null;
+        pilotLevel = null;
         sequence = null;
     }
 
     private boolean canAttempt(LocalPlayer player, boolean requireJumpHeld) {
-        if (player == null || client.player != player || client.level != player.level()
+        if (client == null || player == null || client.player != player || client.level == null
+                || client.level != player.level() || client.getConnection() == null || client.options == null
+                || player.input == null || player.input.keyPresses == null
                 || client.getCameraEntity() != player || ClientScreen.current(client) != null
                 || requireJumpHeld && !client.options.keyJump.isDown()) return false;
         if (!player.isAlive() || player.isRemoved() || player.isSpectator() || player.isSleeping()

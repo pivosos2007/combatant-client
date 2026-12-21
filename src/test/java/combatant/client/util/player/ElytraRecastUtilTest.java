@@ -18,6 +18,16 @@ final class ElytraRecastUtilTest {
     private static final Input IDLE = new Input(false, false, false, false, false, false, false);
 
     @Test
+    void recastCannotFollowPlayerAcrossWorldOrRespawn() {
+        Object player = new Object();
+        Object level = new Object();
+        assertTrue(ElytraRecastUtil.sameSession(player, level, player, level));
+        assertFalse(ElytraRecastUtil.sameSession(player, level, player, new Object()));
+        assertFalse(ElytraRecastUtil.sameSession(player, level, new Object(), level));
+        assertFalse(ElytraRecastUtil.sameSession(player, level, null, null));
+    }
+
+    @Test
     void allowsRecastWhenMayflyEnabledAndNotCreativeFlyingButRejectsWhileFlying() {
         Abilities mayflyGrounded = new Abilities();
         mayflyGrounded.mayfly = true;

@@ -19,6 +19,7 @@ import combatant.client.util.aiming.RotationManager;
 import combatant.client.util.aiming.RotationTarget;
 import combatant.client.util.aiming.data.Rotation;
 import combatant.client.util.aiming.features.MovementCorrection;
+import combatant.client.util.player.inventory.InventoryActionKind;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -133,6 +134,49 @@ class AutoCrystalRayFaceTest {
     }
 
     @Test
+    void invalidVanillaReachFailsClosedOnlyInStrictMode() {
+        for (double cap : new double[]{0, -1, Double.NaN, Double.POSITIVE_INFINITY}) {
+            assertEquals(0f, AutoCrystalInteractionUtil.effectiveRange(6f, cap, true));
+            assertEquals(6f, AutoCrystalInteractionUtil.effectiveRange(6f, cap, false));
+        }
+    }
+
+    @Test
+    void invalidPredictionsCannotPassExplosionDistanceFilter() {
+        assertFalse(AutoCrystalDamageRules.inBlastRange(null, Vec3.ZERO));
+        assertFalse(AutoCrystalDamageRules.inBlastRange(new Vec3(Double.NaN, 0, 0), Vec3.ZERO));
+        assertTrue(AutoCrystalDamageRules.inBlastRange(new Vec3(12, 0, 0), Vec3.ZERO));
+        assertFalse(AutoCrystalDamageRules.inBlastRange(new Vec3(12.01, 0, 0), Vec3.ZERO));
+    }
+
+    @Test
+    void selectionRejectsInvalidEstimatesAndPrefersSaferTies() {
+        var safe = new AutoCrystalPlaceData(BLOCK, null, 8f, 1f);
+        var risky = new AutoCrystalPlaceData(BLOCK, null, 8f, 1.5f);
+        var invalid = new AutoCrystalPlaceData(BLOCK, null, Float.POSITIVE_INFINITY, 0f);
+        var unknown = new AutoCrystalPlaceData(BLOCK, null, 10f, Float.NaN);
+        assertEquals(safe, AutoCrystalSelectionUtil.selectBest(List.of(risky, safe, invalid, unknown), null, 4, 2));
+        assertNull(AutoCrystalSelectionUtil.selectBest(List.of(invalid, unknown), null, 4, 2));
+    }
+
+    @Test
+    void baseRankingPreservesSmallSelfDamageSavingsInEitherOrder() {
+        var safe = new AutoCrystalBasePlanner.BaseData(BLOCK, null, 9.5f, 2f);
+        var peak = new AutoCrystalBasePlanner.BaseData(BLOCK, null, 10f, 2.5f);
+        assertEquals(safe, AutoCrystalSelectionUtil.rank(List.of(safe, peak), data -> true, 0f));
+        assertEquals(safe, AutoCrystalSelectionUtil.rank(List.of(peak, safe), data -> true, 0f));
+    }
+
+    @Test
+    void successiveNearTiesCannotDriftAwayFromPeakDamage() {
+        var peak = new AutoCrystalPlaceData(BLOCK, null, 10f, 5f);
+        var close = new AutoCrystalPlaceData(BLOCK, null, 9.2f, 3f);
+        var low = new AutoCrystalPlaceData(BLOCK, null, 8.4f, 1f);
+        assertEquals(close, AutoCrystalSelectionUtil.selectBest(List.of(peak, close, low), null, 4, 2));
+        assertEquals(close, AutoCrystalSelectionUtil.selectBest(List.of(low, close, peak), null, 4, 2));
+    }
+
+    @Test
     void nonGrimThroughWallPlaceFallbackHonorsWallRangeAndValidHitFace() {
         // Distance from EYE (0.5, -58.38, 0.5) to BLOCK top center (0.5, -60.0, 4.5) is ~4.316
         BlockHitResult hit = AutoCrystalInteractionUtil.wallFallbackInteract(EYE, BLOCK, 6.0f, 5.0f);
@@ -200,9 +244,14 @@ class AutoCrystalRayFaceTest {
             acted.setAccessible(true);
             Method markActed = AutoCrystal.class.getDeclaredMethod("markActed");
             markActed.setAccessible(true);
+            Method allowed = AutoCrystal.class.getDeclaredMethod("actionAllowed", InventoryActionKind.class);
+            allowed.setAccessible(true);
 
             // Normal / Non-Grim mode honors full ranges and allows place+break in one tick
             assertFalse((boolean) isStrictMode.invoke(module));
+            // With no live player the strict packet window cannot admit an action.
+            assertTrue((boolean) allowed.invoke(module, InventoryActionKind.BLOCK_INTERACT));
+            assertTrue((boolean) allowed.invoke(module, InventoryActionKind.ATTACK_ENTITY));
             assertEquals(6.0f, (float) effPlaceRange.invoke(module));
             assertEquals(5.0f, (float) effWallRange.invoke(module));
             assertEquals(5.5f, (float) effBreakRange.invoke(module));
@@ -213,12 +262,14 @@ class AutoCrystalRayFaceTest {
             // Strict interactions toggle activates Grim MultiActionsF 1-action-per-tick
             strictInteractions.set(true);
             assertTrue((boolean) isStrictMode.invoke(module));
+            assertFalse((boolean) allowed.invoke(module, InventoryActionKind.BLOCK_INTERACT));
             assertTrue((boolean) acted.invoke(module));
 
             // STRICT placementMode activates Grim enforcement even when strictInteractions is false
             strictInteractions.set(false);
             placementMode.set(AutoCrystalPlacementMode.STRICT);
             assertTrue((boolean) isStrictMode.invoke(module));
+            assertFalse((boolean) allowed.invoke(module, InventoryActionKind.ATTACK_ENTITY));
             assertTrue((boolean) acted.invoke(module));
         } finally {
             module.setEnabled(false);

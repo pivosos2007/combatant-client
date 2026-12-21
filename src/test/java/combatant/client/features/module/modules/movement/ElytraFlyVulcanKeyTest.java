@@ -10,6 +10,8 @@ package combatant.client.features.module.modules.movement;
 import combatant.client.config.values.ActionBind;
 import combatant.client.config.values.ConfigValue;
 import combatant.client.config.values.EnumValue;
+import combatant.client.events.impl.EventSync;
+import combatant.client.util.aiming.data.Rotation;
 import combatant.client.features.gui.clickgui.settings.ModuleSettings;
 import combatant.client.features.gui.clickgui.settings.Setting;
 import combatant.client.util.player.ElytraRecastUtil;
@@ -18,6 +20,28 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class ElytraFlyVulcanKeyTest {
+
+    @Test
+    void aimedLaunchRequiresOwnedSyncAndUnaimedLaunchRequiresClearRotation() {
+        var event = new EventSync(0, 0);
+        var rotation = new Rotation(35, -10, true);
+        assertTrue(ElytraFly.canLaunchWithRotation(false, null, event, false));
+        assertFalse(ElytraFly.canLaunchWithRotation(true, null, event, false));
+        assertFalse(ElytraFly.canLaunchWithRotation(true, rotation, event, true));
+        event.setRotation(35, -10, true);
+        assertTrue(ElytraFly.canLaunchWithRotation(true, rotation, event, true));
+        assertFalse(ElytraFly.canLaunchWithRotation(true, rotation, event, false));
+        assertFalse(ElytraFly.canLaunchWithRotation(false, rotation, event, false));
+        event.setPitch(20);
+        assertFalse(ElytraFly.canLaunchWithRotation(true, rotation, event, true));
+    }
+
+    @Test
+    void restoreOnlyWhilePreparedRocketIsStillSelected() {
+        assertTrue(ElytraFly.shouldRestoreSlot(2, 5, 5));
+        assertFalse(ElytraFly.shouldRestoreSlot(2, 5, 7));
+        assertFalse(ElytraFly.shouldRestoreSlot(-1, -1, 5));
+    }
 
     @Test
     void controlOnlySpendsRocketsWhenBelowTheRelevantSpeedAndNotDiving() {

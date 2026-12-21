@@ -116,7 +116,7 @@ public final class AutoCrystalInteractionUtil {
         if (Double.isFinite(vanillaInteractionRange) && vanillaInteractionRange > 0.0) {
             return (float) Math.min(configuredRange, vanillaInteractionRange);
         }
-        return configuredRange;
+        return 0.0f;
     }
 
     static Vec3 faceCenter(BlockPos pos, Direction face) {

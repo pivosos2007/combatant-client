@@ -19,7 +19,6 @@ import net.minecraft.world.phys.Vec3;
 
 /** Evaluates a hypothetical obsidian support against the current client-world observation. */
 public final class AutoCrystalBaseEvaluator {
-    private static final double CRYSTAL_MAX_DISTANCE_SQ = 144.0;
     private static final float BASE_MIN_DAMAGE = 1.5f;
 
     private AutoCrystalBaseEvaluator() {
@@ -67,7 +66,8 @@ public final class AutoCrystalBaseEvaluator {
         }
 
         Vec3 crystalVec = AutoCrystalInteractionUtil.crystalVec(pos);
-        if (context.resolvePredictedPosition(currentTarget, context.predictTicks()).distanceToSqr(crystalVec) > CRYSTAL_MAX_DISTANCE_SQ) {
+        if (!AutoCrystalDamageRules.inBlastRange(
+                context.resolvePredictedPosition(currentTarget, context.predictTicks()), crystalVec)) {
             return null;
         }
 

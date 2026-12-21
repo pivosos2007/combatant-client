@@ -54,6 +54,7 @@ import combatant.client.util.aiming.features.MovementCorrection;
 import combatant.client.util.combat.SprintController;
 import combatant.client.util.player.MovementUtil;
 import combatant.client.util.player.inventory.FireworkUseController;
+import combatant.client.util.player.inventory.PacketWindow;
 import combatant.client.util.player.inventory.InventorySwap;
 
 import java.util.List;
@@ -183,9 +184,9 @@ public class ElytraFly extends Module {
     @SettingId private final BooleanValue packetAutoStart =
             new BooleanValue("elytrafly_packet_auto_start", true).visibleWhen(() -> mode.get() == Mode.PACKET);
     @SettingId private final EnumValue<PacketSubMode> packetSubMode =
-            new EnumValue<>("elytrafly_packet_sub_mode", PacketSubMode.MOTION, PacketSubMode.values()).visibleWhen(() -> mode.get() == Mode.PACKET);
+            new EnumValue<>("elytrafly_packet_sub_mode", PacketSubMode.NORMAL, PacketSubMode.values()).visibleWhen(() -> mode.get() == Mode.PACKET);
     @SettingId private final BooleanValue packetCancelCorrections =
-            new BooleanValue("elytrafly_packet_cancel_corrections", true).visibleWhen(() -> mode.get() == Mode.PACKET);
+            new BooleanValue("elytrafly_packet_cancel_corrections", false).visibleWhen(() -> mode.get() == Mode.PACKET);
     private boolean needsToRestart;
     private Mode lastMode = mode.get();
     private float currentAcceleration;
@@ -196,6 +197,7 @@ public class ElytraFly extends Module {
     private Mode queuedFireworkMode;
     private boolean pendingFireworkSlotPrep;
     private int preFireworkClientSlot = -1;
+    private int preparedFireworkSlot = -1;
     private int lastPacketStartTick = Integer.MIN_VALUE;
     private boolean controlActive;
     private boolean controlHolding;
@@ -278,10 +280,11 @@ public class ElytraFly extends Module {
         }
 
         int currentClientSlot = InventorySwap.INSTANCE.clientSelectedSlot();
-        if (preFireworkClientSlot < 0 && currentClientSlot != targetSlot) {
-            preFireworkClientSlot = currentClientSlot;
-        }
         if (InventorySwap.INSTANCE.selectHotbar(targetSlot, this)) {
+            if (preFireworkClientSlot < 0 && currentClientSlot != targetSlot) {
+                preFireworkClientSlot = currentClientSlot;
+                preparedFireworkSlot = targetSlot;
+            }
             pendingFireworkSlotPrep = false;
         }
     }
@@ -328,6 +331,7 @@ public class ElytraFly extends Module {
         grimGlideState.reset();
         RotationManager.INSTANCE.release(this);
         Mode currentMode = mode.get();
+        if (currentMode == Mode.BOOST) resetBoostState();
         if (currentMode != Mode.PACKET) {
             if (ElytraRecastUtil.INSTANCE.isOwnedByOther(this)) {
                 return;
@@ -359,7 +363,7 @@ public class ElytraFly extends Module {
         LocalPlayer player = mc != null ? mc.player : null;
         if (player == null || mc.level == null) return;
         if (event.getType() != MoverType.SELF) return;
-        if (!isEnabled() || !player.isFallFlying() || shouldNotOperate(player)) return;
+        if (!isEnabled() || !player.isFallFlying() || shouldNotOperate(player) || shouldStopOperating(player)) return;
 
         switch (mode.get()) {
             case STATIC -> applyStaticMove(event, player);
@@ -506,7 +510,8 @@ public class ElytraFly extends Module {
     }
 
     private static boolean vulcanMotionActive(LocalPlayer player) {
-        return player.isFallFlying() && player.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA);
+        return player != null && player.isFallFlying()
+                && ElytraRecastUtil.isElytraUsable(player.getItemBySlot(EquipmentSlot.CHEST));
     }
 
     public Vec3 predictTargetingPos(LocalPlayer player) {
@@ -518,7 +523,9 @@ public class ElytraFly extends Module {
     }
 
     private boolean shouldNotOperate(LocalPlayer player) {
-        if (player == null || mc.level == null || player != mc.getCameraEntity() || ClientScreen.current(mc) != null
+        if (player == null || mc == null || mc.player != player || mc.level == null || mc.level != player.level()
+                || mc.getConnection() == null || mc.options == null || player.input == null
+                || player != mc.getCameraEntity() || ClientScreen.current(mc) != null
                 || !player.isAlive() || player.isRemoved() || player.isSpectator() || player.isSleeping()
                 || player.isPassenger() || player.getAbilities().flying || player.hasEffect(MobEffects.LEVITATION)
                 || !ElytraRecastUtil.isElytraUsable(player.getItemBySlot(EquipmentSlot.CHEST))) return true;
@@ -597,7 +604,7 @@ public class ElytraFly extends Module {
         if (player == null || mc == null || mc.level == null) return false;
         if (player.onGround() || player.isFallFlying() || isInLiquid(player)
                 || player.onClimbable() || player.isAutoSpinAttack()) return false;
-        if (player.getDeltaMovement().y > 0.0) return false;
+        if (player.getDeltaMovement().y >= 0.0 || PacketWindow.INSTANCE.isPostMovement()) return false;
 
         var collisionBox = player.getBoundingBox()
                 .inflate(-PACKET_START_COLLISION_XZ_CONTRACT, 0.0, -PACKET_START_COLLISION_XZ_CONTRACT)
@@ -873,11 +880,18 @@ public class ElytraFly extends Module {
         return findHotbarFireworkSlot(player) >= 0;
     }
 
+    static boolean shouldRestoreSlot(int original, int prepared, int selected) {
+        return original >= 0 && prepared >= 0 && selected == prepared;
+    }
+
     private void restorePreFireworkSlot() {
         if (preFireworkClientSlot < 0) return;
         int slotToRestore = preFireworkClientSlot;
+        int prepared = preparedFireworkSlot;
         preFireworkClientSlot = -1;
-        if (mc != null && mc.player != null && mc.getConnection() != null) {
+        preparedFireworkSlot = -1;
+        if (mc != null && mc.player != null && mc.getConnection() != null
+                && shouldRestoreSlot(slotToRestore, prepared, InventorySwap.INSTANCE.clientSelectedSlot())) {
             InventorySwap.INSTANCE.restoreHotbar(slotToRestore);
         }
     }
@@ -920,6 +934,13 @@ public class ElytraFly extends Module {
         }
     }
 
+    static boolean canLaunchWithRotation(boolean aimed, Rotation current, EventSync event, boolean owned) {
+        if (!Float.isFinite(event.getYaw()) || !Float.isFinite(event.getPitch())) return false;
+        if (!aimed) return current == null && !event.hasRotationOverride();
+        return owned && current != null && event.isSilentRotation()
+                && current.yaw() == event.getYaw() && current.pitch() == event.getPitch();
+    }
+
     private void launchFirework(LocalPlayer player, Mode queued, EventSync event) {
         if (!isEnabled() || player != mc.player || queued != mode.get()
                 || shouldNotOperate(player) || shouldStopOperating(player)) {
@@ -927,7 +948,10 @@ public class ElytraFly extends Module {
             return;
         }
         Rotation current = RotationManager.INSTANCE.getCurrentRotation();
-        if ((current != null || event.isSilentRotation()) && !RotationManager.INSTANCE.ownsActiveRotation(this)) {
+        boolean aimed = queued != Mode.FIREWORK || aimFirework.get();
+        if (PacketWindow.INSTANCE.isPostMovement()
+                || !canLaunchWithRotation(aimed, current, event,
+                        RotationManager.INSTANCE.ownsActiveRotation(this))) {
             restorePreFireworkSlot();
             return;
         }
@@ -1016,7 +1040,12 @@ public class ElytraFly extends Module {
 
     @EventHandler
     private void onPacketReceive(PacketEvent.Receive event) {
+        if (!isEnabled()) return;
         if (event.getPacket() instanceof ClientboundPlayerPositionPacket) {
+            RotationManager.INSTANCE.clear(this);
+            ElytraRecastUtil.INSTANCE.reset(this);
+            grimGlideState.reset();
+            resetBoostState();
             queuedFireworkMode = null;
             pendingFireworkSlotPrep = false;
             restorePreFireworkSlot();
@@ -1029,7 +1058,8 @@ public class ElytraFly extends Module {
             return;
         }
         LocalPlayer player = mc != null ? mc.player : null;
-        if (!isEnabled() || mode.get() != Mode.PACKET || !packetCancelCorrections.get() || player == null) return;
+        if (mode.get() != Mode.PACKET || !packetCancelCorrections.get()
+                || shouldNotOperate(player) || shouldStopOperating(player)) return;
         if (event.getPacket() instanceof ClientboundSetEntityDataPacket(
                 int id, List<SynchedEntityData.DataValue<?>> packedItems
         )
@@ -1043,11 +1073,13 @@ public class ElytraFly extends Module {
     @EventHandler(priority = -1000)
     private void onMovementInput(MovementInputEvent event) {
         if (!isEnabled()) return;
+        LocalPlayer player = mc != null ? mc.player : null;
+        if (shouldNotOperate(player) || shouldStopOperating(player)) {
+            ElytraRecastUtil.INSTANCE.reset(this);
+            return;
+        }
         boolean recastHandled = ElytraRecastUtil.INSTANCE.handleMovementInput(this, event);
         if (recastHandled || mode.get() != Mode.GRIM || ElytraRecastUtil.INSTANCE.isOwnedByOther(this)) return;
-
-        LocalPlayer player = mc != null ? mc.player : null;
-        if (player == null || mc.level == null || shouldNotOperate(player) || shouldStopOperating(player)) return;
 
         applyGrimBounceInput(
                 event,
@@ -1115,7 +1147,7 @@ public class ElytraFly extends Module {
     private void onWaterTravel(PlayerWaterTravelEvent event) {
         LocalPlayer player = event.getPlayer();
         if (!isEnabled() || mode.get() != Mode.VULCAN_297 || !waterDragReduction.get()
-                || mc == null || mc.player != player || !player.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA)) return;
+                || shouldNotOperate(player) || shouldStopOperating(player)) return;
         if (!player.isFallFlying() && (vulcanLastGlideTick == Integer.MIN_VALUE
                 || player.tickCount - vulcanLastGlideTick > 2)) return;
         Vec3 incoming = event.getIncomingVelocity();
@@ -1145,7 +1177,7 @@ public class ElytraFly extends Module {
     private void onElytraTravel(ElytraTravelEvent event) {
         LocalPlayer player = event.getPlayer();
         if (!isEnabled() || mode.get() != Mode.VULCAN_297 || mc == null || mc.player != player
-                || !vulcanMotionActive(player) || shouldNotOperate(player)) return;
+                || !vulcanMotionActive(player) || shouldNotOperate(player) || shouldStopOperating(player)) return;
 
         int tick = player.tickCount;
         boolean alreadyProcessed = vulcanLastTick == tick;
@@ -1263,12 +1295,12 @@ public class ElytraFly extends Module {
     @EventHandler(priority = -1000)
     private void onCrashProtection(ElytraTravelEvent event) {
         LocalPlayer player = event.getPlayer();
-        if (!noCrash.get() || mc == null || mc.player != player || !player.isFallFlying()
+        if (!isEnabled() || !noCrash.get() || shouldNotOperate(player) || shouldStopOperating(player) || !player.isFallFlying()
                 || mode.get() == Mode.CONTROL || mode.get() == Mode.FIREWORK || mode.get() == Mode.GRIM) return;
         Vec3 movement = event.getVelocity();
         if (movement == null || movement.horizontalDistanceSqr() <= 0.09) return;
         Vec3 clipped = ElytraImpactDamageUtil.allowedMovement(player, player.getBoundingBox(), movement);
-        if (ElytraImpactDamageUtil.projectedDamage(movement, clipped) <= 0.0f) return;
+        if (clipped == null || ElytraImpactDamageUtil.projectedDamage(movement, clipped) <= 0.0f) return;
 
         Vec3 safe = ElytraImpactDamageUtil.postCollisionVelocity(movement, clipped);
         event.setVelocity(new Vec3(safe.x, movement.y, safe.z));
@@ -1521,6 +1553,7 @@ public class ElytraFly extends Module {
         fireworkSkipTicks = 0;
         pendingFireworkSlotPrep = false;
         preFireworkClientSlot = -1;
+        preparedFireworkSlot = -1;
         lastPacketStartTick = Integer.MIN_VALUE;
         controlActive = false;
         controlHolding = false;

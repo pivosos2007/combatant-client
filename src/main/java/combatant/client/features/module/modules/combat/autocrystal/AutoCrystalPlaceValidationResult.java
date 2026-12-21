@@ -11,5 +11,6 @@ public enum AutoCrystalPlaceValidationResult {
     OK,
     INVALID_BASE,
     BLOCKED_AIR,
+    AWAITING_SPAWN,
     BLOCKED_ENTITY
 }

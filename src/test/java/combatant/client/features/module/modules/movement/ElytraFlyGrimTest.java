@@ -133,6 +133,8 @@ final class ElytraFlyGrimTest {
             assertTrue(packetAutoStart.isVisible());
             assertTrue(packetSubMode.isVisible());
             assertTrue(packetCancelCorrections.isVisible());
+            assertEquals(ElytraFly.PacketSubMode.NORMAL, packetSubMode.get());
+            assertFalse(packetCancelCorrections.get());
 
             assertTrue(ElytraFly.isFallFlyingResetPacket(List.of(
                     new SynchedEntityData.DataValue<>(0, EntityDataSerializers.BYTE, (byte) 0x00)
@@ -154,6 +156,17 @@ final class ElytraFlyGrimTest {
         } finally {
             detachModule(module);
         }
+    }
+
+    @Test
+    void wornOrMissingGlidersCannotStartFlight() {
+        assertFalse(ElytraRecastUtil.isElytraUsable(null));
+        assertFalse(ElytraRecastUtil.isElytraUsable(net.minecraft.world.item.ItemStack.EMPTY));
+        var wings = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.ELYTRA);
+        wings.setDamageValue(wings.getMaxDamage() - 2);
+        assertTrue(ElytraRecastUtil.isElytraUsable(wings));
+        wings.setDamageValue(wings.getMaxDamage() - 1);
+        assertFalse(ElytraRecastUtil.isElytraUsable(wings));
     }
 
     @Test

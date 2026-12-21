@@ -21,7 +21,6 @@ import java.util.ArrayList;
 import java.util.List;
 
 public final class AutoCrystalPlacementPlanner {
-    private static final double CRYSTAL_MAX_DISTANCE_SQ = 144.0;
 
     public PlaceScanResult findBestPlace(Context context, LivingEntity target, Vec3 center, int range) {
         AutoCrystalPlaceScanDebug debug = new AutoCrystalPlaceScanDebug();
@@ -81,7 +80,7 @@ public final class AutoCrystalPlacementPlanner {
         Vec3 crystalPos = crystal.position();
         float damage = ExplosionDamageUtil.getCrystalDamage(currentTarget, crystalPos, context.predictTicks(), context.ignoreTerrain());
         float selfDamage = ExplosionDamageUtil.getCrystalDamage(player, crystalPos, context.selfPredictTicks(), context.ignoreTerrain());
-        if (!Float.isFinite(damage) || !Float.isFinite(selfDamage) || selfDamage < 0) return null;
+        if (!AutoCrystalDamageRules.validEstimate(damage, selfDamage)) return null;
         return new AutoCrystalCrystalData(crystal, aim, damage, selfDamage);
     }
 
@@ -169,7 +168,7 @@ public final class AutoCrystalPlacementPlanner {
         }
 
         Vec3 crystalVec = AutoCrystalInteractionUtil.crystalVec(pos);
-        if (predictedTarget == null || predictedTarget.distanceToSqr(crystalVec) > CRYSTAL_MAX_DISTANCE_SQ) {
+        if (!AutoCrystalDamageRules.inBlastRange(predictedTarget, crystalVec)) {
             debug.recordTargetDistance();
             return null;
         }
@@ -188,7 +187,7 @@ public final class AutoCrystalPlacementPlanner {
 
         float damage = ExplosionDamageUtil.getCrystalDamage(currentTarget, crystalVec, context.predictTicks(), context.ignoreTerrain());
         float selfDamage = ExplosionDamageUtil.getCrystalDamage(player, crystalVec, context.selfPredictTicks(), context.ignoreTerrain());
-        if (!Float.isFinite(damage) || !Float.isFinite(selfDamage) || selfDamage < 0) return null;
+        if (!AutoCrystalDamageRules.validEstimate(damage, selfDamage)) return null;
         if (debug.recordRawDamage(pos, damage, selfDamage)) {
             // The detailed exposure trace repeats the expensive ray sampling. It is useful
             // only for the highest raw-damage candidate shown in diagnostics, not for every

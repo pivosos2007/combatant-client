@@ -8,6 +8,7 @@
 package combatant.client.features.module.modules.movement;
 
 import combatant.client.config.values.EnumValue;
+import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.runtime.ClientRuntime;
 import combatant.client.runtime.ClientRuntimeTestSupport;
 import combatant.client.util.aiming.features.MovementCorrection;
@@ -32,6 +33,50 @@ final class NoStunWebTest {
     }
 
     @Test
+    void itemUseSpeedInterpolatesTheActualSlowdownWithoutBoostingNormalInput() {
+        assertEquals(0.2F, NoStun.itemUseMultiplier(0.2F, 0.0F));
+        assertEquals(0.6F, NoStun.itemUseMultiplier(0.2F, 0.5F), 1e-6F);
+        assertEquals(0.8F, NoStun.itemUseMultiplier(0.6F, 0.5F), 1e-6F);
+        assertEquals(1.0F, NoStun.itemUseMultiplier(0.6F, 1.0F));
+        assertEquals(1.0F, NoStun.itemUseMultiplier(1.0F, 0.75F));
+        assertEquals(1.2F, NoStun.itemUseMultiplier(1.2F, 1.0F));
+        assertEquals(0.6F, NoStun.itemUseMultiplier(0.6F, Float.NaN));
+    }
+
+    @Test
+    void webContactExcludesFacesThatOnlyTouchTheBox() {
+        assertEquals(List.of(new BlockPos(-1, 64, -1)), NoStun.collectIntersectingWebPositions(
+                new AABB(-1, 64, -1, 0, 65, 0), pos -> true));
+    }
+
+    @Test
+    void vulcanWebDecisionSurvivesMultipleContactsButResetsOnWorldChange() throws Exception {
+        ClientRuntimeTestSupport.resetToBootingWithNoOpServices();
+        ClientRuntime.markActive("NoStunWebTest");
+        NoStun module = new NoStun();
+        try {
+            var budget = NoStun.class.getDeclaredField("vulcan297WebBudget");
+            budget.setAccessible(true);
+            var jumpTicks = NoStun.class.getDeclaredField("vulcan297SlownessJumpTicks");
+            jumpTicks.setAccessible(true);
+            assertTrue(module.shouldUseFullVulcan297WebBypass(10));
+            budget.setDouble(module, 7.0);
+            assertTrue(module.shouldUseFullVulcan297WebBypass(10));
+            assertFalse(module.shouldUseFullVulcan297WebBypass(11));
+            jumpTicks.setInt(module, 4);
+
+            var change = NoStun.class.getDeclaredMethod("onWorldChange", WorldChangeEvent.class);
+            change.setAccessible(true);
+            change.invoke(module, new WorldChangeEvent(WorldChangeEvent.Reason.DISCONNECT, null));
+            assertEquals(0.0, budget.getDouble(module));
+            assertEquals(0, jumpTicks.getInt(module));
+            assertTrue(module.shouldUseFullVulcan297WebBypass(11));
+        } finally {
+            module.toggleBind().detach();
+        }
+    }
+
+    @Test
     void normalAndGrimModesNeverBlockWebJump() {
         assertFalse(NoStun.shouldBlockWebJump(true, NoStun.Mode.NORMAL, true, true, true));
         assertFalse(NoStun.shouldBlockWebJump(true, NoStun.Mode.GRIM, true, true, true));
@@ -44,6 +89,14 @@ final class NoStunWebTest {
         assertFalse(NoStun.shouldBlockWebJump(true, NoStun.Mode.VULCAN_297, false, true, true));
         assertFalse(NoStun.shouldBlockWebJump(true, NoStun.Mode.VULCAN_297, true, false, true));
         assertFalse(NoStun.shouldBlockWebJump(true, NoStun.Mode.VULCAN_297, true, true, false));
+    }
+
+    @Test
+    void grimWebBreakNeedsBothActionsBeforeMovement() {
+        assertTrue(NoStun.grimWebActionsAllowed(false, true, true));
+        assertFalse(NoStun.grimWebActionsAllowed(true, true, true));
+        assertFalse(NoStun.grimWebActionsAllowed(false, false, true));
+        assertFalse(NoStun.grimWebActionsAllowed(false, true, false));
     }
 
     @Test
