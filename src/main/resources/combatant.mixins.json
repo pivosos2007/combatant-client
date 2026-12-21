@@ -40,7 +40,6 @@
     "accessors.WorldAccessor"
   ],
   "client": [
-    "appleskin.FoodHudMixin",
     "appleskin.FoodTooltipComponentMixin",
     "AbstractClientPlayerMixin",
     "AbstractContainerScreenMixin",

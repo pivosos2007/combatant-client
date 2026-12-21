@@ -2,11 +2,15 @@
  * This file is part of the Combatant Client distribution.
  * Copyright (c) 2026 pivosos2007.
  *
+ * Food overlay hooks adapted from AppleSkin 3.0.10 by squeek502 (Unlicense).
+ *
  * Licensed under the GNU General Public License v3.0.
  */
 
 package combatant.client.mixins;
 
+import combatant.client.compat.appleskin.AppleSkinIntegration;
+import combatant.client.compat.appleskin.FoodHudOverlay;
 import combatant.client.events.Events;
 import combatant.client.events.impl.PvpOverlayEvent;
 import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
@@ -14,7 +18,6 @@ import combatant.client.features.gui.hud.draggable.impl.Potions;
 import combatant.client.features.gui.hud.draggable.impl.Scoreboard;
 import combatant.client.features.gui.hud.nondraggable.impl.CustomBar;
 import combatant.client.features.gui.hud.nondraggable.impl.SurvivalBars;
-import combatant.client.compat.appleskin.AppleSkinIntegration;
 import combatant.client.features.gui.hud.nondraggable.impl.CustomHotbar;
 import combatant.client.features.gui.hud.nondraggable.impl.SwapTooltip;
 import combatant.client.features.module.Modules;
@@ -322,6 +325,26 @@ public abstract class HudMixin {
     private void combatant$disableVanillaSleepOverlay(GuiGraphicsExtractor context, DeltaTracker tickCounter, CallbackInfo ci) {
         if (RuntimeGate.isPanic()) return;
         ci.cancel();
+    }
+
+    @Inject(method = "extractFood", at = @At("HEAD"))
+    private void combatant$renderFoodPre(GuiGraphicsExtractor context, Player player, int top, int right,
+                                        CallbackInfo ci) {
+        FoodHudOverlay.INSTANCE.onPreRenderFood(context, player, top, right);
+    }
+
+    @Inject(method = "extractFood", at = @At("RETURN"))
+    private void combatant$renderFoodPost(GuiGraphicsExtractor context, Player player, int top, int right,
+                                         CallbackInfo ci) {
+        FoodHudOverlay.INSTANCE.onPostRenderFood(context, player, top, right);
+    }
+
+    @Inject(method = "extractHearts", at = @At("RETURN"))
+    private void combatant$renderHealthPost(GuiGraphicsExtractor context, Player player, int left, int top,
+                                           int lines, int regeneratingHeartIndex, float maxHealth, int lastHealth,
+                                           int health, int absorption, boolean blinking, CallbackInfo ci) {
+        FoodHudOverlay.INSTANCE.onPostRenderHealth(context, player, left, top, lines, regeneratingHeartIndex,
+                maxHealth, lastHealth, health, absorption, blinking);
     }
 
     @Inject(
