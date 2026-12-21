@@ -44,6 +44,7 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.PortalProcessor;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.Input;
 import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl;
 import net.minecraft.world.entity.vehicle.boat.AbstractBoat;
@@ -119,6 +120,8 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
     private boolean combatant$postUpdateLock = false;
     @Unique
     private Input lastInput;
+    @Unique
+    private boolean combatant$autoSneakOnlyShift;
     @Unique
     private boolean pendingSpoof = false;
 
@@ -329,6 +332,7 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
             )
     )
     private void combatant$afterInputTickSprint(CallbackInfo ci) {
+        combatant$autoSneakOnlyShift = false;
         if (this.input == null) return;
 
         Input original = this.input.keyPresses;
@@ -378,12 +382,60 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
 
         AutoSneak autoSneak = Modules.get(AutoSneak.class);
         if (autoSneak != null && autoSneak.overridesLocalInput()) {
+            Input beforeAutoSneak = input;
             input = autoSneak.applyLocalInputOverride(input);
+            combatant$autoSneakOnlyShift = !original.shift()
+                    && AutoSneakState.addsSneak(beforeAutoSneak, input);
         }
 
         if (!combatant$sameInput(original, input)) {
             combatant$applyPlayerInput(input);
         }
+    }
+
+    @ModifyExpressionValue(
+            method = "modifyInput",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/client/player/LocalPlayer;isMovingSlowly()Z"
+            )
+    )
+    private boolean combatant$autoSneakSlowdown(boolean original) {
+        return combatant$autoSneakShouldApplySlowdown(original);
+    }
+
+    @ModifyExpressionValue(
+            method = "canStartSprinting",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/client/player/LocalPlayer;isMovingSlowly()Z"
+            )
+    )
+    private boolean combatant$autoSneakCanStartSprinting(boolean original) {
+        return combatant$autoSneakShouldApplySlowdown(original);
+    }
+
+    @Unique
+    private boolean combatant$autoSneakShouldApplySlowdown(boolean original) {
+        if (!original || !combatant$autoSneakOnlyShift) {
+            return original;
+        }
+        LocalPlayer self = (LocalPlayer) (Object) this;
+        return AutoSneakState.shouldApplySneakSlowdown(
+                original,
+                combatant$autoSneakOnlyShift,
+                self.isCrouching(),
+                self.isVisuallyCrawling(),
+                combatant$fitsStanding(self)
+        );
+    }
+
+    @Unique
+    private static boolean combatant$fitsStanding(LocalPlayer player) {
+        return player.level() != null && player.level().noCollision(
+                player,
+                player.getDimensions(Pose.STANDING).makeBoundingBox(player.position()).deflate(1.0E-7)
+        );
     }
 
     @Unique
@@ -416,6 +468,9 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
             )
     )
     private boolean freecam$noFlyDown0(Input in) {
+        if (combatant$autoSneakOnlyShift) {
+            return false;
+        }
         Freecam fc = Modules.get(Freecam.class);
         if (fc != null && fc.isEnabled() && fc.isCameraInput()) {
             LocalPlayer self = (LocalPlayer) (Object) this;
