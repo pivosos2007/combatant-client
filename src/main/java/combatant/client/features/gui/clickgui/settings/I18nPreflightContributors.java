@@ -15,7 +15,6 @@ import combatant.client.config.subsystem.VisualConfig;
 import combatant.client.config.SettingDef;
 import combatant.client.config.SettingOwner;
 import combatant.client.events.EventHandler;
-import combatant.client.events.impl.I18nPreflightCollectEvent;
 import combatant.client.features.gui.hud.AbstractHudElement;
 import combatant.client.features.gui.hud.HudGlobalConfig;
 import combatant.client.features.gui.hud.draggable.DraggableHudElement;

@@ -51,6 +51,7 @@ import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.MovementInputEvent;
+import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -138,6 +139,13 @@ public final class AutoDodge extends Module {
             clearTimer();
         }
         dodgedThisTick = false;
+    }
+
+    @EventHandler
+    public void onWorldChange(WorldChangeEvent event) {
+        clearTimer();
+        dodgedThisTick = false;
+        lastDodgeAge = -1;
     }
 
     @EventHandler(priority = -100)

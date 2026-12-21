@@ -8,7 +8,6 @@
 package combatant.client.features.gui.clickgui.settings;
 
 import combatant.client.events.Events;
-import combatant.client.events.impl.I18nPreflightCollectEvent;
 import combatant.client.util.logging.DebugLog;
 
 import java.util.ArrayList;

@@ -24,7 +24,6 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.Items;
 import combatant.client.events.Events;
 import combatant.client.events.impl.AttackEntityEvent;
-import combatant.client.features.gui.hud.draggable.impl.TargetHud;
 import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.combat.AttributeSwap;
 import combatant.client.features.module.modules.combat.Criticals;
@@ -37,6 +36,7 @@ import combatant.client.mixins.accessors.MultiPlayerGameModeAccessor;
 import combatant.client.util.item.FoodUtil;
 import combatant.client.util.player.ResetAttackCooldown;
 import combatant.client.util.player.inventory.InventorySwap;
+import combatant.client.util.target.TargetHitFlashTracker;
 import combatant.client.util.target.TargetManager;
 
 /**
@@ -221,7 +221,7 @@ public enum AttackUtil {
         if (hitEffect != null) {
             hitEffect.handleHit(target);
         }
-        TargetHud.notifyHit(target);
+        TargetHitFlashTracker.notifyHit(target);
         TargetManager.onAttack(target);
     }
 

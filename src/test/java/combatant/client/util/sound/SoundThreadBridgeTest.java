@@ -360,6 +360,298 @@ final class SoundThreadBridgeTest {
         }
     }
 
+    @Test
+    void controlThreadOpensExecutesAndClosesOnExecutorThread() throws Exception {
+        var bridge = new SoundThreadBridge();
+        var owner = new AtomicReference<Thread>();
+        var started = new CountDownLatch(1);
+        var executor = java.util.concurrent.Executors.newSingleThreadExecutor(task -> {
+            Thread thread = new Thread(task, "test-audio-owner");
+            thread.setDaemon(true);
+            owner.set(thread);
+            return thread;
+        });
+        try {
+            executor.submit(started::countDown);
+            await(started);
+            bridge.attach(executor, owner::get);
+            bridge.opened();
+            assertTrue(bridge.isReady());
+            assertFalse(bridge.isAudioThread());
+            assertNotSame(Thread.currentThread(), owner.get());
+
+            var actionThread = new AtomicReference<Thread>();
+            assertEquals("ok", bridge.call(() -> {
+                actionThread.set(Thread.currentThread());
+                return "ok";
+            }, "fallback"));
+            assertSame(owner.get(), actionThread.get());
+
+            var cleanupThread = new AtomicReference<Thread>();
+            var audioDuringCleanup = new AtomicBoolean();
+            bridge.close(() -> {
+                cleanupThread.set(Thread.currentThread());
+                audioDuringCleanup.set(bridge.isAudioThread());
+            });
+            assertSame(owner.get(), cleanupThread.get());
+            assertTrue(audioDuringCleanup.get());
+            assertFalse(bridge.isReady());
+            assertFalse(bridge.isAudioThread());
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void suspendInvalidatesPendingWorkAndResumePublishesReplacementGeneration() throws Exception {
+        var bridge = new SoundThreadBridge();
+        try (var executor = new ManualExecutor()) {
+            bridge.attach(executor, executor::owner);
+            bridge.opened();
+            Thread firstOwner = executor.owner();
+            assertNotSame(Thread.currentThread(), firstOwner);
+
+            var gateEntered = new CountDownLatch(1);
+            var releaseGate = new CountDownLatch(1);
+            executor.execute(() -> {
+                gateEntered.countDown();
+                await(releaseGate);
+            });
+            await(gateEntered);
+
+            var actionRuns = new AtomicInteger();
+            var skips = new AtomicInteger();
+            var asyncSubmitter = Thread.ofPlatform().daemon().unstarted(() ->
+                    bridge.execute(actionRuns::incrementAndGet, failure -> { throw failure; },
+                            skips::incrementAndGet));
+            asyncSubmitter.start();
+            join(asyncSubmitter);
+            awaitQueued(executor, 1);
+            Runnable staleAsync = executor.removeFirstQueued();
+            assertNotNull(staleAsync);
+
+            var callOutcome = new AtomicReference<Object>();
+            var caller = Thread.ofPlatform().daemon().unstarted(() ->
+                    callOutcome.set(bridge.call(() -> {
+                        actionRuns.incrementAndGet();
+                        return "executed";
+                    }, "fallback")));
+            caller.start();
+            awaitQueued(executor, 1);
+
+            var cleanupThread = new AtomicReference<Thread>();
+            var readyDuringCleanup = new AtomicBoolean(true);
+            var audioDuringCleanup = new AtomicBoolean();
+            var suspendFailure = new AtomicReference<Throwable>();
+            var suspender = Thread.ofPlatform().daemon().unstarted(() -> {
+                try {
+                    bridge.suspend(() -> {
+                        cleanupThread.set(Thread.currentThread());
+                        readyDuringCleanup.set(bridge.isReady());
+                        audioDuringCleanup.set(bridge.isAudioThread());
+                    });
+                } catch (Throwable failure) {
+                    suspendFailure.set(failure);
+                }
+            });
+            suspender.start();
+            awaitQueued(executor, 2);
+            assertFalse(bridge.isReady());
+            assertTrue(bridge.isLibraryOpen());
+            assertEquals("fallback", bridge.call(() -> "unexpected", "fallback"));
+
+            releaseGate.countDown();
+            join(suspender);
+            join(caller);
+            assertNull(suspendFailure.get());
+            assertEquals("fallback", callOutcome.get());
+            assertEquals(0, actionRuns.get());
+            assertEquals(1, skips.get());
+            assertSame(firstOwner, cleanupThread.get());
+            assertFalse(readyDuringCleanup.get());
+            assertTrue(audioDuringCleanup.get());
+            assertFalse(bridge.isAudioThread());
+
+            executor.restart();
+            Thread secondOwner = executor.owner();
+            assertNotSame(firstOwner, secondOwner);
+            bridge.resume();
+            assertTrue(bridge.isReady());
+            assertTrue(bridge.isLibraryOpen());
+
+            var completed = new CountDownLatch(1);
+            executor.execute(staleAsync);
+            executor.execute(completed::countDown);
+            await(completed);
+            assertEquals(0, actionRuns.get());
+            assertEquals(1, skips.get());
+
+            var actionThread = new AtomicReference<Thread>();
+            assertEquals("ok", bridge.call(() -> {
+                actionThread.set(Thread.currentThread());
+                return "ok";
+            }, "fallback"));
+            assertSame(secondOwner, actionThread.get());
+
+            var closedCleanupThread = new AtomicReference<Thread>();
+            bridge.close(() -> closedCleanupThread.set(Thread.currentThread()));
+            assertSame(secondOwner, closedCleanupThread.get());
+            assertFalse(bridge.isLibraryOpen());
+        }
+    }
+
+    @Test
+    void closeAfterSuspendWinsOverResumeAndReopeningUsesTheNextWorker() throws Exception {
+        var bridge = new SoundThreadBridge();
+        try (var executor = new ManualExecutor()) {
+            bridge.attach(executor, executor::owner);
+            bridge.opened();
+            Thread firstOwner = executor.owner();
+
+            var cleanupThread = new AtomicReference<Thread>();
+            bridge.suspend(() -> cleanupThread.set(Thread.currentThread()));
+            assertSame(firstOwner, cleanupThread.get());
+            assertFalse(bridge.isReady());
+            assertTrue(bridge.isLibraryOpen());
+
+            var closedThread = new AtomicReference<Thread>();
+            bridge.close(() -> closedThread.set(Thread.currentThread()));
+            assertSame(firstOwner, closedThread.get());
+            assertFalse(bridge.isLibraryOpen());
+            bridge.resume();
+            assertFalse(bridge.isReady());
+
+            executor.restart();
+            Thread secondOwner = executor.owner();
+            bridge.opened();
+            assertTrue(bridge.isReady());
+            assertEquals(secondOwner, bridge.call(Thread::currentThread, null));
+            bridge.close(() -> { });
+        }
+    }
+
+    @Test
+    void closeWhileSuspendedAfterExecutorRestartRunsCleanupOnNewWorker() throws Exception {
+        var bridge = new SoundThreadBridge();
+        try (var executor = new ManualExecutor()) {
+            bridge.attach(executor, executor::owner);
+            bridge.opened();
+            Thread firstOwner = executor.owner();
+            bridge.suspend(() -> { });
+
+            executor.restart();
+            Thread secondOwner = executor.owner();
+            assertNotSame(firstOwner, secondOwner);
+            assertFalse(bridge.isReady());
+            assertTrue(bridge.isLibraryOpen());
+
+            var cleanupThread = new AtomicReference<Thread>();
+            var audioDuringCleanup = new AtomicBoolean();
+            bridge.close(() -> {
+                cleanupThread.set(Thread.currentThread());
+                audioDuringCleanup.set(bridge.isAudioThread());
+            });
+            assertSame(secondOwner, cleanupThread.get());
+            assertTrue(audioDuringCleanup.get());
+            assertFalse(bridge.isLibraryOpen());
+            bridge.resume();
+            assertFalse(bridge.isReady());
+        }
+    }
+
+    @Test
+    void suspendCleanupFailureKeepsLibrarySuspendedUntilResume() throws Exception {
+        var bridge = new SoundThreadBridge();
+        try (var executor = new ManualExecutor()) {
+            bridge.attach(executor, executor::owner);
+            bridge.opened();
+            var failure = new IllegalStateException("cleanup failed");
+            assertSame(failure, assertThrows(IllegalStateException.class, () -> bridge.suspend(() -> {
+                throw failure;
+            })));
+            assertFalse(bridge.isReady());
+            assertTrue(bridge.isLibraryOpen());
+            assertEquals("fallback", bridge.call(() -> "unexpected", "fallback"));
+            executor.restart();
+            bridge.resume();
+            assertTrue(bridge.isReady());
+            assertEquals("ok", bridge.call(() -> "ok", "fallback"));
+            bridge.close(() -> { });
+        }
+    }
+
+    /** Single worker whose queue can be held, inspected and carried into a restarted worker. */
+    private static final class ManualExecutor implements java.util.concurrent.Executor, AutoCloseable {
+        private final LinkedBlockingQueue<Runnable> queue = new LinkedBlockingQueue<>();
+        private final AtomicReference<Thread> owner = new AtomicReference<>();
+        private Thread worker;
+        private volatile boolean workerRunning;
+
+        ManualExecutor() {
+            restart();
+        }
+
+        @Override
+        public void execute(Runnable command) {
+            queue.add(command);
+        }
+
+        Thread owner() {
+            return owner.get();
+        }
+
+        int queued() {
+            return queue.size();
+        }
+
+        Runnable removeFirstQueued() throws InterruptedException {
+            return queue.poll(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        }
+
+        synchronized void restart() {
+            stopWorker();
+            workerRunning = true;
+            Thread thread = new Thread(() -> {
+                while (workerRunning) {
+                    try {
+                        queue.take().run();
+                    } catch (InterruptedException e) {
+                        if (!workerRunning) return;
+                    }
+                }
+            }, "test-audio-worker");
+            thread.setDaemon(true);
+            worker = thread;
+            owner.set(thread);
+            thread.start();
+        }
+
+        private synchronized void stopWorker() {
+            if (worker == null) return;
+            workerRunning = false;
+            worker.interrupt();
+            try {
+                worker.join(TimeUnit.SECONDS.toMillis(TIMEOUT_SECONDS));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError(e);
+            }
+            if (worker.isAlive()) throw new AssertionError("audio worker did not stop");
+            worker = null;
+        }
+
+        @Override
+        public synchronized void close() {
+            stopWorker();
+        }
+    }
+
+    private static void awaitQueued(ManualExecutor executor, int expected) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(TIMEOUT_SECONDS);
+        while (executor.queued() < expected && System.nanoTime() < deadline) Thread.sleep(2L);
+        assertTrue(executor.queued() >= expected, "queued task did not arrive");
+    }
+
     private static void await(CountDownLatch latch) {
         try {
             if (!latch.await(TIMEOUT_SECONDS, TimeUnit.SECONDS)) throw new AssertionError("latch timed out");

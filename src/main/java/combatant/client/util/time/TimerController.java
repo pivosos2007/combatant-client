@@ -16,6 +16,7 @@ package combatant.client.util.time;
 import net.minecraft.util.Mth;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.GameTickEvent;
+import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.Modules;
 import combatant.client.runtime.RuntimeGate;
@@ -29,8 +30,8 @@ import java.util.Map;
  * request. Submitting for an existing provider replaces its request using normal map key equality.
  *
  * <p>Request mutation, selection and expiry are serialized on this instance. Lifetimes advance
- * on game-tick callbacks, not elapsed wall time. The controller does not infer a world or
- * connection lifecycle; its owner must clear obsolete requests.</p>
+ * on game-tick callbacks, not elapsed wall time. World replacement and disconnect reset every
+ * outstanding request so state cannot outlive the level that produced it.</p>
  */
 public final class TimerController {
     public static final TimerController INSTANCE = new TimerController();
@@ -99,6 +100,12 @@ public final class TimerController {
     @EventHandler(priority = 10000)
     public void onTick(GameTickEvent event) {
         tick();
+    }
+
+    /** Drops requests belonging to a level or connection that is being left. */
+    @EventHandler
+    public void onWorldChange(WorldChangeEvent event) {
+        reset();
     }
 
     /**

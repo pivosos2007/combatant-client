@@ -217,11 +217,21 @@ final class ModuleSettingsTest {
         try (Stream<Path> files = Files.walk(configRoot)) {
             files.filter(path -> path.toString().endsWith(".java")).forEach(sources::add);
         }
+        Path eventsRoot = Path.of("src/main/java/combatant/client/events");
+        try (Stream<Path> files = Files.walk(eventsRoot)) {
+            files.filter(path -> path.toString().endsWith(".java")).forEach(sources::add);
+        }
+        Path combatUtilRoot = Path.of("src/main/java/combatant/client/util/combat");
+        try (Stream<Path> files = Files.walk(combatUtilRoot)) {
+            files.filter(path -> path.toString().endsWith(".java")).forEach(sources::add);
+        }
         sources.add(Path.of("src/main/java/combatant/client/runtime/error/FailureIsolation.java"));
 
         assertTrue(sources.stream().anyMatch(path -> path.getFileName().toString().equals("ModuleManager.java")));
         assertTrue(sources.stream().anyMatch(path -> path.getFileName().toString().equals("ConfigProfileApplier.java")));
         assertTrue(sources.stream().anyMatch(path -> path.getFileName().toString().equals("ConfigSerializer.java")));
+        assertTrue(sources.stream().anyMatch(path -> path.getFileName().toString().equals("WorldChangeEvent.java")));
+        assertTrue(sources.stream().anyMatch(path -> path.getFileName().toString().equals("AttackUtil.java")));
         for (Path source : sources) {
             String code = stripJavaComments(Files.readString(source, StandardCharsets.UTF_8));
             assertFalse(code.contains("combatant.client.features.gui") || code.contains("features.gui")

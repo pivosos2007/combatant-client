@@ -45,6 +45,7 @@ import java.util.Map;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 
 /**
  * Format-independent OpenAL sound system sharing Minecraft's current audio context.
@@ -170,6 +171,11 @@ public final class SoundSystem {
         audio.attach(executor);
     }
 
+    /** Binds the executor together with a lookup of its current worker thread. */
+    public void attachExecutor(Executor executor, Supplier<Thread> audioThread) {
+        audio.attach(executor, audioThread);
+    }
+
     /** Called at Library.init RETURN, after vanilla has installed its capabilities. */
     public void onLibraryReady() {
         // getCapabilities is safe here: unlike a raw AL10 call it does not initialize
@@ -181,11 +187,42 @@ public final class SoundSystem {
         acousticGeneration++;
     }
 
+    /** Called at SoundEngine.stopAll HEAD before the executor drops queued work and restarts. */
+    public void onExecutorStopping() {
+        if (!audio.isLibraryOpen()) return;
+        try {
+            audio.suspend(this::resetNativeSafely);
+        } catch (RuntimeException e) {
+            report(SoundErrorEvent.Operation.RESET, null, e);
+        }
+    }
+
+    /** Called at SoundEngine.stopAll TAIL when the same Library context resumes on a new thread. */
+    public void onExecutorStarted() {
+        try {
+            audio.resume();
+        } catch (RuntimeException e) {
+            report(SoundErrorEvent.Operation.RESET, null, e);
+        }
+    }
+
     /** Called at Library.cleanup HEAD, while the old context still exists. */
     public void onLibraryClosing() {
-        if (!audio.isReady()) return;
+        if (!audio.isLibraryOpen()) return;
         acousticEfx.setEnabled(false);
-        audio.close(this::resetNative);
+        try {
+            audio.close(this::resetNativeSafely);
+        } catch (RuntimeException e) {
+            report(SoundErrorEvent.Operation.RESET, null, e);
+        }
+    }
+
+    private void resetNativeSafely() {
+        try {
+            resetNative();
+        } catch (RuntimeException e) {
+            report(SoundErrorEvent.Operation.RESET, null, e);
+        }
     }
 
     public boolean isReady() { return audio.isReady(); }

@@ -36,6 +36,7 @@
     "accessors.ServerboundInteractPacketAccessor",
     "accessors.ServerboundMovePlayerPacketAccessor",
     "accessors.SlotAccessor",
+    "accessors.SoundEngineExecutorAccessor",
     "accessors.WorldAccessor"
   ],
   "client": [

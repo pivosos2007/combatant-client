@@ -51,6 +51,7 @@ import combatant.client.util.player.effect.StatusEffectView;
 import combatant.client.util.pvp.opponents.TotemPopCounter;
 import combatant.client.util.pvp.opponents.TotemPopSnapshot;
 import combatant.client.util.screen.ClientScreen;
+import combatant.client.util.target.TargetHitFlashTracker;
 import combatant.client.util.target.TargetingUtil;
 import combatant.client.util.target.hud.TargetHudStatusRegistry;
 import combatant.client.util.text.FastFormat;
@@ -58,7 +59,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -188,8 +188,6 @@ public final class TargetHud extends DraggableHudElement {
     private static final String HP_MODE_LINE = "Line";
     private static final String HP_MODE_ARC = "Arc";
 
-    private static final ConcurrentHashMap<Integer, Long> HIT_FLASH_MS_BY_ID = new ConcurrentHashMap<>();
-
     private final Minecraft mc = Minecraft.getInstance();
 
     @CommonSetting("hud_surface_material") private final ModeValue surfaceMaterial =
@@ -315,8 +313,7 @@ public final class TargetHud extends DraggableHudElement {
     }
 
     public static void notifyHit(Entity target) {
-        if (target == null) return;
-        HIT_FLASH_MS_BY_ID.put(target.getId(), System.currentTimeMillis());
+        TargetHitFlashTracker.notifyHit(target);
     }
 
     private static float snapToStep(float value, float step) {
@@ -1515,7 +1512,7 @@ public final class TargetHud extends DraggableHudElement {
             lastGlassHitTime = 0L;
             glassHitLevel = 0f;
         }
-        Long hitTime = HIT_FLASH_MS_BY_ID.get(entityId);
+        Long hitTime = TargetHitFlashTracker.hitAt(entityId);
         if (hitTime != null && hitTime > lastGlassHitTime
                 && hitTime <= now && now - hitTime <= 300L) {
             lastGlassHitTime = hitTime;
@@ -1611,12 +1608,12 @@ public final class TargetHud extends DraggableHudElement {
 
     private float computeHitPulse(long now) {
         if (displayTarget == null) return 0.0f;
-        Long hitAt = HIT_FLASH_MS_BY_ID.get(displayTarget.getId());
+        Long hitAt = TargetHitFlashTracker.hitAt(displayTarget.getId());
         if (hitAt == null) return 0.0f;
 
         float elapsed = now - hitAt;
         if (elapsed >= HIT_FLASH_MS) {
-            HIT_FLASH_MS_BY_ID.remove(displayTarget.getId());
+            TargetHitFlashTracker.clearHit(displayTarget.getId());
             return 0.0f;
         }
         float t = 1.0f - elapsed / HIT_FLASH_MS;

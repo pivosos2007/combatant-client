@@ -5,13 +5,11 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
-package combatant.client.events.impl;
+package combatant.client.features.gui.clickgui.settings;
 
 import combatant.client.config.SettingDef;
 import combatant.client.config.SettingOwner;
 import combatant.client.events.Event;
-import combatant.client.features.gui.clickgui.settings.Setting;
-import combatant.client.features.gui.clickgui.settings.SettingFactory;
 
 import java.util.ArrayList;
 import java.util.Collections;

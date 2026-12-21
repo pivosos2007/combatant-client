@@ -7,6 +7,7 @@
 
 package combatant.client.util.time;
 
+import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.runtime.ClientRuntime;
 import combatant.client.runtime.ClientRuntimeTestSupport;
 import org.junit.jupiter.api.AfterEach;
@@ -142,6 +143,19 @@ class TimerControllerTest {
             assertEquals(3.0f, CONTROLLER.activeTimerSpeed());
             CONTROLLER.onTick(null);
             assertEquals(4.0f, CONTROLLER.activeTimerSpeed());
+        });
+    }
+
+    @Test
+    void worldChangeClearsRequestsWithoutResettingSequence() {
+        withEmptyController(() -> {
+            CONTROLLER.request("provider", 4.0f, TimerController.IMPORTANT_FOR_USAGE_1, 100);
+            assertEquals(4.0f, CONTROLLER.activeTimerSpeed());
+            CONTROLLER.onWorldChange(new WorldChangeEvent(WorldChangeEvent.Reason.DISCONNECT, null));
+            assertEquals(1.0f, CONTROLLER.activeTimerSpeed());
+            CONTROLLER.request("provider", 2.0f, TimerController.NORMAL, 100);
+            CONTROLLER.onWorldChange(new WorldChangeEvent(WorldChangeEvent.Reason.LEVEL_CHANGE, null));
+            assertEquals(1.0f, CONTROLLER.activeTimerSpeed());
         });
     }
 

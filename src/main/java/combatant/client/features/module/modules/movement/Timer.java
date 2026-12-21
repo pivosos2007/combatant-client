@@ -63,7 +63,6 @@ public class Timer extends Module {
     private static double prevPosY;
     private static double prevPosZ;
     private static float tickTimer = 1f;
-    private static float externalTickTimer = 1f;
     @SettingId private final EnumValue<Mode> mode =
             new EnumValue<>("mode", Mode.NORMAL, Mode.values());
     @SettingId private final BooleanValue old =
@@ -96,24 +95,22 @@ public class Timer extends Module {
         }
         float controllerTimer = sanitizeTimerSpeed(TimerController.getTimerSpeed());
         if (tickTimer != 1f) return sanitizeTimerSpeed(tickTimer);
-        return externalTickTimer == 1f ? controllerTimer : sanitizeTimerSpeed(externalTickTimer);
+        return controllerTimer;
     }
 
     public static void setExternalTickTimer(float timer) {
-        if (Float.isNaN(timer) || Float.isInfinite(timer)) {
+        if (!Float.isFinite(timer)) {
             clearExternalTickTimer();
             return;
         }
-        externalTickTimer = Mth.clamp(timer, 0.1f, 10.0f);
         TimerController.requestTimerSpeed(
-                externalTickTimer,
+                Mth.clamp(timer, 0.1f, 10.0f),
                 TimerController.IMPORTANT_FOR_USAGE_1,
                 Timer.class
         );
     }
 
     public static void clearExternalTickTimer() {
-        externalTickTimer = 1f;
         TimerController.clear(Timer.class);
     }
 
