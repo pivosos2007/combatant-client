@@ -104,6 +104,16 @@ final class AutoSneakStateTest {
     }
 
     @Test
+    void automaticSneakRequiresPhysicalAndPreOverrideShiftToBeAbsent() {
+        Input forced = AutoSneakState.withSneak(MOVING, true);
+        assertTrue(forced.shift());
+        assertTrue(AutoSneakState.addsAutomaticSneak(MOVING, MOVING, forced));
+        assertFalse(AutoSneakState.addsAutomaticSneak(MANUAL_SHIFT, MOVING, forced));
+        assertFalse(AutoSneakState.addsAutomaticSneak(MOVING, forced, forced));
+        assertFalse(AutoSneakState.addsAutomaticSneak(null, MOVING, forced));
+    }
+
+    @Test
     void persistedModeSettingIdsStayStable() {
         assertEquals("input", AutoSneak.Mode.INPUT.id());
         assertEquals("packet", AutoSneak.Mode.PACKET.id());

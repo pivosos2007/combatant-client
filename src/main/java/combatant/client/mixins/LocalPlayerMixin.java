@@ -384,8 +384,8 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
         if (autoSneak != null && autoSneak.overridesLocalInput()) {
             Input beforeAutoSneak = input;
             input = autoSneak.applyLocalInputOverride(input);
-            combatant$autoSneakOnlyShift = !original.shift()
-                    && AutoSneakState.addsSneak(beforeAutoSneak, input);
+            combatant$autoSneakOnlyShift = AutoSneakState.addsAutomaticSneak(
+                    original, beforeAutoSneak, input);
         }
 
         if (!combatant$sameInput(original, input)) {

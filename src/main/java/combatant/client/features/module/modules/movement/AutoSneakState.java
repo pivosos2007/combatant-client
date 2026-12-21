@@ -45,6 +45,13 @@ public final class AutoSneakState {
                 && !beforeOverride.shift() && afterOverride.shift();
     }
 
+    /** True only when AutoSneak added shift beyond the physical keys and pre-override input. */
+    public static boolean addsAutomaticSneak(
+            Input physicalInput, Input beforeOverride, Input afterOverride) {
+        return physicalInput != null && !physicalInput.shift()
+                && addsSneak(beforeOverride, afterOverride);
+    }
+
     /**
      * Suppresses only vanilla's voluntary sneak speed reduction for automatic PACKET sneak while
      * standing space exists. Manual Shift, INPUT mode, item use and environment-forced crouching
