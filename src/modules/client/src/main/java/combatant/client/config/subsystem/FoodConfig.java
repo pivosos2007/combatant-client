@@ -13,7 +13,7 @@ import combatant.client.config.values.NumberValue;
 
 import java.util.List;
 
-@ConfigSubsystem(value = "appleskin", settingOwner = "appleskin_config")
+@ConfigSubsystem(value = "food", legacySubsystems = "appleskin", settingOwner = "appleskin_config")
 public final class FoodConfig extends SubsystemConfig {
     public static final FoodConfig INSTANCE = new FoodConfig();
 
@@ -53,21 +53,34 @@ public final class FoodConfig extends SubsystemConfig {
         return Float.isFinite(alpha) ? Math.clamp(alpha, 0f, 1f) : 0.65f;
     }
 
+    private boolean hudOverlaysEnabled() {
+        return enabled.get() && vanillaHud.get();
+    }
+
+    private boolean hudPredictionsEnabled() {
+        return showFoodValuesHudOverlay.get() || showSaturationHudOverlay.get() || showFoodHealthHudOverlay.get();
+    }
+
     @Override
     public List<SettingDef> getSettingDefs() {
         return settings(
                 SettingDef.bool(enabled),
-                SettingDef.bool(vanillaHud),
-                SettingDef.bool(showSaturationHudOverlay),
-                SettingDef.bool(showFoodValuesHudOverlay),
-                SettingDef.bool(showFoodValuesHudOverlayWhenOffhand),
-                SettingDef.bool(showFoodExhaustionHudUnderlay),
-                SettingDef.bool(showFoodHealthHudOverlay),
-                SettingDef.bool(showVanillaAnimationsOverlay),
-                SettingDef.number(maxHudOverlayFlashAlpha),
-                SettingDef.bool(showFoodValuesInTooltip),
-                SettingDef.bool(showFoodValuesInTooltipAlways),
-                SettingDef.bool(debugInfo)
+                SettingDef.bool(vanillaHud).visibleWhen(enabled::get),
+                SettingDef.bool(showSaturationHudOverlay).visibleWhen(this::hudOverlaysEnabled),
+                SettingDef.bool(showFoodValuesHudOverlay).visibleWhen(this::hudOverlaysEnabled),
+                SettingDef.bool(showFoodValuesHudOverlayWhenOffhand)
+                        .visibleWhen(() -> hudOverlaysEnabled()
+                                && (showFoodValuesHudOverlay.get() || showFoodHealthHudOverlay.get())),
+                SettingDef.bool(showFoodExhaustionHudUnderlay).visibleWhen(this::hudOverlaysEnabled),
+                SettingDef.bool(showFoodHealthHudOverlay).visibleWhen(this::hudOverlaysEnabled),
+                SettingDef.bool(showVanillaAnimationsOverlay)
+                        .visibleWhen(() -> hudOverlaysEnabled() && hudPredictionsEnabled()),
+                SettingDef.number(maxHudOverlayFlashAlpha)
+                        .visibleWhen(() -> hudOverlaysEnabled() && hudPredictionsEnabled()),
+                SettingDef.bool(showFoodValuesInTooltip).visibleWhen(enabled::get),
+                SettingDef.bool(showFoodValuesInTooltipAlways)
+                        .visibleWhen(() -> enabled.get() && showFoodValuesInTooltip.get()),
+                SettingDef.bool(debugInfo).visibleWhen(enabled::get)
         );
     }
 }

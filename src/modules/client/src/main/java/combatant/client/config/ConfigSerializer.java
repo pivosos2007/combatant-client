@@ -426,9 +426,10 @@ public enum ConfigSerializer {
     private static void loadJson(ConfigObject obj) {
         try {
             Path path = jsonFile(obj);
+            boolean targetPresent = Files.exists(path) || Files.exists(AtomicFileStore.backupOf(path));
             String txt = readConfigText(path, JSON_VALIDATOR);
             if (txt == null) {
-                if (loadLegacySubsystem(obj)) {
+                if (!targetPresent && loadLegacySubsystem(obj)) {
                     DebugLog.config("Config migrated to subsystem: %s", path.toAbsolutePath());
                     save(obj);
                     return;
@@ -474,9 +475,10 @@ public enum ConfigSerializer {
     private static void loadJson5(ConfigObject obj) {
         try {
             Path path = utilFile(obj);
+            boolean targetPresent = Files.exists(path) || Files.exists(AtomicFileStore.backupOf(path));
             String txt = readConfigText(path, JSON5_VALIDATOR);
             if (txt == null) {
-                if (loadLegacySubsystem(obj)) {
+                if (!targetPresent && loadLegacySubsystem(obj)) {
                     DebugLog.config("Config migrated to subsystem: %s", path.toAbsolutePath());
                     save(obj);
                     return;
@@ -510,7 +512,7 @@ public enum ConfigSerializer {
 
     private static boolean loadLegacySubsystem(ConfigObject obj) {
         ConfigSubsystem subsystem = subsystemOf(obj);
-        if (subsystem == null || subsystem.legacyNames().length == 0) return false;
+        if (subsystem == null) return false;
 
         for (String legacyName : subsystem.legacyNames()) {
             if (legacyName == null || legacyName.isBlank()) continue;
@@ -520,6 +522,15 @@ public enum ConfigSerializer {
             if (Files.exists(json) && loadLegacyJson(obj, json)) return true;
 
             Path json5 = namedJson5File(sanitized);
+            if (Files.exists(json5) && loadLegacyJson5(obj, json5)) return true;
+        }
+        for (String legacyPath : subsystem.legacySubsystems()) {
+            if (legacyPath == null || legacyPath.isBlank()) continue;
+
+            Path json = ConfigPaths.subsystemFile(legacyPath, ".json");
+            if (Files.exists(json) && loadLegacyJson(obj, json)) return true;
+
+            Path json5 = ConfigPaths.subsystemFile(legacyPath, ".json5");
             if (Files.exists(json5) && loadLegacyJson5(obj, json5)) return true;
         }
         return false;

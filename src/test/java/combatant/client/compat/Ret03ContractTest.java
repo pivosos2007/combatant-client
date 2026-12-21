@@ -45,7 +45,7 @@ final class Ret03ContractTest {
             assertEquals("clickgui.settings.main.food", settings.titleKey());
             assertEquals("Food", settings.fallbackTitle());
             assertEquals(config, settings.owner());
-            assertEquals("appleskin", config.getConfigName());
+            assertEquals("food", config.getConfigName());
             assertEquals("appleskin_config", config.name());
             List<SettingDef> defs = config.getSettingDefs();
             Map<String, Object> original = snapshot(defs);
