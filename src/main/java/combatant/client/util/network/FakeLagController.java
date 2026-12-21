@@ -59,6 +59,7 @@ public final class FakeLagController {
     private long nextDelayMs = randomDelay(config);
     private volatile long recoilUntilMs;
     private boolean awaitingCorrectionResponse;
+    private Integer pendingTeleportId;
 
     FakeLagController() {
     }
@@ -152,6 +153,7 @@ public final class FakeLagController {
         nextDelayMs = randomDelay(config);
         recoilUntilMs = 0L;
         awaitingCorrectionResponse = false;
+        pendingTeleportId = null;
     }
 
     long recoilUntilMsForTest() {
@@ -164,9 +166,15 @@ public final class FakeLagController {
             if (BlinkManager.isCorrection(packet)) {
                 // A rotation correction is acknowledged with an ordinary movement packet,
                 // even when the configured recoil time is zero.
-                awaitingCorrectionResponse = true;
+                if (packet instanceof ClientboundPlayerPositionPacket position) {
+                    pendingTeleportId = position.id();
+                } else {
+                    awaitingCorrectionResponse = true;
+                }
                 blinkManager.discardOutgoing();
             } else if (packet instanceof ClientboundSetHealthPacket health && health.getHealth() <= 0.0f) {
+                pendingTeleportId = null;
+                awaitingCorrectionResponse = false;
                 blinkManager.discardOutgoing();
             } else {
                 blinkManager.flush(TransferOrigin.OUTGOING);
@@ -218,19 +226,26 @@ public final class FakeLagController {
             return;
         }
 
-        if (packet != null && BlinkManager.shouldAlwaysPass(packet)
-                && !isOrderingSensitiveOutgoingPacket(packet)
-                && !(packet instanceof ServerboundResourcePackPacket)
-                && !(packet instanceof ServerboundAcceptTeleportationPacket)) {
+        if (packet instanceof ServerboundAcceptTeleportationPacket ack) {
+            // 26.3 includes the corrected position in the acknowledgement itself.
+            if (pendingTeleportId != null && pendingTeleportId == ack.id()) pendingTeleportId = null;
             event.setAction(BlinkManager.Action.PASS);
             return;
         }
 
-        if (awaitingCorrectionResponse) {
+        if (packet != null && BlinkManager.shouldAlwaysPass(packet)
+                && !isOrderingSensitiveOutgoingPacket(packet)
+                && !(packet instanceof ServerboundResourcePackPacket)) {
+            event.setAction(BlinkManager.Action.PASS);
+            return;
+        }
+
+        if (pendingTeleportId != null || awaitingCorrectionResponse) {
             if (packet instanceof ServerboundMovePlayerPacket
-                    || packet instanceof ServerboundAcceptTeleportationPacket
                     || packet instanceof ServerboundMoveVehiclePacket) {
                 awaitingCorrectionResponse = false;
+                event.setAction(BlinkManager.Action.PASS);
+                return;
             }
             flushIfQueued(event);
             return;

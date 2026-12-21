@@ -19,6 +19,7 @@ import net.minecraft.network.protocol.game.ClientboundPlayerRotationPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.network.protocol.game.ClientboundSetHealthPacket;
 import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
+import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
 import net.minecraft.world.entity.PositionMoveRotation;
@@ -79,6 +80,27 @@ class FakeLagControllerTest {
             assertTrue(replayed.isEmpty());
             assertEquals(List.of(incoming), List.copyOf(blink.getPacketQueue()));
         }
+    }
+
+    @Test
+    void staleTeleportAckCannotClearANewerCorrection() {
+        var controller = new FakeLagController();
+        controller.setEnabled(true);
+        controller.handleIncomingSafetyPacket(
+                new ClientboundPlayerPositionPacket(3, new PositionMoveRotation(Vec3.ZERO, Vec3.ZERO, 0, 0), Set.of()),
+                1, new BlinkManager(snapshot -> { }), 0L);
+        var ack = new BlinkPacketEvent(new ServerboundAcceptTeleportationPacket(2, 0, 0, 0, 0, 0), TransferOrigin.OUTGOING);
+        controller.onBlinkPacket(ack);
+        assertEquals(BlinkManager.Action.PASS, ack.getAction());
+        var move = new BlinkPacketEvent(new ServerboundMovePlayerPacket.Pos(0, 0, 0, false, false),
+                TransferOrigin.OUTGOING);
+        controller.onBlinkPacket(move);
+        assertEquals(BlinkManager.Action.PASS, move.getAction());
+        controller.onBlinkPacket(new BlinkPacketEvent(new ServerboundAcceptTeleportationPacket(3, 0, 0, 0, 0, 0),
+                TransferOrigin.OUTGOING));
+        var next = new BlinkPacketEvent(move.getPacket(), TransferOrigin.OUTGOING);
+        controller.onBlinkPacket(next);
+        assertEquals(BlinkManager.Action.FLUSH, next.getAction());
     }
 
     @Test
