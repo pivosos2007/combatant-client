@@ -6,6 +6,7 @@
  */
 package combatant.client.features.module.modules.combat;
 
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
@@ -37,15 +38,13 @@ public final class JumpReset extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final EnumValue<Trigger> trigger = enumSetting("jumpResetTrigger", "trigger", Trigger.HURT_TIME, Trigger.values());
-    private final NumberValue<Integer> chance = num("jumpResetChance", "chance", 100, 0, 100);
-    private final NumberValue<Integer> minHurtTime = visibleWhen(
-            num("jumpResetMinHurtTime", "min_hurt_time", 6, 1, 10), () -> trigger.get() == Trigger.HURT_TIME);
-    private final NumberValue<Integer> maxHurtTime = visibleWhen(
-            num("jumpResetMaxHurtTime", "max_hurt_time", 10, 1, 10), () -> trigger.get() == Trigger.HURT_TIME);
-    private final NumberValue<Integer> cooldown = num("jumpResetCooldown", "cooldown", 10, 0, 40);
-    private final BooleanValue onlyWhenSprinting = bool("jumpResetOnlyWhenSprinting", "only_when_sprinting", false);
-    private final BooleanValue requireForward = bool("jumpResetRequireForward", "require_forward", false);
+    @SettingId("trigger") private final EnumValue<Trigger> trigger = new EnumValue<>("jumpResetTrigger", Trigger.HURT_TIME, Trigger.values());
+    @SettingId("chance") private final NumberValue<Integer> chance = new NumberValue<Integer>("jumpResetChance", 100, 0, 100);
+    @SettingId("min_hurt_time") private final NumberValue<Integer> minHurtTime = new NumberValue<Integer>("jumpResetMinHurtTime", 6, 1, 10).visibleWhen(() -> trigger.get() == Trigger.HURT_TIME);
+    @SettingId("max_hurt_time") private final NumberValue<Integer> maxHurtTime = new NumberValue<Integer>("jumpResetMaxHurtTime", 10, 1, 10).visibleWhen(() -> trigger.get() == Trigger.HURT_TIME);
+    @SettingId("cooldown") private final NumberValue<Integer> cooldown = new NumberValue<Integer>("jumpResetCooldown", 10, 0, 40);
+    @SettingId("only_when_sprinting") private final BooleanValue onlyWhenSprinting = new BooleanValue("jumpResetOnlyWhenSprinting", false);
+    @SettingId("require_forward") private final BooleanValue requireForward = new BooleanValue("jumpResetRequireForward", false);
 
     private volatile boolean pendingJump;
     private volatile boolean packetHit;

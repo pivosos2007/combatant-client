@@ -205,9 +205,8 @@ public enum MenuSettingsResolver {
         defs.add(SettingDef.colorNoAlpha("bedwars_self_color", relations.colorBedwarsSelfValue()));
         defs.add(SettingDef.colorNoAlpha("bedwars_enemy_color", relations.colorBedwarsEnemyValue()));
 
-        List<Setting> out = SettingFactory.fromDefs(defs);
+        List<Setting> out = SettingFactory.fromDefs(RELATIONS_OWNER, defs);
         for (Setting setting : out) {
-            setting.setParent(RELATIONS_OWNER);
             setting.preflightI18n();
         }
         if (out.isEmpty()) return null;
@@ -224,9 +223,8 @@ public enum MenuSettingsResolver {
         defs.add(SettingDef.colorNoAlpha("rarity_rare", rarity.rareValue()));
         defs.add(SettingDef.colorNoAlpha("rarity_epic", rarity.epicValue()));
 
-        List<Setting> out = SettingFactory.fromDefs(defs);
+        List<Setting> out = SettingFactory.fromDefs(ITEMS_OWNER, defs);
         for (Setting setting : out) {
-            setting.setParent(ITEMS_OWNER);
             setting.preflightI18n();
         }
         if (out.isEmpty()) return null;
@@ -255,18 +253,16 @@ public enum MenuSettingsResolver {
     }
 
     private static List<Setting> buildSettingsFromDefs(AbstractHudElement hud) {
-        List<Setting> out = SettingFactory.fromDefs(hud.getSettingDefs());
+        List<Setting> out = SettingFactory.fromDefs(hud, hud.getSettingDefs());
         for (Setting setting : out) {
-            setting.setParent(hud);
             setting.preflightI18n();
         }
         return out;
     }
 
     private static List<Setting> buildSettingsFromDefs(DraggableHudElement hud) {
-        List<Setting> out = SettingFactory.fromDefs(hud.getSettingDefs());
+        List<Setting> out = SettingFactory.fromDefs(hud, hud.getSettingDefs());
         for (Setting setting : out) {
-            setting.setParent(hud);
             setting.preflightI18n();
         }
         return out;

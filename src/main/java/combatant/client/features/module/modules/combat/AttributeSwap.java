@@ -6,6 +6,8 @@
  */
 
 package combatant.client.features.module.modules.combat;
+import combatant.client.util.combat.protocol.ProtocolHeuristicsValue;
+import combatant.client.config.SettingId;
 import java.util.List;
 import combatant.client.config.values.BooleanGroupValue;
 import combatant.client.config.values.FlagSetValue;
@@ -111,117 +113,46 @@ public class AttributeSwap extends Module {
     private static final int WIND_BURST_PREDICTION_TICKS = 140;
     private static final double WIND_BURST_EXPLOSION_RADIUS = 3.5;
     private static final double WIND_BURST_SWEEP_MARGIN = 0.04;
-    private static final String ACTION_SHIELD_BREAKER = "shield_breaker";
-    private static final String ACTION_HEIGHT_MACE = "height_mace";
-    private static final String ACTION_BEST_DAMAGE_WEAPON = "best_damage_weapon";
+    private static final BooleanGroupValue.Member ACTION_SHIELD_BREAKER = BooleanGroupValue.Member.of("shield_breaker", true);
+    private static final BooleanGroupValue.Member ACTION_HEIGHT_MACE = BooleanGroupValue.Member.of("height_mace", true);
+    private static final BooleanGroupValue.Member ACTION_BEST_DAMAGE_WEAPON = BooleanGroupValue.Member.of("best_damage_weapon", true);
     private final Minecraft mc = Minecraft.getInstance();
-    private final BooleanGroupValue actions =
-            group(
-                    "attributeSwapActions",
-                    "actions",
-                    actionDefaults()
-            );
-    private final FlagSetValue<CombatProtocolHeuristicSource> protocolHeuristicSources =
-            protocolHeuristics("attributeSwapProtocolHeuristics", "protocol_heuristics");
-    private final EnumValue<BestDamageWeaponMode> bestDamageWeaponMode =
-            visibleWhen(enumSetting(
-                    "attributeSwapBestDamageWeaponMode",
-                    "best_damage_weapon_mode",
-                    BestDamageWeaponMode.BOTH,
-                    BestDamageWeaponMode.values()
-            ), this::isBestDamageWeaponEnabled);
-    @CommonSetting("combat.only_players") private final BooleanValue onlyPlayers =
-            bool("attributeSwapOnlyPlayers", "only_players", true);
-    @CommonSetting({"combat.min_fall_distance", "min_fall_distance"}) private final NumberValue<Double> minFallDistance =
-            visibleWhen(num("attributeSwapMinFallDistance", "min_fall_distance", 2.0, MIN_MEANINGFUL_MACE_FALL_DISTANCE, 20.0), this::isHeightMaceEnabled);
-    @CommonSetting({"inventory.restore_item", "restore_item"}) private final BooleanValue restoreItem =
-            bool("attributeSwapRestoreItem", "restore_item", true);
-    private final BooleanValue autoElytraCycle =
-            visibleWhen(bool(
-                    "attributeSwapAutoElytraCycle",
-                    "auto_elytra_cycle",
-                    true
-            ), this::isHeightMaceEnabled);
-    private final BooleanValue autoGlideAfterRestore =
-            visibleWhen(bool(
-                    "attributeSwapAutoGlideAfterRestore",
-                    "auto_glide_after_restore",
-                    false
-            ), this::isAutoElytraCycleEnabled);
-    private final NumberValue<Integer> autoGlideDelay =
-            visibleWhen(num(
-                    "attributeSwapAutoGlideDelay",
-                    "auto_glide_delay",
-                    2,
-                    1,
-                    10
-            ), () -> isAutoElytraCycleEnabled() && autoGlideAfterRestore.get());
-    private final NumberValue<Double> minDownVelocity =
-            visibleWhen(num(
-                    "attributeSwapMinDownVelocity",
-                    "min_down_velocity",
-                    0.08,
-                    0.01,
-                    1.0
-            ), this::isAutoElytraCycleEnabled);
-    private final NumberValue<Double> minApproachSpeed =
-            visibleWhen(num(
-                    "attributeSwapMinApproachSpeed",
-                    "min_approach_speed",
-                    0.25,
-                    0.0,
-                    3.0
-            ), this::isAutoElytraCycleEnabled);
-    private final NumberValue<Integer> predictionTicks =
-            visibleWhen(num(
-                    "attributeSwapPredictionTicks",
-                    "prediction_ticks",
-                    8,
-                    1,
-                    20
-            ), this::isAutoElytraCycleEnabled);
-    private final NumberValue<Double> maxPredictedHorizontalDistance =
-            visibleWhen(num(
-                    "attributeSwapMaxPredictedHorizontalDistance",
-                    "max_predicted_horizontal_distance",
-                    4.5,
-                    1.5,
-                    8.0
-            ), this::isAutoElytraCycleEnabled);
-    private final NumberValue<Integer> elytraCycleTimeout =
-            visibleWhen(num(
-                    "attributeSwapElytraCycleTimeout",
-                    "elytra_cycle_timeout",
-                    5,
-                    1,
-                    12
-            ), this::isAutoElytraCycleEnabled);
-    private final BooleanValue windBurstSafety =
-            visibleWhen(bool(
-                    "attributeSwapWindBurstSafety",
-                    "wind_burst_safety",
-                    true
-            ), this::isHeightMaceEnabled);
-    private final NumberValue<Float> windBurstMinRemainingHealth =
-            visibleWhen(num(
-                    "attributeSwapWindBurstMinRemainingHealth",
-                    "wind_burst_min_remaining_health",
-                    6.0f,
-                    0.5f,
-                    40.0f
-            ), this::isWindBurstSafetyEnabled);
-    private final BooleanValue windBurstStrictElytra =
-            visibleWhen(bool(
-                    "attributeSwapWindBurstStrictElytra",
-                    "wind_burst_strict_elytra",
-                    false
-            ), this::isWindBurstSafetyEnabled);
-    private final BooleanValue windBurstDebugLog =
-            visibleWhen(bool(
-                    "attributeSwapWindBurstDebugLog",
-                    "wind_burst_debug_log",
-                    false
-            ), this::isWindBurstSafetyEnabled);
+    @SettingId("actions") private final BooleanGroupValue actions =
+            new BooleanGroupValue("attributeSwapActions", actionDefaults());
+    @SettingId("protocol_heuristics") private final FlagSetValue<CombatProtocolHeuristicSource> protocolHeuristicSources =
+            new ProtocolHeuristicsValue("attributeSwapProtocolHeuristics");
+    @SettingId("best_damage_weapon_mode") private final EnumValue<BestDamageWeaponMode> bestDamageWeaponMode =
+            new EnumValue<>("attributeSwapBestDamageWeaponMode", BestDamageWeaponMode.BOTH, BestDamageWeaponMode.values()).visibleWhen(this::isBestDamageWeaponEnabled);
+    @CommonSetting("combat.only_players") @SettingId("only_players") private final BooleanValue onlyPlayers =
+            new BooleanValue("attributeSwapOnlyPlayers", true);
+    @CommonSetting({"combat.min_fall_distance", "min_fall_distance"}) @SettingId("min_fall_distance") private final NumberValue<Double> minFallDistance =
+            new NumberValue<Double>("attributeSwapMinFallDistance", 2.0, MIN_MEANINGFUL_MACE_FALL_DISTANCE, 20.0).visibleWhen(this::isHeightMaceEnabled);
+    @CommonSetting({"inventory.restore_item", "restore_item"}) @SettingId("restore_item") private final BooleanValue restoreItem =
+            new BooleanValue("attributeSwapRestoreItem", true);
+    @SettingId("auto_elytra_cycle") private final BooleanValue autoElytraCycle =
+            new BooleanValue("attributeSwapAutoElytraCycle", true).visibleWhen(this::isHeightMaceEnabled);
+    @SettingId("auto_glide_after_restore") private final BooleanValue autoGlideAfterRestore =
+            new BooleanValue("attributeSwapAutoGlideAfterRestore", false).visibleWhen(this::isAutoElytraCycleEnabled);
+    @SettingId("auto_glide_delay") private final NumberValue<Integer> autoGlideDelay =
+            new NumberValue<Integer>("attributeSwapAutoGlideDelay", 2, 1, 10).visibleWhen(() -> isAutoElytraCycleEnabled() && autoGlideAfterRestore.get());
+    @SettingId("min_down_velocity") private final NumberValue<Double> minDownVelocity =
+            new NumberValue<Double>("attributeSwapMinDownVelocity", 0.08, 0.01, 1.0).visibleWhen(this::isAutoElytraCycleEnabled);
+    @SettingId("min_approach_speed") private final NumberValue<Double> minApproachSpeed =
+            new NumberValue<Double>("attributeSwapMinApproachSpeed", 0.25, 0.0, 3.0).visibleWhen(this::isAutoElytraCycleEnabled);
+    @SettingId("prediction_ticks") private final NumberValue<Integer> predictionTicks =
+            new NumberValue<Integer>("attributeSwapPredictionTicks", 8, 1, 20).visibleWhen(this::isAutoElytraCycleEnabled);
+    @SettingId("max_predicted_horizontal_distance") private final NumberValue<Double> maxPredictedHorizontalDistance =
+            new NumberValue<Double>("attributeSwapMaxPredictedHorizontalDistance", 4.5, 1.5, 8.0).visibleWhen(this::isAutoElytraCycleEnabled);
+    @SettingId("elytra_cycle_timeout") private final NumberValue<Integer> elytraCycleTimeout =
+            new NumberValue<Integer>("attributeSwapElytraCycleTimeout", 5, 1, 12).visibleWhen(this::isAutoElytraCycleEnabled);
+    @SettingId("wind_burst_safety") private final BooleanValue windBurstSafety =
+            new BooleanValue("attributeSwapWindBurstSafety", true).visibleWhen(this::isHeightMaceEnabled);
+    @SettingId("wind_burst_min_remaining_health") private final NumberValue<Float> windBurstMinRemainingHealth =
+            new NumberValue<Float>("attributeSwapWindBurstMinRemainingHealth", 6.0f, 0.5f, 40.0f).visibleWhen(this::isWindBurstSafetyEnabled);
+    @SettingId("wind_burst_strict_elytra") private final BooleanValue windBurstStrictElytra =
+            new BooleanValue("attributeSwapWindBurstStrictElytra", false).visibleWhen(this::isWindBurstSafetyEnabled);
+    @SettingId("wind_burst_debug_log") private final BooleanValue windBurstDebugLog =
+            new BooleanValue("attributeSwapWindBurstDebugLog", false).visibleWhen(this::isWindBurstSafetyEnabled);
     private int pendingTargetId = -1;
     private boolean pendingKeepSprint = false;
     private boolean elytraCycleActive;
@@ -288,7 +219,7 @@ public class AttributeSwap extends Module {
     private int lastAttributeSwapAge = -1;
 
     private static List<BooleanGroupValue.Member> actionDefaults() {
-        return List.of(BooleanGroupValue.Member.of(ACTION_SHIELD_BREAKER, true), BooleanGroupValue.Member.of(ACTION_HEIGHT_MACE, true), BooleanGroupValue.Member.of(ACTION_BEST_DAMAGE_WEAPON, true));
+        return List.of(ACTION_SHIELD_BREAKER, ACTION_HEIGHT_MACE, ACTION_BEST_DAMAGE_WEAPON);
     }
 
     public static QueueResult queueAttackResult(LivingEntity target, boolean keepSprint) {
@@ -379,7 +310,7 @@ public class AttributeSwap extends Module {
         );
     }
 
-    private boolean isActionEnabled(String action) {
+    private boolean isActionEnabled(BooleanGroupValue.Member action) {
         return actions.get(action);
     }
 

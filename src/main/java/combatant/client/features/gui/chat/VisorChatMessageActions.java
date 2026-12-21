@@ -115,7 +115,7 @@ final class VisorChatMessageActions {
         BetterChat settings = BetterChat.get();
         long ts = msg.timestampMs();
         boolean tsEnabled = settings != null && settings.timestampEnabled();
-        boolean tsUnix = settings != null && settings.timestampToggles().get("hover_unix");
+        boolean tsUnix = settings != null && settings.timestampHoverUnix();
 
         if (selected != null) {
             entries.add(new VisorChatContextMenu.MenuEntry(I18n.get("better_chat.context.copy_selection"), () -> ClipboardUtil.copy(selected)));

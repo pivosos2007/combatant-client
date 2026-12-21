@@ -17,7 +17,10 @@ import net.minecraft.client.resources.language.I18n;
 import combatant.client.render.engine.text.TextRole;
 import combatant.client.render.engine.text.Fonts;
 import combatant.client.config.SettingDef;
+import combatant.client.config.SettingTextMetadata;
+import combatant.client.config.SettingTextMetadataProvider;
 import combatant.client.config.values.BooleanValue;
+import combatant.client.config.values.ConfigValue;
 import combatant.client.config.values.ModeValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.RGBColorValue;
@@ -28,7 +31,7 @@ import java.util.List;
 import java.util.ArrayList;
 
 @ConfigSubsystem(value = "visual", legacyNames = "mainconfig", settingOwner = "main_config")
-public final class VisualConfig extends SubsystemConfig {
+public final class VisualConfig extends SubsystemConfig implements SettingTextMetadataProvider {
     public static final VisualConfig INSTANCE = new VisualConfig();
 
     private final BooleanValue boldText = bool("boldText", false);
@@ -242,17 +245,9 @@ public final class VisualConfig extends SubsystemConfig {
         return clickGuiModulesHints.get();
     }
 
-    public boolean isClickGuiHintsEnabled() {
-        return clickGuiModulesHints.get();
-    }
-
     public void setClickGuiModulesHintsEnabled(boolean enabled) {
         clickGuiModulesHints.set(enabled);
         saveConfig();
-    }
-
-    public void setClickGuiHintsEnabled(boolean enabled) {
-        setClickGuiModulesHintsEnabled(enabled);
     }
 
     public boolean isClickGuiHudEditorHintsEnabled() {
@@ -284,6 +279,15 @@ public final class VisualConfig extends SubsystemConfig {
     }
 
     @Override
+    public SettingTextMetadata textMetadata(ConfigValue<?> value) {
+        if (value == primaryTextFamily) return SettingTextMetadata.untranslatedOptions();
+        for (ModeValue family : roleFamilies.values()) {
+            if (value == family) return SettingTextMetadata.untranslatedOptions();
+        }
+        return null;
+    }
+
+    @Override
     public List<SettingDef> getSettingDefs() {
         List<SettingDef> definitions = new ArrayList<>(settings(
                 SettingDef.mode(antialiasing3d),
@@ -299,11 +303,11 @@ public final class VisualConfig extends SubsystemConfig {
                 SettingDef.bool(modernIrisGui)
         ));
         definitions.add(SettingDef.bool(boldText));
-        definitions.add(SettingDef.mode(primaryTextFamily).disableI18n(false, true));
+        definitions.add(SettingDef.mode(primaryTextFamily));
         definitions.add(SettingDef.text(primaryTextPath)
                 .visibleWhen(() -> Fonts.FROM_FILE.equals(primaryTextFamily.get())));
         for (TextRole role : TextRole.values()) {
-            definitions.add(SettingDef.mode(roleFamilies.get(role)).disableI18n(false, true));
+            definitions.add(SettingDef.mode(roleFamilies.get(role)));
             definitions.add(SettingDef.text(rolePaths.get(role))
                     .visibleWhen(() -> Fonts.FROM_FILE.equals(textFamily(role))));
         }

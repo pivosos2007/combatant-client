@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.config.SettingId;
 import combatant.client.render.engine.hud.HudRenderContributions;
 import combatant.client.render.engine.hud.HudPlacement;
 import combatant.client.render.engine.hud.HudAnchor;
@@ -48,19 +49,13 @@ public class SoundESP extends Module implements HudRenderContributions.Contribut
     private static final long FADE_IN_MS = 160L;
     private static final long FADE_OUT_MS = 360L;
     private final Minecraft mc = Minecraft.getInstance();
-    private final ModeValue nameMode = modeSetting(
-            "soundEspNameMode",
-            SETTING_NAME_MODE,
-            "Technical",
-            "Technical",
-            "Localized"
-    );
-    private final NumberValue<Integer> maxDistance =
-            num("soundEspMaxDistance", SETTING_MAX_DISTANCE, 64, 4, 256);
-    private final NumberValue<Integer> lifetimeMs =
-            num("soundEspLifetimeMs", SETTING_LIFETIME_MS, 2000, 200, 10000);
-    private final RGBAColorValue color =
-            color("soundEspColor", SETTING_COLOR, "#FFFFFFFF");
+    @SettingId(SETTING_NAME_MODE) private final ModeValue nameMode = new ModeValue("soundEspNameMode", "Technical", "Technical", "Localized");
+    @SettingId(SETTING_MAX_DISTANCE) private final NumberValue<Integer> maxDistance =
+            new NumberValue<Integer>("soundEspMaxDistance", 64, 4, 256);
+    @SettingId(SETTING_LIFETIME_MS) private final NumberValue<Integer> lifetimeMs =
+            new NumberValue<Integer>("soundEspLifetimeMs", 2000, 200, 10000);
+    @SettingId(SETTING_COLOR) private final RGBAColorValue color =
+            new RGBAColorValue("soundEspColor", "#FFFFFFFF");
 
     private final List<SoundPing> sounds = new ArrayList<>();
     private final Object soundLock = new Object();

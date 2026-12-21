@@ -21,11 +21,12 @@ import java.util.Objects;
 /** Code-defined shader content material; CPU data only. Parameter words and the validated layout
  * are immutable, so the same instance may safely be retained in a deferred UI command. */
 public final class UiShaderMaterialSpec implements UiMaterialSpec.Content {
-    public sealed interface Parameter permits Scalar, Color, Toggle {
+    public sealed interface Parameter permits Scalar, Int, Color, Toggle, Vector2, Vector3, Vector4 {
         Slot slot();
-        int defaultWord();
-        UiMaterialContract.Parameter<UiShaderMaterialSpec, ?> schema(int index);
-        int resolve(UiMaterialContract.Values values);
+        int words();
+        void writeDefault(int[] words, int offset);
+        UiMaterialContract.Parameter<UiShaderMaterialSpec, ?> schema(int offset);
+        void resolve(UiMaterialContract.Values values, int[] words, int offset);
     }
 
     public record Scalar(String name, UiMaterialContract.Unit unit, float min, float max, float defaultValue)
@@ -38,34 +39,158 @@ public final class UiShaderMaterialSpec implements UiMaterialSpec.Content {
                 throw new IllegalArgumentException("Invalid shader scalar parameter: " + name);
         }
         public Slot slot() { return new Slot(name, Kind.FLOAT); }
-        public int defaultWord() { return Float.floatToRawIntBits(defaultValue); }
-        public UiMaterialContract.Parameter<UiShaderMaterialSpec, ?> schema(int index) {
+        public int words() { return 1; }
+        public void writeDefault(int[] words, int offset) { words[offset] = Float.floatToRawIntBits(defaultValue); }
+        public UiMaterialContract.Parameter<UiShaderMaterialSpec, ?> schema(int offset) {
             return UiMaterialContract.Parameter.writableFloating(name, unit, min, max,
-                    value -> Float.intBitsToFloat(value.word(index)));
+                    value -> Float.intBitsToFloat(value.word(offset)));
         }
-        public int resolve(UiMaterialContract.Values values) { return Float.floatToRawIntBits(values.floating(name)); }
+        public void resolve(UiMaterialContract.Values values, int[] words, int offset) {
+            words[offset] = Float.floatToRawIntBits(values.floating(name));
+        }
+    }
+
+    public record Int(String name, UiMaterialContract.Unit unit, int min, int max, int defaultValue)
+            implements Parameter {
+        public Int {
+            new Slot(name, Kind.INT);
+            Objects.requireNonNull(unit, "unit");
+            if (min > max || defaultValue < min || defaultValue > max)
+                throw new IllegalArgumentException("Invalid shader integer parameter: " + name);
+        }
+        public Slot slot() { return new Slot(name, Kind.INT); }
+        public int words() { return 1; }
+        public void writeDefault(int[] words, int offset) { words[offset] = defaultValue; }
+        public UiMaterialContract.Parameter<UiShaderMaterialSpec, ?> schema(int offset) {
+            return UiMaterialContract.Parameter.writableInt(name, unit, min, max, value -> value.word(offset));
+        }
+        public void resolve(UiMaterialContract.Values values, int[] words, int offset) {
+            words[offset] = values.integer(name);
+        }
     }
 
     public record Color(String name, int defaultArgb) implements Parameter {
         public Color { new Slot(name, Kind.ARGB); }
         public Slot slot() { return new Slot(name, Kind.ARGB); }
-        public int defaultWord() { return defaultArgb; }
-        public UiMaterialContract.Parameter<UiShaderMaterialSpec, ?> schema(int index) {
+        public int words() { return 1; }
+        public void writeDefault(int[] words, int offset) { words[offset] = defaultArgb; }
+        public UiMaterialContract.Parameter<UiShaderMaterialSpec, ?> schema(int offset) {
             return UiMaterialContract.Parameter.writableValue(name, Integer.class, UiMaterialContract.Unit.ARGB,
-                    value -> value.word(index));
+                    value -> value.word(offset));
         }
-        public int resolve(UiMaterialContract.Values values) { return values.get(name, Integer.class); }
+        public void resolve(UiMaterialContract.Values values, int[] words, int offset) {
+            words[offset] = values.get(name, Integer.class);
+        }
     }
 
     public record Toggle(String name, boolean defaultValue) implements Parameter {
         public Toggle { new Slot(name, Kind.BOOL); }
         public Slot slot() { return new Slot(name, Kind.BOOL); }
-        public int defaultWord() { return defaultValue ? 1 : 0; }
-        public UiMaterialContract.Parameter<UiShaderMaterialSpec, ?> schema(int index) {
+        public int words() { return 1; }
+        public void writeDefault(int[] words, int offset) { words[offset] = defaultValue ? 1 : 0; }
+        public UiMaterialContract.Parameter<UiShaderMaterialSpec, ?> schema(int offset) {
             return UiMaterialContract.Parameter.writableValue(name, Boolean.class, UiMaterialContract.Unit.VALUE,
-                    value -> value.word(index) != 0);
+                    value -> value.word(offset) != 0);
         }
-        public int resolve(UiMaterialContract.Values values) { return values.get(name, Boolean.class) ? 1 : 0; }
+        public void resolve(UiMaterialContract.Values values, int[] words, int offset) {
+            words[offset] = values.get(name, Boolean.class) ? 1 : 0;
+        }
+    }
+
+    private static void requireComponents(float min, float max, String name, float... components) {
+        if (!Float.isFinite(min) || !Float.isFinite(max) || min > max)
+            throw new IllegalArgumentException("Invalid shader vector parameter range: " + name);
+        for (float component : components) {
+            if (!Float.isFinite(component) || component < min || component > max)
+                throw new IllegalArgumentException("Invalid shader vector parameter default: " + name);
+        }
+    }
+
+    public record Vector2(String name, UiMaterialContract.Unit unit, float min, float max,
+                          UiMaterialContract.Vector2 defaultValue) implements Parameter {
+        public Vector2 {
+            new Slot(name, Kind.VEC2);
+            Objects.requireNonNull(unit, "unit");
+            Objects.requireNonNull(defaultValue, "defaultValue");
+            requireComponents(min, max, name, defaultValue.x(), defaultValue.y());
+        }
+        public Slot slot() { return new Slot(name, Kind.VEC2); }
+        public int words() { return 2; }
+        public void writeDefault(int[] words, int offset) {
+            words[offset] = Float.floatToRawIntBits(defaultValue.x());
+            words[offset + 1] = Float.floatToRawIntBits(defaultValue.y());
+        }
+        public UiMaterialContract.Parameter<UiShaderMaterialSpec, ?> schema(int offset) {
+            return UiMaterialContract.Parameter.writableVector2(name, unit, min, max,
+                    value -> new UiMaterialContract.Vector2(Float.intBitsToFloat(value.word(offset)),
+                            Float.intBitsToFloat(value.word(offset + 1))));
+        }
+        public void resolve(UiMaterialContract.Values values, int[] words, int offset) {
+            var value = values.vector2(name);
+            words[offset] = Float.floatToRawIntBits(value.x());
+            words[offset + 1] = Float.floatToRawIntBits(value.y());
+        }
+    }
+
+    public record Vector3(String name, UiMaterialContract.Unit unit, float min, float max,
+                          UiMaterialContract.Vector3 defaultValue) implements Parameter {
+        public Vector3 {
+            new Slot(name, Kind.VEC3);
+            Objects.requireNonNull(unit, "unit");
+            Objects.requireNonNull(defaultValue, "defaultValue");
+            requireComponents(min, max, name, defaultValue.x(), defaultValue.y(), defaultValue.z());
+        }
+        public Slot slot() { return new Slot(name, Kind.VEC3); }
+        public int words() { return 3; }
+        public void writeDefault(int[] words, int offset) {
+            words[offset] = Float.floatToRawIntBits(defaultValue.x());
+            words[offset + 1] = Float.floatToRawIntBits(defaultValue.y());
+            words[offset + 2] = Float.floatToRawIntBits(defaultValue.z());
+        }
+        public UiMaterialContract.Parameter<UiShaderMaterialSpec, ?> schema(int offset) {
+            return UiMaterialContract.Parameter.writableVector3(name, unit, min, max,
+                    value -> new UiMaterialContract.Vector3(Float.intBitsToFloat(value.word(offset)),
+                            Float.intBitsToFloat(value.word(offset + 1)),
+                            Float.intBitsToFloat(value.word(offset + 2))));
+        }
+        public void resolve(UiMaterialContract.Values values, int[] words, int offset) {
+            var value = values.vector3(name);
+            words[offset] = Float.floatToRawIntBits(value.x());
+            words[offset + 1] = Float.floatToRawIntBits(value.y());
+            words[offset + 2] = Float.floatToRawIntBits(value.z());
+        }
+    }
+
+    public record Vector4(String name, UiMaterialContract.Unit unit, float min, float max,
+                          UiMaterialContract.Vector4 defaultValue) implements Parameter {
+        public Vector4 {
+            new Slot(name, Kind.VEC4);
+            Objects.requireNonNull(unit, "unit");
+            Objects.requireNonNull(defaultValue, "defaultValue");
+            requireComponents(min, max, name, defaultValue.x(), defaultValue.y(), defaultValue.z(), defaultValue.w());
+        }
+        public Slot slot() { return new Slot(name, Kind.VEC4); }
+        public int words() { return 4; }
+        public void writeDefault(int[] words, int offset) {
+            words[offset] = Float.floatToRawIntBits(defaultValue.x());
+            words[offset + 1] = Float.floatToRawIntBits(defaultValue.y());
+            words[offset + 2] = Float.floatToRawIntBits(defaultValue.z());
+            words[offset + 3] = Float.floatToRawIntBits(defaultValue.w());
+        }
+        public UiMaterialContract.Parameter<UiShaderMaterialSpec, ?> schema(int offset) {
+            return UiMaterialContract.Parameter.writableVector4(name, unit, min, max,
+                    value -> new UiMaterialContract.Vector4(Float.intBitsToFloat(value.word(offset)),
+                            Float.intBitsToFloat(value.word(offset + 1)),
+                            Float.intBitsToFloat(value.word(offset + 2)),
+                            Float.intBitsToFloat(value.word(offset + 3))));
+        }
+        public void resolve(UiMaterialContract.Values values, int[] words, int offset) {
+            var value = values.vector4(name);
+            words[offset] = Float.floatToRawIntBits(value.x());
+            words[offset + 1] = Float.floatToRawIntBits(value.y());
+            words[offset + 2] = Float.floatToRawIntBits(value.z());
+            words[offset + 3] = Float.floatToRawIntBits(value.w());
+        }
     }
 
     /** Named sampled input; schema order determines its generated accessor and binding. */
@@ -223,10 +348,15 @@ public final class UiShaderMaterialSpec implements UiMaterialSpec.Content {
         if (scene != null) slots.add(scene.slot());
         var program = Program.create(shader, UiShaderMaterialContract.signature(slots));
         var schema = new ArrayList<UiMaterialContract.Parameter<UiShaderMaterialSpec, ?>>(list.size());
-        int[] words = new int[list.size()];
-        for (int i = 0; i < list.size(); i++) {
-            words[i] = list.get(i).defaultWord();
-            schema.add(list.get(i).schema(i));
+        int parameterWords = 0;
+        for (Parameter parameter : list) parameterWords = Math.addExact(parameterWords, parameter.words());
+        final int totalWords = parameterWords;
+        int[] words = new int[totalWords];
+        int offset = 0;
+        for (Parameter parameter : list) {
+            parameter.writeDefault(words, offset);
+            schema.add(parameter.schema(offset));
+            offset += parameter.words();
         }
         var defaultInputs = new ArrayList<UiMaterialTextureInput>(inputs.size());
         for (int i = 0; i < inputs.size(); i++) {
@@ -243,8 +373,12 @@ public final class UiShaderMaterialSpec implements UiMaterialSpec.Content {
                 defaults, schema, value -> value.sampledInputCount() == 0 ? UiMaterialContract.Inputs.NONE
                         : new UiMaterialContract.Inputs(value.sceneSource(), false, !value.textures.isEmpty()),
                 (base, values) -> {
-                    int[] resolved = new int[list.size()];
-                    for (int i = 0; i < resolved.length; i++) resolved[i] = list.get(i).resolve(values);
+                    int[] resolved = new int[totalWords];
+                    int word = 0;
+                    for (Parameter parameter : list) {
+                        parameter.resolve(values, resolved, word);
+                        word += parameter.words();
+                    }
                     var resolvedInputs = new ArrayList<UiMaterialTextureInput>(inputs.size());
                     for (Texture input : inputs) resolvedInputs.add(values.get(input.name(), UiMaterialTextureInput.class));
                     var numeric = Arrays.equals(base.words.words, resolved) ? base.words : new ParameterWords(resolved);

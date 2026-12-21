@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.movement;
 
+import combatant.client.config.SettingId;
 import net.minecraft.client.Minecraft;
 import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
@@ -27,7 +28,7 @@ public final class Parkour extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final NumberValue<Float> jumpFactor = num("jump_factor", 0.01f, 0.001f, 0.3f);
+    @SettingId private final NumberValue<Float> jumpFactor = new NumberValue<Float>("jump_factor", 0.01f, 0.001f, 0.3f);
 
     @EventHandler
     private void onMovementInput(MovementInputEvent event) {

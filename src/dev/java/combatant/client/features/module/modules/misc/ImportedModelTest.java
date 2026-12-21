@@ -5,6 +5,7 @@
  */
 package combatant.client.features.module.modules.misc;
 
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.StringValue;
@@ -38,18 +39,18 @@ import java.io.IOException;
 /** Dev acceptance harness for imported geometry and shaderpack-owned material rendering. */
 @ModuleInfo(id = "gltfassettest", displayName = "Imported Model Test", category = ModuleCategory.MISC)
 public final class ImportedModelTest extends Module {
-    private final StringValue assetLocation = text(
-            "gltfTestAsset", "asset", "combatant:models/dev/boombox.gltf");
-    private final BooleanValue invalidateBeforeLoad = bool(
-            "gltfTestInvalidate", "invalidate_cache", false);
-    private final NumberValue<Double> distance = num(
-            "gltfTestDistance", "distance", 4.0, 1.0, 32.0);
-    private final NumberValue<Double> scale = num(
-            "gltfTestScale", "scale", 100.0, 0.01, 500.0);
-    private final BooleanValue animateRotation = bool(
-            "gltfTestRotate", "animate_rotation", true);
-    private final BooleanValue depthTest = bool(
-            "gltfTestDepthTest", "depth_test", true);
+    @SettingId("asset") private final StringValue assetLocation =
+            new StringValue("gltfTestAsset", "combatant:models/dev/boombox.gltf");
+    @SettingId("invalidate_cache") private final BooleanValue invalidateBeforeLoad =
+            new BooleanValue("gltfTestInvalidate", false);
+    @SettingId("distance") private final NumberValue<Double> distance =
+            new NumberValue<Double>("gltfTestDistance", 4.0, 1.0, 32.0);
+    @SettingId("scale") private final NumberValue<Double> scale =
+            new NumberValue<Double>("gltfTestScale", 100.0, 0.01, 500.0);
+    @SettingId("animate_rotation") private final BooleanValue animateRotation =
+            new BooleanValue("gltfTestRotate", true);
+    @SettingId("depth_test") private final BooleanValue depthTest =
+            new BooleanValue("gltfTestDepthTest", true);
 
     private SceneAssetInstance<ModelSceneInstanceAsset> instance;
     private ModelRuntimeAsset loadedAsset;

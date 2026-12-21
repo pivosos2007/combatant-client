@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.visuals.finder;
+import combatant.client.config.SettingId;
 import combatant.client.config.CommonSetting;
 
 import combatant.client.render.engine.world.WorldRenderContributions;
@@ -46,13 +47,13 @@ public final class ExplosionMarker extends Module implements WorldRenderContribu
     private static final long MERGE_WINDOW_MS = 1100L;
     private static final long APPEAR_MS = 260L;
 
-    @CommonSetting("finder.remember_seconds") private final NumberValue<Integer> rememberSeconds = num("remember_seconds", 30, 1, 120);
-    @CommonSetting("finder.alert_cooldown") private final NumberValue<Integer> alertCooldownSeconds = num("alert_cooldown", 30, 0, 600);
-    private final NumberValue<Integer> minExplosions = num("min_explosions", 1, 1, 50);
-    @CommonSetting("finder.tracers") private final BooleanValue tracers = bool("tracers", true);
-    @CommonSetting("finder.chat_alerts") private final BooleanValue chatAlerts = bool("chat_alerts", true);
-    private final RGBAColorValue fillColor = color("fill_color", "#50FF3C3C");
-    private final RGBAColorValue lineColor = color("line_color", "#FFFF3C3C");
+    @CommonSetting("finder.remember_seconds") @SettingId private final NumberValue<Integer> rememberSeconds = new NumberValue<Integer>("remember_seconds", 30, 1, 120);
+    @CommonSetting("finder.alert_cooldown") @SettingId private final NumberValue<Integer> alertCooldownSeconds = new NumberValue<Integer>("alert_cooldown", 30, 0, 600);
+    @SettingId private final NumberValue<Integer> minExplosions = new NumberValue<Integer>("min_explosions", 1, 1, 50);
+    @CommonSetting("finder.tracers") @SettingId private final BooleanValue tracers = new BooleanValue("tracers", true);
+    @CommonSetting("finder.chat_alerts") @SettingId private final BooleanValue chatAlerts = new BooleanValue("chat_alerts", true);
+    @SettingId private final RGBAColorValue fillColor = new RGBAColorValue("fill_color", "#50FF3C3C");
+    @SettingId private final RGBAColorValue lineColor = new RGBAColorValue("line_color", "#FFFF3C3C");
 
     private final Minecraft mc = Minecraft.getInstance();
     private final ConcurrentLinkedQueue<ExplosionSample> incoming = new ConcurrentLinkedQueue<>();

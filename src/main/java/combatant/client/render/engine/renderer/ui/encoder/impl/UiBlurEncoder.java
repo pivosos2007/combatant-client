@@ -162,23 +162,39 @@ public final class UiBlurEncoder {
         }
     }
 
-    /** RGBA stores the mask's TL/TR/BR/BL alpha values, constant over the quad. */
+    /**
+     * RGBA stores the mask's TL/TR/BR/BL alpha values, constant over the quad. The blur
+     * shader bilinearly reconstructs alpha from those four corners, which is exact for an
+     * affine ramp but cannot represent stop clamping inside the reference box.
+     */
     static int packOpacityMask(UiPaint mask, float width, float height, int[] corners) {
         if (mask == null) return -1;
+        if (!Float.isFinite(width) || !Float.isFinite(height) || !(width > 0f) || !(height > 0f))
+            throw new IllegalArgumentException("Blur opacity mask requires positive finite bounds");
+        if (corners == null || corners.length < 4)
+            throw new IllegalArgumentException("Blur opacity mask requires four corner slots");
         switch (mask.kind()) {
             case SOLID -> {
                 int a = mask.solidColor() >>> 24;
                 return a * 0x01010101;
             }
-            case LINEAR_GRADIENT -> computeLinearGradientColors(width, height,
-                    mask.topLeft(), mask.topRight(), mask.angleDeg(), mask.offsetPx(), corners);
+            case LINEAR_GRADIENT -> {
+                if (!Float.isFinite(mask.angleDeg()) || !Float.isFinite(mask.offsetPx()))
+                    throw new IllegalArgumentException("Blur opacity mask requires finite linear parameters");
+                if (mask.offsetPx() != 0f)
+                    throw new IllegalArgumentException(
+                            "Blur opacity mask linear gradient cannot clamp inside its reference bounds");
+                computeLinearGradientColors(width, height, mask.topLeft(), mask.topRight(),
+                        mask.angleDeg(), 0f, corners);
+            }
             case CORNER_GRADIENT -> {
                 corners[0] = mask.topLeft();
                 corners[1] = mask.topRight();
                 corners[2] = mask.bottomRight();
                 corners[3] = mask.bottomLeft();
             }
-            default -> throw new IllegalArgumentException("Blur opacity mask requires solid or gradient paint");
+            default -> throw new IllegalArgumentException(
+                    "Blur opacity mask requires solid, unshifted linear or corner paint");
         }
         return ((corners[0] >>> 24) << 24) | ((corners[1] >>> 24) << 16)
                 | ((corners[2] >>> 24) << 8) | (corners[3] >>> 24);

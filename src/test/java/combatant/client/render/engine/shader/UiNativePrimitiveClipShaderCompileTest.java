@@ -21,6 +21,16 @@ import static org.lwjgl.util.shaderc.Shaderc.*;
 
 final class UiNativePrimitiveClipShaderCompileTest {
     @Test
+    void clipDerivativesPrecedeAnyPrimitiveCoverageDiscard() throws Exception {
+        String body = Files.readString(Path.of(
+                "src/main/resources/assets/combatant/shaders/ui/primitives/ui_primitive_body.glsl"));
+        String main = body.substring(body.indexOf("void main()"));
+        int coverage = main.indexOf("combatantClipCoverage(");
+        assertTrue(coverage >= 0 && coverage < main.indexOf("discard;"));
+        assertEquals(coverage, main.lastIndexOf("combatantClipCoverage("));
+    }
+
+    @Test
     void compilesOrdinaryAndNativePrimitiveStagesForBothBackends() {
         ResourceManager resources = (ResourceManager) Proxy.newProxyInstance(
                 ResourceManager.class.getClassLoader(), new Class<?>[]{ResourceManager.class},
@@ -49,6 +59,7 @@ final class UiNativePrimitiveClipShaderCompileTest {
                 compile(resources, compiler, options, CombatantShaderSources.analyticClipVariantId(ordinaryFragment),
                         shaderc_fragment_shader, vulkan);
                 compile(resources, compiler, options, id("native/clip_primitive.vert"), shaderc_vertex_shader, vulkan);
+                compile(resources, compiler, options, id("native/clip_primitive_rect.frag"), shaderc_fragment_shader, vulkan);
                 compile(resources, compiler, options, id("native/clip_primitive_storage.frag"), shaderc_fragment_shader, vulkan);
                 compile(resources, compiler, options, id("native/clip_primitive_sampled.frag"), shaderc_fragment_shader, vulkan);
                 var material = combatant.client.render.engine.ui.material.UiTintBandMaterial.DEFINITION.defaults();

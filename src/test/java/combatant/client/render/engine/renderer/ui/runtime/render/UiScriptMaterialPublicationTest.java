@@ -112,6 +112,51 @@ final class UiScriptMaterialPublicationTest {
     }
 
     @Test
+    void typedIntAndVectorPublicationKeepsLastAcceptedMaterialAfterInvalidOverride() throws Exception {
+        var definition = UiShaderMaterialSpec.definition(
+                net.minecraft.resources.Identifier.parse("test:material/typed-publication"),
+                net.minecraft.resources.Identifier.parse("combatant:shaders/ui/materials/custom/typed_publication.glsl"),
+                java.util.List.of(
+                        new UiShaderMaterialSpec.Int("mode", UiMaterialContract.Unit.VALUE, -2, 3, -2),
+                        new UiShaderMaterialSpec.Vector3("axis", UiMaterialContract.Unit.SCALAR, 0f, 1f,
+                                new UiMaterialContract.Vector3(0f, .5f, 1f))));
+        var admission = new UiMaterialContract.Admission<>(definition, () -> definition,
+                UiMaterialContract.Inputs.NONE::equals);
+        var registry = new UiAssetRegistry();
+        var entry = UiScriptModuleId.of("combatant:test/typed-material-publication.js");
+        var module = UiScriptTestModules.load(Map.of(entry, """
+                export function render(ctx) {
+                  const overrides = ctx.props.invalid
+                    ? { mode:1.5, axis:[0,0.5,1] }
+                    : { mode:ctx.props.mode, axis:ctx.props.axis };
+                  return ui.panel({key:'surface',style:{width:100,height:40},meta:{overrides}});
+                }
+                """), entry);
+        try (var engine = UiScriptEngineProvider.javet(); var instance = engine.openInstance()) {
+            var script = UiScriptComponent.bind(instance, module);
+            var component = UiScriptMaterials.bindBackground(script, registry, admission);
+            var first = component.render(new UiScriptRenderContext(1, 0, 0, 100, 40,
+                    new UiProps(Map.of("mode", -2, "axis", java.util.List.of(0, .5, 1), "invalid", false))));
+            var reconciler = new UiReconciler();
+            var mounted = reconciler.reconcile(null, first);
+            var binding = assertInstanceOf(UiRetainedMaterial.class, mounted.props().get("backgroundMaterial"));
+            var resolved = assertInstanceOf(UiShaderMaterialSpec.class, binding.resolve(registry, null));
+            assertEquals(-2, resolved.word(0));
+            assertEquals(Float.floatToRawIntBits(0f), resolved.word(1));
+            assertEquals(Float.floatToRawIntBits(.5f), resolved.word(2));
+            assertEquals(Float.floatToRawIntBits(1f), resolved.word(3));
+            assertSame(binding, mounted.props().get("backgroundMaterial"));
+
+            assertThrows(IllegalArgumentException.class, () -> reconciler.reconcile(mounted, component.render(
+                    new UiScriptRenderContext(2, 0, 0, 100, 40,
+                            new UiProps(Map.of("invalid", true, "mode", -2, "axis", java.util.List.of(0, .5, 1)))))));
+            assertSame(binding, mounted.props().get("backgroundMaterial"));
+            assertSame(resolved, binding.resolve(registry, null));
+            assertTrue(binding.admitsPublication(registry));
+        }
+    }
+
+    @Test
     void projectionPreservesDetachedShellFieldsAndRejectsNativeSlotInjection() {
         var definition = UiTintBandMaterial.DEFINITION;
         var admission = new UiMaterialContract.Admission<>(definition, () -> definition,

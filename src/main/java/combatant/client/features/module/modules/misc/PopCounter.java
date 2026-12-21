@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.misc;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanGroupValue;
 import java.util.List;
 
@@ -34,10 +35,14 @@ import java.util.UUID;
         subcategory = ModuleSubcategory.UTILITY,
         description = "module.popcounter.description")
 public final class PopCounter extends Module {
+    private static final BooleanGroupValue.Member OPTION_FRIENDS = BooleanGroupValue.Member.of("friends", true);
+    private static final BooleanGroupValue.Member OPTION_ENEMIES = BooleanGroupValue.Member.of("enemies", true);
+    private static final BooleanGroupValue.Member OPTION_STAFF = BooleanGroupValue.Member.of("staff", true);
+    private static final BooleanGroupValue.Member OPTION_OTHERS = BooleanGroupValue.Member.of("others", true);
     private final Minecraft mc = Minecraft.getInstance();
-    private final BooleanValue self = bool("popCounterSelf", "self", true);
-    private final BooleanValue deathSummary = bool("popCounterDeathSummary", "death_summary", true);
-    private final BooleanGroupValue targets = group("popCounterTargets", "targets", List.of(BooleanGroupValue.Member.of("friends", true), BooleanGroupValue.Member.of("enemies", true), BooleanGroupValue.Member.of("staff", true), BooleanGroupValue.Member.of("others", true)));
+    @SettingId("self") private final BooleanValue self = new BooleanValue("popCounterSelf", true);
+    @SettingId("death_summary") private final BooleanValue deathSummary = new BooleanValue("popCounterDeathSummary", true);
+    @SettingId("targets") private final BooleanGroupValue targets = new BooleanGroupValue("popCounterTargets", List.of(OPTION_FRIENDS, OPTION_ENEMIES, OPTION_STAFF, OPTION_OTHERS));
 
     private final TotemPopCounter.Listener listener = new TotemPopCounter.Listener() {
         @Override
@@ -117,10 +122,10 @@ public final class PopCounter extends Module {
 
     private boolean allowsType(CategoryType type) {
         return switch (type) {
-            case FRIEND, BEDWARS_SELF -> targets.get("friends");
-            case ENEMY, BEDWARS_ENEMY -> targets.get("enemies");
-            case STAFF -> targets.get("staff");
-            case DEFAULT -> targets.get("others");
+            case FRIEND, BEDWARS_SELF -> targets.get(OPTION_FRIENDS);
+            case ENEMY, BEDWARS_ENEMY -> targets.get(OPTION_ENEMIES);
+            case STAFF -> targets.get(OPTION_STAFF);
+            case DEFAULT -> targets.get(OPTION_OTHERS);
         };
     }
 }

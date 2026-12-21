@@ -18,7 +18,7 @@ package combatant.client.util.combat.protocol;
  * Copyright (c) 2015 - 2026 CCBlueX
  */
 
-import net.fabricmc.loader.api.FabricLoader;
+import combatant.client.compat.OptionalMod;
 import net.minecraft.SharedConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
@@ -37,7 +37,7 @@ public enum ProtocolUtil {
     public static final ClientProtocolVersion DEFAULT_PROTOCOL_VERSION =
             new ClientProtocolVersion(SharedConstants.getCurrentVersion().name(), SharedConstants.getProtocolVersion());
     private static final Minecraft MC = Minecraft.getInstance();
-    public static final boolean USES_VIAFABRICPLUS = FabricLoader.getInstance().isModLoaded("viafabricplus");
+    public static final boolean USES_VIAFABRICPLUS = OptionalMod.VIAFABRICPLUS.isLoaded();
     private static volatile ClientProtocolVersion lastObservedVersion;
 
     public static ClientProtocolVersion getProtocolVersion() {

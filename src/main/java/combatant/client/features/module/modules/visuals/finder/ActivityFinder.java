@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.visuals.finder;
+import combatant.client.config.SettingId;
 import java.util.List;
 import combatant.client.config.values.BooleanGroupValue;
 import combatant.client.config.CommonSetting;
@@ -55,21 +56,21 @@ import java.util.concurrent.ConcurrentLinkedQueue;
         description = "module.activityfinder.description")
 public final class ActivityFinder extends Module implements WorldRenderContributions.Contributor {
 
-    private static final String MINING = "mining_progress";
-    private static final String BREAKS = "block_breaks";
+    private static final BooleanGroupValue.Member MINING = BooleanGroupValue.Member.of("mining_progress", true);
+    private static final BooleanGroupValue.Member BREAKS = BooleanGroupValue.Member.of("block_breaks", true);
     // Plain block updates include water flow, redstone and your own changes, so this is noisy.
-    private static final String UPDATES = "block_updates";
+    private static final BooleanGroupValue.Member UPDATES = BooleanGroupValue.Member.of("block_updates", false);
 
-    private final NumberValue<Integer> maxY = num("max_y", 16, -64, 320);
-    private final NumberValue<Integer> ignoreNearSelf = num("ignore_near_self", 8, 0, 32);
-    private final BooleanGroupValue sources = group("sources", defaultSources());
-    @CommonSetting("finder.remember_seconds") private final NumberValue<Integer> rememberSeconds = num("remember_seconds", 120, 10, 1800);
-    @CommonSetting("finder.alert_cooldown") private final NumberValue<Integer> alertCooldownSeconds = num("alert_cooldown", 60, 0, 600);
-    @CommonSetting("finder.tracers") private final BooleanValue tracers = bool("tracers", true);
-    @CommonSetting("finder.chat_alerts") private final BooleanValue chatAlerts = bool("chat_alerts", true);
-    @CommonSetting("finder.sound_alerts") private final BooleanValue soundAlerts = bool("sound_alerts", false);
-    private final RGBAColorValue fillColor = color("fill_color", "#40FFDC00");
-    private final RGBAColorValue lineColor = color("line_color", "#FFFFDC00");
+    @SettingId private final NumberValue<Integer> maxY = new NumberValue<Integer>("max_y", 16, -64, 320);
+    @SettingId private final NumberValue<Integer> ignoreNearSelf = new NumberValue<Integer>("ignore_near_self", 8, 0, 32);
+    @SettingId private final BooleanGroupValue sources = new BooleanGroupValue("sources", defaultSources());
+    @CommonSetting("finder.remember_seconds") @SettingId private final NumberValue<Integer> rememberSeconds = new NumberValue<Integer>("remember_seconds", 120, 10, 1800);
+    @CommonSetting("finder.alert_cooldown") @SettingId private final NumberValue<Integer> alertCooldownSeconds = new NumberValue<Integer>("alert_cooldown", 60, 0, 600);
+    @CommonSetting("finder.tracers") @SettingId private final BooleanValue tracers = new BooleanValue("tracers", true);
+    @CommonSetting("finder.chat_alerts") @SettingId private final BooleanValue chatAlerts = new BooleanValue("chat_alerts", true);
+    @CommonSetting("finder.sound_alerts") @SettingId private final BooleanValue soundAlerts = new BooleanValue("sound_alerts", false);
+    @SettingId private final RGBAColorValue fillColor = new RGBAColorValue("fill_color", "#40FFDC00");
+    @SettingId private final RGBAColorValue lineColor = new RGBAColorValue("line_color", "#FFFFDC00");
 
     private final Minecraft mc = Minecraft.getInstance();
     private final ConcurrentLinkedQueue<Signal> incoming = new ConcurrentLinkedQueue<>();
@@ -77,7 +78,7 @@ public final class ActivityFinder extends Module implements WorldRenderContribut
     private ClientLevel lastLevel;
 
     private static List<BooleanGroupValue.Member> defaultSources() {
-        return List.of(BooleanGroupValue.Member.of(MINING, true), BooleanGroupValue.Member.of(BREAKS, true), BooleanGroupValue.Member.of(UPDATES, false));
+        return List.of(MINING, BREAKS, UPDATES);
     }
 
     @Override

@@ -9,6 +9,8 @@ package combatant.client.config.values;
 
 import combatant.client.config.model.LoadResult;
 import combatant.client.config.model.MutationResult;
+import combatant.client.config.model.Reason;
+import combatant.client.config.model.Restriction;
 import combatant.client.config.model.SettingFailure;
 import combatant.client.config.model.SettingStatus;
 import combatant.client.runtime.error.ErrorHandler;
@@ -21,6 +23,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -28,35 +31,47 @@ class SelectionContractTest {
 
     @Test
     void flagSetBulkSetReturnsProhibitedAndGetIsUnmodifiable() {
-        TargetFilterValue filters = new TargetFilterValue("targets", Map.of(), true);
+        TargetFilterValue filters = new TargetFilterValue("targets", true);
 
-        assertThrows(UnsupportedOperationException.class, () -> filters.get().put("unknown", true));
-        assertThrows(UnsupportedOperationException.class, () -> filters.get().clear());
+        assertThrows(UnsupportedOperationException.class, () -> filters.get().states().clear());
+        assertFalse(filters.option(TargetFilterFlag.PLAYERS_ONLY).writable());
 
         // Single-member edit of fixed PLAYERS_ONLY is PROHIBITED
         MutationResult single = filters.set(TargetFilterFlag.PLAYERS_ONLY, false);
         assertEquals(MutationResult.Outcome.PROHIBITED, single.outcome());
 
-        // Whole-map bulk edit must return the same PROHIBITED outcome (not INVALID) and leave state untouched
-        Map<String, Boolean> bulkAttempt = filters.snapshotById();
-        bulkAttempt.put(TargetFilterFlag.PLAYERS_ONLY.settingId(), false);
-        MutationResult bulk = filters.set(bulkAttempt);
+        // Group mutation must return the same PROHIBITED outcome (not INVALID) and leave state untouched
+        MutationResult bulk = filters.applySelection(List.of(
+                new OptionGroupValue.OptionChange(filters.option(TargetFilterFlag.PLAYERS_ONLY), false)));
         assertEquals(MutationResult.Outcome.PROHIBITED, bulk.outcome());
         assertEquals(single.reason(), bulk.reason());
         assertTrue(filters.get(TargetFilterFlag.PLAYERS_ONLY));
-        ConfigValue<Map<String, Boolean>> model = filters;
+        ConfigValue<TargetFilterValue.Snapshot> model = filters;
         long revision = model.revision();
-        assertEquals(MutationResult.Outcome.PROHIBITED, model.mutate(bulkAttempt).outcome());
+        java.util.EnumSet<TargetFilterFlag> bad = java.util.EnumSet.noneOf(TargetFilterFlag.class);
+        for (TargetFilterFlag flag : TargetFilterFlag.values()) {
+            if (filters.configured(flag)) bad.add(flag);
+        }
+        bad.remove(TargetFilterFlag.PLAYERS_ONLY);
+        MutationResult bulkSnapshot = model.mutate(new TargetFilterValue.Snapshot(bad, true));
+        assertEquals(MutationResult.Outcome.PROHIBITED, bulkSnapshot.outcome());
+        assertEquals(single.reason(), bulkSnapshot.reason());
         assertTrue(filters.configured(TargetFilterFlag.PLAYERS_ONLY));
-
-        // Unknown interactive member ID is rejected
-        Map<String, Boolean> unknownAttempt = filters.snapshotById();
-        unknownAttempt.put("nonexistent_flag", true);
-        assertEquals(MutationResult.Outcome.INVALID, filters.set(unknownAttempt).outcome());
-        assertEquals(MutationResult.Outcome.INVALID, model.mutate(unknownAttempt).outcome());
         assertEquals(revision, model.revision());
 
-        assertEquals(MutationResult.Outcome.APPLIED, model.mutate(Map.of("visible_only", true)).outcome());
+        // Unknown/foreign interactive member handle is rejected
+        TargetFilterValue other = new TargetFilterValue("other", false);
+        MutationResult foreign = filters.applySelection(List.of(
+                new OptionGroupValue.OptionChange(other.option(TargetFilterFlag.VISIBLE_ONLY), true)));
+        assertEquals(MutationResult.Outcome.INVALID, foreign.outcome());
+        assertEquals(revision, model.revision());
+
+        java.util.EnumSet<TargetFilterFlag> next = java.util.EnumSet.noneOf(TargetFilterFlag.class);
+        for (TargetFilterFlag flag : TargetFilterFlag.values()) {
+            if (filters.configured(flag)) next.add(flag);
+        }
+        next.add(TargetFilterFlag.VISIBLE_ONLY);
+        assertEquals(MutationResult.Outcome.APPLIED, model.mutate(new TargetFilterValue.Snapshot(next, true)).outcome());
         assertTrue(filters.configured(TargetFilterFlag.VISIBLE_ONLY));
         assertEquals(revision + 1, model.revision());
     }
@@ -74,12 +89,18 @@ class SelectionContractTest {
             MutationResult emptyReject = mode.set("light");
             assertEquals(MutationResult.Outcome.PROHIBITED, emptyReject.outcome());
             assertEquals("dark", mode.get());
+            assertEquals(MutationResult.Outcome.PROHIBITED, mode.next().outcome());
 
-            // Throwing dynamic provider -> FAILED with incident
+            // Throwing dynamic provider -> FAILED with incident, never an apparently empty option list.
             explode.set(true);
+            MutationResult nextFailed = mode.next();
+            assertEquals(MutationResult.Outcome.FAILED, nextFailed.outcome());
+            assertNotNull(nextFailed.incidentId());
+            ErrorHandler.unregister(mode);
             MutationResult failed = mode.set("light");
             assertEquals(MutationResult.Outcome.FAILED, failed.outcome());
             assertEquals("dark", mode.get());
+            assertNotNull(failed.incidentId());
             ErrorHandler.unregister(mode);
 
             // Once option becomes available, interactive set succeeds
@@ -87,6 +108,8 @@ class SelectionContractTest {
             options.set(List.of("dark", "light"));
             assertEquals(MutationResult.Outcome.APPLIED, mode.set("light").outcome());
             assertEquals("light", mode.get());
+            assertEquals(MutationResult.Outcome.APPLIED, mode.next().outcome());
+            assertEquals("dark", mode.get());
         } finally {
             ErrorHandler.unregister(mode);
         }
@@ -104,10 +127,12 @@ class SelectionContractTest {
                 () -> new BooleanGroupValue("blank", List.of(BooleanGroupValue.Member.of(" ", true))));
         assertThrows(IllegalArgumentException.class,
                 () -> new BooleanGroupValue("null", java.util.Arrays.asList(a, null)));
-        assertThrows(IllegalArgumentException.class,
-                () -> new BooleanGroupValue("override", List.of(a), Map.of(BooleanGroupValue.Member.of("b", true), false)));
+        assertThrows(NullPointerException.class,
+                () -> TargetFilterValue.builder("override", false).defaultTo(null, true));
 
-        TargetFilterValue fixed = new TargetFilterValue("fixed", Map.of(TargetFilterFlag.PLAYERS_ONLY, false), true);
+        TargetFilterValue fixed = TargetFilterValue.builder("fixed", true)
+                .defaultTo(TargetFilterFlag.PLAYERS_ONLY, false)
+                .build();
         assertFalse(fixed.configured(TargetFilterFlag.PLAYERS_ONLY));
         assertTrue(fixed.get(TargetFilterFlag.PLAYERS_ONLY));
         assertEquals(MutationResult.Outcome.APPLIED, fixed.set(TargetFilterFlag.PLAYERS_ONLY, true).outcome());
@@ -375,19 +400,26 @@ class SelectionContractTest {
     }
 
     @Test
-    void flagSetUnknownKeyIsNotWritableAndUnknownMemberReasonOrderIsConsistent() {
-        TargetFilterValue filters = new TargetFilterValue("targets", Map.of(), true);
-        assertFalse(filters.isOptionWritable("nonexistent_flag"));
-        assertFalse(filters.isOptionWritable(null));
-        assertFalse(filters.isOptionWritable(TargetFilterFlag.PLAYERS_ONLY.settingId()));
-        assertTrue(filters.isOptionWritable(TargetFilterFlag.VISIBLE_ONLY.settingId()));
+    void flagSetUnknownKeyIsNotWritableAndForeignMemberReasonOrderIsConsistent() {
+        TargetFilterValue filters = new TargetFilterValue("targets", true);
+        assertFalse(filters.option(TargetFilterFlag.PLAYERS_ONLY).writable());
+        assertFalse(filters.option(TargetFilterFlag.MOBS_ONLY).writable());
+        assertTrue(filters.option(TargetFilterFlag.VISIBLE_ONLY).writable());
 
-        Map<String, Boolean> bulk = filters.snapshotById();
-        bulk.put("nonexistent_flag", true);
-        MutationResult res = filters.set(bulk);
+        TargetFilterValue foreign = new TargetFilterValue("foreign", false);
+        MutationResult res = filters.applySelection(List.of(
+                new OptionGroupValue.OptionChange(foreign.option(TargetFilterFlag.VISIBLE_ONLY), true)));
         assertEquals(MutationResult.Outcome.INVALID, res.outcome());
-        assertEquals("value.unknown_member", res.reason().code());
-        assertEquals(List.of("targets", "nonexistent_flag"), res.reason().args());
+        assertEquals("value.invalid_member", res.reason().code());
+        assertEquals(List.of("targets", TargetFilterFlag.VISIBLE_ONLY.settingId()), res.reason().args());
+
+        LoadResult unknown = filters.fromJson(Map.of("nonexistent_flag", true));
+        assertEquals(LoadResult.Status.UNCHANGED, unknown.status());
+        assertFalse(filters.configured(TargetFilterFlag.VISIBLE_ONLY));
+        LoadResult malformed = filters.fromJson(Map.of("visible_only", "yes"));
+        assertEquals(LoadResult.Status.INVALID, malformed.status());
+        assertEquals("value.invalid_member", malformed.reason().code());
+        assertEquals(List.of("targets", "visible_only"), malformed.reason().args());
     }
 
     @Test
@@ -511,6 +543,148 @@ class SelectionContractTest {
         } finally {
             ErrorHandler.unregister(failsBeforeMutate);
             ErrorHandler.unregister(failsAfterMutate);
+        }
+    }
+
+    @Test
+    void optionRestrictionsDisableChoicesAndRejectWritesBeforeMutation() {
+        Reason blockedReason = Reason.of("value.option_unavailable", "mode_opts", "b");
+        Restriction blocked = Restriction.when("option_locked", () -> true, blockedReason);
+
+        ModeValue mode = new ModeValue("mode_opts", "a", "a", "b");
+        try {
+            mode.restrictOption("b", blocked);
+            assertTrue(mode.options().get(0).editable());
+            assertEquals("a", mode.options().get(0).value());
+            Selection.Option<String> disabled = mode.options().stream().filter(o -> o.id().equals("b")).findFirst().orElseThrow();
+            assertFalse(disabled.editable());
+            assertEquals("b", disabled.value());
+            assertEquals(blockedReason, disabled.refusalReason());
+            MutationResult selected = mode.select("b");
+            assertEquals(MutationResult.Outcome.PROHIBITED, selected.outcome());
+            assertEquals(blockedReason, selected.reason());
+            assertEquals("a", mode.get());
+            assertEquals(0L, mode.revision());
+            assertEquals(MutationResult.Outcome.PROHIBITED, mode.next().outcome());
+            assertEquals("a", mode.get());
+            assertThrows(IllegalArgumentException.class, () -> mode.restrictOption("missing", blocked));
+        } finally {
+            ErrorHandler.unregister(mode);
+        }
+
+        EnumValue<TestEnum> enumValue = new EnumValue<>("enum_opts", TestEnum.A, TestEnum.A, TestEnum.B);
+        try {
+            enumValue.restrictOption("B", blocked);
+            Selection.Option<TestEnum> disabled = enumValue.options().stream().filter(o -> o.id().equals("b")).findFirst().orElseThrow();
+            assertFalse(disabled.editable());
+            assertEquals(TestEnum.B, disabled.value());
+            assertEquals(blockedReason, disabled.refusalReason());
+            assertEquals(MutationResult.Outcome.PROHIBITED, enumValue.select("b").outcome());
+            assertEquals(TestEnum.A, enumValue.get());
+            assertThrows(IllegalArgumentException.class, () -> enumValue.restrictOption("c", blocked));
+        } finally {
+            ErrorHandler.unregister(enumValue);
+        }
+
+        AtomicReference<String> external = new AtomicReference<>("alpha");
+        ProviderSelectionValue<String> selection = new ProviderSelectionValue<>(
+                "provider_opts", external::get, external::set,
+                () -> List.of("alpha", "beta"), s -> s, s -> "Label " + s);
+        try {
+            selection.restrictOption("beta", blocked);
+            Selection.Option<String> disabled = selection.options().stream()
+                    .filter(o -> o.id().equals("beta")).findFirst().orElseThrow();
+            assertFalse(disabled.editable());
+            assertEquals("beta", disabled.value());
+            assertEquals("Label beta", disabled.label());
+            assertEquals(blockedReason, disabled.refusalReason());
+            assertEquals(MutationResult.Outcome.PROHIBITED, selection.select("beta").outcome());
+            assertEquals("alpha", external.get());
+        } finally {
+            ErrorHandler.unregister(selection);
+        }
+
+        ModeValue broken = new ModeValue("broken_opts", "a", "a", "b")
+                .restrictOption("b", Restriction.supplied("probe", () -> {
+                    throw new IllegalStateException("option predicate down");
+                }));
+        try {
+            MutationResult refused = broken.set("b");
+            assertEquals(MutationResult.Outcome.PROHIBITED, refused.outcome());
+            assertEquals("value.restriction_failed", refused.reason().code());
+            assertFalse(String.valueOf(refused.reason().args().get(1)).isBlank());
+            assertEquals("a", broken.get());
+        } finally {
+            ErrorHandler.unregister(broken);
+        }
+    }
+
+    @Test
+    void selectionOptionsExposeTypedValuesAndFailClosedVisibility() {
+        ModeValue mode = new ModeValue("visible_mode", "a", "a", "b");
+        AtomicBoolean showB = new AtomicBoolean(false);
+        try {
+            mode.optionVisibleWhen("b", showB::get);
+            assertEquals("a", mode.options().get(0).value());
+            assertTrue(mode.options().get(0).visible());
+            assertFalse(mode.options().get(1).visible());
+            assertEquals(List.of("a"), mode.options().stream()
+                    .filter(Selection.Option::visible).map(Selection.Option::id).toList());
+
+            // Hiding controls presentation only; an editable option remains selectable by code.
+            assertEquals(MutationResult.Outcome.APPLIED, mode.select("b").outcome());
+            assertEquals("b", mode.get());
+            showB.set(true);
+            assertTrue(mode.options().get(1).visible());
+            assertThrows(IllegalArgumentException.class, () -> mode.optionVisibleWhen("missing", () -> true));
+        } finally {
+            ErrorHandler.unregister(mode);
+        }
+
+        EnumValue<TestEnum> enumValue = new EnumValue<>("visible_enum", TestEnum.A, TestEnum.A, TestEnum.B);
+        try {
+            enumValue.optionVisibleWhen("B", () -> false);
+            Selection.Option<TestEnum> hidden = enumValue.options().stream()
+                    .filter(o -> o.id().equals("b")).findFirst().orElseThrow();
+            assertFalse(hidden.visible());
+            assertTrue(hidden.editable());
+            assertEquals(TestEnum.B, hidden.value());
+            assertThrows(IllegalArgumentException.class, () -> enumValue.optionVisibleWhen("c", () -> true));
+        } finally {
+            ErrorHandler.unregister(enumValue);
+        }
+
+        AtomicReference<Integer> external = new AtomicReference<>(7);
+        ProviderSelectionValue<Integer> provider = new ProviderSelectionValue<>(
+                "typed_provider", external::get, external::set,
+                () -> List.of(7, 9), String::valueOf, value -> "P" + value);
+        try {
+            provider.optionVisibleWhen("9", () -> false);
+            List<Selection.Option<Integer>> options = provider.options();
+            assertEquals(7, options.get(0).value());
+            assertEquals(9, options.get(1).value());
+            assertFalse(options.get(1).visible());
+            assertThrows(IllegalArgumentException.class, () -> provider.optionVisibleWhen(" ", () -> true));
+        } finally {
+            ErrorHandler.unregister(provider);
+        }
+
+        ModeValue broken = new ModeValue("broken_visibility", "a", "a", "b");
+        try {
+            broken.optionVisibleWhen("b", () -> {
+                throw new IllegalStateException("visibility predicate down");
+            });
+            Selection.Option<String> option = broken.options().stream()
+                    .filter(o -> o.id().equals("b")).findFirst().orElseThrow();
+            assertFalse(option.visible(), "visibility failure must fail closed");
+            assertNotNull(ErrorHandler.failure(broken), "visibility failure must be reported as an incident");
+            MutationResult blocked = broken.select("b");
+            assertEquals(MutationResult.Outcome.PROHIBITED, blocked.outcome(),
+                    "an unevaluable visibility rule must block interactive selection");
+            assertNotNull(blocked.reason());
+            assertEquals("a", broken.get());
+        } finally {
+            ErrorHandler.unregister(broken);
         }
     }
 

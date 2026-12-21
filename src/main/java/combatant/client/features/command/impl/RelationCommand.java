@@ -7,9 +7,12 @@
 
 package combatant.client.features.command.impl;
 
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import combatant.client.config.ConfigSerializer;
 import combatant.client.config.values.SetValue;
 import combatant.client.features.command.ClientCommand;
+import combatant.client.features.command.CommandAction;
+import combatant.client.features.command.CommandArguments;
 import combatant.client.features.command.CommandContext;
 import combatant.client.features.command.CommandInfo;
 import combatant.client.features.command.CommandOutput;
@@ -19,6 +22,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+
+import static combatant.client.features.command.Commands.argument;
+import static combatant.client.features.command.Commands.executes;
+import static combatant.client.features.command.Commands.literal;
 
 public abstract class RelationCommand implements ClientCommand {
     protected abstract SetValue model(PlayerRelations relations);
@@ -34,85 +41,35 @@ public abstract class RelationCommand implements ClientCommand {
     protected abstract String singular();
 
     @Override
-    public final boolean execute(CommandContext ctx) {
-        PlayerRelations relations = PlayerRelations.get();
-        String action = ctx.arg(0);
-        if (action == null || action.equalsIgnoreCase("list")) {
-            list(entries(relations));
-            return true;
-        }
-        if (action.equalsIgnoreCase("clear")) {
-            SetValue model = model(relations);
-            int count = model.get().size();
-            var clearResult = model.set(Set.of());
-            if (clearResult.isRejected()) {
-                CommandOutput.error("Could not clear " + singular() + " entries.");
-                return true;
-            }
-            if (clearResult.isApplied()) {
-                save(relations);
-                CommandOutput.success("Cleared " + count + ' ' + singular() + " entries.");
-            } else {
-                CommandOutput.warning("No " + singular() + " entries to clear.");
-            }
-            return true;
-        }
-
-        String name = ctx.arg(1);
-        if (name == null || name.isBlank()) {
-            CommandOutput.warning("Usage: " + metadata().usage());
-            return true;
-        }
-
-        String stored = find(entries(relations), name);
-        boolean changed;
-        String result;
-        switch (action.toLowerCase(Locale.ROOT)) {
-            case "add" -> {
-                changed = stored == null && add(relations, name);
-                result = changed ? "Added " + name + " as " + singular() + '.' : name + " is already listed.";
-            }
-            case "remove", "delete", "del" -> {
-                changed = stored != null && remove(relations, stored);
-                result = changed ? "Removed " + stored + " from " + singular() + " list." : name + " is not listed.";
-            }
-            case "toggle" -> {
-                changed = stored == null ? add(relations, name) : remove(relations, stored);
-                result = stored == null ? "Added " + name + " as " + singular() + '.' : "Removed " + stored + " from " + singular() + " list.";
-            }
-            default -> {
-                CommandOutput.warning("Usage: " + metadata().usage());
-                return true;
-            }
-        }
-        if (changed) save(relations);
-        if (changed) CommandOutput.success(result);
-        else CommandOutput.warning(result);
-        return true;
+    public final LiteralArgumentBuilder<CommandContext> declaration(LiteralArgumentBuilder<CommandContext> root) {
+        root.then(executes(literal("list"), this::list));
+        root.then(executes(literal("clear"), this::clear));
+        root.then(playerBranch("add", this::addPlayer));
+        root.then(playerBranch("remove", this::removePlayer));
+        root.then(playerBranch("delete", this::removePlayer));
+        root.then(playerBranch("del", this::removePlayer));
+        root.then(playerBranch("toggle", this::togglePlayer));
+        return executes(root, this::list);
     }
 
-    @Override
-    public final List<String> suggest(CommandContext ctx, int argIndex, String token) {
+    private LiteralArgumentBuilder<CommandContext> playerBranch(String name, CommandAction action) {
+        return literal(name).then(executes(argument("player", CommandArguments.string(), this::suggestPlayers), action));
+    }
+
+    private List<String> suggestPlayers(CommandContext ctx, String token) {
+        List<String> names = new ArrayList<>(CommandArguments.suggestPlayers(ctx.mc(), token));
         String lower = token == null ? "" : token.toLowerCase(Locale.ROOT);
-        if (argIndex == 1) {
-            return List.of("list", "add", "remove", "toggle", "clear").stream()
-                    .filter(value -> value.startsWith(lower))
-                    .toList();
-        }
-        if (argIndex == 2) {
-            List<String> names = new ArrayList<>(CommandUtils.suggestPlayers(ctx.mc(), token));
-            for (String entry : entries(PlayerRelations.get())) {
-                if ((lower.isEmpty() || entry.toLowerCase(Locale.ROOT).startsWith(lower)) && !names.contains(entry)) {
-                    names.add(entry);
-                }
+        for (String entry : entries(PlayerRelations.get())) {
+            if ((lower.isEmpty() || entry.toLowerCase(Locale.ROOT).startsWith(lower)) && !names.contains(entry)) {
+                names.add(entry);
             }
-            names.sort(String.CASE_INSENSITIVE_ORDER);
-            return names;
         }
-        return List.of();
+        names.sort(String.CASE_INSENSITIVE_ORDER);
+        return names;
     }
 
-    private void list(Set<String> values) {
+    private void list(CommandContext ctx) {
+        Set<String> values = entries(PlayerRelations.get());
         if (values.isEmpty()) {
             CommandOutput.send("No " + singular() + " entries.");
             return;
@@ -120,6 +77,57 @@ public abstract class RelationCommand implements ClientCommand {
         List<String> sorted = values.stream().sorted(String.CASE_INSENSITIVE_ORDER).toList();
         CommandOutput.send(Character.toUpperCase(singular().charAt(0)) + singular().substring(1) + " (" + sorted.size() + "): "
                 + String.join(", ", sorted));
+    }
+
+    private void clear(CommandContext ctx) {
+        PlayerRelations relations = PlayerRelations.get();
+        SetValue model = model(relations);
+        int count = model.get().size();
+        var clearResult = model.set(Set.of());
+        if (clearResult.isRejected()) {
+            CommandOutput.error("Could not clear " + singular() + " entries.");
+            return;
+        }
+        if (clearResult.isApplied()) {
+            save(relations);
+            CommandOutput.success("Cleared " + count + ' ' + singular() + " entries.");
+        } else {
+            CommandOutput.warning("No " + singular() + " entries to clear.");
+        }
+    }
+
+    private void addPlayer(CommandContext ctx) {
+        String name = ctx.string("player");
+        PlayerRelations relations = PlayerRelations.get();
+        String stored = find(entries(relations), name);
+        boolean changed = stored == null && add(relations, name);
+        String result = changed ? "Added " + name + " as " + singular() + '.' : name + " is already listed.";
+        report(changed, relations, result);
+    }
+
+    private void removePlayer(CommandContext ctx) {
+        String name = ctx.string("player");
+        PlayerRelations relations = PlayerRelations.get();
+        String stored = find(entries(relations), name);
+        boolean changed = stored != null && remove(relations, stored);
+        String display = stored == null ? name : stored;
+        String result = changed ? "Removed " + display + " from " + singular() + " list." : name + " is not listed.";
+        report(changed, relations, result);
+    }
+
+    private void togglePlayer(CommandContext ctx) {
+        String name = ctx.string("player");
+        PlayerRelations relations = PlayerRelations.get();
+        String stored = find(entries(relations), name);
+        boolean changed = stored == null ? add(relations, name) : remove(relations, stored);
+        String result = stored == null ? "Added " + name + " as " + singular() + '.' : "Removed " + stored + " from " + singular() + " list.";
+        report(changed, relations, result);
+    }
+
+    private void report(boolean changed, PlayerRelations relations, String result) {
+        if (changed) save(relations);
+        if (changed) CommandOutput.success(result);
+        else CommandOutput.warning(result);
     }
 
     private static String find(Set<String> entries, String query) {
@@ -136,7 +144,6 @@ public abstract class RelationCommand implements ClientCommand {
     @CommandInfo(
             id = "friend",
             aliases = {"friends", "f"},
-            usage = "@friend [list|add|remove|toggle|clear] [player]",
             descriptionKey = "command.friend.description"
     )
     public static final class Friends extends RelationCommand {
@@ -149,7 +156,6 @@ public abstract class RelationCommand implements ClientCommand {
     @CommandInfo(
             id = "enemy",
             aliases = {"enemies", "e"},
-            usage = "@enemy [list|add|remove|toggle|clear] [player]",
             descriptionKey = "command.enemy.description"
     )
     public static final class Enemies extends RelationCommand {
@@ -162,7 +168,6 @@ public abstract class RelationCommand implements ClientCommand {
     @CommandInfo(
             id = "staff",
             aliases = {"staffs", "admin"},
-            usage = "@staff [list|add|remove|toggle|clear] [player]",
             descriptionKey = "command.staff.description"
     )
     public static final class Staff extends RelationCommand {

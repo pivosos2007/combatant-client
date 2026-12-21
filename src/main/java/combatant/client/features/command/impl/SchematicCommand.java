@@ -7,13 +7,20 @@
 
 package combatant.client.features.command.impl;
 
+import com.mojang.brigadier.StringReader;
+import com.mojang.brigadier.arguments.ArgumentType;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.builder.RequiredArgumentBuilder;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import combatant.client.automation.compat.litematica.LitematicaCompat;
+import combatant.client.automation.compat.litematica.LitematicaWorkspace;
 import combatant.client.features.command.ClientCommand;
+import combatant.client.features.command.CommandArguments;
 import combatant.client.features.command.CommandContext;
 import combatant.client.features.command.CommandInfo;
 import combatant.client.features.command.CommandOutput;
+import combatant.client.features.command.CommandSuggestions;
 import combatant.client.features.gui.schematic.SchematicActions;
-import combatant.client.automation.compat.litematica.LitematicaCompat;
-import combatant.client.automation.compat.litematica.LitematicaWorkspace;
 import combatant.client.util.schematic.LayerStats;
 import combatant.client.util.schematic.Schematic;
 import combatant.client.util.schematic.SchematicLibrary;
@@ -25,48 +32,100 @@ import net.minecraft.world.item.ItemStack;
 
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Locale;
+
+import static combatant.client.features.command.Commands.argument;
+import static combatant.client.features.command.Commands.executes;
+import static combatant.client.features.command.Commands.literal;
 
 @CommandInfo(
         id = "schematic",
         aliases = {"schem", "litematic", "build"},
-        usage = "@schematic [menu|load <name>|origin|layer <n>|materials|supply|unload]",
         descriptionKey = "command.schematic.description"
 )
 public final class SchematicCommand implements ClientCommand {
-
     private static final int MATERIAL_LINES = 12;
-    private static final List<String> SUBCOMMANDS = List.of("menu", "load", "origin", "layer", "materials", "supply", "unload");
+
+    private record LayerTarget(Integer layer, int step) {
+    }
+
+    private static final ArgumentType<LayerTarget> LAYER_TARGET = new ArgumentType<>() {
+        @Override
+        public LayerTarget parse(StringReader reader) throws CommandSyntaxException {
+            String raw = reader.getRemaining();
+            reader.setCursor(reader.getTotalLength());
+            String value = raw.trim();
+            return switch (value.toLowerCase(java.util.Locale.ROOT)) {
+                case "up", "+" -> new LayerTarget(null, 1);
+                case "down", "-" -> new LayerTarget(null, -1);
+                default -> {
+                    try {
+                        yield new LayerTarget(Integer.parseInt(value), 0);
+                    } catch (NumberFormatException failure) {
+                        throw CommandArguments.error("Not a layer number: " + value);
+                    }
+                }
+            };
+        }
+    };
 
     @Override
-    public boolean execute(CommandContext ctx) {
-        if (!combatant.client.automation.compat.litematica.LitematicaCompat.isAvailable()) {
-            CommandOutput.warning("Schematics requires the optional Litematica mod");
-            return true;
-        }
-        String sub = ctx.arg(0) == null ? "menu" : ctx.arg(0).toLowerCase(Locale.ROOT);
-        switch (sub) {
-            case "menu", "gui", "open" -> SchematicActions.openMenu();
-            case "load" -> load(ctx);
-            case "origin" -> origin(ctx.arg(1));
-            case "layer" -> layer(ctx.arg(1));
-            case "materials", "mats" -> materials();
-            case "supply", "chest" -> supply(ctx.arg(1));
-            case "unload", "clear" -> {
-                SchematicActions.unload();
-                CommandOutput.success("Schematic unloaded");
-            }
-            default -> CommandOutput.warning("Usage: " + metadata().usage());
-        }
-        return true;
+    public LiteralArgumentBuilder<CommandContext> declaration(LiteralArgumentBuilder<CommandContext> root) {
+        root.then(executes(literal("menu"), ctx -> menu()));
+        root.then(executes(literal("gui"), ctx -> menu()));
+        root.then(executes(literal("open"), ctx -> menu()));
+
+        CommandSuggestions schematics = (ctx, token) -> {
+            if (ctx.args().size() > 1) return List.of();
+            return CommandSuggestions.matching(token, SchematicLibrary.INSTANCE.fileNames());
+        };
+        LiteralArgumentBuilder<CommandContext> load = literal("load");
+        load.then(executes(argument("name", CommandArguments.greedyString(), schematics), this::load));
+        root.then(load);
+
+        LiteralArgumentBuilder<CommandContext> origin = literal("origin");
+        RequiredArgumentBuilder<CommandContext, String> originMode =
+                executes(argument("mode", CommandArguments.string(), CommandSuggestions.of("here", "look")), this::origin);
+        origin = executes(origin, this::origin);
+        origin.then(originMode);
+        root.then(origin);
+
+        RequiredArgumentBuilder<CommandContext, LayerTarget> layerTarget =
+                executes(argument("target", LAYER_TARGET, CommandSuggestions.of("up", "down")), this::applyLayer);
+        LiteralArgumentBuilder<CommandContext> layer = executes(literal("layer"), ctx -> showLayer());
+        layer.then(layerTarget);
+        root.then(layer);
+
+        root.then(executes(literal("materials"), ctx -> materials()));
+        root.then(executes(literal("mats"), ctx -> materials()));
+
+        LiteralArgumentBuilder<CommandContext> supply = literal("supply");
+        supply = executes(supply, ctx -> supply(ctx));
+        supply.then(executes(argument("action", CommandArguments.choice("clear", "off")), this::supply));
+        root.then(supply);
+        LiteralArgumentBuilder<CommandContext> chest = literal("chest");
+        chest = executes(chest, ctx -> supply(ctx));
+        chest.then(executes(argument("action", CommandArguments.choice("clear", "off")), this::supply));
+        root.then(chest);
+
+        root.then(executes(literal("unload"), ctx -> unload()));
+        root.then(executes(literal("clear"), ctx -> unload()));
+        return executes(root, ctx -> menu());
+    }
+
+    private boolean requireAvailable() {
+        if (LitematicaCompat.isAvailable()) return true;
+        CommandOutput.warning("Schematics requires the optional Litematica mod");
+        return false;
+    }
+
+    private void menu() {
+        if (!requireAvailable()) return;
+        SchematicActions.openMenu();
     }
 
     private void load(CommandContext ctx) {
-        if (ctx.args().size() < 2) {
-            CommandOutput.warning("Usage: @schematic load <name>");
-            return;
-        }
-        String name = String.join(" ", ctx.args().subList(1, ctx.args().size()));
+        if (!requireAvailable()) return;
+        String name = ctx.string("name");
         Path path = SchematicLibrary.INSTANCE.resolve(name);
         if (path == null) {
             CommandOutput.error("No schematic named '" + name + "' in " + SchematicLibrary.INSTANCE.directory());
@@ -76,7 +135,9 @@ public final class SchematicCommand implements ClientCommand {
         SchematicActions.load(path);
     }
 
-    private void origin(String mode) {
+    private void origin(CommandContext ctx) {
+        if (!requireAvailable()) return;
+        String mode = ctx.string("mode");
         LitematicaWorkspace bridge = LitematicaCompat.workspace();
         if (bridge == null || bridge.placements().stream().noneMatch(LitematicaWorkspace.Placement::selected)) {
             CommandOutput.error("Select a Litematica placement first");
@@ -93,33 +154,33 @@ public final class SchematicCommand implements ClientCommand {
         CommandOutput.success("Origin set to " + origin.getX() + " " + origin.getY() + " " + origin.getZ());
     }
 
-    private void layer(String value) {
+    private void showLayer() {
+        if (!requireAvailable()) return;
         SchematicState state = SchematicState.INSTANCE;
         if (!state.hasSchematic()) {
             CommandOutput.error("Load a schematic first");
             return;
         }
-        if (value == null) {
-            CommandOutput.send("Layer " + (state.layer() + 1) + " / " + state.layerCount());
+        CommandOutput.send("Layer " + (state.layer() + 1) + " / " + state.layerCount());
+    }
+
+    private void applyLayer(CommandContext ctx) {
+        if (!requireAvailable()) return;
+        SchematicState state = SchematicState.INSTANCE;
+        if (!state.hasSchematic()) {
+            CommandOutput.error("Load a schematic first");
             return;
         }
-        switch (value.toLowerCase(Locale.ROOT)) {
-            case "up", "+" -> state.stepLayer(1);
-            case "down", "-" -> state.stepLayer(-1);
-            default -> {
-                try {
-                    state.setLayer(Integer.parseInt(value) - 1);
-                } catch (NumberFormatException e) {
-                    CommandOutput.error("Not a layer number: " + value);
-                    return;
-                }
-            }
-        }
+        LayerTarget target = ctx.argument("target", LayerTarget.class);
+        if (target.step() != 0) state.stepLayer(target.step());
+        else state.setLayer(target.layer() - 1);
         CommandOutput.success("Layer " + (state.layer() + 1) + " / " + state.layerCount());
     }
 
-    private void supply(String arg) {
-        if (arg != null && (arg.equalsIgnoreCase("clear") || arg.equalsIgnoreCase("off"))) {
+    private void supply(CommandContext ctx) {
+        if (!requireAvailable()) return;
+        String action = ctx.string("action");
+        if (action != null) {
             combatant.client.features.module.modules.player.schematic.SupplyPoint.INSTANCE.clear();
             CommandOutput.success("Supply chest cleared");
             return;
@@ -136,7 +197,14 @@ public final class SchematicCommand implements ClientCommand {
         }
     }
 
+    private void unload() {
+        if (!requireAvailable()) return;
+        SchematicActions.unload();
+        CommandOutput.success("Schematic unloaded");
+    }
+
     private void materials() {
+        if (!requireAvailable()) return;
         SchematicState state = SchematicState.INSTANCE;
         Schematic schematic = state.schematic();
         LayerStats stats = state.stats();
@@ -160,22 +228,5 @@ public final class SchematicCommand implements ClientCommand {
         if (total.size() > MATERIAL_LINES) {
             CommandOutput.send(" ... " + (total.size() - MATERIAL_LINES) + " more in @schematic menu");
         }
-    }
-
-    @Override
-    public List<String> suggest(CommandContext ctx, int argIndex, String token) {
-        String lower = token == null ? "" : token.toLowerCase(Locale.ROOT);
-        if (argIndex == 1) return SUBCOMMANDS.stream().filter(s -> s.startsWith(lower)).toList();
-        if (argIndex == 2) {
-            String sub = ctx.arg(0) == null ? "" : ctx.arg(0).toLowerCase(Locale.ROOT);
-            return switch (sub) {
-                case "load" -> SchematicLibrary.INSTANCE.fileNames().stream()
-                        .filter(name -> name.toLowerCase(Locale.ROOT).startsWith(lower)).toList();
-                case "origin" -> List.of("here", "look").stream().filter(s -> s.startsWith(lower)).toList();
-                case "layer" -> List.of("up", "down").stream().filter(s -> s.startsWith(lower)).toList();
-                default -> List.of();
-            };
-        }
-        return List.of();
     }
 }

@@ -7,11 +7,14 @@
 
 // BEGIN GENERATED UI CONTRACT
 // Generated from tools/ui-script-compiler/ui.schema.json; run generateUiApiContract to update.
-const materialUnits = Object.freeze({"float":["SCALAR","FRACTION","LOGICAL_PX","DEGREES","NANOMETRES"],"argb":["ARGB"],"bool":["VALUE"]});
+const materialUnits = Object.freeze({"float":["SCALAR","FRACTION","LOGICAL_PX","DEGREES","NANOMETRES"],"argb":["ARGB"],"bool":["VALUE"],"int":["SCALAR","FRACTION","LOGICAL_PX","DEGREES","NANOMETRES","VALUE"],"vec2":["SCALAR","FRACTION","LOGICAL_PX","DEGREES","NANOMETRES"],"vec3":["SCALAR","FRACTION","LOGICAL_PX","DEGREES","NANOMETRES"],"vec4":["SCALAR","FRACTION","LOGICAL_PX","DEGREES","NANOMETRES"]});
 const lightingSources = Object.freeze(["NONE","CAPTURED_SCENE","CURRENT_TARGET"]);
 // END GENERATED UI CONTRACT
 
 const MAX_PARAMETERS = 256;
+const INT32_MIN = -0x80000000;
+const INT32_MAX = 0x7fffffff;
+const VECTOR_LENGTHS = Object.freeze({ vec2: 2, vec3: 3, vec4: 4 });
 const BOX_TYPES = new Set(['panel', 'row', 'column', 'stack']);
 const NONBLANK = /[^\u0009-\u000D\u001C-\u0020\u1680\u2000-\u2006\u2008-\u200A\u2028\u2029\u205F\u3000]/u;
 const own = (value, key) => Object.hasOwn(value, key);
@@ -84,15 +87,53 @@ function exactFloat(value, label) {
   return rounded;
 }
 
+function integer32(value, label) {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < INT32_MIN || value > INT32_MAX) {
+    throw new RangeError(`${label} must be a signed 32-bit integer.`);
+  }
+  return value === 0 ? 0 : value;
+}
+
+function vector(value, length, label, metadata) {
+  const entries = denseList(value, length, length, label);
+  const result = new Array(length);
+  for (let i = 0; i < length; i++) {
+    result[i] = metadata ? exactFloat(entries[i], label) : nativeFloat(entries[i], label);
+  }
+  return Object.freeze(result);
+}
+
+function rangeBound(value, integer, label) {
+  return integer ? integer32(value, label) : exactFloat(value, label);
+}
+
+function inRange(parameter, value) {
+  if (parameter.range === null) return value;
+  const [min, max] = parameter.range;
+  if (typeof value === 'number') {
+    if (value < min || value > max) throw new RangeError(`Material parameter ${parameter.name} is outside the declared range.`);
+  } else {
+    for (const component of value) {
+      if (component < min || component > max) {
+        throw new RangeError(`Material parameter ${parameter.name} is outside the declared range.`);
+      }
+    }
+  }
+  return value;
+}
+
 function decode(parameter, value, metadata = false) {
   const label = `Material parameter ${parameter.name}`;
   switch (parameter.kind) {
     case 'float': {
       const n = metadata ? exactFloat(value, label) : nativeFloat(value, label);
-      if (parameter.range !== null && (n < parameter.range[0] || n > parameter.range[1])) {
-        throw new RangeError(`${label} is outside the declared range.`);
-      }
-      return n;
+      return inRange(parameter, n);
+    }
+    case 'int': {
+      return inRange(parameter, integer32(value, label));
+    }
+    case 'vec2': case 'vec3': case 'vec4': {
+      return inRange(parameter, vector(value, VECTOR_LENGTHS[parameter.kind], label, metadata));
     }
     case 'argb': {
       if (!metadata && typeof value === 'string' && /^#(?:[\da-fA-F]{6}|[\da-fA-F]{8})$/.test(value)) {
@@ -116,11 +157,12 @@ function parameterSnapshot(value) {
   if (typeof p.kind !== 'string' || !own(materialUnits, p.kind) || !materialUnits[p.kind].includes(p.unit)) {
     throw new TypeError(`Invalid material parameter kind or unit: ${p.name}`);
   }
-  if (p.kind === 'float') {
+  if (p.kind === 'float' || p.kind === 'int' || own(VECTOR_LENGTHS, p.kind)) {
     if (p.range !== null) {
       const range = denseList(p.range, 2, 2, 'Material parameter range');
-      const min = exactFloat(range[0], 'Range minimum');
-      const max = exactFloat(range[1], 'Range maximum');
+      const integer = p.kind === 'int';
+      const min = rangeBound(range[0], integer, 'Range minimum');
+      const max = rangeBound(range[1], integer, 'Range maximum');
       if (min > max) throw new RangeError('Reversed material parameter range.');
       p.range = Object.freeze([min, max]);
     }

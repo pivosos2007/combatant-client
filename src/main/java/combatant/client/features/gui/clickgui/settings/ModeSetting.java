@@ -20,21 +20,27 @@ import java.util.Objects;
 // TODO: Bind enum/mode selection to UiSelect or UiSegmentedControl; preserve option IDs, i18n and disabled/visibility rules without custom popup input.
 public class ModeSetting extends Setting {
 
-    private final Selection selection;
+    private final Selection<?> selection;
     private final UiState ui = new UiState();
 
-    public ModeSetting(String name, Selection selection) {
+    public ModeSetting(String name, Selection<?> selection) {
         super(name, requireConfigValue(selection));
         this.selection = selection;
+        text().setOptionLabelOverride(optionId -> {
+            for (Selection.Option<?> option : selection.options()) {
+                if (option.id().equals(optionId) && option.label() != null) return option.label();
+            }
+            return null;
+        });
     }
 
-    private static ConfigValue requireConfigValue(Selection selection) {
+    private static ConfigValue<?> requireConfigValue(Selection<?> selection) {
         Objects.requireNonNull(selection, "selection");
-        if (selection instanceof ConfigValue configValue) return configValue;
+        if (selection instanceof ConfigValue<?> configValue) return configValue;
         throw new IllegalArgumentException("Selection must be backed by a ConfigValue: " + selection.getClass().getName());
     }
 
-    Selection selection() {
+    Selection<?> selection() {
         return selection;
     }
 
@@ -42,16 +48,12 @@ public class ModeSetting extends Setting {
         return ui;
     }
 
-    java.util.List<String> optionIds() {
-        return selection.options().stream().map(Selection.Option::id).toList();
-    }
-
-    @Override
-    public String getOptionDisplayName(String optionId) {
-        for (Selection.Option option : selection.options()) {
-            if (option.id().equals(optionId) && option.label() != null) return option.label();
+    java.util.List<Selection.Option<?>> visibleOptions() {
+        java.util.List<Selection.Option<?>> visible = new ArrayList<>();
+        for (Selection.Option<?> option : selection.options()) {
+            if (option.visible()) visible.add(option);
         }
-        return super.getOptionDisplayName(optionId);
+        return List.copyOf(visible);
     }
 
     String selectedId() {
@@ -65,8 +67,8 @@ public class ModeSetting extends Setting {
     @Override
     public void preflightI18n() {
         super.preflightI18n();
-        for (String opt : optionIds()) {
-            preflightOptionI18n(opt);
+        for (Selection.Option<?> option : selection.options()) {
+            text().preflightOptionI18n(option.id());
         }
     }
 

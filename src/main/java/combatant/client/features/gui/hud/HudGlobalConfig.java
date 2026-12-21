@@ -8,6 +8,7 @@
 package combatant.client.features.gui.hud;
 
 import combatant.client.config.*;
+import combatant.client.features.gui.clickgui.settings.SettingTranslationOwner;
 import combatant.client.config.values.ConfigValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
@@ -23,7 +24,7 @@ import java.util.Map;
 /**
  * Global HUD config shared by all widgets.
  */
-public final class HudGlobalConfig implements JsonConfigObject, ConfigNameProvider, SettingOwner, SettingDefProvider {
+public final class HudGlobalConfig implements TransientConfigObject, ConfigNameProvider, SettingOwner, SettingDefProvider, SettingTranslationOwner {
 
     public static final HudGlobalConfig INSTANCE = new HudGlobalConfig();
     private final EnumValue<HeaderMode> headerMode =
@@ -109,7 +110,6 @@ public final class HudGlobalConfig implements JsonConfigObject, ConfigNameProvid
 
         settingDefs.add(headersDef);
         globalPanelDefs.add(headersDef);
-        SettingDef.applyI18nAnnotations(this, settingDefs);
     }
 
     public enum HeaderMode implements EnumValue.IdProvider {

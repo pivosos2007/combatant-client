@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.config.SettingId;
 import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
@@ -53,32 +54,30 @@ public final class HoleESP extends Module implements combatant.client.features.m
     private static final int BASE_FILL_ALPHA = 60;
 
     private final Minecraft mc = Minecraft.getInstance();
-    private final BooleanValue mapInfo = bool("holeesp_map_info", "map_info", true);
+    @SettingId("map_info") private final BooleanValue mapInfo = new BooleanValue("holeesp_map_info", true);
 
-    private final NumberValue<Integer> rangeXZ =
-            num("holeesp_range_xz", "range_xz", 10, 1, 128);
-    private final NumberValue<Integer> rangeY =
-            num("holeesp_range_y", "range_y", 5, 1, 128);
-    private final NumberValue<Float> height =
-            num("holeesp_height", "height", 1.0f, 0.01f, 5.0f);
-    private final NumberValue<Float> lineWidth =
-            num("holeesp_line_width", "line_width", 0.5f, 0.01f, 5.0f);
-    private final BooleanValue culling =
-            bool("holeesp_culling", "culling", true);
-    private final ModeValue style =
-            modeSetting("holeesp_style", "style", "Glow", "Flat", "Glow");
-    private final BooleanValue scanBand =
-            visibleWhen(bool("holeesp_scan_band", "scan_band", true), () -> "Glow".equals(style.get()));
-    private final EnumValue<GlowSurfaces.Animation> glowAnimation =
-            visibleWhen(enumSetting("holeesp_glow_animation", "glow_animation", GlowSurfaces.Animation.BREATHE),
-                    () -> "Glow".equals(style.get()));
-    private final NumberValue<Float> glowSpeed =
-            visibleWhen(num("holeesp_glow_speed", "glow_speed", 1.0f, 0.1f, 5.0f),
-                    () -> "Glow".equals(style.get()) && glowAnimation.get() != GlowSurfaces.Animation.STATIC);
-    private final RGBAColorValue indestructibleColor =
-            color("holeesp_indestructible_color", "indestructible_color", "#FF7A00FF");
-    private final RGBAColorValue bedrockColor =
-            color("holeesp_bedrock_color", "bedrock_color", "#FF00FF51");
+    @SettingId("range_xz") private final NumberValue<Integer> rangeXZ =
+            new NumberValue<Integer>("holeesp_range_xz", 10, 1, 128);
+    @SettingId("range_y") private final NumberValue<Integer> rangeY =
+            new NumberValue<Integer>("holeesp_range_y", 5, 1, 128);
+    @SettingId("height") private final NumberValue<Float> height =
+            new NumberValue<Float>("holeesp_height", 1.0f, 0.01f, 5.0f);
+    @SettingId("line_width") private final NumberValue<Float> lineWidth =
+            new NumberValue<Float>("holeesp_line_width", 0.5f, 0.01f, 5.0f);
+    @SettingId("culling") private final BooleanValue culling =
+            new BooleanValue("holeesp_culling", true);
+    @SettingId("style") private final ModeValue style =
+            new ModeValue("holeesp_style", "Glow", "Flat", "Glow");
+    @SettingId("scan_band") private final BooleanValue scanBand =
+            new BooleanValue("holeesp_scan_band", true).visibleWhen(() -> "Glow".equals(style.get()));
+    @SettingId("glow_animation") private final EnumValue<GlowSurfaces.Animation> glowAnimation =
+            new EnumValue<>("holeesp_glow_animation", GlowSurfaces.Animation.BREATHE, GlowSurfaces.Animation.values()).visibleWhen(() -> "Glow".equals(style.get()));
+    @SettingId("glow_speed") private final NumberValue<Float> glowSpeed =
+            new NumberValue<Float>("holeesp_glow_speed", 1.0f, 0.1f, 5.0f).visibleWhen(() -> "Glow".equals(style.get()) && glowAnimation.get() != GlowSurfaces.Animation.STATIC);
+    @SettingId("indestructible_color") private final RGBAColorValue indestructibleColor =
+            new RGBAColorValue("holeesp_indestructible_color", "#FF7A00FF");
+    @SettingId("bedrock_color") private final RGBAColorValue bedrockColor =
+            new RGBAColorValue("holeesp_bedrock_color", "#FF00FF51");
 
     private List<Hole> holes = List.of();
     private int ticks;

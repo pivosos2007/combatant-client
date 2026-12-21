@@ -12,6 +12,7 @@
  */
 
 package combatant.client.features.module.modules.movement;
+import combatant.client.config.SettingId;
 import combatant.client.config.CommonSetting;
 
 import combatant.client.events.impl.*;
@@ -46,33 +47,30 @@ import combatant.client.features.module.modules.movement.flight.ServerGrantedFli
 public class Flight extends Module {
     @CommonSetting("mode")
 
-    private final EnumValue<Mode> mode =
-            enumSetting("mode", "mode", Mode.ABILITIES, Mode.values());
+    @SettingId("mode") private final EnumValue<Mode> mode =
+            new EnumValue<>("mode", Mode.ABILITIES, Mode.values());
     // Min speed is 0.01 because 0.0 freezes the player mid-air in VELOCITY and disables flight movement in ABILITIES.
-    private final NumberValue<Double> speed =
-            visibleWhen(num("speed", 0.1, 0.01, 5.0), this::usesSpeed);
+    @SettingId private final NumberValue<Double> speed =
+            new NumberValue<Double>("speed", 0.1, 0.01, 5.0).visibleWhen(this::usesSpeed);
     // Acts only on server-granted flight. These are blocks per client tick,
     // not values written into the player's ability flags or abilities packets.
-    private final NumberValue<Double> grantedHorizontalSpeed =
-            visibleWhen(num("granted_horizontal_speed", 1.2, 0.0, 8.0),
-                    () -> mode.get() == Mode.SERVER_GRANTED);
-    private final NumberValue<Double> grantedVerticalSpeed =
-            visibleWhen(num("granted_vertical_speed", 0.8, 0.0, 8.0),
-                    () -> mode.get() == Mode.SERVER_GRANTED);
-    private final BooleanValue grantedNoInertia =
-            visibleWhen(bool("granted_no_inertia", false),
-                    () -> mode.get() == Mode.SERVER_GRANTED);
-    private final BooleanValue verticalSpeedMatch =
-            visibleWhen(bool("vertical_speed_match", false), () -> mode.get() == Mode.VELOCITY);
-    private final BooleanValue noSneak =
-            visibleWhen(bool("no_sneak", false), () -> mode.get() == Mode.VELOCITY);
-    private final EnumValue<AntiKickMode> antiKickMode =
-            visibleWhen(enumMode("anti_kick_mode", AntiKickMode.PACKET, AntiKickMode.values()), this::supportsAntiKick);
-    private final NumberValue<Integer> delay =
-            visibleWhen(num("anti_kick_delay", 20, 1, 200), this::supportsAntiKick);
+    @SettingId private final NumberValue<Double> grantedHorizontalSpeed =
+            new NumberValue<Double>("granted_horizontal_speed", 1.2, 0.0, 8.0).visibleWhen(() -> mode.get() == Mode.SERVER_GRANTED);
+    @SettingId private final NumberValue<Double> grantedVerticalSpeed =
+            new NumberValue<Double>("granted_vertical_speed", 0.8, 0.0, 8.0).visibleWhen(() -> mode.get() == Mode.SERVER_GRANTED);
+    @SettingId private final BooleanValue grantedNoInertia =
+            new BooleanValue("granted_no_inertia", false).visibleWhen(() -> mode.get() == Mode.SERVER_GRANTED);
+    @SettingId private final BooleanValue verticalSpeedMatch =
+            new BooleanValue("vertical_speed_match", false).visibleWhen(() -> mode.get() == Mode.VELOCITY);
+    @SettingId private final BooleanValue noSneak =
+            new BooleanValue("no_sneak", false).visibleWhen(() -> mode.get() == Mode.VELOCITY);
+    @SettingId private final EnumValue<AntiKickMode> antiKickMode =
+            new EnumValue<>("anti_kick_mode", AntiKickMode.PACKET, AntiKickMode.values()).visibleWhen(this::supportsAntiKick);
+    @SettingId private final NumberValue<Integer> delay =
+            new NumberValue<Integer>("anti_kick_delay", 20, 1, 200).visibleWhen(this::supportsAntiKick);
     private int delayLeft = delay.get();
-    private final NumberValue<Integer> offTime =
-            visibleWhen(num("anti_kick_off_time", 1, 1, 20), this::supportsAntiKick);
+    @SettingId private final NumberValue<Integer> offTime =
+            new NumberValue<Integer>("anti_kick_off_time", 1, 1, 20).visibleWhen(this::supportsAntiKick);
     private int offLeft = offTime.get();
     private boolean flip;
     private float lastYaw;

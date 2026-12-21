@@ -7,6 +7,8 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.config.SettingPicker;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.PickerMode;
 import combatant.client.config.values.BooleanGroupValue;
 import java.util.List;
@@ -32,7 +34,6 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
 
 import java.util.Optional;
 
@@ -42,6 +43,32 @@ import java.util.Optional;
         category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.COSMETIC,
         description = "module.norender.description")
 public class NoRender extends Module {
+    public static final BooleanGroupValue.Member OPTION_TOTEM_OVERLAY = BooleanGroupValue.Member.of("totem_overlay", false);
+    public static final BooleanGroupValue.Member OPTION_EAT_PARTICLES = BooleanGroupValue.Member.of("eat_particles", false);
+    public static final BooleanGroupValue.Member OPTION_HIT_PARTICLES = BooleanGroupValue.Member.of("hit_particles", false);
+    public static final BooleanGroupValue.Member OPTION_SWEEP_PARTICLES = BooleanGroupValue.Member.of("sweep_particles", false);
+    public static final BooleanGroupValue.Member OPTION_FIRE_OVERLAY = BooleanGroupValue.Member.of("fire_overlay", true);
+    public static final BooleanGroupValue.Member OPTION_CAMERA_SHAKE = BooleanGroupValue.Member.of("camera_shake", true);
+    public static final BooleanGroupValue.Member OPTION_VIEW_BOB = BooleanGroupValue.Member.of("view_bob", true);
+    public static final BooleanGroupValue.Member OPTION_BAD_EFFECTS = BooleanGroupValue.Member.of("bad_effects", false);
+    public static final BooleanGroupValue.Member OPTION_BLOCK_OVERLAY = BooleanGroupValue.Member.of("block_overlay", false);
+    public static final BooleanGroupValue.Member OPTION_SKY = BooleanGroupValue.Member.of("sky", false);
+    public static final BooleanGroupValue.Member OPTION_SUN = BooleanGroupValue.Member.of("sun", false);
+    public static final BooleanGroupValue.Member OPTION_MOON = BooleanGroupValue.Member.of("moon", false);
+    public static final BooleanGroupValue.Member OPTION_STARS = BooleanGroupValue.Member.of("stars", false);
+    public static final BooleanGroupValue.Member OPTION_WEATHER = BooleanGroupValue.Member.of("weather", false);
+    public static final BooleanGroupValue.Member OPTION_ITEM_FRAMES = BooleanGroupValue.Member.of("item_frames", false);
+    public static final BooleanGroupValue.Member OPTION_ARMOR_STANDS = BooleanGroupValue.Member.of("armor_stands", false);
+    public static final BooleanGroupValue.Member OPTION_PAINTINGS = BooleanGroupValue.Member.of("paintings", false);
+    public static final BooleanGroupValue.Member OPTION_MOVING_PISTONS = BooleanGroupValue.Member.of("moving_pistons", false);
+    public static final BooleanGroupValue.Member OPTION_BEACON_BEAMS = BooleanGroupValue.Member.of("beacon_beams", false);
+    public static final BooleanGroupValue.Member OPTION_ENCHANTING_TABLE_BOOK = BooleanGroupValue.Member.of("enchanting_table_book", false);
+    public static final BooleanGroupValue.Member OPTION_ITEM_FRAME_NAME_TAGS = BooleanGroupValue.Member.of("item_frame_name_tags", false);
+    public static final BooleanGroupValue.Member OPTION_PLAYER_NAME_TAGS = BooleanGroupValue.Member.of("player_name_tags", false);
+    public static final BooleanGroupValue.Member OPTION_ALL_PARTICLES = BooleanGroupValue.Member.of("all_particles", false);
+    public static final BooleanGroupValue.Member OPTION_RAIN_SPLASH_PARTICLES = BooleanGroupValue.Member.of("rain_splash_particles", false);
+    public static final BooleanGroupValue.Member OPTION_BLOCK_BREAK_PARTICLES = BooleanGroupValue.Member.of("block_break_particles", false);
+    public static final BooleanGroupValue.Member OPTION_BLOCK_BREAKING_PARTICLES = BooleanGroupValue.Member.of("block_breaking_particles", false);
 
     private static final String SETTING_TOGGLES = "toggles";
     private static final String SETTING_WORLD_TOGGLES = "world_toggles";
@@ -52,34 +79,28 @@ public class NoRender extends Module {
     private static final String SETTING_VIEW_OBSTRUCTION_FADE_STRENGTH = "view_obstruction_fade_strength";
     private static final String SETTING_FIRE_ONLY_IF_RESISTANT = "fire_only_if_resistant";
     private static final String SETTING_HIDE_SCOREBOARD = "hide_scoreboard";
-    private static final String KEY_VIEW_OBSTRUCTION_FADE = "view_obstruction_fade";
-    private static final String KEY_SCREEN_DARKENING = "screen_darkening";
-    private static final String KEY_TOAST_HINTS = "toast_hints";
+    private static final BooleanGroupValue.Member KEY_VIEW_OBSTRUCTION_FADE = BooleanGroupValue.Member.of("view_obstruction_fade", false);
+    private static final BooleanGroupValue.Member KEY_SCREEN_DARKENING = BooleanGroupValue.Member.of("screen_darkening", false);
+    private static final BooleanGroupValue.Member KEY_TOAST_HINTS = BooleanGroupValue.Member.of("toast_hints", false);
     private static final double VIEW_OBSTRUCTION_FADE_DISTANCE = 0.82;
     private static final double VIEW_OBSTRUCTION_BOX_EXPAND_XZ = 0.18;
     private static final double VIEW_OBSTRUCTION_BOX_EXPAND_Y = 0.28;
     private static final float VIEW_OBSTRUCTION_MIN_ALPHA_WEAK = 0.72f;
     private static final float VIEW_OBSTRUCTION_MIN_ALPHA_STRONG = 0.22f;
-    private final BooleanGroupValue toggles = group("norender_toggles", SETTING_TOGGLES, List.of(BooleanGroupValue.Member.of("totem_overlay", false), BooleanGroupValue.Member.of("eat_particles", false), BooleanGroupValue.Member.of("hit_particles", false), BooleanGroupValue.Member.of("sweep_particles", false), BooleanGroupValue.Member.of("fire_overlay", true), BooleanGroupValue.Member.of("camera_shake", true), BooleanGroupValue.Member.of("view_bob", true), BooleanGroupValue.Member.of("bad_effects", false), BooleanGroupValue.Member.of("block_overlay", false), BooleanGroupValue.Member.of(KEY_SCREEN_DARKENING, false), BooleanGroupValue.Member.of(KEY_TOAST_HINTS, false), BooleanGroupValue.Member.of(KEY_VIEW_OBSTRUCTION_FADE, false)));
-    private final BooleanGroupValue worldToggles = group("norender_world_toggles", SETTING_WORLD_TOGGLES, List.of(BooleanGroupValue.Member.of("sky", false), BooleanGroupValue.Member.of("sun", false), BooleanGroupValue.Member.of("moon", false), BooleanGroupValue.Member.of("stars", false), BooleanGroupValue.Member.of("weather", false)));
-    private final BooleanGroupValue entityToggles = group("norender_entity_toggles", SETTING_ENTITY_TOGGLES, List.of(BooleanGroupValue.Member.of("item_frames", false), BooleanGroupValue.Member.of("armor_stands", false), BooleanGroupValue.Member.of("paintings", false), BooleanGroupValue.Member.of("moving_pistons", false), BooleanGroupValue.Member.of("beacon_beams", false), BooleanGroupValue.Member.of("enchanting_table_book", false), BooleanGroupValue.Member.of("item_frame_name_tags", false), BooleanGroupValue.Member.of("player_name_tags", false)));
-    private final BooleanGroupValue particleToggles = group("norender_particle_toggles", SETTING_PARTICLE_TOGGLES, List.of(BooleanGroupValue.Member.of("all_particles", false), BooleanGroupValue.Member.of("rain_splash_particles", false), BooleanGroupValue.Member.of("block_break_particles", false), BooleanGroupValue.Member.of("block_breaking_particles", false)));
-    private final SetValue particleClasses = textList(
-            "norender_particle_classes",
-            SETTING_PARTICLE_CLASSES,
-            PickerMode.PARTICLES
-    );
+    @SettingId(SETTING_TOGGLES) private final BooleanGroupValue toggles = new BooleanGroupValue("norender_toggles", List.of(OPTION_TOTEM_OVERLAY, OPTION_EAT_PARTICLES, OPTION_HIT_PARTICLES, OPTION_SWEEP_PARTICLES, OPTION_FIRE_OVERLAY, OPTION_CAMERA_SHAKE, OPTION_VIEW_BOB, OPTION_BAD_EFFECTS, OPTION_BLOCK_OVERLAY, KEY_SCREEN_DARKENING, KEY_TOAST_HINTS, KEY_VIEW_OBSTRUCTION_FADE));
+    @SettingId(SETTING_WORLD_TOGGLES) private final BooleanGroupValue worldToggles = new BooleanGroupValue("norender_world_toggles", List.of(OPTION_SKY, OPTION_SUN, OPTION_MOON, OPTION_STARS, OPTION_WEATHER));
+    @SettingId(SETTING_ENTITY_TOGGLES) private final BooleanGroupValue entityToggles = new BooleanGroupValue("norender_entity_toggles", List.of(OPTION_ITEM_FRAMES, OPTION_ARMOR_STANDS, OPTION_PAINTINGS, OPTION_MOVING_PISTONS, OPTION_BEACON_BEAMS, OPTION_ENCHANTING_TABLE_BOOK, OPTION_ITEM_FRAME_NAME_TAGS, OPTION_PLAYER_NAME_TAGS));
+    @SettingId(SETTING_PARTICLE_TOGGLES) private final BooleanGroupValue particleToggles = new BooleanGroupValue("norender_particle_toggles", List.of(OPTION_ALL_PARTICLES, OPTION_RAIN_SPLASH_PARTICLES, OPTION_BLOCK_BREAK_PARTICLES, OPTION_BLOCK_BREAKING_PARTICLES));
+    @SettingId(SETTING_PARTICLE_CLASSES) @SettingPicker(PickerMode.PARTICLES) private final SetValue particleClasses = new SetValue("norender_particle_classes");
 
-    private final BooleanValue viewObstructionFadeLivingEntities =
-            visibleWhen(bool("norender_view_obstruction_fade_living_entities", SETTING_VIEW_OBSTRUCTION_FADE_LIVING_ENTITIES, true),
-                    this::viewObstructionFadeEnabled);
-    private final NumberValue<Integer> viewObstructionFadeStrength =
-            visibleWhen(num("norender_view_obstruction_fade_strength", SETTING_VIEW_OBSTRUCTION_FADE_STRENGTH, 55, 0, 100),
-                    this::viewObstructionFadeEnabled);
-    private final BooleanValue fireOnlyIfResistant =
-            bool("fire_only_if_resistant", SETTING_FIRE_ONLY_IF_RESISTANT, false);
-    private final BooleanValue hideScoreboard =
-            bool("hide_scoreboard", SETTING_HIDE_SCOREBOARD, false);
+    @SettingId(SETTING_VIEW_OBSTRUCTION_FADE_LIVING_ENTITIES) private final BooleanValue viewObstructionFadeLivingEntities =
+            new BooleanValue("norender_view_obstruction_fade_living_entities", true).visibleWhen(this::viewObstructionFadeEnabled);
+    @SettingId(SETTING_VIEW_OBSTRUCTION_FADE_STRENGTH) private final NumberValue<Integer> viewObstructionFadeStrength =
+            new NumberValue<Integer>("norender_view_obstruction_fade_strength", 55, 0, 100).visibleWhen(this::viewObstructionFadeEnabled);
+    @SettingId(SETTING_FIRE_ONLY_IF_RESISTANT) private final BooleanValue fireOnlyIfResistant =
+            new BooleanValue("fire_only_if_resistant", false);
+    @SettingId(SETTING_HIDE_SCOREBOARD) private final BooleanValue hideScoreboard =
+            new BooleanValue("hide_scoreboard", false);
 
     public static boolean shouldFadeSoftBlock(BlockState state) {
         return false;
@@ -95,27 +116,26 @@ public class NoRender extends Module {
         return dx * dx + dy * dy + dz * dz;
     }
 
-    public boolean off(String key) {
+    public boolean off(BooleanGroupValue.Member option) {
         if (!isEnabled()) return false;
-
-        return toggles.get(key);
+        return toggles.get(option);
     }
 
-    public boolean offWorld(String key) {
-        return isEnabled() && worldToggles.get(key);
+    public boolean offWorld(BooleanGroupValue.Member option) {
+        return isEnabled() && worldToggles.get(option);
     }
 
-    public boolean offEntity(String key) {
-        return isEnabled() && entityToggles.get(key);
+    public boolean offEntity(BooleanGroupValue.Member option) {
+        return isEnabled() && entityToggles.get(option);
     }
 
-    public boolean offParticle(String key) {
-        return isEnabled() && particleToggles.get(key);
+    public boolean offParticle(BooleanGroupValue.Member option) {
+        return isEnabled() && particleToggles.get(option);
     }
 
     public boolean shouldHideParticle(Particle particle) {
         if (!isEnabled() || particle == null) return false;
-        if (particleToggles.get("all_particles")) return true;
+        if (particleToggles.get(OPTION_ALL_PARTICLES)) return true;
 
         java.util.Set<String> selected = particleClasses.get();
         if (selected == null || selected.isEmpty()) return false;
@@ -130,11 +150,7 @@ public class NoRender extends Module {
     }
 
     private void syncSodiumExtraNoRenderOwnership() {
-        SodiumExtraNoRenderCompat.syncMigratedOptions(
-                worldToggles.getAll(),
-                entityToggles.getAll(),
-                particleToggles.getAll()
-        );
+        SodiumExtraNoRenderCompat.syncMigratedOptions(worldToggles, entityToggles, particleToggles);
     }
 
     @Override
@@ -193,7 +209,7 @@ public class NoRender extends Module {
     }
 
     public boolean blockOverlayDisabled() {
-        return isEnabled() && toggles.get("block_overlay");
+        return isEnabled() && toggles.get(OPTION_BLOCK_OVERLAY);
     }
 
     public boolean fadeAdditionalLivingEntities() {

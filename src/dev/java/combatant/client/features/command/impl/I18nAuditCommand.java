@@ -10,21 +10,23 @@ package combatant.client.features.command.impl;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import combatant.client.config.values.FlagSetValue;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.events.Events;
 import combatant.client.events.impl.I18nPreflightCollectEvent;
 import combatant.client.features.command.ClientCommand;
+import combatant.client.features.command.CommandArguments;
 import combatant.client.features.command.CommandContext;
 import combatant.client.features.command.CommandInfo;
 import combatant.client.features.command.CommandOutput;
 import combatant.client.features.gui.clickgui.settings.GroupSetting;
 import combatant.client.features.gui.clickgui.settings.ModeSetting;
 import combatant.client.features.gui.clickgui.settings.Setting;
+import combatant.client.features.gui.mainmenu.CombatantMainMenuScreen;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleManager;
 import combatant.client.util.screen.ClientScreen;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import combatant.client.features.gui.mainmenu.CombatantMainMenuScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
 
@@ -35,6 +37,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collection;
 import java.util.List;
+
+import static combatant.client.features.command.Commands.argument;
+import static combatant.client.features.command.Commands.executes;
 
 /**
  * Dumps the translation-key fallback chain of every setting, option and module to JSON, so a
@@ -47,7 +52,6 @@ import java.util.List;
  */
 @CommandInfo(
         id = "i18naudit",
-        usage = "@i18naudit <output.json>",
         descriptionKey = "command.i18naudit.description"
 )
 public final class I18nAuditCommand implements ClientCommand {
@@ -73,18 +77,17 @@ public final class I18nAuditCommand implements ClientCommand {
     }
 
     @Override
-    public boolean execute(CommandContext ctx) {
-        String target = ctx.arg(0);
-        if (target == null || target.isBlank()) {
-            CommandOutput.send("Usage: " + metadata().usage());
-            return true;
-        }
+    public LiteralArgumentBuilder<CommandContext> declaration(LiteralArgumentBuilder<CommandContext> root) {
+        return root.then(executes(argument("target", CommandArguments.string()), this::audit));
+    }
+
+    private void audit(CommandContext ctx) {
+        String target = ctx.string("target");
         try {
             CommandOutput.success("i18n audit: " + write(Path.of(target)) + " entries -> " + target);
         } catch (Exception e) {
             CommandOutput.error("i18n audit failed: " + e.getMessage());
         }
-        return true;
     }
 
     private static int write(Path target) throws Exception {
@@ -119,19 +122,15 @@ public final class I18nAuditCommand implements ClientCommand {
         row.addProperty("path", path);
         row.addProperty("id", setting.getId());
         row.addProperty("type", setting.getClass().getSimpleName());
-        boolean nameEnabled = flag(setting, "i18nNameEnabled");
-        boolean optionsEnabled = flag(setting, "i18nOptionsEnabled");
+        boolean nameEnabled = setting.text().isNameI18nEnabled();
+        boolean optionsEnabled = setting.text().isOptionsI18nEnabled();
         row.addProperty("nameEnabled", nameEnabled);
-        row.add("keys", array(setting.getTranslationKeys()));
+        row.add("keys", array(setting.text().translationKeys()));
 
         JsonObject options = new JsonObject();
         if (optionsEnabled) {
-            Method optionKeys = Setting.class.getDeclaredMethod("optionTranslationKeys", String.class);
-            optionKeys.setAccessible(true);
             for (String option : optionIds(setting)) {
-                @SuppressWarnings("unchecked")
-                List<String> keys = (List<String>) optionKeys.invoke(setting, option);
-                options.add(option, array(keys));
+                options.add(option, array(setting.text().optionTranslationKeys(option)));
             }
         }
         row.add("options", options);
@@ -146,16 +145,10 @@ public final class I18nAuditCommand implements ClientCommand {
             List<String> result = (List<String>) ids.invoke(setting);
             return result;
         }
-        if (setting instanceof GroupSetting group && group.getConfigValue() instanceof FlagSetValue<?> map) {
-            return map.getAll().keySet().stream().map(String::valueOf).toList();
+        if (setting instanceof GroupSetting && setting.getConfigValue() instanceof OptionGroupValue group) {
+            return group.options().stream().map(OptionGroupValue.OptionHandle::id).toList();
         }
         return List.of();
-    }
-
-    private static boolean flag(Setting setting, String name) throws Exception {
-        Field field = Setting.class.getDeclaredField(name);
-        field.setAccessible(true);
-        return field.getBoolean(setting);
     }
 
     private static JsonArray array(List<String> values) {

@@ -47,7 +47,7 @@ public abstract class ScreenEffectRendererMixin {
         if (player == null) return;
 
         NoRender noRender = Modules.get(NoRender.class);
-        if (noRender != null && noRender.off("fire_overlay")) {
+        if (noRender != null && noRender.off(NoRender.OPTION_FIRE_OVERLAY)) {
             if (!noRender.fireOnlyWhenResistant()) {
                 return;
             }
@@ -83,7 +83,7 @@ public abstract class ScreenEffectRendererMixin {
             Operation<Void> original
     ) {
         NoRender noRender = Modules.get(NoRender.class);
-        if (noRender != null && noRender.off("block_overlay")) {
+        if (noRender != null && noRender.off(NoRender.OPTION_BLOCK_OVERLAY)) {
             return;
         }
 

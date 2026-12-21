@@ -7,19 +7,24 @@
 package combatant.client.features.gui.hud;
 
 import combatant.client.config.SettingDef;
+import combatant.client.config.SettingTextMetadata;
+import combatant.client.config.SettingTextMetadataProvider;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.ConfigValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.PrecisionNumberValue;
 import combatant.client.render.engine.ui.material.UiGlassOpticsSpec;
 import java.text.DecimalFormat;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 
 /** Independent, persisted optical controls for one HUD element's glass surface. */
-public final class HudGlassSettings {
+public final class HudGlassSettings implements SettingTextMetadataProvider {
     private final UiGlassOpticsSpec defaults;
     private final List<SettingDef> settings;
     private final List<ConfigValue<?>> values;
+    private final Map<ConfigValue<?>, SettingTextMetadata> textMetadata = new IdentityHashMap<>();
     private final BooleanValue customize;
     private final NumberValue<Float> refraction;
     private final NumberValue<Float> chromatic;
@@ -97,10 +102,20 @@ public final class HudGlassSettings {
         }
     }
 
+    @Override
+    public SettingTextMetadata textMetadata(ConfigValue<?> value) {
+        return value == null ? null : textMetadata.get(value);
+    }
+
+    private SettingDef withCommon(SettingDef def, String key) {
+        if (def.value() != null) textMetadata.put(def.value(), SettingTextMetadata.common(key));
+        return def;
+    }
+
     private List<SettingDef> createSettings() {
         return List.of(
-                SettingDef.bool(customize).common("hud_glass.customize"),
-                SettingDef.number(themeBlend).common("hud_glass.theme_blend")
+                withCommon(SettingDef.bool(customize), "hud_glass.customize"),
+                withCommon(SettingDef.number(themeBlend), "hud_glass.theme_blend")
                         .visibleWhen(customize::get),
                 numberDefinition(refraction, "refraction"),
                 numberDefinition(chromatic, "chromatic"),
@@ -118,13 +133,12 @@ public final class HudGlassSettings {
                 numberDefinition(filmThickness, "film_thickness"),
                 numberDefinition(filmStrength, "film_strength"),
                 numberDefinition(coating, "reactive_coating"),
-                SettingDef.bool(specular).common("hud_glass.specular")
+                withCommon(SettingDef.bool(specular), "hud_glass.specular")
                         .visibleWhen(customize::get));
     }
 
     private SettingDef numberDefinition(NumberValue<Float> value, String key) {
-        return SettingDef.number(value)
-                .common("hud_glass." + key).visibleWhen(customize::get);
+        return withCommon(SettingDef.number(value), "hud_glass." + key).visibleWhen(customize::get);
     }
 
     public List<SettingDef> settings() {

@@ -8,6 +8,7 @@
 package combatant.client.features.gui.clickgui.layout.screen.modules;
 
 import combatant.client.features.gui.chat.diagnostics.FailureDiagnostics;
+import combatant.client.features.gui.clickgui.settings.ModuleSettings;
 
 import combatant.client.features.gui.clickgui.ClickGuiRenderer;
 import combatant.client.features.gui.clickgui.sound.GuiModuleToggle;
@@ -44,15 +45,13 @@ enum ModulesMenuResolver {
             ModuleSubcategoryDefinition resolvedSubcategory = ModuleSubcategoryRegistry.resolve(module);
             if (subcategory != null
                     && (resolvedSubcategory == null || !resolvedSubcategory.key().equals(subcategory.key()))) continue;
-            String bind = module.getKeyBindSetting() != null && module.getKeyBindSetting().getValue() != null
-                    ? module.getKeyBindSetting().getValue().get()
-                    : "";
+            String bind = module.toggleBind() != null ? module.toggleBind().serialized() : "";
             out.add(new ModuleComponent.CardEntry(
                     module.name(),
                     module.getDisplayName(),
                     SettingErrorView.description(module),
                     bind == null ? "" : bind,
-                    !module.getSettings().isEmpty() || VisualPreviewRegistry.supports(module) || SettingErrorView.hasFailure(module),
+                    !ModuleSettings.get(module).isEmpty() || VisualPreviewRegistry.supports(module) || SettingErrorView.hasFailure(module),
                     module.isEnabled(),
                     !ErrorHandler.blocked(module),
                     SettingErrorView.hasFailure(module),
@@ -74,8 +73,8 @@ enum ModulesMenuResolver {
 
     static void beginBind(String id) {
         Module module = moduleById(id);
-        if (module == null || module.getKeyBindSetting() == null) return;
-        ClickGuiRenderer.beginKeyBind(module.getKeyBindSetting());
+        if (module == null || module.toggleBind() == null) return;
+        ClickGuiRenderer.beginKeyBind(ModuleSettings.toggleBind(module));
     }
 
     static void toggleModuleListVisibility(String id) {
@@ -87,7 +86,7 @@ enum ModulesMenuResolver {
     static ResolvedSettings resolveSettings(String id) {
         Module module = moduleById(id);
         if (module == null) return null;
-        List<Setting> settings = SettingErrorView.withDiagnostics(module, module.getSettings());
+        List<Setting> settings = SettingErrorView.withDiagnostics(module, ModuleSettings.get(module));
         if ((settings == null || settings.isEmpty()) && !VisualPreviewRegistry.supports(module)) return null;
         if (settings == null) settings = List.of();
         for (Setting setting : settings) {

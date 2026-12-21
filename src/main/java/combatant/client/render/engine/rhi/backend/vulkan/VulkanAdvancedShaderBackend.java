@@ -80,8 +80,12 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
     }
 
     private record GraphicsLimits(ReadOnlyTableLimits tables, long uniformAlignment, long maxUniformRange,
-                                  int fragmentStorageTables, int fragmentSampledTextures,
-                                  int maxPatchSize) {}
+                                  long fragmentStorageTables, long fragmentSampledTextures, int maxPatchSize) {}
+
+    static long descriptorLimit(int perStage, int perSet) {
+        // Both limits are uint32_t. LWJGL exposes UINT32_MAX as a Java -1.
+        return Math.min(Integer.toUnsignedLong(perStage), Integer.toUnsignedLong(perSet));
+    }
 
     private GraphicsLimits graphicsLimits() {
         requireOpen();
@@ -101,10 +105,10 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
                     Math.max(4, alignment), limits.maxImageDimension2D());
             graphicsLimits = new GraphicsLimits(tables, Math.max(1L, limits.minUniformBufferOffsetAlignment()),
                     Integer.toUnsignedLong(limits.maxUniformBufferRange()),
-                    storageSupported ? Math.min(limits.maxPerStageDescriptorStorageBuffers(),
+                    storageSupported ? descriptorLimit(limits.maxPerStageDescriptorStorageBuffers(),
                             limits.maxDescriptorSetStorageBuffers()) : 0,
-                    Math.min(Math.min(limits.maxPerStageDescriptorSamplers(), limits.maxPerStageDescriptorSampledImages()),
-                            Math.min(limits.maxDescriptorSetSamplers(), limits.maxDescriptorSetSampledImages())),
+                    Math.min(descriptorLimit(limits.maxPerStageDescriptorSamplers(), limits.maxDescriptorSetSamplers()),
+                            descriptorLimit(limits.maxPerStageDescriptorSampledImages(), limits.maxDescriptorSetSampledImages())),
                     limits.maxTessellationPatchSize());
             return graphicsLimits;
         }
@@ -114,7 +118,7 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
     public boolean supportsFragmentStorageTables(int highestBinding, int count) {
         // Vulkan descriptor bindings are sparse indices, not GL binding-point array indices.
         if (highestBinding < 0 || count < 1) return false;
-        int available = graphicsLimits().fragmentStorageTables();
+        long available = graphicsLimits().fragmentStorageTables();
         if (count > available) {
             DebugLog.warnOnce("rhi.vk.fragment-storage.descriptor-limit",
                     "[RHI] Vulkan fragment SSBO rejected: requested {} descriptors (highest binding {}), available {}",
@@ -127,7 +131,7 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
     @Override
     public boolean supportsFragmentSampledTextures(int highestBinding, int count) {
         if (highestBinding < 0 || count < 1) return false;
-        int available = graphicsLimits().fragmentSampledTextures();
+        long available = graphicsLimits().fragmentSampledTextures();
         if (count > available) {
             DebugLog.warnOnce("rhi.vk.fragment-texture.limit",
                     "[RHI] Vulkan fragment texture rejection: {} combined samplers, available {}", count, available);

@@ -23,6 +23,12 @@ import combatant.client.config.values.TargetFilterFlag;
 import combatant.client.util.player.TeleportImpulseTracker;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.BooleanGroupValue;
+import combatant.client.config.values.BindMode;
+import combatant.client.config.values.KeyBindValue;
+import combatant.client.config.BindSetting;
+import combatant.client.config.CommonSetting;
+import combatant.client.config.values.ActionBind;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.TargetFilterValue;
 import combatant.client.util.projectile.PearlTrajectoryPredictor;
@@ -66,7 +72,7 @@ import java.util.function.Predicate;
 @ModuleInfo(
         id = "pearlcatch",
         displayName = "Pearl Cat",
-        aliases = {"PearlWind", "WindCatch", "TargetPearl", "FollowPearl", "PearlCatch"},
+        aliases = {"PearlWind", "WindCatch", "TargetPearl", "FollowPearl"},
         category = ModuleCategory.COMBAT,
         subcategory = ModuleSubcategory.ATTACK,
         description = "module.pearlcatch.description")
@@ -78,45 +84,49 @@ public final class PearlCatch extends Module {
     private static final int START_TIMEOUT_TICKS = 12;
     /** Ticks the downward aim (or deferred wind-charge throw) may take before giving up. */
     private static final int AIM_TIMEOUT_TICKS = 12;
+    private static final BooleanGroupValue.Member FRICTION_GUIDANCE = BooleanGroupValue.Member.of("friction_guidance", false);
+    private static final BooleanGroupValue.Member REQUIRE_LANDING = BooleanGroupValue.Member.of("require_landing", true);
 
     private final Minecraft mc = Minecraft.getInstance();
-    private final BooleanValue follow = bool("pearlCatchFollow", "follow", true);
-    private final TargetFilterValue filters = targetFilters("pearlCatchTargets", "targets", true);
+    @SettingId("follow") private final BooleanValue follow = new BooleanValue("pearlCatchFollow", true);
+    @CommonSetting("target") @SettingId("targets") private final TargetFilterValue filters =
+            TargetFilterValue.builder(true).build("pearlCatchTargets");
     private final Set<UUID> handled = new HashSet<>();
     private Candidate candidate;
     private int followTick;
     private int cooldown;
-    private final EnumValue<Activation> activation =
-            enumSetting("pearlCatchActivation", "activation", Activation.AUTO, Activation.values());
-    private final EnumValue<TargetMode> targetMode =
-            enumSetting("pearlCatchTargetMode", "target_mode", TargetMode.ALL, TargetMode.values());
-    private final NumberValue<Float> triggerDistance =
-            num("pearlCatchTriggerDistance", "trigger_distance", 6.0f, 3.0f, 15.0f);
-    private final NumberValue<Integer> cooldownTicks =
-            num("pearlCatchCooldownTicks", "cooldown_ticks", 20, 5, 60);
-    private final NumberValue<Integer> simulationTicks =
-            num("pearlCatchSimulationTicks", "simulation_ticks", 100, 20, 160);
+    @SettingId("activation") private final EnumValue<Activation> activation =
+            new EnumValue<>("pearlCatchActivation", Activation.AUTO, Activation.values());
+    @SettingId("target_mode") private final EnumValue<TargetMode> targetMode =
+            new EnumValue<>("pearlCatchTargetMode", TargetMode.ALL, TargetMode.values());
+    @SettingId("trigger_distance") private final NumberValue<Float> triggerDistance =
+            new NumberValue<>("pearlCatchTriggerDistance", 6.0f, 3.0f, 15.0f);
+    @SettingId("cooldown_ticks") private final NumberValue<Integer> cooldownTicks =
+            new NumberValue<>("pearlCatchCooldownTicks", 20, 5, 60);
+    @SettingId("simulation_ticks") private final NumberValue<Integer> simulationTicks =
+            new NumberValue<>("pearlCatchSimulationTicks", 100, 20, 160);
 
-    private final BooleanGroupValue teleportOptions = group("pearlCatchTeleportOptions", "teleport_options", List.of(BooleanGroupValue.Member.of("friction_guidance", false), BooleanGroupValue.Member.of("require_landing", true)));
+    @SettingId("teleport_options") private final BooleanGroupValue teleportOptions =
+            new BooleanGroupValue("pearlCatchTeleportOptions", List.of(FRICTION_GUIDANCE, REQUIRE_LANDING));
 
     public boolean isFrictionGuidanceEnabled() {
-        return follow.get() && teleportOptions.get("friction_guidance");
+        return follow.get() && teleportOptions.get(FRICTION_GUIDANCE);
     }
 
 
-    private final NumberValue<Integer> windDelay = num("pearlCatchWindDelay", "wind_delay", 2, 1, 10);
-    private final BooleanValue aimDown = bool("pearlCatchAimDown", "aim_down", true);
-    private final BooleanValue fromInventory = bool("pearlCatchFromInventory", "from_inventory", true);
-    private final BooleanValue switchBack = bool("pearlCatchSwitchBack", "switch_back", true);
-    private final BooleanValue notifications = bool("pearlCatchNotifications", "notifications", true);
+    @SettingId("wind_delay") private final NumberValue<Integer> windDelay = new NumberValue<Integer>("pearlCatchWindDelay", 2, 1, 10);
+    @SettingId("aim_down") private final BooleanValue aimDown = new BooleanValue("pearlCatchAimDown", true);
+    @SettingId("from_inventory") private final BooleanValue fromInventory = new BooleanValue("pearlCatchFromInventory", true);
+    @SettingId("switch_back") private final BooleanValue switchBack = new BooleanValue("pearlCatchSwitchBack", true);
+    @SettingId("notifications") private final BooleanValue notifications = new BooleanValue("pearlCatchNotifications", true);
 
     private Stage stage = Stage.IDLE;
     private int wait;
     private int startTicks;
     private int aimTicks;
     private boolean pendingTrigger;
-    private final combatant.client.config.values.ActionBind triggerBind =
-            action(ACTION_TRIGGER, "NONE");
+    @SettingId(ACTION_TRIGGER) @BindSetting private final combatant.client.config.values.ActionBind triggerBind =
+            new ActionBind(new KeyBindValue(ACTION_TRIGGER, "NONE"), BindMode.PRESS);
 
     public PearlCatch() {
     }
@@ -303,7 +313,7 @@ public final class PearlCatch extends Module {
             Entity owner = selected.pearl().getOwner();
             TeleportImpulseTracker.INSTANCE.markTargetPearl(selected.impact(),
                     owner == null ? null : owner.getUUID(), player.tickCount,
-                    teleportOptions.get("require_landing"));
+                    teleportOptions.get(REQUIRE_LANDING));
             cooldown = cooldownTicks.get();
             reset();
         }

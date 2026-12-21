@@ -92,7 +92,7 @@ public final class FailureDiagnostics {
         MessageActionRegistry.Context context = ChatMessageActions.publish(DiagnosticMessageActions.TYPE,
                 Map.of("failureId", Long.toString(failure.id())));
         String description;
-        if (failure.scope() == Scope.SETTING) {
+        if (failure.scope() == Scope.SETTING || failure.scope() == Scope.PRESENTATION) {
             description = FailureText.tr("target.setting", FailureText.scope(failure.scope()),
                     failure.owner(), failure.component());
         } else if (failure.scope() == Scope.MODULE) {

@@ -13,6 +13,8 @@
 
 package combatant.client.features.module.modules.movement;
 
+import combatant.client.config.SettingPicker;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.PickerMode;
 
 import combatant.client.util.screen.ClientScreen;
@@ -45,7 +47,6 @@ import combatant.client.features.gui.clickgui.ClickGuiEditorScreen;
 import combatant.client.features.gui.clickgui.ClickGuiPickerScreen;
 import combatant.client.features.gui.clickgui.ClickGuiRenderer;
 import combatant.client.features.gui.clickgui.ClickGuiScreen;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.features.gui.clickgui.layout.screen.settings.implement.relations.RelationsComponent;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
@@ -75,22 +76,27 @@ public class InventoryMove extends Module {
     private static final long STOP_TIMEOUT_MS = 100L;
     private static final long RESUME_DELAY_MS = 40L;
     private static final int MAX_HELD_CLICKS = 32;
-    private static final String TOGGLE_JUMP = "Jump";
-    private static final String TOGGLE_SNEAK = "Sneak";
-    private static final String TOGGLE_SPRINT = "Sprint";
+    private static final BooleanGroupValue.Member TOGGLE_JUMP = BooleanGroupValue.Member.of("Jump", true);
+    private static final BooleanGroupValue.Member TOGGLE_SNEAK = BooleanGroupValue.Member.of("Sneak", true);
+    private static final BooleanGroupValue.Member TOGGLE_SPRINT = BooleanGroupValue.Member.of("Sprint", true);
+    private static final BooleanGroupValue.Member SECTION_MODULES = BooleanGroupValue.Member.of("Modules", true);
+    private static final BooleanGroupValue.Member SECTION_SETTINGS = BooleanGroupValue.Member.of("Settings", true);
+    private static final BooleanGroupValue.Member SECTION_MAP = BooleanGroupValue.Member.of("Map", false);
+    private static final BooleanGroupValue.Member SECTION_SCHEMATICS = BooleanGroupValue.Member.of("Schematics", false);
+    private static final BooleanGroupValue.Member SECTION_LITEMATICA = BooleanGroupValue.Member.of("Litematica", false);
     private Minecraft mc = Minecraft.getInstance();
-    private final EnumValue<Mode> mode = enumSetting("mode", "mode", Mode.GRIM, Mode.values());
-    private final BooleanValue cancelServerClose =
-            visibleWhen(bool("cancel_server_close", true), () -> mode.get() == Mode.GRIM);
-    private final BooleanValue textFieldDisablesMovement = bool("text_fields_disable", true);
-    private final BooleanGroupValue movementToggles = group("movement_toggles", defaultMovementToggles());
+    @SettingId("mode") private final EnumValue<Mode> mode = new EnumValue<>("mode", Mode.GRIM, Mode.values());
+    @SettingId private final BooleanValue cancelServerClose =
+            new BooleanValue("cancel_server_close", true).visibleWhen(() -> mode.get() == Mode.GRIM);
+    @SettingId private final BooleanValue textFieldDisablesMovement = new BooleanValue("text_fields_disable", true);
+    @SettingId private final BooleanGroupValue movementToggles = new BooleanGroupValue("movement_toggles", defaultMovementToggles());
     // A false section entry disables movement; Map and Schematics default to false.
-    private final BooleanGroupValue clickGuiSections = group("clickgui_sections", defaultClickGuiSections());
-    private final SetValue allowedScreens =
-            textList("allowed_screens", "allowed_screens", PickerMode.SCREENS_WITHOUT_CLICK_GUI, defaultAllowedScreens());
-    private final SetValue blockedScreens =
-            textList("blocked_screens", "blocked_screens", PickerMode.SCREENS_WITHOUT_CLICK_GUI, defaultBlockedScreens());
-    private final NumberValue<Integer> screenSlowdown = num("screen_slowdown", "screen_slowdown", 0, 0, 90);
+    @SettingId private final BooleanGroupValue clickGuiSections = new BooleanGroupValue("clickgui_sections", defaultClickGuiSections());
+    @SettingId("allowed_screens") @SettingPicker(PickerMode.SCREENS_WITHOUT_CLICK_GUI) private final SetValue allowedScreens =
+            new SetValue("allowed_screens", defaultAllowedScreens());
+    @SettingId("blocked_screens") @SettingPicker(PickerMode.SCREENS_WITHOUT_CLICK_GUI) private final SetValue blockedScreens =
+            new SetValue("blocked_screens", defaultBlockedScreens());
+    @SettingId("screen_slowdown") private final NumberValue<Integer> screenSlowdown = new NumberValue<Integer>("screen_slowdown", 0, 0, 90);
     private final List<ServerboundContainerClickPacket> heldPackets = new ArrayList<>();
     private GrimPhase grimPhase = GrimPhase.IDLE;
     private long phaseStartedAt = 0L;
@@ -123,18 +129,18 @@ public class InventoryMove extends Module {
 
     private static java.util.List<BooleanGroupValue.Member> defaultClickGuiSections() {
         return java.util.List.of(
-                BooleanGroupValue.Member.of("Modules", true),
-                BooleanGroupValue.Member.of("Settings", true),
-                BooleanGroupValue.Member.of("Map", false),
-                BooleanGroupValue.Member.of("Schematics", false),
-                BooleanGroupValue.Member.of("Litematica", false));
+                SECTION_MODULES,
+                SECTION_SETTINGS,
+                SECTION_MAP,
+                SECTION_SCHEMATICS,
+                SECTION_LITEMATICA);
     }
 
     private static java.util.List<BooleanGroupValue.Member> defaultMovementToggles() {
         return java.util.List.of(
-                BooleanGroupValue.Member.of(TOGGLE_JUMP, true),
-                BooleanGroupValue.Member.of(TOGGLE_SNEAK, true),
-                BooleanGroupValue.Member.of(TOGGLE_SPRINT, true));
+                TOGGLE_JUMP,
+                TOGGLE_SNEAK,
+                TOGGLE_SPRINT);
     }
 
     private static Set<String> defaultBlockedScreens() {
@@ -185,7 +191,8 @@ public class InventoryMove extends Module {
             suppressedServerClose = false;
         }
 
-        if (mode.get() == Mode.NORMAL) {
+        if (!bufferedMode()) {
+            if (grimPhase != GrimPhase.IDLE || !heldPackets.isEmpty()) resetGrimState();
             tickNormal();
             return;
         }
@@ -199,7 +206,7 @@ public class InventoryMove extends Module {
             return;
         }
 
-        if (mode.get() == Mode.NORMAL) {
+        if (!bufferedMode()) {
             applyMovementToEvent(event, isMovementAllowed(ClientScreen.current()));
             return;
         }
@@ -249,11 +256,12 @@ public class InventoryMove extends Module {
 
     @EventHandler
     public void onPacketSend(PacketEvent.Send event) {
-        if (mode.get() != Mode.GRIM || mc == null || mc.player == null || isSingleplayerLocal()) return;
+        if (!bufferedMode() || mc == null || mc.player == null) return;
 
         Packet<?> packet = event.getPacket();
         if (packet instanceof ServerboundContainerClickPacket click) {
             if (flushingPackets) return;
+            if (heldPackets.size() >= MAX_HELD_CLICKS) flushHeldPackets();
             if (shouldArmCloseOnMove(click)) {
                 closeOnMove = true;
             }
@@ -277,7 +285,7 @@ public class InventoryMove extends Module {
 
     @EventHandler
     public void onPacketReceive(PacketEvent.Receive event) {
-        if (mode.get() != Mode.GRIM || !cancelServerClose.get() || isSingleplayerLocal()) return;
+        if (!bufferedMode() || !cancelServerClose.get()) return;
         Packet<?> packet = event.getPacket();
         if (packet instanceof ClientboundContainerClosePacket close && close.getContainerId() == 0) {
             event.cancel();
@@ -290,13 +298,17 @@ public class InventoryMove extends Module {
     }
 
     public boolean shouldCancelHandledScreenClose(AbstractContainerScreen<?> screen) {
-        return mode.get() == Mode.GRIM && !isSingleplayerLocal() && requestClose(syncId(screen));
+        return bufferedMode() && requestClose(syncId(screen));
     }
 
     public boolean shouldCancelCloseHandledScreen() {
-        if (mode.get() != Mode.GRIM || isSingleplayerLocal() || mc == null || mc.player == null) return false;
+        if (!bufferedMode() || mc == null || mc.player == null) return false;
         if (!(ClientScreen.current() instanceof AbstractContainerScreen<?>)) return false;
         return requestClose(mc.player.containerMenu.containerId);
+    }
+
+    private boolean bufferedMode() {
+        return mode.get() == Mode.GRIM && !isSingleplayerLocal();
     }
 
     private void tickNormal() {
@@ -329,6 +341,8 @@ public class InventoryMove extends Module {
                 grimPhase = GrimPhase.ACTIVE;
             }
             if (grimPhase == GrimPhase.ACTIVE) {
+                if (!heldPackets.isEmpty() && !hasGrimInventoryMovementRisk()
+                        && PacketWindow.INSTANCE.stationaryForClick()) flushHeldPackets();
                 movementBlocked = false;
                 syncMovementKeysFromPhysical();
                 if (!heldPackets.isEmpty() && !hasGrimInventoryMovementRisk()
@@ -516,14 +530,14 @@ public class InventoryMove extends Module {
         if (screen == null || mc.player == null) return false;
         if (screen instanceof ClickGuiScreen) {
             if (isClickGuiTextInputActive(screen)) return false;
-            String key = switch (ClickGuiRenderer.activeSectionId()) {
-                case "combatant:modules" -> "Modules";
-                case "combatant:settings" -> "Settings";
-                case "combatant:map" -> "Map";
-                case "combatant:schematics" -> "Schematics";
-                default -> ""; // Unknown or addon sections are locked by default.
+            BooleanGroupValue.Member section = switch (ClickGuiRenderer.activeSectionId()) {
+                case "combatant:modules" -> SECTION_MODULES;
+                case "combatant:settings" -> SECTION_SETTINGS;
+                case "combatant:map" -> SECTION_MAP;
+                case "combatant:schematics" -> SECTION_SCHEMATICS;
+                default -> null; // Unknown or addon sections are locked by default.
             };
-            return !key.isEmpty() && clickGuiSections.get(key);
+            return section != null && clickGuiSections.get(section);
         }
         // Key bind editing and color picking are modal, never movement-allowed.
         if (screen instanceof ClickGuiEditorScreen || screen instanceof ClickGuiPickerScreen) return false;

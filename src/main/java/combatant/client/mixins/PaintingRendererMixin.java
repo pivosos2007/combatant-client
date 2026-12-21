@@ -34,7 +34,7 @@ public abstract class PaintingRendererMixin {
             CallbackInfo ci
     ) {
         NoRender noRender = Modules.get(NoRender.class);
-        if (noRender != null && noRender.offEntity("paintings")) {
+        if (noRender != null && noRender.offEntity(NoRender.OPTION_PAINTINGS)) {
             ci.cancel();
         }
     }

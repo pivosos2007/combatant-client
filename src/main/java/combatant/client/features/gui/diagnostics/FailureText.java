@@ -33,6 +33,7 @@ public final class FailureText {
         return switch (scope) {
             case MODULE -> tr("scope.module");
             case SETTING -> tr("scope.setting");
+            case PRESENTATION -> tr("scope.presentation");
             case COMPONENT -> tr("scope.component");
         };
     }

@@ -6,6 +6,8 @@
  */
 
 package combatant.client.features.module.modules.visuals;
+import combatant.client.config.SettingPicker;
+import combatant.client.config.SettingId;
 import java.util.List;
 
 import combatant.client.render.engine.text.Fonts;
@@ -15,7 +17,6 @@ import combatant.client.render.engine.hud.HudPlacement;
 import combatant.client.render.engine.hud.HudAnchor;
 import combatant.client.config.SettingDef;
 import combatant.client.config.values.*;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.render.engine.hud.HudRenderSpace;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
@@ -104,34 +105,29 @@ public class DropESP extends Module implements WorldRenderContributions.Billboar
     private net.minecraft.world.entity.player.Player nearbyPlayer;
     private long nearbyTick = Long.MIN_VALUE;
     private long infoSweepTick;
-    private final ModeValue modeValue = modeSetting("dropEspMode", SETTING_MODE, "Matte", "Vanilla", "Matte");
-    private final EnumValue<WorldUiPresentationService.Mode> presentationMode =
-            enumSetting("dropEspPresentationMode", SETTING_PRESENTATION_MODE,
-                    WorldUiPresentationService.Mode.HYBRID, WorldUiPresentationService.Mode.values());
-    private final NumberValue<Float> worldSize =
-            visibleWhen(num("dropEspWorldSize", SETTING_WORLD_SIZE, 0.72f, 0.35f, 1.50f),
-                    () -> presentationMode.get() != WorldUiPresentationService.Mode.SCREEN);
-    private final BooleanValue dynamicWorldScale =
-            visibleWhen(bool("dropEspDynamicWorldScale", SETTING_DYNAMIC_WORLD_SCALE, true),
-                    () -> presentationMode.get() != WorldUiPresentationService.Mode.SCREEN);
-    private final NumberValue<Float> dynamicWorldScaleCoefficient =
-            visibleWhen(num("dropEspDynamicWorldScaleCoefficient", SETTING_DYNAMIC_WORLD_SCALE_COEFFICIENT, 0.25f, 0.0f, 1.0f),
-                    () -> presentationMode.get() != WorldUiPresentationService.Mode.SCREEN && dynamicWorldScale.get());
-    private final BooleanValue limitCommonDistanceValue = bool("dropEspLimitCommonDistance", SETTING_LIMIT_COMMON_DISTANCE, true);
-    private final NumberValue<Integer> commonMaxDistanceValue =
-            visibleWhen(num("dropEspCommonMaxDistance", SETTING_COMMON_MAX_DISTANCE, 32, 4, 256), limitCommonDistanceValue::get);
-    private final BooleanValue frameValue =
-            visibleWhen(bool("dropEspFrame", SETTING_FRAME, true), this::isOverlayMode);
-    private final BooleanValue itemIconValue =
-            visibleWhen(bool("dropEspItemIcon", SETTING_ITEM_ICON, false),
-                    () -> isMatteMode() || presentationMode.get() != WorldUiPresentationService.Mode.SCREEN);
-    private final RGBColorValue specialColorValue = colorNoAlpha("dropEspSpecialColor", SETTING_SPECIAL_ITEMS_COLOR, "#FFAA00");
+    @SettingId(SETTING_MODE) private final ModeValue modeValue = new ModeValue("dropEspMode", "Matte", "Vanilla", "Matte");
+    @SettingId(SETTING_PRESENTATION_MODE) private final EnumValue<WorldUiPresentationService.Mode> presentationMode =
+            new EnumValue<>("dropEspPresentationMode", WorldUiPresentationService.Mode.HYBRID, WorldUiPresentationService.Mode.values());
+    @SettingId(SETTING_WORLD_SIZE) private final NumberValue<Float> worldSize =
+            new NumberValue<Float>("dropEspWorldSize", 0.72f, 0.35f, 1.50f).visibleWhen(() -> presentationMode.get() != WorldUiPresentationService.Mode.SCREEN);
+    @SettingId(SETTING_DYNAMIC_WORLD_SCALE) private final BooleanValue dynamicWorldScale =
+            new BooleanValue("dropEspDynamicWorldScale", true).visibleWhen(() -> presentationMode.get() != WorldUiPresentationService.Mode.SCREEN);
+    @SettingId(SETTING_DYNAMIC_WORLD_SCALE_COEFFICIENT) private final NumberValue<Float> dynamicWorldScaleCoefficient =
+            new NumberValue<Float>("dropEspDynamicWorldScaleCoefficient", 0.25f, 0.0f, 1.0f).visibleWhen(() -> presentationMode.get() != WorldUiPresentationService.Mode.SCREEN && dynamicWorldScale.get());
+    @SettingId(SETTING_LIMIT_COMMON_DISTANCE) private final BooleanValue limitCommonDistanceValue = new BooleanValue("dropEspLimitCommonDistance", true);
+    @SettingId(SETTING_COMMON_MAX_DISTANCE) private final NumberValue<Integer> commonMaxDistanceValue =
+            new NumberValue<Integer>("dropEspCommonMaxDistance", 32, 4, 256).visibleWhen(limitCommonDistanceValue::get);
+    @SettingId(SETTING_FRAME) private final BooleanValue frameValue =
+            new BooleanValue("dropEspFrame", true).visibleWhen(this::isOverlayMode);
+    @SettingId(SETTING_ITEM_ICON) private final BooleanValue itemIconValue =
+            new BooleanValue("dropEspItemIcon", false).visibleWhen(() -> isMatteMode() || presentationMode.get() != WorldUiPresentationService.Mode.SCREEN);
+    @SettingId(SETTING_SPECIAL_ITEMS_COLOR) private final RGBColorValue specialColorValue = new RGBColorValue("dropEspSpecialColor", "#FFAA00");
     private final ItemIdSetValue topIgnore = TopEnchantUtil.ignoreValue();
-    private final ColorListValue specialItemsValue =
-            colorList("dropEspSpecialItems", SETTING_SPECIAL_ITEM_IDS, PickerMode.ITEMS,
-                    java.util.Set.of(), specialColorValue);
+    @SettingId(SETTING_SPECIAL_ITEM_IDS) @SettingPicker(PickerMode.ITEMS) private final ColorListValue specialItemsValue =
+            new ColorListValue("dropEspSpecialItems", java.util.Set.of(), specialColorValue);
 
     {
+        getSettingDefs();
         setting(SettingDef.colorNoAlpha(SETTING_ILLEGAL_ENCHANT_COLOR, IllegalItemUtil.illegalColorValue()));
         setting(SettingDef.textList(SETTING_TOP_ENCHANT_IGNORE_LIST, topIgnore, PickerMode.ENCHANTMENTS));
     }

@@ -23,6 +23,18 @@ class ExplosionDamageRulesTest {
     }
 
     @Test
+    void selfDamageLimitAndSurvivalMarginAreBothRequired() {
+        assertTrue(ExplosionDamageRules.withinSelfDamageLimit(8.5f, 8, 8));
+        assertFalse(ExplosionDamageRules.withinSelfDamageLimit(20, 8.01f, 8));
+        assertFalse(ExplosionDamageRules.withinSelfDamageLimit(8, 8, 36));
+        assertFalse(ExplosionDamageRules.withinSelfDamageLimit(8.49f, 8, 36));
+        assertFalse(ExplosionDamageRules.withinSelfDamageLimit(20, Float.NaN, 8));
+        assertFalse(ExplosionDamageRules.withinSelfDamageLimit(Float.NaN, 2, 8));
+        assertFalse(ExplosionDamageRules.withinSelfDamageLimit(20, -1, 8));
+        assertFalse(ExplosionDamageRules.withinSelfDamageLimit(20, 2, Float.POSITIVE_INFINITY));
+    }
+
+    @Test
     void sanitizeHealthFailsClosedOnNonFiniteInput() {
         assertEquals(20.0f, ExplosionDamageRules.sanitizeHealth(20.0f, 0.0f));
         assertEquals(0.0f, ExplosionDamageRules.sanitizeHealth(-5.0f, 2.0f));

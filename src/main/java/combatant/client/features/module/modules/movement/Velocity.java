@@ -12,6 +12,7 @@
  */
 
 package combatant.client.features.module.modules.movement;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanGroupValue;
 import combatant.client.config.CommonSetting;
 
@@ -87,63 +88,63 @@ public final class Velocity extends Module {
     private static final double VULCAN_297_PROTECTED_VERTICAL = 0.6;
     private static final int VULCAN_297_WIND_BURST_PENDING_TICKS = 8;
     private static final int VULCAN_297_WIND_BURST_PROTECT_TICKS = 12;
-    private static final String VULCAN_EXEMPT_LIQUID = "liquid";
-    private static final String VULCAN_EXEMPT_FROZEN = "frozen";
-    private static final String VULCAN_EXEMPT_FALL_DAMAGE = "fall_damage";
-    private static final String VULCAN_EXEMPT_WEB = "web";
-    private static final String VULCAN_EXEMPT_VOID = "void";
-    private static final String VULCAN_EXEMPT_SLOW_FALLING = "slow_falling";
-    private static final String VULCAN_EXEMPT_TRAPDOOR = "trapdoor";
-    private static final String VULCAN_EXEMPT_SOUL_SAND = "soul_sand";
-    private static final String VULCAN_EXEMPT_SLIME = "slime";
-    private static final String VULCAN_EXEMPT_FLIGHT = "flight";
-    private static final String VULCAN_EXEMPT_VEHICLE = "vehicle";
-    private static final String VULCAN_EXEMPT_ELYTRA = "elytra";
-    private static final String VULCAN_EXEMPT_FENCE = "fence";
-    private static final String VULCAN_EXEMPT_WALL = "wall";
-    private static final String VULCAN_EXEMPT_SWEET_BERRIES = "sweet_berries";
-    private static final String VULCAN_EXEMPT_NETHERITE_ARMOR = "netherite_armor";
+    private static final BooleanGroupValue.Member VULCAN_EXEMPT_LIQUID = BooleanGroupValue.Member.of("liquid", true);
+    private static final BooleanGroupValue.Member VULCAN_EXEMPT_FROZEN = BooleanGroupValue.Member.of("frozen", true);
+    private static final BooleanGroupValue.Member VULCAN_EXEMPT_FALL_DAMAGE = BooleanGroupValue.Member.of("fall_damage", true);
+    private static final BooleanGroupValue.Member VULCAN_EXEMPT_WEB = BooleanGroupValue.Member.of("web", true);
+    private static final BooleanGroupValue.Member VULCAN_EXEMPT_VOID = BooleanGroupValue.Member.of("void", true);
+    private static final BooleanGroupValue.Member VULCAN_EXEMPT_SLOW_FALLING = BooleanGroupValue.Member.of("slow_falling", true);
+    private static final BooleanGroupValue.Member VULCAN_EXEMPT_TRAPDOOR = BooleanGroupValue.Member.of("trapdoor", true);
+    private static final BooleanGroupValue.Member VULCAN_EXEMPT_SOUL_SAND = BooleanGroupValue.Member.of("soul_sand", true);
+    private static final BooleanGroupValue.Member VULCAN_EXEMPT_SLIME = BooleanGroupValue.Member.of("slime", true);
+    private static final BooleanGroupValue.Member VULCAN_EXEMPT_FLIGHT = BooleanGroupValue.Member.of("flight", true);
+    private static final BooleanGroupValue.Member VULCAN_EXEMPT_VEHICLE = BooleanGroupValue.Member.of("vehicle", true);
+    private static final BooleanGroupValue.Member VULCAN_EXEMPT_ELYTRA = BooleanGroupValue.Member.of("elytra", true);
+    private static final BooleanGroupValue.Member VULCAN_EXEMPT_FENCE = BooleanGroupValue.Member.of("fence", true);
+    private static final BooleanGroupValue.Member VULCAN_EXEMPT_WALL = BooleanGroupValue.Member.of("wall", true);
+    private static final BooleanGroupValue.Member VULCAN_EXEMPT_SWEET_BERRIES = BooleanGroupValue.Member.of("sweet_berries", true);
+    private static final BooleanGroupValue.Member VULCAN_EXEMPT_NETHERITE_ARMOR = BooleanGroupValue.Member.of("netherite_armor", true);
     private final Minecraft mc = Minecraft.getInstance();
-    @CommonSetting({"velocity_mode", "mode"}) private final EnumValue<Mode> mode =
-            enumSetting("velocityMode", "velocity_mode", Mode.MODIFY, Mode.values());
-    private final NumberValue<Integer> delay = visibleWhen(num("velocityDelay", "delay", 0, 0, 40), this::supportsIncomingVelocity);
-    private final NumberValue<Integer> pauseOnFlag = num("velocityPauseOnFlag", "pause_on_flag", 0, 0, 20);
-    private final NumberValue<Float> modifyHorizontal = visibleWhen(num("velocityModifyHorizontal", "modify_horizontal", 0.0f, -1.0f, 1.0f), () -> mode.get() == Mode.MODIFY);
-    private final NumberValue<Float> modifyVertical = visibleWhen(num("velocityModifyVertical", "modify_vertical", 0.0f, -1.0f, 1.0f), () -> mode.get() == Mode.MODIFY);
-    private final NumberValue<Float> modifyMotionHorizontal = visibleWhen(num("velocityModifyMotionHorizontal", "modify_motion_horizontal", 0.0f, 0.0f, 1.0f), () -> mode.get() == Mode.MODIFY);
-    private final NumberValue<Float> modifyMotionVertical = visibleWhen(num("velocityModifyMotionVertical", "modify_motion_vertical", 0.0f, 0.0f, 1.0f), () -> mode.get() == Mode.MODIFY);
-    private final NumberValue<Integer> modifyChance = visibleWhen(num("velocityModifyChance", "modify_chance", 100, 0, 100), () -> mode.get() == Mode.MODIFY);
-    private final EnumValue<Filter> modifyFilter = visibleWhen(enumSetting("velocityModifyFilter", "modify_filter", Filter.ALWAYS, Filter.values()), () -> mode.get() == Mode.MODIFY);
-    private final BooleanValue modifyOnlyMove = visibleWhen(bool("velocityModifyOnlyMove", "modify_only_move", false), () -> mode.get() == Mode.MODIFY);
-    private final NumberValue<Integer> modifyTransactionBuffer = visibleWhen(num("velocityModifyTransactionBuffer", "modify_transaction_buffer", 0, 0, 3), () -> mode.get() == Mode.MODIFY);
-    private final NumberValue<Integer> reversalDelay = visibleWhen(num("velocityReversalDelay", "reversal_delay", 2, 1, 5), () -> mode.get() == Mode.REVERSAL);
-    private final NumberValue<Float> reversalXModifier = visibleWhen(num("velocityReversalXModifier", "reversal_x_modifier", 0.5f, 0.0f, 1.0f), () -> mode.get() == Mode.REVERSAL);
-    private final NumberValue<Float> reversalZModifier = visibleWhen(num("velocityReversalZModifier", "reversal_z_modifier", 0.5f, 0.0f, 1.0f), () -> mode.get() == Mode.REVERSAL);
-    private final BooleanValue reversalOnlyMoving = visibleWhen(bool("velocityReversalOnlyMoving", "reversal_only_moving", false), () -> mode.get() == Mode.REVERSAL);
-    private final NumberValue<Integer> strafeDelay = visibleWhen(num("velocityStrafeDelay", "strafe_delay", 2, 0, 10), () -> mode.get() == Mode.STRAFE);
-    private final NumberValue<Float> strafeStrength = visibleWhen(num("velocityStrafeStrength", "strafe_strength", 1.0f, 0.1f, 2.0f), () -> mode.get() == Mode.STRAFE);
-    private final BooleanValue strafeUntilGround = visibleWhen(bool("velocityStrafeUntilGround", "strafe_until_ground", false), () -> mode.get() == Mode.STRAFE);
-    private final NumberValue<Float> jumpResetChance = visibleWhen(num("velocityJumpResetChance", "jump_reset_chance", 100.0f, 0.0f, 100.0f), () -> mode.get() == Mode.JUMP_RESET);
-    private final BooleanValue jumpResetByHits = visibleWhen(bool("velocityJumpResetByHits", "jump_reset_by_hits", false), () -> mode.get() == Mode.JUMP_RESET);
-    private final NumberValue<Integer> jumpResetHits = visibleWhen(num("velocityJumpResetHits", "jump_reset_hits", 2, 0, 10), () -> mode.get() == Mode.JUMP_RESET);
-    private final BooleanValue jumpResetByDelay = visibleWhen(bool("velocityJumpResetByDelay", "jump_reset_by_delay", true), () -> mode.get() == Mode.JUMP_RESET);
-    private final NumberValue<Integer> jumpResetTicks = visibleWhen(num("velocityJumpResetTicks", "jump_reset_ticks", 2, 0, 20), () -> mode.get() == Mode.JUMP_RESET);
-    private final NumberValue<Integer> lagTime = visibleWhen(num("velocityLagTime", "lag_time", 5, 1, 20), () -> mode.get() == Mode.LAG);
-    private final BooleanValue lagJumpReset = visibleWhen(bool("velocityLagJumpReset", "lag_jump_reset", false), () -> mode.get() == Mode.LAG);
-    private final NumberValue<Float> dexlandHReduce = visibleWhen(num("velocityDexlandHReduce", "dexland_h_reduce", 0.3f, 0.0f, 1.0f), () -> mode.get() == Mode.DEXLAND);
-    private final NumberValue<Integer> dexlandAttacksToWork = visibleWhen(num("velocityDexlandAttacksToWork", "dexland_attacks_to_work", 4, 1, 10), () -> mode.get() == Mode.DEXLAND);
-    private final NumberValue<Float> aacReduce = visibleWhen(num("velocityAACReduce", "aac_reduce", 0.62f, 0.0f, 1.0f), () -> mode.get() == Mode.AAC_442);
-    private final BooleanValue intaveReduceOnAttack = visibleWhen(bool("velocityIntaveReduceOnAttack", "intave_reduce_on_attack", true), () -> mode.get() == Mode.INTAVE);
-    private final NumberValue<Float> intaveReduceFactor = visibleWhen(num("velocityIntaveReduceFactor", "intave_reduce_factor", 0.6f, 0.6f, 1.0f), () -> mode.get() == Mode.INTAVE);
-    private final NumberValue<Integer> intaveHurtTimeMin = visibleWhen(num("velocityIntaveHurtTimeMin", "intave_hurt_time_min", 5, 1, 10), () -> mode.get() == Mode.INTAVE);
-    private final NumberValue<Integer> intaveHurtTimeMax = visibleWhen(num("velocityIntaveHurtTimeMax", "intave_hurt_time_max", 7, 1, 10), () -> mode.get() == Mode.INTAVE);
-    private final NumberValue<Integer> intaveLastAttackTime = visibleWhen(num("velocityIntaveLastAttackTime", "intave_last_attack_time", 2000, 1, 10000), () -> mode.get() == Mode.INTAVE);
-    private final BooleanValue intaveJumpReset = visibleWhen(bool("velocityIntaveJumpReset", "intave_jump_reset", true), () -> mode.get() == Mode.INTAVE);
-    private final NumberValue<Float> intaveJumpChance = visibleWhen(num("velocityIntaveJumpChance", "intave_jump_chance", 50.0f, 0.0f, 100.0f), () -> mode.get() == Mode.INTAVE);
-    private final BooleanValue intaveRandomize = visibleWhen(bool("velocityIntaveRandomize", "intave_randomize", false), () -> mode.get() == Mode.INTAVE);
-    private final NumberValue<Integer> intaveRandomDelayTicks = visibleWhen(num("velocityIntaveRandomDelayTicks", "intave_random_delay_ticks", 5, 0, 10), () -> mode.get() == Mode.INTAVE);
-    private final NumberValue<Float> vulcan297ExemptRatio = visibleWhen(num("velocityVulcan297ExemptRatio", "vulcan297_exempt_ratio", 0.0f, 0.0f, 1.0f), this::isVulcan297Mode);
-    private final BooleanGroupValue vulcan297Exempts = visibleWhen(group("velocityVulcan297Exempts", "vulcan297_exempts", vulcan297ExemptDefaults()), this::isVulcan297Mode);
+    @CommonSetting({"velocity_mode", "mode"}) @SettingId("velocity_mode") private final EnumValue<Mode> mode =
+            new EnumValue<>("velocityMode", Mode.MODIFY, Mode.values());
+    @SettingId("delay") private final NumberValue<Integer> delay = new NumberValue<Integer>("velocityDelay", 0, 0, 40).visibleWhen(this::supportsIncomingVelocity);
+    @SettingId("pause_on_flag") private final NumberValue<Integer> pauseOnFlag = new NumberValue<Integer>("velocityPauseOnFlag", 0, 0, 20);
+    @SettingId("modify_horizontal") private final NumberValue<Float> modifyHorizontal = new NumberValue<Float>("velocityModifyHorizontal", 0.0f, -1.0f, 1.0f).visibleWhen(() -> mode.get() == Mode.MODIFY);
+    @SettingId("modify_vertical") private final NumberValue<Float> modifyVertical = new NumberValue<Float>("velocityModifyVertical", 0.0f, -1.0f, 1.0f).visibleWhen(() -> mode.get() == Mode.MODIFY);
+    @SettingId("modify_motion_horizontal") private final NumberValue<Float> modifyMotionHorizontal = new NumberValue<Float>("velocityModifyMotionHorizontal", 0.0f, 0.0f, 1.0f).visibleWhen(() -> mode.get() == Mode.MODIFY);
+    @SettingId("modify_motion_vertical") private final NumberValue<Float> modifyMotionVertical = new NumberValue<Float>("velocityModifyMotionVertical", 0.0f, 0.0f, 1.0f).visibleWhen(() -> mode.get() == Mode.MODIFY);
+    @SettingId("modify_chance") private final NumberValue<Integer> modifyChance = new NumberValue<Integer>("velocityModifyChance", 100, 0, 100).visibleWhen(() -> mode.get() == Mode.MODIFY);
+    @SettingId("modify_filter") private final EnumValue<Filter> modifyFilter = new EnumValue<>("velocityModifyFilter", Filter.ALWAYS, Filter.values()).visibleWhen(() -> mode.get() == Mode.MODIFY);
+    @SettingId("modify_only_move") private final BooleanValue modifyOnlyMove = new BooleanValue("velocityModifyOnlyMove", false).visibleWhen(() -> mode.get() == Mode.MODIFY);
+    @SettingId("modify_transaction_buffer") private final NumberValue<Integer> modifyTransactionBuffer = new NumberValue<Integer>("velocityModifyTransactionBuffer", 0, 0, 3).visibleWhen(() -> mode.get() == Mode.MODIFY);
+    @SettingId("reversal_delay") private final NumberValue<Integer> reversalDelay = new NumberValue<Integer>("velocityReversalDelay", 2, 1, 5).visibleWhen(() -> mode.get() == Mode.REVERSAL);
+    @SettingId("reversal_x_modifier") private final NumberValue<Float> reversalXModifier = new NumberValue<Float>("velocityReversalXModifier", 0.5f, 0.0f, 1.0f).visibleWhen(() -> mode.get() == Mode.REVERSAL);
+    @SettingId("reversal_z_modifier") private final NumberValue<Float> reversalZModifier = new NumberValue<Float>("velocityReversalZModifier", 0.5f, 0.0f, 1.0f).visibleWhen(() -> mode.get() == Mode.REVERSAL);
+    @SettingId("reversal_only_moving") private final BooleanValue reversalOnlyMoving = new BooleanValue("velocityReversalOnlyMoving", false).visibleWhen(() -> mode.get() == Mode.REVERSAL);
+    @SettingId("strafe_delay") private final NumberValue<Integer> strafeDelay = new NumberValue<Integer>("velocityStrafeDelay", 2, 0, 10).visibleWhen(() -> mode.get() == Mode.STRAFE);
+    @SettingId("strafe_strength") private final NumberValue<Float> strafeStrength = new NumberValue<Float>("velocityStrafeStrength", 1.0f, 0.1f, 2.0f).visibleWhen(() -> mode.get() == Mode.STRAFE);
+    @SettingId("strafe_until_ground") private final BooleanValue strafeUntilGround = new BooleanValue("velocityStrafeUntilGround", false).visibleWhen(() -> mode.get() == Mode.STRAFE);
+    @SettingId("jump_reset_chance") private final NumberValue<Float> jumpResetChance = new NumberValue<Float>("velocityJumpResetChance", 100.0f, 0.0f, 100.0f).visibleWhen(() -> mode.get() == Mode.JUMP_RESET);
+    @SettingId("jump_reset_by_hits") private final BooleanValue jumpResetByHits = new BooleanValue("velocityJumpResetByHits", false).visibleWhen(() -> mode.get() == Mode.JUMP_RESET);
+    @SettingId("jump_reset_hits") private final NumberValue<Integer> jumpResetHits = new NumberValue<Integer>("velocityJumpResetHits", 2, 0, 10).visibleWhen(() -> mode.get() == Mode.JUMP_RESET);
+    @SettingId("jump_reset_by_delay") private final BooleanValue jumpResetByDelay = new BooleanValue("velocityJumpResetByDelay", true).visibleWhen(() -> mode.get() == Mode.JUMP_RESET);
+    @SettingId("jump_reset_ticks") private final NumberValue<Integer> jumpResetTicks = new NumberValue<Integer>("velocityJumpResetTicks", 2, 0, 20).visibleWhen(() -> mode.get() == Mode.JUMP_RESET);
+    @SettingId("lag_time") private final NumberValue<Integer> lagTime = new NumberValue<Integer>("velocityLagTime", 5, 1, 20).visibleWhen(() -> mode.get() == Mode.LAG);
+    @SettingId("lag_jump_reset") private final BooleanValue lagJumpReset = new BooleanValue("velocityLagJumpReset", false).visibleWhen(() -> mode.get() == Mode.LAG);
+    @SettingId("dexland_h_reduce") private final NumberValue<Float> dexlandHReduce = new NumberValue<Float>("velocityDexlandHReduce", 0.3f, 0.0f, 1.0f).visibleWhen(() -> mode.get() == Mode.DEXLAND);
+    @SettingId("dexland_attacks_to_work") private final NumberValue<Integer> dexlandAttacksToWork = new NumberValue<Integer>("velocityDexlandAttacksToWork", 4, 1, 10).visibleWhen(() -> mode.get() == Mode.DEXLAND);
+    @SettingId("aac_reduce") private final NumberValue<Float> aacReduce = new NumberValue<Float>("velocityAACReduce", 0.62f, 0.0f, 1.0f).visibleWhen(() -> mode.get() == Mode.AAC_442);
+    @SettingId("intave_reduce_on_attack") private final BooleanValue intaveReduceOnAttack = new BooleanValue("velocityIntaveReduceOnAttack", true).visibleWhen(() -> mode.get() == Mode.INTAVE);
+    @SettingId("intave_reduce_factor") private final NumberValue<Float> intaveReduceFactor = new NumberValue<Float>("velocityIntaveReduceFactor", 0.6f, 0.6f, 1.0f).visibleWhen(() -> mode.get() == Mode.INTAVE);
+    @SettingId("intave_hurt_time_min") private final NumberValue<Integer> intaveHurtTimeMin = new NumberValue<Integer>("velocityIntaveHurtTimeMin", 5, 1, 10).visibleWhen(() -> mode.get() == Mode.INTAVE);
+    @SettingId("intave_hurt_time_max") private final NumberValue<Integer> intaveHurtTimeMax = new NumberValue<Integer>("velocityIntaveHurtTimeMax", 7, 1, 10).visibleWhen(() -> mode.get() == Mode.INTAVE);
+    @SettingId("intave_last_attack_time") private final NumberValue<Integer> intaveLastAttackTime = new NumberValue<Integer>("velocityIntaveLastAttackTime", 2000, 1, 10000).visibleWhen(() -> mode.get() == Mode.INTAVE);
+    @SettingId("intave_jump_reset") private final BooleanValue intaveJumpReset = new BooleanValue("velocityIntaveJumpReset", true).visibleWhen(() -> mode.get() == Mode.INTAVE);
+    @SettingId("intave_jump_chance") private final NumberValue<Float> intaveJumpChance = new NumberValue<Float>("velocityIntaveJumpChance", 50.0f, 0.0f, 100.0f).visibleWhen(() -> mode.get() == Mode.INTAVE);
+    @SettingId("intave_randomize") private final BooleanValue intaveRandomize = new BooleanValue("velocityIntaveRandomize", false).visibleWhen(() -> mode.get() == Mode.INTAVE);
+    @SettingId("intave_random_delay_ticks") private final NumberValue<Integer> intaveRandomDelayTicks = new NumberValue<Integer>("velocityIntaveRandomDelayTicks", 5, 0, 10).visibleWhen(() -> mode.get() == Mode.INTAVE);
+    @SettingId("vulcan297_exempt_ratio") private final NumberValue<Float> vulcan297ExemptRatio = new NumberValue<Float>("velocityVulcan297ExemptRatio", 0.0f, 0.0f, 1.0f).visibleWhen(this::isVulcan297Mode);
+    @SettingId("vulcan297_exempts") private final BooleanGroupValue vulcan297Exempts = new BooleanGroupValue("velocityVulcan297Exempts", vulcan297ExemptDefaults()).visibleWhen(this::isVulcan297Mode);
     private final Queue<DelayedPacket> delayedPackets = new ArrayDeque<>();
     private Connection delayedConnection;
     private int pause;
@@ -179,7 +180,7 @@ public final class Velocity extends Module {
     private static final int GRIM_2371_MAX_DELAY_TICKS = 5;
 
     private static List<BooleanGroupValue.Member> vulcan297ExemptDefaults() {
-        return List.of(BooleanGroupValue.Member.of(VULCAN_EXEMPT_LIQUID, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_FROZEN, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_FALL_DAMAGE, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_WEB, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_VOID, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_SLOW_FALLING, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_TRAPDOOR, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_SOUL_SAND, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_SLIME, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_FLIGHT, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_VEHICLE, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_ELYTRA, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_FENCE, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_WALL, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_SWEET_BERRIES, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_NETHERITE_ARMOR, true));
+        return List.of(VULCAN_EXEMPT_LIQUID, VULCAN_EXEMPT_FROZEN, VULCAN_EXEMPT_FALL_DAMAGE, VULCAN_EXEMPT_WEB, VULCAN_EXEMPT_VOID, VULCAN_EXEMPT_SLOW_FALLING, VULCAN_EXEMPT_TRAPDOOR, VULCAN_EXEMPT_SOUL_SAND, VULCAN_EXEMPT_SLIME, VULCAN_EXEMPT_FLIGHT, VULCAN_EXEMPT_VEHICLE, VULCAN_EXEMPT_ELYTRA, VULCAN_EXEMPT_FENCE, VULCAN_EXEMPT_WALL, VULCAN_EXEMPT_SWEET_BERRIES, VULCAN_EXEMPT_NETHERITE_ARMOR);
     }
 
     @Override

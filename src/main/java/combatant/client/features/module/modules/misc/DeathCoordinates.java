@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.misc;
 
+import combatant.client.config.SettingId;
 import combatant.client.compat.xaero.XaeroWaypointStore;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.StringValue;
@@ -37,10 +38,9 @@ public final class DeathCoordinates extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final BooleanValue chat = bool("deathCoordinatesChat", "chat", true);
-    private final BooleanValue waypoint = bool("deathCoordinatesWaypoint", "waypoint", true);
-    private final StringValue waypointName = visibleWhen(
-            text("deathCoordinatesWaypointName", "waypoint_name", "Death"), waypoint::get);
+    @SettingId("chat") private final BooleanValue chat = new BooleanValue("deathCoordinatesChat", true);
+    @SettingId("waypoint") private final BooleanValue waypoint = new BooleanValue("deathCoordinatesWaypoint", true);
+    @SettingId("waypoint_name") private final StringValue waypointName = new StringValue("deathCoordinatesWaypointName", "Death").visibleWhen(waypoint::get);
 
     private boolean reported;
 

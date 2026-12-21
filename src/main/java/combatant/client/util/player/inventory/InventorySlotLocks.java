@@ -18,7 +18,11 @@ import net.minecraft.world.item.ItemStack;
 import java.util.IdentityHashMap;
 import java.util.Map;
 
-/** Transient, module-owned player-inventory slot reservations (0..40). */
+/**
+ * Transient, module-owned player-inventory slot reservations (0..40). The owner key is the module instance;
+ * helper components share it so their own module is not blocked while other owners are. Reservations are
+ * discarded when the client player identity changes.
+ */
 public final class InventorySlotLocks {
     public static final int OFFHAND = 40;
     private static final Map<Object, Reservation> RESERVATIONS = new IdentityHashMap<>();

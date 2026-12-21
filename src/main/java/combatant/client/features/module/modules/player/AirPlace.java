@@ -7,6 +7,10 @@
 
 package combatant.client.features.module.modules.player;
 
+import combatant.client.config.values.KeyBindValue;
+import combatant.client.config.BindSetting;
+import combatant.client.config.values.ActionBind;
+import combatant.client.config.SettingId;
 import combatant.client.render.engine.world.WorldRenderContributions;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
@@ -47,23 +51,23 @@ public class AirPlace extends Module implements WorldRenderContributions.Contrib
     private static final String SETTING_LINE_COLOR = "line_color";
     private static final String SETTING_LINE_WIDTH = "line_width";
     private final Minecraft mc = Minecraft.getInstance();
-    private final NumberValue<Float> distanceValue =
-            num("airplace_distance", SETTING_DISTANCE, 5f, 3f, 6f);
-    private final RGBAColorValue fillColor =
-            color("airplace_fill_color", SETTING_FILL_COLOR, "#326432FF");
-    private final RGBAColorValue lineColor =
-            color("airplace_line_color", SETTING_LINE_COLOR, "#966432FF");
-    private final NumberValue<Integer> lineWidth =
-            num("airplace_line_width", SETTING_LINE_WIDTH, 2, 1, 5);
+    @SettingId(SETTING_DISTANCE) private final NumberValue<Float> distanceValue =
+            new NumberValue<Float>("airplace_distance", 5f, 3f, 6f);
+    @SettingId(SETTING_FILL_COLOR) private final RGBAColorValue fillColor =
+            new RGBAColorValue("airplace_fill_color", "#326432FF");
+    @SettingId(SETTING_LINE_COLOR) private final RGBAColorValue lineColor =
+            new RGBAColorValue("airplace_line_color", "#966432FF");
+    @SettingId(SETTING_LINE_WIDTH) private final NumberValue<Integer> lineWidth =
+            new NumberValue<Integer>("airplace_line_width", 2, 1, 5);
     private BlockPos lastPos;
     private boolean lastRayMiss = false;
     private int sequence = 0;
     private boolean prevUsePressed = false;
 
-    private final combatant.client.config.values.ActionBind increaseDistanceBind =
-            action("increase_distance", "KP_ADD", BindMode.PRESS);
-    private final combatant.client.config.values.ActionBind decreaseDistanceBind =
-            action("decrease_distance", "KP_SUBTRACT", BindMode.PRESS);
+    @SettingId("increase_distance") @BindSetting private final combatant.client.config.values.ActionBind increaseDistanceBind =
+            new ActionBind(new KeyBindValue("increase_distance", "KP_ADD"), BindMode.PRESS);
+    @SettingId("decrease_distance") @BindSetting private final combatant.client.config.values.ActionBind decreaseDistanceBind =
+            new ActionBind(new KeyBindValue("decrease_distance", "KP_SUBTRACT"), BindMode.PRESS);
 
     private static void addFilledBox(Renderer3D renderer, AABB box, int argb) {
         int a = (argb >>> 24) & 0xFF;

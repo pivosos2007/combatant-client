@@ -12,6 +12,7 @@ import combatant.client.render.engine.renderer.ui.DrawBatch;
 import combatant.client.render.engine.renderer.ui.batch.UiBatchDescriptors;
 import combatant.client.render.engine.renderer.ui.batch.UiRenderDescriptor;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.draw.impl.UiMeshPaint;
 import combatant.client.render.engine.ui.geometry.UiConvexCoverage;
 import combatant.client.render.engine.ui.geometry.UiRect;
 import combatant.client.render.engine.ui.geometry.UiShape;
@@ -91,6 +92,9 @@ public final class UiMaterialEncoder {
         if (paint == null) return "Missing paint";
         if (paint.gradient() != null) return "Material pipeline does not yet admit variable-stop paint";
         if (paint.kind() == null || paint.kind() == UiPaintKind.TEXTURE) return "Material pipeline requires inline color paint";
+        if (paint.kind() == UiPaintKind.LINEAR_GRADIENT
+                && (!Float.isFinite(paint.angleDeg()) || !Float.isFinite(paint.offsetPx())))
+            return "Material pipeline requires finite linear paint parameters";
         return null;
     }
 
@@ -135,11 +139,10 @@ public final class UiMaterialEncoder {
         UiConvexCoverage coverage = (UiConvexCoverage) geometry;
         UiRect bounds = coverage.bounds();
         float rounding = coverage.hasRoundedCorners() ? coverage.cornerRadius(0) : coverage.rounding();
-        if (!paint.isSolid()) DebugLog.warnOnce("ui.material.honeycomb.inline-tint",
-                "[UI] Honeycomb uses the existing first-color tint fallback for non-solid inline paint");
+        UiMeshPaint.resolvePrimitiveColors(bounds, paint, gradientTmp);
         context.honeycomb().honeycombRoundedRect(bounds.x(), bounds.y(), bounds.width(), bounds.height(), rounding,
                 material.cellRadiusPx(), material.lineWidthPx(), 1f,
-                paint.solidColor(), material);
+                gradientTmp[0], gradientTmp[1], gradientTmp[2], gradientTmp[3], material);
     }
 
     private void surfacePrimitive(UiShape geometry, UiPaint paint, UiSurfaceMaterialSpec material) {

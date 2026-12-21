@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.combat;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanGroupValue;
 import java.util.List;
 
@@ -39,6 +40,7 @@ import java.util.Optional;
         category = ModuleCategory.COMBAT, subcategory = ModuleSubcategory.LEGIT,
         description = "module.spearassist.description")
 public class SpearAssist extends Module {
+    private static final BooleanGroupValue.Member OPTION_AUTO_RECHARGE = BooleanGroupValue.Member.of("auto_recharge", false);
 
     public enum DualAttackMode {
         OFF, LEGIT, KEEP_USE
@@ -47,9 +49,8 @@ public class SpearAssist extends Module {
     private final Minecraft mc = Minecraft.getInstance();
 
     // Keep the original group/config key so existing auto-recharge settings remain intact.
-    private final BooleanGroupValue toggles = group("spearassist_toggles", "toggles", List.of(BooleanGroupValue.Member.of("auto_recharge", false)));
-    private final EnumValue<DualAttackMode> dualAttack = enumSetting(
-            "spearassist_dual_attack", "dual_attack", DualAttackMode.OFF, DualAttackMode.values());
+    @SettingId("toggles") private final BooleanGroupValue toggles = new BooleanGroupValue("spearassist_toggles", List.of(OPTION_AUTO_RECHARGE));
+    @SettingId("dual_attack") private final EnumValue<DualAttackMode> dualAttack = new EnumValue<>("spearassist_dual_attack", DualAttackMode.OFF, DualAttackMode.values());
 
     public static boolean isSpear(ItemStack stack) {
         return stack != null && !stack.isEmpty()
@@ -64,7 +65,7 @@ public class SpearAssist extends Module {
     /** Release only after all kinetic-weapon effect windows have expired. */
     @EventHandler
     private void onGameTick(GameTickEvent event) {
-        if (!isEnabled() || !toggles.get("auto_recharge") || mc.player == null
+        if (!isEnabled() || !toggles.get(OPTION_AUTO_RECHARGE) || mc.player == null
                 || mc.gameMode == null || mc.options == null) return;
         LocalPlayer player = mc.player;
         if (!player.isUsingItem()) return;

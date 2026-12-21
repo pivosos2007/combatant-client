@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.player;
 
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.CrosshairTargetUpdateEvent;
@@ -43,10 +44,10 @@ public final class ClickThrough extends Module {
     /** A sign hung on a banner on a sign... never needs more than a few layers. */
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final BooleanValue signs = bool("clickThroughSigns", "signs", true);
-    private final BooleanValue banners = bool("clickThroughBanners", "banners", true);
-    private final BooleanValue itemFrames = bool("clickThroughItemFrames", "item_frames", true);
-    private final BooleanValue onlyContainers = bool("clickThroughOnlyContainers", "only_containers", true);
+    @SettingId("signs") private final BooleanValue signs = new BooleanValue("clickThroughSigns", true);
+    @SettingId("banners") private final BooleanValue banners = new BooleanValue("clickThroughBanners", true);
+    @SettingId("item_frames") private final BooleanValue itemFrames = new BooleanValue("clickThroughItemFrames", true);
+    @SettingId("only_containers") private final BooleanValue onlyContainers = new BooleanValue("clickThroughOnlyContainers", true);
 
     @EventHandler
     private void onCrosshairTarget(CrosshairTargetUpdateEvent event) {

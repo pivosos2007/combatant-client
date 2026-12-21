@@ -96,7 +96,7 @@ public final class TemporalAntiAliasingPass implements PostProcessPass, PostProc
                 matrices.copyProjection(CombatantWorldMatrices.Projection.UNJITTERED_RENDER, capturedProjection),
                 matrices.cameraPosition(),
                 zeroToOne ? 1.0f : 2.0f, zeroToOne ? 0.0f : -1.0f,
-                0.0f, true);
+                0.0f, true, false);
     }
 
     /** Runs the canonical TAA backend at a shaderpack-owned HDR stage. */
@@ -119,7 +119,7 @@ public final class TemporalAntiAliasingPass implements PostProcessPass, PostProc
         // expects forward [-1, 1] NDC. Convert raw reverse-Z depth with: z = 1 - 2 * rawDepth.
         return renderResources(rhi, destination, currentColor, currentDepth,
                 currentView, currentProjection, currentCamera,
-                -2.0f, 1.0f, 0.0f, true);
+                -2.0f, 1.0f, 0.0f, true, true);
     }
 
     private boolean renderResources(CombatantRhi rhi,
@@ -132,7 +132,8 @@ public final class TemporalAntiAliasingPass implements PostProcessPass, PostProc
                                     float depthNdcScale,
                                     float depthNdcBias,
                                     float backgroundDepth,
-                                    boolean greaterDepthIsCloser) {
+                                    boolean greaterDepthIsCloser,
+                                    boolean shaderpackPath) {
         Matrix4f currentView = currentViewSource == null ? null : new Matrix4f(currentViewSource);
         Matrix4f currentProjection = currentProjectionSource == null ? null : new Matrix4f(currentProjectionSource);
         if (currentView == null || currentProjection == null
@@ -151,13 +152,18 @@ public final class TemporalAntiAliasingPass implements PostProcessPass, PostProc
         Vec3 cameraDelta = usableHistory ? currentCamera.subtract(previousCameraPosition) : Vec3.ZERO;
         try {
             MainConfig config = MainConfig.get();
+            boolean fxaa = config.isTaaFxaaEnabled();
+            boolean sharpen = config.isTaaSharpenEnabled();
+            combatant.client.util.logging.SkyTaaDiagnostics.taaResolve(shaderpackPath,
+                    String.valueOf(destination.descriptor().format()), usableHistory, sameWorld,
+                    historyValid, computeSupported, fxaa, sharpen, depthNdcScale,
+                    backgroundDepth, greaterDepthIsCloser);
             backend.render(
                     rhi, destination, currentColor, currentDepth,
                     currentView, currentProjection, reprojectionView, reprojectionProjection,
                     cameraDelta, usableHistory,
                     depthNdcScale, depthNdcBias, backgroundDepth, greaterDepthIsCloser,
-                    config.isTaaFxaaEnabled(), config.isTaaSharpenEnabled(),
-                    config.getTaaSharpeningIntensity());
+                    fxaa, sharpen, config.getTaaSharpeningIntensity());
             capture(currentView, currentProjection, currentCamera);
             PostProcessExecutionPolicy.logComputeActive("taa", "Temporal AA");
             return true;

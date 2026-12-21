@@ -7,7 +7,13 @@
 
 package combatant.client.util.combat;
 
+import combatant.client.util.aiming.RotationManager;
+import combatant.client.util.aiming.data.Rotation;
+import combatant.client.util.block.interaction.BlockInteractionPipeline;
+import combatant.client.util.block.interaction.FaceVisibility;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -27,6 +33,22 @@ public enum CombatRotationModeUtil {
 
     public static boolean isNoRotations(ModeValue modeValue) {
         return modeValue != null && MODE_NO_ROTATIONS.equalsIgnoreCase(modeValue.get());
+    }
+
+    public static boolean canClickBlock(LocalPlayer player, BlockHitResult hit, double reach, boolean rotate) {
+        return player != null && canClickBlock(player.getEyePosition(), FaceVisibility.serverEyePosition(player),
+                hit, reach, rotate, rotate ? RotationManager.INSTANCE.getServerRotation() : null);
+    }
+
+    static boolean canClickBlock(Vec3 eyes, Vec3 sentEyes, BlockHitResult hit, double reach,
+                                 boolean rotate, Rotation sentLook) {
+        if (hit == null || eyes == null || sentEyes == null || !Double.isFinite(reach) || reach <= 0.0) return false;
+        var pos = hit.getBlockPos();
+        AABB cube = new AABB(pos);
+        return cube.distanceToSqr(eyes) <= reach * reach && cube.distanceToSqr(sentEyes) <= reach * reach
+                && FaceVisibility.isVisibleFrom(eyes, pos, hit.getDirection())
+                && FaceVisibility.isVisibleFrom(sentEyes, pos, hit.getDirection())
+                && (!rotate || BlockInteractionPipeline.rayMeetsCube(sentEyes, sentLook, pos, reach));
     }
 
     public static boolean canAttackWithoutRotations(Minecraft mc, LivingEntity target, double range) {
@@ -51,7 +73,7 @@ public enum CombatRotationModeUtil {
         return !requireLineOfSight || hasLineOfSightToEntityBox(eyes, target.getBoundingBox(), safeRange);
     }
 
-    private static boolean hasLineOfSightToEntityBox(Vec3 eyes, AABB box, double range) {
+    public static boolean hasLineOfSightToEntityBox(Vec3 eyes, AABB box, double range) {
         if (eyes == null || box == null) {
             return false;
         }

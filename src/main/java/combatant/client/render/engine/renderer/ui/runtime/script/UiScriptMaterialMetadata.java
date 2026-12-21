@@ -27,17 +27,20 @@ public final class UiScriptMaterialMetadata {
         for (var parameter : definition.parameters()) {
             String kind = UiScriptMaterials.kind(parameter);
             if (kind == null) continue;
-            Object defaultValue = parameter.value(definition.defaults());
-            if (defaultValue instanceof Float f && !Float.isFinite(f)) {
-                throw new IllegalArgumentException("Nonfinite material default: " + parameter.name());
-            }
+            Object defaultValue = detachedValue(parameter.value(definition.defaults()), parameter.name());
             var record = new LinkedHashMap<String, Object>();
             record.put("name", parameter.name());
             record.put("unit", parameter.unit().name());
             record.put("kind", kind);
             record.put("defaultValue", defaultValue);
-            var range = parameter.range();
-            record.put("range", range == null ? null : List.of(range.min(), range.max()));
+            if ("int".equals(kind)) {
+                var intRange = parameter.intRange();
+                if (intRange == null) throw new IllegalArgumentException("Missing material integer range: " + parameter.name());
+                record.put("range", List.of(intRange.min(), intRange.max()));
+            } else {
+                var range = parameter.range();
+                record.put("range", range == null ? null : List.of(range.min(), range.max()));
+            }
             // Null denotes an unbounded native schema; Map.copyOf does not admit null.
             parameters.add(Collections.unmodifiableMap(record));
         }
@@ -49,5 +52,16 @@ public final class UiScriptMaterialMetadata {
                         "explicitBackdrop", inputs.explicitBackdrop(), "materialTexture", inputs.materialTexture()));
         admission.requireCurrent();
         return result;
+    }
+
+    private static Object detachedValue(Object value, String name) {
+        if (value instanceof Float f) {
+            if (!Float.isFinite(f)) throw new IllegalArgumentException("Nonfinite material default: " + name);
+            return f;
+        }
+        if (value instanceof UiMaterialContract.Vector2 v) return List.of(v.x(), v.y());
+        if (value instanceof UiMaterialContract.Vector3 v) return List.of(v.x(), v.y(), v.z());
+        if (value instanceof UiMaterialContract.Vector4 v) return List.of(v.x(), v.y(), v.z(), v.w());
+        return value;
     }
 }

@@ -44,12 +44,8 @@ public final class ConfigurationDirectorySetting extends Setting {
     public ConfigurationDirectorySetting() {
         super("configurationDirectory");
         // The label and controls are translated/rendered by the Spectrum 2 script.
-        setI18nEnabled(false, false);
-    }
-
-    @Override
-    public String getDisplayName() {
-        return I18n.get("config.directory.title");
+        text().setI18nEnabled(false, false);
+        text().setDisplayNameOverride(() -> I18n.get("config.directory.title"));
     }
 
     @Override

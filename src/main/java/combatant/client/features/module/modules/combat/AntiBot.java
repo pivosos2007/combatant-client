@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.combat;
 
+import combatant.client.config.SettingId;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
@@ -35,8 +36,8 @@ import java.util.List;
         description = "module.antibot.description")
 public final class AntiBot extends Module {
 
-    private final BooleanValue strict = bool("strict", false);
-    private final BooleanValue removeFromWorld = bool("remove_from_world", false);
+    @SettingId private final BooleanValue strict = new BooleanValue("strict", false);
+    @SettingId private final BooleanValue removeFromWorld = new BooleanValue("remove_from_world", false);
 
     private final Minecraft mc = Minecraft.getInstance();
 

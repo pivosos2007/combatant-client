@@ -85,3 +85,16 @@ export declare const control: Readonly<{
     id: string, kind: K, definition: UiButtonDefinition<K, P>
   ): UiSemanticComponent<P & UiButtonProps<K>, UiButtonSlot>;
 }>;
+
+/** @internal Flat triples of child reference, key and type captured before modifiers run. */
+export type UiOwnedChildren = readonly (UiNode | string)[];
+/** @internal Captures direct owned child references, keys and types; pass the result unchanged to validation. */
+export declare function captureOwnedChildren(children: readonly UiNode[]): UiOwnedChildren;
+/** @internal Rejects active shell fields, changed owned children or modified identities after a custom modifier. */
+export declare function validateOwnedShell(node: UiNode, expected: UiOwnedChildren): void;
+/** @internal Rechecks an owned activation root using its registered component guard. */
+export declare function revalidateOwnedComponent(node: UiNode): void;
+/** @internal Requires a normalized passive decoration without changing it. */
+export declare function validateOwnedDecoration(node: UiNode): void;
+/** @internal Attaches button validation and a frozen controlled state record to a raw-key native button. */
+export declare function guardOwnedButton(node: UiNode): UiNode;

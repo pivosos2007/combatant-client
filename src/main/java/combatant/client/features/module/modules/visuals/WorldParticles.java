@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.visuals;
+import combatant.client.config.SettingId;
 import combatant.client.config.CommonSetting;
 
 import combatant.client.config.values.*;
@@ -110,78 +111,74 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
     }
 
     private final Minecraft mc = Minecraft.getInstance();
-    private final EnumValue<Mode> mode =
-            enumSetting("mode", "mode", Mode.QUADS);
-    @CommonSetting({"render.depth_test", "depth_test"}) private final BooleanValue depthTest =
-            bool("depth_test", true);
-    @CommonSetting("render.primary_color") private final RGBAColorValue color =
-            color("color", "#FF8ED4FF");
-    private final ModeValue colorMode =
-            modeSetting("worldParticlesColorMode", "color_mode", "Theme",
-                    "Static", "Rainbow", "LightRainbow", "Sky", "Fade", "DoubleColor", "Analogous", "Theme");
-    private final NumberValue<Integer> colorSpeed =
-            num("worldParticlesColorSpeed", "color_speed", 18, 2, 54);
-    private final NumberValue<Integer> colorPhase =
-            num("worldParticlesColorPhase", "color_phase", 0, 0, 360);
-    private final NumberValue<Integer> colorSpread =
-            num("worldParticlesColorSpread", "color_spread", 90, -720, 720);
-    private final BooleanValue textureGradient =
-            visibleWhen(bool("worldParticlesTextureGradient", "texture_gradient", false), () -> !isBubbleMode() && !isDashMode());
-    private final NumberValue<Float> textureGradientAngle =
-            visibleWhen(num("worldParticlesTextureGradientAngle", "texture_gradient_angle", 90.0f, -180.0f, 180.0f),
-                    () -> !isBubbleMode() && !isDashMode() && textureGradient.get());
-    private final RGBAColorValue color2 =
-            visibleWhen(color("worldParticlesColor2", "color2", "#FF55FFFF"), () -> usesSecondaryColor() || (!isDashMode() && textureGradient.get()));
-    private final NumberValue<Integer> maxParticles =
-            visibleWhen(num("max_particles", 100, 1, 400), this::isLegacyMode);
-    private final NumberValue<Integer> spawnPerTick =
-            visibleWhen(num("spawn_per_tick", 1, 1, 20), this::isLegacyMode);
-    private final NumberValue<Double> radius =
-            visibleWhen(num("radius", 20.0, 1.0, 64.0), this::isLegacyMode);
-    private final NumberValue<Double> height =
-            visibleWhen(num("height", 5.0, 0.5, 16.0), this::isLegacyMode);
-    private final NumberValue<Integer> lifeMinMs =
-            visibleWhen(num("life_min_ms", 1500, 100, 10000), this::isLegacyMode);
-    private final NumberValue<Integer> lifeMaxMs =
-            visibleWhen(num("life_max_ms", 4500, 100, 15000), this::isLegacyMode);
-    private final NumberValue<Double> sizeMin =
-            visibleWhen(num("size_min", 0.10, 0.02, 1.0), this::isLegacyMode);
-    private final NumberValue<Double> sizeMax =
-            visibleWhen(num("size_max", 0.30, 0.02, 1.5), this::isLegacyMode);
-    private final NumberValue<Double> lineWidth =
-            visibleWhen(num("line_width", 1.0, 0.5, 4.0), () -> mode.get() == Mode.QUADS);
-    private final EnumValue<ColorBlendMode> funnelTintMode =
-            visibleWhen(enumSetting("funnel_tint_mode", "funnel_tint_mode", ColorBlendMode.ORIGINAL), this::isFunnelMode);
-    private final BooleanValue funnelTintSyncTheme =
-            visibleWhen(bool("funnel_tint_sync_theme", "funnel_tint_sync_theme", true), this::isFunnelTintControlsVisible);
-    private final RGBColorValue funnelTintColor =
-            visibleWhen(colorNoAlpha("funnel_tint_color", "funnel_tint_color", "#78D7FF"), this::isManualFunnelTintVisible);
-    private final NumberValue<Float> funnelTintStrength =
-            visibleWhen(num("funnel_tint_strength", "funnel_tint_strength", 0.45f, 0.0f, 1.0f), this::isFunnelTintControlsVisible);
-    private final EnumValue<AmbientParticleField.Shape> spriteShape = visibleWhen(
-            enumSetting("sprite_shape", "sprite_shape", AmbientParticleField.Shape.MIXED), this::isSpriteMode);
-    private final NumberValue<Integer> spriteLimit = visibleWhen(num("sprite_limit", 1500, 1, 1500), this::isSpriteMode);
-    private final NumberValue<Integer> spriteCount = visibleWhen(num("sprite_count", 15, 1, 60), this::isSpriteMode);
-    private final NumberValue<Float> spriteRadius = visibleWhen(num("sprite_radius", 50f, 10f, 50f), this::isSpriteMode);
-    private final NumberValue<Float> spriteHeight = visibleWhen(num("sprite_height", 30f, 0.55f, 30f), this::isSpriteMode);
-    private final NumberValue<Integer> spriteSize = visibleWhen(num("sprite_size", 150, 100, 200), this::isSpriteMode);
-    private final BooleanValue spriteScaleAlpha = visibleWhen(bool("sprite_scale_alpha", "sprite_scale_alpha", true), this::isSpriteMode);
-    private final NumberValue<Integer> spriteFade = visibleWhen(num("sprite_fade_ms", 800, 150, 1500), this::isSpriteMode);
-    private final NumberValue<Float> spriteMotion = visibleWhen(num("sprite_motion", 1f, 0.1f, 2f), this::isSpriteMode);
-    private final NumberValue<Float> spriteGravity = visibleWhen(num("sprite_gravity", 0f, -10f, 10f), this::isSpriteMode);
-    private final NumberValue<Float> spriteLateral = visibleWhen(num("sprite_lateral", 0f, -17.5f, 17.5f), this::isSpriteMode);
-    private final NumberValue<Float> spriteLongitudinal = visibleWhen(num("sprite_longitudinal", 17.5f, -17.5f, 17.5f), this::isSpriteMode);
-    private final EnumValue<AmbientParticleField.Collision> spriteCollision = visibleWhen(
-            enumSetting("sprite_collision", "sprite_collision", AmbientParticleField.Collision.BOUNCE), this::isSpriteMode);
-    private final NumberValue<Integer> dashCount = visibleWhen(num("dash_count", 70, 10, 220), this::isDashMode);
-    private final NumberValue<Integer> dashLength = visibleWhen(num("dash_length", 100, 25, 300), this::isDashMode);
-    private final NumberValue<Integer> dashThickness = visibleWhen(num("dash_thickness", 100, 25, 300), this::isDashMode);
-    private final NumberValue<Integer> dashSpeed = visibleWhen(num("dash_speed", 100, 30, 250), this::isDashMode);
-    private final NumberValue<Float> dashRadius = visibleWhen(num("dash_radius", 4f, 1f, 12f), this::isDashMode);
-    private final NumberValue<Integer> dashSpread = visibleWhen(num("dash_spread", 20, 0, 60), this::isDashMode);
-    private final NumberValue<Integer> dashOpacity = visibleWhen(num("dash_opacity", 85, 5, 100), this::isDashMode);
-    private final NumberValue<Integer> dashGlow = visibleWhen(num("dash_glow", 60, 0, 100), this::isDashMode);
-    private final BooleanValue dashMotionOnly = visibleWhen(bool("dash_motion_only", "dash_motion_only", true), this::isDashMode);
+    @SettingId("mode") private final EnumValue<Mode> mode =
+            new EnumValue<>("mode", Mode.QUADS, Mode.values());
+    @CommonSetting({"render.depth_test", "depth_test"}) @SettingId private final BooleanValue depthTest =
+            new BooleanValue("depth_test", true);
+    @CommonSetting("render.primary_color") @SettingId private final RGBAColorValue color =
+            new RGBAColorValue("color", "#FF8ED4FF");
+    @SettingId("color_mode") private final ModeValue colorMode =
+            new ModeValue("worldParticlesColorMode", "Theme", "Static", "Rainbow", "LightRainbow", "Sky", "Fade", "DoubleColor", "Analogous", "Theme");
+    @SettingId("color_speed") private final NumberValue<Integer> colorSpeed =
+            new NumberValue<Integer>("worldParticlesColorSpeed", 18, 2, 54);
+    @SettingId("color_phase") private final NumberValue<Integer> colorPhase =
+            new NumberValue<Integer>("worldParticlesColorPhase", 0, 0, 360);
+    @SettingId("color_spread") private final NumberValue<Integer> colorSpread =
+            new NumberValue<Integer>("worldParticlesColorSpread", 90, -720, 720);
+    @SettingId("texture_gradient") private final BooleanValue textureGradient =
+            new BooleanValue("worldParticlesTextureGradient", false).visibleWhen(() -> !isBubbleMode() && !isDashMode());
+    @SettingId("texture_gradient_angle") private final NumberValue<Float> textureGradientAngle =
+            new NumberValue<Float>("worldParticlesTextureGradientAngle", 90.0f, -180.0f, 180.0f).visibleWhen(() -> !isBubbleMode() && !isDashMode() && textureGradient.get());
+    @SettingId("color2") private final RGBAColorValue color2 =
+            new RGBAColorValue("worldParticlesColor2", "#FF55FFFF").visibleWhen(() -> usesSecondaryColor() || (!isDashMode() && textureGradient.get()));
+    @SettingId private final NumberValue<Integer> maxParticles =
+            new NumberValue<Integer>("max_particles", 100, 1, 400).visibleWhen(this::isLegacyMode);
+    @SettingId private final NumberValue<Integer> spawnPerTick =
+            new NumberValue<Integer>("spawn_per_tick", 1, 1, 20).visibleWhen(this::isLegacyMode);
+    @SettingId private final NumberValue<Double> radius =
+            new NumberValue<Double>("radius", 20.0, 1.0, 64.0).visibleWhen(this::isLegacyMode);
+    @SettingId private final NumberValue<Double> height =
+            new NumberValue<Double>("height", 5.0, 0.5, 16.0).visibleWhen(this::isLegacyMode);
+    @SettingId private final NumberValue<Integer> lifeMinMs =
+            new NumberValue<Integer>("life_min_ms", 1500, 100, 10000).visibleWhen(this::isLegacyMode);
+    @SettingId private final NumberValue<Integer> lifeMaxMs =
+            new NumberValue<Integer>("life_max_ms", 4500, 100, 15000).visibleWhen(this::isLegacyMode);
+    @SettingId private final NumberValue<Double> sizeMin =
+            new NumberValue<Double>("size_min", 0.10, 0.02, 1.0).visibleWhen(this::isLegacyMode);
+    @SettingId private final NumberValue<Double> sizeMax =
+            new NumberValue<Double>("size_max", 0.30, 0.02, 1.5).visibleWhen(this::isLegacyMode);
+    @SettingId private final NumberValue<Double> lineWidth =
+            new NumberValue<Double>("line_width", 1.0, 0.5, 4.0).visibleWhen(() -> mode.get() == Mode.QUADS);
+    @SettingId("funnel_tint_mode") private final EnumValue<ColorBlendMode> funnelTintMode =
+            new EnumValue<>("funnel_tint_mode", ColorBlendMode.ORIGINAL, ColorBlendMode.values()).visibleWhen(this::isFunnelMode);
+    @SettingId("funnel_tint_sync_theme") private final BooleanValue funnelTintSyncTheme =
+            new BooleanValue("funnel_tint_sync_theme", true).visibleWhen(this::isFunnelTintControlsVisible);
+    @SettingId("funnel_tint_color") private final RGBColorValue funnelTintColor =
+            new RGBColorValue("funnel_tint_color", "#78D7FF").visibleWhen(this::isManualFunnelTintVisible);
+    @SettingId("funnel_tint_strength") private final NumberValue<Float> funnelTintStrength =
+            new NumberValue<Float>("funnel_tint_strength", 0.45f, 0.0f, 1.0f).visibleWhen(this::isFunnelTintControlsVisible);
+    @SettingId("sprite_shape") private final EnumValue<AmbientParticleField.Shape> spriteShape = new EnumValue<>("sprite_shape", AmbientParticleField.Shape.MIXED, AmbientParticleField.Shape.values()).visibleWhen(this::isSpriteMode);
+    @SettingId private final NumberValue<Integer> spriteLimit = new NumberValue<Integer>("sprite_limit", 1500, 1, 1500).visibleWhen(this::isSpriteMode);
+    @SettingId private final NumberValue<Integer> spriteCount = new NumberValue<Integer>("sprite_count", 15, 1, 60).visibleWhen(this::isSpriteMode);
+    @SettingId private final NumberValue<Float> spriteRadius = new NumberValue<Float>("sprite_radius", 50f, 10f, 50f).visibleWhen(this::isSpriteMode);
+    @SettingId private final NumberValue<Float> spriteHeight = new NumberValue<Float>("sprite_height", 30f, 0.55f, 30f).visibleWhen(this::isSpriteMode);
+    @SettingId private final NumberValue<Integer> spriteSize = new NumberValue<Integer>("sprite_size", 150, 100, 200).visibleWhen(this::isSpriteMode);
+    @SettingId("sprite_scale_alpha") private final BooleanValue spriteScaleAlpha = new BooleanValue("sprite_scale_alpha", true).visibleWhen(this::isSpriteMode);
+    @SettingId private final NumberValue<Integer> spriteFade = new NumberValue<Integer>("sprite_fade_ms", 800, 150, 1500).visibleWhen(this::isSpriteMode);
+    @SettingId private final NumberValue<Float> spriteMotion = new NumberValue<Float>("sprite_motion", 1f, 0.1f, 2f).visibleWhen(this::isSpriteMode);
+    @SettingId private final NumberValue<Float> spriteGravity = new NumberValue<Float>("sprite_gravity", 0f, -10f, 10f).visibleWhen(this::isSpriteMode);
+    @SettingId private final NumberValue<Float> spriteLateral = new NumberValue<Float>("sprite_lateral", 0f, -17.5f, 17.5f).visibleWhen(this::isSpriteMode);
+    @SettingId private final NumberValue<Float> spriteLongitudinal = new NumberValue<Float>("sprite_longitudinal", 17.5f, -17.5f, 17.5f).visibleWhen(this::isSpriteMode);
+    @SettingId("sprite_collision") private final EnumValue<AmbientParticleField.Collision> spriteCollision = new EnumValue<>("sprite_collision", AmbientParticleField.Collision.BOUNCE, AmbientParticleField.Collision.values()).visibleWhen(this::isSpriteMode);
+    @SettingId private final NumberValue<Integer> dashCount = new NumberValue<Integer>("dash_count", 70, 10, 220).visibleWhen(this::isDashMode);
+    @SettingId private final NumberValue<Integer> dashLength = new NumberValue<Integer>("dash_length", 100, 25, 300).visibleWhen(this::isDashMode);
+    @SettingId private final NumberValue<Integer> dashThickness = new NumberValue<Integer>("dash_thickness", 100, 25, 300).visibleWhen(this::isDashMode);
+    @SettingId private final NumberValue<Integer> dashSpeed = new NumberValue<Integer>("dash_speed", 100, 30, 250).visibleWhen(this::isDashMode);
+    @SettingId private final NumberValue<Float> dashRadius = new NumberValue<Float>("dash_radius", 4f, 1f, 12f).visibleWhen(this::isDashMode);
+    @SettingId private final NumberValue<Integer> dashSpread = new NumberValue<Integer>("dash_spread", 20, 0, 60).visibleWhen(this::isDashMode);
+    @SettingId private final NumberValue<Integer> dashOpacity = new NumberValue<Integer>("dash_opacity", 85, 5, 100).visibleWhen(this::isDashMode);
+    @SettingId private final NumberValue<Integer> dashGlow = new NumberValue<Integer>("dash_glow", 60, 0, 100).visibleWhen(this::isDashMode);
+    @SettingId("dash_motion_only") private final BooleanValue dashMotionOnly = new BooleanValue("dash_motion_only", true).visibleWhen(this::isDashMode);
     private final AmbientParticleField ambient = new AmbientParticleField();
     private Mode activeMode;
     private final List<Particle> particles = new ArrayList<>();

@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.config.SettingId;
 import net.minecraft.util.Mth;
 import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
@@ -24,8 +25,8 @@ import combatant.client.features.module.ModuleSubcategory;
 public class FullBright extends Module {
 
     private static final String SETTING_MIN_LIGHT = "min_light";
-    private final NumberValue<Integer> minLight =
-            num("fullBrightMinLight", SETTING_MIN_LIGHT, 15, 1, 15);
+    @SettingId(SETTING_MIN_LIGHT) private final NumberValue<Integer> minLight =
+            new NumberValue<Integer>("fullBrightMinLight", 15, 1, 15);
 
     public int getMinLight() {
         return isEnabled() ? minLight.get() : 0;

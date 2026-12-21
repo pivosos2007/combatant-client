@@ -311,6 +311,7 @@ public final class TargetHud extends DraggableHudElement {
 
     public TargetHud() {
         super("target_hud", "TargetHUD", "hud.draggable.target_hud.description", true);
+        TargetHudStatusRegistry.prepare();
     }
 
     public static void notifyHit(Entity target) {

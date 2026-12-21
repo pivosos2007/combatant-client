@@ -7,7 +7,7 @@
 
 package combatant.client.util.click;
 
-import combatant.client.config.values.FlagSetValue;
+import combatant.client.config.values.BooleanGroupValue;
 import combatant.client.config.values.NumberValue;
 
 import java.util.concurrent.ThreadLocalRandom;
@@ -19,26 +19,26 @@ import java.util.concurrent.ThreadLocalRandom;
  */
 public final class ClickHumanizer {
 
-    private final FlagSetValue<?> toggles;
+    private final BooleanGroupValue toggles;
     private final NumberValue<Integer> missRate;
     private final NumberValue<Integer> swingRate;
     private final NumberValue<Integer> pauseRate;
     private final NumberValue<Integer> pauseMin;
     private final NumberValue<Integer> pauseMax;
-    private final String toggleMiss;
-    private final String toggleMissSwing;
-    private final String togglePause;
+    private final BooleanGroupValue.Member toggleMiss;
+    private final BooleanGroupValue.Member toggleMissSwing;
+    private final BooleanGroupValue.Member togglePause;
     private int pauseTicks = 0;
 
-    public ClickHumanizer(FlagSetValue<?> toggles,
+    public ClickHumanizer(BooleanGroupValue toggles,
                           NumberValue<Integer> missRate,
                           NumberValue<Integer> swingRate,
                           NumberValue<Integer> pauseRate,
                           NumberValue<Integer> pauseMin,
                           NumberValue<Integer> pauseMax,
-                          String toggleMiss,
-                          String toggleMissSwing,
-                          String togglePause) {
+                          BooleanGroupValue.Member toggleMiss,
+                          BooleanGroupValue.Member toggleMissSwing,
+                          BooleanGroupValue.Member togglePause) {
         this.toggles = toggles;
         this.missRate = missRate;
         this.swingRate = swingRate;

@@ -6,6 +6,7 @@
  */
 
 package combatant.client.mixins;
+import combatant.client.features.module.modules.visuals.NoRender;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
@@ -61,6 +62,7 @@ import combatant.client.render.iris.IrisCompatibilityGuards;
 import combatant.client.render.iris.IrisFinalizedSceneRenderer;
 import combatant.client.render.iris.IrisRuntime;
 import combatant.client.render.iris.IrisSecondHandScene;
+import combatant.client.render.sky.SkyRenderPolicy;
 import combatant.client.util.logging.DebugLog;
 import combatant.client.util.player.inventory.InventorySwap;
 import combatant.client.util.screen.ClientScreen;
@@ -81,7 +83,9 @@ import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.state.level.PlayerRenderState;
 import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.level.material.FogType;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
@@ -363,6 +367,21 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
 
         // horizontal aspect stretch
         m.m00(m.m00() * mul);
+    }
+
+    @Inject(method = "extractCamera", at = @At("TAIL"))
+    private void combatant$restoreSubmergedSky(DeltaTracker tracker, float tickDelta, CallbackInfo ci) {
+        CameraRenderState camera = gameRenderState.levelRenderState.cameraRenderState;
+        if (!camera.entityRenderState.doesMobEffectBlockSky
+                || !(mainCamera.entity() instanceof LivingEntity living) || IrisRuntime.isModLoaded()) return;
+        ReimaginedVisual visual = Modules.get(ReimaginedVisual.class);
+        if (visual == null || !visual.isShaderSkyboxEnabled()
+                || living.level().dimensionType().skybox() != DimensionType.Skybox.OVERWORLD) return;
+
+        // Sodium 0.9.4 treats any submerged camera as blind during Camera.extractRenderState.
+        // GameRenderer assigns the actual fog type only after that extraction.
+        SkyRenderPolicy.restoreWaterSky(camera, living.hasEffect(MobEffects.BLINDNESS),
+                living.hasEffect(MobEffects.DARKNESS));
     }
 
     @Inject(method = "extractCamera", at = @At("TAIL"))
@@ -913,7 +932,7 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
         NoRender noRender = Modules.get(NoRender.class);
         CameraRenderState cameraRenderState = new CameraRenderState();
         mainCamera.extractRenderState(cameraRenderState, minecraft.getDeltaTracker());
-        if (noRender == null || !noRender.off("camera_shake")) {
+        if (noRender == null || !noRender.off(NoRender.OPTION_CAMERA_SHAKE)) {
             bobHurt(cameraRenderState, matrices);
         }
 
@@ -921,7 +940,7 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
         boolean freecamEnabled = freecam != null && freecam.isCameraActive();
         if (minecraft.options.bobView().get()
                 && !freecamEnabled
-                && (noRender == null || !noRender.off("view_bob"))) {
+                && (noRender == null || !noRender.off(NoRender.OPTION_VIEW_BOB))) {
             bobView(cameraRenderState, matrices);
         }
     }
@@ -1111,7 +1130,7 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
 @Inject(method = "bobHurt", at = @At("HEAD"), cancellable = true)
     private void combatant$disableHurtCamera(CameraRenderState cameraRenderState, PoseStack matrices, CallbackInfo ci) {
         NoRender noRender = Modules.get(NoRender.class);
-        if (noRender != null && noRender.off("camera_shake")) {
+        if (noRender != null && noRender.off(NoRender.OPTION_CAMERA_SHAKE)) {
             ci.cancel();
         }
     }
@@ -1125,7 +1144,7 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
         }
 
         NoRender noRender = Modules.get(NoRender.class);
-        if (noRender != null && noRender.off("view_bob")) {
+        if (noRender != null && noRender.off(NoRender.OPTION_VIEW_BOB)) {
             ci.cancel();
         }
     }

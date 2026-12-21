@@ -45,11 +45,20 @@ public final class SettingErrorView {
     }
 
     public static boolean hasFailure(Module module) {
-        return FailureIsolation.moduleOrSettingFailure(module) != null;
+        return failure(module) != null;
     }
 
     public static Failure failure(Module module) {
-        return FailureIsolation.moduleOrSettingFailure(module);
+        if (module == null) return null;
+        Failure direct = ErrorHandler.failure(module);
+        if (direct != null) return direct;
+        Failure model = FailureIsolation.modelSettingFailure(module);
+        if (model != null) return model;
+        for (Setting setting : ModuleSettings.get(module)) {
+            Failure settingFailure = SettingIsolation.settingFailure(setting);
+            if (settingFailure != null) return settingFailure;
+        }
+        return null;
     }
 
     public static String description(Module module) {
@@ -260,7 +269,7 @@ public final class SettingErrorView {
         if (retryAllowed) {
             if (!inside(mx, my, innerX + detailsW, by, innerW - detailsW, 22f * s)) return false;
             if (owner instanceof Module module) FailureIsolation.retryModule(module);
-            else if (owner instanceof Setting setting) FailureIsolation.retrySetting(setting);
+            else if (owner instanceof Setting setting) SettingIsolation.retrySetting(setting);
             return true;
         }
         return false;
@@ -274,9 +283,9 @@ public final class SettingErrorView {
             super("ErrorHandler");
             this.owner=owner;
             if (owner instanceof SettingOwner settingOwner) setParent(settingOwner);
-            setI18nEnabled(false,false);
+            text().setI18nEnabled(false,false);
+            text().setDisplayNameOverride(() -> FailureText.tr("card.name"));
         }
-        @Override public String getDisplayName() { return FailureText.tr("card.name"); }
         @Override public float getHeight() { return SettingErrorView.height(); }
         @Override public void render(float x,float y,float w,float mx,float my) {
             this.x=x;this.y=y;this.w=w;

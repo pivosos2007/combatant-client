@@ -7,6 +7,7 @@
 
 package combatant.client.features.command.impl;
 
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import combatant.client.events.EventHandler;
 import combatant.client.events.Events;
 import combatant.client.events.impl.PacketEvent;
@@ -38,7 +39,6 @@ import net.minecraft.util.Mth;
  */
 @CommandInfo(
         id = "rotdbg",
-        usage = "@rotdbg",
         descriptionKey = "command.rotdbg.description"
 )
 public final class RotationDebugCommand implements ClientCommand {
@@ -50,10 +50,13 @@ public final class RotationDebugCommand implements ClientCommand {
     }
 
     @Override
-    public boolean execute(CommandContext ctx) {
+    public LiteralArgumentBuilder<CommandContext> declaration(LiteralArgumentBuilder<CommandContext> root) {
+        return combatant.client.features.command.Commands.executes(root, ctx -> toggle());
+    }
+
+    private void toggle() {
         setEnabled(!enabled);
         CommandOutput.success("Rotation/packet debug log " + (enabled ? "on" : "off"));
-        return true;
     }
 
     private static void setEnabled(boolean value) {
@@ -61,7 +64,7 @@ public final class RotationDebugCommand implements ClientCommand {
         enabled = value;
         if (value) {
             LISTENER.reset();
-            Events.BUS.registerIsolated(LISTENER);
+            Events.BUS.register(LISTENER);
         } else {
             Events.BUS.unregister(LISTENER);
         }

@@ -49,6 +49,7 @@ import combatant.client.util.text.SingleLineTextInput;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 import net.minecraft.client.Minecraft;
@@ -134,6 +135,9 @@ public final class CombatantAltManagerScreen extends Screen {
     private float addPressAnim;
     private boolean microsoftMode;
     private boolean microsoftAuthPending;
+    private CompletableFuture<?> microsoftAuthRequest;
+    private CompletableFuture<?> microsoftAuthPolling;
+    private CompletableFuture<?> microsoftAuthCodeRequest;
     private String microsoftStatus = "";
     private String microsoftUserCode = "";
     private String microsoftVerificationUrl = "";
@@ -195,6 +199,21 @@ public final class CombatantAltManagerScreen extends Screen {
         menuIconRenderer = BuiltinFontCatalog.MAIN_MENU_ICONS.renderer(TextRenderer.get());
         guiIconRenderer = BuiltinFontCatalog.GUI_ICONS.renderer(menuIconRenderer);
         iconRenderer = BuiltinFontCatalog.RICH_ICONS.renderer(menuIconRenderer);
+    }
+
+    @Override
+    public void removed() {
+        CompletableFuture<?> request = microsoftAuthRequest;
+        CompletableFuture<?> polling = microsoftAuthPolling;
+        CompletableFuture<?> codeRequest = microsoftAuthCodeRequest;
+        microsoftAuthRequest = null;
+        microsoftAuthPolling = null;
+        microsoftAuthCodeRequest = null;
+        if (request != null) request.cancel(true);
+        if (polling != null) polling.cancel(true);
+        if (codeRequest != null) codeRequest.cancel(true);
+        microsoftAuthPending = false;
+        super.removed();
     }
 
     @Override
@@ -1210,18 +1229,45 @@ public final class CombatantAltManagerScreen extends Screen {
         microsoftVerificationUrl = "";
         microsoftStatus = tr("screen.combatant.alt_manager.status.requesting_code");
 
-        MicrosoftAuthService.requestDeviceCode()
-                .thenCompose(code -> {
-                    dispatchToClient(() -> showMicrosoftDeviceCode(code));
-                    return MicrosoftAuthService.loginWithDeviceCode(code);
-                })
-                .whenComplete((session, throwable) -> dispatchToClient(() -> {
-                    if (throwable != null) {
-                        finishMicrosoftAuthorization(null, throwable);
-                    } else {
-                        finishMicrosoftAuthorization(session, null);
-                    }
-                }));
+        MicrosoftAuthService auth = MicrosoftAuthService.get();
+        CompletableFuture<MicrosoftSessionResult> request = new CompletableFuture<>();
+        CompletableFuture<MicrosoftDeviceCode> codeRequest = auth.requestDeviceCode();
+        microsoftAuthRequest = request;
+        microsoftAuthCodeRequest = codeRequest;
+        codeRequest.whenComplete((code, failure) -> dispatchToClient(() -> {
+            if (microsoftAuthCodeRequest == codeRequest) {
+                microsoftAuthCodeRequest = null;
+            }
+            if (microsoftAuthRequest != request) {
+                return;
+            }
+            if (failure != null) {
+                microsoftAuthRequest = null;
+                finishMicrosoftAuthorization(null, failure);
+                return;
+            }
+            showMicrosoftDeviceCode(code);
+            CompletableFuture<MicrosoftSessionResult> polling = auth.loginWithDeviceCode(code);
+            microsoftAuthPolling = polling;
+            if (request.isCancelled()) {
+                polling.cancel(true);
+                return;
+            }
+            polling.whenComplete((session, throwable) -> dispatchToClient(() -> {
+                if (microsoftAuthPolling == polling) {
+                    microsoftAuthPolling = null;
+                }
+                if (microsoftAuthRequest != request) {
+                    return;
+                }
+                microsoftAuthRequest = null;
+                if (throwable != null) {
+                    finishMicrosoftAuthorization(null, throwable);
+                } else {
+                    finishMicrosoftAuthorization(session, null);
+                }
+            }));
+        }));
     }
 
     private void showMicrosoftDeviceCode(MicrosoftDeviceCode code) {

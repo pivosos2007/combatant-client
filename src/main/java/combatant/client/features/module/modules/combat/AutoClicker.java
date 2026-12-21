@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.combat;
+import combatant.client.config.SettingId;
 import combatant.client.config.CommonSetting;
 
 import net.minecraft.client.Minecraft;
@@ -49,13 +50,13 @@ public final class AutoClicker extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final NumberValue<Integer> minCps = num("autoClickerMinCps", "min_cps", 8, 1, 20);
-    private final NumberValue<Integer> maxCps = num("autoClickerMaxCps", "max_cps", 12, 1, 20);
-    private final BooleanValue holdToClick = bool("autoClickerHoldToClick", "hold_to_click", true);
-    @CommonSetting("combat.respect_cooldown") private final BooleanValue respectCooldown = bool("autoClickerRespectCooldown", "respect_cooldown", true);
-    private final BooleanValue entitiesOnly = bool("autoClickerEntitiesOnly", "entities_only", false);
-    private final BooleanValue weaponOnly = bool("autoClickerWeaponOnly", "weapon_only", false);
-    private final BooleanValue ignoreFriends = bool("autoClickerIgnoreFriends", "ignore_friends", true);
+    @SettingId("min_cps") private final NumberValue<Integer> minCps = new NumberValue<Integer>("autoClickerMinCps", 8, 1, 20);
+    @SettingId("max_cps") private final NumberValue<Integer> maxCps = new NumberValue<Integer>("autoClickerMaxCps", 12, 1, 20);
+    @SettingId("hold_to_click") private final BooleanValue holdToClick = new BooleanValue("autoClickerHoldToClick", true);
+    @CommonSetting("combat.respect_cooldown") @SettingId("respect_cooldown") private final BooleanValue respectCooldown = new BooleanValue("autoClickerRespectCooldown", true);
+    @SettingId("entities_only") private final BooleanValue entitiesOnly = new BooleanValue("autoClickerEntitiesOnly", false);
+    @SettingId("weapon_only") private final BooleanValue weaponOnly = new BooleanValue("autoClickerWeaponOnly", false);
+    @SettingId("ignore_friends") private final BooleanValue ignoreFriends = new BooleanValue("autoClickerIgnoreFriends", true);
 
     // Ordered at initialization to prevent constructing the scheduler with min > max.
     private final ClickScheduler clicker =

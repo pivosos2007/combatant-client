@@ -7,6 +7,11 @@
 
 package combatant.client.features.module.modules.misc;
 
+import combatant.client.config.values.BindMode;
+import combatant.client.config.values.KeyBindValue;
+import combatant.client.config.BindSetting;
+import combatant.client.config.values.ActionBind;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.PickerMode;
 import combatant.client.config.values.BooleanGroupValue;
 import java.util.List;
@@ -19,10 +24,10 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
+import combatant.client.config.SettingDef;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.ModeValue;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -45,6 +50,12 @@ import combatant.client.util.text.ChatNameUtil;
 @ModuleInfo(id = "definetarget", displayName = "DefineTarget", aliases = {"clickfriend"}, category = ModuleCategory.MISC, subcategory = ModuleSubcategory.UTILITY,
         description = "module.definetarget.description")
 public class DefineTarget extends Module {
+    private static final BooleanGroupValue.Member OPTION_FRIENDS = BooleanGroupValue.Member.of("friends", true);
+    private static final BooleanGroupValue.Member OPTION_STAFF = BooleanGroupValue.Member.of("staff", true);
+    private static final BooleanGroupValue.Member OPTION_ENEMIES = BooleanGroupValue.Member.of("enemies", false);
+    private static final BooleanGroupValue.Member OPTION_ENTITIES = BooleanGroupValue.Member.of("entities", true);
+    private static final BooleanGroupValue.Member OPTION_BEDWARS_SELF = BooleanGroupValue.Member.of("bedwars_self", true);
+    private static final BooleanGroupValue.Member OPTION_BEDWARS_ENEMY = BooleanGroupValue.Member.of("bedwars_enemy", false);
 
     private static final String SETTING_MODE = "mode";
     private static final String SETTING_BLOCK_DAMAGE_TO = "block_damage_to";
@@ -54,29 +65,22 @@ public class DefineTarget extends Module {
     private static final String SETTING_MARKED_ENTITIES = "ignored_entities";
     private static final String ACTION_TOGGLE_TARGET = "toggle_target";
     private final Minecraft mc = Minecraft.getInstance();
-    private final BooleanValue bedwarsRelations = bool("defineTargetBedwarsRelations", SETTING_BEDWARS_RELATIONS, false);
-    private final EnumValue<BedwarsColorMode> bedwarsColorMode =
-            visibleWhen(enumSetting("defineTargetBedwarsColorMode", SETTING_BEDWARS_COLOR_MODE, BedwarsColorMode.RELATION_COLORS, BedwarsColorMode.values()),
-                    bedwarsRelations::get);
-    private final ModeValue modeValue = modeSetting(
-            "defineTargetMode",
-            SETTING_MODE,
-            "friend",
-            "friend",
-            "enemy",
-            "staff"
-    );
-    private final BooleanGroupValue blockCategories = group("defineTargetBlockCategories", SETTING_BLOCK_DAMAGE_TO, List.of(BooleanGroupValue.Member.of("friends", true), BooleanGroupValue.Member.of("staff", true), BooleanGroupValue.Member.of("enemies", false), BooleanGroupValue.Member.of("entities", true)));
-    private final BooleanGroupValue bedwarsBlockCategories = visibleWhen(group("defineTargetBedwarsBlockCategories", SETTING_BLOCK_DAMAGE_TO_BEDWARS, List.of(BooleanGroupValue.Member.of("bedwars_self", true), BooleanGroupValue.Member.of("bedwars_enemy", false))), bedwarsRelations::get);
+    private final SettingDef markedEntitiesSetting =
+            setting(SettingDef.textList(SETTING_MARKED_ENTITIES,
+                    EntityFilters.get().getMarkedEntitiesValue(), PickerMode.ENTITIES));
+    @SettingId(SETTING_BEDWARS_RELATIONS) private final BooleanValue bedwarsRelations = new BooleanValue("defineTargetBedwarsRelations", false);
+    @SettingId(SETTING_BEDWARS_COLOR_MODE) private final EnumValue<BedwarsColorMode> bedwarsColorMode =
+            new EnumValue<>("defineTargetBedwarsColorMode", BedwarsColorMode.RELATION_COLORS, BedwarsColorMode.values()).visibleWhen(bedwarsRelations::get);
+    @SettingId(SETTING_MODE) private final ModeValue modeValue = new ModeValue("defineTargetMode", "friend", "friend", "enemy", "staff");
+    @SettingId(SETTING_BLOCK_DAMAGE_TO) private final BooleanGroupValue blockCategories = new BooleanGroupValue("defineTargetBlockCategories", List.of(OPTION_FRIENDS, OPTION_STAFF, OPTION_ENEMIES, OPTION_ENTITIES));
+    @SettingId(SETTING_BLOCK_DAMAGE_TO_BEDWARS) private final BooleanGroupValue bedwarsBlockCategories = new BooleanGroupValue("defineTargetBedwarsBlockCategories", List.of(OPTION_BEDWARS_SELF, OPTION_BEDWARS_ENEMY)).visibleWhen(bedwarsRelations::get);
 
     private long lastBlockToast;
 
-    private final combatant.client.config.values.ActionBind toggleTargetBind =
-            action(ACTION_TOGGLE_TARGET, "MOUSE_MIDDLE");
+    @SettingId(ACTION_TOGGLE_TARGET) @BindSetting private final combatant.client.config.values.ActionBind toggleTargetBind =
+            new ActionBind(new KeyBindValue(ACTION_TOGGLE_TARGET, "MOUSE_MIDDLE"), BindMode.PRESS);
 
     {
-        addRelationSettings();
-
         AttackEntityCallback.EVENT.register((player, world, hand, target, hitResult) -> {
             if (!isEnabled()) return InteractionResult.PASS;
             try {
@@ -85,11 +89,11 @@ public class DefineTarget extends Module {
                     CategoryType type = CategoryRules.determine(name);
 
                     boolean block = switch (type) {
-                        case FRIEND -> blockCategories.get("friends");
-                        case STAFF -> blockCategories.get("staff");
-                        case ENEMY -> blockCategories.get("enemies");
-                        case BEDWARS_SELF -> bedwarsRelations.get() && bedwarsBlockCategories.get("bedwars_self");
-                        case BEDWARS_ENEMY -> bedwarsRelations.get() && bedwarsBlockCategories.get("bedwars_enemy");
+                        case FRIEND -> blockCategories.get(OPTION_FRIENDS);
+                        case STAFF -> blockCategories.get(OPTION_STAFF);
+                        case ENEMY -> blockCategories.get(OPTION_ENEMIES);
+                        case BEDWARS_SELF -> bedwarsRelations.get() && bedwarsBlockCategories.get(OPTION_BEDWARS_SELF);
+                        case BEDWARS_ENEMY -> bedwarsRelations.get() && bedwarsBlockCategories.get(OPTION_BEDWARS_ENEMY);
                         default -> false;
                     };
 
@@ -98,7 +102,7 @@ public class DefineTarget extends Module {
                         return InteractionResult.FAIL;
                     }
                 }
-                boolean blockEntities = blockCategories.get("entities");
+                boolean blockEntities = blockCategories.get(OPTION_ENTITIES);
                 if (blockEntities) {
                     var id = BuiltInRegistries.ENTITY_TYPE.getKey(target.getType());
                     if (id != null && EntityFilters.get().isMarkedEntity(id.toString())) {
@@ -111,27 +115,6 @@ public class DefineTarget extends Module {
             } catch (RuntimeException e) {
                 FailureIsolation.reportModule(this, "attack callback", e);
                 return InteractionResult.PASS;
-            }
-        });
-    }
-
-    private void addRelationSettings() {
-        EntityFilters filters = EntityFilters.get();
-
-        settings.add(new TextListSetting(SETTING_MARKED_ENTITIES, filters.getMarkedEntitiesValue(), PickerMode.ENTITIES) {
-            @Override
-            public void applyEditorText(String rawText) {
-                super.applyEditorText(rawText);
-                filters.save();
-            }
-
-            @Override
-            public Object save() {
-                return null;
-            }
-
-            @Override
-            public void load(Object data) {
             }
         });
     }

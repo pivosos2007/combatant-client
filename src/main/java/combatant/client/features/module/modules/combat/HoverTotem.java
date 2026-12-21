@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.combat;
 
+import combatant.client.config.SettingId;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.features.module.Module;
@@ -40,11 +41,10 @@ public final class HoverTotem extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final EnumValue<Target> target = enumSetting("hoverTotemTarget", "target", Target.OFFHAND, Target.values());
-    private final NumberValue<Integer> hotbarSlot = visibleWhen(
-            num("hoverTotemHotbarSlot", "hotbar_slot", 9, 1, 9), () -> target.get() != Target.OFFHAND);
-    private final NumberValue<Integer> delay = num("hoverTotemDelay", "delay_ticks", 2, 0, 20);
-    private final BooleanValue closeAfter = bool("hoverTotemCloseAfter", "close_after", false);
+    @SettingId("target") private final EnumValue<Target> target = new EnumValue<>("hoverTotemTarget", Target.OFFHAND, Target.values());
+    @SettingId("hotbar_slot") private final NumberValue<Integer> hotbarSlot = new NumberValue<Integer>("hoverTotemHotbarSlot", 9, 1, 9).visibleWhen(() -> target.get() != Target.OFFHAND);
+    @SettingId("delay_ticks") private final NumberValue<Integer> delay = new NumberValue<Integer>("hoverTotemDelay", 2, 0, 20);
+    @SettingId("close_after") private final BooleanValue closeAfter = new BooleanValue("hoverTotemCloseAfter", false);
 
     private int hoveredIndex = -1;
     private int hoverTicks;

@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.movement;
+import combatant.client.config.SettingId;
 import java.util.List;
 import combatant.client.config.values.BooleanGroupValue;
 
@@ -58,8 +59,8 @@ import java.util.Map;
         description = "module.holesnap.description")
 public final class HoleSnap extends Module {
 
-    private static final String TYPE_BEDROCK = "bedrock";
-    private static final String TYPE_BLAST_PROOF = "blast_proof";
+    private static final BooleanGroupValue.Member TYPE_BEDROCK = BooleanGroupValue.Member.of("bedrock", true);
+    private static final BooleanGroupValue.Member TYPE_BLAST_PROOF = BooleanGroupValue.Member.of("blast_proof", true);
     private static final int RESCAN_TICKS = 4;
     private static final double ARRIVE_RADIUS = 0.12;
     private static final double SPRINT_DISTANCE = 2.5;
@@ -69,13 +70,13 @@ public final class HoleSnap extends Module {
     private final BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
     private final HoleLocator.World world = this::cellAt;
 
-    private final NumberValue<Integer> range = num("holeSnapRange", "range", 6, 1, 12);
-    private final NumberValue<Integer> maxDrop = num("holeSnapMaxDrop", "max_drop", 3, 0, 8);
-    private final NumberValue<Integer> maxRise = num("holeSnapMaxRise", "max_rise", 1, 0, 2);
-    private final BooleanGroupValue types = group("holeSnapTypes", "types", defaultTypes());
-    private final BooleanValue sprint = bool("holeSnapSprint", "sprint", true);
-    private final BooleanValue jumpObstacles = bool("holeSnapJumpObstacles", "jump_obstacles", true);
-    private final NumberValue<Integer> timeoutTicks = num("holeSnapTimeoutTicks", "timeout_ticks", 120, 20, 400);
+    @SettingId("range") private final NumberValue<Integer> range = new NumberValue<Integer>("holeSnapRange", 6, 1, 12);
+    @SettingId("max_drop") private final NumberValue<Integer> maxDrop = new NumberValue<Integer>("holeSnapMaxDrop", 3, 0, 8);
+    @SettingId("max_rise") private final NumberValue<Integer> maxRise = new NumberValue<Integer>("holeSnapMaxRise", 1, 0, 2);
+    @SettingId("types") private final BooleanGroupValue types = new BooleanGroupValue("holeSnapTypes", defaultTypes());
+    @SettingId("sprint") private final BooleanValue sprint = new BooleanValue("holeSnapSprint", true);
+    @SettingId("jump_obstacles") private final BooleanValue jumpObstacles = new BooleanValue("holeSnapJumpObstacles", true);
+    @SettingId("timeout_ticks") private final NumberValue<Integer> timeoutTicks = new NumberValue<Integer>("holeSnapTimeoutTicks", 120, 20, 400);
 
     private Hole target;
     private Vec3 targetPoint;
@@ -183,6 +184,6 @@ public final class HoleSnap extends Module {
     }
 
     private static List<BooleanGroupValue.Member> defaultTypes() {
-        return List.of(BooleanGroupValue.Member.of(TYPE_BEDROCK, true), BooleanGroupValue.Member.of(TYPE_BLAST_PROOF, true));
+        return List.of(TYPE_BEDROCK, TYPE_BLAST_PROOF);
     }
 }

@@ -13,6 +13,7 @@
 
 package combatant.client.features.module.modules.movement;
 
+import combatant.client.config.SettingId;
 import combatant.client.util.screen.ClientScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
@@ -36,8 +37,8 @@ import combatant.client.features.module.modules.visuals.Freecam;
         description = "module.airjump.description")
 public class AirJump extends Module {
 
-    private final EnumValue<Mode> mode =
-            enumMode("mode", Mode.NORMAL, Mode.values());
+    @SettingId private final EnumValue<Mode> mode =
+            new EnumValue<>("mode", Mode.NORMAL, Mode.values());
     private int level;
     private boolean maintainLevelReady;
 

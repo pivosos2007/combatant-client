@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.movement;
 
+import combatant.client.config.SettingId;
 import combatant.client.config.values.EnumValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.MovementInputEvent;
@@ -30,7 +31,7 @@ import net.minecraft.world.entity.player.Input;
         description = "module.autosneak.description")
 public final class AutoSneak extends Module {
     private final Minecraft mc = Minecraft.getInstance();
-    private final EnumValue<Mode> mode = enumSetting("autoSneakMode", "mode", Mode.INPUT, Mode.values());
+    @SettingId("mode") private final EnumValue<Mode> mode = new EnumValue<>("autoSneakMode", Mode.INPUT, Mode.values());
 
     @EventHandler
     private void onMovementInput(MovementInputEvent event) {

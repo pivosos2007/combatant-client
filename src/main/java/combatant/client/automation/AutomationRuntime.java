@@ -13,7 +13,7 @@ import combatant.client.events.impl.MovementInputEvent;
 import combatant.client.events.impl.RotationUpdateEvent;
 import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.features.module.Module;
-import combatant.client.features.module.ModuleManager;
+import combatant.client.features.module.ModuleStateEvents;
 import combatant.client.runtime.RuntimeShutdownContext;
 import combatant.client.runtime.RuntimeShutdownParticipant;
 import combatant.client.util.logging.DebugLog;
@@ -46,6 +46,7 @@ public final class AutomationRuntime {
     private LocalPlayer lastPlayer;
     private long tick;
     private double pendingMouseTurn;
+    private AutoCloseable stateListener;
 
     private AutomationRuntime() {
         coordinator.setProbe(new LegacyResourceProbe());
@@ -55,7 +56,8 @@ public final class AutomationRuntime {
 
     /** Hooks module disable and runtime shutdown. Call once during client init. */
     public void install() {
-        ModuleManager.addListener((module, enabled) -> {
+        if (stateListener != null) return;
+        stateListener = ModuleStateEvents.addListener((module, enabled) -> {
             if (!enabled) cancelModuleTasks(module);
         });
     }
@@ -70,6 +72,14 @@ public final class AutomationRuntime {
             @Override
             public void shutdown(RuntimeShutdownContext context) {
                 cancelAll("runtime shutdown");
+                if (!context.jarReplacement()) return;
+                AutoCloseable listener = stateListener;
+                stateListener = null;
+                if (listener == null) return;
+                try {
+                    listener.close();
+                } catch (Exception ignored) {
+                }
             }
         };
     }

@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.misc;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanGroupValue;
 
 import combatant.client.config.values.BooleanValue;
@@ -50,6 +51,12 @@ import java.util.UUID;
         subcategory = ModuleSubcategory.UTILITY,
         description = "module.visualrange.description")
 public final class VisualRange extends Module {
+    private static final BooleanGroupValue.Member OPTION_ENTER = BooleanGroupValue.Member.of("enter", true);
+    private static final BooleanGroupValue.Member OPTION_LEAVE = BooleanGroupValue.Member.of("leave", true);
+    private static final BooleanGroupValue.Member OPTION_FRIENDS = BooleanGroupValue.Member.of("friends", false);
+    private static final BooleanGroupValue.Member OPTION_ENEMIES = BooleanGroupValue.Member.of("enemies", true);
+    private static final BooleanGroupValue.Member OPTION_STAFF = BooleanGroupValue.Member.of("staff", true);
+    private static final BooleanGroupValue.Member OPTION_OTHERS = BooleanGroupValue.Member.of("others", true);
 
     private static final long REMOTE_SOURCE_MAX_AGE_MS = 10_000L;
     private static final long PREWARN_FORGET_MS = 30_000L;
@@ -57,16 +64,16 @@ public final class VisualRange extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final BooleanGroupValue events = group("visualRangeEvents", "events", List.of(BooleanGroupValue.Member.of("enter", true), BooleanGroupValue.Member.of("leave", true)));
-    private final BooleanGroupValue targets = group("visualRangeTargets", "targets", List.of(BooleanGroupValue.Member.of("friends", false), BooleanGroupValue.Member.of("enemies", true), BooleanGroupValue.Member.of("staff", true), BooleanGroupValue.Member.of("others", true)));
-    private final BooleanValue mapPreWarning = bool("visualRangeMapPreWarning", "map_pre_warning", true);
-    private final NumberValue<Double> mapWarningDistance = num("visualRangeMapWarningDistance", "map_warning_distance", 192.0D, 32.0D, 2048.0D);
-    private final NumberValue<Double> preVisualLead = num("visualRangePreVisualLead", "pre_visual_lead", 32.0D, 0.0D, 256.0D);
-    private final NumberValue<Double> minimumMapConfidence = num("visualRangeMinimumMapConfidence", "minimum_map_confidence", 0.35D, 0.0D, 1.0D);
-    private final BooleanValue showCoords = bool("visualRangeShowCoords", "show_coords", true);
-    private final BooleanValue warningSound = bool("visualRangeWarningSound", "warning_sound", false);
-    private final NumberValue<Double> minimumDistance = num("visualRangeMinimumDistance", "minimum_distance", 0.0D, 0.0D, 256.0D);
-    private final NumberValue<Integer> cooldownSeconds = num("visualRangeCooldownSeconds", "cooldown_seconds", 2, 0, 30);
+    @SettingId("events") private final BooleanGroupValue events = new BooleanGroupValue("visualRangeEvents", List.of(OPTION_ENTER, OPTION_LEAVE));
+    @SettingId("targets") private final BooleanGroupValue targets = new BooleanGroupValue("visualRangeTargets", List.of(OPTION_FRIENDS, OPTION_ENEMIES, OPTION_STAFF, OPTION_OTHERS));
+    @SettingId("map_pre_warning") private final BooleanValue mapPreWarning = new BooleanValue("visualRangeMapPreWarning", true);
+    @SettingId("map_warning_distance") private final NumberValue<Double> mapWarningDistance = new NumberValue<Double>("visualRangeMapWarningDistance", 192.0D, 32.0D, 2048.0D);
+    @SettingId("pre_visual_lead") private final NumberValue<Double> preVisualLead = new NumberValue<Double>("visualRangePreVisualLead", 32.0D, 0.0D, 256.0D);
+    @SettingId("minimum_map_confidence") private final NumberValue<Double> minimumMapConfidence = new NumberValue<Double>("visualRangeMinimumMapConfidence", 0.35D, 0.0D, 1.0D);
+    @SettingId("show_coords") private final BooleanValue showCoords = new BooleanValue("visualRangeShowCoords", true);
+    @SettingId("warning_sound") private final BooleanValue warningSound = new BooleanValue("visualRangeWarningSound", false);
+    @SettingId("minimum_distance") private final NumberValue<Double> minimumDistance = new NumberValue<Double>("visualRangeMinimumDistance", 0.0D, 0.0D, 256.0D);
+    @SettingId("cooldown_seconds") private final NumberValue<Integer> cooldownSeconds = new NumberValue<Integer>("visualRangeCooldownSeconds", 2, 0, 30);
 
     private final Map<UUID, TrackedPlayer> known = new HashMap<>();
     private final Map<UUID, Long> lastAlertAt = new HashMap<>();
@@ -115,13 +122,13 @@ public final class VisualRange extends Module {
                     player.getBlockX(), player.getBlockY(), player.getBlockZ()
             );
 
-            if (seeded && !known.containsKey(id) && events.get("enter") && canAlert(id)) {
+            if (seeded && !known.containsKey(id) && events.get(OPTION_ENTER) && canAlert(id)) {
                 notifyEnter(id, tracked);
             }
             known.put(id, tracked);
         }
 
-        if (seeded && events.get("leave")) {
+        if (seeded && events.get(OPTION_LEAVE)) {
             for (Map.Entry<UUID, TrackedPlayer> entry : known.entrySet()) {
                 if (!current.contains(entry.getKey()) && canAlert(entry.getKey())) {
                     notifyLeave(entry.getKey(), entry.getValue());
@@ -247,10 +254,10 @@ public final class VisualRange extends Module {
         if (playerName == null || playerName.isBlank()) return false;
         CategoryType type = CategoryRules.determine(playerName);
         return switch (type) {
-            case FRIEND, BEDWARS_SELF -> targets.get("friends");
-            case ENEMY, BEDWARS_ENEMY -> targets.get("enemies");
-            case STAFF -> targets.get("staff");
-            case DEFAULT -> targets.get("others");
+            case FRIEND, BEDWARS_SELF -> targets.get(OPTION_FRIENDS);
+            case ENEMY, BEDWARS_ENEMY -> targets.get(OPTION_ENEMIES);
+            case STAFF -> targets.get(OPTION_STAFF);
+            case DEFAULT -> targets.get(OPTION_OTHERS);
         };
     }
 

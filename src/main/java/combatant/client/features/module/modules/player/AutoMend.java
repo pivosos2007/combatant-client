@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.player;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanGroupValue;
 import java.util.List;
 
@@ -54,19 +55,19 @@ import java.util.function.Predicate;
         description = "module.automend.description")
 public final class AutoMend extends Module {
     private static final int ROTATION_PRIORITY = 45;
-    private static final String TARGET_ARMOR = "armor";
-    private static final String TARGET_MAIN_HAND = "main_hand";
-    private static final String TARGET_OFF_HAND = "off_hand";
+    private static final BooleanGroupValue.Member TARGET_ARMOR = BooleanGroupValue.Member.of("armor", true);
+    private static final BooleanGroupValue.Member TARGET_MAIN_HAND = BooleanGroupValue.Member.of("main_hand", true);
+    private static final BooleanGroupValue.Member TARGET_OFF_HAND = BooleanGroupValue.Member.of("off_hand", true);
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final BooleanGroupValue targets = group("autoMendTargets", "targets", defaultTargets());
-    private final NumberValue<Float> repairBelow =
-            num("autoMendRepairBelow", "repair_below", 85.0F, 5.0F, 99.0F);
-    private final EnumValue<Mode> mode =
-            enumSetting("autoMendMode", "mode", Mode.NORMAL, Mode.values());
-    private final NumberValue<Integer> cooldownTicks =
-            num("autoMendCooldownTicks", "cooldown_ticks", 1, 0, 20);
+    @SettingId("targets") private final BooleanGroupValue targets = new BooleanGroupValue("autoMendTargets", defaultTargets());
+    @SettingId("repair_below") private final NumberValue<Float> repairBelow =
+            new NumberValue<Float>("autoMendRepairBelow", 85.0F, 5.0F, 99.0F);
+    @SettingId("mode") private final EnumValue<Mode> mode =
+            new EnumValue<>("autoMendMode", Mode.NORMAL, Mode.values());
+    @SettingId("cooldown_ticks") private final NumberValue<Integer> cooldownTicks =
+            new NumberValue<Integer>("autoMendCooldownTicks", 1, 0, 20);
 
     private int cooldown;
     private boolean pendingRotation;
@@ -194,7 +195,7 @@ public final class AutoMend extends Module {
     }
 
     private static List<BooleanGroupValue.Member> defaultTargets() {
-        return List.of(BooleanGroupValue.Member.of(TARGET_ARMOR, true), BooleanGroupValue.Member.of(TARGET_MAIN_HAND, true), BooleanGroupValue.Member.of(TARGET_OFF_HAND, true));
+        return List.of(TARGET_ARMOR, TARGET_MAIN_HAND, TARGET_OFF_HAND);
     }
 
     public enum Mode implements EnumValue.IdProvider {

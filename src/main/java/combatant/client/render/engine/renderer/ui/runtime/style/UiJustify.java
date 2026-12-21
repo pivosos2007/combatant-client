@@ -13,15 +13,19 @@ public enum UiJustify {
     START,
     CENTER,
     END,
-    BETWEEN;
+    BETWEEN,
+    AROUND,
+    EVENLY;
 
     public static UiJustify parse(String raw, UiJustify fallback) {
         if (raw == null || raw.isBlank()) return fallback;
         return switch (raw.trim().replace('-', '_').toUpperCase(Locale.ROOT)) {
-            case "START", "LEFT", "TOP" -> START;
+            case "START", "LEFT", "TOP", "FLEX_START" -> START;
             case "CENTER", "MIDDLE" -> CENTER;
-            case "END", "RIGHT", "BOTTOM" -> END;
+            case "END", "RIGHT", "BOTTOM", "FLEX_END" -> END;
             case "BETWEEN", "SPACE_BETWEEN" -> BETWEEN;
+            case "AROUND", "SPACE_AROUND" -> AROUND;
+            case "EVENLY", "SPACE_EVENLY" -> EVENLY;
             default -> fallback;
         };
     }

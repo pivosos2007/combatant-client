@@ -634,7 +634,7 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
     @Inject(method = "tick", at = @At("HEAD"))
     private void detectPearlImpact(CallbackInfo ci) {
         NoPush noPush = Modules.get(NoPush.class);
-        if (noPush == null || !noPush.off("pearl_phase"))
+        if (noPush == null || !noPush.pearlPhaseEnabled())
             return;
 
         LocalPlayer p = (LocalPlayer) (Object) this;
@@ -656,7 +656,7 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
     @Inject(method = "sendPosition", at = @At("HEAD"))
     private void sendSpoofAfterPearl(CallbackInfo ci) {
         NoPush noPush = Modules.get(NoPush.class);
-        if (noPush == null || !noPush.off("pearl_phase"))
+        if (noPush == null || !noPush.pearlPhaseEnabled())
             return;
 
         if (!pendingSpoof) return;

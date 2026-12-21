@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.combat;
 
+import combatant.client.config.SettingId;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
@@ -40,8 +41,8 @@ public final class RightClickShield extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final EnumValue<WeaponType> weaponType = enumSetting("rightClickShieldWeapon", "weapon_type", WeaponType.BOTH, WeaponType.values());
-    private final NumberValue<Integer> delayMs = num("rightClickShieldDelay", "delay_ms", 0, 0, 200);
+    @SettingId("weapon_type") private final EnumValue<WeaponType> weaponType = new EnumValue<>("rightClickShieldWeapon", WeaponType.BOTH, WeaponType.values());
+    @SettingId("delay_ms") private final NumberValue<Integer> delayMs = new NumberValue<Integer>("rightClickShieldDelay", 0, 0, 200);
 
     private LocalPlayer owner;
     private int previousSlot = -1;

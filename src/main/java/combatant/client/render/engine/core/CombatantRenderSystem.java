@@ -10,8 +10,6 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.asset.model.gpu.ModelGpuResidencyManager;
 import combatant.client.render.engine.asset.model.gpu.ModelGpuResidencyStats;
-import combatant.client.render.engine.compat.immediatelyfast.ImmediatelyFastRuntime;
-import combatant.client.render.engine.compat.immediatelyfast.ImmediatelyFastRuntimeSnapshot;
 import combatant.client.render.engine.core.policy.LightPolicy;
 import combatant.client.render.engine.core.policy.VanillaWorldFogProvider;
 import combatant.client.render.engine.depth.EntityDepthLayer;
@@ -325,6 +323,7 @@ public enum CombatantRenderSystem {
             activeRhi.beginFrame(frameId);
             UNIFORMS.beginFrame(frameId);
             TextRenderSystem.beginFrame();
+            UI.frameCost().beginFrame(frameId);
             sodiumFrame = SODIUM.beginFrame();
             frameOpen = true;
             submissionEnded = false;
@@ -446,10 +445,6 @@ public enum CombatantRenderSystem {
 
     public static IrisRuntimeSnapshot irisSnapshot() {
         return IrisRuntime.snapshot();
-    }
-
-    public static ImmediatelyFastRuntimeSnapshot immediatelyFastSnapshot() {
-        return ImmediatelyFastRuntime.snapshot();
     }
 
     public static UniformAllocatorStatsSnapshot uniformStatsSnapshot() {

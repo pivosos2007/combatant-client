@@ -7,13 +7,24 @@
 
 package combatant.client.util.world;
 
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class ExplosionDamageUtilTest {
     @Test
+    void predictionUsesFeetForCrouchingAndSwimming() {
+        for (double height : new double[]{0.6, 1.5, 1.8}) {
+            AABB box = new AABB(1.7, 64.0, -3.3, 2.3, 64.0 + height, -2.7);
+            assertEquals(new Vec3(2.0, 64.0, -3.0), ExplosionDamageUtil.predictedFeet(box));
+        }
+    }
+
+    @Test
     void rawDamageMatchesVanillaFormula() {
+        assertEquals(1.0f, ExplosionDamageUtil.rawDamage(0.0, 12.0));
         assertEquals(85.0f, ExplosionDamageUtil.rawDamage(1.0, 12.0), 0.0001f);
         assertEquals(32.5f, ExplosionDamageUtil.rawDamage(0.5, 12.0), 0.0001f);
     }
@@ -22,7 +33,7 @@ class ExplosionDamageUtilTest {
     void rawDamageRejectsInvalidAndOverflowingInputs() {
         assertEquals(0.0f, ExplosionDamageUtil.rawDamage(Double.NaN, 12.0));
         assertEquals(0.0f, ExplosionDamageUtil.rawDamage(1.0, Double.NaN));
-        assertEquals(0.0f, ExplosionDamageUtil.rawDamage(0.0, 12.0));
+        assertEquals(0.0f, ExplosionDamageUtil.rawDamage(1.0, Float.MAX_VALUE));
         assertEquals(0.0f, ExplosionDamageUtil.rawDamage(1.0, 0.0));
         assertEquals(0.0f, ExplosionDamageUtil.rawDamage(-1.0, 12.0));
         assertEquals(0.0f, ExplosionDamageUtil.rawDamage(Double.MAX_VALUE, 12.0));

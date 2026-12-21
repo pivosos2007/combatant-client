@@ -13,6 +13,7 @@ import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.ViewportContext;
 import combatant.client.render.engine.renderer.ui.batch.UiBatchDescriptors;
 import combatant.client.render.engine.renderer.ui.clip.UiClipRecords;
+import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
 import combatant.client.render.engine.renderer.ui.draw.impl.UiGradientRecords;
 import combatant.client.render.engine.renderer.ui.draw.impl.UiShaderMaterialRecords;
 import combatant.client.render.engine.renderer.ui.effect.UiEffectRecords;
@@ -31,8 +32,10 @@ import combatant.client.render.engine.uniform.impl.UiClipUniforms;
 import combatant.client.util.logging.DebugLog;
 import combatant.client.util.resources.RenderResourceReadiness;
 import net.minecraft.resources.Identifier;
+import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 
 /** Shared table-backed paint/material admission and submission, in the actual presentation frame. */
 final class UiNativeTablePaint {
@@ -152,13 +155,30 @@ final class UiNativeTablePaint {
     static void appendRequired(CombatantRhi rhi, DrawBatch batch, GpuTextureView color, GpuTextureView replay,
                                GlobalScissorState.Snapshot scissor, List<RhiGraphicsCommand> primary,
                                List<RhiGraphicsCommand> replays, GpuTextureView scene, GpuSampler sceneSampler) {
+        UiClipDecision.Decision decision = UiClipDecision.choose(batch.clipSnapshot, batch.scissorSnapshot,
+                scissor, UiNativeClip.compatibleViewport());
+        appendRequired(rhi, batch, color, replay, scissor, primary, replays, scene, sceneSampler, decision);
+    }
+
+    static void appendRequired(CombatantRhi rhi, DrawBatch batch, GpuTextureView color, GpuTextureView replay,
+                               GlobalScissorState.Snapshot scissor, List<RhiGraphicsCommand> primary,
+                               List<RhiGraphicsCommand> replays, GpuTextureView scene, GpuSampler sceneSampler,
+                               UiClipDecision.Decision decision) {
+        if (decision == null) {
+            decision = UiClipDecision.choose(batch.clipSnapshot, batch.scissorSnapshot, scissor,
+                    UiNativeClip.compatibleViewport());
+        }
+        if (decision.empty()) return;
         if (batch.shaderMaterial != null && !RenderResourceReadiness.isReady())
             throw unsupported("shader material resources not published");
         if (batch.shaderMaterial != null && !batch.shaderMaterial.texturesBound())
             throw unsupported("unbound material texture request");
         ViewportContext viewport = UiNativeClip.compatibleViewport();
+        UiClipSnapshot effectiveClip = decision.exactAnalytic() ? batch.clipSnapshot : UiClipSnapshot.NONE;
+        GlobalScissorState.Snapshot effectiveScissor = decision.scissorOnly() ? decision.scissor() : scissor;
         if (batch.type != UiBatchDescriptors.PRIMITIVE || !batch.hasTablePaint()
-                || viewport == null || !UiPassCompiler.matchesScissor(batch.scissorSnapshot, scissor)
+                || viewport == null
+                || (decision.exactAnalytic() && !UiPassCompiler.matchesScissor(batch.scissorSnapshot, scissor))
                 || !UiNativeClip.compatibleTarget(color, viewport, null)
                 || (replay != null && !UiNativeClip.compatibleTarget(replay, viewport, null))
                 || !batch.mesh.isCompatibleWith(UiNativeClip.Family.PRIMITIVE.base)
@@ -175,7 +195,7 @@ final class UiNativeTablePaint {
         } else if (scene != null || sceneSampler != null) {
             throw unsupported("unexpected scene binding");
         }
-        var admitted = admitTables(rhi, batch);
+        var admitted = admitTables(rhi, batch, effectiveClip);
         if (admitted == null) throw unsupported("no compatible native paint/clip/response pipeline or table capacity");
         var paintTable = admitted.paintTable();
         UIBatchUniforms.update(viewport.framebufferWidth(), viewport.framebufferHeight());
@@ -204,29 +224,68 @@ final class UiNativeTablePaint {
         }
         if (batch.shaderMaterial == null || batch.shaderMaterial.textures().isEmpty()) {
             if (!UiNativeClip.appendPair(rhi, batch.mesh, color, replay, admitted.pipeline(),
-                    sceneBinding == null ? List.of() : List.of(sceneBinding), commandUniforms, commandTables, scissor, null, " [UI underlay]", primary, replays))
+                    sceneBinding == null ? List.of() : List.of(sceneBinding), commandUniforms, commandTables, effectiveScissor, null, " [UI underlay]", primary, replays))
                 throw unsupported("target alias or table binding admission failed");
             return;
         }
-        try (var textures = new UiNativeMaterialTextures(rhi)) {
-            if (!textures.acquire(batch.shaderMaterial.textures(), color, replay)) {
+        final SampledTextureBinding materialScene = sceneBinding;
+        final List<NativeUniformBinding> publishedUniforms = commandUniforms;
+        final List<ReadOnlyTableBinding> publishedTables = commandTables;
+        appendTexturedMaterial(rhi, batch.shaderMaterial, color, replay, bindings -> {
+            var combined = bindings;
+            if (materialScene != null) {
+                var all = new ArrayList<>(bindings);
+                all.add(materialScene);
+                combined = List.copyOf(all);
+            }
+            return UiNativeClip.appendPair(rhi, batch.mesh, color, replay, admitted.pipeline(), combined,
+                    publishedUniforms, publishedTables, effectiveScissor, null, " [UI underlay]", primary, replays);
+        });
+    }
+
+    @FunctionalInterface
+    interface MaterialTexturePublisher {
+        boolean publish(List<SampledTextureBinding> bindings);
+    }
+
+    static void appendTexturedMaterial(CombatantRhi rhi, UiShaderMaterialSpec material,
+                                        GpuTextureView color, GpuTextureView replay,
+                                        MaterialTexturePublisher publisher) {
+        appendTexturedMaterial(rhi, material, color, replay, null, null, publisher);
+    }
+
+    static void appendTexturedMaterial(CombatantRhi rhi, UiShaderMaterialSpec material,
+                                       GpuTextureView color, GpuTextureView replay,
+                                       @Nullable BooleanSupplier recordingAuthority,
+                                       MaterialTexturePublisher publisher) {
+        appendTexturedMaterial(rhi, material, color, replay, recordingAuthority, null, publisher);
+    }
+
+    /** Shared acquisition/currency/publication sequence; authority and pre-transfer hooks are test seams. */
+    static void appendTexturedMaterial(CombatantRhi rhi, UiShaderMaterialSpec material,
+                                       GpuTextureView color, GpuTextureView replay,
+                                       @Nullable BooleanSupplier recordingAuthority,
+                                       @Nullable Runnable afterAcquire,
+                                       MaterialTexturePublisher publisher) {
+        try (var textures = new UiNativeMaterialTextures(rhi, recordingAuthority)) {
+            if (!textures.acquire(material.textures(), color, replay)) {
                 // A provider can retire or revise an input between recording and presentation.
                 // No GPU command has been published; the acquired prefix is released by close().
-                DebugLog.warnOnce("ui.material.texture.presentation-unavailable." + batch.shaderMaterial.shader(),
+                DebugLog.warnOnce("ui.material.texture.presentation-unavailable." + material.shader(),
                         "[UI] Material {} not drawn: texture unavailable, stale or incompatible at presentation",
-                        batch.shaderMaterial.shader());
+                        material.shader());
                 return;
             }
+            if (afterAcquire != null) afterAcquire.run();
             List<SampledTextureBinding> bindings = textures.bindings();
-            if (sceneBinding != null) {
-                var combined = new ArrayList<>(bindings);
-                combined.add(sceneBinding);
-                bindings = List.copyOf(combined);
-            }
             // Transfer before command publication, including a failure after mesh upload.
-            textures.transfer();
-            if (!UiNativeClip.appendPair(rhi, batch.mesh, color, replay, admitted.pipeline(), bindings,
-                    commandUniforms, commandTables, scissor, null, " [UI underlay]", primary, replays))
+            if (!textures.transfer()) {
+                DebugLog.warnOnce("ui.material.texture.presentation-revoked." + material.shader(),
+                        "[UI] Material {} not drawn: texture authority changed before submission",
+                        material.shader());
+                return;
+            }
+            if (!publisher.publish(bindings))
                 throw unsupported("target alias or material texture binding admission failed");
         }
     }
@@ -259,17 +318,17 @@ final class UiNativeTablePaint {
 
     /** Enumerate the finite transport combinations, preferring the greatest number of storage
      * tables. A sampled fallback must fit the actual range, not just the binding count. */
-    private static Admission admitTables(CombatantRhi rhi, DrawBatch batch) {
+    private static Admission admitTables(CombatantRhi rhi, DrawBatch batch, UiClipSnapshot effectiveClip) {
         var backend = rhi.advancedShaders();
         var limits = backend.readOnlyTableLimits();
         boolean combined = batch.gradientStops != null && batch.shaderMaterial != null;
-        boolean clipped = batch.clipSnapshot.usesAnalyticPipeline();
+        boolean clipped = effectiveClip != null && effectiveClip.usesAnalyticPipeline();
         boolean effects = batch.effectChain.active();
         int active = PAINT_BIT | (combined ? MATERIAL_BIT : 0) | (clipped ? CLIP_BIT : 0) | (effects ? RESPONSE_BIT : 0);
         int[] bytes = {
             batch.gradientStops != null ? UiGradientRecords.byteSize(batch.gradientStops) : UiShaderMaterialRecords.byteSize(batch.shaderMaterial),
             combined ? UiShaderMaterialRecords.byteSize(batch.shaderMaterial) : 0,
-            clipped ? UiClipRecords.byteSize(batch.clipSnapshot.primitives()) : 0,
+            clipped ? UiClipRecords.byteSize(effectiveClip.primitives()) : 0,
             effects ? UiEffectRecords.byteSize(batch.effectChain) : 0
         };
         int possible = 0, required = 0;
@@ -294,7 +353,7 @@ final class UiNativeTablePaint {
                                 ? UiGradientRecords.upload(rhi, batch.gradientStops, preference(mask, PAINT_BIT))
                                 : UiShaderMaterialRecords.upload(rhi, batch.shaderMaterial, preference(mask, PAINT_BIT));
                         var material = combined ? UiShaderMaterialRecords.upload(rhi, batch.shaderMaterial, preference(mask, MATERIAL_BIT)) : null;
-                        var clip = clipped ? UiClipRecords.uploadCached(rhi, preference(mask, CLIP_BIT), batch.clipSnapshot) : null;
+                        var clip = clipped ? UiClipRecords.uploadCached(rhi, preference(mask, CLIP_BIT), effectiveClip) : null;
                         var response = effects ? UiEffectRecords.upload(rhi, batch.effectChain, preference(mask, RESPONSE_BIT)) : null;
                         int actual = (storage(paint) ? PAINT_BIT : 0) | (storage(material) ? MATERIAL_BIT : 0)
                                 | (storage(clip) ? CLIP_BIT : 0) | (storage(response) ? RESPONSE_BIT : 0);
@@ -361,7 +420,9 @@ final class UiNativeTablePaint {
         if (batch.shaderMaterial != null && batch.shaderMaterial.sampledInputCount() != 0) {
             if (!supportsSampledCombination(rhi.advancedShaders(), descriptor.resources())) return null;
         }
-        return rhi.resources().nativeMeshPipelines().acquire(rhi.advancedShaders(), descriptor);
+        var pipeline = rhi.resources().nativeMeshPipelines().acquire(rhi.advancedShaders(), descriptor);
+        if (pipeline != null) CombatantRenderSystem.ui().frameCost().recordNativeClipDescriptor(descriptor);
+        return pipeline;
     }
 
     static boolean supportsSampledCombination(AdvancedShaderBackend backend, ShaderResourceLayout layout) {

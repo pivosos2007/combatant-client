@@ -5,6 +5,7 @@
  * Licensed under the GNU General Public License v3.0.
  */
 package combatant.client.render.engine.renderer.ui.runtime.script;
+import combatant.client.config.values.OptionGroupTestSupport;
 
 import combatant.client.config.values.BooleanGroupValue;
 import combatant.client.config.values.BooleanValue;
@@ -257,9 +258,9 @@ class UiScriptMountedKitCatalogTest {
                 });
                 a = member(first, 1, 0);
                 activate(first, a, OPTION_ACTION, groupReplies);
-                assertEquals(Map.of("a", true, "b", true, "c", false), group.getAll());
+                assertEquals(Map.of("a", true, "b", true, "c", false), OptionGroupTestSupport.selectedMap(group));
                 assertEquals(1L, group.revision());
-                assertEquals(Map.of("a", true, "b", false, "c", false), otherGroup.getAll());
+                assertEquals(Map.of("a", true, "b", false, "c", false), OptionGroupTestSupport.selectedMap(otherGroup));
                 assertEquals(0L, otherGroup.revision());
                 await(() -> {
                     var next = bake(cached, handle, "kit-first", text);

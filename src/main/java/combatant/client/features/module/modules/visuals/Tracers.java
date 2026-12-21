@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.config.SettingId;
 import combatant.client.render.engine.hud.HudRenderContributions;
 import combatant.client.render.engine.hud.HudPlacement;
 import combatant.client.render.engine.hud.HudAnchor;
@@ -81,26 +82,23 @@ public class Tracers extends Module implements WorldRenderContributions.Contribu
     private static int[] arrowArgb = new int[64];
     private static int arrowCount;
     private final Minecraft mc = Minecraft.getInstance();
-    private final BooleanValue traceFriendsValue = bool("tracersTraceFriends", SETTING_TRACE_FRIENDS, false);
-    private final ModeValue tracersMode =
-            modeSetting("tracersMode", SETTING_MODE, "Lines", "Lines", "Arrows");
-    private final BooleanValue moveRadiusBonusValue =
-            visibleWhen(bool("tracersMoveRadiusBonus", SETTING_MOVE_RADIUS_BONUS, false), this::isArrowsMode);
-    private final ModeValue arrowTexture =
-            visibleWhen(modeSetting("tracersArrowTexture", SETTING_ARROW_TEXTURE, "Arrow", "Arrow", "Arrow2", "Arrow3", "Arrow4"),
-                    this::isArrowsMode);
-    private final NumberValue<Float> arrowRadius =
-            visibleWhen(num("tracersArrowRadius", SETTING_ARROW_RADIUS, BASE_RADIUS, 20.0f, 140.0f), this::isArrowsMode);
-    private final NumberValue<Float> arrowSize =
-            visibleWhen(num("tracersArrowSize", SETTING_ARROW_SIZE, 1.0f, 0.5f, 2.0f), this::isArrowsMode);
-    private final BooleanValue arrowDistanceColor =
-            visibleWhen(bool("tracersArrowDistanceColor", "arrow_distance_color", false), this::isArrowsMode);
-    private final RGBAColorValue arrowNearColor =
-            visibleWhen(color("tracersArrowNearColor", "arrow_near_color", "#FFFF3B30"),
-                    () -> isArrowsMode() && arrowDistanceColor.get());
-    private final RGBAColorValue arrowFarColor =
-            visibleWhen(color("tracersArrowFarColor", "arrow_far_color", "#FF34C759"),
-                    () -> isArrowsMode() && arrowDistanceColor.get());
+    @SettingId(SETTING_TRACE_FRIENDS) private final BooleanValue traceFriendsValue = new BooleanValue("tracersTraceFriends", false);
+    @SettingId(SETTING_MODE) private final ModeValue tracersMode =
+            new ModeValue("tracersMode", "Lines", "Lines", "Arrows");
+    @SettingId(SETTING_MOVE_RADIUS_BONUS) private final BooleanValue moveRadiusBonusValue =
+            new BooleanValue("tracersMoveRadiusBonus", false).visibleWhen(this::isArrowsMode);
+    @SettingId(SETTING_ARROW_TEXTURE) private final ModeValue arrowTexture =
+            new ModeValue("tracersArrowTexture", "Arrow", "Arrow", "Arrow2", "Arrow3", "Arrow4").visibleWhen(this::isArrowsMode);
+    @SettingId(SETTING_ARROW_RADIUS) private final NumberValue<Float> arrowRadius =
+            new NumberValue<Float>("tracersArrowRadius", BASE_RADIUS, 20.0f, 140.0f).visibleWhen(this::isArrowsMode);
+    @SettingId(SETTING_ARROW_SIZE) private final NumberValue<Float> arrowSize =
+            new NumberValue<Float>("tracersArrowSize", 1.0f, 0.5f, 2.0f).visibleWhen(this::isArrowsMode);
+    @SettingId("arrow_distance_color") private final BooleanValue arrowDistanceColor =
+            new BooleanValue("tracersArrowDistanceColor", false).visibleWhen(this::isArrowsMode);
+    @SettingId("arrow_near_color") private final RGBAColorValue arrowNearColor =
+            new RGBAColorValue("tracersArrowNearColor", "#FFFF3B30").visibleWhen(() -> isArrowsMode() && arrowDistanceColor.get());
+    @SettingId("arrow_far_color") private final RGBAColorValue arrowFarColor =
+            new RGBAColorValue("tracersArrowFarColor", "#FF34C759").visibleWhen(() -> isArrowsMode() && arrowDistanceColor.get());
     private float animationStep;
     private float animatedYaw;
     private float animatedPitch;

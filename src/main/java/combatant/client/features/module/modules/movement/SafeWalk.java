@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.movement;
 
+import combatant.client.config.SettingId;
 import lombok.RequiredArgsConstructor;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
@@ -29,17 +30,17 @@ import combatant.client.util.entity.EagleUtil;
 public final class SafeWalk extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
-    private final EnumValue<Mode> mode = enumMode("mode", Mode.ON_EDGE);
-    private final EnumValue<OnEdgeMode> onEdgeMode =
-            visibleWhen(enumMode("on_edge_mode", OnEdgeMode.STOP), this::isOnEdgeMode);
-    private final NumberValue<Double> edgeDistance =
-            visibleWhen(num("edge_distance", 0.1, 0.01, 0.5), this::isOnEdgeMode);
-    private final NumberValue<Integer> keepTicks =
-            visibleWhen(num("keep_ticks", 2, 1, 20), this::isOnEdgeMode);
-    private final NumberValue<Integer> sneakTicks =
-            visibleWhen(num("sneak_ticks", 0, 0, 20), this::isOnEdgeMode);
-    private final BooleanValue jump =
-            visibleWhen(bool("jump", false), this::isOnEdgeMode);
+    @SettingId private final EnumValue<Mode> mode = new EnumValue<>("mode", Mode.ON_EDGE, Mode.values());
+    @SettingId private final EnumValue<OnEdgeMode> onEdgeMode =
+            new EnumValue<>("on_edge_mode", OnEdgeMode.STOP, OnEdgeMode.values()).visibleWhen(this::isOnEdgeMode);
+    @SettingId private final NumberValue<Double> edgeDistance =
+            new NumberValue<Double>("edge_distance", 0.1, 0.01, 0.5).visibleWhen(this::isOnEdgeMode);
+    @SettingId private final NumberValue<Integer> keepTicks =
+            new NumberValue<Integer>("keep_ticks", 2, 1, 20).visibleWhen(this::isOnEdgeMode);
+    @SettingId private final NumberValue<Integer> sneakTicks =
+            new NumberValue<Integer>("sneak_ticks", 0, 0, 20).visibleWhen(this::isOnEdgeMode);
+    @SettingId private final BooleanValue jump =
+            new BooleanValue("jump", false).visibleWhen(this::isOnEdgeMode);
     private final EagleUtil.EdgeRecovery edgeRecovery = new EagleUtil.EdgeRecovery();
 
     private boolean isOnEdgeMode() {

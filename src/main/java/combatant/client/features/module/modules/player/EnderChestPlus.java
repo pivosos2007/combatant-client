@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.player;
 
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.features.module.Module;
@@ -47,9 +48,8 @@ public final class EnderChestPlus extends Module {
     private static boolean tooltipRegistered;
 
     private final Minecraft mc = Minecraft.getInstance();
-    private final BooleanValue tooltip = bool("enderChestPlusTooltip", "tooltip", true);
-    private final NumberValue<Integer> tooltipLines = visibleWhen(
-            num("enderChestPlusTooltipLines", "tooltip_lines", 8, 1, 27), tooltip::get);
+    @SettingId("tooltip") private final BooleanValue tooltip = new BooleanValue("enderChestPlusTooltip", true);
+    @SettingId("tooltip_lines") private final NumberValue<Integer> tooltipLines = new NumberValue<Integer>("enderChestPlusTooltipLines", 8, 1, 27).visibleWhen(tooltip::get);
 
     private final List<ItemStack> cache = new ArrayList<>();
     private boolean hasCache;

@@ -7,13 +7,14 @@
 
 package combatant.client.features.module.modules.player;
 
+import combatant.client.config.SettingPicker;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.PickerMode;
 
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.ItemIdSetValue;
 import combatant.client.config.values.NumberValue;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -47,21 +48,19 @@ public final class ChestStealer extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final NumberValue<Integer> delayMs =
-            num("chestStealerDelayMs", "delay_ms", 50, 0, 500);
-    private final BooleanValue randomDelay =
-            bool("chestStealerRandomDelay", "random_delay", false);
-    private final BooleanValue autoClose =
-            bool("chestStealerAutoClose", "auto_close", true);
-    private final BooleanValue ignoreEnderChest =
-            bool("chestStealerIgnoreEnderChest", "ignore_ender_chest", true);
-    private final EnumValue<Order> order =
-            enumSetting("chestStealerOrder", "order", Order.SLOT, Order.values());
-    private final EnumValue<FilterMode> filterMode =
-            enumSetting("chestStealerFilterMode", "filter_mode", FilterMode.ALL, FilterMode.values());
-    private final ItemIdSetValue filterItems = visibleWhen(
-            itemList("chestStealerFilterItems", "filter_items", PickerMode.ITEMS),
-            () -> filterMode.get() != FilterMode.ALL);
+    @SettingId("delay_ms") private final NumberValue<Integer> delayMs =
+            new NumberValue<Integer>("chestStealerDelayMs", 50, 0, 500);
+    @SettingId("random_delay") private final BooleanValue randomDelay =
+            new BooleanValue("chestStealerRandomDelay", false);
+    @SettingId("auto_close") private final BooleanValue autoClose =
+            new BooleanValue("chestStealerAutoClose", true);
+    @SettingId("ignore_ender_chest") private final BooleanValue ignoreEnderChest =
+            new BooleanValue("chestStealerIgnoreEnderChest", true);
+    @SettingId("order") private final EnumValue<Order> order =
+            new EnumValue<>("chestStealerOrder", Order.SLOT, Order.values());
+    @SettingId("filter_mode") private final EnumValue<FilterMode> filterMode =
+            new EnumValue<>("chestStealerFilterMode", FilterMode.ALL, FilterMode.values());
+    @SettingId("filter_items") @SettingPicker(PickerMode.ITEMS) private final ItemIdSetValue filterItems = new ItemIdSetValue("chestStealerFilterItems").visibleWhen(() -> filterMode.get() != FilterMode.ALL);
 
     private long tickCounter;
     private long nextActionTick;

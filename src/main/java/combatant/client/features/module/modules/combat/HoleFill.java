@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.combat;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.TargetFilterValue;
 import combatant.client.config.values.TargetFilterFlag;
 import combatant.client.config.CommonSetting;
@@ -68,23 +69,21 @@ public final class HoleFill extends Module implements WorldRenderContributions.C
     );
 
     private final Minecraft mc = Minecraft.getInstance();
-    @CommonSetting({"combat.range", "target_range", "range"}) private final NumberValue<Double> range = num("holeFillRange", "range", 4.5D, 1.0D, 6.0D);
-    @CommonSetting("combat.wall_range") private final NumberValue<Double> wallRange = num("holeFillWallRange", "wall_range", 3.0D, 0.0D, 6.0D);
-    private final NumberValue<Double> enemyRange = num("holeFillEnemyRange", "enemy_range", 6.0D, 2.0D, 12.0D);
-    private final TargetFilterValue targetFilters =
-            targetFilters("holeFillTargets", "targets", targetDefaults(), true);
-    private final EnumValue<BlocksMode> blocksMode = enumSetting(
-            "holeFillBlocksMode", "blocks_mode", BlocksMode.OBSIDIAN, BlocksMode.values());
-    private final NumberValue<Integer> maxHoles = num("holeFillMaxHoles", "max_holes", 8, 1, 32);
-    private final NumberValue<Integer> scanInterval = num("holeFillScanInterval", "scan_interval_ticks", 2, 1, 10);
-    private final BooleanValue autoDisable = bool("holeFillAutoDisable", "auto_disable", false);
-    private final EnumValue<PlacementRotationMode> rotation = enumSetting(
-            "holeFillRotation", "rotation", PlacementRotationMode.NORMAL, PlacementRotationMode.values());
-    private final NumberValue<Integer> delay = num("holeFillDelay", "delay", 0, 0, 10);
-    private final BooleanValue render = bool("holeFillRender", "render", true);
-    private final RGBAColorValue fillColor = color("holeFillFillColor", "fill_color", "#285A9C44");
-    private final RGBAColorValue lineColor = color("holeFillLineColor", "line_color", "#55AAFFFF");
-    @CommonSetting("line_width") private final NumberValue<Float> lineWidth = num("holeFillLineWidth", "line_width", 2.0F, 1.0F, 6.0F);
+    @CommonSetting({"combat.range", "target_range", "range"}) @SettingId("range") private final NumberValue<Double> range = new NumberValue<Double>("holeFillRange", 4.5D, 1.0D, 6.0D);
+    @CommonSetting("combat.wall_range") @SettingId("wall_range") private final NumberValue<Double> wallRange = new NumberValue<Double>("holeFillWallRange", 3.0D, 0.0D, 6.0D);
+    @SettingId("enemy_range") private final NumberValue<Double> enemyRange = new NumberValue<Double>("holeFillEnemyRange", 6.0D, 2.0D, 12.0D);
+    @CommonSetting("target") @SettingId("targets") private final TargetFilterValue targetFilters =
+            targetDefaults().build("holeFillTargets");
+    @SettingId("blocks_mode") private final EnumValue<BlocksMode> blocksMode = new EnumValue<>("holeFillBlocksMode", BlocksMode.OBSIDIAN, BlocksMode.values());
+    @SettingId("max_holes") private final NumberValue<Integer> maxHoles = new NumberValue<Integer>("holeFillMaxHoles", 8, 1, 32);
+    @SettingId("scan_interval_ticks") private final NumberValue<Integer> scanInterval = new NumberValue<Integer>("holeFillScanInterval", 2, 1, 10);
+    @SettingId("auto_disable") private final BooleanValue autoDisable = new BooleanValue("holeFillAutoDisable", false);
+    @SettingId("rotation") private final EnumValue<PlacementRotationMode> rotation = new EnumValue<>("holeFillRotation", PlacementRotationMode.NORMAL, PlacementRotationMode.values());
+    @SettingId("delay") private final NumberValue<Integer> delay = new NumberValue<Integer>("holeFillDelay", 0, 0, 10);
+    @SettingId("render") private final BooleanValue render = new BooleanValue("holeFillRender", true);
+    @SettingId("fill_color") private final RGBAColorValue fillColor = new RGBAColorValue("holeFillFillColor", "#285A9C44");
+    @SettingId("line_color") private final RGBAColorValue lineColor = new RGBAColorValue("holeFillLineColor", "#55AAFFFF");
+    @CommonSetting("line_width") @SettingId("line_width") private final NumberValue<Float> lineWidth = new NumberValue<Float>("holeFillLineWidth", 2.0F, 1.0F, 6.0F);
 
     private final BlockPlacer blockPlacer = new BlockPlacer(
             this, 10,
@@ -234,8 +233,14 @@ public final class HoleFill extends Module implements WorldRenderContributions.C
         };
     }
 
-    private static Map<TargetFilterFlag, Boolean> targetDefaults() {
-        return Map.ofEntries(Map.entry(TargetFilterFlag.IGNORE_FRIENDS, true), Map.entry(TargetFilterFlag.IGNORE_STAFF, true), Map.entry(TargetFilterFlag.IGNORE_ENEMIES, false), Map.entry(TargetFilterFlag.IGNORE_NAKED, false), Map.entry(TargetFilterFlag.IGNORE_MARKED, true), Map.entry(TargetFilterFlag.VISIBLE_ONLY, false));
+    private static TargetFilterValue.Builder targetDefaults() {
+        return TargetFilterValue.builder(true)
+                .defaultTo(TargetFilterFlag.IGNORE_FRIENDS, true)
+                .defaultTo(TargetFilterFlag.IGNORE_STAFF, true)
+                .defaultTo(TargetFilterFlag.IGNORE_ENEMIES, false)
+                .defaultTo(TargetFilterFlag.IGNORE_NAKED, false)
+                .defaultTo(TargetFilterFlag.IGNORE_MARKED, true)
+                .defaultTo(TargetFilterFlag.VISIBLE_ONLY, false);
     }
 
     @Override

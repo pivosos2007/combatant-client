@@ -8,7 +8,10 @@ package combatant.client.input;
 
 import java.util.List;
 
+/** Immutable key/mouse chord; an empty chord represents the explicit unbound state. */
 public record InputChord(List<InputKey> keys) {
+    public static final InputChord EMPTY = new InputChord(List.of());
+
     public InputChord {
         keys = keys == null ? List.of() : List.copyOf(keys);
     }

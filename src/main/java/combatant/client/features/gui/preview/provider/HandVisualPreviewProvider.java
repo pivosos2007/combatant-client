@@ -8,6 +8,7 @@
 package combatant.client.features.gui.preview.provider;
 
 import combatant.client.features.gui.clickgui.settings.Setting;
+import combatant.client.features.gui.clickgui.settings.ModuleSettings;
 import combatant.client.features.gui.preview.VisualPreviewControlMode;
 import combatant.client.features.gui.preview.VisualPreviewProvider;
 import combatant.client.features.gui.preview.VisualPreviewSceneContext;
@@ -61,7 +62,7 @@ public final class HandVisualPreviewProvider implements VisualPreviewProvider {
 
     @Override
     public List<Setting> settings() {
-        return module.getSettings();
+        return ModuleSettings.get(module);
     }
 
     @Override

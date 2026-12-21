@@ -6,6 +6,10 @@
  */
 
 package combatant.client.features.module.modules.visuals;
+import combatant.client.config.values.KeyBindValue;
+import combatant.client.config.BindSetting;
+import combatant.client.config.values.ActionBind;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanGroupValue;
 import java.util.List;
 
@@ -42,19 +46,24 @@ import combatant.client.util.screen.ClientScreen;
 @ModuleInfo(id = "freecam", displayName = "Freecam", aliases = {"camera", "spectator"}, category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.COSMETIC,
         description = "module.freecam.description")
 public class Freecam extends Module {
+    private static final BooleanGroupValue.Member OPTION_FREEZE_PLAYER = BooleanGroupValue.Member.of("Freeze player", true);
+    private static final BooleanGroupValue.Member OPTION_ALLOW_INTERACT = BooleanGroupValue.Member.of("Allow interact", false);
+    private static final BooleanGroupValue.Member OPTION_RENDER_HAND = BooleanGroupValue.Member.of("Render hand", false);
+    private static final BooleanGroupValue.Member OPTION_DISABLE_ON_DAMAGE = BooleanGroupValue.Member.of("Disable on damage", true);
+    private static final BooleanGroupValue.Member OPTION_USE_FULLBRIGHT = BooleanGroupValue.Member.of("Use FullBright", false);
 
     private static final String SETTING_TOGGLES = "toggles";
     private static final String SETTING_HORIZONTAL_SPEED = "horizontal_speed";
     private static final String SETTING_VERTICAL_SPEED = "vertical_speed";
     private static final String SETTING_TOGGLE_INPUT = "toggle_input";
-    private final BooleanGroupValue toggles = group("freecamToggles", SETTING_TOGGLES, List.of(BooleanGroupValue.Member.of("Freeze player", true), BooleanGroupValue.Member.of("Allow interact", false), BooleanGroupValue.Member.of("Render hand", false), BooleanGroupValue.Member.of("Disable on damage", true), BooleanGroupValue.Member.of("Use FullBright", false)));
-    private final NumberValue<Double> horizontalSpeed =
-            num("horizontalSpeed", SETTING_HORIZONTAL_SPEED, 0.8, 0.1, 5.0);
-    private final NumberValue<Double> verticalSpeed =
-            num("verticalSpeed", SETTING_VERTICAL_SPEED, 0.8, 0.1, 5.0);
-    private final NumberValue<Double> sprintMultiplier =
-            num("freecamSprintMultiplier", "sprint_multiplier", 2.0, 1.0, 5.0);
-    private final BooleanValue scrollSpeed = bool("freecamScrollSpeed", "scroll_speed", false);
+    @SettingId(SETTING_TOGGLES) private final BooleanGroupValue toggles = new BooleanGroupValue("freecamToggles", List.of(OPTION_FREEZE_PLAYER, OPTION_ALLOW_INTERACT, OPTION_RENDER_HAND, OPTION_DISABLE_ON_DAMAGE, OPTION_USE_FULLBRIGHT));
+    @SettingId(SETTING_HORIZONTAL_SPEED) private final NumberValue<Double> horizontalSpeed =
+            new NumberValue<Double>("horizontalSpeed", 0.8, 0.1, 5.0);
+    @SettingId(SETTING_VERTICAL_SPEED) private final NumberValue<Double> verticalSpeed =
+            new NumberValue<Double>("verticalSpeed", 0.8, 0.1, 5.0);
+    @SettingId("sprint_multiplier") private final NumberValue<Double> sprintMultiplier =
+            new NumberValue<Double>("freecamSprintMultiplier", 2.0, 1.0, 5.0);
+    @SettingId("scroll_speed") private final BooleanValue scrollSpeed = new BooleanValue("freecamScrollSpeed", false);
     private double speedScale = 1.0;
     private CameraType prevPerspective;
     private LocalPlayer owner;
@@ -66,11 +75,11 @@ public class Freecam extends Module {
     public Vec3 camPosPrev = Vec3.ZERO;
     private boolean cameraInput = true;
 
-    private final combatant.client.config.values.ActionBind toggleInputBind =
-            action(SETTING_TOGGLE_INPUT, "H", BindMode.PRESS).hudToggle(() -> !cameraInput);
+    @SettingId(SETTING_TOGGLE_INPUT) @BindSetting private final combatant.client.config.values.ActionBind toggleInputBind =
+            new ActionBind(new KeyBindValue(SETTING_TOGGLE_INPUT, "H"), BindMode.PRESS).hudToggle(() -> !cameraInput);
 
     {
-        setDefaultBind("F4");
+        toggleBind.set(combatant.client.input.InputKeyCatalog.parseValidChord("F4"));
     }
 
     public static Input sanitizeCameraInput() {
@@ -171,7 +180,7 @@ public class Freecam extends Module {
     public boolean freezePlayer() {
         // Camera controls never double as player movement. In player mode the
         // freeze option allows looking around but keeps movement keys neutral.
-        return isCameraActive() && (cameraInput || toggles.get("Freeze player"));
+        return isCameraActive() && (cameraInput || toggles.get(OPTION_FREEZE_PLAYER));
     }
 
     @EventHandler
@@ -180,19 +189,19 @@ public class Freecam extends Module {
     }
 
     public boolean allowInteract() {
-        return toggles.get("Allow interact");
+        return isEnabled() && toggles.get(OPTION_ALLOW_INTERACT);
     }
 
     public boolean renderHand() {
-        return toggles.get("Render hand");
+        return toggles.get(OPTION_RENDER_HAND);
     }
 
     public boolean disableOnDamage() {
-        return toggles.get("Disable on damage");
+        return toggles.get(OPTION_DISABLE_ON_DAMAGE);
     }
 
     public boolean useFullBright() {
-        return isCameraActive() && toggles.get("Use FullBright");
+        return isCameraActive() && toggles.get(OPTION_USE_FULLBRIGHT);
     }
 
     @EventHandler

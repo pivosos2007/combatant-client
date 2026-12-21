@@ -49,7 +49,7 @@ final class ReimaginedSkyShaderCompileTest {
                     compile(compiler, options, sky.toString(), skySource, shaderc_fragment_shader, defines);
                 }
                 for (String name : new String[]{"dream_cloud_density", "dream_cloud_integrate",
-                        "dream_far_clouds", "dream_cloud_temporal"}) {
+                        "dream_far_clouds", "dream_cloud_merge", "dream_cloud_temporal"}) {
                     Identifier id = Identifier.fromNamespaceAndPath("combatant", "world/environment/" + name + ".comp");
                     compile(compiler, options, name, CombatantShaderSources.loadNativeStage(resources, id, ".comp"),
                             shaderc_compute_shader, "");

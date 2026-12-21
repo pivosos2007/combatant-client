@@ -13,14 +13,14 @@ import combatant.client.runtime.discovery.CombatantIndex;
 import combatant.client.runtime.time.MonotonicClock;
 import net.minecraft.client.Minecraft;
 import combatant.client.config.model.LoadResult;
+import combatant.client.config.model.SettingFailure;
+import combatant.client.runtime.error.FailureBoundary;
 
 import combatant.client.config.subsystem.ConfigSubsystem;
 import combatant.client.config.values.FlagSetValue;
 import combatant.client.config.values.ConfigValue;
-import combatant.client.features.gui.hud.AbstractHudElement;
-import combatant.client.features.gui.hud.HudGlobalConfig;
-import combatant.client.features.gui.hud.draggable.DraggableHudElement;
 import combatant.client.features.module.Module;
+import combatant.client.features.module.ModulePersistence;
 import combatant.client.util.logging.DebugLog;
 
 import combatant.client.config.persist.AtomicFileStore;
@@ -130,7 +130,7 @@ public enum ConfigSerializer {
 
 
     public static void save(ConfigObject obj) {
-        if (obj == null || obj instanceof HudGlobalConfig) return;
+        if (obj == null || obj instanceof TransientConfigObject) return;
         if (obj instanceof ConfigAggregate aggregate) {
             for (ConfigObject child : aggregate.configChildren()) save(child);
             return;
@@ -139,7 +139,7 @@ public enum ConfigSerializer {
     }
 
     public static void requestSave(ConfigObject obj) {
-        if (obj == null || obj instanceof HudGlobalConfig) return;
+        if (obj == null || obj instanceof TransientConfigObject) return;
         if (obj instanceof ConfigAggregate aggregate) {
             for (ConfigObject child : aggregate.configChildren()) requestSave(child);
             return;
@@ -199,7 +199,7 @@ public enum ConfigSerializer {
     }
 
     public static void load(ConfigObject obj) {
-        if (obj == null || obj instanceof HudGlobalConfig) return;
+        if (obj == null || obj instanceof TransientConfigObject) return;
         if (obj instanceof ConfigAggregate aggregate) {
             for (ConfigObject child : aggregate.configChildren()) load(child);
             return;
@@ -307,17 +307,24 @@ public enum ConfigSerializer {
     private static Path jsonFile(ConfigObject obj) {
         Path subsystem = subsystemFile(obj, ".json");
         if (subsystem != null) return subsystem;
-        if (obj instanceof DraggableHudElement) {
-            return configDir().resolve("hud")
-                    .resolve("draggable")
-                    .resolve(configNameOf(obj) + ".json");
-        }
-        if (obj instanceof AbstractHudElement) {
-            return configDir().resolve("hud")
-                    .resolve("nondraggable")
-                    .resolve(configNameOf(obj) + ".json");
+        if (obj instanceof ConfigPathProvider pathProvider) {
+            String subdirectory = pathProvider.configSubdirectory();
+            if (subdirectory != null && !subdirectory.isBlank()) {
+                return configDir()
+                        .resolve(sanitizeConfigSubdirectory(subdirectory))
+                        .resolve(configNameOf(obj) + ".json");
+            }
         }
         return namedJsonFile(configNameOf(obj));
+    }
+
+    private static Path sanitizeConfigSubdirectory(String subdirectory) {
+        Path out = Path.of("");
+        for (String segment : subdirectory.replace('\\', '/').split("/+")) {
+            if (segment == null || segment.isBlank()) continue;
+            out = out.resolve(sanitizeConfigName(segment));
+        }
+        return out;
     }
 
     private static Path utilFile(ConfigObject obj) {
@@ -347,49 +354,53 @@ public enum ConfigSerializer {
     }
 
     private static void loadModule(ConfigObject obj) {
-        try {
-            Path path = moduleFile(obj);
-            JsonObject root = readJsonObject(path);
-            if (root == null) {
-                DebugLog.config("Config defaults created: %s", path.toAbsolutePath());
-                save(obj);
-                return;
-            }
+        Path path = moduleFile(obj);
+        JsonObject root = readJsonObject(path);
+        if (root == null) {
+            DebugLog.config("Config defaults created: %s", path.toAbsolutePath());
+            save(obj);
+            return;
+        }
 
-            DebugLog.config("Config loading: %s", path.toAbsolutePath());
+        DebugLog.config("Config loading: %s", path.toAbsolutePath());
 
-            Module module = (Module) obj;
+        Module module = (Module) obj;
 
-            JsonElement legacySettings = root.get("settings");
-            if (legacySettings != null) {
-                module.applyLegacySettings(unwrapJsonElement(legacySettings));
-            }
+        boolean usedLegacyAlias = false;
+        boolean usedLegacyMigration = false;
+        boolean rejected = false;
+        JsonElement legacySettings = root.get("settings");
+        if (legacySettings != null) {
+            ModulePersistence.LegacySettingsResult legacyOutcome =
+                    ModulePersistence.applyLegacySettings(module, unwrapJsonElement(legacySettings));
+            usedLegacyMigration = legacyOutcome.migrated();
+            rejected = legacyOutcome.rejected();
+        }
 
-            boolean usedLegacyAlias = false;
-            boolean rejected = false;
-            for (ConfigValue<?> v : obj.getConfigValues()) {
-                JsonLookup lookup = findJsonElement(obj, root, v.getName());
-                if (lookup.element() != null) {
-                    boolean ok = applyJsonValue(obj, v, unwrapJsonElement(lookup.element()), path);
-                    rejected |= !ok;
-                    if (ok && lookup.alias()) usedLegacyAlias = true;
-                } else if (v instanceof FlagSetValue<?> group) {
-                    Map<String, Boolean> migrated = group.migrateLegacy(key -> unwrapJsonElement(root.get(key)));
-                    if (migrated != null) {
-                        boolean ok = applyJsonValue(obj, group, migrated, path);
-                        rejected |= !ok;
-                        if (ok) usedLegacyAlias = true;
+        for (ConfigValue<?> v : obj.getConfigValues()) {
+            JsonLookup lookup = findJsonElement(obj, root, v.getName());
+            if (lookup.element() != null) {
+                boolean ok = applyJsonValue(obj, v, unwrapJsonElement(lookup.element()), path);
+                rejected |= !ok;
+                if (ok && lookup.alias()) usedLegacyAlias = true;
+            } else if (v instanceof FlagSetValue<?> group) {
+                LoadResult migrated = group.loadLegacy(key -> unwrapJsonElement(root.get(key)));
+                if (migrated.status() != LoadResult.Status.IGNORED) {
+                    boolean ok = migrated.status() != LoadResult.Status.INVALID
+                            && migrated.status() != LoadResult.Status.FAILED;
+                    if (!ok) {
+                        DebugLog.config("Rejected legacy grouped value %s#%s from %s: %s",
+                                obj.getClass().getSimpleName(), v.getName(),
+                                path == null ? "<memory>" : path.toAbsolutePath(), migrated.reason());
                     }
+                    rejected |= !ok;
+                    if (ok) usedLegacyAlias = true;
                 }
             }
+        }
 
-            module.syncSettingsFromValues();
-            if (usedLegacyAlias && !rejected) {
-                requestSave(obj);
-            }
-
-        } catch (Exception e) {
-            DebugLog.error("Failed to load config %s", e, fileOf(obj).toAbsolutePath());
+        if ((usedLegacyAlias || usedLegacyMigration) && !rejected) {
+            requestSave(obj);
         }
     }
 
@@ -481,9 +492,6 @@ public enum ConfigSerializer {
 
             ApplyOutcome outcome = applyJson5MapOutcome(obj, map, path);
 
-            if (obj instanceof Module module) {
-                module.syncSettingsFromValues();
-            }
             if (outcome.shouldScheduleSave()) {
                 requestSave(obj);
             }
@@ -636,8 +644,12 @@ public enum ConfigSerializer {
             }
             return true;
         } catch (RuntimeException e) {
-            DebugLog.error("Failed to load config value %s#%s from %s", e,
-                    obj.getClass().getSimpleName(), v.getName(), path == null ? "<memory>" : path.toAbsolutePath());
+            FailureBoundary.requireRecoverable(e);
+            String incident = SettingFailure.report(v, "load", e);
+            DebugLog.error("Failed to load config value %s#%s from %s (incident %s)", e,
+                    obj.getClass().getSimpleName(), v.getName(),
+                    path == null ? "<memory>" : path.toAbsolutePath(),
+                    incident == null ? "unreported" : incident);
             return false;
         }
     }

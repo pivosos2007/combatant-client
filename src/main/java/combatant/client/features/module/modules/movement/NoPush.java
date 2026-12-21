@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.movement;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanGroupValue;
 import java.util.List;
 
@@ -30,26 +31,35 @@ import java.util.LinkedHashMap;
 public class NoPush extends Module {
 
     private static final String SETTING_TOGGLES = "toggles";
-    private final BooleanGroupValue toggles = group("nopush_toggles", SETTING_TOGGLES, List.of(BooleanGroupValue.Member.of("players", true), BooleanGroupValue.Member.of("blocks", true), BooleanGroupValue.Member.of("liquids", true), BooleanGroupValue.Member.of("fishing_hook", true), BooleanGroupValue.Member.of("pearl_phase", true)));
+    private static final BooleanGroupValue.Member OPTION_PLAYERS = BooleanGroupValue.Member.of("players", true);
+    private static final BooleanGroupValue.Member OPTION_BLOCKS = BooleanGroupValue.Member.of("blocks", true);
+    private static final BooleanGroupValue.Member OPTION_LIQUIDS = BooleanGroupValue.Member.of("liquids", true);
+    private static final BooleanGroupValue.Member OPTION_FISHING_HOOK = BooleanGroupValue.Member.of("fishing_hook", true);
+    private static final BooleanGroupValue.Member OPTION_PEARL_PHASE = BooleanGroupValue.Member.of("pearl_phase", true);
+    @SettingId(SETTING_TOGGLES) private final BooleanGroupValue toggles = new BooleanGroupValue("nopush_toggles", List.of(OPTION_PLAYERS, OPTION_BLOCKS, OPTION_LIQUIDS, OPTION_FISHING_HOOK, OPTION_PEARL_PHASE));
 
-    public boolean off(String key) {
+    private boolean off(BooleanGroupValue.Member key) {
         return isEnabled() && toggles.get(key);
     }
 
     public boolean blocksEnabled() {
-        return off("blocks");
+        return off(OPTION_BLOCKS);
     }
 
     public boolean playersEnabled() {
-        return off("players");
+        return off(OPTION_PLAYERS);
     }
 
     public boolean liquidsEnabled() {
-        return off("liquids");
+        return off(OPTION_LIQUIDS);
     }
 
     public boolean fishingHookEnabled() {
-        return off("fishing_hook");
+        return off(OPTION_FISHING_HOOK);
+    }
+
+    public boolean pearlPhaseEnabled() {
+        return off(OPTION_PEARL_PHASE);
     }
 
     @EventHandler

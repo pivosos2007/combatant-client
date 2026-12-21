@@ -23,7 +23,9 @@ import java.util.function.BooleanSupplier;
  * <p>
  * Lifecycle: {@link #request} (waiting for the click) -> the click is sent ({@code issuedTick} set) -> the offhand is
  * seen holding the item for {@link #CONFIRM_TICKS} (done) or {@link #TIMEOUT_TICKS} pass (abandoned). Clicks go
- * through {@link InventoryMover}, so the backend serializes them and enforces the Grim stationary rules.
+ * through {@link InventoryMover}, so the backend serializes them and enforces the Grim stationary rules. Queued
+ * predicates and callbacks are bound to the exact requesting player, level and tick domain; confirmation is a
+ * client-side stack observation, never a server acknowledgement.
  */
 public final class OffhandSwapper {
     public static final int CONFIRM_TICKS = 2;
@@ -37,15 +39,10 @@ public final class OffhandSwapper {
     private final OffhandItems items;
     private final InventoryLeaseKeeper lease;
     private final Runnable onTimeout;
+    private final OffhandSwapState state = new OffhandSwapState(CONFIRM_TICKS, TIMEOUT_TICKS);
 
-    private boolean pending;
     private ItemStack expected = ItemStack.EMPTY;
-    private int requestTick = -1;
-    private int issuedTick = -1;
-    private int deadlineTick = -1;
     private int quietUntilTick = -1;
-    /** Bumped on every reset so a click that was queued before it cannot touch the next request. */
-    private int generation;
 
     public OffhandSwapper(Object owner, BooleanSupplier enabled, OffhandThreats threats, OffhandItems items,
                           InventoryLeaseKeeper lease, Runnable onTimeout) {
@@ -58,12 +55,12 @@ public final class OffhandSwapper {
     }
 
     public boolean isPending() {
-        return pending;
+        return state.pending();
     }
 
     /** True while the request waits for its click (not sent yet). */
     public boolean isAwaitingClick() {
-        return pending && issuedTick < 0;
+        return state.awaitingClick();
     }
 
     public boolean isQuiet(LocalPlayer player) {
@@ -77,19 +74,15 @@ public final class OffhandSwapper {
      */
     public boolean request(int slot, boolean urgent) {
         LocalPlayer player = mc.player;
-        if (pending || slot < 0 || slot >= 36 || player == null) return false;
+        if (state.pending() || slot < 0 || slot >= 36 || player == null || mc.level == null) return false;
         if (!urgent && !PacketWindow.INSTANCE.stationaryForClick()) return false;
         ItemStack wanted = player.getInventory().getItem(slot);
         if (wanted.isEmpty() || !lease.acquire(LEASE_TICKS)) return false;
 
-        pending = true;
+        int token = state.begin(player, mc.level, player.getUUID(), player.tickCount);
         expected = wanted.copy();
-        requestTick = player.tickCount;
-        issuedTick = -1;
-        deadlineTick = -1;
-        int token = generation;
         boolean accepted = InventoryMover.toOffhand(owner, slot,
-                stack -> token == generation && stillWanted(slot, stack, urgent),
+                stack -> stillWanted(token, stack, urgent),
                 () -> onClickSent(token));
         if (!accepted) {
             reset();
@@ -100,11 +93,12 @@ public final class OffhandSwapper {
 
     /** A queued passive swap must never keep an emergency totem from being requested. */
     public void yieldToEmergency(LocalPlayer player) {
-        if (!isAwaitingClick() || expected.is(Items.TOTEM_OF_UNDYING)) return;
+        if (!state.awaitingClick() || expected.is(Items.TOTEM_OF_UNDYING)) return;
         if (items.findTotemSlot(player) < 0 || !threats.shouldHoldTotem(player)) return;
         InventorySwap.INSTANCE.cancelQueuedInventoryActions(owner, InventoryActionKind.INVENTORY_CLICK);
         reset();
         lease.releaseIfIdle();
+        onTimeout.run();
     }
 
     /**
@@ -112,61 +106,56 @@ public final class OffhandSwapper {
      * anything else about the offhand this tick).
      */
     public boolean update(LocalPlayer player) {
-        if (!pending) return false;
+        if (!state.pending()) return false;
         if (player == null) {
             reset();
             return false;
         }
 
-        if (issuedTick < 0) {
-            boolean queued = InventorySwap.INSTANCE.hasQueuedInventoryAction(owner, InventoryActionKind.INVENTORY_CLICK);
-            if (!queued || player.tickCount > requestTick + TIMEOUT_TICKS) {
-                // The click was refused when it ran, or never got its window.
-                reset();
-                lease.releaseIfIdle();
-                return false;
-            }
-            return true;
-        }
+        boolean contextMatches = state.matchesContext(player, mc.level, player.getUUID());
+        boolean queued = InventorySwap.INSTANCE.hasQueuedInventoryAction(owner, InventoryActionKind.INVENTORY_CLICK);
+        OffhandSwapState.Step step = state.update(contextMatches, player.tickCount, queued,
+                matchesExpected(player.getOffhandItem(), expected));
+        if (step == OffhandSwapState.Step.WAIT) return true;
+        if (step == OffhandSwapState.Step.IDLE) return false;
 
-        if (player.tickCount >= issuedTick + CONFIRM_TICKS && !expected.isEmpty()
-                && ItemStack.isSameItemSameComponents(player.getOffhandItem(), expected)) {
-            reset();
+        reset();
+        if (step == OffhandSwapState.Step.CONFIRMED) {
             quietUntilTick = player.tickCount + CONFIRM_TICKS;
             lease.scheduleRelease(player, 1);
             return false;
         }
-
-        if (player.tickCount > deadlineTick) {
-            reset();
-            onTimeout.run();
-            quietUntilTick = player.tickCount;
-            lease.releaseIfIdle();
-            return false;
-        }
-        return true;
+        // LOST/CANCELLED requests never issued a click: the requester still owns the turn
+        // until notified, exactly like an issued click that times out.
+        onTimeout.run();
+        quietUntilTick = player.tickCount;
+        lease.releaseIfIdle();
+        return false;
     }
 
     public void reset() {
-        pending = false;
+        state.reset();
         expected = ItemStack.EMPTY;
-        requestTick = -1;
-        issuedTick = -1;
-        deadlineTick = -1;
-        generation++;
+        quietUntilTick = -1;
     }
 
-    private boolean stillWanted(int slot, ItemStack source, boolean urgent) {
+    private boolean stillWanted(int token, ItemStack source, boolean urgent) {
         LocalPlayer player = mc.player;
-        return enabled.getAsBoolean() && pending && player != null
+        if (player == null || !state.owns(token, player, mc.level, player.getUUID())) return false;
+        return enabled.getAsBoolean()
                 && ItemStack.isSameItemSameComponents(source, expected)
                 && urgent == threats.shouldHoldTotem(player);
     }
 
     private void onClickSent(int token) {
         LocalPlayer player = mc.player;
-        if (token != generation || !pending || player == null) return;
-        issuedTick = player.tickCount;
-        deadlineTick = player.tickCount + TIMEOUT_TICKS;
+        if (player == null || !state.matchesContext(player, mc.level, player.getUUID())) return;
+        state.markIssued(token, player.tickCount);
+    }
+
+    /** Same-components comparison with a non-empty expected stack; an absent item never matches. */
+    static boolean matchesExpected(ItemStack current, ItemStack expected) {
+        return current != null && expected != null && !expected.isEmpty()
+                && ItemStack.isSameItemSameComponents(current, expected);
     }
 }

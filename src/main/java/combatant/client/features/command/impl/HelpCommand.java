@@ -7,12 +7,18 @@
 
 package combatant.client.features.command.impl;
 
+import com.mojang.brigadier.StringReader;
+import com.mojang.brigadier.arguments.ArgumentType;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import combatant.client.features.command.ClientCommand;
+import combatant.client.features.command.CommandArguments;
 import combatant.client.features.command.CommandContext;
 import combatant.client.features.command.CommandInfo;
 import combatant.client.features.command.CommandManager;
 import combatant.client.features.command.CommandMetadata;
 import combatant.client.features.command.CommandOutput;
+import combatant.client.features.command.CommandSuggestions;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
@@ -22,10 +28,12 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 
+import static combatant.client.features.command.Commands.argument;
+import static combatant.client.features.command.Commands.executes;
+
 @CommandInfo(
         id = "help",
         aliases = {"commands", "cmds"},
-        usage = "@help [page|command]",
         descriptionKey = "command.help.description"
 )
 public final class HelpCommand implements ClientCommand {
@@ -35,25 +43,55 @@ public final class HelpCommand implements ClientCommand {
     private static final int MUTED_COLOR = 0xFF9AA7B5;
     private static final int ACTIVE_COLOR = 0xFF70E0A0;
 
-    @Override
-    public boolean execute(CommandContext ctx) {
-        String selector = ctx.arg(0);
-        if (selector != null && !selector.isBlank() && !isInteger(selector)) {
-            ClientCommand command = CommandManager.find(selector.toLowerCase(Locale.ROOT));
-            if (command == null || !command.isAvailable()) {
-                CommandOutput.error("Command not found: @" + selector);
-                return true;
-            }
-            showDetails(command);
-            return true;
-        }
+    private record HelpTarget(Integer page, ClientCommand command) {
+    }
 
+    private static final ArgumentType<HelpTarget> TARGET = new ArgumentType<>() {
+        @Override
+        public HelpTarget parse(StringReader reader) throws CommandSyntaxException {
+            String raw = reader.getRemaining();
+            reader.setCursor(reader.getTotalLength());
+            String value = raw.trim();
+            if (value.isEmpty()) throw CommandArguments.error("Command not found: @");
+            try {
+                return new HelpTarget(Integer.parseInt(value), null);
+            } catch (NumberFormatException ignored) {
+                ClientCommand command = CommandManager.find(value.toLowerCase(Locale.ROOT));
+                if (command == null || !command.isAvailable()) {
+                    throw CommandArguments.error("Command not found: @" + value);
+                }
+                return new HelpTarget(null, command);
+            }
+        }
+    };
+
+    @Override
+    public LiteralArgumentBuilder<CommandContext> declaration(LiteralArgumentBuilder<CommandContext> root) {
+        return executes(root, ctx -> showPage(1))
+                .then(executes(argument("selector", TARGET, suggestions()), ctx -> {
+                    HelpTarget target = ctx.argument("selector", HelpTarget.class);
+                    if (target.command() != null) showDetails(target.command());
+                    else showPage(target.page() == null ? 1 : target.page());
+                }));
+    }
+
+    private static CommandSuggestions suggestions() {
+        return (ctx, token) -> CommandManager.getCommands().stream()
+                .filter(ClientCommand::isAvailable)
+                .map(command -> command.metadata().id())
+                .filter(name -> token == null || token.isEmpty()
+                        || name.toLowerCase(Locale.ROOT).startsWith(token.toLowerCase(Locale.ROOT)))
+                .sorted()
+                .toList();
+    }
+
+    private static void showPage(int requestedPage) {
         List<ClientCommand> commands = CommandManager.getCommands().stream()
                 .filter(ClientCommand::isAvailable)
                 .sorted(Comparator.comparing(command -> command.metadata().id(), String.CASE_INSENSITIVE_ORDER))
                 .toList();
         int pages = Math.max(1, (commands.size() + PAGE_SIZE - 1) / PAGE_SIZE);
-        int page = Math.max(1, Math.min(parseInt(selector, 1), pages));
+        int page = Math.max(1, Math.min(requestedPage, pages));
         int from = Math.min(commands.size(), (page - 1) * PAGE_SIZE);
         int to = Math.min(commands.size(), from + PAGE_SIZE);
 
@@ -84,19 +122,6 @@ public final class HelpCommand implements ClientCommand {
             message.append(Component.literal("next >").withStyle(style -> style.withColor(0xFF59616B)));
         }
         CommandOutput.send(message);
-        return true;
-    }
-
-    @Override
-    public List<String> suggest(CommandContext ctx, int argIndex, String token) {
-        if (argIndex != 1) return List.of();
-        String lower = token == null ? "" : token.toLowerCase(Locale.ROOT);
-        return CommandManager.getCommands().stream()
-                .filter(ClientCommand::isAvailable)
-                .map(command -> command.metadata().id())
-                .filter(name -> lower.isEmpty() || name.startsWith(lower))
-                .sorted()
-                .toList();
     }
 
     private static MutableComponent commandLink(ClientCommand command) {
@@ -104,7 +129,7 @@ public final class HelpCommand implements ClientCommand {
         String insert = "@" + metadata.id() + " ";
         String aliases = metadata.aliases().isEmpty() ? "none" : String.join(", ", metadata.aliases());
         Component hover = Component.literal(metadata.description()
-                + "\nUsage: " + metadata.usage()
+                + "\nUsage: " + CommandManager.usage(command)
                 + "\nAliases: " + aliases
                 + "\nClick to insert");
         return Component.literal("@" + metadata.id())
@@ -129,29 +154,11 @@ public final class HelpCommand implements ClientCommand {
         MutableComponent message = Component.literal("@" + metadata.id())
                 .withStyle(style -> style.withBold(true).withColor(TITLE_COLOR));
         message.append(Component.literal("\n" + metadata.description()).withStyle(style -> style.withColor(COMMAND_COLOR)));
-        message.append(Component.literal("\nUsage: " + metadata.usage()).withStyle(style -> style.withColor(MUTED_COLOR)));
+        message.append(Component.literal("\nUsage: " + CommandManager.usage(command)).withStyle(style -> style.withColor(MUTED_COLOR)));
         if (!metadata.aliases().isEmpty()) {
             message.append(Component.literal("\nAliases: " + String.join(", ", metadata.aliases()))
                     .withStyle(style -> style.withColor(MUTED_COLOR)));
         }
         CommandOutput.send(message);
-    }
-
-    private static boolean isInteger(String value) {
-        try {
-            Integer.parseInt(value);
-            return true;
-        } catch (NumberFormatException ignored) {
-            return false;
-        }
-    }
-
-    private static int parseInt(String value, int fallback) {
-        if (value == null) return fallback;
-        try {
-            return Integer.parseInt(value);
-        } catch (NumberFormatException ignored) {
-            return fallback;
-        }
     }
 }

@@ -35,21 +35,37 @@ class UiScriptMaterialMetadataRoundTripTest {
             List<UiMaterialContract.Parameter<?, ?>> candidates = List.of(
                     UiMaterialContract.Parameter.<Float, Float>writableValue("p", Float.class, unit, value -> value),
                     UiMaterialContract.Parameter.<Integer, Integer>writableValue("p", Integer.class, unit, value -> value),
-                    UiMaterialContract.Parameter.<Boolean, Boolean>writableValue("p", Boolean.class, unit, value -> value));
+                    UiMaterialContract.Parameter.<Boolean, Boolean>writableValue("p", Boolean.class, unit, value -> value),
+                    UiMaterialContract.Parameter.<Object>writableInt("p", unit, -2, 3, value -> 0),
+                    UiMaterialContract.Parameter.<Object>writableVector2("p", unit, 0f, 1f,
+                            value -> new UiMaterialContract.Vector2(0f, 0f)),
+                    UiMaterialContract.Parameter.<Object>writableVector3("p", unit, 0f, 1f,
+                            value -> new UiMaterialContract.Vector3(0f, 0f, 0f)),
+                    UiMaterialContract.Parameter.<Object>writableVector4("p", unit, 0f, 1f,
+                            value -> new UiMaterialContract.Vector4(0f, 0f, 0f, 0f)));
             for (var candidate : candidates) {
                 String kind = UiScriptMaterials.kind(candidate);
                 if (kind != null) expected.computeIfAbsent(kind, key -> new HashSet<>()).add(unit.name());
             }
         }
+        assertEquals(Set.of("float", "argb", "bool", "int", "vec2", "vec3", "vec4"), expected.keySet());
+        assertEquals(Set.of("SCALAR", "FRACTION", "LOGICAL_PX", "DEGREES", "NANOMETRES"), expected.get("float"));
+        assertEquals(Set.of("ARGB"), expected.get("argb"));
+        assertEquals(Set.of("VALUE"), expected.get("bool"));
+        assertEquals(Set.of("SCALAR", "FRACTION", "LOGICAL_PX", "DEGREES", "NANOMETRES", "VALUE"),
+                expected.get("int"));
+        for (String kind : List.of("vec2", "vec3", "vec4")) {
+            assertEquals(Set.of("SCALAR", "FRACTION", "LOGICAL_PX", "DEGREES", "NANOMETRES"), expected.get(kind));
+        }
         var contract = JsonParser.parseString(UiAuthoringContract.rawJson()).getAsJsonObject();
         var kinds = contract.getAsJsonObject("materialParameterKinds");
         assertEquals(expected.keySet(), kinds.keySet());
-        for (var entry : expected.entrySet()) {
+        for (String kind : kinds.keySet()) {
             Set<String> units = new HashSet<>();
-            for (var unit : kinds.getAsJsonObject(entry.getKey()).getAsJsonArray("units")) {
+            for (var unit : kinds.getAsJsonObject(kind).getAsJsonArray("units")) {
                 assertTrue(units.add(unit.getAsString()));
             }
-            assertEquals(entry.getValue(), units);
+            assertEquals(expected.get(kind), units);
         }
         Set<String> lighting = new HashSet<>();
         for (var value : contract.getAsJsonArray("materialLightingSources")) {

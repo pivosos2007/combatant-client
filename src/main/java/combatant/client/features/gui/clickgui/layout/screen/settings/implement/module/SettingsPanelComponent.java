@@ -8,6 +8,7 @@
 package combatant.client.features.gui.clickgui.layout.screen.settings.implement.module;
 
 import combatant.client.config.MainConfig;
+import combatant.client.features.gui.clickgui.settings.ModuleSettings;
 import combatant.client.features.gui.clickgui.layout.screen.settings.SettingsGuiPalette;
 import combatant.client.features.gui.clickgui.settings.Setting;
 import combatant.client.features.gui.clickgui.settings.SettingErrorView;
@@ -431,7 +432,7 @@ private static final float DROPDOWN_PANEL_W = 115.0f;
             if (hudContext) {
                 config.setClickGuiHudEditorHintsEnabled(!config.isClickGuiHudEditorHintsEnabled());
             } else {
-                config.setClickGuiHintsEnabled(!config.isClickGuiHintsEnabled());
+                config.setClickGuiModulesHintsEnabled(!config.isClickGuiModulesHintsEnabled());
             }
             return true;
         }
@@ -497,7 +498,7 @@ private static final float DROPDOWN_PANEL_W = 115.0f;
 
     private void renderSettingsPanelHints(float fallbackX, float fallbackY, float fallbackW, float fallbackH, float scale, float alpha) {
         MainConfig config = MainConfig.get();
-        if (hudContext || !isActive() || !config.isClickGuiHintsEnabled()) return;
+        if (hudContext || !isActive() || !config.isClickGuiModulesHintsEnabled()) return;
 
         float areaX = 0f;
         float areaY = 0f;
@@ -727,7 +728,7 @@ private static final float DROPDOWN_PANEL_W = 115.0f;
     private void buildRows(float menuScale) {
         Module owner = ModuleManager.get(targetId);
         if (owner != null) {
-            List<Setting> desired = SettingErrorView.withDiagnostics(owner, owner.getSettings());
+            List<Setting> desired = SettingErrorView.withDiagnostics(owner, ModuleSettings.get(owner));
             if (!settings.equals(desired)) { settings.clear(); settings.addAll(desired); }
         }
         rows.clear();

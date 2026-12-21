@@ -13,13 +13,32 @@ import combatant.client.config.values.ConfigValue;
 import combatant.client.config.values.ModeValue;
 import combatant.client.features.module.Module;
 
+import java.util.ArrayList;
+import java.util.List;
+
 final class ModuleExtensionContextImpl implements ModuleExtensionContext {
     private final String addonId;
     private final Module module;
+    private final List<AddedModeOption> addedModeOptions = new ArrayList<>();
+    private boolean rolledBack;
 
     ModuleExtensionContextImpl(String addonId, Module module) {
         this.addonId = addonId;
         this.module = module;
+    }
+
+    void rollback() {
+        if (rolledBack) return;
+        rolledBack = true;
+        module.removeExtensionSettings(this);
+        for (int i = addedModeOptions.size() - 1; i >= 0; i--) {
+            AddedModeOption added = addedModeOptions.get(i);
+            try {
+                added.mode().removeOption(added.option());
+            } catch (RuntimeException ignored) {
+            }
+        }
+        addedModeOptions.clear();
     }
 
     @Override
@@ -39,7 +58,8 @@ final class ModuleExtensionContextImpl implements ModuleExtensionContext {
 
     @Override
     public void addSetting(SettingDef setting) {
-        module.addExtensionSetting(setting);
+        if (rolledBack) return;
+        module.addExtensionSetting(this, setting);
     }
 
     @Override
@@ -49,7 +69,12 @@ final class ModuleExtensionContextImpl implements ModuleExtensionContext {
 
     @Override
     public boolean addModeOption(String configName, String option) {
+        if (rolledBack) return false;
         ConfigValue<?> value = getConfigValue(configName);
-        return value instanceof ModeValue mode && mode.addOption(option);
+        if (!(value instanceof ModeValue mode) || !mode.addOption(option)) return false;
+        addedModeOptions.add(new AddedModeOption(mode, option));
+        return true;
     }
+
+    private record AddedModeOption(ModeValue mode, String option) { }
 }

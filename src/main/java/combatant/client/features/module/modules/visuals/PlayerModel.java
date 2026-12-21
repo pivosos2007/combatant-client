@@ -5,6 +5,11 @@
  */
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.config.DisableSettingI18n;
+import combatant.client.config.SettingDef;
+import combatant.client.config.SettingId;
+import combatant.client.config.SettingTextMetadata;
+import combatant.client.config.SettingTextMetadataProvider;
 import combatant.client.config.model.LoadResult;
 import combatant.client.config.values.*;
 import combatant.client.features.module.Module;
@@ -13,6 +18,7 @@ import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.features.playermodel.PlayerModels;
 import combatant.client.features.relations.CategoryRules;
+import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.resources.language.I18n;
@@ -21,23 +27,26 @@ import org.joml.Matrix4f;
 
 @ModuleInfo(id = "playermodel", displayName = "PlayerModel", category = ModuleCategory.VISUALS,
         subcategory = ModuleSubcategory.COSMETIC, description = "module.playermodel.description")
-public final class PlayerModel extends Module {
-    public final ModeValue model = modelSetting();
-    public final ModeValue textureResolution = textureResolutionSetting();
-    public final ModeValue textureFiltering = mode("texture_filtering", "Linear", "Nearest", "Linear");
-    public final BooleanValue replacement = bool("replacement", true);
-    public final BooleanValue firstPersonHands = visibleWhen(bool("first_person_hands", false), replacement::get);
-    public final ModeValue previewPose = mode("preview_pose", "Live", "Live", "Idle", "Walk", "Sneak", "Swim");
-    public final NumberValue<Float> offsetX = num("offset_x", 0f, -2f, 2f);
-    public final NumberValue<Float> offsetY = num("offset_y", 0f, -2f, 2f);
-    public final NumberValue<Float> offsetZ = num("offset_z", 0f, -2f, 2f);
-    public final NumberValue<Float> rotationX = num("rotation_x", 0f, -180f, 180f);
-    public final NumberValue<Float> rotationY = num("rotation_y", 0f, -180f, 180f);
-    public final NumberValue<Float> rotationZ = num("rotation_z", 0f, -180f, 180f);
-    public final NumberValue<Float> scale = num("scale", 1f, 0.1f, 4f);
-    public final NumberValue<Float> pivotX = num("pivot_x", 0f, -2f, 2f);
-    public final NumberValue<Float> pivotY = num("pivot_y", 0f, -2f, 2f);
-    public final NumberValue<Float> pivotZ = num("pivot_z", 0f, -2f, 2f);
+public final class PlayerModel extends Module implements SettingTextMetadataProvider {
+    @SettingId
+    @DisableSettingI18n(name = false, options = true)
+    public final ModeValue model = hiddenModelValue("model");
+    // Profile-specific model values are declared dynamically in TargetProfile; text metadata is supplied below.
+    @SettingId public final ModeValue textureResolution = createTextureResolutionValue();
+    @SettingId public final ModeValue textureFiltering = new ModeValue("texture_filtering", "Linear", "Nearest", "Linear");
+    @SettingId public final BooleanValue replacement = new BooleanValue("replacement", true);
+    @SettingId public final BooleanValue firstPersonHands = new BooleanValue("first_person_hands", false).visibleWhen(replacement::get);
+    @SettingId public final ModeValue previewPose = new ModeValue("preview_pose", "Live", "Live", "Idle", "Walk", "Sneak", "Swim");
+    @SettingId public final NumberValue<Float> offsetX = new NumberValue<Float>("offset_x", 0f, -2f, 2f);
+    @SettingId public final NumberValue<Float> offsetY = new NumberValue<Float>("offset_y", 0f, -2f, 2f);
+    @SettingId public final NumberValue<Float> offsetZ = new NumberValue<Float>("offset_z", 0f, -2f, 2f);
+    @SettingId public final NumberValue<Float> rotationX = new NumberValue<Float>("rotation_x", 0f, -180f, 180f);
+    @SettingId public final NumberValue<Float> rotationY = new NumberValue<Float>("rotation_y", 0f, -180f, 180f);
+    @SettingId public final NumberValue<Float> rotationZ = new NumberValue<Float>("rotation_z", 0f, -180f, 180f);
+    @SettingId public final NumberValue<Float> scale = new NumberValue<Float>("scale", 1f, 0.1f, 4f);
+    @SettingId public final NumberValue<Float> pivotX = new NumberValue<Float>("pivot_x", 0f, -2f, 2f);
+    @SettingId public final NumberValue<Float> pivotY = new NumberValue<Float>("pivot_y", 0f, -2f, 2f);
+    @SettingId public final NumberValue<Float> pivotZ = new NumberValue<Float>("pivot_z", 0f, -2f, 2f);
 
     /**
      * The SELF target uses unsuffixed configuration keys to preserve existing profiles.
@@ -52,10 +61,22 @@ public final class PlayerModel extends Module {
         }
     }
 
+    {
+        getSettingDefs();
+    }
+
     public final TargetProfile enemies = new TargetProfile(Target.ENEMIES);
     public final TargetProfile friends = new TargetProfile(Target.FRIENDS);
     public final TargetProfile staff = new TargetProfile(Target.STAFF);
     public final TargetProfile others = new TargetProfile(Target.OTHERS);
+
+    @Override
+    public SettingTextMetadata textMetadata(ConfigValue<?> value) {
+        if (value == enemies.model || value == friends.model || value == staff.model || value == others.model) {
+            return SettingTextMetadata.untranslatedOptions();
+        }
+        return null;
+    }
 
     public final class TargetProfile {
         public final Target target;
@@ -68,18 +89,24 @@ public final class PlayerModel extends Module {
         private TargetProfile(Target target) {
             this.target = target;
             String prefix = target.key() + "_";
-            replacement = bool(prefix + "replacement", false);
-            model = modelSetting(prefix + "model");
-            offsetX = visibleWhen(num(prefix + "offset_x", 0f, -2f, 2f), replacement::get);
-            offsetY = visibleWhen(num(prefix + "offset_y", 0f, -2f, 2f), replacement::get);
-            offsetZ = visibleWhen(num(prefix + "offset_z", 0f, -2f, 2f), replacement::get);
-            rotationX = visibleWhen(num(prefix + "rotation_x", 0f, -180f, 180f), replacement::get);
-            rotationY = visibleWhen(num(prefix + "rotation_y", 0f, -180f, 180f), replacement::get);
-            rotationZ = visibleWhen(num(prefix + "rotation_z", 0f, -180f, 180f), replacement::get);
-            scale = visibleWhen(num(prefix + "scale", 1f, .1f, 4f), replacement::get);
-            pivotX = visibleWhen(num(prefix + "pivot_x", 0f, -2f, 2f), replacement::get);
-            pivotY = visibleWhen(num(prefix + "pivot_y", 0f, -2f, 2f), replacement::get);
-            pivotZ = visibleWhen(num(prefix + "pivot_z", 0f, -2f, 2f), replacement::get);
+            replacement = new BooleanValue(prefix + "replacement", false);
+            setting(SettingDef.bool(replacement));
+            model = hiddenModelValue(prefix + "model");
+            setting(SettingDef.mode(prefix + "model", model));
+            offsetX = new NumberValue<Float>(prefix + "offset_x", 0f, -2f, 2f).visibleWhen(replacement::get);
+            offsetY = new NumberValue<Float>(prefix + "offset_y", 0f, -2f, 2f).visibleWhen(replacement::get);
+            offsetZ = new NumberValue<Float>(prefix + "offset_z", 0f, -2f, 2f).visibleWhen(replacement::get);
+            rotationX = new NumberValue<Float>(prefix + "rotation_x", 0f, -180f, 180f).visibleWhen(replacement::get);
+            rotationY = new NumberValue<Float>(prefix + "rotation_y", 0f, -180f, 180f).visibleWhen(replacement::get);
+            rotationZ = new NumberValue<Float>(prefix + "rotation_z", 0f, -180f, 180f).visibleWhen(replacement::get);
+            scale = new NumberValue<Float>(prefix + "scale", 1f, .1f, 4f).visibleWhen(replacement::get);
+            pivotX = new NumberValue<Float>(prefix + "pivot_x", 0f, -2f, 2f).visibleWhen(replacement::get);
+            pivotY = new NumberValue<Float>(prefix + "pivot_y", 0f, -2f, 2f).visibleWhen(replacement::get);
+            pivotZ = new NumberValue<Float>(prefix + "pivot_z", 0f, -2f, 2f).visibleWhen(replacement::get);
+            for (NumberValue<Float> value : List.of(offsetX, offsetY, offsetZ,
+                    rotationX, rotationY, rotationZ, scale, pivotX, pivotY, pivotZ)) {
+                setting(SettingDef.number(value));
+            }
         }
 
         public Matrix4f fitting() {
@@ -127,24 +154,24 @@ public final class PlayerModel extends Module {
         };
     }
 
-    private ModeValue modelSetting() {
-        return modelSetting("model");
+    private static ModeValue hiddenModelValue(String id) {
+        ModeValue value = createModelValue(id);
+        value.visibleWhen(() -> false);
+        return value;
     }
 
-    private ModeValue modelSetting(String id) {
-        ModeValue value = new ModeValue(id, "none", "none") {
+    private static ModeValue createModelValue(String id) {
+        return new ModeValue(id, "none", "none") {
             @Override public LoadResult fromJson(Object json) {
                 // Preserve a saved selection when a resource pack temporarily removes its model.
                 if (json instanceof String id && id.matches("[a-z0-9_./:-]{1,512}")) addOption(id);
                 return super.fromJson(json);
             }
         };
-        setting(combatant.client.config.SettingDef.mode(id, value).disableI18n(false, true));
-        return visibleWhen(value, () -> false);
     }
 
-    private ModeValue textureResolutionSetting() {
-        ModeValue value = new ModeValue("texture_resolution", "100%",
+    private static ModeValue createTextureResolutionValue() {
+        return new ModeValue("texture_resolution", "100%",
                 "100%", "75%", "50%", "25%", "12.5%") {
             @Override public LoadResult fromJson(Object json) {
                 if (json instanceof String old) {
@@ -159,8 +186,6 @@ public final class PlayerModel extends Module {
                 return super.fromJson(json);
             }
         };
-        setting(combatant.client.config.SettingDef.mode("texture_resolution", value));
-        return value;
     }
 
     public float textureScale() {

@@ -15,7 +15,6 @@ public record AutoCrystalPlaceData(
         BlockPos pos,
         BlockHitResult bhr,
         float damage,
-        float selfDamage,
-        boolean overrideDamage
+        float selfDamage
 ) implements ExplosionDamageCandidate {
 }

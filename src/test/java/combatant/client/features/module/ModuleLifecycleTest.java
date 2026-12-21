@@ -126,13 +126,96 @@ final class ModuleLifecycleTest {
         LifecycleModule module = new LifecycleModule();
 
         assertEquals(MutationResult.Outcome.APPLIED, module.setEnabled(true).outcome());
+        assertEquals(ModuleActivationSource.MANUAL, module.getActivationSource());
         assertEquals(MutationResult.Outcome.APPLIED, module.setRuntimeEnabledTransient(false).outcome());
         assertFalse(module.isEnabled());
+        assertEquals(ModuleActivationSource.MANUAL, module.getActivationSource());
         assertEquals(Boolean.TRUE, module.getConfigValue("enabled").get());
         assertEquals(MutationResult.Outcome.APPLIED, module.setRuntimeEnabledTransient(true).outcome());
         assertTrue(module.isEnabled());
+        assertEquals(ModuleActivationSource.MANUAL, module.getActivationSource());
         assertEquals(MutationResult.Outcome.APPLIED, module.setRuntimeEnabledTransient(false).outcome());
         assertFalse(module.isLifecycleEnabled());
+    }
+
+    @ModuleInfo(id = "test_configured_source_module", displayName = "Test Configured Source", category = ModuleCategory.MISC)
+    private static final class ConfiguredSourceModule extends Module {
+        private ModuleActivationSource sourceInEnable;
+        private ModuleActivationSource sourceInDisable;
+
+        @Override
+        public void onEnable() {
+            sourceInEnable = getActivationSource();
+        }
+
+        @Override
+        public void onDisable() {
+            sourceInDisable = getActivationSource();
+        }
+    }
+
+    @Test
+    void startupRestoresEnabledModulesAfterSettingsLoadWithoutRewritingIntent() {
+        var enabled = new ConfiguredSourceModule();
+        var disabled = new LifecycleModule();
+        try {
+            enabled.getConfigValue("enabled").fromJson(true);
+            enabled.getConfigValue("activation_source").fromJson("manual");
+            disabled.getConfigValue("enabled").fromJson(false);
+            assertFalse(enabled.isLifecycleEnabled());
+            assertNull(enabled.sourceInEnable);
+
+            ModulePersistence.activateConfigured(new Module[]{enabled, disabled});
+
+            assertTrue(enabled.isEnabled());
+            assertEquals(ModuleActivationSource.MANUAL, enabled.sourceInEnable);
+            assertEquals(Boolean.TRUE, enabled.getConfigValue("enabled").toJson());
+            assertFalse(disabled.isLifecycleEnabled());
+            assertEquals(Boolean.FALSE, disabled.getConfigValue("enabled").toJson());
+        } finally {
+            if (enabled.isLifecycleEnabled()) enabled.setRuntimeEnabledTransient(false);
+            for (Module module : new Module[]{enabled, disabled}) {
+                module.toggleBind().detach();
+                ErrorHandler.unregister(module);
+            }
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void configuredActivationAssignsSourceBeforeCallbacksWithoutRewritingConfiguredValues() {
+        ConfiguredSourceModule module = new ConfiguredSourceModule();
+        try {
+            module.applyLoadedActivation(true, ModuleActivationSource.CONFIG);
+            assertTrue(module.isEnabled());
+            assertEquals(ModuleActivationSource.CONFIG, module.getActivationSource());
+            assertEquals(ModuleActivationSource.CONFIG, module.sourceInEnable);
+
+            module.applyLoadedActivation(false, ModuleActivationSource.KEYBIND);
+            assertFalse(module.isLifecycleEnabled());
+            assertEquals(ModuleActivationSource.NONE, module.getActivationSource());
+            assertEquals(ModuleActivationSource.NONE, module.sourceInDisable);
+
+            combatant.client.config.values.BooleanValue enabled =
+                    (combatant.client.config.values.BooleanValue) module.getConfigValue("enabled");
+            combatant.client.config.values.EnumValue<ModuleActivationSource> source =
+                    (combatant.client.config.values.EnumValue<ModuleActivationSource>)
+                            module.getConfigValue("activation_source");
+            assertTrue(enabled.set(true).isApplied());
+            assertTrue(source.set(ModuleActivationSource.KEYBIND).isApplied());
+
+            MutationResult result = ModulePersistence.applyConfiguredEnabledState(module);
+            assertEquals(MutationResult.Outcome.APPLIED, result.outcome());
+            assertTrue(module.isEnabled());
+            assertEquals(ModuleActivationSource.KEYBIND, module.getActivationSource());
+            assertEquals(ModuleActivationSource.KEYBIND, module.sourceInEnable);
+            assertEquals(Boolean.TRUE, enabled.get());
+            assertEquals(ModuleActivationSource.KEYBIND, source.get());
+        } finally {
+            if (module.isLifecycleEnabled()) module.setRuntimeEnabledTransient(false);
+            module.toggleBind().detach();
+            ErrorHandler.unregister(module);
+        }
     }
 
     @ModuleInfo(id = "test_failing_enable_module", displayName = "Test Failing Enable", category = ModuleCategory.MISC)
@@ -187,6 +270,13 @@ final class ModuleLifecycleTest {
         }
     }
 
+    @SuppressWarnings("unchecked")
+    private static java.util.List<Object> declaredDefs(Module module) throws Exception {
+        var field = Module.class.getDeclaredField("declaredSettingDefs");
+        field.setAccessible(true);
+        return (java.util.List<Object>) field.get(module);
+    }
+
     @Test
     void atomicScanAnnotatedSettingsRejectsDuplicatePersistedKeyWithZeroPartialRegistrations() throws Exception {
         DuplicateKeyAnnotatedModule module = new DuplicateKeyAnnotatedModule();
@@ -195,7 +285,8 @@ final class ModuleLifecycleTest {
 
         var ex = assertThrows(java.lang.reflect.InvocationTargetException.class, () -> scan.invoke(module));
         assertTrue(ex.getCause() instanceof IllegalStateException);
-        assertNull(module.getConfigValue("shared_key"));
+        assertTrue(declaredDefs(module).isEmpty());
+        assertFalse(module.first.owner() != null || module.second.owner() != null);
     }
 
     @ModuleInfo(id = "test_bind_rollback_module", displayName = "Test Bind Rollback", category = ModuleCategory.MISC)
@@ -222,8 +313,7 @@ final class ModuleLifecycleTest {
             assertFalse(module.first.isAttached());
             assertFalse(module.colliding.isAttached());
             assertTrue(combatant.client.input.CombatantInput.bindings().canReplaceOwned(new Object(), firstId));
-            assertNull(module.getConfigValue("first_action"));
-            assertNull(module.getConfigValue("colliding_action"));
+            assertTrue(declaredDefs(module).isEmpty());
         } finally {
             blocker.detach();
             module.first.detach();

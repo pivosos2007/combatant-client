@@ -22,11 +22,12 @@ import java.util.Set;
 import java.util.function.Supplier;
 import java.util.function.Function;
 
-public class ModeValue extends ConfigValue<String> implements Selection {
+public class ModeValue extends ConfigValue<String> implements Selection<String> {
 
     private final List<String> options;
     private final Supplier<List<String>> dynamicOptions;
     private final Function<String, String> optionLabels;
+    private final OptionRestrictionSet optionRestrictions = new OptionRestrictionSet(this, "option");
     private List<String> pendingOptions;
 
     public ModeValue(String name, String def, String... opts) {
@@ -109,7 +110,19 @@ public class ModeValue extends ConfigValue<String> implements Selection {
     public MutationResult next() {
         MutationResult gate = editGate();
         if (gate != null) return gate;
-        List<String> available = getOptions();
+        final List<String> available;
+        if (dynamicOptions == null) {
+            available = options;
+        } else {
+            try {
+                available = dynamicOptions.get();
+            } catch (RuntimeException ex) {
+                return providerFailure(ex);
+            }
+            if (available == null) {
+                return providerFailure(new IllegalStateException("Option provider returned null"));
+            }
+        }
         if (available.isEmpty()) {
             return MutationResult.prohibited(Reason.of("value.option_unavailable", getName(), String.valueOf(value)));
         }
@@ -117,8 +130,31 @@ public class ModeValue extends ConfigValue<String> implements Selection {
         return set(available.get((i + 1) % available.size()));
     }
 
+    /** Adds an interactive restriction for one option id; static modes require a declared option. */
+    public ModeValue restrictOption(String optionId, combatant.client.config.model.Restriction restriction) {
+        if (optionId == null || optionId.isBlank() || (dynamicOptions == null && !options.contains(optionId))) {
+            throw new IllegalArgumentException("Unknown mode option '" + optionId + "': " + getName());
+        }
+        optionRestrictions.add(optionId, restriction);
+        return this;
+    }
+
+    /** Hides one option from presentation without disabling interactive selection. */
+    public ModeValue optionVisibleWhen(String optionId, java.util.function.BooleanSupplier visibleWhen) {
+        if (optionId == null || optionId.isBlank() || (dynamicOptions == null && !options.contains(optionId))) {
+            throw new IllegalArgumentException("Unknown mode option '" + optionId + "': " + getName());
+        }
+        optionRestrictions.visibleWhen(optionId, visibleWhen);
+        return this;
+    }
+
     @Override
-    public List<Selection.Option> options() {
+    protected Reason candidateRefusal(String candidate) {
+        return optionRestrictions.refusal(candidate);
+    }
+
+    @Override
+    public List<Selection.Option<String>> options() {
         final List<String> available;
         if (dynamicOptions == null) {
             available = List.copyOf(options);
@@ -131,10 +167,15 @@ public class ModeValue extends ConfigValue<String> implements Selection {
             }
         }
         if (available == null) return List.of();
-        List<Selection.Option> result = new ArrayList<>(available.size());
+        List<Selection.Option<String>> result = new ArrayList<>(available.size());
         for (String option : available) {
             if (option == null) continue;
-            result.add(Selection.Option.of(option, optionLabel(option)));
+            String label = optionLabel(option);
+            Reason disabled = optionRestrictions.refusal(option);
+            Selection.Option<String> view = disabled != null
+                    ? Selection.Option.disabled(option, option, label, disabled)
+                    : Selection.Option.of(option, option, label);
+            result.add(view.withVisible(optionRestrictions.visible(option)));
         }
         return List.copyOf(result);
     }

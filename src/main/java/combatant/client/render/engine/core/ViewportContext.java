@@ -155,6 +155,11 @@ public record ViewportContext(
         return snapshot != null ? snapshot : fallback(ProjectionMode.SCALED);
     }
 
+    /** Returns the published viewport without allocating a fallback projection before device init. */
+    public static @org.jetbrains.annotations.Nullable ViewportContext currentOrNull() {
+        return current;
+    }
+
     public static GuiGraphicsExtractor getCurrentContext() {
         return currentContext;
     }

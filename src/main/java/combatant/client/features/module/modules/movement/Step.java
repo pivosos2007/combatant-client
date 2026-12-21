@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.movement;
+import combatant.client.config.SettingId;
 import java.util.List;
 import combatant.client.config.values.BooleanGroupValue;
 
@@ -57,31 +58,31 @@ public final class Step extends Module {
             1.17675927506424,
             1.024424088213685
     };
-    private static final String STEP_FLIGHT_EXEMPT_LIQUID = "liquid";
-    private static final String STEP_FLIGHT_EXEMPT_WALL = "wall";
-    private static final String STEP_FLIGHT_EXEMPT_CONDUIT = "conduit";
-    private static final String STEP_FLIGHT_EXEMPT_FARMLAND = "farmland";
-    private static final String STEP_FLIGHT_EXEMPT_SLOW_FALLING = "slow_falling";
-    private static final String STEP_FLIGHT_EXEMPT_LEVITATION = "levitation";
-    private static final String STEP_FLIGHT_EXEMPT_RIPTIDE = "riptide";
-    private static final String STEP_FLIGHT_EXEMPT_WEB = "web";
-    private static final String STEP_FLIGHT_EXEMPT_WATERLOGGED = "waterlogged";
-    private static final String STEP_FLIGHT_EXEMPT_SHULKER_BOX = "shulker_box";
-    private static final String STEP_FLIGHT_EXEMPT_SPECTATOR = "spectator";
-    private static final String STEP_FLIGHT_EXEMPT_SLEEPING = "sleeping";
-    private static final String STEP_FLIGHT_EXEMPT_SLIME = "slime";
-    private static final String STEP_FLIGHT_EXEMPT_POWDER_SNOW = "powder_snow";
-    private static final String STEP_FLIGHT_EXEMPT_SEAGRASS = "seagrass";
-    private static final String STEP_FLIGHT_EXEMPT_SCAFFOLDING = "scaffolding";
-    private static final String STEP_FLIGHT_EXEMPT_CLIMBABLE = "climbable";
-    private static final String STEP_FLIGHT_EXEMPT_SWIMMING = "swimming";
-    private static final String STEP_FLIGHT_EXEMPT_HONEY = "honey";
-    private static final String STEP_FLIGHT_EXEMPT_SEA_PICKLE = "sea_pickle";
-    private static final String STEP_FLIGHT_EXEMPT_BUBBLE_COLUMN = "bubble_column";
-    private static final String STEP_FLIGHT_EXEMPT_VEHICLE = "vehicle";
-    private static final String STEP_FLIGHT_EXEMPT_KELP = "kelp";
-    private static final String STEP_FLIGHT_EXEMPT_GLIDING = "gliding";
-    private static final String STEP_FLIGHT_EXEMPT_CHUNK = "chunk";
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_LIQUID = BooleanGroupValue.Member.of("liquid", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_WALL = BooleanGroupValue.Member.of("wall", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_CONDUIT = BooleanGroupValue.Member.of("conduit", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_FARMLAND = BooleanGroupValue.Member.of("farmland", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_SLOW_FALLING = BooleanGroupValue.Member.of("slow_falling", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_LEVITATION = BooleanGroupValue.Member.of("levitation", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_RIPTIDE = BooleanGroupValue.Member.of("riptide", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_WEB = BooleanGroupValue.Member.of("web", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_WATERLOGGED = BooleanGroupValue.Member.of("waterlogged", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_SHULKER_BOX = BooleanGroupValue.Member.of("shulker_box", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_SPECTATOR = BooleanGroupValue.Member.of("spectator", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_SLEEPING = BooleanGroupValue.Member.of("sleeping", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_SLIME = BooleanGroupValue.Member.of("slime", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_POWDER_SNOW = BooleanGroupValue.Member.of("powder_snow", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_SEAGRASS = BooleanGroupValue.Member.of("seagrass", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_SCAFFOLDING = BooleanGroupValue.Member.of("scaffolding", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_CLIMBABLE = BooleanGroupValue.Member.of("climbable", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_SWIMMING = BooleanGroupValue.Member.of("swimming", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_HONEY = BooleanGroupValue.Member.of("honey", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_SEA_PICKLE = BooleanGroupValue.Member.of("sea_pickle", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_BUBBLE_COLUMN = BooleanGroupValue.Member.of("bubble_column", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_VEHICLE = BooleanGroupValue.Member.of("vehicle", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_KELP = BooleanGroupValue.Member.of("kelp", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_GLIDING = BooleanGroupValue.Member.of("gliding", true);
+    private static final BooleanGroupValue.Member STEP_FLIGHT_EXEMPT_CHUNK = BooleanGroupValue.Member.of("chunk", true);
     private static final double VULCAN_297_VERTICAL_RECOVERY_COST = 0.55;
     private static final double VULCAN_297_STEP_JUMP_COST = 0.65;
     private static final double VULCAN_297_FLIGHT_F_DECAY = 0.05;
@@ -90,28 +91,26 @@ public final class Step extends Module {
     private static final double VULCAN_297_JUMP_A_LIMIT = 1.25;
 
     private final Minecraft mc = Minecraft.getInstance();
-    private final EnumValue<Mode> mode = enumSetting("stepMode", "mode", Mode.INSTANT, Mode.values());
-    private final NumberValue<Float> height = visibleWhen(num("stepHeight", "height", 1.0f, 0.6f, 5.0f), () -> mode.get() == Mode.INSTANT);
-    private final BooleanValue adaptiveOffsets = visibleWhen(bool("stepAdaptiveOffsets", "adaptive_offsets", true), () -> mode.get() == Mode.INSTANT);
-    private final BooleanValue trim = visibleWhen(bool("stepTrim", "trim", false), () -> mode.get() == Mode.INSTANT);
-    private final BooleanValue sneak = visibleWhen(bool("stepSneak", "sneak", false), () -> mode.get() == Mode.INSTANT);
-    private final NumberValue<Integer> simulateJumpOrderStart =
-            visibleWhen(num("stepSimulateJumpOrderStart", "simulate_jump_order_start", 0, 0, JUMP_ORDER.length - 1),
-                    () -> mode.get() == Mode.INSTANT && !adaptiveOffsets.get());
-    private final NumberValue<Integer> simulateJumpOrderEnd =
-            visibleWhen(num("stepSimulateJumpOrderEnd", "simulate_jump_order_end", 2, 0, JUMP_ORDER.length - 1),
-                    () -> mode.get() == Mode.INSTANT && !adaptiveOffsets.get());
-    private final NumberValue<Integer> waitTicks = visibleWhen(num("stepWaitTicks", "wait_ticks", 0, 0, 60), () -> mode.get() == Mode.INSTANT);
-    private final EnumValue<PacketMode> packetMode =
-            visibleWhen(enumSetting("stepPacketMode", "packet_mode", PacketMode.FULL, PacketMode.values()), () -> mode.get() == Mode.INSTANT);
-    private final BooleanValue useTimer = visibleWhen(bool("stepUseTimer", "use_timer", false), () -> mode.get() == Mode.INSTANT);
+    @SettingId("mode") private final EnumValue<Mode> mode = new EnumValue<>("stepMode", Mode.INSTANT, Mode.values());
+    @SettingId("height") private final NumberValue<Float> height = new NumberValue<Float>("stepHeight", 1.0f, 0.6f, 5.0f).visibleWhen(() -> mode.get() == Mode.INSTANT);
+    @SettingId("adaptive_offsets") private final BooleanValue adaptiveOffsets = new BooleanValue("stepAdaptiveOffsets", true).visibleWhen(() -> mode.get() == Mode.INSTANT);
+    @SettingId("trim") private final BooleanValue trim = new BooleanValue("stepTrim", false).visibleWhen(() -> mode.get() == Mode.INSTANT);
+    @SettingId("sneak") private final BooleanValue sneak = new BooleanValue("stepSneak", false).visibleWhen(() -> mode.get() == Mode.INSTANT);
+    @SettingId("simulate_jump_order_start") private final NumberValue<Integer> simulateJumpOrderStart =
+            new NumberValue<Integer>("stepSimulateJumpOrderStart", 0, 0, JUMP_ORDER.length - 1).visibleWhen(() -> mode.get() == Mode.INSTANT && !adaptiveOffsets.get());
+    @SettingId("simulate_jump_order_end") private final NumberValue<Integer> simulateJumpOrderEnd =
+            new NumberValue<Integer>("stepSimulateJumpOrderEnd", 2, 0, JUMP_ORDER.length - 1).visibleWhen(() -> mode.get() == Mode.INSTANT && !adaptiveOffsets.get());
+    @SettingId("wait_ticks") private final NumberValue<Integer> waitTicks = new NumberValue<Integer>("stepWaitTicks", 0, 0, 60).visibleWhen(() -> mode.get() == Mode.INSTANT);
+    @SettingId("packet_mode") private final EnumValue<PacketMode> packetMode =
+            new EnumValue<>("stepPacketMode", PacketMode.FULL, PacketMode.values()).visibleWhen(() -> mode.get() == Mode.INSTANT);
+    @SettingId("use_timer") private final BooleanValue useTimer = new BooleanValue("stepUseTimer", false).visibleWhen(() -> mode.get() == Mode.INSTANT);
 
-    private final NumberValue<Float> timerSpeed =
-            visibleWhen(num("stepTimerSpeed", "timer_speed", 0.6f, 0.1f, 1.0f), () -> mode.get() == Mode.INSTANT && useTimer.get());
-    private final NumberValue<Integer> timerTicks =
-            visibleWhen(num("stepTimerTicks", "timer_ticks", 2, 1, 10), () -> mode.get() == Mode.INSTANT && useTimer.get());
-    private final BooleanGroupValue vulcan297FlightExempts =
-            visibleWhen(group("stepVulcan297FlightExempts", "vulcan297_flight_exempts", vulcan297FlightExemptDefaults()), () -> mode.get() == Mode.VULCAN_297);
+    @SettingId("timer_speed") private final NumberValue<Float> timerSpeed =
+            new NumberValue<Float>("stepTimerSpeed", 0.6f, 0.1f, 1.0f).visibleWhen(() -> mode.get() == Mode.INSTANT && useTimer.get());
+    @SettingId("timer_ticks") private final NumberValue<Integer> timerTicks =
+            new NumberValue<Integer>("stepTimerTicks", 2, 1, 10).visibleWhen(() -> mode.get() == Mode.INSTANT && useTimer.get());
+    @SettingId("vulcan297_flight_exempts") private final BooleanGroupValue vulcan297FlightExempts =
+            new BooleanGroupValue("stepVulcan297FlightExempts", vulcan297FlightExemptDefaults()).visibleWhen(() -> mode.get() == Mode.VULCAN_297);
     private int ticksWait;
     private int vulcanStepCounter;
     private int vulcanSequenceTicks;
@@ -122,7 +121,7 @@ public final class Step extends Module {
     private double vulcan297JumpARisk;
 
     private static List<BooleanGroupValue.Member> vulcan297FlightExemptDefaults() {
-        return List.of(BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_LIQUID, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_WALL, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_CONDUIT, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_FARMLAND, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_SLOW_FALLING, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_LEVITATION, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_RIPTIDE, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_WEB, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_WATERLOGGED, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_SHULKER_BOX, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_SPECTATOR, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_SLEEPING, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_SLIME, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_POWDER_SNOW, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_SEAGRASS, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_SCAFFOLDING, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_CLIMBABLE, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_SWIMMING, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_HONEY, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_SEA_PICKLE, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_BUBBLE_COLUMN, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_VEHICLE, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_KELP, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_GLIDING, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_CHUNK, true));
+        return List.of(STEP_FLIGHT_EXEMPT_LIQUID, STEP_FLIGHT_EXEMPT_WALL, STEP_FLIGHT_EXEMPT_CONDUIT, STEP_FLIGHT_EXEMPT_FARMLAND, STEP_FLIGHT_EXEMPT_SLOW_FALLING, STEP_FLIGHT_EXEMPT_LEVITATION, STEP_FLIGHT_EXEMPT_RIPTIDE, STEP_FLIGHT_EXEMPT_WEB, STEP_FLIGHT_EXEMPT_WATERLOGGED, STEP_FLIGHT_EXEMPT_SHULKER_BOX, STEP_FLIGHT_EXEMPT_SPECTATOR, STEP_FLIGHT_EXEMPT_SLEEPING, STEP_FLIGHT_EXEMPT_SLIME, STEP_FLIGHT_EXEMPT_POWDER_SNOW, STEP_FLIGHT_EXEMPT_SEAGRASS, STEP_FLIGHT_EXEMPT_SCAFFOLDING, STEP_FLIGHT_EXEMPT_CLIMBABLE, STEP_FLIGHT_EXEMPT_SWIMMING, STEP_FLIGHT_EXEMPT_HONEY, STEP_FLIGHT_EXEMPT_SEA_PICKLE, STEP_FLIGHT_EXEMPT_BUBBLE_COLUMN, STEP_FLIGHT_EXEMPT_VEHICLE, STEP_FLIGHT_EXEMPT_KELP, STEP_FLIGHT_EXEMPT_GLIDING, STEP_FLIGHT_EXEMPT_CHUNK);
     }
 
     @Override

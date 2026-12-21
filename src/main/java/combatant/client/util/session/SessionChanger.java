@@ -236,32 +236,63 @@ public enum SessionChanger {
                     : null);
 
             FriendsService friendsService = authService.createFriendsService(data.accessToken());
-            RemoteFriendListUpdateHandler friendList = new RemoteFriendListUpdateHandler(friendsService, client);
-            PlayerSocialManager socialManager = new PlayerSocialManager(client, apiService, friendsService, friendList);
-            ClientTelemetryManager telemetryManager = new ClientTelemetryManager(client, apiService, user);
-            ProfileKeyPairManager keyPairManager = ProfileKeyPairManager.create(apiService, user, client.gameDirectory.toPath());
-            ReportingContext reportingContext = ReportingContext.create(ReportEnvironment.local(), apiService);
+            RemoteFriendListUpdateHandler friendList = null;
+            ClientTelemetryManager telemetryManager = null;
+            boolean swapped = false;
+            try {
+                friendList = new RemoteFriendListUpdateHandler(friendsService, client);
+                PlayerSocialManager socialManager = new PlayerSocialManager(client, apiService, friendsService, friendList);
+                telemetryManager = new ClientTelemetryManager(client, apiService, user);
+                ProfileKeyPairManager keyPairManager = ProfileKeyPairManager.create(apiService, user, client.gameDirectory.toPath());
+                ReportingContext reportingContext = ReportingContext.create(ReportEnvironment.local(), apiService);
 
-            accessor.combatant$setServices(services);
-            accessor.combatant$setSession(user);
-            accessor.combatant$setProfileFuture(profileFuture);
-            accessor.combatant$setUserApiService(apiService);
-            accessor.combatant$setUserPropertiesFuture(propertiesFuture);
-            accessor.combatant$setPlayerSocialManager(socialManager);
-            RemoteFriendListUpdateHandler oldFriendList = accessor.combatant$getRemoteFriendListUpdateHandler();
-            if (oldFriendList != null) {
-                oldFriendList.close();
+                ClientTelemetryManager oldTelemetry = client.getTelemetryManager();
+                RemoteFriendListUpdateHandler oldFriendList = accessor.combatant$getRemoteFriendListUpdateHandler();
+                accessor.combatant$setServices(services);
+                accessor.combatant$setSession(user);
+                accessor.combatant$setProfileFuture(profileFuture);
+                accessor.combatant$setUserApiService(apiService);
+                accessor.combatant$setUserPropertiesFuture(propertiesFuture);
+                accessor.combatant$setPlayerSocialManager(socialManager);
+                accessor.combatant$setRemoteFriendListUpdateHandler(friendList);
+                accessor.combatant$setTelemetryManager(telemetryManager);
+                accessor.combatant$setProfileKeyPairManager(keyPairManager);
+                accessor.combatant$setReportingContext(reportingContext);
+                swapped = true;
+                closeSupersededFriendList(oldFriendList);
+                closeSupersededTelemetry(oldTelemetry, telemetryManager);
+                if (socialManager.isFriendListEnabled()) {
+                    friendList.start();
+                }
+                client.updateTitle();
+            } catch (Throwable t) {
+                if (!swapped) {
+                    closeSupersededFriendList(friendList);
+                    closeSupersededTelemetry(telemetryManager, null);
+                }
+                throw t;
             }
-            accessor.combatant$setRemoteFriendListUpdateHandler(friendList);
-            if (socialManager.isFriendListEnabled()) {
-                friendList.start();
-            }
-            accessor.combatant$setTelemetryManager(telemetryManager);
-            accessor.combatant$setProfileKeyPairManager(keyPairManager);
-            accessor.combatant$setReportingContext(reportingContext);
-            client.updateTitle();
         } catch (Throwable t) {
             throw new RuntimeException("Unable to change Minecraft session to: " + data, t);
+        }
+    }
+
+    private static void closeSupersededFriendList(RemoteFriendListUpdateHandler handler) {
+        if (handler == null) return;
+        try {
+            handler.close();
+        } catch (RuntimeException failure) {
+            DebugLog.error("[SessionChanger] Failed to close previous friend list handler", failure);
+        }
+    }
+
+    private static void closeSupersededTelemetry(ClientTelemetryManager oldManager,
+                                                ClientTelemetryManager replacement) {
+        if (oldManager == null || oldManager == replacement) return;
+        try {
+            oldManager.close();
+        } catch (RuntimeException failure) {
+            DebugLog.error("[SessionChanger] Failed to close previous telemetry manager", failure);
         }
     }
 

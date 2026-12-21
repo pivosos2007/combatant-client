@@ -8,18 +8,12 @@
 package combatant.client.config;
 
 /**
- * Owner of GUI settings. Allows settings to save config and build i18n keys
- * without tying them to Module.
+ * Model owner of settings and their persistence lifetime. Presentation concerns such as
+ * translation-key prefixes and field annotations are resolved by the presentation layer.
  */
-// TODO: Keep setting ownership and translation context independent of GUI instances; expose stable identities for component keys and binding lifetimes.
 public interface SettingOwner {
+    /** Stable owner identity used for failure records, declarations and lookup. */
     String name();
 
     void saveConfig();
-
-    default String getTranslationKeyPrefix() {
-        String name = name();
-        if (name == null || name.isBlank()) return null;
-        return "setting." + name;
-    }
 }

@@ -7,6 +7,8 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.config.SettingDef;
+import combatant.client.config.SettingId;
 import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
@@ -94,12 +96,12 @@ public final class StorageESP extends ShaderBoxModule implements combatant.clien
         super(RenderMode.BOX, RenderMode.BOX, RenderMode.OUTLINE, RenderMode.FILL);
     }
 
-    private final BooleanValue mapInfo = bool("map_info", true);
-    private final NumberValue<Integer> maxDistance = num("max_distance", 96, 8, 512);
-    private final NumberValue<Integer> lineWidth = num("line_width", 2, 1, 6);
-    private final BooleanValue dimOpened = bool("dim_opened", true);
-    private final NumberValue<Integer> openedOpacity =
-            visibleWhen(num("opened_opacity", 30, 5, 90), () -> dimOpened.get());
+    @SettingId private final BooleanValue mapInfo = new BooleanValue("map_info", true);
+    @SettingId private final NumberValue<Integer> maxDistance = new NumberValue<Integer>("max_distance", 96, 8, 512);
+    @SettingId private final NumberValue<Integer> lineWidth = new NumberValue<Integer>("line_width", 2, 1, 6);
+    @SettingId private final BooleanValue dimOpened = new BooleanValue("dim_opened", true);
+    @SettingId private final NumberValue<Integer> openedOpacity =
+            new NumberValue<Integer>("opened_opacity", 30, 5, 90).visibleWhen(() -> dimOpened.get());
 
     private final Map<Kind, BooleanValue> enabled = new EnumMap<>(Kind.class);
     private final Map<Kind, RGBAColorValue> colors = new EnumMap<>(Kind.class);
@@ -116,14 +118,25 @@ public final class StorageESP extends ShaderBoxModule implements combatant.clien
     private Level openedLevel;
 
     {
+        getSettingDefs();
         for (Kind kind : Kind.values()) {
-            BooleanValue toggle = bool(kind.id, true);
+            BooleanValue toggle = new BooleanValue(kind.id, true);
             enabled.put(kind, toggle);
-            colors.put(kind, visibleWhen(color(kind.id + "_color", kind.defaultColor), () -> toggle.get()));
-            tracers.put(kind, visibleWhen(bool(kind.id + "_tracer", false), () -> toggle.get()));
+            setting(SettingDef.bool(kind.id, toggle));
+            RGBAColorValue color = new RGBAColorValue(kind.id + "_color", kind.defaultColor);
+            color.visibleWhen(toggle::get);
+            colors.put(kind, color);
+            setting(SettingDef.color(kind.id + "_color", color));
+            BooleanValue tracer = new BooleanValue(kind.id + "_tracer", false);
+            tracer.visibleWhen(toggle::get);
+            tracers.put(kind, tracer);
+            setting(SettingDef.bool(kind.id + "_tracer", tracer));
         }
         BooleanValue shulkerToggle = enabled.get(Kind.SHULKER);
-        shulkerDyeColor = visibleWhen(bool("shulker_dye_color", true), () -> shulkerToggle.get());
+        BooleanValue dye = new BooleanValue("shulker_dye_color", true);
+        dye.visibleWhen(shulkerToggle::get);
+        shulkerDyeColor = dye;
+        setting(SettingDef.bool("shulker_dye_color", dye));
     }
 
     @Override

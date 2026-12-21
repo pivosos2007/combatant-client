@@ -7,14 +7,15 @@
 package combatant.client.render.engine.renderer.ui.runtime.action;
 
 import combatant.client.config.model.MutationResult;
+import combatant.client.config.model.Reason;
 import combatant.client.config.values.ColorListValue;
 import combatant.client.config.values.ColorValue;
 import combatant.client.config.values.ConfigValue;
-import combatant.client.config.values.FlagSetValue;
 import combatant.client.config.values.GradientValue;
 import combatant.client.config.values.ItemCooldownRulesValue;
 import combatant.client.config.values.ItemCooldownRulesValue.Rule;
 import combatant.client.config.values.ItemIdSetValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.RGBAColorValue;
 import combatant.client.config.values.SetValue;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiComponentIdentity;
@@ -141,9 +142,9 @@ public final class UiSettingBinding<T> implements AutoCloseable {
     public static boolean supportsColorModel(ConfigValue<?> model) {
         return ColorValue.supportsAtomicEdits(model);
     }
-    /** Boolean-group models admitted by {@link #openBooleanGroup}: flag sets. */
+    /** Multi-selection models admitted by {@link #openBooleanGroup}. */
     public static boolean supportsBooleanGroupModel(ConfigValue model) {
-        return model instanceof FlagSetValue flags && flags.supportsAtomicUiEdits();
+        return model instanceof OptionGroupValue group && group.supportsAtomicUiEdits();
     }
 
     /** Mounts one atomic color edit, with alpha constrained by the exact model type. */
@@ -250,7 +251,8 @@ public final class UiSettingBinding<T> implements AutoCloseable {
         if (!supportsBooleanGroupModel(source)) {
             throw new IllegalArgumentException("Group model does not support atomic UI edits");
         }
-        return owner.own(new UiSettingBinding<>(owner, source, new GroupCodec(optionWritable), available, writable));
+        return owner.own(new UiSettingBinding<>(owner, new OptionGroupScriptModel((OptionGroupValue) source),
+                new GroupCodec(optionWritable), available, writable));
     }
 
     /** Null denotes an unavailable value; neither a committed value nor a draft escapes that state. */
@@ -1131,6 +1133,69 @@ public final class UiSettingBinding<T> implements AutoCloseable {
         }
     }
 
+    /** Script transport adapter. The value model itself only exposes typed option handles. */
+    private static final class OptionGroupScriptModel implements Model<Map<String, Boolean>> {
+        private final OptionGroupValue group;
+        private long cachedRevision = Long.MIN_VALUE;
+        private Map<String, Boolean> cached;
+
+        private OptionGroupScriptModel(OptionGroupValue group) {
+            this.group = Objects.requireNonNull(group, "group");
+        }
+
+        @Override public ConfigValue<?> authority() { return group.configValue(); }
+
+        @Override public Map<String, Boolean> get() {
+            long revision = group.configValue().revision();
+            if (cached != null && cachedRevision == revision) return cached;
+            var values = new LinkedHashMap<String, Boolean>(group.options().size());
+            for (var option : group.options()) values.put(option.id(), option.selected());
+            cached = Collections.unmodifiableMap(values);
+            cachedRevision = revision;
+            return cached;
+        }
+
+        @Override public MutationResult set(Map<String, Boolean> proposal) {
+            String name = group.configValue().getName();
+            if (proposal == null) {
+                return MutationResult.invalid(Reason.of("value.invalid", name, "null"));
+            }
+            List<OptionGroupValue.OptionChange> changes = new ArrayList<>();
+            Set<String> matched = new LinkedHashSet<>();
+            for (var option : group.options()) {
+                if (!proposal.containsKey(option.id())) {
+                    return MutationResult.invalid(Reason.of("value.invalid_member", name, option.id()));
+                }
+                Boolean desired = proposal.get(option.id());
+                if (desired == null) {
+                    return MutationResult.invalid(Reason.of("value.invalid_member", name, option.id()));
+                }
+                if (!matched.add(option.id())) {
+                    return MutationResult.invalid(Reason.of("value.invalid_member", name, option.id()));
+                }
+                if (desired != option.selected()) {
+                    changes.add(new OptionGroupValue.OptionChange(option, desired));
+                }
+            }
+            if (matched.size() != proposal.size()) {
+                for (String key : proposal.keySet()) {
+                    if (!matched.contains(key)) {
+                        return MutationResult.invalid(Reason.of("value.unknown_member", name, String.valueOf(key)));
+                    }
+                }
+            }
+            return group.applySelection(changes);
+        }
+
+        @Override public long revision() { return group.configValue().revision(); }
+
+        @Override public boolean isSensitive() { return group.configValue().isSensitive(); }
+
+        @Override public AutoCloseable subscribe(LongConsumer listener) {
+            return group.configValue().subscribe(listener);
+        }
+    }
+
     private record GroupCodec(Predicate<String> optionWritable) implements Codec<Map<String, Boolean>> {
 
         @Override public boolean valid(Map<String, Boolean> value) {
@@ -1154,14 +1219,14 @@ public final class UiSettingBinding<T> implements AutoCloseable {
 
         @Override public OptionAccess optionAccess(ConfigValue<?> model, String key, boolean writable) {
             if (!writable) return OptionAccess.GROUP_READ_ONLY;
-            boolean modelWritable = model instanceof FlagSetValue flags && flags.isOptionWritable(key);
-            if (!modelWritable) return OptionAccess.MODEL_READ_ONLY;
+            OptionGroupValue.OptionHandle option = optionFor(model, key);
+            if (option == null || !option.writable()) return OptionAccess.MODEL_READ_ONLY;
             return optionWritable.test(key) ? OptionAccess.WRITABLE : OptionAccess.HOST_READ_ONLY;
         }
 
         @Override public boolean permits(ConfigValue<?> model,
                 Map<String, Boolean> proposal, Map<String, Boolean> committed) {
-            if (!(model instanceof FlagSetValue)
+            if (!(model instanceof OptionGroupValue)
                     || !committed.keySet().equals(proposal.keySet())) return false;
             for (var entry : committed.entrySet()) {
                 String key = entry.getKey();
@@ -1169,6 +1234,14 @@ public final class UiSettingBinding<T> implements AutoCloseable {
                         && optionAccess(model, key, true) != OptionAccess.WRITABLE) return false;
             }
             return true;
+        }
+
+        private static OptionGroupValue.OptionHandle optionFor(ConfigValue<?> model, String key) {
+            if (!(model instanceof OptionGroupValue group) || key == null) return null;
+            for (var option : group.options()) {
+                if (option.id().equals(key)) return option;
+            }
+            return null;
         }
     }
 

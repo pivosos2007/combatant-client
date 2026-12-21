@@ -86,7 +86,6 @@ public final class DreamFroxelCloudRenderer implements AutoCloseable {
             new ShaderResourceSlot(1, ShaderResourceKind.SAMPLED_TEXTURE, StorageAccess.READ_ONLY),
             new ShaderResourceSlot(2, ShaderResourceKind.SAMPLED_TEXTURE, StorageAccess.READ_ONLY),
             new ShaderResourceSlot(3, ShaderResourceKind.SAMPLED_TEXTURE, StorageAccess.READ_ONLY),
-            new ShaderResourceSlot(4, ShaderResourceKind.SAMPLED_TEXTURE, StorageAccess.READ_ONLY),
             new ShaderResourceSlot(5, ShaderResourceKind.STORAGE_IMAGE, StorageAccess.WRITE_ONLY, FORMAT),
             new ShaderResourceSlot(6, ShaderResourceKind.STORAGE_IMAGE, StorageAccess.WRITE_ONLY, GpuFormat.R32_FLOAT)
     ));
@@ -360,8 +359,7 @@ public final class DreamFroxelCloudRenderer implements AutoCloseable {
                     List.of(new SampledTextureBinding(0, integratedClouds.view(), linear),
                             new SampledTextureBinding(1, farClouds.view(), linear),
                             new SampledTextureBinding(2, nearDistance.view(), linear),
-                            new SampledTextureBinding(3, farDistance.view(), linear),
-                            new SampledTextureBinding(4, depth, nearest)),
+                            new SampledTextureBinding(3, farDistance.view(), linear)),
                     List.of(new StorageImageBinding(5, mergedClouds, StorageAccess.WRITE_ONLY),
                             new StorageImageBinding(6, mergedDistance, StorageAccess.WRITE_ONLY))));
             advanced.barrier(new RhiResourceBarrier(

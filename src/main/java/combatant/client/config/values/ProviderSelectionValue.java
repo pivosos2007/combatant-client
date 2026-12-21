@@ -27,13 +27,14 @@ import java.util.function.Supplier;
  * value owns its state. An id absent from the current provider list is kept
  * as unavailable intent on load instead of being rewritten to the first option.
  */
-public final class ProviderSelectionValue<T> extends ConfigValue<String> implements Selection {
+public final class ProviderSelectionValue<T> extends ConfigValue<String> implements Selection<T> {
 
     private final Supplier<List<T>> values;
     private final Function<T, String> idOf;
     private final Function<T, String> labelOf;
     private final Supplier<T> current;
     private final Consumer<T> applier;
+    private final OptionRestrictionSet optionRestrictions = new OptionRestrictionSet(this, "option");
     private List<T> pendingOptions;
     private String pendingApply;
     private String preservedIntent;
@@ -116,15 +117,45 @@ public final class ProviderSelectionValue<T> extends ConfigValue<String> impleme
         return super.get();
     }
 
+    /** Adds an interactive restriction for one option id, including ids supplied later by the provider. */
+    public ProviderSelectionValue<T> restrictOption(String optionId,
+                                                     combatant.client.config.model.Restriction restriction) {
+        if (optionId == null || optionId.isBlank()) {
+            throw new IllegalArgumentException("Blank provider option id: " + getName());
+        }
+        optionRestrictions.add(optionId, restriction);
+        return this;
+    }
+
+    /** Hides one provider option from presentation without disabling interactive selection. */
+    public ProviderSelectionValue<T> optionVisibleWhen(String optionId,
+                                                       java.util.function.BooleanSupplier visibleWhen) {
+        if (optionId == null || optionId.isBlank()) {
+            throw new IllegalArgumentException("Blank provider option id: " + getName());
+        }
+        optionRestrictions.visibleWhen(optionId, visibleWhen);
+        return this;
+    }
+
     @Override
-    public List<Selection.Option> options() {
-        List<Selection.Option> options = new ArrayList<>();
+    protected Reason candidateRefusal(String candidate) {
+        return optionRestrictions.refusal(candidate);
+    }
+
+    @Override
+    public List<Selection.Option<T>> options() {
+        List<Selection.Option<T>> options = new ArrayList<>();
         try {
             for (T candidate : rawProviderValues()) {
                 if (candidate == null) continue;
                 String id = idOf.apply(candidate);
                 if (id == null) continue;
-                options.add(Selection.Option.of(id, labelOf != null ? labelOf.apply(candidate) : null));
+                String label = labelOf != null ? labelOf.apply(candidate) : null;
+                Reason disabled = optionRestrictions.refusal(id);
+                Selection.Option<T> view = disabled != null
+                        ? Selection.Option.disabled(id, candidate, label, disabled)
+                        : Selection.Option.of(id, candidate, label);
+                options.add(view.withVisible(optionRestrictions.visible(id)));
             }
         } catch (RuntimeException ex) {
             SettingFailure.report(this, "options", ex);

@@ -83,7 +83,7 @@ class ConfigValueHealthAndLifetimeTest {
         ColorListValue colorList = new ColorListValue("disposed_colors", Set.of("minecraft:stone"), fallback);
         colorList.dispose();
         assertEquals(MutationResult.Outcome.PROHIBITED,
-                colorList.replaceEntries(List.of(new ColorListValue.Entry("minecraft:stone", null))).outcome());
+                colorList.replaceColorEntries(List.of(new ColorListValue.ColorEntry("minecraft:stone", null))).outcome());
         assertEquals(LoadResult.Status.FAILED, colorList.fromJson(List.of("minecraft:stone")).status());
     }
 

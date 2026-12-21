@@ -313,7 +313,7 @@ public abstract class LivingEntityMixin {
     private void killHasEffect(Holder<MobEffect> effect,
                                CallbackInfoReturnable<Boolean> cir) {
         NoRender noRender = Modules.get(NoRender.class);
-        if (noRender == null || !noRender.off("bad_effects")) return;
+        if (noRender == null || !noRender.off(NoRender.OPTION_BAD_EFFECTS)) return;
 
         if (isBad(effect)) {
             cir.setReturnValue(false);
@@ -324,7 +324,7 @@ public abstract class LivingEntityMixin {
     private void killGetEffect(Holder<MobEffect> effect,
                                CallbackInfoReturnable<MobEffectInstance> cir) {
         NoRender noRender = Modules.get(NoRender.class);
-        if (noRender == null || !noRender.off("bad_effects")) return;
+        if (noRender == null || !noRender.off(NoRender.OPTION_BAD_EFFECTS)) return;
 
         if (isBad(effect)) {
             cir.setReturnValue(null);

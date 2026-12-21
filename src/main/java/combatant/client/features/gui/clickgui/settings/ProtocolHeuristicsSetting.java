@@ -13,6 +13,7 @@ import combatant.client.config.values.FlagSetValue;
 import combatant.client.config.values.ConfigValue;
 import combatant.client.config.values.SetValue;
 import combatant.client.features.gui.clickgui.ClickGuiRenderer;
+import combatant.client.util.combat.protocol.CombatProtocolHeuristicSource;
 
 /**
  * Compact Edit entry backed by per-module source toggles. The actual regex
@@ -31,9 +32,21 @@ public final class ProtocolHeuristicsSetting extends TextListSetting {
         return sources;
     }
 
-    public void setSourceEnabled(String key, boolean enabled) {
-        if (sources == null || key == null) return;
-        if (sources.set(key, enabled).isApplied() && getParent() != null) getParent().saveConfig();
+    public boolean sourceEnabled(CombatProtocolHeuristicSource source) {
+        if (sources == null || source == null) return false;
+        for (var option : sources.options()) {
+            if (option.id().equals(source.key())) return option.selected();
+        }
+        return false;
+    }
+
+    public void setSourceEnabled(CombatProtocolHeuristicSource source, boolean enabled) {
+        if (sources == null || source == null) return;
+        for (var option : sources.options()) {
+            if (!option.id().equals(source.key())) continue;
+            if (option.set(enabled).isApplied() && getParent() != null) getParent().saveConfig();
+            return;
+        }
     }
 
     @Override

@@ -9,6 +9,8 @@ package combatant.client.features.gui.clickgui.settings;
 
 import combatant.client.config.SettingDef;
 import combatant.client.config.model.Reason;
+import combatant.client.config.values.BooleanValue;
+import combatant.client.config.values.ConfigValue;
 import combatant.client.config.values.FlagSetValue;
 import combatant.client.config.values.ItemCooldownRulesValue;
 import combatant.client.config.values.NumberValue;
@@ -32,7 +34,7 @@ class SettingsPresentationStateTest {
     void modelVisibilityAndAvailabilityApplyToAdapterBackedSettings() {
         AtomicBoolean visible = new AtomicBoolean(false);
         ItemCooldownRulesValue rules = new ItemCooldownRulesValue("cooldown_rules", Map.of());
-        CooldownRulesSetting cooldown = (CooldownRulesSetting) SettingFactory.fromDef(
+        CooldownRulesSetting cooldown = (CooldownRulesSetting) SettingFactory.fromDef(null,
                 SettingDef.cooldownRules("cooldown_rules", rules)
                         .visibleWhen(visible::get)
                         .unavailableWhen(() -> !visible.get(), Reason.of("value.not_applicable", "rules")));
@@ -46,7 +48,7 @@ class SettingsPresentationStateTest {
 
         FlagSetValue<CombatProtocolHeuristicSource> sources = new FlagSetValue<>(
                 "protocol_heuristics", List.of(CombatProtocolHeuristicSource.values()));
-        ProtocolHeuristicsSetting protocol = (ProtocolHeuristicsSetting) SettingFactory.fromDef(
+        ProtocolHeuristicsSetting protocol = (ProtocolHeuristicsSetting) SettingFactory.fromDef(null,
                 SettingDef.protocolHeuristics("protocol_heuristics", sources).visibleWhen(visible::get));
         visible.set(false);
         assertFalse(protocol.isVisible());
@@ -79,14 +81,39 @@ class SettingsPresentationStateTest {
 
     @Test
     void unavailableSettingsIgnoreSafeClicks() {
-        ProbeSetting setting = new ProbeSetting();
         AtomicBoolean available = new AtomicBoolean(false);
-        setting.unavailableReason(() -> available.get() ? null : "Test blocked");
+        BooleanValue value = new BooleanValue("probe", false)
+                .unavailableWhen(() -> !available.get(), Reason.of("value.not_applicable", "probe"));
+        ProbeSetting setting = new ProbeSetting(value);
         setting.mouseClickedSafely(0, 0, 0, 0, 0, 10);
         assertFalse(setting.clicked);
         available.set(true);
         setting.mouseClickedSafely(0, 0, 0, 0, 0, 10);
         assertTrue(setting.clicked);
+    }
+
+    @Test
+    void widgetVisibilityContributesToStatusWithoutBlockingMutation() {
+        BooleanValue value = new BooleanValue("visible_row", false);
+        Setting setting = new Setting("visible_row", value) {
+            @Override
+            public void render(float x, float y, float width, float mouseX, float mouseY) {
+            }
+
+            @Override
+            public void mouseClicked(double mx, double my, int button) {
+            }
+
+            @Override
+            public float getHeight() {
+                return 10f;
+            }
+        };
+        setting.visibleWhen(() -> false);
+        assertFalse(setting.isVisible());
+        assertFalse(setting.getStatus().visible());
+        assertEquals("value.hidden", setting.getStatus().hiddenReason().code());
+        assertNull(setting.getBlockingReason());
     }
 
     @Test
@@ -134,8 +161,8 @@ class SettingsPresentationStateTest {
     private static final class ProbeSetting extends Setting {
         private boolean clicked;
 
-        private ProbeSetting() {
-            super("probe");
+        private ProbeSetting(ConfigValue<?> value) {
+            super("probe", value);
         }
 
         @Override

@@ -96,7 +96,7 @@ public final class UiRuntimeInputHost implements AutoCloseable, CombatantTextInp
         this.owner = Objects.requireNonNull(owner);
         this.activeScreen = Objects.requireNonNull(activeScreen);
         owner.requireOpen();
-        Events.BUS.registerIsolated(this);
+        Events.BUS.register(this);
         try { owner.own(this); }
         catch (RuntimeException failure) {
             Events.BUS.unregister(this);

@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.config.SettingId;
 import net.minecraft.util.Mth;
 import org.joml.Matrix4f;
 import combatant.client.config.values.NumberValue;
@@ -24,14 +25,8 @@ import combatant.client.features.module.Modules;
 public final class AspectRatio extends Module {
     private static final float EPSILON = 1.0e-4f;
 
-    private final NumberValue<Float> aspect =
-            num(
-                    "aspectMultiplier",
-                    "aspect_multiplier",
-                    1.0f,
-                    0.2f,
-                    3.0f
-            );
+    @SettingId("aspect_multiplier") private final NumberValue<Float> aspect =
+            new NumberValue<Float>("aspectMultiplier", 1.0f, 0.2f, 3.0f);
 
     public float getMultiplier() {
         if (!isEnabled()) return 1.0f;

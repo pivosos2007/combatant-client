@@ -47,6 +47,31 @@ class CompositeListValueTest {
     }
 
     @Test
+    void itemListRejectsMalformedEntriesWithoutPartialMutationAndReportsWriteFailures() {
+        var model = new ItemIdSetValue("items", new LinkedHashSet<>(List.of(A, B)));
+        long revision = model.revision();
+        assertEquals(combatant.client.config.model.LoadResult.Status.INVALID,
+                model.fromJson(List.of(A, 17)).status());
+        assertEquals(List.of(A, B), List.copyOf(model.get()));
+        assertEquals(revision, model.revision());
+
+        var failing = new ItemIdSetValue("failing_items", Set.of(A)) {
+            @Override
+            protected void writeValue(Set<String> next) {
+                throw new IllegalStateException("sink down");
+            }
+        };
+        try {
+            var result = failing.set(Set.of(B));
+            assertEquals(combatant.client.config.model.MutationResult.Outcome.FAILED, result.outcome());
+            assertNotNull(result.incidentId());
+            assertEquals(List.of(A), List.copyOf(failing.get()));
+        } finally {
+            combatant.client.runtime.error.ErrorHandler.unregister(failing);
+        }
+    }
+
+    @Test
     void colorListWritesPublishOneCoherentRevision() throws Exception {
         var fallback = new RGBAColorValue("base", "#FF112233");
         var model = new ColorListValue("colors", Set.of(A), fallback);
@@ -55,16 +80,18 @@ class CompositeListValueTest {
             model.setOverride(A, "#80123456");
             model.setOverride(A, "#80123456");
             var first = model.entries();
-            model.replaceEntries(List.of(new ColorListValue.Entry(B, "RNB#40112233"),
-                    new ColorListValue.Entry(A, null)));
+            model.replaceColorEntries(List.of(
+                    new ColorListValue.ColorEntry(B, ColorValue.Semantic.parse("RNB#40112233", true)),
+                    new ColorListValue.ColorEntry(A, null)));
             assertEquals(List.of(new ColorListValue.Entry(A, "#80123456")), first);
             assertEquals(List.of(B, A), List.copyOf(model.get()));
             assertFalse(model.hasOverride(A));
             assertEquals("#FF112233", model.hexFor(A));
             assertEquals("RNB#40112233", model.hexFor(B));
-            var committed = model.entries();
-            model.replaceEntries(committed);
-            assertSame(committed, model.entries());
+            var committedEntries = model.entries();
+            var committed = model.editorSnapshot().entries();
+            model.replaceColorEntries(committed);
+            assertSame(committedEntries, model.entries());
             model.removeId(B);
             assertFalse(model.hasOverride(B));
             model.clearOverrides();
@@ -83,12 +110,17 @@ class CompositeListValueTest {
         model.setOverride(A, "#ABCDEF");
         var before = model.entries();
         long revision = model.revision();
-        assertThrows(IllegalArgumentException.class, () -> model.replaceEntries(List.of(
-                new ColorListValue.Entry(B, "#123456"), new ColorListValue.Entry(A, "#80123456"))));
-        assertThrows(IllegalArgumentException.class, () -> model.replaceEntries(List.of(
-                new ColorListValue.Entry("STONE", null), new ColorListValue.Entry(A, null))));
-        assertThrows(IllegalArgumentException.class, () -> model.replaceEntries(List.of(
-                new ColorListValue.Entry(B, "#ZZZZZZ"))));
+        // Alpha override is invalid for an RGB fallback; duplicate or malformed ids are invalid.
+        assertEquals(combatant.client.config.model.MutationResult.Outcome.INVALID,
+                model.replaceColorEntries(List.of(
+                        new ColorListValue.ColorEntry(B, ColorValue.Semantic.parse("#80123456", true)),
+                        new ColorListValue.ColorEntry(A, null))).outcome());
+        assertEquals(combatant.client.config.model.MutationResult.Outcome.INVALID,
+                model.replaceColorEntries(List.of(
+                        new ColorListValue.ColorEntry("STONE", null), new ColorListValue.ColorEntry(A, null))).outcome());
+        assertEquals(combatant.client.config.model.MutationResult.Outcome.INVALID,
+                model.replaceColorEntries(List.of(
+                        new ColorListValue.ColorEntry("minecraft:bad id", null))).outcome());
         assertSame(before, model.entries());
         assertEquals(revision, model.revision());
         assertThrows(UnsupportedOperationException.class, () -> model.get().clear());

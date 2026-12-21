@@ -1,5 +1,6 @@
 package combatant.client.features.module.modules.combat;
 
+import combatant.client.config.SettingId;
 import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.RotationUpdateEvent;
@@ -19,7 +20,7 @@ import net.minecraft.world.item.Items;
 @ModuleInfo(id = "autopearl", displayName = "AutoPearl", category = ModuleCategory.COMBAT,
         subcategory = ModuleSubcategory.ATTACK, description = "module.autopearl.description")
 public final class AutoPearl extends Module {
-    private final NumberValue<Float> health = num("autoPearlHealth", "health", 8.0f, 6.0f, 20.0f);
+    @SettingId("health") private final NumberValue<Float> health = new NumberValue<>("autoPearlHealth", 8.0f, 6.0f, 20.0f);
     private boolean escaped;
 
     @Override

@@ -13,7 +13,9 @@ import combatant.client.render.engine.command.UiCommandKind;
 import combatant.client.render.engine.command.UiSemanticCommandBuffer;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.renderer.MeshRenderer;
+import combatant.client.render.engine.core.ViewportContext;
 import combatant.client.render.engine.renderer.ui.batch.UiBatchDescriptors;
+import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
 import combatant.client.render.engine.renderer.ui.clip.UiScissorSnapshot;
 import combatant.client.render.engine.renderer.ui.effect.UiSurfaceEffectLowering;
 import combatant.client.render.engine.rhi.RhiDrawCommand;
@@ -257,16 +259,23 @@ public final class UiPassCompiler {
         // lifetime semantics even though these batches do not consume blur resources.
         batcher.resetSharedBlur();
         GlobalScissorState.Snapshot appliedScissor = GlobalScissorState.snapshot();
+        ViewportContext viewport = UiNativeClip.compatibleViewport();
 
         try {
             for (Object entry : batcher.order) {
                 if (entry instanceof TextBatch textBatch) {
+                    UiClipDecision.Decision decision = UiClipDecision.choose(textBatch.clipSnapshot,
+                            textBatch.scissorSnapshot, appliedScissor, viewport);
+                    if (decision.empty()) {
+                        CombatantRenderSystem.ui().frameCost().recordEmptyClipSkip();
+                        continue;
+                    }
                     if (textBatch.isEmpty()) continue;
                     if (target.isolated()) target.requireText(textBatch, appliedScissor);
                     vertices += textBatch.mesh.getVertexCount();
                     indices += textBatch.mesh.getIndicesCount();
                     logicalDraws++;
-                    if (textBatch.clipSnapshot.usesAnalyticPipeline() && matchesScissor(textBatch.scissorSnapshot, appliedScissor)
+                    if (decision.exactAnalytic() && matchesScissor(textBatch.scissorSnapshot, appliedScissor)
                             && UiNativeClip.appendText(CombatantRenderSystem.rhi(), textBatch, mainColorView,
                                     secondaryReplayView, appliedScissor, primaryScratch, replayScratch)) continue;
                     int mirrorStart = draws.size();
@@ -277,21 +286,28 @@ public final class UiPassCompiler {
                             textBatch.mesh,
                             textBatch.pipeline,
                             textBatch.placement,
-                            textBatch.clipSnapshot,
+                            decision.exactAnalytic() ? decision.clip() : UiClipSnapshot.NONE,
                             mainColorView
                     );
                     if (target.isolated()) target.requireOrdinary(draws, mirrorStart);
                     if (textBatch.effectChain.active()) UiSurfaceEffectLowering.apply(draws, mirrorStart, textBatch.effectChain, screenW, screenH);
                     OrderedUiBatcher.mirrorNewDraws(draws, mirrorStart,
                             secondaryReplayView);
+                    applyCommandScissor(draws, mirrorStart, decision, mainColorView.getHeight(0));
                     collectOrdinaryDraws();
                     continue;
                 }
 
                 DrawBatch batch = (DrawBatch) entry;
+                UiClipDecision.Decision decision = UiClipDecision.choose(batch.clipSnapshot,
+                        batch.scissorSnapshot, appliedScissor, viewport);
+                if (decision.empty()) {
+                    CombatantRenderSystem.ui().frameCost().recordEmptyClipSkip();
+                    continue;
+                }
                 if (batch.mesh.isBuilding()) batch.mesh.end();
                 if (batch.mesh.getIndicesCount() <= 0) continue;
-                if (target.isolated()) target.requireBatch(batch, pipelineFor(batch), appliedScissor);
+                if (target.isolated()) target.requireBatch(batch, pipelineFor(batch, decision), appliedScissor);
 
                 logicalDraws++;
                 vertices += batch.mesh.getVertexCount();
@@ -299,10 +315,10 @@ public final class UiPassCompiler {
 
                 if (batch.hasTablePaint()) {
                     UiNativeTablePaint.appendRequired(CombatantRenderSystem.rhi(), batch, mainColorView,
-                            secondaryReplayView, appliedScissor, primaryScratch, replayScratch);
+                            secondaryReplayView, appliedScissor, primaryScratch, replayScratch, null, null, decision);
                     continue;
                 }
-                if (batch.clipSnapshot.usesAnalyticPipeline() && matchesScissor(batch.scissorSnapshot, appliedScissor)
+                if (decision.exactAnalytic() && matchesScissor(batch.scissorSnapshot, appliedScissor)
                         && UiNativeClip.appendBatch(CombatantRenderSystem.rhi(), batch, mainColorView,
                                 secondaryReplayView, appliedScissor, primaryScratch, replayScratch)) continue;
 
@@ -310,7 +326,7 @@ public final class UiPassCompiler {
                         ? UiPbrTextureSets.resolve(batch.materialMode) : null;
                 MeshRenderer builder = MeshRenderer.begin()
                         .attachments(mainColorView, null)
-                        .pipeline(pipelineFor(batch))
+                        .pipeline(pipelineFor(batch, decision))
                         .mesh(batch.mesh);
 
                 if (batch.type.needsUiBatch) {
@@ -329,8 +345,8 @@ public final class UiPassCompiler {
                             materialMicro.bind(builder);
                     }
                 }
-                if (batch.clipSnapshot.usesAnalyticPipeline()) {
-                    builder.analyticClip(batch.clipSnapshot);
+                if (decision.exactAnalytic()) {
+                    builder.analyticClip(decision.clip());
                 }
                 if (batch.type.usesSampler) {
                     builder.sampler("u_Texture", batch.view, batch.sampler);
@@ -346,6 +362,7 @@ public final class UiPassCompiler {
                 if (batch.effectChain.active()) UiSurfaceEffectLowering.apply(draws, mirrorStart, batch.effectChain, screenW, screenH);
                 OrderedUiBatcher.mirrorNewDraws(draws, mirrorStart,
                         secondaryReplayView);
+                applyCommandScissor(draws, mirrorStart, decision, mainColorView.getHeight(0));
                 collectOrdinaryDraws();
             }
             int replayStart = primaryScratch.size();
@@ -664,12 +681,25 @@ public final class UiPassCompiler {
         }
     }
 
-    private static com.mojang.renderpearl.api.pipeline.RenderPipeline pipelineFor(DrawBatch batch) {
-        if (batch.clipSnapshot.usesAnalyticPipeline() && !batch.type.supportsAnalyticClip()) {
+    private static com.mojang.renderpearl.api.pipeline.RenderPipeline pipelineFor(DrawBatch batch,
+                                                                                   UiClipDecision.Decision decision) {
+        boolean analytic = decision.exactAnalytic();
+        if (analytic && !batch.type.supportsAnalyticClip()) {
             throw new IllegalStateException("UI batch " + batch.type
                     + " has no ANALYTIC_CLIP pipeline for clip snapshot " + batch.clipSnapshot.id());
         }
-        return batch.type.pipelineFor(batch.clipSnapshot);
+        return batch.type.pipelineFor(analytic);
+    }
+
+    private static void applyCommandScissor(List<RhiDrawCommand> draws, int from,
+                                            UiClipDecision.Decision decision, int targetHeight) {
+        if (draws == null || !decision.scissorOnly() || from >= draws.size()) return;
+        var scissor = UiNativeClip.nativeScissor(decision.scissor(), targetHeight);
+        if (scissor == null || scissor.empty()) return;
+        for (int i = from; i < draws.size(); i++) {
+            RhiDrawCommand command = draws.get(i);
+            if (command != null) draws.set(i, command.withScissor(scissor));
+        }
     }
 
     private static void closeDraws(List<? extends RhiGraphicsCommand> draws) {

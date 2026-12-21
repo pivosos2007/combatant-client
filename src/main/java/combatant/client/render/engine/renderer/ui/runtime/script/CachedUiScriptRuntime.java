@@ -91,6 +91,10 @@ public final class CachedUiScriptRuntime {
         return true;
     }
 
+    boolean ownedBy(OwnerScope owner) {
+        return ownerScope == owner;
+    }
+
     /**
      * Trusted host admission for the currently applied and acknowledged script publication.
      * No session is created for speculative results or inactive documents. The runtime

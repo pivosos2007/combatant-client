@@ -7,6 +7,10 @@
 
 package combatant.client.features.module.modules.visuals.schematic;
 
+import combatant.client.config.values.KeyBindValue;
+import combatant.client.config.BindSetting;
+import combatant.client.config.values.ActionBind;
+import combatant.client.config.SettingId;
 import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.config.values.BindMode;
 import combatant.client.config.values.BooleanValue;
@@ -77,29 +81,29 @@ public final class SchematicProjection extends Module implements WorldRenderCont
     private static final int SUPPLY_MARKED = 0, SUPPLY_NEEDED = 1, SUPPLY_INDEXED = 2;
     private static final int SUPPLY_STRIDE = 7;
 
-    private final EnumValue<LayerMode> mode = enumMode("mode", LayerMode.CURRENT_LAYER);
-    private final NumberValue<Integer> layerRange =
-            visibleWhen(num("layer_range", 3, 1, 64), () -> mode.get() == LayerMode.LAYER_RANGE);
-    private final BooleanValue showMissing = bool("show_missing", true);
-    private final BooleanValue showWrong = bool("show_wrong", true);
-    private final BooleanValue showCorrect = bool("show_correct", false);
-    private final NumberValue<Integer> renderDistance = num("render_distance", 64, 8, 256);
-    private final NumberValue<Integer> maxBoxes = num("max_boxes", 4000, 100, 30000);
-    private final NumberValue<Integer> opacity = num("opacity", 72, 5, 100);
-    private final BooleanValue blockModels = bool("block_models", true);
-    private final BooleanValue outline = bool("outline", true);
-    private final NumberValue<Integer> fadeDistance = num("fade_distance", 56, 8, 256);
-    private final BooleanValue pulse = bool("pulse", true);
-    private final BooleanValue showLayerPlane = bool("show_layer_plane", true);
-    private final BooleanValue showBoundingBox = bool("show_bounding_box", false);
-    private final BooleanValue throughWalls = bool("through_walls", false);
-    private final NumberValue<Integer> scanPerTick = num("scan_per_tick", 512, 64, 8192);
-    private final RGBAColorValue missingColor = color("missing_color", "#FFA8DCFF");
-    private final RGBAColorValue wrongColor = color("wrong_color", "#FFFF5B34");
-    private final RGBAColorValue correctColor = color("correct_color", "#FF66BB6A");
-    private final RGBAColorValue planeColor = color("plane_color", "#FF7FC8FF");
-    private final RGBAColorValue boxColor = color("box_color", "#FFFFD27A");
-    private final BooleanValue highlightSupply = bool("highlight_supply_chests", true);
+    @SettingId private final EnumValue<LayerMode> mode = new EnumValue<>("mode", LayerMode.CURRENT_LAYER, LayerMode.values());
+    @SettingId private final NumberValue<Integer> layerRange =
+            new NumberValue<Integer>("layer_range", 3, 1, 64).visibleWhen(() -> mode.get() == LayerMode.LAYER_RANGE);
+    @SettingId private final BooleanValue showMissing = new BooleanValue("show_missing", true);
+    @SettingId private final BooleanValue showWrong = new BooleanValue("show_wrong", true);
+    @SettingId private final BooleanValue showCorrect = new BooleanValue("show_correct", false);
+    @SettingId private final NumberValue<Integer> renderDistance = new NumberValue<Integer>("render_distance", 64, 8, 256);
+    @SettingId private final NumberValue<Integer> maxBoxes = new NumberValue<Integer>("max_boxes", 4000, 100, 30000);
+    @SettingId private final NumberValue<Integer> opacity = new NumberValue<Integer>("opacity", 72, 5, 100);
+    @SettingId private final BooleanValue blockModels = new BooleanValue("block_models", true);
+    @SettingId private final BooleanValue outline = new BooleanValue("outline", true);
+    @SettingId private final NumberValue<Integer> fadeDistance = new NumberValue<Integer>("fade_distance", 56, 8, 256);
+    @SettingId private final BooleanValue pulse = new BooleanValue("pulse", true);
+    @SettingId private final BooleanValue showLayerPlane = new BooleanValue("show_layer_plane", true);
+    @SettingId private final BooleanValue showBoundingBox = new BooleanValue("show_bounding_box", false);
+    @SettingId private final BooleanValue throughWalls = new BooleanValue("through_walls", false);
+    @SettingId private final NumberValue<Integer> scanPerTick = new NumberValue<Integer>("scan_per_tick", 512, 64, 8192);
+    @SettingId private final RGBAColorValue missingColor = new RGBAColorValue("missing_color", "#FFA8DCFF");
+    @SettingId private final RGBAColorValue wrongColor = new RGBAColorValue("wrong_color", "#FFFF5B34");
+    @SettingId private final RGBAColorValue correctColor = new RGBAColorValue("correct_color", "#FF66BB6A");
+    @SettingId private final RGBAColorValue planeColor = new RGBAColorValue("plane_color", "#FF7FC8FF");
+    @SettingId private final RGBAColorValue boxColor = new RGBAColorValue("box_color", "#FFFFD27A");
+    @SettingId private final BooleanValue highlightSupply = new BooleanValue("highlight_supply_chests", true);
 
     private final Minecraft mc = Minecraft.getInstance();
     private final SchematicState state = SchematicState.INSTANCE;
@@ -144,10 +148,10 @@ public final class SchematicProjection extends Module implements WorldRenderCont
     private Renderer3D.DepthMode frameDepth;
     private boolean frameThroughWalls;
 
-    private final combatant.client.config.values.ActionBind layerUpBind =
-            action(ACTION_LAYER_UP, "PAGE_UP", BindMode.PRESS);
-    private final combatant.client.config.values.ActionBind layerDownBind =
-            action(ACTION_LAYER_DOWN, "PAGE_DOWN", BindMode.PRESS);
+    @SettingId(ACTION_LAYER_UP) @BindSetting private final combatant.client.config.values.ActionBind layerUpBind =
+            new ActionBind(new KeyBindValue(ACTION_LAYER_UP, "PAGE_UP"), BindMode.PRESS);
+    @SettingId(ACTION_LAYER_DOWN) @BindSetting private final combatant.client.config.values.ActionBind layerDownBind =
+            new ActionBind(new KeyBindValue(ACTION_LAYER_DOWN, "PAGE_DOWN"), BindMode.PRESS);
 
     @Override
     public void onEnable() {

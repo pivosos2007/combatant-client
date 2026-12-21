@@ -7,6 +7,8 @@
 
 package combatant.client.features.module.modules.misc;
 
+import combatant.client.config.SettingPicker;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.PickerMode;
 
 import combatant.client.config.values.BooleanValue;
@@ -16,7 +18,6 @@ import combatant.client.config.values.StringValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.PvpChatEvent;
 import combatant.client.events.impl.WorldChangeEvent;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -52,14 +53,14 @@ public final class AutoAccept extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final BooleanValue acceptFriends = bool("autoAcceptFriends", "accept_friends", true);
-    private final SetValue whitelist = textList("autoAcceptWhitelist", "whitelist", PickerMode.TEXT);
-    private final BooleanValue useDefaultPatterns = bool("autoAcceptDefaultPatterns", "default_patterns", true);
-    private final SetValue customPatterns =
-            textList("autoAcceptPatterns", "patterns", PickerMode.TEXT);
-    private final NumberValue<Integer> delayTicks = num("autoAcceptDelayTicks", "delay_ticks", 10, 0, 200);
-    private final StringValue command = text("autoAcceptCommand", "command", "tpaccept");
-    private final BooleanValue appendName = bool("autoAcceptAppendName", "append_name", false);
+    @SettingId("accept_friends") private final BooleanValue acceptFriends = new BooleanValue("autoAcceptFriends", true);
+    @SettingId("whitelist") @SettingPicker(PickerMode.TEXT) private final SetValue whitelist = new SetValue("autoAcceptWhitelist");
+    @SettingId("default_patterns") private final BooleanValue useDefaultPatterns = new BooleanValue("autoAcceptDefaultPatterns", true);
+    @SettingId("patterns") @SettingPicker(PickerMode.TEXT) private final SetValue customPatterns =
+            new SetValue("autoAcceptPatterns");
+    @SettingId("delay_ticks") private final NumberValue<Integer> delayTicks = new NumberValue<Integer>("autoAcceptDelayTicks", 10, 0, 200);
+    @SettingId("command") private final StringValue command = new StringValue("autoAcceptCommand", "tpaccept");
+    @SettingId("append_name") private final BooleanValue appendName = new BooleanValue("autoAcceptAppendName", false);
 
     private final ConcurrentLinkedQueue<String> incoming = new ConcurrentLinkedQueue<>();
     private final ArrayDeque<Pending> pending = new ArrayDeque<>();

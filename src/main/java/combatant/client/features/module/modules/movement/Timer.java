@@ -7,6 +7,8 @@
 
 package combatant.client.features.module.modules.movement;
 
+import combatant.client.config.BindSetting;
+import combatant.client.config.SettingId;
 import combatant.client.util.time.TimerController;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.protocol.common.ClientboundPingPacket;
@@ -26,8 +28,6 @@ import combatant.client.features.module.ModuleListInfoProvider;
 import combatant.client.features.gui.hud.gauges.GaugeRegistry;
 import combatant.client.features.gui.hud.gauges.GaugeConnect;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.input.CombatantInput;
-import combatant.client.input.InputScope;
 import combatant.client.util.player.MovementUtil;
 import combatant.client.runtime.RuntimeGate;
 import java.util.ArrayDeque;
@@ -64,24 +64,23 @@ public class Timer extends Module {
     private static double prevPosZ;
     private static float tickTimer = 1f;
     private static float externalTickTimer = 1f;
-    private final EnumValue<Mode> mode =
-            enumMode("mode", Mode.NORMAL, Mode.values());
-    private final BooleanValue old =
-            visibleWhen(bool("old", false), () -> mode.get() == Mode.MATRIX);
-    private final NumberValue<Double> speed =
-            visibleWhen(num("speed", 2.0, 0.1, 10.0), () -> mode.get() != Mode.SHIFT);
-    private final NumberValue<Integer> shiftTicks =
-            visibleWhen(num("shift_ticks", 10, 1, 40), () -> mode.get() == Mode.SHIFT);
-    private final ActionBind boostKey = bind("boost_key", "NONE", BindMode.HOLD)
+    @SettingId private final EnumValue<Mode> mode =
+            new EnumValue<>("mode", Mode.NORMAL, Mode.values());
+    @SettingId private final BooleanValue old =
+            new BooleanValue("old", false).visibleWhen(() -> mode.get() == Mode.MATRIX);
+    @SettingId private final NumberValue<Double> speed =
+            new NumberValue<Double>("speed", 2.0, 0.1, 10.0).visibleWhen(() -> mode.get() != Mode.SHIFT);
+    @SettingId private final NumberValue<Integer> shiftTicks =
+            new NumberValue<Integer>("shift_ticks", 10, 1, 40).visibleWhen(() -> mode.get() == Mode.SHIFT);
+    @BindSetting @SettingId private final ActionBind boostKey = new ActionBind(new KeyBindValue("boost_key", "NONE"), BindMode.HOLD)
             .visibleWhen(() -> mode.get() == Mode.GRIM || mode.get() == Mode.VULCAN);
-    private final EnumValue<OnFlag> onFlag =
-            enumMode("on_flag", OnFlag.RESET, OnFlag.values());
+    @SettingId private final EnumValue<OnFlag> onFlag =
+            new EnumValue<>("on_flag", OnFlag.RESET, OnFlag.values());
     private long cancelTime;
     private float lastGaugeFill = Float.NaN;
     private long lastGaugeChangeNanos;
     private Mode lastGaugeMode;
     private long lastSetbackTime = 0L;
-    private String lastBoostCombo = "NONE";
 
     public static float getEnergy01() {
         return Mth.clamp(energy, 0f, 1f);
@@ -173,15 +172,12 @@ public class Timer extends Module {
         if (mode.get() == Mode.GRIM) {
             cancelTime = System.currentTimeMillis();
         }
-        ensureBoostBind();
     }
 
     @Override
     public void onDisable() {
         flushHeldPongs();
         GaugeRegistry.removeOwner("timer");
-        CombatantInput.bindings().unbind(boostBindingName());
-        lastBoostCombo = "NONE";
         cancelTime = 0L;
         lastGaugeFill = Float.NaN;
         lastGaugeMode = null;
@@ -251,8 +247,6 @@ public class Timer extends Module {
     }
 
     private void tickModes() {
-        ensureBoostBind();
-
         if (mode.get() != Mode.GRIM) {
             flushHeldPongs();
         } else {
@@ -456,27 +450,8 @@ public class Timer extends Module {
                 && pitch == mc.player.getXRot();
     }
 
-    private String boostBindingName() {
-        return name() + ":" + boostKey.getName();
-    }
-
-    private void ensureBoostBind() {
-        String combo = boostKey.get();
-        if (combo == null) combo = "NONE";
-        if (combo.equalsIgnoreCase(lastBoostCombo)) return;
-
-        String name = boostBindingName();
-        CombatantInput.bindings().unbind(name);
-        if (!boostKey.isNone()) {
-            CombatantInput.bindings().bind(name, combo);
-        }
-        lastBoostCombo = combo;
-    }
-
     private boolean isBoostHeld() {
-        String combo = boostKey.get();
-        if (combo == null || combo.equalsIgnoreCase("NONE")) return false;
-        return CombatantInput.bindings().isHeld(boostBindingName(), InputScope.GAME);
+        return boostKey.isHeld();
     }
 
     public enum Mode {

@@ -13,13 +13,11 @@ import net.minecraft.client.Minecraft;
 import combatant.client.config.ConfigObject;
 import combatant.client.config.values.ConfigValue;
 import combatant.client.addon.AddonManager;
-import combatant.client.features.gui.hud.AbstractHudElement;
-import combatant.client.features.gui.hud.draggable.DraggableHudElement;
-import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
-import combatant.client.features.gui.hud.nondraggable.StaticHudElementRegistry;
 import combatant.client.features.theme.Themes;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleManager;
+import combatant.client.runtime.error.FailureBoundary;
+import combatant.client.util.logging.DebugLog;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -78,13 +76,12 @@ public final class ConfigProfileCollector {
     public List<ConfigProfileEntry> collectEntries(ConfigProfileType type) {
         List<ConfigProfileEntry> entries = new ArrayList<>();
         if (type == ConfigProfileType.HUD) {
-            for (DraggableHudElement widget : DraggableHudElementRegistry.getWidgets()) {
-                String ownerId = AddonManager.draggableHudProfileOwnerId(widget.getId());
-                entries.add(entry(ownerId, AddonManager.profileDisplayName(ownerId, widget.getTitle()), widget));
-            }
-            for (AbstractHudElement element : StaticHudElementRegistry.getAll()) {
-                String ownerId = AddonManager.staticHudProfileOwnerId(element.getId());
-                entries.add(entry(ownerId, AddonManager.profileDisplayName(ownerId, element.getTitle()), element));
+            for (ConfigProfileSource source : ConfigProfileCatalogs.sources()) {
+                List<ConfigProfileSource.Owner> owners = source.owners(type);
+                if (owners == null) continue;
+                for (ConfigProfileSource.Owner owner : owners) {
+                    if (owner != null) entries.add(entry(owner.ownerId(), owner.displayName(), owner.owner()));
+                }
             }
         } else if (type == ConfigProfileType.THEMES) {
             Map<String, Object> state = new LinkedHashMap<>();
@@ -145,7 +142,9 @@ public final class ConfigProfileCollector {
                 String username = mc.getUser().getName();
                 if (username != null && !username.isBlank()) return username;
             }
-        } catch (Throwable ignored) {
+        } catch (RuntimeException failure) {
+            FailureBoundary.requireRecoverable(failure);
+            DebugLog.error("Could not resolve current session author name", failure);
         }
         return "Unknown";
     }

@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.movement;
 
+import combatant.client.config.SettingId;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
@@ -38,16 +39,14 @@ public final class AntiVoid extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final EnumValue<Mode> mode = enumSetting("antiVoidMode", "mode", Mode.LAUNCH, Mode.values());
-    private final NumberValue<Integer> triggerDistance =
-            num("antiVoidTriggerDistance", "trigger_distance", 4, 1, 20);
-    private final NumberValue<Float> launchStrength = visibleWhen(
-            num("antiVoidLaunchStrength", "launch_strength", 0.8f, 0.2f, 2.0f),
-            () -> mode.get() == Mode.LAUNCH);
-    private final BooleanValue onlyOverVoid = bool("antiVoidOnlyOverVoid", "only_over_void", true);
-    private final BooleanValue ignoreElytra = bool("antiVoidIgnoreElytra", "ignore_elytra", true);
-    private final NumberValue<Integer> cooldownTicks =
-            num("antiVoidCooldownTicks", "cooldown_ticks", 20, 5, 100);
+    @SettingId("mode") private final EnumValue<Mode> mode = new EnumValue<>("antiVoidMode", Mode.LAUNCH, Mode.values());
+    @SettingId("trigger_distance") private final NumberValue<Integer> triggerDistance =
+            new NumberValue<Integer>("antiVoidTriggerDistance", 4, 1, 20);
+    @SettingId("launch_strength") private final NumberValue<Float> launchStrength = new NumberValue<Float>("antiVoidLaunchStrength", 0.8f, 0.2f, 2.0f).visibleWhen(() -> mode.get() == Mode.LAUNCH);
+    @SettingId("only_over_void") private final BooleanValue onlyOverVoid = new BooleanValue("antiVoidOnlyOverVoid", true);
+    @SettingId("ignore_elytra") private final BooleanValue ignoreElytra = new BooleanValue("antiVoidIgnoreElytra", true);
+    @SettingId("cooldown_ticks") private final NumberValue<Integer> cooldownTicks =
+            new NumberValue<Integer>("antiVoidCooldownTicks", 20, 5, 100);
 
     private Vec3 lastSafe;
     private int cooldown;

@@ -22,6 +22,9 @@ import combatant.client.runtime.distribution.DistributionCapabilities;
 
 import java.io.ByteArrayInputStream;
 import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Supplier;
 
 public final class MediaSessionService {
 
@@ -29,11 +32,9 @@ public final class MediaSessionService {
     private static final Identifier ARTWORK_ID = Identifier.fromNamespaceAndPath("combatant", "media_player/artwork");
     private static final MediaSessionService INSTANCE = new MediaSessionService();
 
-    private final Minecraft mc = Minecraft.getInstance();
-    private final MediaPlayerInfo mediaPlayerInfo = MediaPlayerInfo.system();
+    private final Supplier<MediaPlayerInfo> backendFactory;
     private volatile List<IMediaSession> mediaSessions = List.of();
-    private volatile boolean pollingRunning;
-    private Thread pollingThread;
+    private volatile PollRun pollRun;
 
     private String lastTrackKey;
     private IMediaSession currentSession;
@@ -55,10 +56,26 @@ public final class MediaSessionService {
     private Snapshot snapshot = Snapshot.empty(isMediaAvailable());
 
     private MediaSessionService() {
+        this(MediaPlayerInfo::openSystem);
+    }
+
+    MediaSessionService(Supplier<MediaPlayerInfo> backendFactory) {
+        this.backendFactory = Objects.requireNonNull(backendFactory, "backendFactory");
     }
 
     public static MediaSessionService get() {
         return INSTANCE;
+    }
+
+    private static final class PollRun {
+        final MediaPlayerInfo backend;
+        final AtomicBoolean closed = new AtomicBoolean();
+        volatile Thread thread;
+        volatile boolean running = true;
+
+        PollRun(MediaPlayerInfo backend) {
+            this.backend = backend;
+        }
     }
 
     private static NativeImage getArtworkAsNativeImage(MediaInfo mediaInfo) {
@@ -91,34 +108,44 @@ public final class MediaSessionService {
     }
 
     public synchronized void init() {
-        if (pollingThread != null && pollingThread.isAlive()) return;
-        pollingRunning = true;
-        pollingThread = new Thread(this::pollMediaSessions, "CombatantMediaInfoPollingThread");
-        pollingThread.setDaemon(true);
-        pollingThread.start();
+        if (pollRun != null) return;
+        PollRun run = new PollRun(backendFactory.get());
+        Thread thread = new Thread(() -> pollMediaSessions(run), "CombatantMediaInfoPollingThread");
+        thread.setDaemon(true);
+        run.thread = thread;
+        pollRun = run;
+        thread.start();
     }
 
     public synchronized void shutdown() {
-        pollingRunning = false;
-        Thread thread = pollingThread;
-        if (thread == null) {
-            closeMediaBackend();
+        PollRun run = pollRun;
+        pollRun = null;
+        if (run == null) {
+            clearSessionState();
             mediaSessions = List.of();
+            snapshot = Snapshot.empty(isMediaAvailable());
+            refreshDeadlineMs = 0L;
             return;
         }
-
-        thread.interrupt();
-        if (thread != Thread.currentThread()) {
+        run.running = false;
+        Thread thread = run.thread;
+        if (thread != null && thread != Thread.currentThread()) {
+            thread.interrupt();
             try {
                 thread.join(3000L);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
+            if (!thread.isAlive()) {
+                closeMediaBackend(run);
+            }
+        } else if (thread == null) {
+            closeMediaBackend(run);
         }
-        pollingThread = null;
+        clearSessionState();
         mediaSessions = List.of();
-        currentSession = null;
-        currentMedia = null;
+        snapshot = Snapshot.empty(isMediaAvailable());
+        refreshDeadlineMs = 0L;
     }
 
     public synchronized Snapshot snapshot() {
@@ -310,8 +337,7 @@ public final class MediaSessionService {
                 return currentSession;
             }
             lastTrackKey = null;
-            artworkTexture = null;
-            lastArtworkSize = 0;
+            clearArtwork();
             currentSession = null;
             currentMedia = null;
             return null;
@@ -372,41 +398,93 @@ public final class MediaSessionService {
     }
 
     private void updateArtwork(MediaInfo media) {
-        artworkTexture = null;
-        if (mc == null || media == null || media.artworkPng() == null || media.artworkPng().length == 0) return;
+        clearArtwork();
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.getTextureManager() == null || media == null
+                || media.artworkPng() == null || media.artworkPng().length == 0) return;
         NativeImage image = getArtworkAsNativeImage(media);
         if (image == null) return;
-        DynamicTexture texture = new DynamicTexture(() -> "combatant_media_artwork", image);
-        mc.getTextureManager().register(ARTWORK_ID, texture);
-        artworkTexture = ARTWORK_ID;
-    }
-
-    private void pollMediaSessions() {
+        DynamicTexture texture;
         try {
-            while (pollingRunning) {
-                try {
-                    mediaSessions = List.copyOf(mediaPlayerInfo.getMediaSessions());
-                } catch (Throwable t) {
-                    DebugLog.errorOnce("media-session-poll", "[MediaSessionService] Failed to fetch media sessions", t);
-                    mediaSessions = List.of();
-                }
-
-                try {
-                    Thread.sleep(1000L);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    pollingRunning = false;
-                }
-            }
-        } finally {
-            closeMediaBackend();
+            texture = new DynamicTexture(() -> "combatant_media_artwork", image);
+        } catch (RuntimeException error) {
+            image.close();
+            DebugLog.errorOnce("media-artwork-create", "[MediaSessionService] Failed to create artwork texture", error);
+            return;
+        }
+        try {
+            mc.getTextureManager().register(ARTWORK_ID, texture);
+            artworkTexture = ARTWORK_ID;
+        } catch (RuntimeException error) {
+            texture.close();
+            artworkTexture = null;
+            DebugLog.errorOnce("media-artwork-register", "[MediaSessionService] Failed to register artwork texture", error);
         }
     }
 
-    private void closeMediaBackend() {
+    private void clearArtwork() {
+        boolean hadArtwork = artworkTexture != null;
+        artworkTexture = null;
+        lastArtworkSize = 0;
+        if (!hadArtwork) return;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.getTextureManager() == null) return;
         try {
-            mediaPlayerInfo.close();
+            mc.getTextureManager().release(ARTWORK_ID);
+        } catch (RuntimeException error) {
+            DebugLog.errorOnce("media-artwork-release", "[MediaSessionService] Failed to release artwork texture", error);
+        }
+    }
+
+    private void clearSessionState() {
+        lastTrackKey = null;
+        currentSession = null;
+        currentMedia = null;
+        lastSessionSeenMs = 0L;
+        lastRawPosition = 0L;
+        lastRawDuration = 0L;
+        lastRawPlaying = false;
+        lastRawUpdateMs = 0L;
+        lastDebugLogKey = null;
+        clearArtwork();
+    }
+
+    private void pollMediaSessions(PollRun run) {
+        try {
+            while (run.running) {
+                try {
+                    List<IMediaSession> sessions = run.backend.getMediaSessions();
+                    if (sessions == null) throw new IllegalStateException("Media backend returned a null session list");
+                    if (!run.running || pollRun != run) break;
+                    mediaSessions = List.copyOf(sessions);
+                } catch (Throwable t) {
+                    if (t instanceof VirtualMachineError vmError) throw vmError;
+                    if (t instanceof ThreadDeath threadDeath) throw threadDeath;
+                    if (run.running) {
+                        DebugLog.errorOnce("media-session-poll", "[MediaSessionService] Failed to fetch media sessions", t);
+                        if (pollRun == run) mediaSessions = List.of();
+                    }
+                }
+                if (!run.running) break;
+                try {
+                    Thread.sleep(1000L);
+                } catch (InterruptedException e) {
+                    run.running = false;
+                    Thread.currentThread().interrupt();
+                }
+            }
+        } finally {
+            closeMediaBackend(run);
+        }
+    }
+
+    private void closeMediaBackend(PollRun run) {
+        if (!run.closed.compareAndSet(false, true)) return;
+        try {
+            run.backend.close();
         } catch (Throwable t) {
+            if (t instanceof VirtualMachineError vmError) throw vmError;
+            if (t instanceof ThreadDeath threadDeath) throw threadDeath;
             DebugLog.errorOnce("media-session-shutdown", "[MediaSessionService] Failed to close media backend", t);
         }
     }
@@ -414,8 +492,7 @@ public final class MediaSessionService {
     private void maybeUpdateArtwork(MediaInfo media, boolean trackChanged) {
         if (media == null) {
             if (trackChanged) {
-                artworkTexture = null;
-                lastArtworkSize = 0;
+                clearArtwork();
             }
             return;
         }
@@ -424,13 +501,12 @@ public final class MediaSessionService {
         int size = artwork != null ? artwork.length : 0;
         if (size == 0) {
             if (trackChanged) {
-                artworkTexture = null;
-                lastArtworkSize = 0;
+                clearArtwork();
             }
             return;
         }
 
-        if (trackChanged || artworkTexture == null || size != lastArtworkSize) {
+        if (trackChanged || size != lastArtworkSize) {
             updateArtwork(media);
             lastArtworkSize = size;
         }

@@ -8,6 +8,7 @@
 package combatant.client.features.gui.hud.nondraggable.impl;
 
 import combatant.client.config.SettingDef;
+import combatant.client.config.SettingTextMetadata;
 import combatant.client.compat.appleskin.AppleSkinIntegration;
 import combatant.client.mixininterface.IGuiGraphics;
 import combatant.client.render.engine.renderer.ui.UiDeferredScheduler;
@@ -21,8 +22,6 @@ import combatant.client.features.gui.hud.HudGlassSettings;
 import combatant.client.features.gui.preview.api.HudPreviewCanvas;
 import combatant.client.features.gui.preview.api.PreviewCatalog;
 import combatant.client.features.theme.Theme;
-import combatant.client.input.CombatantInput;
-import combatant.client.input.InputScope;
 import combatant.client.mixins.accessors.ClientTextTooltipAccessor;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.ViewportContext;
@@ -704,6 +703,13 @@ public final class BetterTooltips extends AbstractHudElement {
         for (ConfigValue<?> value : itemGlassSettings.values()) values.put(value.getName(), value);
     }
 
+    @Override
+    public SettingTextMetadata textMetadata(ConfigValue<?> value) {
+        SettingTextMetadata metadata = guiGlassSettings.textMetadata(value);
+        if (metadata != null) return metadata;
+        return itemGlassSettings.textMetadata(value);
+    }
+
     public List<SettingDef> getSettingsGroup(String groupId) {
         SettingsGroup group = SettingsGroup.fromId(groupId);
         if (group == null) return List.of();
@@ -797,11 +803,11 @@ public final class BetterTooltips extends AbstractHudElement {
 
     public boolean isShulkerPreviewHeld() {
         if (RuntimeGate.isPanic()) return false;
-        return CombatantInput.bindings().isHeld(bindingName(shulkerPreviewHold), InputScope.GLOBAL);
+        return shulkerPreviewHold.isHeldAllowScreen();
     }
 
     public String getShulkerPreviewBind() {
-        return shulkerPreviewHold.get();
+        return shulkerPreviewHold.serialized();
     }
 
     public int shulkerPreviewBgRgb() {
@@ -857,9 +863,6 @@ public final class BetterTooltips extends AbstractHudElement {
         if (useCustomGuiTooltips()) return true;
         if (itemTooltipEnabled.get()) return true;
         return shulkerPreviewEnabled.get();
-    }
-
-    private String bindingName(ActionBind value) {        return name() + ":" + value.getName();
     }
 
     private enum SettingsGroup {

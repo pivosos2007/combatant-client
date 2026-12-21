@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.combat;
 
+import combatant.client.config.SettingId;
 import combatant.client.automation.Action;
 import combatant.client.automation.Actions;
 import combatant.client.automation.placement.PlacementPlanner;
@@ -37,8 +38,7 @@ import net.minecraft.world.phys.Vec3;
         description = "module.doubleanchor.description")
 public final class DoubleAnchor extends AnchorSequenceModule {
 
-    private final EnumValue<DoubleAnchorLayout.Layout> layout = enumMode(
-            "layout", DoubleAnchorLayout.Layout.STACKED, DoubleAnchorLayout.Layout.values());
+    @SettingId private final EnumValue<DoubleAnchorLayout.Layout> layout = new EnumValue<>("layout", DoubleAnchorLayout.Layout.STACKED, DoubleAnchorLayout.Layout.values());
 
     @Override
     protected Action buildSequence(LocalPlayer player, ClientLevel level, BlockHitResult look, AnchorSteps steps,

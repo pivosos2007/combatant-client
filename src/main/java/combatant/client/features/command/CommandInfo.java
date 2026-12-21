@@ -22,7 +22,5 @@ public @interface CommandInfo {
 
     String[] aliases() default {};
 
-    String usage() default "";
-
     String descriptionKey() default "";
 }

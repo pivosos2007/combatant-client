@@ -7,6 +7,9 @@
 
 package combatant.client.features.module.modules.player;
 
+import combatant.client.config.BindSetting;
+import combatant.client.config.SettingPicker;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.PickerMode;
 
 import combatant.client.config.values.ActionBind;
@@ -18,7 +21,6 @@ import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.SetValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.RotationUpdateEvent;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -31,8 +33,6 @@ import combatant.client.util.aiming.RotationManager;
 import combatant.client.util.aiming.RotationTarget;
 import combatant.client.util.aiming.data.Rotation;
 import combatant.client.util.aiming.features.MovementCorrection;
-import combatant.client.input.CombatantInput;
-import combatant.client.input.InputScope;
 import combatant.client.util.player.inventory.InventoryActionKind;
 import combatant.client.util.player.inventory.InventorySearchScope;
 import combatant.client.util.player.inventory.InventorySwap;
@@ -85,63 +85,40 @@ public final class AutoPotion extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final EnumValue<Mode> mode = enumMode("autoPotionMode", Mode.AUTO, Mode.values());
-    private final SetValue potions = textList(
-            "autoPotionPotions",
-            "potions",
-            PickerMode.POTIONS,
-            defaultPotions()
-    );
-    private final ActionBind semiKey = bind("autoPotionSemiKey", "semi_key", "NONE", BindMode.PRESS)
+    @SettingId private final EnumValue<Mode> mode = new EnumValue<>("autoPotionMode", Mode.AUTO, Mode.values());
+    @SettingId("potions") @SettingPicker(PickerMode.POTIONS) private final SetValue potions = new SetValue("autoPotionPotions", defaultPotions());
+    @BindSetting @SettingId("semi_key") private final ActionBind semiKey = new ActionBind(new KeyBindValue("autoPotionSemiKey", "NONE"), BindMode.PRESS)
             .visibleWhen(() -> mode.get() == Mode.SEMI_AUTO);
-    private final NumberValue<Integer> refreshSeconds = visibleWhen(
-            num("autoPotionRefreshSeconds", "refresh_seconds", 10, 1, 120),
-            () -> mode.get() == Mode.AUTO
-    );
-    private final EnumValue<AutoTiming> autoTiming = visibleWhen(
-            enumSetting("autoPotionTiming", "timing", AutoTiming.SMART, AutoTiming.values()),
-            () -> mode.get() == Mode.AUTO
-    );
-    private final EnumValue<Preference> preference =
-            enumSetting("autoPotionPreference", "preference", Preference.BALANCED, Preference.values());
-    private final NumberValue<Float> healthThreshold = visibleWhen(
-            num("autoPotionHealthThreshold", "health_threshold", 12.0F, 2.0F, 20.0F),
-            this::hasHealingPotionSelected
-    );
-    private final BooleanValue warnings = bool("autoPotionWarnings", "warnings", true);
-    private final NumberValue<Integer> warningSeconds = visibleWhen(
-            num("autoPotionWarningSeconds", "warning_seconds", 15, 1, 120),
-            warnings::get
-    );
-    private final NumberValue<Integer> cooldownTicks =
-            num("autoPotionCooldownTicks", "cooldown_ticks", 12, 1, 40);
+    @SettingId("refresh_seconds") private final NumberValue<Integer> refreshSeconds = new NumberValue<Integer>("autoPotionRefreshSeconds", 10, 1, 120).visibleWhen(() -> mode.get() == Mode.AUTO);
+    @SettingId("timing") private final EnumValue<AutoTiming> autoTiming = new EnumValue<>("autoPotionTiming", AutoTiming.SMART, AutoTiming.values()).visibleWhen(() -> mode.get() == Mode.AUTO);
+    @SettingId("preference") private final EnumValue<Preference> preference =
+            new EnumValue<>("autoPotionPreference", Preference.BALANCED, Preference.values());
+    @SettingId("health_threshold") private final NumberValue<Float> healthThreshold = new NumberValue<Float>("autoPotionHealthThreshold", 12.0F, 2.0F, 20.0F).visibleWhen(this::hasHealingPotionSelected);
+    @SettingId("warnings") private final BooleanValue warnings = new BooleanValue("autoPotionWarnings", true);
+    @SettingId("warning_seconds") private final NumberValue<Integer> warningSeconds = new NumberValue<Integer>("autoPotionWarningSeconds", 15, 1, 120).visibleWhen(warnings::get);
+    @SettingId("cooldown_ticks") private final NumberValue<Integer> cooldownTicks =
+            new NumberValue<Integer>("autoPotionCooldownTicks", 12, 1, 40);
 
     private final List<PotionCandidate> pendingPotions = new ArrayList<>(6);
     private final Set<String> warnedPotions = new HashSet<>();
     private int cooldown;
     private int manualRequestTicks;
     private boolean pendingRotation;
-    private String lastSemiCombo = "NONE";
 
     @Override
     public void onEnable() {
         normalizePotionSelection();
         resetState(false);
-        ensureSemiBind();
     }
 
     @Override
     public void onDisable() {
         resetState(true);
-        CombatantInput.bindings().unbind(semiBindingName());
-        lastSemiCombo = "NONE";
     }
 
     @Override
     public void onTick() {
         if (!isEnabled()) return;
-
-        ensureSemiBind();
 
         LocalPlayer player = mc.player;
         if (player == null || mc.level == null || mc.gameMode == null) {
@@ -153,8 +130,10 @@ public final class AutoPotion extends Module {
             updateWarnings(player);
         }
 
-        if (mode.get() == Mode.SEMI_AUTO && CombatantInput.bindings().consumePress(semiBindingName(), InputScope.GAME)) {
-            manualRequestTicks = MANUAL_REQUEST_TIMEOUT;
+        if (mode.get() == Mode.SEMI_AUTO) {
+            if (semiKey.isPressedOnce()) manualRequestTicks = MANUAL_REQUEST_TIMEOUT;
+        } else {
+            semiKey.discardPending();
         }
 
         if (cooldown > 0) cooldown--;
@@ -576,21 +555,6 @@ public final class AutoPotion extends Module {
     private void usePotion(LocalPlayer player) {
         InteractionResult result = InventorySwap.INSTANCE.useItem(InteractionHand.MAIN_HAND);
         if (result != null && result.consumesAction()) InventorySwap.INSTANCE.swingHand(InteractionHand.MAIN_HAND);
-    }
-
-    private String semiBindingName() {
-        return name() + ":" + semiKey.getName();
-    }
-
-    private void ensureSemiBind() {
-        String combo = mode.get() == Mode.SEMI_AUTO ? semiKey.get() : "NONE";
-        if (combo == null) combo = "NONE";
-        if (combo.equalsIgnoreCase(lastSemiCombo)) return;
-
-        String name = semiBindingName();
-        CombatantInput.bindings().unbind(name);
-        if (!semiKey.isNone() && mode.get() == Mode.SEMI_AUTO) CombatantInput.bindings().bind(name, combo);
-        lastSemiCombo = combo;
     }
 
     private static String canonicalPotionId(String raw) {

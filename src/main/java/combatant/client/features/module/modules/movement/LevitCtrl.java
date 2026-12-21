@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.movement;
 
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.events.EventHandler;
@@ -41,11 +42,11 @@ public final class LevitCtrl extends Module {
     private static final double MAX_LEVITATION_ADJUSTMENT = 0.004;
 
     private final Minecraft mc = Minecraft.getInstance();
-    private final EnumValue<LevitationMode> levitation =
-            enumMode("levitctrl_levitation", LevitationMode.CONTROL, LevitationMode.values());
-    private final EnumValue<SlowFallingMode> slowFalling =
-            enumMode("levitctrl_slow_falling", SlowFallingMode.CONTROL, SlowFallingMode.values());
-    private final BooleanValue noInertia = bool("levitctrl_no_inertia", "no_inertia", false);
+    @SettingId private final EnumValue<LevitationMode> levitation =
+            new EnumValue<>("levitctrl_levitation", LevitationMode.CONTROL, LevitationMode.values());
+    @SettingId private final EnumValue<SlowFallingMode> slowFalling =
+            new EnumValue<>("levitctrl_slow_falling", SlowFallingMode.CONTROL, SlowFallingMode.values());
+    @SettingId("no_inertia") private final BooleanValue noInertia = new BooleanValue("levitctrl_no_inertia", false);
     private final EffectMotionPlanner planner = new EffectMotionPlanner();
 
     private LocalPlayer lastPlayer;

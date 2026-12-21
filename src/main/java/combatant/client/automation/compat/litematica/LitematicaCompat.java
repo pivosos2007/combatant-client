@@ -8,7 +8,7 @@
 package combatant.client.automation.compat.litematica;
 
 import combatant.client.automation.compat.litematica.impl.LitematicaSource;
-import net.fabricmc.loader.api.FabricLoader;
+import combatant.client.compat.OptionalMod;
 
 /**
  * Entry point of the optional Litematica integration. Nothing here touches a Litematica class until
@@ -17,7 +17,7 @@ import net.fabricmc.loader.api.FabricLoader;
  */
 public final class LitematicaCompat {
 
-    public static final String MOD_ID = "litematica";
+    public static final String MOD_ID = OptionalMod.LITEMATICA.id();
 
     private static volatile boolean failed;
 
@@ -26,7 +26,7 @@ public final class LitematicaCompat {
 
     /** Whether the Litematica mod is loaded and its adapter did not fail to link. */
     public static boolean isAvailable() {
-        return !failed && FabricLoader.getInstance().isModLoaded(MOD_ID);
+        return !failed && OptionalMod.LITEMATICA.isLoaded();
     }
 
     /**
@@ -39,6 +39,7 @@ public final class LitematicaCompat {
             return Holder.SOURCE;
         } catch (LinkageError | RuntimeException e) {
             failed = true;
+            OptionalMod.LITEMATICA.reportFailureOnce("schematic source adapter", e);
             return null;
         }
     }
@@ -50,6 +51,7 @@ public final class LitematicaCompat {
             return WorkspaceHolder.INSTANCE;
         } catch (LinkageError | RuntimeException error) {
             failed = true;
+            OptionalMod.LITEMATICA.reportFailureOnce("workspace adapter", error);
             return null;
         }
     }

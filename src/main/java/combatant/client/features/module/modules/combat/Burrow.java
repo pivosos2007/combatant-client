@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.combat;
 
+import combatant.client.config.SettingId;
 import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.automation.ActionPriority;
 import combatant.client.automation.AutomationRuntime;
@@ -64,19 +65,16 @@ public final class Burrow extends Module implements WorldRenderContributions.Con
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final EnumValue<BlockPriority> blockPriority = enumSetting(
-            "burrowBlockPriority", "block_priority", BlockPriority.ANY, BlockPriority.values());
-    private final EnumValue<PlacementRotationMode> rotation = enumSetting(
-            "burrowRotation", "rotation", PlacementRotationMode.NORMAL, PlacementRotationMode.values());
-    private final EnumValue<MovementCorrection> movementCorrection = enumSetting(
-            "burrowMovementCorrection", "movement_correction", MovementCorrection.SILENT, MovementCorrection.values());
-    private final NumberValue<Double> range = num("burrowRange", "range", 4.5D, 1.0D, 6.0D);
-    private final NumberValue<Integer> swapBackDelay = num("burrowSwapBackDelay", "swap_back_delay", 0, 0, 10);
-    private final BooleanValue autoDisable = bool("burrowAutoDisable", "auto_disable", true);
-    private final BooleanValue render = bool("burrowRender", "render", true);
-    private final RGBAColorValue fillColor = color("burrowFillColor", "fill_color", "#285A9C44");
-    private final RGBAColorValue lineColor = color("burrowLineColor", "line_color", "#55AAFFFF");
-    private final NumberValue<Float> lineWidth = num("burrowLineWidth", "line_width", 2.0F, 1.0F, 6.0F);
+    @SettingId("block_priority") private final EnumValue<BlockPriority> blockPriority = new EnumValue<>("burrowBlockPriority", BlockPriority.ANY, BlockPriority.values());
+    @SettingId("rotation") private final EnumValue<PlacementRotationMode> rotation = new EnumValue<>("burrowRotation", PlacementRotationMode.NORMAL, PlacementRotationMode.values());
+    @SettingId("movement_correction") private final EnumValue<MovementCorrection> movementCorrection = new EnumValue<>("burrowMovementCorrection", MovementCorrection.SILENT, MovementCorrection.values());
+    @SettingId("range") private final NumberValue<Double> range = new NumberValue<Double>("burrowRange", 4.5D, 1.0D, 6.0D);
+    @SettingId("swap_back_delay") private final NumberValue<Integer> swapBackDelay = new NumberValue<Integer>("burrowSwapBackDelay", 0, 0, 10);
+    @SettingId("auto_disable") private final BooleanValue autoDisable = new BooleanValue("burrowAutoDisable", true);
+    @SettingId("render") private final BooleanValue render = new BooleanValue("burrowRender", true);
+    @SettingId("fill_color") private final RGBAColorValue fillColor = new RGBAColorValue("burrowFillColor", "#285A9C44");
+    @SettingId("line_color") private final RGBAColorValue lineColor = new RGBAColorValue("burrowLineColor", "#55AAFFFF");
+    @SettingId("line_width") private final NumberValue<Float> lineWidth = new NumberValue<Float>("burrowLineWidth", 2.0F, 1.0F, 6.0F);
 
     private final BlockPlacer blockPlacer = new BlockPlacer(
             this, 10,

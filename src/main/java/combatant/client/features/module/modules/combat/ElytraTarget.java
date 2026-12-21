@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.combat;
+import combatant.client.config.SettingId;
 import combatant.client.config.CommonSetting;
 
 import combatant.client.events.impl.*;
@@ -93,238 +94,72 @@ public final class ElytraTarget extends Module {
     // This is automatic behaviour, not a duplicate configurable firework speed.
     private static final double UNMANAGED_REBOOST_SPEED = 0.42;
     private final Minecraft mc = Minecraft.getInstance();
-    @CommonSetting({"inventory.restore_item", "restore_item"}) private final BooleanValue swapBack =
-            bool("elytratargetSwapBack", "swap_back", true);
-    @CommonSetting({"elytra.firework_silent_swap", "silent_swap", "firework_silent_swap"}) private final BooleanValue silentSwap =
-            visibleWhen(bool("elytratargetSilentSwap", "silent_swap", true), swapBack::get);
-    @CommonSetting({"elytra.prepare_rotations", "prepare_rotations"}) private final BooleanValue prepareRotations =
-            bool("elytratargetPrepareRotations", "prepare_rotations", true);
-    private final ModeValue pursuitMode =
-            modeSetting(
-                    "elytratargetPursuitMode",
-                    "pursuit_mode",
-                    "auto",
-                    "off",
-                    "chase",
-                    "high_pass",
-                    "auto"
-            );
-    private final NumberValue<Float> idealChaseDistance =
-            visibleWhen(num(
-                    "elytratargetIdealChaseDistance",
-                    "ideal_chase_distance",
-                    7.0f,
-                    2.0f,
-                    18.0f
-            ), this::isPursuitEnabled);
-    private final NumberValue<Float> overtakeHeight =
-            visibleWhen(num(
-                    "elytratargetOvertakeHeight",
-                    "overtake_height",
-                    7.0f,
-                    2.0f,
-                    18.0f
-            ), this::usesHighPassSettings);
-    private final NumberValue<Float> overtakeForward =
-            visibleWhen(num(
-                    "elytratargetOvertakeForward",
-                    "overtake_forward",
-                    4.0f,
-                    0.0f,
-                    16.0f
-            ), this::usesHighPassSettings);
-    private final NumberValue<Float> diveHorizontalDistance =
-            visibleWhen(num(
-                    "elytratargetDiveHorizontalDistance",
-                    "dive_horizontal_distance",
-                    5.0f,
-                    1.0f,
-                    12.0f
-            ), this::usesHighPassSettings);
-    private final NumberValue<Float> attackSetupSpeed =
-            visibleWhen(num(
-                    "elytratargetAttackSetupSpeed",
-                    "attack_setup_speed",
-                    0.75f,
-                    0.15f,
-                    3.0f
-            ), this::usesHighPassSettings);
-    private final ModeValue recastMode =
-            modeSetting(
-                    "elytratargetRecastMode",
-                    "recast_mode",
-                    "grim",
-                    "normal",
-                    "grim"
-            );
-    private final BooleanValue autoTakeoff =
-            bool(
-                    "elytratargetAutoTakeoff",
-                    "auto_takeoff",
-                    false
-            );
-    private final BooleanValue maceJumper =
-            visibleWhen(bool(
-                    "elytratargetMaceJumper",
-                    "mace_jumper",
-                    false
-            ), this::isPursuitEnabled);
-    private final NumberValue<Float> maceJumperHeight =
-            visibleWhen(num(
-                    "elytratargetMaceJumperHeight",
-                    "mace_jumper_height",
-                    10.0f,
-                    4.0f,
-                    24.0f
-            ), this::isMaceJumperEnabled);
-    private final NumberValue<Integer> maceJumperDelay =
-            visibleWhen(num(
-                    "elytratargetMaceJumperDelay",
-                    "mace_jumper_delay",
-                    8,
-                    0,
-                    40
-            ), this::isMaceJumperEnabled);
-    private final NumberValue<Integer> maceJumperMaxRepeats =
-            visibleWhen(num(
-                    "elytratargetMaceJumperMaxRepeats",
-                    "mace_jumper_max_repeats",
-                    2,
-                    0,
-                    10
-            ), this::isMaceJumperEnabled);
-    private final NumberValue<Float> maceJumperMaxTargetSpeed =
-            visibleWhen(num(
-                    "elytratargetMaceJumperMaxTargetSpeed",
-                    "mace_jumper_max_target_speed",
-                    0.35f,
-                    0.08f,
-                    1.5f
-            ), this::isMaceJumperEnabled);
-    private final NumberValue<Float> maceJumperMaxTargetShift =
-            visibleWhen(num(
-                    "elytratargetMaceJumperMaxTargetShift",
-                    "mace_jumper_max_target_shift",
-                    5.0f,
-                    1.0f,
-                    16.0f
-            ), this::isMaceJumperEnabled);
-    private final NumberValue<Integer> maceJumperTimeout =
-            visibleWhen(num(
-                    "elytratargetMaceJumperTimeout",
-                    "mace_jumper_timeout",
-                    100,
-                    30,
-                    200
-            ), this::isMaceJumperEnabled);
-    private final NumberValue<Float> targetRange =
-            visibleWhen(num(
-                    "elytratargetTargetRange",
-                    "target_range",
-                    42.0f,
-                    6.0f,
-                    96.0f
-            ), this::hasTargetingPurpose);
-    private final NumberValue<Integer> preparationLeadTicks =
-            visibleWhen(num(
-                    "elytratargetPreparationLeadTicks",
-                    "preparation_lead_ticks",
-                    4,
-                    0,
-                    20
-            ), this::hasTargetingPurpose);
-    private final NumberValue<Integer> pursuitPredictionTicks =
-            visibleWhen(num(
-                    "elytratargetPursuitPredictionTicks",
-                    "pursuit_prediction_ticks",
-                    6,
-                    0,
-                    20
-            ), this::hasTargetingPurpose);
-    private final BooleanValue solidBlockDodge =
-            bool(
-                    "elytratargetSolidBlockDodge",
-                    "solid_block_dodge",
-                    true
-            );
-    private final BooleanValue lavaBlockDodge =
-            visibleWhen(bool(
-                    "elytratargetLavaBlockDodge",
-                    "lava_block_dodge",
-                    true
-            ), solidBlockDodge::get);
-    private final BooleanValue combatLavaDodge =
-            bool(
-                    "elytratargetCombatLavaDodge",
-                    "combat_lava_dodge",
-                    true
-            );
-    private final BooleanValue fluidFloorDodge =
-            visibleWhen(bool(
-                    "elytratargetFluidFloorDodge",
-                    "fluid_floor_dodge",
-                    false
-            ), solidBlockDodge::get);
-    private final BooleanValue combatFluidFloorDodge =
-            bool(
-                    "elytratargetCombatFluidFloorDodge",
-                    "combat_fluid_floor_dodge",
-                    true
-            );
-    private final NumberValue<Integer> blockDodgePredictionTicks =
-            visibleWhen(num(
-                    "elytratargetBlockDodgePredictionTicks",
-                    "block_dodge_prediction_ticks",
-                    12,
-                    3,
-                    30
-            ), solidBlockDodge::get);
-    private final NumberValue<Float> blockDodgeClearance =
-            visibleWhen(num(
-                    "elytratargetBlockDodgeClearance",
-                    "block_dodge_clearance",
-                    5.0f,
-                    2.0f,
-                    12.0f
-            ), solidBlockDodge::get);
-    private final BooleanValue crystalFear =
-            bool(
-                    "elytratargetCrystalFear",
-                    "crystal_fear",
-                    true
-            );
-    private final NumberValue<Float> crystalFearRange =
-            visibleWhen(num(
-                    "elytratargetCrystalFearRange",
-                    "crystal_fear_range",
-                    7.0f,
-                    3.0f,
-                    12.0f
-            ), crystalFear::get);
-    private final NumberValue<Integer> crystalFearPredictionTicks =
-            visibleWhen(num(
-                    "elytratargetCrystalFearPredictionTicks",
-                    "crystal_fear_prediction_ticks",
-                    3,
-                    0,
-                    12
-            ), crystalFear::get);
-    private final NumberValue<Float> crystalFearMinDamage =
-            visibleWhen(num(
-                    "elytratargetCrystalFearMinDamage",
-                    "crystal_fear_min_damage",
-                    6.0f,
-                    1.0f,
-                    20.0f
-            ), crystalFear::get);
-    private final NumberValue<Float> crystalFearHealthBuffer =
-            visibleWhen(num(
-                    "elytratargetCrystalFearHealthBuffer",
-                    "crystal_fear_health_buffer",
-                    7.0f,
-                    0.0f,
-                    20.0f
-            ), crystalFear::get);
+    @CommonSetting({"inventory.restore_item", "restore_item"}) @SettingId("swap_back") private final BooleanValue swapBack =
+            new BooleanValue("elytratargetSwapBack", true);
+    @CommonSetting({"elytra.firework_silent_swap", "silent_swap", "firework_silent_swap"}) @SettingId("silent_swap") private final BooleanValue silentSwap =
+            new BooleanValue("elytratargetSilentSwap", true).visibleWhen(swapBack::get);
+    @CommonSetting({"elytra.prepare_rotations", "prepare_rotations"}) @SettingId("prepare_rotations") private final BooleanValue prepareRotations =
+            new BooleanValue("elytratargetPrepareRotations", true);
+    @SettingId("pursuit_mode") private final ModeValue pursuitMode =
+            new ModeValue("elytratargetPursuitMode", "auto", "off", "chase", "high_pass", "auto");
+    @SettingId("ideal_chase_distance") private final NumberValue<Float> idealChaseDistance =
+            new NumberValue<Float>("elytratargetIdealChaseDistance", 7.0f, 2.0f, 18.0f).visibleWhen(this::isPursuitEnabled);
+    @SettingId("overtake_height") private final NumberValue<Float> overtakeHeight =
+            new NumberValue<Float>("elytratargetOvertakeHeight", 7.0f, 2.0f, 18.0f).visibleWhen(this::usesHighPassSettings);
+    @SettingId("overtake_forward") private final NumberValue<Float> overtakeForward =
+            new NumberValue<Float>("elytratargetOvertakeForward", 4.0f, 0.0f, 16.0f).visibleWhen(this::usesHighPassSettings);
+    @SettingId("dive_horizontal_distance") private final NumberValue<Float> diveHorizontalDistance =
+            new NumberValue<Float>("elytratargetDiveHorizontalDistance", 5.0f, 1.0f, 12.0f).visibleWhen(this::usesHighPassSettings);
+    @SettingId("attack_setup_speed") private final NumberValue<Float> attackSetupSpeed =
+            new NumberValue<Float>("elytratargetAttackSetupSpeed", 0.75f, 0.15f, 3.0f).visibleWhen(this::usesHighPassSettings);
+    @SettingId("recast_mode") private final ModeValue recastMode =
+            new ModeValue("elytratargetRecastMode", "grim", "normal", "grim");
+    @SettingId("auto_takeoff") private final BooleanValue autoTakeoff =
+            new BooleanValue("elytratargetAutoTakeoff", false);
+    @SettingId("mace_jumper") private final BooleanValue maceJumper =
+            new BooleanValue("elytratargetMaceJumper", false).visibleWhen(this::isPursuitEnabled);
+    @SettingId("mace_jumper_height") private final NumberValue<Float> maceJumperHeight =
+            new NumberValue<Float>("elytratargetMaceJumperHeight", 10.0f, 4.0f, 24.0f).visibleWhen(this::isMaceJumperEnabled);
+    @SettingId("mace_jumper_delay") private final NumberValue<Integer> maceJumperDelay =
+            new NumberValue<Integer>("elytratargetMaceJumperDelay", 8, 0, 40).visibleWhen(this::isMaceJumperEnabled);
+    @SettingId("mace_jumper_max_repeats") private final NumberValue<Integer> maceJumperMaxRepeats =
+            new NumberValue<Integer>("elytratargetMaceJumperMaxRepeats", 2, 0, 10).visibleWhen(this::isMaceJumperEnabled);
+    @SettingId("mace_jumper_max_target_speed") private final NumberValue<Float> maceJumperMaxTargetSpeed =
+            new NumberValue<Float>("elytratargetMaceJumperMaxTargetSpeed", 0.35f, 0.08f, 1.5f).visibleWhen(this::isMaceJumperEnabled);
+    @SettingId("mace_jumper_max_target_shift") private final NumberValue<Float> maceJumperMaxTargetShift =
+            new NumberValue<Float>("elytratargetMaceJumperMaxTargetShift", 5.0f, 1.0f, 16.0f).visibleWhen(this::isMaceJumperEnabled);
+    @SettingId("mace_jumper_timeout") private final NumberValue<Integer> maceJumperTimeout =
+            new NumberValue<Integer>("elytratargetMaceJumperTimeout", 100, 30, 200).visibleWhen(this::isMaceJumperEnabled);
+    @SettingId("target_range") private final NumberValue<Float> targetRange =
+            new NumberValue<Float>("elytratargetTargetRange", 42.0f, 6.0f, 96.0f).visibleWhen(this::hasTargetingPurpose);
+    @SettingId("preparation_lead_ticks") private final NumberValue<Integer> preparationLeadTicks =
+            new NumberValue<Integer>("elytratargetPreparationLeadTicks", 4, 0, 20).visibleWhen(this::hasTargetingPurpose);
+    @SettingId("pursuit_prediction_ticks") private final NumberValue<Integer> pursuitPredictionTicks =
+            new NumberValue<Integer>("elytratargetPursuitPredictionTicks", 6, 0, 20).visibleWhen(this::hasTargetingPurpose);
+    @SettingId("solid_block_dodge") private final BooleanValue solidBlockDodge =
+            new BooleanValue("elytratargetSolidBlockDodge", true);
+    @SettingId("lava_block_dodge") private final BooleanValue lavaBlockDodge =
+            new BooleanValue("elytratargetLavaBlockDodge", true).visibleWhen(solidBlockDodge::get);
+    @SettingId("combat_lava_dodge") private final BooleanValue combatLavaDodge =
+            new BooleanValue("elytratargetCombatLavaDodge", true);
+    @SettingId("fluid_floor_dodge") private final BooleanValue fluidFloorDodge =
+            new BooleanValue("elytratargetFluidFloorDodge", false).visibleWhen(solidBlockDodge::get);
+    @SettingId("combat_fluid_floor_dodge") private final BooleanValue combatFluidFloorDodge =
+            new BooleanValue("elytratargetCombatFluidFloorDodge", true);
+    @SettingId("block_dodge_prediction_ticks") private final NumberValue<Integer> blockDodgePredictionTicks =
+            new NumberValue<Integer>("elytratargetBlockDodgePredictionTicks", 12, 3, 30).visibleWhen(solidBlockDodge::get);
+    @SettingId("block_dodge_clearance") private final NumberValue<Float> blockDodgeClearance =
+            new NumberValue<Float>("elytratargetBlockDodgeClearance", 5.0f, 2.0f, 12.0f).visibleWhen(solidBlockDodge::get);
+    @SettingId("crystal_fear") private final BooleanValue crystalFear =
+            new BooleanValue("elytratargetCrystalFear", true);
+    @SettingId("crystal_fear_range") private final NumberValue<Float> crystalFearRange =
+            new NumberValue<Float>("elytratargetCrystalFearRange", 7.0f, 3.0f, 12.0f).visibleWhen(crystalFear::get);
+    @SettingId("crystal_fear_prediction_ticks") private final NumberValue<Integer> crystalFearPredictionTicks =
+            new NumberValue<Integer>("elytratargetCrystalFearPredictionTicks", 3, 0, 12).visibleWhen(crystalFear::get);
+    @SettingId("crystal_fear_min_damage") private final NumberValue<Float> crystalFearMinDamage =
+            new NumberValue<Float>("elytratargetCrystalFearMinDamage", 6.0f, 1.0f, 20.0f).visibleWhen(crystalFear::get);
+    @SettingId("crystal_fear_health_buffer") private final NumberValue<Float> crystalFearHealthBuffer =
+            new NumberValue<Float>("elytratargetCrystalFearHealthBuffer", 7.0f, 0.0f, 20.0f).visibleWhen(crystalFear::get);
     private LivingEntity target;
     private boolean preparingRotation;
     private Rotation pendingRotation;

@@ -7,12 +7,16 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.config.SettingPicker;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.PickerMode;
 
 import combatant.client.features.gui.preview.WorldRequiredVisualPreview;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.entity.state.AvatarRenderState;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
@@ -23,7 +27,6 @@ import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.ItemIdSetValue;
 import combatant.client.config.values.ModeValue;
 import combatant.client.config.values.NumberValue;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.features.gui.preview.VisualPreviewRuntime;
 import combatant.client.features.hmi_recode.HoldMyItems;
 import combatant.client.features.playeranimator.PlayerAnimator;
@@ -76,108 +79,83 @@ public class ViewModel extends Module {
     private static final String SETTING_PLAYER_RIG_STYLE = "player_rig_style";
     private static final String SETTING_PLAYER_RIG_STRENGTH = "player_rig_strength";
     public final Minecraft mc = Minecraft.getInstance();
-    private final ModeValue mode = modeSetting("mode", SETTING_MODE, MODE_BASIC, MODE_BASIC, MODE_HMI);
-    public final NumberValue<Float> liquidOffsetZ =
-            visibleWhen(num("liquid_offset_z", SETTING_LIQUID_OFFSET_Z, 0.0f, -2.0f, 2.0f), this::isBasicMode);
+    @SettingId(SETTING_MODE) private final ModeValue mode = new ModeValue("mode", MODE_BASIC, MODE_BASIC, MODE_HMI);
+    @SettingId(SETTING_LIQUID_OFFSET_Z) public final NumberValue<Float> liquidOffsetZ =
+            new NumberValue<Float>("liquid_offset_z", 0.0f, -2.0f, 2.0f).visibleWhen(this::isBasicMode);
     /* -----------------------------
      * MINI ITEMS
      * ----------------------------- */
-    private final BooleanValue miniAll =
-            bool("mini_all_items", SETTING_MINI_ALL, false);
-    private final ItemIdSetValue miniItems =
-            visibleWhen(itemList("mini_items", SETTING_MINI_ITEMS, PickerMode.ITEMS),
-                    () -> !miniAll.get());
-    private final NumberValue<Float> miniScale =
-            num("mini_scale", SETTING_MINI_SCALE, 0.65f, 0.05f, 2.0f);
+    @SettingId(SETTING_MINI_ALL) private final BooleanValue miniAll =
+            new BooleanValue("mini_all_items", false);
+    @SettingId(SETTING_MINI_ITEMS) @SettingPicker(PickerMode.ITEMS) private final ItemIdSetValue miniItems =
+            new ItemIdSetValue("mini_items").visibleWhen(() -> !miniAll.get());
+    @SettingId(SETTING_MINI_SCALE) private final NumberValue<Float> miniScale =
+            new NumberValue<Float>("mini_scale", 0.65f, 0.05f, 2.0f);
     /* -----------------------------
      * OFFSETS
      * ----------------------------- */
-    private final BooleanValue swingEnabled =
-            visibleWhen(bool("swing_enabled", SETTING_SWING_ENABLED, true), this::isBasicMode);
-    public final NumberValue<Float> swingX = visibleWhen(num("swing_offset_x", SETTING_SWING_OFFSET_X, 0f, -2f, 2f),
-            () -> isBasicMode() && swingEnabled.get());
-    public final NumberValue<Float> swingY = visibleWhen(num("swing_offset_y", SETTING_SWING_OFFSET_Y, 0f, -2f, 2f),
-            () -> isBasicMode() && swingEnabled.get());
-    public final NumberValue<Float> swingZ = visibleWhen(num("swing_offset_z", SETTING_SWING_OFFSET_Z, 0f, -2f, 2f),
-            () -> isBasicMode() && swingEnabled.get());
+    @SettingId(SETTING_SWING_ENABLED) private final BooleanValue swingEnabled =
+            new BooleanValue("swing_enabled", true).visibleWhen(this::isBasicMode);
+    @SettingId(SETTING_SWING_OFFSET_X) public final NumberValue<Float> swingX = new NumberValue<Float>("swing_offset_x", 0f, -2f, 2f).visibleWhen(() -> isBasicMode() && swingEnabled.get());
+    @SettingId(SETTING_SWING_OFFSET_Y) public final NumberValue<Float> swingY = new NumberValue<Float>("swing_offset_y", 0f, -2f, 2f).visibleWhen(() -> isBasicMode() && swingEnabled.get());
+    @SettingId(SETTING_SWING_OFFSET_Z) public final NumberValue<Float> swingZ = new NumberValue<Float>("swing_offset_z", 0f, -2f, 2f).visibleWhen(() -> isBasicMode() && swingEnabled.get());
     /* -----------------------------
      * ANIMATION SYSTEM
      * ----------------------------- */
-    public final ModeValue animMode = visibleWhen(modeSetting(
-            "anim_mode",
-            SETTING_ANIM_MODE,
-            "Smooth",
-            "Back", "Smooth Down", "Block", "Smooth", "Swipe Back", "Block Down",
-            "New", "7", "Forward", "Glide", "Tap", "Blocking", "Touch", "Slant",
-            "Spin", "Helicopter", "Stab", "Circle", "Wave", "360 Swing",
-            "SmoothVanilla", "SwipeBackDown", "Vanilla", "Flip", "Side", "Overhead",
-            "Hammer", "Chop", "Arc", "Double", "Shake", "Shove", "Slash", "Thrust"),
-            () -> isBasicMode() && swingEnabled.get());
-    public final NumberValue<Float> animSpeed = visibleWhen(num("anim_speed", SETTING_ANIM_SPEED, 1.0f, 0.1f, 4.0f), () -> isBasicMode() && swingEnabled.get());
-    public final NumberValue<Float> animStrength = visibleWhen(num("anim_strength", SETTING_ANIM_STRENGTH, 5.0f, 0.1f, 10.0f), () -> isBasicMode() && swingEnabled.get());
-    public final BooleanValue continuousSpin = visibleWhen(bool("anim_spin_enabled", SETTING_ANIM_SPIN_ENABLED, false), () -> isBasicMode() && swingEnabled.get());
-    public final NumberValue<Float> spinSpeed =
-            visibleWhen(num("anim_spin_speed", SETTING_ANIM_SPIN_SPEED, 1.0f, 0.1f, 15.0f), () -> isBasicMode() && swingEnabled.get() && continuousSpin.get());
-    public final ModeValue spinAxis =
-            visibleWhen(modeSetting("anim_spin_axis", SETTING_ANIM_SPIN_AXIS, "Y", "X", "Y", "Z"), () -> isBasicMode() && swingEnabled.get() && continuousSpin.get());
-    public final NumberValue<Float> equipLowering = visibleWhen(num("equip_lowering_factor", SETTING_EQUIP_LOWERING, 1.0f, 0.0f, 2.0f), () -> isBasicMode() && swingEnabled.get());
-    private final BooleanValue swingAll = visibleWhen(bool("swing_all_items", SETTING_SWING_ALL, true), () -> isBasicMode() && swingEnabled.get());
-    private final ItemIdSetValue swingItems =
-            visibleWhen(itemList("swing_items", SETTING_SWING_ITEMS, PickerMode.ITEMS),
-                    () -> isBasicMode() && swingEnabled.get() && !swingAll.get());
-    private final ItemIdSetValue rotationBypassItems =
-            visibleWhen(itemList("rotation_bypass_items", SETTING_ROTATION_BYPASS_ITEMS, PickerMode.ITEMS), () -> isBasicMode() && swingEnabled.get());
-    private final BooleanValue smoothRunLowering =
-            visibleWhen(bool("smooth_run_lowering", SETTING_SMOOTH_RUN_LOWERING, false), this::isBasicMode);
-    private final NumberValue<Float> smoothRunLoweringAmount =
-            visibleWhen(num("smooth_run_lowering_amount", SETTING_SMOOTH_RUN_LOWERING_AMOUNT, 0.20f, 0.0f, 1.0f),
-                    () -> isBasicMode() && smoothRunLowering.get());
+    @SettingId(SETTING_ANIM_MODE) public final ModeValue animMode = new ModeValue("anim_mode", "Smooth", "Back", "Smooth Down", "Block", "Smooth", "Swipe Back", "Block Down", "New", "7", "Forward", "Glide", "Tap", "Blocking", "Touch", "Slant", "Spin", "Helicopter", "Stab", "Circle", "Wave", "360 Swing", "SmoothVanilla", "SwipeBackDown", "Vanilla", "Flip", "Side", "Overhead", "Hammer", "Chop", "Arc", "Double", "Shake", "Shove", "Slash", "Thrust").visibleWhen(() -> isBasicMode() && swingEnabled.get());
+    @SettingId(SETTING_ANIM_SPEED) public final NumberValue<Float> animSpeed = new NumberValue<Float>("anim_speed", 1.0f, 0.1f, 4.0f).visibleWhen(() -> isBasicMode() && swingEnabled.get());
+    @SettingId(SETTING_ANIM_STRENGTH) public final NumberValue<Float> animStrength = new NumberValue<Float>("anim_strength", 5.0f, 0.1f, 10.0f).visibleWhen(() -> isBasicMode() && swingEnabled.get());
+    @SettingId(SETTING_ANIM_SPIN_ENABLED) public final BooleanValue continuousSpin = new BooleanValue("anim_spin_enabled", false).visibleWhen(() -> isBasicMode() && swingEnabled.get());
+    @SettingId(SETTING_ANIM_SPIN_SPEED) public final NumberValue<Float> spinSpeed =
+            new NumberValue<Float>("anim_spin_speed", 1.0f, 0.1f, 15.0f).visibleWhen(() -> isBasicMode() && swingEnabled.get() && continuousSpin.get());
+    @SettingId(SETTING_ANIM_SPIN_AXIS) public final ModeValue spinAxis =
+            new ModeValue("anim_spin_axis", "Y", "X", "Y", "Z").visibleWhen(() -> isBasicMode() && swingEnabled.get() && continuousSpin.get());
+    @SettingId(SETTING_EQUIP_LOWERING) public final NumberValue<Float> equipLowering = new NumberValue<Float>("equip_lowering_factor", 1.0f, 0.0f, 2.0f).visibleWhen(() -> isBasicMode() && swingEnabled.get());
+    @SettingId(SETTING_SWING_ALL) private final BooleanValue swingAll = new BooleanValue("swing_all_items", true).visibleWhen(() -> isBasicMode() && swingEnabled.get());
+    @SettingId(SETTING_SWING_ITEMS) @SettingPicker(PickerMode.ITEMS) private final ItemIdSetValue swingItems =
+            new ItemIdSetValue("swing_items").visibleWhen(() -> isBasicMode() && swingEnabled.get() && !swingAll.get());
+    @SettingId(SETTING_ROTATION_BYPASS_ITEMS) @SettingPicker(PickerMode.ITEMS) private final ItemIdSetValue rotationBypassItems =
+            new ItemIdSetValue("rotation_bypass_items").visibleWhen(() -> isBasicMode() && swingEnabled.get());
+    @SettingId(SETTING_SMOOTH_RUN_LOWERING) private final BooleanValue smoothRunLowering =
+            new BooleanValue("smooth_run_lowering", false).visibleWhen(this::isBasicMode);
+    @SettingId(SETTING_SMOOTH_RUN_LOWERING_AMOUNT) private final NumberValue<Float> smoothRunLoweringAmount =
+            new NumberValue<Float>("smooth_run_lowering_amount", 0.20f, 0.0f, 1.0f).visibleWhen(() -> isBasicMode() && smoothRunLowering.get());
 
     /* -----------------------------
      * HMI COMPOSITION / MOTION
      * ----------------------------- */
-    private final BooleanValue hmiRenderHoldingHands =
-            visibleWhen(bool("hmi_render_holding_hands", SETTING_HMI_RENDER_HOLDING_HANDS, true), this::isHmiModeActive);
-    private final NumberValue<Float> hmiOffsetX =
-            visibleWhen(num("hmi_offset_x", SETTING_HMI_OFFSET_X, 0.0f, -2.0f, 2.0f), this::isHmiModeActive);
-    private final NumberValue<Float> hmiOffsetY =
-            visibleWhen(num("hmi_offset_y", SETTING_HMI_OFFSET_Y, -0.18f, -2.0f, 2.0f), this::isHmiModeActive);
-    private final NumberValue<Float> hmiOffsetZ =
-            visibleWhen(num("hmi_offset_z", SETTING_HMI_OFFSET_Z, 0.0f, -2.0f, 2.0f), this::isHmiModeActive);
-    private final ModeValue hmiSwingStyle = visibleWhen(modeSetting(
-            "hmi_swing_style",
-            SETTING_HMI_SWING_STYLE,
-            "HMI",
-            "HMI", "Swipe Back", "Swipe Back Down", "Smooth", "Smooth Vanilla",
-            "Back", "Overhead", "Chop", "Arc", "Stab", "Slash", "Thrust"
-    ), this::isHmiModeActive);
-    private final NumberValue<Float> hmiSwingStrength =
-            visibleWhen(num("hmi_swing_strength", SETTING_HMI_SWING_STRENGTH, 1.0f, 0.0f, 2.0f), this::isHmiModeActive);
-    private final NumberValue<Float> hmiSwordSwingStrength =
-            visibleWhen(num("hmi_sword_swing_strength", SETTING_HMI_SWORD_SWING_STRENGTH, 0.80f, 0.0f, 2.0f), this::isHmiModeActive);
-    private final NumberValue<Float> hmiOffhandSwingStrength =
-            visibleWhen(num("hmi_offhand_swing_strength", SETTING_HMI_OFFHAND_SWING_STRENGTH, 0.85f, 0.0f, 2.0f), this::isHmiModeActive);
-    private final NumberValue<Float> hmiMovementStrength =
-            visibleWhen(num("hmi_movement_strength", SETTING_HMI_MOVEMENT_STRENGTH, 1.0f, 0.0f, 2.0f), this::isHmiModeActive);
-    private final NumberValue<Float> hmiLookStrength =
-            visibleWhen(num("hmi_look_strength", SETTING_HMI_LOOK_STRENGTH, 1.0f, 0.0f, 2.0f), this::isHmiModeActive);
-    private final NumberValue<Float> hmiSwitchStrength =
-            visibleWhen(num("hmi_switch_strength", SETTING_HMI_SWITCH_STRENGTH, 1.0f, 0.0f, 2.0f), this::isHmiModeActive);
-    private final NumberValue<Float> hmiUseStrength =
-            visibleWhen(num("hmi_use_strength", SETTING_HMI_USE_STRENGTH, 1.0f, 0.0f, 2.0f), this::isHmiModeActive);
-    private final NumberValue<Float> hmiImpactStrength =
-            visibleWhen(num("hmi_impact_strength", SETTING_HMI_IMPACT_STRENGTH, 0.85f, 0.0f, 2.0f), this::isHmiModeActive);
+    @SettingId(SETTING_HMI_RENDER_HOLDING_HANDS) private final BooleanValue hmiRenderHoldingHands =
+            new BooleanValue("hmi_render_holding_hands", true).visibleWhen(this::isHmiModeActive);
+    @SettingId(SETTING_HMI_OFFSET_X) private final NumberValue<Float> hmiOffsetX =
+            new NumberValue<Float>("hmi_offset_x", 0.0f, -2.0f, 2.0f).visibleWhen(this::isHmiModeActive);
+    @SettingId(SETTING_HMI_OFFSET_Y) private final NumberValue<Float> hmiOffsetY =
+            new NumberValue<Float>("hmi_offset_y", -0.18f, -2.0f, 2.0f).visibleWhen(this::isHmiModeActive);
+    @SettingId(SETTING_HMI_OFFSET_Z) private final NumberValue<Float> hmiOffsetZ =
+            new NumberValue<Float>("hmi_offset_z", 0.0f, -2.0f, 2.0f).visibleWhen(this::isHmiModeActive);
+    @SettingId(SETTING_HMI_SWING_STYLE) private final ModeValue hmiSwingStyle = new ModeValue("hmi_swing_style", "HMI", "HMI", "Swipe Back", "Swipe Back Down", "Smooth", "Smooth Vanilla", "Back", "Overhead", "Chop", "Arc", "Stab", "Slash", "Thrust").visibleWhen(this::isHmiModeActive);
+    @SettingId(SETTING_HMI_SWING_STRENGTH) private final NumberValue<Float> hmiSwingStrength =
+            new NumberValue<Float>("hmi_swing_strength", 1.0f, 0.0f, 2.0f).visibleWhen(this::isHmiModeActive);
+    @SettingId(SETTING_HMI_SWORD_SWING_STRENGTH) private final NumberValue<Float> hmiSwordSwingStrength =
+            new NumberValue<Float>("hmi_sword_swing_strength", 0.80f, 0.0f, 2.0f).visibleWhen(this::isHmiModeActive);
+    @SettingId(SETTING_HMI_OFFHAND_SWING_STRENGTH) private final NumberValue<Float> hmiOffhandSwingStrength =
+            new NumberValue<Float>("hmi_offhand_swing_strength", 0.85f, 0.0f, 2.0f).visibleWhen(this::isHmiModeActive);
+    @SettingId(SETTING_HMI_MOVEMENT_STRENGTH) private final NumberValue<Float> hmiMovementStrength =
+            new NumberValue<Float>("hmi_movement_strength", 1.0f, 0.0f, 2.0f).visibleWhen(this::isHmiModeActive);
+    @SettingId(SETTING_HMI_LOOK_STRENGTH) private final NumberValue<Float> hmiLookStrength =
+            new NumberValue<Float>("hmi_look_strength", 1.0f, 0.0f, 2.0f).visibleWhen(this::isHmiModeActive);
+    @SettingId(SETTING_HMI_SWITCH_STRENGTH) private final NumberValue<Float> hmiSwitchStrength =
+            new NumberValue<Float>("hmi_switch_strength", 1.0f, 0.0f, 2.0f).visibleWhen(this::isHmiModeActive);
+    @SettingId(SETTING_HMI_USE_STRENGTH) private final NumberValue<Float> hmiUseStrength =
+            new NumberValue<Float>("hmi_use_strength", 1.0f, 0.0f, 2.0f).visibleWhen(this::isHmiModeActive);
+    @SettingId(SETTING_HMI_IMPACT_STRENGTH) private final NumberValue<Float> hmiImpactStrength =
+            new NumberValue<Float>("hmi_impact_strength", 0.85f, 0.0f, 2.0f).visibleWhen(this::isHmiModeActive);
 
     /* -----------------------------
      * THIRD-PERSON ANATOMICAL RIG
      * ----------------------------- */
-    private final BooleanValue playerRig = bool("player_rig", SETTING_PLAYER_RIG, false);
-    private final ModeValue playerRigStyle = visibleWhen(modeSetting(
-            "player_rig_style", SETTING_PLAYER_RIG_STYLE, "Hybrid", "Hybrid", "Smooth", "Combat"
-    ), playerRig::get);
-    private final NumberValue<Float> playerRigStrength = visibleWhen(
-            num("player_rig_strength", SETTING_PLAYER_RIG_STRENGTH, 1.0f, 0.0f, 2.0f), playerRig::get
-    );
+    @SettingId(SETTING_PLAYER_RIG) private final BooleanValue playerRig = new BooleanValue("player_rig", false);
+    @SettingId(SETTING_PLAYER_RIG_STYLE) private final ModeValue playerRigStyle = new ModeValue("player_rig_style", "Hybrid", "Hybrid", "Smooth", "Combat").visibleWhen(playerRig::get);
+    @SettingId(SETTING_PLAYER_RIG_STRENGTH) private final NumberValue<Float> playerRigStrength = new NumberValue<Float>("player_rig_strength", 1.0f, 0.0f, 2.0f).visibleWhen(playerRig::get);
 
     private float currentSpin = 0.0f;
     private boolean hmiBackendActive;
@@ -371,6 +349,12 @@ public class ViewModel extends Module {
 
     static float newModeEndPitch(float progress) {
         return progress > 0.8f ? 10.0f * Mth.sin((progress - 0.8f) / 0.2f * (float) Math.PI) : 0.0f;
+    }
+
+    public static boolean isHandAtRest(AvatarRenderState avatar, InteractionHand hand, int remainingUseTicks) {
+        return avatar != null && !avatar.isAutoSpinAttack
+                && !(avatar.isUsingItem && remainingUseTicks > 0 && avatar.useItemHand == hand)
+                && (avatar.currentSwing == null || avatar.currentSwing.hand() != hand);
     }
 
     public boolean shouldSwing(ItemStack st) {

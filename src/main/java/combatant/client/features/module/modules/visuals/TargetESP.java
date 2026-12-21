@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.visuals;
+import combatant.client.config.SettingId;
 import combatant.client.config.CommonSetting;
 
 import combatant.client.config.values.BooleanValue;
@@ -83,12 +84,6 @@ public class TargetESP extends Module implements WorldRenderContributions.PostEf
     private static final String SETTING_CRYSTAL_ORBIT_RADIUS = "crystal_orbit_radius";
     private static final String SETTING_CRYSTAL_FINISH = "crystal_finish";
     private static final String SETTING_CRYSTAL_FINISH_INTENSITY = "crystal_finish_intensity";
-    // Reused by the crystal bloom billboards: classic vertex format, no material vec4.
-    private static final WorldSpriteEffects.Parameters CLASSIC_SPRITE_PARAMS =
-            new WorldSpriteEffects.Parameters().configure(
-                    WorldSpriteEffects.Mode.CLASSIC, 0.0f, 0.0f, 0.0f, false);
-    private static final float CRYSTAL_BASE_SIZE = 0.155f;
-    private static final int CRYSTAL_SIDES = 8;
     private static final float ALPHA_TICK_DT = 1.0f / 20.0f;
     private static final float ALPHA_SNAP_EPSILON = 0.02f;
     private static float prevCircleStep;
@@ -99,99 +94,74 @@ public class TargetESP extends Module implements WorldRenderContributions.PostEf
     private static double captureSpeedScale = 1.0;
     private static boolean captureFlipSpeed;
     private final Minecraft mc = Minecraft.getInstance();
-    private final ModeValue espMode = modeSetting(
-            "targetEspMode",
-            SETTING_MODE,
-            "ghosts",
-            "ghosts", "caustics", "ring", "capture_mark", "crystals", "orbit"
-    );
-    private final RGBAColorValue colorValue = color("targetEspColor", SETTING_COLOR, "#FFFF5555");
-    private final ModeValue colorMode = visibleWhen(modeSetting(
-            "targetEspColorMode",
-            SETTING_COLOR_MODE,
-            "Static",
-            "Static", "Rainbow", "LightRainbow", "Sky", "Fade", "DoubleColor", "Analogous", "Theme"
-    ), () -> true);
-    private final NumberValue<Integer> colorSpeed =
-            visibleWhen(num("targetEspColorSpeed", SETTING_COLOR_SPEED, 18, 2, 54), () -> true);
-    private final NumberValue<Integer> colorPhase =
-            num("targetEspColorPhase", SETTING_COLOR_PHASE, 0, 0, 360);
-    private final NumberValue<Integer> colorSpread =
-            num("targetEspColorSpread", SETTING_COLOR_SPREAD, 90, -720, 720);
-    private final RGBAColorValue colorValue2 =
-            visibleWhen(color("targetEspColor2", SETTING_COLOR2, "#FF55FFFF"), this::usesSecondaryColor);
-    @CommonSetting("player.use_relations") private final BooleanValue useRelationColors =
-            bool("targetEspUseRelationColors", SETTING_USE_RELATION_COLORS, false);
-    private final NumberValue<Float> relationColorMix =
-            visibleWhen(num("targetEspRelationColorMix", SETTING_RELATION_COLOR_MIX, 1.0f, 0.0f, 1.0f), useRelationColors::get);
-    private final BooleanValue playersOnly =
-            bool("targetEspPlayersOnly", SETTING_PLAYERS_ONLY, false);
-    private final BooleanValue crosshairTargets =
-            bool("targetEspCrosshairTargets", SETTING_CROSSHAIR_TARGETS, true);
-    private final NumberValue<Float> alphaAnimationSpeed =
-            num("targetEspAlphaAnimationSpeed", SETTING_ALPHA_ANIMATION_SPEED, 8.0f, 2.0f, 10.0f);
-    private final NumberValue<Integer> espLength =
-            visibleWhen(num("targetEspLength", SETTING_ESP_LENGTH, 14, 1, 40), this::isGhostOrCausticsMode);
-    private final NumberValue<Integer> espFactor =
-            visibleWhen(num("targetEspFactor", SETTING_ESP_FACTOR, 8, 1, 20), this::isGhostOrCausticsMode);
-    private final NumberValue<Float> espShaking =
-            visibleWhen(num("targetEspShaking", SETTING_ESP_SHAKING, 1.8f, 1.5f, 10f), this::isGhostMode);
-    private final NumberValue<Float> espAmplitude =
-            visibleWhen(num("targetEspAmplitude", SETTING_ESP_AMPLITUDE, 3f, 0.1f, 8f), this::isGhostOrCausticsMode);
-    private final ModeValue captureTexture = visibleWhen(modeSetting(
-            "targetEspCaptureTexture", SETTING_CAPTURE_TEXTURE, "capture1",
-            "capture1", "capture2", "capture3", "capture4"), this::isCaptureMarkMode);
-    private final NumberValue<Float> captureSpinSpeed =
-            visibleWhen(num("targetEspCaptureSpinSpeed", SETTING_CAPTURE_SPIN_SPEED, 1.0f, 0.2f, 4.0f), this::isCaptureMarkMode);
-    private final BooleanValue captureHalo =
-            visibleWhen(bool("targetEspCaptureHalo", SETTING_CAPTURE_HALO, true), this::isCaptureMarkMode);
-    private final NumberValue<Float> captureHaloIntensity =
-            visibleWhen(num("targetEspCaptureHaloIntensity", SETTING_CAPTURE_HALO_INTENSITY, 0.52f, 0.05f, 1.25f),
-                    () -> isCaptureMarkMode() && captureHalo.get());
-    private final BooleanValue capturePulse =
-            visibleWhen(bool("targetEspCapturePulse", SETTING_CAPTURE_PULSE, true), this::isCaptureMarkMode);
-    private final NumberValue<Float> capturePulseSpeed =
-            visibleWhen(num("targetEspCapturePulseSpeed", SETTING_CAPTURE_PULSE_SPEED, 1.0f, 0.2f, 3.0f),
-                    () -> isCaptureMarkMode() && capturePulse.get());
+    @SettingId(SETTING_MODE) private final ModeValue espMode = new ModeValue("targetEspMode", "ghosts", "ghosts", "caustics", "ring", "capture_mark", "crystals", "orbit");
+    @SettingId(SETTING_COLOR) private final RGBAColorValue colorValue = new RGBAColorValue("targetEspColor", "#FFFF5555");
+    @SettingId(SETTING_COLOR_MODE) private final ModeValue colorMode = new ModeValue("targetEspColorMode", "Static", "Static", "Rainbow", "LightRainbow", "Sky", "Fade", "DoubleColor", "Analogous", "Theme").visibleWhen(() -> true);
+    @SettingId(SETTING_COLOR_SPEED) private final NumberValue<Integer> colorSpeed =
+            new NumberValue<Integer>("targetEspColorSpeed", 18, 2, 54).visibleWhen(() -> true);
+    @SettingId(SETTING_COLOR_PHASE) private final NumberValue<Integer> colorPhase =
+            new NumberValue<Integer>("targetEspColorPhase", 0, 0, 360);
+    @SettingId(SETTING_COLOR_SPREAD) private final NumberValue<Integer> colorSpread =
+            new NumberValue<Integer>("targetEspColorSpread", 90, -720, 720);
+    @SettingId(SETTING_COLOR2) private final RGBAColorValue colorValue2 =
+            new RGBAColorValue("targetEspColor2", "#FF55FFFF").visibleWhen(this::usesSecondaryColor);
+    @CommonSetting("player.use_relations") @SettingId(SETTING_USE_RELATION_COLORS) private final BooleanValue useRelationColors =
+            new BooleanValue("targetEspUseRelationColors", false);
+    @SettingId(SETTING_RELATION_COLOR_MIX) private final NumberValue<Float> relationColorMix =
+            new NumberValue<Float>("targetEspRelationColorMix", 1.0f, 0.0f, 1.0f).visibleWhen(useRelationColors::get);
+    @SettingId(SETTING_PLAYERS_ONLY) private final BooleanValue playersOnly =
+            new BooleanValue("targetEspPlayersOnly", false);
+    @SettingId(SETTING_CROSSHAIR_TARGETS) private final BooleanValue crosshairTargets =
+            new BooleanValue("targetEspCrosshairTargets", true);
+    @SettingId(SETTING_ALPHA_ANIMATION_SPEED) private final NumberValue<Float> alphaAnimationSpeed =
+            new NumberValue<Float>("targetEspAlphaAnimationSpeed", 8.0f, 2.0f, 10.0f);
+    @SettingId(SETTING_ESP_LENGTH) private final NumberValue<Integer> espLength =
+            new NumberValue<Integer>("targetEspLength", 14, 1, 40).visibleWhen(this::isGhostOrCausticsMode);
+    @SettingId(SETTING_ESP_FACTOR) private final NumberValue<Integer> espFactor =
+            new NumberValue<Integer>("targetEspFactor", 8, 1, 20).visibleWhen(this::isGhostOrCausticsMode);
+    @SettingId(SETTING_ESP_SHAKING) private final NumberValue<Float> espShaking =
+            new NumberValue<Float>("targetEspShaking", 1.8f, 1.5f, 10f).visibleWhen(this::isGhostMode);
+    @SettingId(SETTING_ESP_AMPLITUDE) private final NumberValue<Float> espAmplitude =
+            new NumberValue<Float>("targetEspAmplitude", 3f, 0.1f, 8f).visibleWhen(this::isGhostOrCausticsMode);
+    @SettingId(SETTING_CAPTURE_TEXTURE) private final ModeValue captureTexture = new ModeValue("targetEspCaptureTexture", "capture1", "capture1", "capture2", "capture3", "capture4").visibleWhen(this::isCaptureMarkMode);
+    @SettingId(SETTING_CAPTURE_SPIN_SPEED) private final NumberValue<Float> captureSpinSpeed =
+            new NumberValue<Float>("targetEspCaptureSpinSpeed", 1.0f, 0.2f, 4.0f).visibleWhen(this::isCaptureMarkMode);
+    @SettingId(SETTING_CAPTURE_HALO) private final BooleanValue captureHalo =
+            new BooleanValue("targetEspCaptureHalo", true).visibleWhen(this::isCaptureMarkMode);
+    @SettingId(SETTING_CAPTURE_HALO_INTENSITY) private final NumberValue<Float> captureHaloIntensity =
+            new NumberValue<Float>("targetEspCaptureHaloIntensity", 0.52f, 0.05f, 1.25f).visibleWhen(() -> isCaptureMarkMode() && captureHalo.get());
+    @SettingId(SETTING_CAPTURE_PULSE) private final BooleanValue capturePulse =
+            new BooleanValue("targetEspCapturePulse", true).visibleWhen(this::isCaptureMarkMode);
+    @SettingId(SETTING_CAPTURE_PULSE_SPEED) private final NumberValue<Float> capturePulseSpeed =
+            new NumberValue<Float>("targetEspCapturePulseSpeed", 1.0f, 0.2f, 3.0f).visibleWhen(() -> isCaptureMarkMode() && capturePulse.get());
     // Shared single-pass materials for both textured TargetESP variants.
-    private final EnumValue<WorldSpriteEffects.Mode> spriteEffect = visibleWhen(
-            enumSetting("targetEspSpriteEffect", "sprite_effect", WorldSpriteEffects.Mode.CLASSIC),
-            this::isSpriteMode);
-    private final NumberValue<Float> spriteIntensity = visibleWhen(
-            num("targetEspSpriteIntensity", "sprite_intensity", 0.85f, 0.0f, 2.0f),
-            () -> isSpriteMode() && spriteEffect.get().usesShader());
-    private final NumberValue<Float> ringThickness =
-            visibleWhen(num("targetEspRingThickness", SETTING_RING_THICKNESS, 0.052f, 0.025f, 0.14f), this::isRingMode);
-    private final NumberValue<Float> ringIntensity =
-            visibleWhen(num("targetEspRingIntensity", SETTING_RING_INTENSITY, 0.86f, 0.3f, 1.8f), this::isRingMode);
-    private final NumberValue<Float> ringSpeed =
-            visibleWhen(num("targetEspRingSpeed", SETTING_RING_SPEED, 1.0f, 0.2f, 3.0f), this::isRingMode);
-    private final NumberValue<Integer> orbitDensity =
-            visibleWhen(num("targetEspLayoutDensity", SETTING_ORBIT_DENSITY, 180, 96, 256), this::isOrbitMode);
-    private final NumberValue<Float> orbitSpeed =
-            visibleWhen(num("targetEspLayoutSpeed", SETTING_ORBIT_SPEED, 1.0f, 0.15f, 3.0f), this::isOrbitMode);
-    private final NumberValue<Float> orbitScale =
-            visibleWhen(num("targetEspLayoutRadiusScale", SETTING_ORBIT_SCALE, 0.8f, 0.55f, 1.65f), this::isOrbitMode);
-    private final BooleanValue crystalHitRed =
-            visibleWhen(bool("targetEspCrystalHitRed", SETTING_CRYSTAL_HIT_RED, true), this::isCrystalsMode);
-    private final NumberValue<Integer> crystalCount =
-            visibleWhen(num("targetEspCrystalCount", SETTING_CRYSTAL_COUNT, 9, 1, 14), this::isCrystalsMode);
-    private final NumberValue<Float> crystalSize =
-            visibleWhen(num("targetEspCrystalSize", SETTING_CRYSTAL_SIZE, 1.0f, 0.35f, 2.5f), this::isCrystalsMode);
-    private final NumberValue<Float> crystalOrbitRadius =
-            visibleWhen(num("targetEspCrystalOrbitRadius", SETTING_CRYSTAL_ORBIT_RADIUS, 1.0f, 0.45f, 2.4f), this::isCrystalsMode);
-    private final BooleanValue glowGhosts = visibleWhen(
-            bool("targetEspGlowGhosts", "glow_ghosts", true),
-            () -> isGhostMode() && !spriteEffect.get().usesShader());
-    // Crystal accents run inside the existing material pipeline, with no fullscreen pass.
-    // Each finish is exclusive: shader branching is uniform across every triangle in this batch.
-    private final EnumValue<CrystalFinish> crystalFinish = visibleWhen(
-            enumSetting("targetEspCrystalFinish", SETTING_CRYSTAL_FINISH, CrystalFinish.FACETED),
-            this::isCrystalsMode);
-    private final NumberValue<Float> crystalFinishIntensity = visibleWhen(
-            num("targetEspCrystalFinishIntensity", SETTING_CRYSTAL_FINISH_INTENSITY, 0.85f, 0.0f, 2.0f),
-            () -> isCrystalsMode() && crystalFinish.get() != CrystalFinish.FACETED);
-    private final List<CrystalInstance> crystalList = new ArrayList<>();
+    @SettingId("sprite_effect") private final EnumValue<WorldSpriteEffects.Mode> spriteEffect = new EnumValue<>("targetEspSpriteEffect", WorldSpriteEffects.Mode.CLASSIC, WorldSpriteEffects.Mode.values()).visibleWhen(this::isSpriteMode);
+    @SettingId("sprite_intensity") private final NumberValue<Float> spriteIntensity = new NumberValue<Float>("targetEspSpriteIntensity", 0.85f, 0.0f, 2.0f).visibleWhen(() -> isSpriteMode() && spriteEffect.get().usesShader());
+    @SettingId(SETTING_RING_THICKNESS) private final NumberValue<Float> ringThickness =
+            new NumberValue<Float>("targetEspRingThickness", 0.052f, 0.025f, 0.14f).visibleWhen(this::isRingMode);
+    @SettingId(SETTING_RING_INTENSITY) private final NumberValue<Float> ringIntensity =
+            new NumberValue<Float>("targetEspRingIntensity", 0.86f, 0.3f, 1.8f).visibleWhen(this::isRingMode);
+    @SettingId(SETTING_RING_SPEED) private final NumberValue<Float> ringSpeed =
+            new NumberValue<Float>("targetEspRingSpeed", 1.0f, 0.2f, 3.0f).visibleWhen(this::isRingMode);
+    @SettingId(SETTING_ORBIT_DENSITY) private final NumberValue<Integer> orbitDensity =
+            new NumberValue<Integer>("targetEspLayoutDensity", 180, 96, 256).visibleWhen(this::isOrbitMode);
+    @SettingId(SETTING_ORBIT_SPEED) private final NumberValue<Float> orbitSpeed =
+            new NumberValue<Float>("targetEspLayoutSpeed", 1.0f, 0.15f, 3.0f).visibleWhen(this::isOrbitMode);
+    @SettingId(SETTING_ORBIT_SCALE) private final NumberValue<Float> orbitScale =
+            new NumberValue<Float>("targetEspLayoutRadiusScale", 0.8f, 0.55f, 1.65f).visibleWhen(this::isOrbitMode);
+    @SettingId(SETTING_CRYSTAL_HIT_RED) private final BooleanValue crystalHitRed =
+            new BooleanValue("targetEspCrystalHitRed", true).visibleWhen(this::isCrystalsMode);
+    @SettingId(SETTING_CRYSTAL_COUNT) private final NumberValue<Integer> crystalCount =
+            new NumberValue<Integer>("targetEspCrystalCount", 9, 1, 14).visibleWhen(this::isCrystalsMode);
+    @SettingId(SETTING_CRYSTAL_SIZE) private final NumberValue<Float> crystalSize =
+            new NumberValue<Float>("targetEspCrystalSize", 1.0f, 0.35f, 2.5f).visibleWhen(this::isCrystalsMode);
+    @SettingId(SETTING_CRYSTAL_ORBIT_RADIUS) private final NumberValue<Float> crystalOrbitRadius =
+            new NumberValue<Float>("targetEspCrystalOrbitRadius", 1.0f, 0.45f, 2.4f).visibleWhen(this::isCrystalsMode);
+    @SettingId("glow_ghosts") private final BooleanValue glowGhosts = new BooleanValue("targetEspGlowGhosts", true).visibleWhen(() -> isGhostMode() && !spriteEffect.get().usesShader());
+    // Two exclusive crystal light distributions; zero intensity leaves the base faceted form.
+    @SettingId(SETTING_CRYSTAL_FINISH) private final EnumValue<TargetCrystalGeometry.Finish> crystalFinish = new EnumValue<>("targetEspCrystalFinish", TargetCrystalGeometry.Finish.FRESNEL, TargetCrystalGeometry.Finish.values()).visibleWhen(this::isCrystalsMode);
+    @SettingId(SETTING_CRYSTAL_FINISH_INTENSITY) private final NumberValue<Float> crystalFinishIntensity = new NumberValue<Float>("targetEspCrystalFinishIntensity", 1.0f, 0.0f, 2.0f).visibleWhen(this::isCrystalsMode);
+    private final List<TargetCrystalGeometry.Instance> crystalList = new ArrayList<>();
     private LivingEntity target;
     private LivingEntity renderTarget;
     private float targetAlpha;
@@ -566,267 +536,6 @@ public class TargetESP extends Module implements WorldRenderContributions.PostEf
             addRotatedBillboard(markMesh, cx, cy, cz, size, angle, markPalette,
                     spriteParams);
         }
-    }
-
-    private static void appendCrystalGeometry(MeshBuilder mesh,
-                                              Vec3 targetPos,
-                                              CrystalInstance crystal,
-                                              float orbitYawRad,
-                                              float scale,
-                                              int argb,
-                                              boolean filled) {
-        if (mesh == null || crystal == null || targetPos == null) {
-            return;
-        }
-
-        float s = CRYSTAL_BASE_SIZE * scale;
-        float hPrism = s;
-        float hPyramid = s * 1.5f;
-
-        Vector3f[] topVertices = new Vector3f[CRYSTAL_SIDES];
-        Vector3f[] bottomVertices = new Vector3f[CRYSTAL_SIDES];
-        for (int i = 0; i < CRYSTAL_SIDES; i++) {
-            float angle = (float) (2.0 * Math.PI * i / CRYSTAL_SIDES);
-            float x = (float) (s * Math.cos(angle));
-            float z = (float) (s * Math.sin(angle));
-            topVertices[i] = new Vector3f(x, hPrism * 0.5f, z);
-            bottomVertices[i] = new Vector3f(x, -hPrism * 0.5f, z);
-        }
-
-        Vector3f topPeak = new Vector3f(0.0f, hPrism * 0.5f + hPyramid, 0.0f);
-        Vector3f bottomPeak = new Vector3f(0.0f, -hPrism * 0.5f - hPyramid, 0.0f);
-
-        if (filled) {
-            for (int i = 0; i < CRYSTAL_SIDES; i++) {
-                Vector3f v1 = transformCrystalVertex(bottomVertices[i], crystal, orbitYawRad, targetPos);
-                Vector3f v2 = transformCrystalVertex(bottomVertices[(i + 1) % CRYSTAL_SIDES], crystal, orbitYawRad, targetPos);
-                Vector3f v3 = transformCrystalVertex(topVertices[(i + 1) % CRYSTAL_SIDES], crystal, orbitYawRad, targetPos);
-                Vector3f v4 = transformCrystalVertex(topVertices[i], crystal, orbitYawRad, targetPos);
-                addTriangle(mesh, v1, v2, v3, argb);
-                addTriangle(mesh, v1, v3, v4, argb);
-            }
-            for (int i = 0; i < CRYSTAL_SIDES; i++) {
-                Vector3f v1 = transformCrystalVertex(topPeak, crystal, orbitYawRad, targetPos);
-                Vector3f v2 = transformCrystalVertex(topVertices[i], crystal, orbitYawRad, targetPos);
-                Vector3f v3 = transformCrystalVertex(topVertices[(i + 1) % CRYSTAL_SIDES], crystal, orbitYawRad, targetPos);
-                addTriangle(mesh, v1, v2, v3, argb);
-            }
-            for (int i = 0; i < CRYSTAL_SIDES; i++) {
-                Vector3f v1 = transformCrystalVertex(bottomPeak, crystal, orbitYawRad, targetPos);
-                Vector3f v2 = transformCrystalVertex(bottomVertices[(i + 1) % CRYSTAL_SIDES], crystal, orbitYawRad, targetPos);
-                Vector3f v3 = transformCrystalVertex(bottomVertices[i], crystal, orbitYawRad, targetPos);
-                addTriangle(mesh, v1, v2, v3, argb);
-            }
-            return;
-        }
-
-        for (int i = 0; i < CRYSTAL_SIDES; i++) {
-            Vector3f bottomA = transformCrystalVertex(bottomVertices[i], crystal, orbitYawRad, targetPos);
-            Vector3f bottomB = transformCrystalVertex(bottomVertices[(i + 1) % CRYSTAL_SIDES], crystal, orbitYawRad, targetPos);
-            Vector3f topA = transformCrystalVertex(topVertices[i], crystal, orbitYawRad, targetPos);
-            Vector3f topB = transformCrystalVertex(topVertices[(i + 1) % CRYSTAL_SIDES], crystal, orbitYawRad, targetPos);
-            addLine(mesh, bottomA, bottomB, argb);
-            addLine(mesh, topA, topB, argb);
-            addLine(mesh, bottomA, topA, argb);
-            addLine(mesh, transformCrystalVertex(topPeak, crystal, orbitYawRad, targetPos), topA, argb);
-            addLine(mesh, transformCrystalVertex(bottomPeak, crystal, orbitYawRad, targetPos), bottomA, argb);
-        }
-    }
-
-    private static void appendCrystalMaterialGeometry(MeshBuilder mesh,
-                                                      Vec3 targetPos,
-                                                      CrystalInstance crystal,
-                                                      float orbitYawRad,
-                                                      int argb,
-                                                      float time,
-                                                      int crystalIndex,
-                                                      float hit,
-                                                      float visualScale,
-                                                      CrystalFinish finish,
-                                                      float finishIntensity) {
-        if (mesh == null || targetPos == null || crystal == null) return;
-
-        float s = CRYSTAL_BASE_SIZE * crystal.sizeScale * visualScale;
-        float hPrism = s * 0.92f;
-        float hPyramid = s * 1.72f;
-        // Transform shared vertices only once per crystal (18 vs. 66 transforms).
-        Vector3f[] top = new Vector3f[CRYSTAL_SIDES];
-        Vector3f[] bottom = new Vector3f[CRYSTAL_SIDES];
-        for (int i = 0; i < CRYSTAL_SIDES; i++) {
-            float angle = (float) (Math.PI * 2.0 * i / CRYSTAL_SIDES);
-            float localRadius = s * (0.94f + 0.08f * Mth.sin(angle * 3.0f + crystal.phase * 6.2831855f));
-            top[i] = transformCrystalVertexAt(
-                    new Vector3f(Mth.cos(angle) * localRadius, hPrism * 0.5f, Mth.sin(angle) * localRadius),
-                    crystal, orbitYawRad, targetPos, time);
-            bottom[i] = transformCrystalVertexAt(
-                    new Vector3f(Mth.cos(angle) * localRadius, -hPrism * 0.5f, Mth.sin(angle) * localRadius),
-                    crystal, orbitYawRad, targetPos, time);
-        }
-        Vector3f topPeak = transformCrystalVertexAt(
-                new Vector3f(0.0f, hPrism * 0.5f + hPyramid, 0.0f),
-                crystal, orbitYawRad, targetPos, time);
-        Vector3f bottomPeak = transformCrystalVertexAt(
-                new Vector3f(0.0f, -hPrism * 0.5f - hPyramid * 0.86f, 0.0f),
-                crystal, orbitYawRad, targetPos, time);
-
-        // Store the finish ID and its strength in the existing Params vec4.
-        // Index contributes only to per-facet phase; no new vertex attribute is needed.
-        int facet = 0;
-        for (int i = 0; i < CRYSTAL_SIDES; i++) {
-            int next = (i + 1) % CRYSTAL_SIDES;
-            appendCrystalMaterialTriangle(mesh, bottom[i], bottom[next], top[next], argb, time,
-                    crystalIndex, hit, crystal.phase, facet++, finish, finishIntensity);
-            appendCrystalMaterialTriangle(mesh, bottom[i], top[next], top[i], argb, time,
-                    crystalIndex, hit, crystal.phase, facet++, finish, finishIntensity);
-        }
-        for (int i = 0; i < CRYSTAL_SIDES; i++) {
-            int next = (i + 1) % CRYSTAL_SIDES;
-            appendCrystalMaterialTriangle(mesh, topPeak, top[i], top[next], argb, time,
-                    crystalIndex, hit, crystal.phase, facet++, finish, finishIntensity);
-            appendCrystalMaterialTriangle(mesh, bottomPeak, bottom[next], bottom[i], argb, time,
-                    crystalIndex, hit, crystal.phase, facet++, finish, finishIntensity);
-        }
-    }
-
-    private static void appendCrystalMaterialTriangle(MeshBuilder mesh,
-                                                       Vector3f a,
-                                                       Vector3f b,
-                                                       Vector3f c,
-                                                       int argb,
-                                                       float time,
-                                                       int crystalIndex,
-                                                       float hit,
-                                                       float phase,
-                                                       int facetIndex,
-                                                       CrystalFinish finish,
-                                                       float finishIntensity) {
-        float abx = b.x - a.x, aby = b.y - a.y, abz = b.z - a.z;
-        float acx = c.x - a.x, acy = c.y - a.y, acz = c.z - a.z;
-        float nx = aby * acz - abz * acy;
-        float ny = abz * acx - abx * acz;
-        float nz = abx * acy - aby * acx;
-        float n2 = nx * nx + ny * ny + nz * nz;
-        if (n2 <= 1.0e-8f) return;
-        float invLen = (float) (1.0 / Math.sqrt(n2));
-        nx *= invLen; ny *= invLen; nz *= invLen;
-        float facetPhase = Mth.frac(phase + crystalIndex * 0.173f + facetIndex * 0.071f);
-        mesh.ensureTriCapacity();
-        int ia = addCrystalMaterialVertex(mesh, a, 0.0f, 0.0f, argb, time,
-                hit, nx, ny, nz, facetPhase, finish, finishIntensity);
-        int ib = addCrystalMaterialVertex(mesh, b, 1.0f, 0.0f, argb, time,
-                hit, nx, ny, nz, facetPhase, finish, finishIntensity);
-        int ic = addCrystalMaterialVertex(mesh, c, 0.5f, 1.0f, argb, time,
-                hit, nx, ny, nz, facetPhase, finish, finishIntensity);
-        mesh.triangle(ia, ib, ic);
-    }
-
-    private static int addCrystalMaterialVertex(MeshBuilder mesh,
-                                                Vector3f position,
-                                                float u,
-                                                float v,
-                                                int argb,
-                                                float time,
-                                                float hit,
-                                                float nx, float ny, float nz,
-                                                float facetPhase,
-                                                CrystalFinish finish,
-                                                float finishIntensity) {
-        mesh.vec3(position.x, position.y, position.z)
-                .vec2(u, v)
-                .colorArgb(argb)
-                .vec4(time, finish.id, hit, finishIntensity)
-                .vec4(nx, ny, nz, facetPhase);
-        return mesh.next();
-    }
-
-    private static Vector3f transformCrystalVertex(Vector3f vertex,
-                                                   CrystalInstance crystal,
-                                                   float orbitYawRad,
-                                                   Vec3 targetPos) {
-        Vector3f transformed = new Vector3f(vertex).mul(crystal.pulsation());
-        transformed.rotateX((float) Math.toRadians(crystal.rotation.x));
-        transformed.rotateY((float) Math.toRadians(crystal.rotation.y + crystal.selfRotationDeg()));
-        transformed.rotateZ((float) Math.toRadians(crystal.rotation.z));
-        transformed.add((float) crystal.position.x, (float) crystal.position.y, (float) crystal.position.z);
-        transformed.rotateY(orbitYawRad);
-        transformed.add((float) targetPos.x, (float) targetPos.y, (float) targetPos.z);
-        return transformed;
-    }
-
-    private static Vector3f transformCrystalVertexAt(Vector3f vertex,
-                                                     CrystalInstance crystal,
-                                                     float orbitYawRad,
-                                                     Vec3 targetPos,
-                                                     float renderTime) {
-        Vector3f transformed = new Vector3f(vertex).mul(crystal.pulsation(renderTime));
-        transformed.rotateX((float) Math.toRadians(crystal.rotation.x));
-        transformed.rotateY((float) Math.toRadians(crystal.rotation.y + crystal.selfRotationDeg(renderTime)));
-        transformed.rotateZ((float) Math.toRadians(crystal.rotation.z));
-        transformed.add((float) crystal.position.x, (float) crystal.position.y, (float) crystal.position.z);
-        transformed.rotateY(orbitYawRad);
-        transformed.add((float) targetPos.x, (float) targetPos.y, (float) targetPos.z);
-        return transformed;
-    }
-
-    private static void appendBloomSphere(MeshBuilder mesh,
-                                          Vec3 targetPos,
-                                          CrystalInstance crystal,
-                                          float orbitYawRad,
-                                          int argb) {
-        if (mesh == null || crystal == null || targetPos == null) {
-            return;
-        }
-
-        Vector3f center = new Vector3f((float) crystal.position.x, (float) crystal.position.y, (float) crystal.position.z);
-        center.rotateY(orbitYawRad);
-        center.add((float) targetPos.x, (float) targetPos.y, (float) targetPos.z);
-
-        float size = CRYSTAL_BASE_SIZE * 8.5f;
-        Quaternionf camRot = RenderState.cameraRotation;
-        float yaw = orbitYawRad;
-        int bloomColor = applyOpacity(argb, 0.09f);
-
-        for (int i = 0; i < 6; i++) {
-            float angle = (360.0f / 6.0f) * i;
-            Quaternionf rotation = new Quaternionf()
-                    .rotateY((float) Math.toRadians(angle))
-                    .rotateY(yaw)
-                    .mul(camRot);
-            addTexturedBillboard(mesh, center.x, center.y, center.z, size, rotation, bloomColor);
-        }
-
-        for (int i = 0; i < 6; i++) {
-            float angle = (360.0f / 6.0f) * i;
-            Quaternionf rotation = new Quaternionf()
-                    .rotateX((float) Math.toRadians(90.0f))
-                    .rotateY((float) Math.toRadians(angle))
-                    .rotateY(yaw)
-                    .mul(camRot);
-            addTexturedBillboard(mesh, center.x, center.y, center.z, size, rotation, bloomColor);
-        }
-    }
-
-    private static void addTexturedBillboard(MeshBuilder mesh,
-                                             double cx, double cy, double cz,
-                                             float size, Quaternionf rotation, int argb) {
-        Vector3f right = new Vector3f(1.0f, 0.0f, 0.0f).rotate(rotation).mul(size * 0.5f);
-        Vector3f up = new Vector3f(0.0f, 1.0f, 0.0f).rotate(rotation).mul(size * 0.5f);
-        addBillboardVertices(mesh, cx, cy, cz, right, up, argb, argb, argb, argb, CLASSIC_SPRITE_PARAMS);
-    }
-
-    private static void addTriangle(MeshBuilder mesh, Vector3f v1, Vector3f v2, Vector3f v3, int argb) {
-        mesh.ensureTriCapacity();
-        int i1 = addVertex(mesh, v1.x, v1.y, v1.z, argb);
-        int i2 = addVertex(mesh, v2.x, v2.y, v2.z, argb);
-        int i3 = addVertex(mesh, v3.x, v3.y, v3.z, argb);
-        mesh.triangle(i1, i2, i3);
-    }
-
-    private static void addLine(MeshBuilder mesh, Vector3f v1, Vector3f v2, int argb) {
-        mesh.ensureLineCapacity();
-        int i1 = addVertex(mesh, v1.x, v1.y, v1.z, argb);
-        int i2 = addVertex(mesh, v2.x, v2.y, v2.z, argb);
-        mesh.line(i1, i2);
     }
 
     private static void addRotatedBillboard(MeshBuilder mesh, double cx, double cy, double cz,
@@ -1239,23 +948,63 @@ public class TargetESP extends Module implements WorldRenderContributions.PostEf
         float time = (target.tickCount - 1 + tickDelta) / 20.0f;
 
         Renderer3D.DepthMode depthMode = Renderer3D.DepthMode.ENTITY_ONLY;
+        Vec3 targetPos = obtainEntityLerpedPos(target, tickDelta);
+        Vec3 cameraPos = RenderState.cameraPos != null
+                ? RenderState.cameraPos
+                : targetPos.add(0.0, 0.0, -1.0);
+        TargetCrystalGeometry.Finish finish = crystalFinish.get();
+        float intensity = finish.resolveIntensity(crystalFinishIntensity.get());
+        float scale = crystalSize.get();
+        TargetCrystalGeometry.Layers layers = TargetCrystalGeometry.layers(finish, crystalFinishIntensity.get());
+
+        if (layers.halo()) {
+            MeshBuilder haloMesh = renderer.batch(WorldRenderPipelines.WORLD_TARGET_CRYSTAL_HALO_DEPTH, depthMode);
+            if (haloMesh != null) {
+                haloMesh.ensureCapacity(crystalList.size() * TargetCrystalGeometry.HALO_VERTICES_PER_CRYSTAL,
+                        crystalList.size() * TargetCrystalGeometry.HALO_INDICES_PER_CRYSTAL);
+                float haloOpacity = TargetCrystalGeometry.haloOpacity(intensity);
+                for (int i = 0; i < crystalList.size(); i++) {
+                    TargetCrystalGeometry.Instance crystal = crystalList.get(i);
+                    int haloColor = applyOpacity(getCrystalColor(i * 8, red), haloOpacity);
+                    TargetCrystalGeometry.appendHaloBillboard(
+                            haloMesh,
+                            crystal.worldCenter(targetPos, orbitYawRad),
+                            crystal.worldAxis(orbitYawRad, time),
+                            crystal.haloAxisHalfExtent(scale, time),
+                            crystal.haloCrossHalfExtent(scale, time),
+                            cameraPos,
+                            haloColor
+                    );
+                }
+            }
+        }
+
         MeshBuilder crystalMesh = renderer.batch(
                 WorldRenderPipelines.WORLD_TARGET_CRYSTAL_DEPTH,
                 depthMode
         );
         if (crystalMesh == null) return;
-
-        Vec3 targetPos = obtainEntityLerpedPos(target, tickDelta);
-        CrystalFinish finish = crystalFinish.get();
-        float intensity = finish == CrystalFinish.FACETED ? 0.0f : crystalFinishIntensity.get();
-        float scale = crystalSize.get();
-        crystalMesh.ensureCapacity(crystalList.size() * CRYSTAL_SIDES * 12,
-                crystalList.size() * CRYSTAL_SIDES * 12);
+        crystalMesh.ensureCapacity(crystalList.size() * TargetCrystalGeometry.VERTICES_PER_CRYSTAL,
+                crystalList.size() * TargetCrystalGeometry.INDICES_PER_CRYSTAL);
         for (int i = 0; i < crystalList.size(); i++) {
-            CrystalInstance crystal = crystalList.get(i);
+            TargetCrystalGeometry.Instance crystal = crystalList.get(i);
             int baseColor = getCrystalColor(i * 8, red);
-            appendCrystalMaterialGeometry(crystalMesh, targetPos, crystal, orbitYawRad, baseColor, time, i, red,
-                    scale, finish, intensity);
+            TargetCrystalGeometry.appendMaterialGeometry(crystalMesh, targetPos, crystal, orbitYawRad,
+                    baseColor, time, i, red, scale, finish, intensity);
+        }
+
+        if (layers.edges()) {
+            MeshBuilder edgeMesh = renderer.batch(WorldRenderPipelines.WORLD_TARGET_CRYSTAL_EDGE_DEPTH, depthMode);
+            if (edgeMesh != null) {
+                edgeMesh.ensureCapacity(crystalList.size() * TargetCrystalGeometry.EDGE_VERTICES_PER_CRYSTAL,
+                        crystalList.size() * TargetCrystalGeometry.EDGE_INDICES_PER_CRYSTAL);
+                for (int i = 0; i < crystalList.size(); i++) {
+                    TargetCrystalGeometry.Instance crystal = crystalList.get(i);
+                    int baseColor = getCrystalColor(i * 8, red);
+                    TargetCrystalGeometry.appendEdgeRibbons(edgeMesh, targetPos, crystal, orbitYawRad,
+                            time, scale, cameraPos, baseColor, red, finish, intensity);
+                }
+            }
         }
     }
 
@@ -1276,35 +1025,19 @@ public class TargetESP extends Module implements WorldRenderContributions.PostEf
         if (target == null) return;
         int count = crystalCount.get();
         float radiusScale = crystalOrbitRadius.get();
-        double radius = Math.max(target.getBbWidth() * 1.48, target.getBbWidth() + 0.30) * radiusScale;
-        double height = target.getBbHeight();
         crystalLayoutCount = count;
         crystalLayoutRadius = radiusScale;
-        for (int i = 0; i < count; i++) {
-            double angle = i * (360.0 / count);
-            double radians = Math.toRadians(angle);
-            double radialScale = 0.92 + 0.16 * Math.sin(radians * 3.0 + 0.6);
-            double x = Math.sin(radians) * radius * radialScale;
-            double z = Math.cos(radians) * radius * radialScale;
-            double yBand = 0.5 + 0.5 * Math.sin(radians * 2.0 + 0.55);
-            double y = 0.20 + height * (0.12 + 0.64 * yBand);
-            double tilt = 46.0 + 24.0 * Math.sin(radians * 2.0 + 0.8);
-            float sizeScale = 1.18f + 0.34f * (float) (0.5 + 0.5 * Math.sin(radians * 3.0 + 0.4));
-            crystalList.add(new CrystalInstance(
-                    new Vec3(x, y, z),
-                    new Vec3(tilt, angle + 90.0, angle * 0.31),
-                    sizeScale,
-                    i / (float) count
-            ));
+        for (TargetCrystalGeometry.Placement placement
+                : TargetCrystalGeometry.layout(count, radiusScale, target.getBbWidth(), target.getBbHeight())) {
+            crystalList.add(new TargetCrystalGeometry.Instance(
+                    placement.position(), placement.rotation(), placement.sizeScale(), placement.phase()));
         }
     }
 
     private boolean crystalLayoutChanged(Entity target) {
         return crystalList.isEmpty()
-                || target != lastCrystalTarget
-                || crystalLayoutCount != crystalCount.get()
-                || !Float.isFinite(crystalLayoutRadius)
-                || Math.abs(crystalLayoutRadius - crystalOrbitRadius.get()) > 1.0e-4f;
+                || TargetCrystalGeometry.layoutChanged(lastCrystalTarget, target, crystalLayoutCount,
+                crystalCount.get(), crystalLayoutRadius, crystalOrbitRadius.get());
     }
 
     private boolean isGhostMode() {
@@ -1386,81 +1119,6 @@ public class TargetESP extends Module implements WorldRenderContributions.PostEf
             case "Theme" -> AnimatedRenderColors.Mode.THEME;
             default -> AnimatedRenderColors.Mode.STATIC;
         };
-    }
-
-    private enum CrystalFinish {
-        FACETED(0.0f),
-        FRESNEL(1.0f),
-        EMISSIVE(2.0f);
-
-        private final float id;
-
-        CrystalFinish(float id) {
-            this.id = id;
-        }
-    }
-
-    private static final class CrystalInstance {
-        private final Vec3 position;
-        private final Vec3 rotation;
-        private final float rotationSpeed;
-        private final float phase;
-        private final float sizeScale;
-
-        private CrystalInstance(Vec3 position, Vec3 rotation, float sizeScale, float phase) {
-            this.position = position;
-            this.rotation = rotation;
-            this.sizeScale = sizeScale;
-            this.phase = phase;
-            this.rotationSpeed = 0.62f + phase * 0.78f;
-        }
-
-        private float selfRotationDeg() {
-            return (System.currentTimeMillis() % 36000L) / 100.0f * rotationSpeed;
-        }
-
-        private float selfRotationDeg(float renderTime) {
-            return renderTime * 36.0f * rotationSpeed;
-        }
-
-        private float pulsation() {
-            return 1.0f + (float) (Math.sin(System.currentTimeMillis() / 500.0 + phase) * 0.1f);
-        }
-
-        private float pulsation(float renderTime) {
-            return 1.0f + Mth.sin(renderTime * 2.0f + phase * Mth.TWO_PI) * 0.075f;
-        }
-
-        private Vec3 worldCenter(Vec3 targetPos, float orbitYawRad) {
-            Vector3f center = new Vector3f((float) position.x, (float) position.y, (float) position.z);
-            center.rotateY(orbitYawRad);
-            center.add((float) targetPos.x, (float) targetPos.y, (float) targetPos.z);
-            return new Vec3(center.x, center.y, center.z);
-        }
-
-        private Vec3 worldAxis(Vec3 targetPos, float orbitYawRad, float renderTime) {
-            Vector3f bottom = transformCrystalVertexAt(new Vector3f(0.0f, -CRYSTAL_BASE_SIZE * sizeScale, 0.0f), this, orbitYawRad, targetPos, renderTime);
-            Vector3f top = transformCrystalVertexAt(new Vector3f(0.0f, CRYSTAL_BASE_SIZE * sizeScale, 0.0f), this, orbitYawRad, targetPos, renderTime);
-            Vector3f axis = top.sub(bottom);
-            if (axis.lengthSquared() <= 1.0e-8f) axis.set(0.0f, 1.0f, 0.0f);
-            else axis.normalize();
-            return new Vec3(axis.x, axis.y, axis.z);
-        }
-
-        private void append(MeshBuilder additiveMesh,
-                            MeshBuilder fillMesh,
-                            MeshBuilder lineMesh,
-                            MeshBuilder bloomMesh,
-                            Vec3 targetPos,
-                            float orbitYawRad,
-                            int baseColor) {
-            appendCrystalGeometry(additiveMesh, targetPos, this, orbitYawRad, 0.94f, applyOpacity(baseColor, 0.22f), true);
-            appendCrystalGeometry(fillMesh, targetPos, this, orbitYawRad, 1.0f, applyOpacity(baseColor, 0.34f), true);
-            appendCrystalGeometry(lineMesh, targetPos, this, orbitYawRad, 1.0f, applyOpacity(baseColor, 0.88f), false);
-            appendCrystalGeometry(additiveMesh, targetPos, this, orbitYawRad, 1.16f, applyOpacity(baseColor, 0.18f), true);
-            appendCrystalGeometry(lineMesh, targetPos, this, orbitYawRad, 1.24f, applyOpacity(baseColor, 0.34f), false);
-            appendBloomSphere(bloomMesh, targetPos, this, orbitYawRad, baseColor);
-        }
     }
 
 }

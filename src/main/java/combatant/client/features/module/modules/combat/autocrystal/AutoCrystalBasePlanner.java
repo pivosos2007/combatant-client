@@ -64,7 +64,7 @@ public final class AutoCrystalBasePlanner {
                         BaseData data = context.getBaseData(pos, target);
                         if (data == null) continue;
                         lastCandidates++;
-                        if (!context.isSafe(data.damage(), data.selfDamage(), data.overrideDamage())) continue;
+                        if (!context.isSafe(data.selfDamage())) continue;
                         lastSafeCandidates++;
                         candidates.add(data);
                     }
@@ -135,7 +135,7 @@ public final class AutoCrystalBasePlanner {
 
         BaseData getBaseData(BlockPos pos, LivingEntity target);
 
-        boolean isSafe(float damage, float selfDamage, boolean overrideDamage);
+        boolean isSafe(float selfDamage);
 
         boolean hasCurrentCrystalPlan();
 
@@ -152,14 +152,12 @@ public final class AutoCrystalBasePlanner {
      * @param hitResult proposed block interaction, which may become invalid before execution
      * @param damage estimated target damage in health points
      * @param selfDamage estimated local-player damage in health points
-     * @param overrideDamage whether the owning damage policy grants a self-damage-limit override
      */
     public record BaseData(
             BlockPos position,
             BlockHitResult hitResult,
             float damage,
-            float selfDamage,
-            boolean overrideDamage
+            float selfDamage
     ) {
     }
 }

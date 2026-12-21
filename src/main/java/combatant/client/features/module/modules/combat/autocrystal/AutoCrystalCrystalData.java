@@ -15,7 +15,6 @@ public record AutoCrystalCrystalData(
         EndCrystal crystal,
         Vec3 aim,
         float damage,
-        float selfDamage,
-        boolean overrideDamage
+        float selfDamage
 ) implements ExplosionDamageCandidate {
 }

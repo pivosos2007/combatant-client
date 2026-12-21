@@ -7,12 +7,13 @@
 
 package combatant.client.features.module.modules.misc;
 
+import combatant.client.config.SettingPicker;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.PickerMode;
 
 import net.minecraft.network.chat.Component;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.SetValue;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -33,13 +34,13 @@ public class MessageFilter extends Module {
     private static final String SETTING_CHAT_FILTERS = "chat_filters";
     private static final String SETTING_HUD_FILTERS = "hud_filters";
 
-    private final BooleanValue chatEnabled = bool("filter_chat", SETTING_FILTER_CHAT, false);
+    @SettingId(SETTING_FILTER_CHAT) private final BooleanValue chatEnabled = new BooleanValue("filter_chat", false);
 
-    private final SetValue chatFilters = textList("chat_filters", SETTING_CHAT_FILTERS, PickerMode.TEXT);
+    @SettingId(SETTING_CHAT_FILTERS) @SettingPicker(PickerMode.TEXT) private final SetValue chatFilters = new SetValue("chat_filters");
 
-    private final BooleanValue hudEnabled = bool("filter_hud", SETTING_FILTER_HUD, false);
+    @SettingId(SETTING_FILTER_HUD) private final BooleanValue hudEnabled = new BooleanValue("filter_hud", false);
 
-    private final SetValue hudFilters = textList("hud_filters", SETTING_HUD_FILTERS, PickerMode.TEXT);
+    @SettingId(SETTING_HUD_FILTERS) @SettingPicker(PickerMode.TEXT) private final SetValue hudFilters = new SetValue("hud_filters");
 
     public boolean shouldHideChat(Component message) {
         return isEnabled() && chatEnabled.get() && matches(message, chatFilters.get());

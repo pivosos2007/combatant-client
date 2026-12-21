@@ -4,8 +4,8 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
-import { materials } from '../../src/main/resources/assets/combatant/ui/api/materials.js';
-import { ui, type UiMaterialMetadata, type UiNode } from '../../src/main/resources/assets/combatant/ui/api/ui.js';
+import { materials, type UiMaterialResolvedValue } from '../../src/main/resources/assets/combatant/ui/api/materials.js';
+import { ui, type UiMaterialMetadata, type UiMaterialParameterMetadata, type UiNode } from '../../src/main/resources/assets/combatant/ui/api/ui.js';
 
 const family = materials.define({
   id: 'test:family', parameters: [
@@ -37,7 +37,7 @@ family.metadata.defaultInputs.explicitBackdrop = true;
 function dynamic(metadata: UiMaterialMetadata) {
   // A dynamic descriptor has runtime names and still receives strict runtime validation.
   const decoded = materials.define(metadata).overrides({ any: 1 });
-  const value: number | boolean | undefined = decoded.any;
+  const value: UiMaterialResolvedValue<UiMaterialParameterMetadata> | undefined = decoded.any;
   return value;
 }
 void dynamic;

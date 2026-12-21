@@ -45,7 +45,8 @@ public final class UiComponentIdentity {
     private int stateSubscriptionCount;
     private UiComponentPublicationQueue publicationQueue;
     private long geometryRootId;
-    private UiBounds assignedGeometry;
+    private UiGeometrySnapshot geometry;
+    private ArrayList<GeometryCell> geometryCells;
     private GeometryCell layoutWidthCell, layoutHeightCell, layoutXCell, layoutYCell;
     private GeometryReference geometryReference;
     private UiEnvironment environmentOverrides = UiEnvironment.EMPTY;
@@ -173,37 +174,44 @@ public final class UiComponentIdentity {
     }
 
     /** Commit only: a compatible component may outlive its primitive root. */
-    void attachLayoutGeometry(long rootId, UiBounds completed) {
+    void attachLayoutGeometry(long rootId, UiGeometrySnapshot snapshot) {
         checkThread();
         if (!isMounted() || geometryRootId == rootId) return;
         geometryRootId = rootId;
         updateLayoutGeometry(null);
-        acceptLayoutGeometry(rootId, completed);
+        acceptLayoutGeometry(rootId, snapshot);
     }
 
     /** Completed native assignment only; never invoked by an external bounds correction. */
-    void acceptLayoutGeometry(long rootId, UiBounds completed) {
+    void acceptLayoutGeometry(long rootId, UiGeometrySnapshot snapshot) {
         if (!isMounted() || geometryRootId != rootId) return;
         checkThread();
-        if (completed != null && (!Float.isFinite(completed.x()) || !Float.isFinite(completed.y())
-                || !Float.isFinite(completed.width()) || !Float.isFinite(completed.height())
-                || completed.width() < 0 || completed.height() < 0)) completed = null;
-        updateLayoutGeometry(completed);
+        updateLayoutGeometry(snapshot);
     }
 
-    private void updateLayoutGeometry(UiBounds next) {
-        var previous = assignedGeometry;
-        if (previous == next) return;
-        assignedGeometry = next;
+    private void updateLayoutGeometry(UiGeometrySnapshot next) {
+        var previous = geometry;
+        if (java.util.Objects.equals(previous, next)) return;
+        geometry = next;
+        var before = previous == null ? null : previous.documentBounds();
+        var after = next == null ? null : next.documentBounds();
         // Position/scroll-only changes do not dirty size expressions. Availability is an edge too.
-        if (layoutWidthCell != null && (previous == null || next == null
-                || Float.compare(previous.width(), next.width()) != 0)) layoutWidthCell.changed();
-        if (layoutHeightCell != null && (previous == null || next == null
-                || Float.compare(previous.height(), next.height()) != 0)) layoutHeightCell.changed();
-        if (layoutXCell != null && (previous == null || next == null
-                || Float.compare(previous.x(), next.x()) != 0)) layoutXCell.changed();
-        if (layoutYCell != null && (previous == null || next == null
-                || Float.compare(previous.y(), next.y()) != 0)) layoutYCell.changed();
+        if (layoutWidthCell != null && (before == null || after == null
+                || Float.compare(before.width(), after.width()) != 0)) layoutWidthCell.changed();
+        if (layoutHeightCell != null && (before == null || after == null
+                || Float.compare(before.height(), after.height()) != 0)) layoutHeightCell.changed();
+        if (layoutXCell != null && (before == null || after == null
+                || Float.compare(before.x(), after.x()) != 0)) layoutXCell.changed();
+        if (layoutYCell != null && (before == null || after == null
+                || Float.compare(before.y(), after.y()) != 0)) layoutYCell.changed();
+        if (geometryCells != null) {
+            for (int i = 0; i < geometryCells.size(); i++) {
+                var cell = geometryCells.get(i);
+                if (previous == null || next == null
+                        || Float.compare((float) previous.metric(cell.metric),
+                        (float) next.metric(cell.metric)) != 0) cell.changed();
+            }
+        }
         if (geometryReference != null) geometryReference.geometryChanged(previous, next);
     }
 
@@ -245,7 +253,11 @@ public final class UiComponentIdentity {
             cells.clear();
             cells = null;
         }
-        assignedGeometry = null;
+        geometry = null;
+        if (geometryCells != null) {
+            geometryCells.clear();
+            geometryCells = null;
+        }
         layoutWidthCell = layoutHeightCell = layoutXCell = layoutYCell = null;
         environmentOverrides = environment = UiEnvironment.EMPTY;
         environmentReads = 0;
@@ -338,14 +350,49 @@ public final class UiComponentIdentity {
     public static StateKey<GeometryCell> layoutXState() { return LAYOUT_X; }
     public static StateKey<GeometryCell> layoutYState() { return LAYOUT_Y; }
 
+    private static final java.util.EnumMap<GeometryMetric, StateKey<GeometryCell>> GEOMETRY_STATES =
+            geometryStates();
+
+    private static java.util.EnumMap<GeometryMetric, StateKey<GeometryCell>> geometryStates() {
+        var states = new java.util.EnumMap<GeometryMetric, StateKey<GeometryCell>>(GeometryMetric.class);
+        states.put(GeometryMetric.X, LAYOUT_X);
+        states.put(GeometryMetric.Y, LAYOUT_Y);
+        states.put(GeometryMetric.WIDTH, LAYOUT_WIDTH);
+        states.put(GeometryMetric.HEIGHT, LAYOUT_HEIGHT);
+        for (var metric : GeometryMetric.values()) {
+            if (states.containsKey(metric)) continue;
+            states.put(metric, new StateKey<>(instance -> instance.metricGeometryCell(metric)));
+        }
+        return states;
+    }
+
+    /** Fine-grained logical geometry observable. Every metric uses logical pixels and is
+     * unavailable until the component root has a valid completed layout assignment. */
+    public static StateKey<GeometryCell> geometryState(GeometryMetric metric) {
+        return GEOMETRY_STATES.get(Objects.requireNonNull(metric, "geometry metric"));
+    }
+
+    private GeometryCell metricGeometryCell(GeometryMetric metric) {
+        var cell = new GeometryCell(this, metric);
+        if (geometryCells == null) geometryCells = new ArrayList<>(4);
+        geometryCells.add(cell);
+        return cell;
+    }
+
     /** Created only by the document after validating both committed endpoints. */
     static StateKey<ReferencedGeometryCell> referencedGeometryState(long consumerId,
             GeometryReference reference, GeometryAxis axis) {
         Objects.requireNonNull(axis, "axis");
+        return referencedGeometryState(consumerId, reference, axis.metric());
+    }
+
+    static StateKey<ReferencedGeometryCell> referencedGeometryState(long consumerId,
+            GeometryReference reference, GeometryMetric metric) {
+        Objects.requireNonNull(metric, "geometry metric");
         return new StateKey<>(instance -> {
             if (instance.instanceId() != consumerId)
                 throw new IllegalArgumentException("UI geometry input belongs to a different component");
-            return new ReferencedGeometryCell(instance, reference, axis);
+            return new ReferencedGeometryCell(instance, reference, metric);
         });
     }
 
@@ -512,11 +559,11 @@ public final class UiComponentIdentity {
                 hostOperatorDependent |= source.dependsOnHostOperator();
             }
         }
-        boolean geometryReady() { return !geometryDependent || instance.assignedGeometry != null; }
-        final UiBounds requireLayoutGeometry() {
+        boolean geometryReady() { return !geometryDependent || instance.geometry != null; }
+        final UiGeometrySnapshot requireGeometry() {
             requireMounted();
-            if (instance.assignedGeometry == null) throw new IllegalStateException("UI layout geometry unavailable");
-            return instance.assignedGeometry;
+            if (instance.geometry == null) throw new IllegalStateException("UI layout geometry unavailable");
+            return instance.geometry;
         }
         final void requireWritable() {
             requireMounted();
@@ -1024,7 +1071,29 @@ public final class UiComponentIdentity {
         public abstract double get();
     }
 
-    public enum GeometryAxis { X, Y, WIDTH, HEIGHT }
+    public enum GeometryAxis {
+        X, Y, WIDTH, HEIGHT;
+
+        GeometryMetric metric() {
+            return switch (this) {
+                case X -> GeometryMetric.X;
+                case Y -> GeometryMetric.Y;
+                case WIDTH -> GeometryMetric.WIDTH;
+                case HEIGHT -> GeometryMetric.HEIGHT;
+            };
+        }
+    }
+
+    /** Logical geometry observables. Coordinates use layout logical pixels; no screen projection. */
+    public enum GeometryMetric {
+        X, Y, WIDTH, HEIGHT,
+        PARENT_X, PARENT_Y,
+        CONTENT_X, CONTENT_Y, CONTENT_WIDTH, CONTENT_HEIGHT,
+        VIEWPORT_WIDTH, VIEWPORT_HEIGHT,
+        SCROLL_X, SCROLL_Y, MAX_SCROLL_X, MAX_SCROLL_Y,
+        SCROLL_CONTENT_WIDTH, SCROLL_CONTENT_HEIGHT,
+        PADDING_LEFT, PADDING_TOP, PADDING_RIGHT, PADDING_BOTTOM
+    }
 
     /** Read-only borrowed reference to the logical component, not a particular native node.
      * A compatible root replacement temporarily makes geometry unavailable; retirement detaches
@@ -1045,7 +1114,14 @@ public final class UiComponentIdentity {
 
         public boolean isAvailable() {
             var current = sourceComponent();
-            return current != null && current.acceptsInput() && current.assignedGeometry != null;
+            return current != null && current.acceptsInput() && current.geometry != null;
+        }
+
+        private UiGeometrySnapshot requireSnapshot() {
+            var current = sourceComponent();
+            if (current == null || !current.acceptsInput() || current.geometry == null)
+                throw new IllegalStateException("UI layout geometry reference unavailable");
+            return current.geometry;
         }
 
         private void attach(ReferencedGeometryCell cell) {
@@ -1064,12 +1140,13 @@ public final class UiComponentIdentity {
             if (consumers.isEmpty()) consumers = null;
         }
 
-        private void geometryChanged(UiBounds before, UiBounds after) {
+        private void geometryChanged(UiGeometrySnapshot before, UiGeometrySnapshot after) {
             if (consumers == null || source == null) return;
             for (int i = 0; i < consumers.size(); i++) {
                 var cell = consumers.get(i);
                 if (before == null || after == null
-                        || Float.compare(axisValue(before, cell.axis), axisValue(after, cell.axis)) != 0)
+                        || Float.compare((float) before.metric(cell.metric),
+                        (float) after.metric(cell.metric)) != 0)
                     cell.sourceChanged();
             }
         }
@@ -1083,30 +1160,42 @@ public final class UiComponentIdentity {
             for (int i = 0; i < retired.size(); i++) retired.get(i).sourceRetired();
         }
 
-        /** Immutable bounds in native layout logical coordinates; no paint/screen transform. */
-        public UiBounds layoutBounds() {
-            if (!isAvailable()) throw new IllegalStateException("UI layout geometry reference unavailable");
-            return source.assignedGeometry;
-        }
-    }
+        /** Immutable logical geometry snapshot in the current document. */
+        public UiGeometrySnapshot snapshot() { return requireSnapshot(); }
 
-    private static float axisValue(UiBounds geometry, GeometryAxis axis) {
-        return switch (axis) {
-            case X -> geometry.x();
-            case Y -> geometry.y();
-            case WIDTH -> geometry.width();
-            case HEIGHT -> geometry.height();
-        };
+        /** Immutable bounds in native layout logical coordinates; no paint/screen transform. */
+        public UiBounds layoutBounds() { return requireSnapshot().documentBounds(); }
+        public UiBounds documentBounds() { return requireSnapshot().documentBounds(); }
+        public UiBounds parentBounds() { return requireSnapshot().parentBounds(); }
+        public UiBounds contentBounds() { return requireSnapshot().contentBounds(); }
+        public UiBounds localBounds() { return requireSnapshot().localBounds(); }
+        public UiBounds localContentBounds() { return requireSnapshot().localContentBounds(); }
+        public float paddingLeft() { return requireSnapshot().paddingLeft(); }
+        public float paddingTop() { return requireSnapshot().paddingTop(); }
+        public float paddingRight() { return requireSnapshot().paddingRight(); }
+        public float paddingBottom() { return requireSnapshot().paddingBottom(); }
+        public float viewportWidth() { return requireSnapshot().viewportWidth(); }
+        public float viewportHeight() { return requireSnapshot().viewportHeight(); }
+        public boolean scrollableX() { return requireSnapshot().scrollableX(); }
+        public boolean scrollableY() { return requireSnapshot().scrollableY(); }
+        public float scrollX() { return requireSnapshot().scrollX(); }
+        public float scrollY() { return requireSnapshot().scrollY(); }
+        public float maxScrollX() { return requireSnapshot().maxScrollX(); }
+        public float maxScrollY() { return requireSnapshot().maxScrollY(); }
+        public float scrollContentWidth() { return requireSnapshot().scrollContentWidth(); }
+        public float scrollContentHeight() { return requireSnapshot().scrollContentHeight(); }
+
+        private double metric(GeometryMetric metric) { return requireSnapshot().metric(metric); }
     }
 
     /** Consumer-owned revision edge. The value itself is always read from the source reference. */
     public static final class ReferencedGeometryCell extends DoubleValueCell {
-        private final GeometryAxis axis;
+        private final GeometryMetric metric;
         private GeometryReference reference;
 
-        private ReferencedGeometryCell(UiComponentIdentity instance, GeometryReference reference, GeometryAxis axis) {
+        private ReferencedGeometryCell(UiComponentIdentity instance, GeometryReference reference, GeometryMetric metric) {
             super(instance, UiScalarExpression.Unit.LOGICAL_PX);
-            this.axis = axis;
+            this.metric = Objects.requireNonNull(metric, "geometry metric");
             markGeometryDependent();
             reference.attach(this);
             this.reference = reference;
@@ -1119,7 +1208,7 @@ public final class UiComponentIdentity {
         @Override public double get() {
             requireMounted();
             if (!geometryReady()) throw new IllegalStateException("UI referenced geometry unavailable");
-            return axisValue(reference.layoutBounds(), axis);
+            return reference.metric(metric);
         }
 
         private void sourceChanged() { changed(); }
@@ -1136,19 +1225,22 @@ public final class UiComponentIdentity {
 
     /** The native layout is the only writer. Geometry cannot be overwritten by author state. */
     public static final class GeometryCell extends DoubleValueCell {
-        private final GeometryAxis axis;
+        private final GeometryMetric metric;
 
         private GeometryCell(UiComponentIdentity instance, GeometryAxis axis) {
+            this(instance, Objects.requireNonNull(axis, "geometry axis").metric());
+        }
+
+        private GeometryCell(UiComponentIdentity instance, GeometryMetric metric) {
             super(instance, UiScalarExpression.Unit.LOGICAL_PX);
-            this.axis = axis;
+            this.metric = Objects.requireNonNull(metric, "geometry metric");
             markGeometryDependent();
         }
 
         public boolean isAvailable() { requireMounted(); return geometryReady(); }
 
         @Override public double get() {
-            var geometry = requireLayoutGeometry();
-            return axisValue(geometry, axis);
+            return requireGeometry().metric(metric);
         }
     }
 

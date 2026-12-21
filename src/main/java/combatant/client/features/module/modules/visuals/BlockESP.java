@@ -6,6 +6,8 @@
  */
 
 package combatant.client.features.module.modules.visuals;
+import combatant.client.config.SettingPicker;
+import combatant.client.config.SettingId;
 import combatant.client.config.CommonSetting;
 
 import combatant.client.render.engine.world.WorldRenderContributions;
@@ -23,7 +25,6 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.Vec3;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.render.engine.RenderState;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.PacketEvent;
@@ -53,134 +54,78 @@ public class BlockESP extends Module implements combatant.client.features.map.in
     private static final int SODIUM_CANDIDATE_DRAIN_BUDGET_PER_TICK = 4096;
     private static final int RECONCILE_BUDGET_PER_TICK = 512;
     private static final int FULL_RECONCILE_REFRESH_TICKS = 20;
-    private final BooleanValue mapInfo = bool("blockEspMapInfo", "map_info", true);
+    @SettingId("map_info") private final BooleanValue mapInfo = new BooleanValue("blockEspMapInfo", true);
     private final Minecraft mc = Minecraft.getInstance();
     private final BlockDeobfuscationScanner deobfuscationScanner = new BlockDeobfuscationScanner();
     private final WorldSectionBlockScanner sectionScanner = new WorldSectionBlockScanner();
 
-    @CommonSetting("esp.scan_mode") private final EnumValue<BlockScanMode> modeValue =
-            enumSetting("blockEspMode", "mode", BlockScanMode.LOS, BlockScanMode.values());
+    @CommonSetting("esp.scan_mode") @SettingId("mode") private final EnumValue<BlockScanMode> modeValue =
+            new EnumValue<>("blockEspMode", BlockScanMode.LOS, BlockScanMode.values());
 
-    private final BooleanValue deobfuscationValue =
-            bool(
-                    "blockEspDeobfuscation",
-                    "deobfuscation",
-                    false
-            );
+    @SettingId("deobfuscation") private final BooleanValue deobfuscationValue =
+            new BooleanValue("blockEspDeobfuscation", false);
 
-    @CommonSetting("esp.limit_distance") private final BooleanValue limitDistanceValue =
-            bool("blockEspLimitDistance", "limit_distance", true);
+    @CommonSetting("esp.limit_distance") @SettingId("limit_distance") private final BooleanValue limitDistanceValue =
+            new BooleanValue("blockEspLimitDistance", true);
 
-    @CommonSetting({"esp.max_distance", "max_distance"}) private final NumberValue<Integer> maxDistanceValue =
-            visibleWhen(num("blockEspMaxDistance", "max_distance", 64, 1, 256), limitDistanceValue::get);
+    @CommonSetting({"esp.max_distance", "max_distance"}) @SettingId("max_distance") private final NumberValue<Integer> maxDistanceValue =
+            new NumberValue<Integer>("blockEspMaxDistance", 64, 1, 256).visibleWhen(limitDistanceValue::get);
 
-    @CommonSetting({"esp.max_targets", "max_targets"}) private final NumberValue<Integer> maxTargetsValue =
-            num("blockEspMaxTargets", "max_targets", 128, 1, 4096);
+    @CommonSetting({"esp.max_targets", "max_targets"}) @SettingId("max_targets") private final NumberValue<Integer> maxTargetsValue =
+            new NumberValue<Integer>("blockEspMaxTargets", 128, 1, 4096);
 
-    private final NumberValue<Integer> deobfuscationRadiusValue =
-            visibleWhen(num(
-                    "blockEspDeobfuscationRadius",
-                    "deobfuscation_radius",
-                    5,
-                    1,
-                    64
-            ), deobfuscationValue::get);
+    @SettingId("deobfuscation_radius") private final NumberValue<Integer> deobfuscationRadiusValue =
+            new NumberValue<Integer>("blockEspDeobfuscationRadius", 5, 1, 64).visibleWhen(deobfuscationValue::get);
 
-    private final NumberValue<Integer> deobfuscationUpValue =
-            visibleWhen(num(
-                    "blockEspDeobfuscationUp",
-                    "deobfuscation_up",
-                    5,
-                    1,
-                    32
-            ), deobfuscationValue::get);
+    @SettingId("deobfuscation_up") private final NumberValue<Integer> deobfuscationUpValue =
+            new NumberValue<Integer>("blockEspDeobfuscationUp", 5, 1, 32).visibleWhen(deobfuscationValue::get);
 
-    private final NumberValue<Integer> deobfuscationDownValue =
-            visibleWhen(num(
-                    "blockEspDeobfuscationDown",
-                    "deobfuscation_down",
-                    5,
-                    1,
-                    32
-            ), deobfuscationValue::get);
+    @SettingId("deobfuscation_down") private final NumberValue<Integer> deobfuscationDownValue =
+            new NumberValue<Integer>("blockEspDeobfuscationDown", 5, 1, 32).visibleWhen(deobfuscationValue::get);
 
-    private final BooleanValue deobfuscationFastValue =
-            visibleWhen(bool(
-                    "blockEspDeobfuscationFast",
-                    "deobfuscation_fast",
-                    false
-            ), deobfuscationValue::get);
+    @SettingId("deobfuscation_fast") private final BooleanValue deobfuscationFastValue =
+            new BooleanValue("blockEspDeobfuscationFast", false).visibleWhen(deobfuscationValue::get);
 
     /** Default colour of every searched block that has no colour of its own. */
-    private final RGBColorValue visibleColor =
-            colorNoAlpha(
-                    "blockEspVisibleColor",
-                    "visible_color",
-                    "#FF0000"
-            );
+    @SettingId("visible_color") private final RGBColorValue visibleColor =
+            new RGBColorValue("blockEspVisibleColor", "#FF0000");
 
-    private final RGBColorValue chunkColor =
-            colorNoAlpha(
-                    "blockEspChunkColor",
-                    "chunk_color",
-                    "#FFFF00"
-            );
+    @SettingId("chunk_color") private final RGBColorValue chunkColor =
+            new RGBColorValue("blockEspChunkColor", "#FFFF00");
 
-    private final ColorListValue searchBlocksValue =
-            colorList(
-                    "blockEspSearchBlocks",
-                    "search_blocks",
-                    PickerMode.BLOCKS,
-                    Set.of(),
-                    visibleColor
-            );
+    @SettingId("search_blocks") @SettingPicker(PickerMode.BLOCKS) private final ColorListValue searchBlocksValue =
+            new ColorListValue("blockEspSearchBlocks", Set.of(), visibleColor);
 
     private final BlockScanContext scanContext = new BlockScanContext(mc, searchBlocksValue);
 
-    @CommonSetting("esp.use_tracers") private final BooleanValue useTracersValue =
-            bool("blockEspUseTracers", "use_tracers", false);
+    @CommonSetting("esp.use_tracers") @SettingId("use_tracers") private final BooleanValue useTracersValue =
+            new BooleanValue("blockEspUseTracers", false);
 
-    @CommonSetting({"esp.outline_shape", "outline_shape"}) private final EnumValue<BlockOutlineShapeMode> outlineShapeMode =
-            enumSetting("blockEspOutlineShape", "outline_shape", BlockOutlineShapeMode.FULL_BLOCK, BlockOutlineShapeMode.values());
+    @CommonSetting({"esp.outline_shape", "outline_shape"}) @SettingId("outline_shape") private final EnumValue<BlockOutlineShapeMode> outlineShapeMode =
+            new EnumValue<>("blockEspOutlineShape", BlockOutlineShapeMode.FULL_BLOCK, BlockOutlineShapeMode.values());
 
-    @CommonSetting({"esp.line_width", "line_width"}) private final NumberValue<Float> lineWidth =
-            num("blockEspLineWidth", "line_width", 1.5f, 0.5f, 4.0f);
+    @CommonSetting({"esp.line_width", "line_width"}) @SettingId("line_width") private final NumberValue<Float> lineWidth =
+            new NumberValue<Float>("blockEspLineWidth", 1.5f, 0.5f, 4.0f);
 
     // The seed source is opt-in, independent from observed block states and anti-xray scans.
     // Controls are declared through Module's SettingDef API: the Spectrum 2 settings UI
-    private final BooleanValue seedSourceEnabled = bool("blockEspSeedSource", "seed_source", false);
-    private final BooleanValue seedOfferScan = visibleWhen(
-            bool("blockEspSeedOfferScan", "seed_offer_scan", true), seedSourceEnabled::get);
-    private final StringValue seedOverride = visibleWhen(
-            text("blockEspSeedOverride", "seed_override", ""), seedSourceEnabled::get);
-    private final NumberValue<Integer> seedRangeChunks = visibleWhen(
-            num("blockEspSeedRange", "seed_range", 6, 1, 12), seedSourceEnabled::get);
-    private final NumberValue<Integer> seedMaxPredictions = visibleWhen(
-            num("blockEspSeedMaxPredictions", "seed_max_predictions", 2048, 32, 8192), seedSourceEnabled::get);
-    private final BooleanValue seedShowUnverified = visibleWhen(
-            bool("blockEspSeedShowUnverified", "seed_show_unverified", false), seedSourceEnabled::get);
-    private final BooleanValue seedThemeColor = visibleWhen(
-            bool("blockEspSeedThemeColor", "seed_theme_color", true), seedSourceEnabled::get);
-    private final RGBAColorValue seedFillColor = visibleWhen(
-            color("blockEspSeedFillColor", "seed_fill_color", "#50BF40BF"),
-            () -> seedSourceEnabled.get() && !seedThemeColor.get());
-    private final RGBAColorValue seedLineColor = visibleWhen(
-            color("blockEspSeedLineColor", "seed_line_color", "#FFD11BF5"),
-            () -> seedSourceEnabled.get() && !seedThemeColor.get());
-    private final BooleanValue seedRespectDistance = visibleWhen(
-            bool("blockEspSeedRespectDistance", "seed_respect_distance", false), seedSourceEnabled::get);
-    private final BooleanValue seedHideObserved = visibleWhen(
-            bool("blockEspSeedHideObserved", "seed_hide_observed", true), seedSourceEnabled::get);
+    @SettingId("seed_source") private final BooleanValue seedSourceEnabled = new BooleanValue("blockEspSeedSource", false);
+    @SettingId("seed_offer_scan") private final BooleanValue seedOfferScan = new BooleanValue("blockEspSeedOfferScan", true).visibleWhen(seedSourceEnabled::get);
+    @SettingId("seed_override") private final StringValue seedOverride = new StringValue("blockEspSeedOverride", "").visibleWhen(seedSourceEnabled::get);
+    @SettingId("seed_range") private final NumberValue<Integer> seedRangeChunks = new NumberValue<Integer>("blockEspSeedRange", 6, 1, 12).visibleWhen(seedSourceEnabled::get);
+    @SettingId("seed_max_predictions") private final NumberValue<Integer> seedMaxPredictions = new NumberValue<Integer>("blockEspSeedMaxPredictions", 2048, 32, 8192).visibleWhen(seedSourceEnabled::get);
+    @SettingId("seed_show_unverified") private final BooleanValue seedShowUnverified = new BooleanValue("blockEspSeedShowUnverified", false).visibleWhen(seedSourceEnabled::get);
+    @SettingId("seed_theme_color") private final BooleanValue seedThemeColor = new BooleanValue("blockEspSeedThemeColor", true).visibleWhen(seedSourceEnabled::get);
+    @SettingId("seed_fill_color") private final RGBAColorValue seedFillColor = new RGBAColorValue("blockEspSeedFillColor", "#50BF40BF").visibleWhen(() -> seedSourceEnabled.get() && !seedThemeColor.get());
+    @SettingId("seed_line_color") private final RGBAColorValue seedLineColor = new RGBAColorValue("blockEspSeedLineColor", "#FFD11BF5").visibleWhen(() -> seedSourceEnabled.get() && !seedThemeColor.get());
+    @SettingId("seed_respect_distance") private final BooleanValue seedRespectDistance = new BooleanValue("blockEspSeedRespectDistance", false).visibleWhen(seedSourceEnabled::get);
+    @SettingId("seed_hide_observed") private final BooleanValue seedHideObserved = new BooleanValue("blockEspSeedHideObserved", true).visibleWhen(seedSourceEnabled::get);
     private final SeedDebrisPredictionSource seedDebris = new SeedDebrisPredictionSource(
             seedOverride::get, seedRangeChunks::get, seedShowUnverified::get, seedOfferScan::get);
     private volatile boolean seedSourceActive;
 
-    private final BooleanValue clusterTracersValue =
-            visibleWhen(bool(
-                    "blockEspClusterTracers",
-                    "cluster_tracers",
-                    false
-            ), useTracersValue::get);
+    @SettingId("cluster_tracers") private final BooleanValue clusterTracersValue =
+            new BooleanValue("blockEspClusterTracers", false).visibleWhen(useTracersValue::get);
     private final Map<BlockPos, ObservedTarget> observedTargetStates = new ConcurrentHashMap<>();
     private final Set<Long> loggedTargets = ConcurrentHashMap.newKeySet();
     private final ArrayDeque<BlockPos> reconcileQueue = new ArrayDeque<>();

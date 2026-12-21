@@ -3,8 +3,10 @@ package combatant.client.config.model;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.ConfigValue;
 import combatant.client.features.gui.clickgui.settings.Setting;
+import combatant.client.features.gui.clickgui.settings.SettingIsolation;
 import combatant.client.runtime.error.ErrorHandler;
 import combatant.client.runtime.error.FailureIsolation;
+import combatant.client.runtime.error.FailureRegistry;
 import combatant.client.runtime.error.FailureRegistry.State;
 import org.junit.jupiter.api.Test;
 
@@ -118,15 +120,16 @@ class SettingFailureRecoveryTest {
         BooleanValue value = new BooleanValue("pres_flag", false);
         Setting first = testSetting(value);
         try {
-            FailureIsolation.reportSetting(first, "render", new RuntimeException("boom"));
+            SettingIsolation.reportSetting(first, "render", new RuntimeException("boom"));
             assertNull(ErrorHandler.failure(value));
             assertNotNull(ErrorHandler.failure(first));
-            assertTrue(FailureIsolation.settingBlocked(first));
+            assertEquals(FailureRegistry.Scope.PRESENTATION, ErrorHandler.failure(first).scope());
+            assertTrue(SettingIsolation.settingBlocked(first));
 
             Setting recreated = testSetting(value);
             try {
-                assertFalse(FailureIsolation.settingBlocked(recreated));
-                assertNull(FailureIsolation.settingFailure(recreated));
+                assertFalse(SettingIsolation.settingBlocked(recreated));
+                assertNull(SettingIsolation.settingFailure(recreated));
             } finally {
                 ErrorHandler.unregister(recreated);
             }
@@ -150,10 +153,11 @@ class SettingFailureRecoveryTest {
             // Reporting model failure auto-quarantines without manual ErrorHandler.quarantine
             SettingFailure.report(value, "restriction", new IllegalStateException("predicate down"));
             assertEquals(SettingStatus.Health.QUARANTINED, SettingFailure.health(value));
+            assertEquals(FailureRegistry.Scope.SETTING, ErrorHandler.failure(value).scope());
 
             // Recreating the widget cannot clear the model incident
-            assertTrue(FailureIsolation.settingBlocked(recreated));
-            assertNotNull(FailureIsolation.settingFailure(recreated));
+            assertTrue(SettingIsolation.settingBlocked(recreated));
+            assertNotNull(SettingIsolation.settingFailure(recreated));
             assertNotNull(FailureIsolation.modelSettingFailure(() -> java.util.List.of(value)));
 
             // Recovery fails while predicate still throws
@@ -164,7 +168,7 @@ class SettingFailureRecoveryTest {
             throwing.set(false);
             assertTrue(SettingFailure.retry(value));
             assertEquals(SettingStatus.Health.OPERATIONAL, SettingFailure.health(value));
-            assertFalse(FailureIsolation.settingBlocked(recreated));
+            assertFalse(SettingIsolation.settingBlocked(recreated));
         } finally {
             ErrorHandler.unregister(first);
             ErrorHandler.unregister(recreated);

@@ -7,45 +7,51 @@
 
 package combatant.client.features.command.impl;
 
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import combatant.client.config.MainConfig;
 import combatant.client.features.command.ClientCommand;
 import combatant.client.features.command.CommandContext;
 import combatant.client.features.command.CommandInfo;
 import combatant.client.features.command.CommandOutput;
+import combatant.client.render.iris.IrisAaIntegration;
 import combatant.client.render.iris.IrisCompatibilityFeature;
 import combatant.client.render.iris.IrisCompatibilityProfile;
 import combatant.client.render.iris.IrisRuntime;
 import combatant.client.render.iris.IrisRuntimeSnapshot;
-import combatant.client.render.iris.IrisAaIntegration;
-import combatant.client.config.MainConfig;
 import combatant.client.render.iris.patch.ShaderPatchEngine;
 import combatant.client.runtime.RuntimeGate;
 
 import java.util.List;
 import java.util.stream.Collectors;
 
+import static combatant.client.features.command.Commands.executes;
+
 @CommandInfo(
         id = "iris",
         aliases = "shaderpack",
-        usage = "@iris",
         descriptionKey = "command.iris.description"
 )
 public final class IrisCommand implements ClientCommand {
-    private static String formatFeature(IrisCompatibilityFeature feature) {
-        return feature.name().toLowerCase(java.util.Locale.ROOT);
-    }
-
     @Override
     public boolean isAvailable() {
         return !RuntimeGate.isPanic();
     }
 
     @Override
-    public boolean execute(CommandContext ctx) {
+    public LiteralArgumentBuilder<CommandContext> declaration(LiteralArgumentBuilder<CommandContext> root) {
+        return executes(root, ctx -> show());
+    }
+
+    private static String formatFeature(IrisCompatibilityFeature feature) {
+        return feature.name().toLowerCase(java.util.Locale.ROOT);
+    }
+
+    private void show() {
         IrisRuntimeSnapshot snapshot = IrisRuntime.snapshot();
         CommandOutput.send(snapshot.shortLine());
 
         if (!snapshot.modLoaded()) {
-            return true;
+            return;
         }
         CommandOutput.send("Iris API: " + (snapshot.apiAvailable() ? "available" : "unavailable")
                 + ", status: " + snapshot.status()
@@ -80,6 +86,5 @@ public final class IrisCommand implements ClientCommand {
         for (String diagnostic : patchDiagnostics) {
             CommandOutput.send("patch " + diagnostic);
         }
-        return true;
     }
 }

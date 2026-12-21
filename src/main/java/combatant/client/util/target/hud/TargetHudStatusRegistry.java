@@ -6,6 +6,7 @@
 package combatant.client.util.target.hud;
 
 import combatant.client.features.module.Module;
+import combatant.client.features.module.ModuleManager;
 import combatant.client.util.logging.DebugLog;
 import combatant.client.util.target.TargetManager;
 import net.minecraft.world.entity.LivingEntity;
@@ -16,17 +17,39 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Module-agnostic TargetHUD status arbitration. Cached at module registration,
- * never performs method discovery during rendering.
+ * Module-agnostic TargetHUD status arbitration. Provider methods are cached for
+ * each module-registry revision and never discovered during rendering.
  */
 public final class TargetHudStatusRegistry {
-    private static final List<Provider> PROVIDERS = new ArrayList<>();
+    private static volatile List<Provider> providers = List.of();
+    private static volatile long providersRevision = Long.MIN_VALUE;
 
     private record Provider(Module owner, Method method) { }
 
     private TargetHudStatusRegistry() { }
 
-    public static void register(Module owner) {
+    /** Pre-resolves provider methods outside the HUD frame. */
+    public static void prepare() {
+        refreshProviders();
+    }
+
+    public static void clear() {
+        providers = List.of();
+        providersRevision = Long.MIN_VALUE;
+    }
+
+    private static synchronized void refreshProviders() {
+        long revision = ModuleManager.registrationRevision();
+        if (revision == providersRevision) return;
+        List<Provider> next = new ArrayList<>();
+        for (Module owner : ModuleManager.getModules()) {
+            collectProviders(owner, next);
+        }
+        providers = List.copyOf(next);
+        providersRevision = revision;
+    }
+
+    private static void collectProviders(Module owner, List<Provider> target) {
         if (owner == null) return;
         for (Method method : owner.getClass().getMethods()) {
             if (!method.isAnnotationPresent(TargetHudStatus.class)) continue;
@@ -36,22 +59,19 @@ public final class TargetHudStatusRegistry {
                         owner.getClass().getName(), method.getName());
                 continue;
             }
-            PROVIDERS.add(new Provider(owner, method));
+            target.add(new Provider(owner, method));
         }
-    }
-
-    public static void clear() {
-        PROVIDERS.clear();
     }
 
     public static String resolve(LivingEntity target) {
         if (target == null) return null;
+        refreshProviders();
         // One snapshot from the shared manager. Only modules publishing THIS target
         // can supply a status. Highest published target priority wins; no class checks.
         Map<String, TargetManager.ModuleSnapshot> snapshots = TargetManager.moduleSnapshots();
         String best = null;
         int bestPriority = Integer.MIN_VALUE;
-        for (Provider provider : PROVIDERS) {
+        for (Provider provider : providers) {
             Module owner = provider.owner();
             if (!owner.isEnabled()) continue;
             int priority = Integer.MIN_VALUE;

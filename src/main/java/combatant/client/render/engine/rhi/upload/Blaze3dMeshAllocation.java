@@ -72,7 +72,8 @@ record Blaze3dMeshAllocation(Blaze3dMeshArena arena,
                 indexOffsetBytes,
                 indexBytes,
                 mesh.getIndicesCount(),
-                MeshOwnership.BACKEND_FRAME
+                MeshOwnership.BACKEND_FRAME,
+                arena.uploadValidity()
         );
     }
 

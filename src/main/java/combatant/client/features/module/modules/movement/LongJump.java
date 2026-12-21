@@ -5,6 +5,8 @@
  * Licensed under the GNU General Public License v3.0.
  */
 package combatant.client.features.module.modules.movement;
+import combatant.client.config.BindSetting;
+import combatant.client.config.SettingId;
 import java.util.List;
 import combatant.client.config.values.BooleanGroupValue;
 
@@ -52,16 +54,15 @@ public final class LongJump extends Module {
     private static final int SHULKER_COOLDOWN = 25;
     private static final double BOAT_RADIUS = 2.5;
 
-    private static final String BOOST_SLIME = "slime";
-    private static final String BOOST_SHULKER = "shulker";
-    private static final String BOOST_BOAT = "boat";
-    private static final String BOOST_WATER = "water";
+    private static final BooleanGroupValue.Member BOOST_SLIME = BooleanGroupValue.Member.of("slime", true);
+    private static final BooleanGroupValue.Member BOOST_SHULKER = BooleanGroupValue.Member.of("shulker", true);
+    private static final BooleanGroupValue.Member BOOST_BOAT = BooleanGroupValue.Member.of("boat", true);
+    private static final BooleanGroupValue.Member BOOST_WATER = BooleanGroupValue.Member.of("water", false);
 
     private final Minecraft mc = Minecraft.getInstance();
-    private final BooleanGroupValue boosts = group("longjumpBoosts", "boosts", defaultBoosts());
-    private final EnumValue<Activation> activation = enumSetting("activation", "activation", Activation.AUTO, Activation.values());
-    private final ActionBind launchKey = action("launch_key",
-            new KeyBindValue("longJumpLaunchKey", "NONE"), BindMode.PRESS);
+    @SettingId("boosts") private final BooleanGroupValue boosts = new BooleanGroupValue("longjumpBoosts", defaultBoosts());
+    @SettingId("activation") private final EnumValue<Activation> activation = new EnumValue<>("activation", Activation.AUTO, Activation.values());
+    @BindSetting @SettingId("launch_key") private final ActionBind launchKey = new ActionBind(new KeyBindValue("longJumpLaunchKey", "NONE"), BindMode.PRESS);
     { launchKey.visibleWhen(() -> activation.get() == Activation.BIND); }
     private final Vulcan297LongJumpController controller = new Vulcan297LongJumpController();
     private final AtomicBoolean correctionPending = new AtomicBoolean();
@@ -75,7 +76,7 @@ public final class LongJump extends Module {
     private ClientLevel previousLevel;
 
     private static List<BooleanGroupValue.Member> defaultBoosts() {
-        return List.of(BooleanGroupValue.Member.of(BOOST_SLIME, true), BooleanGroupValue.Member.of(BOOST_SHULKER, true), BooleanGroupValue.Member.of(BOOST_BOAT, true), BooleanGroupValue.Member.of(BOOST_WATER, false));
+        return List.of(BOOST_SLIME, BOOST_SHULKER, BOOST_BOAT, BOOST_WATER);
     }
 
     @ModuleListInfoProvider
@@ -151,7 +152,7 @@ public final class LongJump extends Module {
     }
 
     private boolean hasLaunchInput() {
-        return activation.get() == Activation.AUTO || !"NONE".equalsIgnoreCase(launchKey.get());
+        return activation.get() == Activation.AUTO || !launchKey.isNone();
     }
 
     /** A jump is not an attempt to use every installed boost. Only inspect relevant context. */

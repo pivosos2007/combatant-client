@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.misc;
+import combatant.client.config.SettingId;
 import java.util.List;
 import combatant.client.config.values.BooleanGroupValue;
 
@@ -25,26 +26,29 @@ import java.util.Map;
         category = ModuleCategory.MISC, subcategory = ModuleSubcategory.UTILITY,
         description = "module.betterminecraft.description")
 public final class BetterMinecraft extends Module {
+    private static final BooleanGroupValue.Member OPTION_TAB = BooleanGroupValue.Member.of("tab", true);
+    private static final BooleanGroupValue.Member OPTION_CHAT = BooleanGroupValue.Member.of("chat", true);
+    private static final BooleanGroupValue.Member OPTION_INVENTORY = BooleanGroupValue.Member.of("inventory", true);
 
-    private final BooleanValue hideRecipeBook = bool("hide_recipe_book", true);
-    private final BooleanValue tablistRelations = bool("tablist_relations", true);
+    @SettingId private final BooleanValue hideRecipeBook = new BooleanValue("hide_recipe_book", true);
+    @SettingId private final BooleanValue tablistRelations = new BooleanValue("tablist_relations", true);
 
-    private final BooleanGroupValue animations = group("animations", animationDefaults());
+    @SettingId private final BooleanGroupValue animations = new BooleanGroupValue("animations", animationDefaults());
 
     private static List<BooleanGroupValue.Member> animationDefaults() {
-        return List.of(BooleanGroupValue.Member.of("tab", true), BooleanGroupValue.Member.of("chat", true), BooleanGroupValue.Member.of("inventory", true));
+        return List.of(OPTION_TAB, OPTION_CHAT, OPTION_INVENTORY);
     }
 
     public boolean isInventoryAnimationEnabled() {
-        return !RuntimeGate.isPanic() && isEnabled() && animations.get("inventory");
+        return !RuntimeGate.isPanic() && isEnabled() && animations.get(OPTION_INVENTORY);
     }
 
     public boolean isChatAnimationEnabled() {
-        return !RuntimeGate.isPanic() && isEnabled() && animations.get("chat");
+        return !RuntimeGate.isPanic() && isEnabled() && animations.get(OPTION_CHAT);
     }
 
     public boolean isTabAnimationEnabled() {
-        return !RuntimeGate.isPanic() && isEnabled() && animations.get("tab");
+        return !RuntimeGate.isPanic() && isEnabled() && animations.get(OPTION_TAB);
     }
 
     public boolean isHideRecipeBookEnabled() {

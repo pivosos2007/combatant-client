@@ -215,7 +215,34 @@ public final class InputKeyCatalog {
         return parsed;
     }
 
-    private static final InputChord EMPTY_CHORD = new InputChord(List.of());
+    private static final InputChord EMPTY_CHORD = InputChord.EMPTY;
+
+    /** Parses one serialized configuration/command chord and rejects unsupported keys. */
+    public static InputChord parseValidChord(String serialized) {
+        String trimmed = serialized == null ? "" : serialized.trim();
+        if (trimmed.isEmpty() || trimmed.equalsIgnoreCase("NONE")) return InputChord.EMPTY;
+        if (!isValidChord(trimmed)) {
+            throw new IllegalArgumentException("Invalid key chord: " + trimmed.toUpperCase(Locale.ROOT));
+        }
+        return canonicalChord(parseChord(trimmed));
+    }
+
+    /** Sorts and de-duplicates a typed chord, rejecting null or unsupported keys. */
+    public static InputChord canonicalChord(InputChord chord) {
+        if (chord == null) throw new NullPointerException("chord");
+        if (chord.isEmpty()) return InputChord.EMPTY;
+        for (InputKey key : chord.keys()) {
+            if (key == null || key.physicalKey() <= 0 || key.canonicalName().equals("UNKNOWN")) {
+                String label = key == null ? "null" : key.canonicalName();
+                throw new IllegalArgumentException("Invalid key chord: unsupported key " + label);
+            }
+        }
+        String serialized = serializeChord(chord.keys());
+        if ("NONE".equals(serialized)) {
+            throw new IllegalArgumentException("Invalid key chord: unsupported keys");
+        }
+        return parseChord(serialized);
+    }
 
     private static InputChord parseChordUncached(String serialized) {
         Map<PhysicalId, InputKey> unique = new LinkedHashMap<>();

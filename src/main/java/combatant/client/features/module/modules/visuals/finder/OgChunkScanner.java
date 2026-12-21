@@ -38,15 +38,15 @@ import java.util.function.Predicate;
  */
 public final class OgChunkScanner {
 
-    private static final String REPEATERS = "powered_repeaters";
-    private static final String LIGHTS = "light_near_zero";
-    private static final String ROTATED_DEEPSLATE = "rotated_deepslate";
-    private static final String COBBLED_DEEPSLATE = "cobbled_deepslate";
-    private static final String HIVES = "bee_hives";
-    private static final String CHESTS = "chests_below_zero";
-    private static final String SEAGRASS = "grown_seagrass";
-    private static final String FLOWERS = "flowers_underground";
-    private static final String VINES = "long_vines";
+    private static final BooleanGroupValue.Member REPEATERS = BooleanGroupValue.Member.of("powered_repeaters", true);
+    private static final BooleanGroupValue.Member LIGHTS = BooleanGroupValue.Member.of("light_near_zero", true);
+    private static final BooleanGroupValue.Member ROTATED_DEEPSLATE = BooleanGroupValue.Member.of("rotated_deepslate", true);
+    private static final BooleanGroupValue.Member COBBLED_DEEPSLATE = BooleanGroupValue.Member.of("cobbled_deepslate", true);
+    private static final BooleanGroupValue.Member HIVES = BooleanGroupValue.Member.of("bee_hives", true);
+    private static final BooleanGroupValue.Member CHESTS = BooleanGroupValue.Member.of("chests_below_zero", true);
+    private static final BooleanGroupValue.Member SEAGRASS = BooleanGroupValue.Member.of("grown_seagrass", true);
+    private static final BooleanGroupValue.Member FLOWERS = BooleanGroupValue.Member.of("flowers_underground", false);
+    private static final BooleanGroupValue.Member VINES = BooleanGroupValue.Member.of("long_vines", true);
 
     // Thresholds from the reference finders; lower values flag natural terrain.
     private static final int POWERED_REPEATER_MIN = 3;
@@ -65,13 +65,13 @@ public final class OgChunkScanner {
     }
 
     public static List<BooleanGroupValue.Member> defaultSignals() {
-        return List.of(BooleanGroupValue.Member.of(REPEATERS, true), BooleanGroupValue.Member.of(LIGHTS, true), BooleanGroupValue.Member.of(ROTATED_DEEPSLATE, true), BooleanGroupValue.Member.of(COBBLED_DEEPSLATE, true), BooleanGroupValue.Member.of(HIVES, true), BooleanGroupValue.Member.of(CHESTS, true), BooleanGroupValue.Member.of(SEAGRASS, true), BooleanGroupValue.Member.of(FLOWERS, false), BooleanGroupValue.Member.of(VINES, true));
+        return List.of(REPEATERS, LIGHTS, ROTATED_DEEPSLATE, COBBLED_DEEPSLATE, HIVES, CHESTS, SEAGRASS, FLOWERS, VINES);
     }
 
     public String signature() {
         StringBuilder signature = new StringBuilder();
         for (BooleanGroupValue.Member member : defaultSignals()) {
-            signature.append(signals.get(member.settingId()) ? '1' : '0');
+            signature.append(signals.get(member) ? '1' : '0');
         }
         return signature.toString();
     }

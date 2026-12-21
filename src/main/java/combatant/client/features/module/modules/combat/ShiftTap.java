@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.combat;
 
+import combatant.client.config.SettingId;
 import combatant.client.automation.Action;
 import combatant.client.automation.ActionPriority;
 import combatant.client.automation.Actions;
@@ -42,13 +43,13 @@ public final class ShiftTap extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final EnumValue<Mode> mode = enumSetting("shiftTapMode", "mode", Mode.W_TAP, Mode.values());
-    private final NumberValue<Integer> minTicks = num("shiftTapMinTicks", "min_ticks", 1, 1, 6);
-    private final NumberValue<Integer> maxTicks = num("shiftTapMaxTicks", "max_ticks", 2, 1, 6);
-    private final NumberValue<Integer> startDelay = num("shiftTapStartDelay", "start_delay", 0, 0, 3);
-    private final NumberValue<Integer> cooldown = num("shiftTapCooldown", "cooldown", 6, 0, 40);
-    private final NumberValue<Integer> chance = num("shiftTapChance", "chance", 100, 0, 100);
-    private final BooleanValue playersOnly = bool("shiftTapPlayersOnly", "players_only", false);
+    @SettingId("mode") private final EnumValue<Mode> mode = new EnumValue<>("shiftTapMode", Mode.W_TAP, Mode.values());
+    @SettingId("min_ticks") private final NumberValue<Integer> minTicks = new NumberValue<Integer>("shiftTapMinTicks", 1, 1, 6);
+    @SettingId("max_ticks") private final NumberValue<Integer> maxTicks = new NumberValue<Integer>("shiftTapMaxTicks", 2, 1, 6);
+    @SettingId("start_delay") private final NumberValue<Integer> startDelay = new NumberValue<Integer>("shiftTapStartDelay", 0, 0, 3);
+    @SettingId("cooldown") private final NumberValue<Integer> cooldown = new NumberValue<Integer>("shiftTapCooldown", 6, 0, 40);
+    @SettingId("chance") private final NumberValue<Integer> chance = new NumberValue<Integer>("shiftTapChance", 100, 0, 100);
+    @SettingId("players_only") private final BooleanValue playersOnly = new BooleanValue("shiftTapPlayersOnly", false);
 
     private AutomationTask active;
     private long lastTapTick = Long.MIN_VALUE;

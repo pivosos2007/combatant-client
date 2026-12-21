@@ -143,12 +143,18 @@ public final class RenderResourceManager implements AutoCloseable {
      * Borrows an RGBA8 temporary framebuffer. Return it exactly once through
      * {@link #releaseFramebuffer(TextureTarget, String)} after its last ordered use.
      *
+     * <p>This path delegates to {@link FramebufferPool#borrowTemporary(String, int, int, boolean, String)}
+     * and currently inherits its memory-ledger reuse limitation: after a successful return,
+     * reacquiring the same target can fail in the ledger transition. No in-tree production caller
+     * currently uses this ordinary temporary facade; the frame-transient path is separate.</p>
+     *
      * @param name logical target name
      * @param width requested width in pixels, clamped to at least one
      * @param height requested height in pixels, clamped to at least one
      * @param depth whether to allocate a depth attachment
      * @param owner logical owner namespace
      * @return pool-owned temporary target; previous contents are unspecified
+     * @throws IllegalStateException if a reused target remains ACTIVE in the memory ledger
      */
     public TextureTarget borrowFramebuffer(String name, int width, int height, boolean depth, String owner) {
         return framebufferPool.borrowTemporary(name, width, height, depth, owner);
@@ -158,6 +164,11 @@ public final class RenderResourceManager implements AutoCloseable {
      * Borrows a temporary target in an explicit format. The ordinary borrow pool does not
      * fence each return; the caller must order all uses before returning the target.
      *
+     * <p>Inherits the reuse and ownership limitations documented on
+     * {@link FramebufferPool#borrowTemporary(FramebufferDescriptor)} and
+     * {@link FramebufferPool#releaseTemporary(TextureTarget, String)}. No in-tree production
+     * caller currently uses this facade.</p>
+     *
      * @param name logical target name
      * @param width requested width in pixels, clamped to at least one
      * @param height requested height in pixels, clamped to at least one
@@ -166,6 +177,7 @@ public final class RenderResourceManager implements AutoCloseable {
      * @param owner logical owner namespace
      * @return borrowed target, to be returned exactly once
      * @throws IllegalArgumentException for an unsupported color format
+     * @throws IllegalStateException if a reused target remains ACTIVE in the memory ledger
      */
     public TextureTarget borrowFramebuffer(String name, int width, int height, boolean depth,
                                            GpuFormat format, String owner) {
@@ -174,12 +186,14 @@ public final class RenderResourceManager implements AutoCloseable {
     }
 
     /**
-     * Ends an ordinary temporary borrow. A target invalidated during the borrow is retired
-     * instead of becoming reusable. Do not retain or record further uses after returning it.
+     * Ends an ordinary temporary borrow after its last ordered use. Do not retain or record
+     * further uses after returning it. The call delegates to
+     * {@link FramebufferPool#releaseTemporary(TextureTarget, String)}: null is ignored, an
+     * unknown non-null target is accepted under a fallback key rather than rejected, and the
+     * memory-ledger borrow is not released.
      *
      * @param framebuffer borrowed target; null is ignored
-     * @param owner diagnostic owner label used on an invalid return
-     * @throws IllegalArgumentException if the non-null target is not currently borrowed from this pool
+     * @param owner diagnostic owner label, not checked against the original owner
      */
     public void releaseFramebuffer(TextureTarget framebuffer, String owner) {
         framebufferPool.releaseTemporary(framebuffer, owner);
@@ -471,8 +485,11 @@ public final class RenderResourceManager implements AutoCloseable {
      * Detaches managed graph, pipeline and framebuffer resources, drains retirement without
      * polling fences, closes read-only tables and clears the atlas and diagnostic registry.
      * The backend must already be quiescent; this method does not wait for GPU completion.
-     * Do not use the manager afterwards. An exception can interrupt the sequence before
-     * later cleanup stages execute.
+     * Do not use the manager afterwards. Named cleanup stages are fault-isolated by
+     * {@link combatant.client.render.engine.rhi.RhiDrawSupport#runAllIsolated(String,
+     * combatant.client.render.engine.rhi.RhiDrawSupport.TeardownStep...)} so a failure in one stage
+     * is logged and later stages still run; glyph atlas teardown aggregates its own resource and
+     * fence cleanup failures instead of masking the first error.
      */
     @Override
     public void close() {

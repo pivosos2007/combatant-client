@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.combat;
+import combatant.client.config.SettingId;
 import combatant.client.config.CommonSetting;
 
 import combatant.client.render.engine.world.WorldRenderContributions;
@@ -59,34 +60,29 @@ public final class SelfTrap extends Module implements WorldRenderContributions.C
     private static final long NO_BLOCKS_WARN_INTERVAL_MS = 3000L;
 
     private final Minecraft mc = Minecraft.getInstance();
-    private final EnumValue<Mode> mode = enumSetting("selfTrapMode", "mode", Mode.HEAD, Mode.values());
-    @CommonSetting("shell.block_priority") private final EnumValue<BlockPriority> blockPriority = enumSetting("selfTrapBlockPriority", "block_priority", BlockPriority.ANY, BlockPriority.values());
+    @SettingId("mode") private final EnumValue<Mode> mode = new EnumValue<>("selfTrapMode", Mode.HEAD, Mode.values());
+    @CommonSetting("shell.block_priority") @SettingId("block_priority") private final EnumValue<BlockPriority> blockPriority = new EnumValue<>("selfTrapBlockPriority", BlockPriority.ANY, BlockPriority.values());
     @CommonSetting("shell.blocks_per_tick") // Rotating places one cell per tick (one rotation per movement packet); only rotation-free placing batches.
-    private final NumberValue<Integer> blocksPerTick = visibleWhen(num("selfTrapBlocksPerTick", "blocks_per_tick", 4, 1, 8),
-            () -> this.rotation.get() == PlacementRotationMode.NO_ROTATION);
-    @CommonSetting("shell.dynamic_hitbox") private final BooleanValue dynamicHitbox = bool("selfTrapDynamicHitbox", "dynamic_hitbox", true);
-    @CommonSetting("shell.support") private final BooleanValue support = bool("selfTrapSupport", "support", true);
-    @CommonSetting("shell.attack_crystals") private final BooleanValue attackCrystals = bool("selfTrapAttackCrystals", "attack_crystals", true);
-    @CommonSetting("shell.crystal_delay") private final NumberValue<Integer> crystalDelay = visibleWhen(
-            num("selfTrapCrystalDelay", "crystal_delay", 0, 0, 10),
-            attackCrystals::get);
-    @CommonSetting("shell.place_while_using") private final BooleanValue placeWhileUsing = bool("selfTrapPlaceWhileUsing", "place_while_using", false);
-    @CommonSetting("shell.swap_back_delay") private final NumberValue<Integer> swapBackDelay = num("selfTrapSwapBackDelay", "swap_back_delay", 0, 0, 10);
-    private final BooleanValue disableOnJump = bool("selfTrapDisableOnJump", "disable_on_jump", true);
-    @CommonSetting("shell.disable_in_air") private final BooleanValue disableInAir = bool("selfTrapDisableInAir", "disable_in_air", false);
-    private final BooleanValue autoDisable = bool("selfTrapAutoDisable", "auto_disable", false);
-    @CommonSetting("shell.warn_no_blocks") private final BooleanValue warnNoBlocks = bool("selfTrapWarnNoBlocks", "warn_no_blocks", true);
-    private final EnumValue<PlacementRotationMode> rotation = enumSetting(
-            "selfTrapRotation", "rotation", PlacementRotationMode.NORMAL, PlacementRotationMode.values());
-    private final EnumValue<MovementCorrection> movementCorrection = enumSetting(
-            "selfTrapMovementCorrection", "movement_correction", MovementCorrection.SILENT, MovementCorrection.values());
-    @CommonSetting({"combat.range", "target_range", "range"}) private final NumberValue<Double> range = num("selfTrapRange", "range", 4.5D, 1.0D, 6.0D);
-    @CommonSetting("combat.wall_range") private final NumberValue<Double> wallRange = num("selfTrapWallRange", "wall_range", 3.0D, 0.0D, 6.0D);
-    private final NumberValue<Integer> delay = num("selfTrapDelay", "delay", 0, 0, 10);
-    private final BooleanValue render = bool("selfTrapRender", "render", true);
-    private final RGBAColorValue fillColor = color("selfTrapFillColor", "fill_color", "#285A9C44");
-    private final RGBAColorValue lineColor = color("selfTrapLineColor", "line_color", "#55AAFFFF");
-    @CommonSetting("line_width") private final NumberValue<Float> lineWidth = num("selfTrapLineWidth", "line_width", 2.0F, 1.0F, 6.0F);
+    @SettingId("blocks_per_tick") private final NumberValue<Integer> blocksPerTick = new NumberValue<Integer>("selfTrapBlocksPerTick", 4, 1, 8).visibleWhen(() -> this.rotation.get() == PlacementRotationMode.NO_ROTATION);
+    @CommonSetting("shell.dynamic_hitbox") @SettingId("dynamic_hitbox") private final BooleanValue dynamicHitbox = new BooleanValue("selfTrapDynamicHitbox", true);
+    @CommonSetting("shell.support") @SettingId("support") private final BooleanValue support = new BooleanValue("selfTrapSupport", true);
+    @CommonSetting("shell.attack_crystals") @SettingId("attack_crystals") private final BooleanValue attackCrystals = new BooleanValue("selfTrapAttackCrystals", true);
+    @CommonSetting("shell.crystal_delay") @SettingId("crystal_delay") private final NumberValue<Integer> crystalDelay = new NumberValue<Integer>("selfTrapCrystalDelay", 0, 0, 10).visibleWhen(attackCrystals::get);
+    @CommonSetting("shell.place_while_using") @SettingId("place_while_using") private final BooleanValue placeWhileUsing = new BooleanValue("selfTrapPlaceWhileUsing", false);
+    @CommonSetting("shell.swap_back_delay") @SettingId("swap_back_delay") private final NumberValue<Integer> swapBackDelay = new NumberValue<Integer>("selfTrapSwapBackDelay", 0, 0, 10);
+    @SettingId("disable_on_jump") private final BooleanValue disableOnJump = new BooleanValue("selfTrapDisableOnJump", true);
+    @CommonSetting("shell.disable_in_air") @SettingId("disable_in_air") private final BooleanValue disableInAir = new BooleanValue("selfTrapDisableInAir", false);
+    @SettingId("auto_disable") private final BooleanValue autoDisable = new BooleanValue("selfTrapAutoDisable", false);
+    @CommonSetting("shell.warn_no_blocks") @SettingId("warn_no_blocks") private final BooleanValue warnNoBlocks = new BooleanValue("selfTrapWarnNoBlocks", true);
+    @SettingId("rotation") private final EnumValue<PlacementRotationMode> rotation = new EnumValue<>("selfTrapRotation", PlacementRotationMode.NORMAL, PlacementRotationMode.values());
+    @SettingId("movement_correction") private final EnumValue<MovementCorrection> movementCorrection = new EnumValue<>("selfTrapMovementCorrection", MovementCorrection.SILENT, MovementCorrection.values());
+    @CommonSetting({"combat.range", "target_range", "range"}) @SettingId("range") private final NumberValue<Double> range = new NumberValue<Double>("selfTrapRange", 4.5D, 1.0D, 6.0D);
+    @CommonSetting("combat.wall_range") @SettingId("wall_range") private final NumberValue<Double> wallRange = new NumberValue<Double>("selfTrapWallRange", 3.0D, 0.0D, 6.0D);
+    @SettingId("delay") private final NumberValue<Integer> delay = new NumberValue<Integer>("selfTrapDelay", 0, 0, 10);
+    @SettingId("render") private final BooleanValue render = new BooleanValue("selfTrapRender", true);
+    @SettingId("fill_color") private final RGBAColorValue fillColor = new RGBAColorValue("selfTrapFillColor", "#285A9C44");
+    @SettingId("line_color") private final RGBAColorValue lineColor = new RGBAColorValue("selfTrapLineColor", "#55AAFFFF");
+    @CommonSetting("line_width") @SettingId("line_width") private final NumberValue<Float> lineWidth = new NumberValue<Float>("selfTrapLineWidth", 2.0F, 1.0F, 6.0F);
 
     private final BlockPlacer blockPlacer = new BlockPlacer(
             this, 10,

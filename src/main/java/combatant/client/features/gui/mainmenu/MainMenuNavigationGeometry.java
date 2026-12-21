@@ -7,6 +7,7 @@
 
 package combatant.client.features.gui.mainmenu;
 
+import combatant.client.render.engine.ui.geometry.UiShape;
 import combatant.client.render.engine.ui.geometry.impl.UiPrimitive;
 
 /** The moving face and lens stay inside the original navigation row's hit bounds. */
@@ -31,6 +32,17 @@ record MainMenuNavigationGeometry(UiPrimitive housing, UiPrimitive opening, UiPr
                 hex(cx, cy, radius, 1.15f * u),
                 hex(cx, cy, radius - 2.5f * u, .9f * u),
                 cx, cy, (3.0f + response * 1.4f) * u, u, faceY - (y + inset), response);
+    }
+
+    UiShape openingHighlightClip() {
+        var b = opening.bounds();
+        return UiShape.rect(b.x(), b.y(), b.width(), b.height() * .46f);
+    }
+
+    UiShape accentStripClip() {
+        var b = housing.bounds();
+        float margin = 3f * unit;
+        return UiShape.rect(b.x() - margin, b.y() - margin, stripWidth + margin, b.height() + 2f * margin);
     }
 
     private static UiPrimitive directional(float x, float y, float w, float h, float cut, float radius) {

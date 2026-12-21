@@ -181,9 +181,71 @@ function text(fill) {
     gradientStartColor: start, gradientEndColor: end, gradientAngle: nativeFloat(values[2], 'Text gradient angle') });
 }
 
-/** Complete paint fragments lowered to the supported native fill, stroke and text channels. */
+const PATH_OPTIONS = ['stroke', 'fill', 'strokeWidth', 'baselineValue'];
+
+function pathFill(value, label) {
+  const { fields, values } = readFill(value, label);
+  if (fields === SOLID_FIELDS) return { solid: normalize(values[0], `${label} fill`) };
+  if (fields !== LINEAR_FIELDS) throw new TypeError(`${label} does not support corner fills.`);
+  const start = normalize(values[0], `${label} start color`);
+  const end = normalize(values[1], `${label} end color`);
+  const angle = nativeFloat(values[2], `${label} angle`);
+  const offset = nativeFloat(values[3], `${label} offset`);
+  if (offset !== 0) throw new RangeError(`${label} offset must be zero; native path gradients follow path progress.`);
+  if (angle !== 90) throw new TypeError(`${label} angle must be 90; native path gradients follow path progress.`);
+  return { start, end };
+}
+
+/** Native path stroke/area paint; path gradients follow path progress, not a box angle. */
+function path(options) {
+  if (options === null || typeof options !== 'object' || Array.isArray(options) ||
+      (Object.getPrototypeOf(options) !== Object.prototype && Object.getPrototypeOf(options) !== null)) {
+    throw new TypeError('Path paint options must be a plain record.');
+  }
+  const descriptors = Object.getOwnPropertyDescriptors(options);
+  const o = Object.create(null);
+  for (const key of Reflect.ownKeys(descriptors)) {
+    if (typeof key !== 'string' || !PATH_OPTIONS.includes(key) || !descriptors[key].enumerable ||
+        !Object.hasOwn(descriptors[key], 'value')) {
+      throw new TypeError(`Unknown or invalid path paint option: ${String(key)}.`);
+    }
+    const observed = Reflect.get(options, key);
+    if ((descriptors[key].value === null || typeof descriptors[key].value !== 'object' ||
+         observed === null || typeof observed !== 'object') && !Object.is(observed, descriptors[key].value)) {
+      throw new TypeError(`Inconsistent path paint option: ${key}.`);
+    }
+    o[key] = observed;
+  }
+  if (!Object.hasOwn(o, 'stroke') && !Object.hasOwn(o, 'fill')) {
+    throw new TypeError('Path paint requires a stroke or fill.');
+  }
+  const result = {};
+  if (Object.hasOwn(o, 'stroke')) {
+    const stroke = pathFill(o.stroke, 'Path stroke');
+    if (stroke.solid !== undefined) result.stroke = stroke.solid;
+    else { result.strokeStartColor = stroke.start; result.strokeEndColor = stroke.end; }
+  }
+  if (Object.hasOwn(o, 'strokeWidth')) {
+    const width = nativeFloat(o.strokeWidth, 'Path stroke width');
+    if (width < 0) throw new RangeError('Path stroke width must be nonnegative.');
+    result.strokeWidth = width;
+  }
+  if (Object.hasOwn(o, 'fill')) {
+    const fill = pathFill(o.fill, 'Path fill');
+    result.area = true;
+    if (fill.solid !== undefined) result.fill = fill.solid;
+    else { result.fillStartColor = fill.start; result.fillEndColor = fill.end; }
+  }
+  if (Object.hasOwn(o, 'baselineValue')) {
+    if (!Object.hasOwn(o, 'fill')) throw new TypeError('Path baselineValue requires a fill paint.');
+    result.baselineValue = finite(o.baselineValue, 'Path baselineValue');
+  }
+  return Object.freeze(result);
+}
+
+/** Complete paint fragments lowered to the supported native fill, stroke, path and text channels. */
 export const paint = Object.freeze({
-  stroke, text,
+  stroke, text, path,
   solid(value) {
     return Object.freeze({ fill: normalize(value) });
   },

@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.visuals;
+import combatant.client.config.SettingId;
 import java.util.List;
 
 import combatant.client.config.values.*;
@@ -36,6 +37,16 @@ import java.util.LinkedHashMap;
 @ModuleInfo(id = "worldtweaks", displayName = "WorldTweaks", category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.COSMETIC,
         description = "module.worldtweaks.description")
 public class WorldTweaks extends Module {
+    private static final BooleanGroupValue.Member OPTION_WATER = BooleanGroupValue.Member.of("Water", true);
+    private static final BooleanGroupValue.Member OPTION_LAVA = BooleanGroupValue.Member.of("Lava", true);
+    private static final BooleanGroupValue.Member OPTION_POWDER_SNOW = BooleanGroupValue.Member.of("Powder snow", true);
+    private static final BooleanGroupValue.Member OPTION_OVERWORLD = BooleanGroupValue.Member.of("Overworld", true);
+    private static final BooleanGroupValue.Member OPTION_NETHER = BooleanGroupValue.Member.of("Nether", true);
+    private static final BooleanGroupValue.Member OPTION_END = BooleanGroupValue.Member.of("End", true);
+    private static final BooleanGroupValue.Member OPTION_DISTANCE_FOG = BooleanGroupValue.Member.of("Distance fog", true);
+    private static final BooleanGroupValue.Member OPTION_WEATHER_FOG = BooleanGroupValue.Member.of("Weather fog", true);
+    private static final BooleanGroupValue.Member OPTION_SKY_COLOR = BooleanGroupValue.Member.of("Sky color", false);
+    private static final BooleanGroupValue.Member OPTION_SKY_GRADIENT = BooleanGroupValue.Member.of("Sky gradient", false);
 
     private static final long DAY_TICKS = 24000L;
     private static final float RAIN_THRESHOLD = 0.2f;
@@ -64,61 +75,47 @@ public class WorldTweaks extends Module {
     private static final String SETTING_SYNC_SYSTEM_TIME = "sync_system_time";
     private static final String SETTING_ITEM_PHYSICS = "item_physics";
     private static volatile long serverTimeOfDay;
-    private final BooleanValue fogControlEnabled =
-            bool("worldTweaksFogControl", SETTING_FOG_CONTROL, true);
-    private final BooleanValue fogModifyEnabled =
-            visibleWhen(bool("worldTweaksFogModify", SETTING_FOG_MODIFY, false), fogControlEnabled::get);
-    private final NumberValue<Integer> fogStart =
-            visibleWhen(num("worldTweaksFogStart", SETTING_FOG_START, 0, 0, 256),
-                    () -> fogControlEnabled.get() && fogModifyEnabled.get());
-    private final NumberValue<Integer> fogEnd =
-            visibleWhen(num("worldTweaksFogEnd", SETTING_FOG_END, 128, 10, 1024),
-                    () -> fogControlEnabled.get() && fogModifyEnabled.get());
-    private final ModeValue fogColorMode =
-            visibleWhen(modeSetting("worldTweaksFogColorMode", SETTING_FOG_COLOR_MODE,
-                    "Custom", "Custom", "Theme"),
-                    () -> fogControlEnabled.get() && fogModifyEnabled.get());
-    private final RGBColorValue fogColor =
-            visibleWhen(colorNoAlpha("worldTweaksFogColor", SETTING_FOG_COLOR, "#A900FF"),
-                    () -> fogControlEnabled.get() && fogModifyEnabled.get() && !isThemeFogColor());
-    private final BooleanGroupValue liquidToggles = visibleWhen(group("noFogLiquids", SETTING_LIQUID_FOG, List.of(BooleanGroupValue.Member.of("Water", true), BooleanGroupValue.Member.of("Lava", true), BooleanGroupValue.Member.of("Powder snow", true))), fogControlEnabled::get);
-    private final BooleanGroupValue atmosphericToggles = visibleWhen(group("noFogAtmospheric", SETTING_ATMOSPHERIC_FOG, List.of(BooleanGroupValue.Member.of("Overworld", true), BooleanGroupValue.Member.of("Nether", true), BooleanGroupValue.Member.of("End", true), BooleanGroupValue.Member.of("Distance fog", true), BooleanGroupValue.Member.of("Weather fog", true))), fogControlEnabled::get);
-    private final NumberValue<Integer> distanceBlocks =
-            visibleWhen(num("noFogDistanceBlocks", SETTING_DISTANCE_BLOCKS, 1024, 32, 8192),
-                    () -> fogControlEnabled.get() && atmosphericToggles.get("Distance fog"));
-    private final NumberValue<Integer> weatherDistanceBlocks =
-            visibleWhen(num("noFogWeatherDistanceBlocks", SETTING_WEATHER_DISTANCE_BLOCKS, 512, 32, 8192),
-                    () -> fogControlEnabled.get() && atmosphericToggles.get("Weather fog"));
-    private final BooleanValue weatherControlEnabled =
-            bool("worldTweaksWeatherControl", SETTING_WEATHER_CONTROL, false);
-    private final ModeValue weatherMode =
-            visibleWhen(modeSetting("weatherMode", SETTING_WEATHER_MODE, "CLEAR", "CLEAR", "RAIN", "THUNDER"),
-                    weatherControlEnabled::get);
-    private final BooleanGroupValue skyToggles = group("worldTweaksSky", SETTING_SKY, List.of(BooleanGroupValue.Member.of("Sky color", false), BooleanGroupValue.Member.of("Sky gradient", false)));
-    private final ModeValue skyColorMode =
-            visibleWhen(modeSetting("worldTweaksSkyColorMode", SETTING_SKY_COLOR_MODE,
-                    "Custom", "Custom", "Theme"),
-                    () -> skyToggles.get("Sky color") || skyToggles.get("Sky gradient"));
-    private final RGBColorValue skyColor =
-            visibleWhen(colorNoAlpha("worldTweaksSkyColor", SETTING_SKY_COLOR, "#78A7FF"),
-                    () -> skyToggles.get("Sky color") && !isThemeSkyColor());
-    private final RGBColorValue skyGradientColor =
-            visibleWhen(colorNoAlpha("worldTweaksSkyGradientColor", SETTING_SKY_GRADIENT_COLOR, "#FF8A5B"),
-                    () -> skyToggles.get("Sky gradient") && !isThemeSkyColor());
-    private final BooleanValue changeTime =
-            bool("worldTweaksChangeTime", SETTING_CHANGE_TIME, false);
-    private final BooleanValue syncSystemTime =
-            visibleWhen(bool("timeControlSyncSystemTime", SETTING_SYNC_SYSTEM_TIME, false), changeTime::get);
-    private final NumberValue<Integer> timeHours =
-            visibleWhen(num("worldTweaksTimeHours", SETTING_TIME_HOURS, 21, 0, 23),
-                    () -> changeTime.get() && !syncSystemTime.get());
-    private final BooleanValue itemPhysicsEnabled =
-            bool("worldTweaksItemPhysics", SETTING_ITEM_PHYSICS, true);
-    private final BooleanValue itemPhysicsRandomYaw =
-            visibleWhen(bool("worldTweaksItemPhysicsRandomYaw", "item_physics_random_yaw", true), itemPhysicsEnabled::get);
-    private final NumberValue<Float> itemPhysicsTumbleSpeed =
-            visibleWhen(num("worldTweaksItemPhysicsTumbleSpeed", "item_physics_tumble_speed", 300.0f, 0.0f, 900.0f),
-                    itemPhysicsEnabled::get);
+    @SettingId(SETTING_FOG_CONTROL) private final BooleanValue fogControlEnabled =
+            new BooleanValue("worldTweaksFogControl", true);
+    @SettingId(SETTING_FOG_MODIFY) private final BooleanValue fogModifyEnabled =
+            new BooleanValue("worldTweaksFogModify", false).visibleWhen(fogControlEnabled::get);
+    @SettingId(SETTING_FOG_START) private final NumberValue<Integer> fogStart =
+            new NumberValue<Integer>("worldTweaksFogStart", 0, 0, 256).visibleWhen(() -> fogControlEnabled.get() && fogModifyEnabled.get());
+    @SettingId(SETTING_FOG_END) private final NumberValue<Integer> fogEnd =
+            new NumberValue<Integer>("worldTweaksFogEnd", 128, 10, 1024).visibleWhen(() -> fogControlEnabled.get() && fogModifyEnabled.get());
+    @SettingId(SETTING_FOG_COLOR_MODE) private final ModeValue fogColorMode =
+            new ModeValue("worldTweaksFogColorMode", "Custom", "Custom", "Theme").visibleWhen(() -> fogControlEnabled.get() && fogModifyEnabled.get());
+    @SettingId(SETTING_FOG_COLOR) private final RGBColorValue fogColor =
+            new RGBColorValue("worldTweaksFogColor", "#A900FF").visibleWhen(() -> fogControlEnabled.get() && fogModifyEnabled.get() && !isThemeFogColor());
+    @SettingId(SETTING_LIQUID_FOG) private final BooleanGroupValue liquidToggles = new BooleanGroupValue("noFogLiquids", List.of(OPTION_WATER, OPTION_LAVA, OPTION_POWDER_SNOW)).visibleWhen(fogControlEnabled::get);
+    @SettingId(SETTING_ATMOSPHERIC_FOG) private final BooleanGroupValue atmosphericToggles = new BooleanGroupValue("noFogAtmospheric", List.of(OPTION_OVERWORLD, OPTION_NETHER, OPTION_END, OPTION_DISTANCE_FOG, OPTION_WEATHER_FOG)).visibleWhen(fogControlEnabled::get);
+    @SettingId(SETTING_DISTANCE_BLOCKS) private final NumberValue<Integer> distanceBlocks =
+            new NumberValue<Integer>("noFogDistanceBlocks", 1024, 32, 8192).visibleWhen(() -> fogControlEnabled.get() && atmosphericToggles.get(OPTION_DISTANCE_FOG));
+    @SettingId(SETTING_WEATHER_DISTANCE_BLOCKS) private final NumberValue<Integer> weatherDistanceBlocks =
+            new NumberValue<Integer>("noFogWeatherDistanceBlocks", 512, 32, 8192).visibleWhen(() -> fogControlEnabled.get() && atmosphericToggles.get(OPTION_WEATHER_FOG));
+    @SettingId(SETTING_WEATHER_CONTROL) private final BooleanValue weatherControlEnabled =
+            new BooleanValue("worldTweaksWeatherControl", false);
+    @SettingId(SETTING_WEATHER_MODE) private final ModeValue weatherMode =
+            new ModeValue("weatherMode", "CLEAR", "CLEAR", "RAIN", "THUNDER").visibleWhen(weatherControlEnabled::get);
+    @SettingId(SETTING_SKY) private final BooleanGroupValue skyToggles = new BooleanGroupValue("worldTweaksSky", List.of(OPTION_SKY_COLOR, OPTION_SKY_GRADIENT));
+    @SettingId(SETTING_SKY_COLOR_MODE) private final ModeValue skyColorMode =
+            new ModeValue("worldTweaksSkyColorMode", "Custom", "Custom", "Theme").visibleWhen(() -> skyToggles.get(OPTION_SKY_COLOR) || skyToggles.get(OPTION_SKY_GRADIENT));
+    @SettingId(SETTING_SKY_COLOR) private final RGBColorValue skyColor =
+            new RGBColorValue("worldTweaksSkyColor", "#78A7FF").visibleWhen(() -> skyToggles.get(OPTION_SKY_COLOR) && !isThemeSkyColor());
+    @SettingId(SETTING_SKY_GRADIENT_COLOR) private final RGBColorValue skyGradientColor =
+            new RGBColorValue("worldTweaksSkyGradientColor", "#FF8A5B").visibleWhen(() -> skyToggles.get(OPTION_SKY_GRADIENT) && !isThemeSkyColor());
+    @SettingId(SETTING_CHANGE_TIME) private final BooleanValue changeTime =
+            new BooleanValue("worldTweaksChangeTime", false);
+    @SettingId(SETTING_SYNC_SYSTEM_TIME) private final BooleanValue syncSystemTime =
+            new BooleanValue("timeControlSyncSystemTime", false).visibleWhen(changeTime::get);
+    @SettingId(SETTING_TIME_HOURS) private final NumberValue<Integer> timeHours =
+            new NumberValue<Integer>("worldTweaksTimeHours", 21, 0, 23).visibleWhen(() -> changeTime.get() && !syncSystemTime.get());
+    @SettingId(SETTING_ITEM_PHYSICS) private final BooleanValue itemPhysicsEnabled =
+            new BooleanValue("worldTweaksItemPhysics", true);
+    @SettingId("item_physics_random_yaw") private final BooleanValue itemPhysicsRandomYaw =
+            new BooleanValue("worldTweaksItemPhysicsRandomYaw", true).visibleWhen(itemPhysicsEnabled::get);
+    @SettingId("item_physics_tumble_speed") private final NumberValue<Float> itemPhysicsTumbleSpeed =
+            new NumberValue<Float>("worldTweaksItemPhysicsTumbleSpeed", 300.0f, 0.0f, 900.0f).visibleWhen(itemPhysicsEnabled::get);
     private boolean wasOverridingTime;
 
     private static int getHourTicks(int hour) {
@@ -263,12 +260,12 @@ public class WorldTweaks extends Module {
     public void applySkyOverrides(SkyRenderState sky) {
         if (sky == null || !isEnabled()) return;
 
-        if (skyToggles.get("Sky color")) {
+        if (skyToggles.get(OPTION_SKY_COLOR)) {
             int rgb = getSkyColorArgb();
             sky.skyColor = new org.joml.Vector3f(ARGB.redFloat(rgb), ARGB.greenFloat(rgb), ARGB.blueFloat(rgb));
         }
 
-        if (skyToggles.get("Sky gradient")) {
+        if (skyToggles.get(OPTION_SKY_GRADIENT)) {
             int rgb = getSkyGradientColorArgb();
             float alpha = sky.sunriseAndSunsetColor != null ? sky.sunriseAndSunsetColor.w() : ARGB.alphaFloat(rgb);
             sky.sunriseAndSunsetColor = new org.joml.Vector4f(ARGB.redFloat(rgb), ARGB.greenFloat(rgb), ARGB.blueFloat(rgb), alpha);
@@ -309,7 +306,7 @@ public class WorldTweaks extends Module {
 
     /** Whether the active WorldTweaks palette overrides the Overworld sky's base color. */
     public boolean hasSkyColorOverride() {
-        return isEnabled() && skyToggles.get("Sky color");
+        return isEnabled() && skyToggles.get(OPTION_SKY_COLOR);
     }
 
     public int getSkyColorArgb() {
@@ -318,7 +315,7 @@ public class WorldTweaks extends Module {
 
     /** Whether WorldTweaks supplies a custom twilight gradient. */
     public boolean hasSkyGradientOverride() {
-        return isEnabled() && skyToggles.get("Sky gradient");
+        return isEnabled() && skyToggles.get(OPTION_SKY_GRADIENT);
     }
 
     public int getSkyGradientColorArgb() {
@@ -326,48 +323,39 @@ public class WorldTweaks extends Module {
     }
 
     public void applyFogOverride(FogData data) {
-        if (data == null) return;
-        float start = Math.max(0f, fogStart.get());
-        float end = Math.max(start + 1f, fogEnd.get());
-
-        data.environmentalStart = start;
-        data.environmentalEnd = end;
-        data.renderDistanceStart = start;
-        data.renderDistanceEnd = end;
-        data.skyEnd = end;
-        data.cloudEnd = end;
+        combatant.client.render.fog.FogControlPolicy.applyModifiedFog(data, fogStart.get(), fogEnd.get());
     }
 
     public boolean disableWaterFog() {
-        return isFogControlEnabled() && liquidToggles.get("Water");
+        return isFogControlEnabled() && liquidToggles.get(OPTION_WATER);
     }
 
     public boolean disableLavaFog() {
-        return isFogControlEnabled() && liquidToggles.get("Lava");
+        return isFogControlEnabled() && liquidToggles.get(OPTION_LAVA);
     }
 
     public boolean disablePowderSnowFog() {
-        return isFogControlEnabled() && liquidToggles.get("Powder snow");
+        return isFogControlEnabled() && liquidToggles.get(OPTION_POWDER_SNOW);
     }
 
     public boolean disableOverworldFog() {
-        return isFogControlEnabled() && atmosphericToggles.get("Overworld");
+        return isFogControlEnabled() && atmosphericToggles.get(OPTION_OVERWORLD);
     }
 
     public boolean disableNetherFog() {
-        return isFogControlEnabled() && atmosphericToggles.get("Nether");
+        return isFogControlEnabled() && atmosphericToggles.get(OPTION_NETHER);
     }
 
     public boolean disableEndFog() {
-        return isFogControlEnabled() && atmosphericToggles.get("End");
+        return isFogControlEnabled() && atmosphericToggles.get(OPTION_END);
     }
 
     public boolean disableDistanceFog() {
-        return isFogControlEnabled() && atmosphericToggles.get("Distance fog");
+        return isFogControlEnabled() && atmosphericToggles.get(OPTION_DISTANCE_FOG);
     }
 
     public boolean disableWeatherFog() {
-        return isFogControlEnabled() && atmosphericToggles.get("Weather fog");
+        return isFogControlEnabled() && atmosphericToggles.get(OPTION_WEATHER_FOG);
     }
 
     public int getDistanceBlocks() {

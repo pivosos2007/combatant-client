@@ -40,6 +40,7 @@ layout(std140) uniform SkyboxShader {
     vec4 u_AuroraSecondary;
     vec4 u_AmbiencePrimary; // linear RGB, tint mode
     vec4 u_AmbienceSecondary;
+    vec4 u_Medium;         // x=FogSkyEnd-derived water attenuation, yzw=linear water fog color
 };
 layout(location = 0) out vec4 color;
 #ifdef COMBATANT_BLACK_HOLE
@@ -137,11 +138,20 @@ vec3 ambienceTint(float axis, float t, float time) {
 #include <combatant:ambience/gradient.glsl>
 #endif
 
+// The camera-medium term attenuates every authored sky mode uniformly. Above
+// water the fraction is zero and the authored radiance is bit-for-bit unchanged.
+vec3 applySkyMedium(vec3 radiance) {
+    float fraction = clamp(u_Medium.x, 0.0, 1.0);
+    if (fraction <= 0.0) return radiance;
+    vec3 waterFog = max(u_Medium.yzw, vec3(0.0));
+    return mix(radiance, waterFog, fraction);
+}
+
 void main() {
 #ifdef COMBATANT_BLACK_HOLE
     vec2 uv = gl_FragCoord.xy / max(u_View.xy, vec2(1.0));
     vec3 ray = worldRay(uv);
-    vec3 linear = ambHole_render(ray, u_Celestial.w, u_View.w);
+    vec3 linear = applySkyMedium(ambHole_render(ray, u_Celestial.w, u_View.w));
 #ifdef COMBATANT_BLACK_HOLE_SDR
     vec3 encoded = combatantOutputTransform(linear);
     vec2 p = floor(gl_FragCoord.xy);
@@ -160,7 +170,7 @@ void main() {
         if (skyMode == 1) alternate = ambAurora_render(ray, uv, u_Celestial.w, u_View.w);
         else if (skyMode == 3) alternate = ambStar_render(ray, uv, u_Celestial.w, u_View.w);
         else alternate = ambienceGradientSky(ray, uv, u_Celestial.w, u_View.w);
-        color = vec4(max(alternate, vec3(0.0)), 1.0);
+        color = vec4(applySkyMedium(max(alternate, vec3(0.0))), 1.0);
         return;
     }
     float night = clamp(u_Sky.w, 0., 1.);
@@ -204,6 +214,6 @@ void main() {
     vec3 stormNight = mix(u_NightZenith.rgb, vec3(.003, .006, .012), .58);
     vec3 stormSky = mix(stormDay, stormNight, night);
     sky = mix(sky, stormSky, storm * (.62 + .33 * thunder));
-    color = vec4(max(sky, vec3(0.)), 1.);
+    color = vec4(applySkyMedium(max(sky, vec3(0.))), 1.);
 #endif
 }

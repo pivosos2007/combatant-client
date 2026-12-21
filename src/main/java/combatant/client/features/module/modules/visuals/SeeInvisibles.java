@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.config.SettingId;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -24,7 +25,7 @@ import combatant.client.features.module.ModuleSubcategory;
         description = "module.seeinvisibles.description")
 public class SeeInvisibles extends Module {
 
-    private final NumberValue<Integer> alpha = num("seeInvisiblesAlpha", "alpha", 110, 0, 255);
+    @SettingId("alpha") private final NumberValue<Integer> alpha = new NumberValue<Integer>("seeInvisiblesAlpha", 110, 0, 255);
 
     public boolean shouldRenderInvisiblePlayer(LivingEntity entity) {
         return isEnabled() && entity instanceof Player && entity.isInvisible();

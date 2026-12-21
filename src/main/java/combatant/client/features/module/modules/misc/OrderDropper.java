@@ -7,13 +7,14 @@
 
 package combatant.client.features.module.modules.misc;
 
+import combatant.client.config.SettingPicker;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.PickerMode;
 
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.ItemIdSetValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.StringValue;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -55,18 +56,18 @@ public final class OrderDropper extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final ItemIdSetValue items = itemList("orderDropperItems", "items", PickerMode.ITEMS);
-    private final NumberValue<Integer> actionDelay = num("orderDropperDelay", "action_delay_ticks", 4, 1, 100);
-    private final BooleanValue fulfill = bool("orderDropperFulfill", "fulfill_orders", false);
-    private final StringValue orderCommand = text("orderDropperCommand", "order_command", "order");
-    private final StringValue ordersMenuTitle = text("orderDropperOrdersTitle", "orders_menu_title", "order");
-    private final StringValue deliveryMenuTitle = text("orderDropperDeliveryTitle", "delivery_menu_title", "deliver");
-    private final StringValue confirmationLabel = text("orderDropperConfirmLabel", "confirmation_label", "confirm");
-    private final NumberValue<Integer> navigationRows = num("orderDropperNavigationRows", "navigation_rows", 1, 0, 3);
-    private final StringValue minUnitPrice = text("orderDropperMinPrice", "min_unit_price", "");
-    private final NumberValue<Integer> orderCooldown =
-            num("orderDropperOrderCooldown", "order_cooldown_ticks", 100, 20, 1200);
-    private final BooleanValue fromChest = bool("orderDropperFromChest", "drop_from_chest", false);
+    @SettingId("items") @SettingPicker(PickerMode.ITEMS) private final ItemIdSetValue items = new ItemIdSetValue("orderDropperItems");
+    @SettingId("action_delay_ticks") private final NumberValue<Integer> actionDelay = new NumberValue<Integer>("orderDropperDelay", 4, 1, 100);
+    @SettingId("fulfill_orders") private final BooleanValue fulfill = new BooleanValue("orderDropperFulfill", false);
+    @SettingId("order_command") private final StringValue orderCommand = new StringValue("orderDropperCommand", "order");
+    @SettingId("orders_menu_title") private final StringValue ordersMenuTitle = new StringValue("orderDropperOrdersTitle", "order");
+    @SettingId("delivery_menu_title") private final StringValue deliveryMenuTitle = new StringValue("orderDropperDeliveryTitle", "deliver");
+    @SettingId("confirmation_label") private final StringValue confirmationLabel = new StringValue("orderDropperConfirmLabel", "confirm");
+    @SettingId("navigation_rows") private final NumberValue<Integer> navigationRows = new NumberValue<Integer>("orderDropperNavigationRows", 1, 0, 3);
+    @SettingId("min_unit_price") private final StringValue minUnitPrice = new StringValue("orderDropperMinPrice", "");
+    @SettingId("order_cooldown_ticks") private final NumberValue<Integer> orderCooldown =
+            new NumberValue<Integer>("orderDropperOrderCooldown", 100, 20, 1200);
+    @SettingId("drop_from_chest") private final BooleanValue fromChest = new BooleanValue("orderDropperFromChest", false);
 
     private long ticks;
     private long nextActionTick;

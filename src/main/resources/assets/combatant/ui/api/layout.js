@@ -12,14 +12,14 @@ const ITEM_FIELDS = new Set([
   'width', 'height', 'minWidth', 'maxWidth', 'minHeight', 'maxHeight',
   'flexGrow', 'flexShrink', 'flexBasis', 'aspectRatio',
 ]);
-const FLOW_FIELDS = new Set(['direction', 'gap', 'align', 'justify']);
+const FLOW_FIELDS = new Set(['direction', 'gap', 'lineGap', 'wrap', 'align', 'justify', 'alignContent']);
 const SPACING_FIELDS = new Set([
   'padding', 'paddingX', 'paddingY', 'paddingLeft', 'paddingTop', 'paddingRight', 'paddingBottom',
   'margin', 'marginX', 'marginY', 'marginLeft', 'marginTop', 'marginRight', 'marginBottom',
 ]);
 const ANCHOR_FIELDS = ['left', 'top', 'right', 'bottom'];
 const POSITION_FIELDS = new Set(['mode', ...ANCHOR_FIELDS]);
-const LAYOUT_FIELDS = new Set(['frame', 'flow', 'grid', 'gridItem', 'spacing', 'position', 'viewport']);
+const LAYOUT_FIELDS = new Set(['frame', 'flow', 'grid', 'gridItem', 'spacing', 'position', 'viewport', 'alignSelf']);
 const GRID_FIELDS = new Set(['columns', 'rows', 'gap', 'align', 'justify']);
 const GRID_TRACK_LIMIT = 65536;
 const GRID_ITEM_KEYS = Object.freeze({ row: 'gridRow', column: 'gridColumn', rowSpan: 'rowSpan', columnSpan: 'columnSpan' });
@@ -28,7 +28,9 @@ const FLOW_TYPES = new Set(['root', 'panel', 'row', 'column', 'stack', 'scroll']
 const VIEWPORT_TYPES = new Set(['root', 'panel', 'row', 'column', 'stack', 'vector', 'button', 'canvas', 'scroll']);
 const VIEWPORT_MODES = new Set(['visible', 'hidden', 'scroll-x', 'scroll-y', 'scroll']);
 const ALIGNMENTS = new Set(['start', 'center', 'end', 'stretch']);
-const JUSTIFICATIONS = new Set(['start', 'center', 'end', 'between']);
+const ALIGN_CONTENTS = new Set(['start', 'center', 'end', 'stretch', 'between', 'around', 'evenly']);
+const JUSTIFICATIONS = new Set(['start', 'center', 'end', 'between', 'around', 'evenly']);
+const FLOW_WRAPS = new Set(['nowrap', 'wrap']);
 const FLOW_DIRECTIONS = new Set(['row', 'column']);
 const POSITIONS = new Set(['absolute', 'relative']);
 
@@ -191,11 +193,18 @@ function readFlow(source, target) {
         target.flexDirection = styleChoice('flexDirection', value, FLOW_DIRECTIONS);
         break;
       case 'gap': target.gap = dimension(value, 'gap'); break;
+      case 'lineGap': target.lineGap = dimension(value, 'lineGap'); break;
+      case 'wrap':
+        target.flexWrap = styleChoice('flexWrap', value, FLOW_WRAPS);
+        break;
       case 'align':
         target.alignItems = styleChoice('alignItems', value, ALIGNMENTS);
         break;
       case 'justify':
         target.justifyContent = styleChoice('justifyContent', value, JUSTIFICATIONS);
+        break;
+      case 'alignContent':
+        target.alignContent = styleChoice('alignContent', value, ALIGN_CONTENTS);
         break;
     }
   }
@@ -356,6 +365,7 @@ function readLayout(profile, style) {
     else if (key === 'gridItem') readGridItem(value, style);
     else if (key === 'position') readPosition(value, style);
     else if (key === 'viewport') readViewport(value, style);
+    else if (key === 'alignSelf') style.alignSelf = styleChoice('alignSelf', value, ALIGNMENTS);
     else if (key === 'spacing') {
       // Resolve shorthands per profile before accumulating individual edges.
       Object.assign(style, ui.styleRecipe({ base: spacingLayer(value) })());

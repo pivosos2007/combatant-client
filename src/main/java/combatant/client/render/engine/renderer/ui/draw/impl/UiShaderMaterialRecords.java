@@ -13,7 +13,7 @@ import combatant.client.render.engine.ui.material.UiShaderMaterialSpec;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
-/** Two header words followed by the declared scalar/ARGB/boolean words in schema order. */
+/** Two header words followed by the declared packed parameter words in schema order. */
 public final class UiShaderMaterialRecords {
     public static final int VERSION = 1;
     private static final ReadOnlyTableArena.TableEncoder<UiShaderMaterialSpec.ParameterWords> ENCODER = UiShaderMaterialRecords::writeWords;

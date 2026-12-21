@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.player;
 
+import combatant.client.config.SettingId;
 import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.automation.ActionPriority;
 import combatant.client.automation.ActionResource;
@@ -93,23 +94,21 @@ public final class Printer extends Module implements WorldRenderContributions.Co
     private final Minecraft mc = Minecraft.getInstance();
     private final BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
 
-    private final NumberValue<Double> range = num("printerRange", "range", 4.5D, 1.0D, 6.0D);
-    private final NumberValue<Double> wallRange = num("printerWallRange", "wall_range", 0.0D, 0.0D, 6.0D);
-    private final EnumValue<PlacementRotationMode> rotation = enumSetting(
-            "printerRotation", "rotation", PlacementRotationMode.NORMAL, PlacementRotationMode.values());
-    private final EnumValue<MovementCorrection> movementCorrection = enumSetting(
-            "printerMovementCorrection", "movement_correction", MovementCorrection.SILENT, MovementCorrection.values());
-    private final NumberValue<Integer> blocksPerTick = num("printerBlocksPerTick", "blocks_per_tick", 1, 1, 6);
-    private final NumberValue<Integer> delay = num("printerDelay", "delay", 1, 0, 20);
-    private final NumberValue<Integer> swapBackDelay = num("printerSwapBackDelay", "swap_back_delay", 2, 0, 10);
-    private final NumberValue<Integer> scanInterval = num("printerScanInterval", "scan_interval", 4, 1, 40);
-    private final BooleanValue navigate = bool("printerNavigate", "navigate", false);
-    private final NumberValue<Integer> searchRadius = num("printerSearchRadius", "search_radius", 16, 6, 32);
-    private final BooleanValue restock = bool("printerRestock", "restock", true);
-    private final BooleanValue render = bool("printerRender", "render", true);
-    private final RGBAColorValue fillColor = color("printerFillColor", "fill_color", "#2A9C5A44");
-    private final RGBAColorValue lineColor = color("printerLineColor", "line_color", "#55FFAAFF");
-    private final NumberValue<Float> lineWidth = num("printerLineWidth", "line_width", 2.0F, 1.0F, 6.0F);
+    @SettingId("range") private final NumberValue<Double> range = new NumberValue<Double>("printerRange", 4.5D, 1.0D, 6.0D);
+    @SettingId("wall_range") private final NumberValue<Double> wallRange = new NumberValue<Double>("printerWallRange", 0.0D, 0.0D, 6.0D);
+    @SettingId("rotation") private final EnumValue<PlacementRotationMode> rotation = new EnumValue<>("printerRotation", PlacementRotationMode.NORMAL, PlacementRotationMode.values());
+    @SettingId("movement_correction") private final EnumValue<MovementCorrection> movementCorrection = new EnumValue<>("printerMovementCorrection", MovementCorrection.SILENT, MovementCorrection.values());
+    @SettingId("blocks_per_tick") private final NumberValue<Integer> blocksPerTick = new NumberValue<Integer>("printerBlocksPerTick", 1, 1, 6);
+    @SettingId("delay") private final NumberValue<Integer> delay = new NumberValue<Integer>("printerDelay", 1, 0, 20);
+    @SettingId("swap_back_delay") private final NumberValue<Integer> swapBackDelay = new NumberValue<Integer>("printerSwapBackDelay", 2, 0, 10);
+    @SettingId("scan_interval") private final NumberValue<Integer> scanInterval = new NumberValue<Integer>("printerScanInterval", 4, 1, 40);
+    @SettingId("navigate") private final BooleanValue navigate = new BooleanValue("printerNavigate", false);
+    @SettingId("search_radius") private final NumberValue<Integer> searchRadius = new NumberValue<Integer>("printerSearchRadius", 16, 6, 32);
+    @SettingId("restock") private final BooleanValue restock = new BooleanValue("printerRestock", true);
+    @SettingId("render") private final BooleanValue render = new BooleanValue("printerRender", true);
+    @SettingId("fill_color") private final RGBAColorValue fillColor = new RGBAColorValue("printerFillColor", "#2A9C5A44");
+    @SettingId("line_color") private final RGBAColorValue lineColor = new RGBAColorValue("printerLineColor", "#55FFAAFF");
+    @SettingId("line_width") private final NumberValue<Float> lineWidth = new NumberValue<Float>("printerLineWidth", 2.0F, 1.0F, 6.0F);
 
     private final PlacementBackoff<Long> backoff = new PlacementBackoff<>(3, 100, 200);
     private final Map<BlockState, Requirement> requirements = new HashMap<>();

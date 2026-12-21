@@ -9,72 +9,74 @@
 package combatant.client.features.gui.clickgui.settings;
 
 import combatant.client.config.model.MutationResult;
-import combatant.client.config.values.FlagSetValue;
+import combatant.client.config.values.OptionGroupValue;
+import combatant.client.config.values.OptionGroupValue.OptionHandle;
+import combatant.client.config.values.OptionGroupValue.OptionSection;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Predicate;
+import java.util.Objects;
 
 public class GroupSetting extends Setting {
 
-    private final FlagSetValue<?> value;
+    private final OptionGroupValue group;
+    private final OptionSection section;
     private final UiState ui = new UiState();
-    private Predicate<String> optionVisibility = key -> true;
+    private long cachedRevision = Long.MIN_VALUE;
+    private List<OptionHandle> cachedVisibleOptions = List.of();
 
-    public GroupSetting(String name, FlagSetValue<?> value) {
-        super(name, value);   // <--- FIX
-        this.value = value;
+    public GroupSetting(String name, OptionGroupValue group, OptionSection section) {
+        super(name, Objects.requireNonNull(group, "group").configValue());
+        this.group = group;
+        this.section = Objects.requireNonNull(section, "section");
     }
 
-    FlagSetValue<?> value() {
-        return value;
+    OptionGroupValue group() {
+        return group;
+    }
+
+    OptionSection section() {
+        return section;
     }
 
     UiState ui() {
         return ui;
     }
 
-    boolean isOptionVisible(String key) {
-        return value != null && value.getAll().containsKey(key) && optionVisibility.test(key);
+    List<OptionHandle> visibleOptions() {
+        long revision = group.configValue().revision();
+        if (revision == cachedRevision) return cachedVisibleOptions;
+        List<OptionHandle> visible = new ArrayList<>();
+        for (OptionHandle option : section.options()) {
+            if (option.visible()) visible.add(option);
+        }
+        cachedVisibleOptions = List.copyOf(visible);
+        cachedRevision = revision;
+        return cachedVisibleOptions;
     }
 
-    List<String> visibleOptionIds() {
-        if (value == null) return List.of();
-        return value.getAll().keySet().stream().filter(this::isOptionVisible).toList();
+    boolean isOptionVisible(OptionHandle option) {
+        return option != null && section.options().contains(option) && option.visible();
     }
 
-    boolean toggleOption(String key) {
-        if (!isVisible() || !isOptionVisible(key) || value == null) return false;
-        MutationResult result = value.set(key, !value.get(key));
+    boolean selected(OptionHandle option) {
+        return option != null && option.selected();
+    }
+
+    boolean toggleOption(OptionHandle option) {
+        if (!isVisible() || !isOptionVisible(option)) return false;
+        MutationResult result = option.toggle();
         return result.isApplied();
-    }
-
-    public GroupSetting visibleOptionsWhen(Predicate<String> predicate) {
-        this.optionVisibility = predicate != null ? predicate : key -> true;
-        ui.lastLayoutW = Float.NaN;
-        ui.layoutOptionCount = -1;
-        return this;
     }
 
     @Override
     public void preflightI18n() {
         super.preflightI18n();
-        if (value == null) return;
-        for (String key : visibleOptionIds()) {
-            preflightOptionI18n(key);
+        for (OptionHandle option : visibleOptions()) {
+            text().preflightOptionI18n(option.id());
         }
-    }
-
-    @Override
-    public Object save() {
-        return value == null ? null : value.toJson();
-    }
-
-    @Override
-    public void load(Object o) {
-        if (value != null) value.fromJson(o);
     }
 
     @Override
@@ -110,11 +112,9 @@ public class GroupSetting extends Setting {
         float openAnim;
     }
 
-    record OptionLayout(String id, String label, float x, float y, float w) {
+    record OptionLayout(OptionHandle option, String label, float x, float y, float w) {
         public String getId() {
-            return id;
+            return option.id();
         }
     }
 }
-
-

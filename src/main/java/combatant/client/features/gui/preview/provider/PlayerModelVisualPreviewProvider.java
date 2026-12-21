@@ -6,6 +6,7 @@
 package combatant.client.features.gui.preview.provider;
 
 import combatant.client.features.gui.clickgui.settings.Setting;
+import combatant.client.features.gui.clickgui.settings.ModuleSettings;
 import combatant.client.features.gui.preview.*;
 import combatant.client.features.gui.preview.render.VisualPreviewItemRenderer;
 import combatant.client.features.module.modules.visuals.PlayerModel;
@@ -43,7 +44,7 @@ public final class PlayerModelVisualPreviewProvider implements VisualPreviewProv
     @Override public VisualPreviewControlMode controlMode() { return VisualPreviewControlMode.OBJECT_ROTATE; }
     @Override public List<Setting> settings() {
         String prefix = target == PlayerModel.Target.SELF ? "" : target.key() + "_";
-        return module.getSettings().stream().filter(setting -> {
+        return ModuleSettings.get(module).stream().filter(setting -> {
             String id = setting.getId();
             if (id.equals("texture_resolution") || id.equals("texture_filtering") || id.equals("preview_pose"))
                 return true;

@@ -13,11 +13,12 @@ import combatant.client.config.model.Reason;
 
 import java.util.*;
 
-public class EnumValue<E extends Enum<E>> extends ConfigValue<E> implements Selection {
+public class EnumValue<E extends Enum<E>> extends ConfigValue<E> implements Selection<E> {
 
     private final List<E> options;
     private final List<String> optionIds;
     private final Map<String, E> lookup;
+    private final OptionRestrictionSet optionRestrictions = new OptionRestrictionSet(this, "option");
     public EnumValue(String name, E def, Class<E> enumClass) {
         this(name, def, Objects.requireNonNull(enumClass, "enumClass").getEnumConstants());
     }
@@ -87,10 +88,43 @@ public class EnumValue<E extends Enum<E>> extends ConfigValue<E> implements Sele
         return mutate(resolved);
     }
 
+    /** Adds an interactive restriction for one declared option id; unknown ids fail at declaration. */
+    public EnumValue<E> restrictOption(String optionId, combatant.client.config.model.Restriction restriction) {
+        String key = normalize(optionId);
+        if (key.isEmpty() || !lookup.containsKey(key)) {
+            throw new IllegalArgumentException("Unknown enum option '" + optionId + "': " + getName());
+        }
+        optionRestrictions.add(key, restriction);
+        return this;
+    }
+
+    /** Hides one enum option from presentation without disabling interactive selection. */
+    public EnumValue<E> optionVisibleWhen(String optionId, java.util.function.BooleanSupplier visibleWhen) {
+        String key = normalize(optionId);
+        if (key.isEmpty() || !lookup.containsKey(key)) {
+            throw new IllegalArgumentException("Unknown enum option '" + optionId + "': " + getName());
+        }
+        optionRestrictions.visibleWhen(key, visibleWhen);
+        return this;
+    }
+
     @Override
-    public List<Selection.Option> options() {
-        List<Selection.Option> result = new ArrayList<>(optionIds.size());
-        for (String id : optionIds) result.add(Selection.Option.of(id, null));
+    protected Reason candidateRefusal(E candidate) {
+        return optionRestrictions.refusal(normalize(idOf(candidate)));
+    }
+
+    @Override
+    public List<Selection.Option<E>> options() {
+        List<Selection.Option<E>> result = new ArrayList<>(optionIds.size());
+        for (int i = 0; i < optionIds.size(); i++) {
+            String id = optionIds.get(i);
+            E option = options.get(i);
+            Reason disabled = optionRestrictions.refusal(normalize(id));
+            Selection.Option<E> view = disabled != null
+                    ? Selection.Option.disabled(id, option, null, disabled)
+                    : Selection.Option.of(id, option, null);
+            result.add(view.withVisible(optionRestrictions.visible(normalize(id))));
+        }
         return List.copyOf(result);
     }
 

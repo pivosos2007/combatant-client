@@ -7,6 +7,7 @@
 
 package combatant.client.features.gui.clickgui.settings;
 
+import combatant.client.config.model.Reason;
 import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
 
 import combatant.client.render.engine.text.BuiltinFontCatalog;
@@ -250,11 +251,12 @@ enum SettingRendererBridge {
     }
 
     private static void renderUnavailable(Setting setting, float x, float y, float w, float mx, float my) {
-        String reason = setting.getUnavailableReason();
-        if (reason.isEmpty()) {
+        Reason blocking = setting.getBlockingReason();
+        if (blocking == null) {
             UNAVAILABLE_MARQUEES.remove(setting);
             return;
         }
+        String reason = combatant.client.config.ConfigLang.localizeReason(blocking);
 
         float scale = UnifiedSettingsSkin.scale();
         float h = Math.max(1.0f, setting.getHeight());

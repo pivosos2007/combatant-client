@@ -8,87 +8,91 @@
 package combatant.client.config.values;
 
 import combatant.client.config.model.LoadResult;
+import combatant.client.config.model.Reason;
 import combatant.client.input.InputChord;
 import combatant.client.input.InputKeyCatalog;
 
-import java.util.Locale;
+import java.util.Objects;
 
-public class KeyBindValue extends ConfigValue<String> {
+/**
+ * Typed chord setting. Serialized strings exist only at declaration defaults,
+ * persistence boundaries and presentation formatting; the model stores a
+ * canonical immutable {@link InputChord}, with an empty chord meaning unbound.
+ */
+public class KeyBindValue extends ConfigValue<InputChord> {
 
-    private static final InputChord EMPTY_CHORD = new InputChord(java.util.List.of());
-    private volatile InputChord cachedChord;
+    private String cachedSerialized;
+    private CommitGuard commitGuard;
 
     public KeyBindValue(String name, String def) {
-        super(name, validOrNone(def));
-        this.cachedChord = parseOrEmpty(this.value);
+        super(name, parseDefault(def));
+        this.cachedSerialized = InputKeyCatalog.serializeChord(value.keys());
+    }
+
+    private static InputChord parseDefault(String def) {
+        try {
+            return InputKeyCatalog.parseValidChord(def);
+        } catch (IllegalArgumentException ignored) {
+            return InputChord.EMPTY;
+        }
     }
 
     @Override
-    protected void writeValue(String next) {
-        super.writeValue(next);
-        this.cachedChord = parseOrEmpty(next);
+    protected InputChord normalizeValue(InputChord candidate) {
+        Objects.requireNonNull(candidate, getName());
+        InputChord canonical = InputKeyCatalog.canonicalChord(candidate);
+        CommitGuard guard = commitGuard;
+        if (guard != null && !guard.allows(canonical)) {
+            throw new IllegalArgumentException("Binding id owned by another bind: " + getName());
+        }
+        return canonical;
     }
 
-    private static InputChord parseOrEmpty(String serialized) {
-        return (serialized == null || "NONE".equalsIgnoreCase(serialized))
-                ? EMPTY_CHORD
-                : InputKeyCatalog.parseChord(serialized);
+    static InputChord canonical(InputChord candidate) {
+        return InputKeyCatalog.canonicalChord(candidate);
+    }
+
+    @Override
+    protected void writeValue(InputChord next) {
+        super.writeValue(next);
+        this.cachedSerialized = InputKeyCatalog.serializeChord(next.keys());
     }
 
     @Override
     public Object toJson() {
-        return value;
+        return serialized();
     }
 
     @Override
     public LoadResult fromJson(Object json) {
-        return json instanceof String s ? applyLoaded(s) : LoadResult.ignored();
+        if (!(json instanceof String serialized)) return LoadResult.ignored();
+        LoadResult gate = loadGate();
+        if (gate != null) return gate;
+        final InputChord parsed;
+        try {
+            parsed = InputKeyCatalog.parseValidChord(serialized);
+        } catch (IllegalArgumentException ex) {
+            return LoadResult.invalid(Reason.of("value.invalid", getName(), ex.getMessage()));
+        }
+        return applyLoaded(parsed);
+    }
+
+    /** Canonical persisted/display form; unbound is always {@code NONE}. */
+    public String serialized() {
+        return cachedSerialized;
+    }
+
+    public boolean isNone() {
+        return value.isEmpty();
     }
 
     @FunctionalInterface
     interface CommitGuard {
-        boolean allows(String candidate);
+        boolean allows(InputChord candidate);
     }
-
-    private CommitGuard commitGuard;
 
     /** Rejects candidate chords before commit; installed by the owning ActionBind while attached. */
     void installCommitGuard(CommitGuard guard) {
         this.commitGuard = guard;
-    }
-
-    @Override protected String normalizeValue(String candidate) {
-        String canonical = canonical(candidate);
-        CommitGuard guard = commitGuard;
-        if (guard == null || guard.allows(canonical)) {
-            return canonical;
-        }
-        throw new IllegalArgumentException("Binding id owned by another bind: " + getName());
-    }
-
-    public boolean isNone() {
-        return "NONE".equalsIgnoreCase(value);
-    }
-
-    public InputChord chord() {
-        InputChord cached = cachedChord;
-        return cached != null ? cached : EMPTY_CHORD;
-    }
-
-    static String validOrNone(String def) {
-        try {
-            return canonical(def);
-        } catch (IllegalArgumentException e) {
-            return "NONE";
-        }
-    }
-
-    static String canonical(String candidate) {
-        String v = candidate == null ? "" : candidate.trim();
-        if (v.isEmpty() || v.equalsIgnoreCase("NONE")) return "NONE";
-        if (!InputKeyCatalog.isValidChord(v)) {
-            throw new IllegalArgumentException("Invalid key chord: " + v.toUpperCase(Locale.ROOT));
-        }
-        return InputKeyCatalog.serializeChord(InputKeyCatalog.parseChord(v).keys());
     }
 }

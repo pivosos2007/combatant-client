@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.visuals;
+import combatant.client.config.SettingId;
 import combatant.client.config.CommonSetting;
 import java.util.List;
 
@@ -69,6 +70,11 @@ import org.joml.Matrix4fc;
 @ModuleInfo(id = "chams", displayName = "Chams", category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.COSMETIC,
         description = "module.chams.description")
 public class Chams extends Module implements PostProcessManager.Owner {
+    private static final BooleanGroupValue.Member OPTION_GLASS = BooleanGroupValue.Member.of("glass", true);
+    private static final BooleanGroupValue.Member OPTION_GLOW = BooleanGroupValue.Member.of("glow", true);
+    private static final BooleanGroupValue.Member OPTION_ADDITIVE = BooleanGroupValue.Member.of("additive", false);
+    private static final BooleanGroupValue.Member OPTION_FLAME = BooleanGroupValue.Member.of("flame", true);
+    private static final BooleanGroupValue.Member OPTION_ITEMS_ONLY = BooleanGroupValue.Member.of("items_only", false);
     @Override
     public java.util.List<PostProcessPass> postProcessPasses() {
         return java.util.List.of(handsPass, ghostingPass);
@@ -134,224 +140,137 @@ public class Chams extends Module implements PostProcessManager.Owner {
     private static final String SETTING_FILL_GRADIENT_ANGLE = "fill_gradient_angle";
     private static final String SETTING_FILL_GRADIENT_SPAN = "fill_gradient_span";
     private final Minecraft mc = Minecraft.getInstance();
-    private final ModeValue mode =
-            modeSetting("handChamsMode", SETTING_MODE, "Smoke", "Smoke", "Metallic", "Glass", "Rift", "ClearGlass", "GlowOutline", "Flame", "Hologram");
+    @SettingId(SETTING_MODE) private final ModeValue mode =
+            new ModeValue("handChamsMode", "Smoke", "Smoke", "Metallic", "Glass", "Rift", "ClearGlass", "GlowOutline", "Flame", "Hologram");
 
-    private final BooleanValue hands =
-            bool("chamsHands", SETTING_HANDS, true);
+    @SettingId(SETTING_HANDS) private final BooleanValue hands =
+            new BooleanValue("chamsHands", true);
 
-    private final RGBAColorValue fillColor =
-            color("handChamsFillColor", SETTING_FILL, "#66FFFFFF");
-    @CommonSetting("render.color_mode") private final EnumValue<AnimatedRenderColors.Mode> fillColorMode = visibleWhen(
-            enumSetting("handChamsFillColorMode", SETTING_FILL_COLOR_MODE,
-                    AnimatedRenderColors.Mode.STATIC,
-                    AnimatedRenderColors.Mode.STATIC, AnimatedRenderColors.Mode.RAINBOW,
-                    AnimatedRenderColors.Mode.LIGHT_RAINBOW, AnimatedRenderColors.Mode.SKY,
-                    AnimatedRenderColors.Mode.FADE, AnimatedRenderColors.Mode.DOUBLE_COLOR,
-                    AnimatedRenderColors.Mode.ANALOGOUS, AnimatedRenderColors.Mode.THEME), this::hasColorFill);
-    @CommonSetting("render.color_speed") private final NumberValue<Integer> fillColorSpeed = visibleWhen(
-            num("handChamsFillColorSpeed", SETTING_FILL_COLOR_SPEED, 18, 2, 54),
-            () -> hasColorFill() && AnimatedRenderColors.animated(fillColorMode.get()));
-    @CommonSetting("render.secondary_color") private final RGBAColorValue fillColor2 = visibleWhen(
-            color("handChamsFillColor2", SETTING_FILL_COLOR_2, "#669CF4FF"),
-            () -> hasColorFill() && AnimatedRenderColors.usesSecondary(fillColorMode.get()));
-    @CommonSetting("gradient_angle") private final NumberValue<Float> fillGradientAngle = visibleWhen(
-            num("handChamsFillGradientAngle", SETTING_FILL_GRADIENT_ANGLE, 90.0f, 0.0f, 360.0f),
-            () -> hasColorFill() && fillColorMode.get() != AnimatedRenderColors.Mode.STATIC
+    @SettingId(SETTING_FILL) private final RGBAColorValue fillColor =
+            new RGBAColorValue("handChamsFillColor", "#66FFFFFF");
+    @CommonSetting("render.color_mode") @SettingId(SETTING_FILL_COLOR_MODE) private final EnumValue<AnimatedRenderColors.Mode> fillColorMode = new EnumValue<>("handChamsFillColorMode", AnimatedRenderColors.Mode.STATIC, AnimatedRenderColors.Mode.STATIC, AnimatedRenderColors.Mode.RAINBOW, AnimatedRenderColors.Mode.LIGHT_RAINBOW, AnimatedRenderColors.Mode.SKY, AnimatedRenderColors.Mode.FADE, AnimatedRenderColors.Mode.DOUBLE_COLOR, AnimatedRenderColors.Mode.ANALOGOUS, AnimatedRenderColors.Mode.THEME).visibleWhen(this::hasColorFill);
+    @CommonSetting("render.color_speed") @SettingId(SETTING_FILL_COLOR_SPEED) private final NumberValue<Integer> fillColorSpeed = new NumberValue<Integer>("handChamsFillColorSpeed", 18, 2, 54).visibleWhen(() -> hasColorFill() && AnimatedRenderColors.animated(fillColorMode.get()));
+    @CommonSetting("render.secondary_color") @SettingId(SETTING_FILL_COLOR_2) private final RGBAColorValue fillColor2 = new RGBAColorValue("handChamsFillColor2", "#669CF4FF").visibleWhen(() -> hasColorFill() && AnimatedRenderColors.usesSecondary(fillColorMode.get()));
+    @CommonSetting("gradient_angle") @SettingId(SETTING_FILL_GRADIENT_ANGLE) private final NumberValue<Float> fillGradientAngle = new NumberValue<Float>("handChamsFillGradientAngle", 90.0f, 0.0f, 360.0f).visibleWhen(() -> hasColorFill() && fillColorMode.get() != AnimatedRenderColors.Mode.STATIC
                     && fillColorMode.get() != AnimatedRenderColors.Mode.THEME);
-    @CommonSetting("gradient_span") private final NumberValue<Float> fillGradientSpan = visibleWhen(
-            num("handChamsFillGradientSpan", SETTING_FILL_GRADIENT_SPAN, 1.0f, 0.25f, 4.0f),
-            () -> hasColorFill() && fillColorMode.get() != AnimatedRenderColors.Mode.STATIC
+    @CommonSetting("gradient_span") @SettingId(SETTING_FILL_GRADIENT_SPAN) private final NumberValue<Float> fillGradientSpan = new NumberValue<Float>("handChamsFillGradientSpan", 1.0f, 0.25f, 4.0f).visibleWhen(() -> hasColorFill() && fillColorMode.get() != AnimatedRenderColors.Mode.STATIC
                     && fillColorMode.get() != AnimatedRenderColors.Mode.THEME);
 
-    private final ModeValue visualColorSource =
-            visibleWhen(modeSetting("handChamsVisualColorSource", SETTING_VISUAL_COLOR_SOURCE, "Custom", "Custom", "Theme"), () -> hasSurfaceEffects() || isProjectionMode());
-    private final RGBColorValue metallicBase =
-            visibleWhen(colorNoAlpha("handChamsMetallicBase", SETTING_METALLIC_BASE, "#B0B4BA"), this::isCustomMetallicVisualColor);
-    private final RGBColorValue metallicHighlight =
-            visibleWhen(colorNoAlpha("handChamsMetallicHighlight", SETTING_METALLIC_HIGHLIGHT, "#FFFFFF"), this::isCustomMetallicVisualColor);
-    private final ModeValue effectColorSource =
-            visibleWhen(modeSetting("handChamsEffectColorSource", SETTING_EFFECT_COLOR_SOURCE, "Theme", "Material", "Theme", "Custom"), this::hasSurfaceEffects);
-    private final RGBColorValue glowColor =
-            visibleWhen(colorNoAlpha("handChamsGlowColor", SETTING_GLOW_COLOR, "#87DFFF"), this::isCustomEffectColor);
-    private final RGBColorValue shadowColor =
-            visibleWhen(colorNoAlpha("handChamsShadowColor", SETTING_SHADOW_COLOR, "#10131A"), this::isCustomEffectColor);
-    private final BooleanValue glow =
-            visibleWhen(bool("handChamsGlow", SETTING_GLOW, true), this::hasSurfaceEffects);
-    private final NumberValue<Float> glowAlpha =
-            visibleWhen(num("handChamsGlowAlpha", SETTING_GLOW_ALPHA, 0.72f, 0.0f, 1.0f), this::isGlowVisible);
-    private final NumberValue<Float> glowStrength =
-            visibleWhen(num("handChamsGlowStrength", SETTING_GLOW_STRENGTH, 1.15f, 0.0f, 6.0f), this::isGlowVisible);
-    private final BooleanValue shadow =
-            visibleWhen(bool("handChamsShadow", SETTING_SHADOW, true), this::hasSurfaceEffects);
-    private final NumberValue<Float> shadowAlpha =
-            visibleWhen(num("handChamsShadowAlpha", SETTING_SHADOW_ALPHA, 0.48f, 0.0f, 1.0f), this::isShadowVisible);
-    private final NumberValue<Float> shadowStrength =
-            visibleWhen(num("handChamsShadowStrength", SETTING_SHADOW_STRENGTH, 1.0f, 0.0f, 4.0f), this::isShadowVisible);
-    private final NumberValue<Float> edgeWidth =
-            visibleWhen(num("handChamsEdgeWidth", SETTING_EDGE_WIDTH, 10.0f, 0.0f, 36.0f), this::isEdgeMaterialMode);
-    private final NumberValue<Integer> quality =
-            visibleWhen(num("handChamsQuality", SETTING_QUALITY, 2, 1, 4), this::isHandEffectMode);
-    private final NumberValue<Integer> smokeOctaves =
-            visibleWhen(num("handChamsSmokeOctaves", SETTING_SMOKE_OCTAVES, 4, 1, 6), this::isSmokeMode);
-    private final NumberValue<Float> smokeSpeed =
-            visibleWhen(num("chamsSmokeSpeed", SETTING_SMOKE_SPEED, 0.72f, 0.0f, 3.0f), this::isSmokeMode);
-    private final NumberValue<Float> smokeScale =
-            visibleWhen(num("handChamsSmokeScale", SETTING_SMOKE_SCALE, 4.4f, 1.0f, 12.0f), this::isSmokeMode);
-    private final NumberValue<Float> smokeContrast =
-            visibleWhen(num("handChamsSmokeContrast", SETTING_SMOKE_CONTRAST, 1.12f, 0.35f, 2.4f), this::isSmokeMode);
-    private final NumberValue<Float> smokeSwirl =
-            visibleWhen(num("handChamsSmokeSwirl", SETTING_SMOKE_SWIRL, 0.85f, 0.0f, 2.5f), this::isSmokeMode);
-    private final NumberValue<Float> smokeDensity =
-            visibleWhen(num("handChamsSmokeDensity", SETTING_SMOKE_DENSITY, 1.0f, 0.2f, 2.5f), this::isSmokeMode);
-    private final NumberValue<Float> metallicIntensity =
-            visibleWhen(num("handChamsMetallicIntensity", SETTING_METALLIC_INTENSITY, 1.35f, 0.0f, 5.0f), this::isMetallicMode);
-    private final NumberValue<Float> metallicSharpness =
-            visibleWhen(num("handChamsMetallicSharpness", SETTING_METALLIC_SHARPNESS, 2.2f, 0.35f, 10.0f), this::isMetallicMode);
-    private final NumberValue<Float> metallicEdge =
-            visibleWhen(num("handChamsMetallicEdge", SETTING_METALLIC_EDGE, 1.25f, 0.0f, 4.0f), this::isMetallicMode);
-    private final NumberValue<Float> metallicSweepSpeed =
-            visibleWhen(num("handChamsMetallicSweepSpeed", SETTING_METALLIC_SWEEP_SPEED, 1.15f, 0.0f, 5.0f), this::isMetallicMode);
-    private final NumberValue<Float> metallicSweepScale =
-            visibleWhen(num("handChamsMetallicSweepScale", SETTING_METALLIC_SWEEP_SCALE, 10.0f, 1.0f, 36.0f), this::isMetallicMode);
-    private final NumberValue<Float> metallicBrushedLines =
-            visibleWhen(num("handChamsMetallicBrushedLines", SETTING_METALLIC_BRUSHED_LINES, 0.55f, 0.0f, 1.0f), this::isMetallicMode);
-    private final NumberValue<Float> metallicFlakes =
-            visibleWhen(num("handChamsMetallicFlakes", SETTING_METALLIC_FLAKES, 0.25f, 0.0f, 1.0f), this::isMetallicMode);
-    private final NumberValue<Float> metallicPrism =
-            visibleWhen(num("handChamsMetallicPrism", SETTING_METALLIC_PRISM, 0.18f, 0.0f, 1.0f), this::isMetallicMode);
-    private final ModeValue outlineColorSource = visibleWhen(modeSetting("handChamsOutlineColorSource", "outline_color_source", "Theme", "Theme", "Palette"), this::hasOutlineEffect);
-    private final BooleanGroupValue outlineEffects = visibleWhen(group("handChamsOutlineEffects", "outline_effects", List.of(BooleanGroupValue.Member.of("glass", true), BooleanGroupValue.Member.of("glow", true), BooleanGroupValue.Member.of("additive", false))), this::isGlowOutlineMode);
-    private final ModeValue outlineMode = visibleWhen(modeSetting("handChamsOutlineMode", "outline_mode", "Glow", "Glow", "Outline", "Both"), this::hasOutlineEffect);
-    private final NumberValue<Float> outlineRadius = visibleWhen(num("handChamsOutlineRadius", "outline_radius", 6.0f, 1.0f, 12.0f), this::hasOutlineGlow);
-    private final NumberValue<Float> outlineStrength = visibleWhen(num("handChamsOutlineStrength", "outline_strength", 1.8f, 0.1f, 3.0f), this::hasOutlineGlow);
-    private final NumberValue<Float> outlineWidth = visibleWhen(num("handChamsOutlineWidth", "outline_width", 0.3f, 0.1f, 0.5f),
-            () -> hasOutlineEffect() && !"Glow".equals(outlineMode.get()));
-    private final BooleanGroupValue flameEffects = visibleWhen(group("handChamsFlameEffects", "flame_effects", List.of(BooleanGroupValue.Member.of("glass", true), BooleanGroupValue.Member.of("flame", true), BooleanGroupValue.Member.of("items_only", false))), this::isFlameMode);
-    private final ModeValue flameColorSource = visibleWhen(modeSetting("handChamsFlameColorSource", "flame_color_source", "Rarity", "Rarity", "Palette"), this::hasFlameEffect);
-    private final NumberValue<Float> flameStrength = visibleWhen(num("handChamsFlameStrength", "flame_strength", 0.85f, 0.0f, 2.0f), this::hasFlameEffect);
-    private final NumberValue<Float> flameRise = visibleWhen(num("handChamsFlameRise", "flame_rise", 0.0f, 0.0f, 2.0f), this::hasFlameEffect);
-    private final NumberValue<Float> flameWobble = visibleWhen(num("handChamsFlameWobble", "flame_wobble", 0.65f, 0.0f, 2.0f), this::hasFlameEffect);
-    private final NumberValue<Float> flameLength = visibleWhen(num("handChamsFlameLength", "flame_length", 0.95f, 0.1f, 2.5f), this::hasFlameEffect);
-    private final NumberValue<Float> flameBrightness = visibleWhen(num("handChamsFlameBrightness", "flame_brightness", 0.9f, 0.0f, 2.0f), this::hasFlameEffect);
-    private final NumberValue<Float> hologramOpacity = visibleWhen(num("handChamsHologramOpacity", "hologram_opacity", 1.0f, 0.0f, 1.0f), this::isHologramMode);
-    private final NumberValue<Float> hologramTransparency = visibleWhen(num("handChamsHologramTransparency", "hologram_transparency", 0.0f, 0.0f, 1.0f), this::isHologramMode);
-    private final NumberValue<Float> hologramScanlines = visibleWhen(num("handChamsHologramScanlines", "hologram_scanlines", 4.0f, 0.0f, 4.0f), this::isHologramMode);
-    private final NumberValue<Float> hologramScanSpeed = visibleWhen(num("handChamsHologramScanSpeed", "hologram_scan_speed", 4.0f, 0.0f, 4.0f),
-            () -> isHologramMode() && hologramScanlines.get() > 0.0f);
-    private final NumberValue<Float> hologramGlitch = visibleWhen(num("handChamsHologramGlitch", "hologram_glitch", 0.52f, 0.0f, 1.0f), this::isHologramMode);
-    private final NumberValue<Float> hologramFlicker = visibleWhen(num("handChamsHologramFlicker", "hologram_flicker", 0.2f, 0.0f, 1.0f), this::isHologramMode);
-    private final NumberValue<Float> clearGlassSaturation = visibleWhen(
-            num("handChamsClearGlassSaturation", "clear_glass_saturation", 1.45f, 0.0f, 3.0f), this::usesProjectionGlass);
-    private final NumberValue<Float> clearGlassBrightness = visibleWhen(
-            num("handChamsClearGlassBrightness", "clear_glass_brightness", 0.78f, 0.0f, 1.0f), this::usesProjectionGlass);
-    private final NumberValue<Float> clearGlassDistortion = visibleWhen(
-            num("handChamsClearGlassDistortion", "clear_glass_distortion", 1.2f, 0.0f, 5.0f), this::usesProjectionGlass);
-    private final ModeValue clearGlassTintSource = visibleWhen(modeSetting("handChamsClearGlassTintSource", "clear_glass_tint_source",
-            "Theme", "Theme", "Palette"), this::usesProjectionGlass);
-    private final NumberValue<Float> clearGlassTint = visibleWhen(
-            num("handChamsClearGlassTint", "clear_glass_tint", 0.22f, 0.0f, 1.0f), this::usesProjectionGlass);
-    private final NumberValue<Float> clearGlassBlur = visibleWhen(
-            num("handChamsClearGlassBlur", "clear_glass_blur", 8.0f, 0.0f, 24.0f), this::usesProjectionGlass);
-    private final NumberValue<Float> riftDistortion =
-            visibleWhen(num("handChamsRiftDistortion", SETTING_RIFT_DISTORTION, 9.0f, 0.0f, 24.0f), this::isRiftMode);
-    private final NumberValue<Float> riftFieldWidth =
-            visibleWhen(num("handChamsRiftFieldWidth", SETTING_RIFT_FIELD_WIDTH, 30.0f, 6.0f, 72.0f), this::isRiftMode);
-    private final NumberValue<Float> riftFlowSpeed =
-            visibleWhen(num("handChamsRiftFlowSpeed", SETTING_RIFT_FLOW_SPEED, 0.78f, 0.0f, 3.0f), this::isRiftMode);
-    private final NumberValue<Float> riftCaustics =
-            visibleWhen(num("handChamsRiftCaustics", SETTING_RIFT_CAUSTICS, 1.15f, 0.0f, 3.0f), this::isRiftMode);
+    @SettingId(SETTING_VISUAL_COLOR_SOURCE) private final ModeValue visualColorSource =
+            new ModeValue("handChamsVisualColorSource", "Custom", "Custom", "Theme").visibleWhen(() -> hasSurfaceEffects() || isProjectionMode());
+    @SettingId(SETTING_METALLIC_BASE) private final RGBColorValue metallicBase =
+            new RGBColorValue("handChamsMetallicBase", "#B0B4BA").visibleWhen(this::isCustomMetallicVisualColor);
+    @SettingId(SETTING_METALLIC_HIGHLIGHT) private final RGBColorValue metallicHighlight =
+            new RGBColorValue("handChamsMetallicHighlight", "#FFFFFF").visibleWhen(this::isCustomMetallicVisualColor);
+    @SettingId(SETTING_EFFECT_COLOR_SOURCE) private final ModeValue effectColorSource =
+            new ModeValue("handChamsEffectColorSource", "Theme", "Material", "Theme", "Custom").visibleWhen(this::hasSurfaceEffects);
+    @SettingId(SETTING_GLOW_COLOR) private final RGBColorValue glowColor =
+            new RGBColorValue("handChamsGlowColor", "#87DFFF").visibleWhen(this::isCustomEffectColor);
+    @SettingId(SETTING_SHADOW_COLOR) private final RGBColorValue shadowColor =
+            new RGBColorValue("handChamsShadowColor", "#10131A").visibleWhen(this::isCustomEffectColor);
+    @SettingId(SETTING_GLOW) private final BooleanValue glow =
+            new BooleanValue("handChamsGlow", true).visibleWhen(this::hasSurfaceEffects);
+    @SettingId(SETTING_GLOW_ALPHA) private final NumberValue<Float> glowAlpha =
+            new NumberValue<Float>("handChamsGlowAlpha", 0.72f, 0.0f, 1.0f).visibleWhen(this::isGlowVisible);
+    @SettingId(SETTING_GLOW_STRENGTH) private final NumberValue<Float> glowStrength =
+            new NumberValue<Float>("handChamsGlowStrength", 1.15f, 0.0f, 6.0f).visibleWhen(this::isGlowVisible);
+    @SettingId(SETTING_SHADOW) private final BooleanValue shadow =
+            new BooleanValue("handChamsShadow", true).visibleWhen(this::hasSurfaceEffects);
+    @SettingId(SETTING_SHADOW_ALPHA) private final NumberValue<Float> shadowAlpha =
+            new NumberValue<Float>("handChamsShadowAlpha", 0.48f, 0.0f, 1.0f).visibleWhen(this::isShadowVisible);
+    @SettingId(SETTING_SHADOW_STRENGTH) private final NumberValue<Float> shadowStrength =
+            new NumberValue<Float>("handChamsShadowStrength", 1.0f, 0.0f, 4.0f).visibleWhen(this::isShadowVisible);
+    @SettingId(SETTING_EDGE_WIDTH) private final NumberValue<Float> edgeWidth =
+            new NumberValue<Float>("handChamsEdgeWidth", 10.0f, 0.0f, 36.0f).visibleWhen(this::isEdgeMaterialMode);
+    @SettingId(SETTING_QUALITY) private final NumberValue<Integer> quality =
+            new NumberValue<Integer>("handChamsQuality", 2, 1, 4).visibleWhen(this::isHandEffectMode);
+    @SettingId(SETTING_SMOKE_OCTAVES) private final NumberValue<Integer> smokeOctaves =
+            new NumberValue<Integer>("handChamsSmokeOctaves", 4, 1, 6).visibleWhen(this::isSmokeMode);
+    @SettingId(SETTING_SMOKE_SPEED) private final NumberValue<Float> smokeSpeed =
+            new NumberValue<Float>("chamsSmokeSpeed", 0.72f, 0.0f, 3.0f).visibleWhen(this::isSmokeMode);
+    @SettingId(SETTING_SMOKE_SCALE) private final NumberValue<Float> smokeScale =
+            new NumberValue<Float>("handChamsSmokeScale", 4.4f, 1.0f, 12.0f).visibleWhen(this::isSmokeMode);
+    @SettingId(SETTING_SMOKE_CONTRAST) private final NumberValue<Float> smokeContrast =
+            new NumberValue<Float>("handChamsSmokeContrast", 1.12f, 0.35f, 2.4f).visibleWhen(this::isSmokeMode);
+    @SettingId(SETTING_SMOKE_SWIRL) private final NumberValue<Float> smokeSwirl =
+            new NumberValue<Float>("handChamsSmokeSwirl", 0.85f, 0.0f, 2.5f).visibleWhen(this::isSmokeMode);
+    @SettingId(SETTING_SMOKE_DENSITY) private final NumberValue<Float> smokeDensity =
+            new NumberValue<Float>("handChamsSmokeDensity", 1.0f, 0.2f, 2.5f).visibleWhen(this::isSmokeMode);
+    @SettingId(SETTING_METALLIC_INTENSITY) private final NumberValue<Float> metallicIntensity =
+            new NumberValue<Float>("handChamsMetallicIntensity", 1.35f, 0.0f, 5.0f).visibleWhen(this::isMetallicMode);
+    @SettingId(SETTING_METALLIC_SHARPNESS) private final NumberValue<Float> metallicSharpness =
+            new NumberValue<Float>("handChamsMetallicSharpness", 2.2f, 0.35f, 10.0f).visibleWhen(this::isMetallicMode);
+    @SettingId(SETTING_METALLIC_EDGE) private final NumberValue<Float> metallicEdge =
+            new NumberValue<Float>("handChamsMetallicEdge", 1.25f, 0.0f, 4.0f).visibleWhen(this::isMetallicMode);
+    @SettingId(SETTING_METALLIC_SWEEP_SPEED) private final NumberValue<Float> metallicSweepSpeed =
+            new NumberValue<Float>("handChamsMetallicSweepSpeed", 1.15f, 0.0f, 5.0f).visibleWhen(this::isMetallicMode);
+    @SettingId(SETTING_METALLIC_SWEEP_SCALE) private final NumberValue<Float> metallicSweepScale =
+            new NumberValue<Float>("handChamsMetallicSweepScale", 10.0f, 1.0f, 36.0f).visibleWhen(this::isMetallicMode);
+    @SettingId(SETTING_METALLIC_BRUSHED_LINES) private final NumberValue<Float> metallicBrushedLines =
+            new NumberValue<Float>("handChamsMetallicBrushedLines", 0.55f, 0.0f, 1.0f).visibleWhen(this::isMetallicMode);
+    @SettingId(SETTING_METALLIC_FLAKES) private final NumberValue<Float> metallicFlakes =
+            new NumberValue<Float>("handChamsMetallicFlakes", 0.25f, 0.0f, 1.0f).visibleWhen(this::isMetallicMode);
+    @SettingId(SETTING_METALLIC_PRISM) private final NumberValue<Float> metallicPrism =
+            new NumberValue<Float>("handChamsMetallicPrism", 0.18f, 0.0f, 1.0f).visibleWhen(this::isMetallicMode);
+    @SettingId("outline_color_source") private final ModeValue outlineColorSource = new ModeValue("handChamsOutlineColorSource", "Theme", "Theme", "Palette").visibleWhen(this::hasOutlineEffect);
+    @SettingId("outline_effects") private final BooleanGroupValue outlineEffects = new BooleanGroupValue("handChamsOutlineEffects", List.of(OPTION_GLASS, OPTION_GLOW, OPTION_ADDITIVE)).visibleWhen(this::isGlowOutlineMode);
+    @SettingId("outline_mode") private final ModeValue outlineMode = new ModeValue("handChamsOutlineMode", "Glow", "Glow", "Outline", "Both").visibleWhen(this::hasOutlineEffect);
+    @SettingId("outline_radius") private final NumberValue<Float> outlineRadius = new NumberValue<Float>("handChamsOutlineRadius", 6.0f, 1.0f, 12.0f).visibleWhen(this::hasOutlineGlow);
+    @SettingId("outline_strength") private final NumberValue<Float> outlineStrength = new NumberValue<Float>("handChamsOutlineStrength", 1.8f, 0.1f, 3.0f).visibleWhen(this::hasOutlineGlow);
+    @SettingId("outline_width") private final NumberValue<Float> outlineWidth = new NumberValue<Float>("handChamsOutlineWidth", 0.3f, 0.1f, 0.5f).visibleWhen(() -> hasOutlineEffect() && !"Glow".equals(outlineMode.get()));
+    @SettingId("flame_effects") private final BooleanGroupValue flameEffects = new BooleanGroupValue("handChamsFlameEffects", List.of(OPTION_GLASS, OPTION_FLAME, OPTION_ITEMS_ONLY)).visibleWhen(this::isFlameMode);
+    @SettingId("flame_color_source") private final ModeValue flameColorSource = new ModeValue("handChamsFlameColorSource", "Rarity", "Rarity", "Palette").visibleWhen(this::hasFlameEffect);
+    @SettingId("flame_strength") private final NumberValue<Float> flameStrength = new NumberValue<Float>("handChamsFlameStrength", 0.85f, 0.0f, 2.0f).visibleWhen(this::hasFlameEffect);
+    @SettingId("flame_rise") private final NumberValue<Float> flameRise = new NumberValue<Float>("handChamsFlameRise", 0.0f, 0.0f, 2.0f).visibleWhen(this::hasFlameEffect);
+    @SettingId("flame_wobble") private final NumberValue<Float> flameWobble = new NumberValue<Float>("handChamsFlameWobble", 0.65f, 0.0f, 2.0f).visibleWhen(this::hasFlameEffect);
+    @SettingId("flame_length") private final NumberValue<Float> flameLength = new NumberValue<Float>("handChamsFlameLength", 0.95f, 0.1f, 2.5f).visibleWhen(this::hasFlameEffect);
+    @SettingId("flame_brightness") private final NumberValue<Float> flameBrightness = new NumberValue<Float>("handChamsFlameBrightness", 0.9f, 0.0f, 2.0f).visibleWhen(this::hasFlameEffect);
+    @SettingId("hologram_opacity") private final NumberValue<Float> hologramOpacity = new NumberValue<Float>("handChamsHologramOpacity", 1.0f, 0.0f, 1.0f).visibleWhen(this::isHologramMode);
+    @SettingId("hologram_transparency") private final NumberValue<Float> hologramTransparency = new NumberValue<Float>("handChamsHologramTransparency", 0.0f, 0.0f, 1.0f).visibleWhen(this::isHologramMode);
+    @SettingId("hologram_scanlines") private final NumberValue<Float> hologramScanlines = new NumberValue<Float>("handChamsHologramScanlines", 4.0f, 0.0f, 4.0f).visibleWhen(this::isHologramMode);
+    @SettingId("hologram_scan_speed") private final NumberValue<Float> hologramScanSpeed = new NumberValue<Float>("handChamsHologramScanSpeed", 4.0f, 0.0f, 4.0f).visibleWhen(() -> isHologramMode() && hologramScanlines.get() > 0.0f);
+    @SettingId("hologram_glitch") private final NumberValue<Float> hologramGlitch = new NumberValue<Float>("handChamsHologramGlitch", 0.52f, 0.0f, 1.0f).visibleWhen(this::isHologramMode);
+    @SettingId("hologram_flicker") private final NumberValue<Float> hologramFlicker = new NumberValue<Float>("handChamsHologramFlicker", 0.2f, 0.0f, 1.0f).visibleWhen(this::isHologramMode);
+    @SettingId("clear_glass_saturation") private final NumberValue<Float> clearGlassSaturation = new NumberValue<Float>("handChamsClearGlassSaturation", 1.45f, 0.0f, 3.0f).visibleWhen(this::usesProjectionGlass);
+    @SettingId("clear_glass_brightness") private final NumberValue<Float> clearGlassBrightness = new NumberValue<Float>("handChamsClearGlassBrightness", 0.78f, 0.0f, 1.0f).visibleWhen(this::usesProjectionGlass);
+    @SettingId("clear_glass_distortion") private final NumberValue<Float> clearGlassDistortion = new NumberValue<Float>("handChamsClearGlassDistortion", 1.2f, 0.0f, 5.0f).visibleWhen(this::usesProjectionGlass);
+    @SettingId("clear_glass_tint_source") private final ModeValue clearGlassTintSource = new ModeValue("handChamsClearGlassTintSource", "Theme", "Theme", "Palette").visibleWhen(this::usesProjectionGlass);
+    @SettingId("clear_glass_tint") private final NumberValue<Float> clearGlassTint = new NumberValue<Float>("handChamsClearGlassTint", 0.22f, 0.0f, 1.0f).visibleWhen(this::usesProjectionGlass);
+    @SettingId("clear_glass_blur") private final NumberValue<Float> clearGlassBlur = new NumberValue<Float>("handChamsClearGlassBlur", 8.0f, 0.0f, 24.0f).visibleWhen(this::usesProjectionGlass);
+    @SettingId(SETTING_RIFT_DISTORTION) private final NumberValue<Float> riftDistortion =
+            new NumberValue<Float>("handChamsRiftDistortion", 9.0f, 0.0f, 24.0f).visibleWhen(this::isRiftMode);
+    @SettingId(SETTING_RIFT_FIELD_WIDTH) private final NumberValue<Float> riftFieldWidth =
+            new NumberValue<Float>("handChamsRiftFieldWidth", 30.0f, 6.0f, 72.0f).visibleWhen(this::isRiftMode);
+    @SettingId(SETTING_RIFT_FLOW_SPEED) private final NumberValue<Float> riftFlowSpeed =
+            new NumberValue<Float>("handChamsRiftFlowSpeed", 0.78f, 0.0f, 3.0f).visibleWhen(this::isRiftMode);
+    @SettingId(SETTING_RIFT_CAUSTICS) private final NumberValue<Float> riftCaustics =
+            new NumberValue<Float>("handChamsRiftCaustics", 1.15f, 0.0f, 3.0f).visibleWhen(this::isRiftMode);
 
-    private final BooleanValue ghosting =
-            bool("handChamsGhosting", SETTING_GHOSTING, false);
-    @CommonSetting("render.color_mode") private final EnumValue<AnimatedRenderColors.Mode> ghostingColorMode = visibleWhen(
-            enumSetting(
-                    "handChamsGhostingColorMode",
-                    "ghosting_color_mode",
-                    AnimatedRenderColors.Mode.STATIC,
-                    AnimatedRenderColors.Mode.STATIC,
-                    AnimatedRenderColors.Mode.RAINBOW,
-                    AnimatedRenderColors.Mode.LIGHT_RAINBOW,
-                    AnimatedRenderColors.Mode.SKY,
-                    AnimatedRenderColors.Mode.FADE,
-                    AnimatedRenderColors.Mode.DOUBLE_COLOR,
-                    AnimatedRenderColors.Mode.ANALOGOUS,
-                    AnimatedRenderColors.Mode.THEME
-            ),
-            this::isGhostingVisible
-    );
-    @CommonSetting("render.color_speed") private final NumberValue<Integer> ghostingColorSpeed = visibleWhen(
-            num("handChamsGhostingColorSpeed", "ghosting_color_speed", 18, 2, 54),
-            () -> isGhostingVisible() && AnimatedRenderColors.animated(ghostingColorMode.get())
-    );
-    @CommonSetting("render.primary_color") private final RGBAColorValue ghostingColor = visibleWhen(
-            color("handChamsGhostingColor", "ghosting_color", "#B05CFFE6"),
-            this::isGhostingVisible
-    );
-    @CommonSetting("render.secondary_color") private final RGBAColorValue ghostingColor2 = visibleWhen(
-            color("handChamsGhostingColor2", "ghosting_color_2", "#A04D8CFF"),
-            () -> isGhostingVisible() && AnimatedRenderColors.usesSecondary(ghostingColorMode.get())
-    );
-    @CommonSetting("gradient_angle") private final NumberValue<Float> ghostingGradientAngle = visibleWhen(
-            num("handChamsGhostingGradientAngle", SETTING_GHOSTING_GRADIENT_ANGLE, 90.0f, 0.0f, 360.0f),
-            () -> isGhostingVisible() && ghostingColorMode.get() != AnimatedRenderColors.Mode.STATIC
+    @SettingId(SETTING_GHOSTING) private final BooleanValue ghosting =
+            new BooleanValue("handChamsGhosting", false);
+    @CommonSetting("render.color_mode") @SettingId("ghosting_color_mode") private final EnumValue<AnimatedRenderColors.Mode> ghostingColorMode = new EnumValue<>("handChamsGhostingColorMode", AnimatedRenderColors.Mode.STATIC, AnimatedRenderColors.Mode.STATIC, AnimatedRenderColors.Mode.RAINBOW, AnimatedRenderColors.Mode.LIGHT_RAINBOW, AnimatedRenderColors.Mode.SKY, AnimatedRenderColors.Mode.FADE, AnimatedRenderColors.Mode.DOUBLE_COLOR, AnimatedRenderColors.Mode.ANALOGOUS, AnimatedRenderColors.Mode.THEME).visibleWhen(this::isGhostingVisible);
+    @CommonSetting("render.color_speed") @SettingId("ghosting_color_speed") private final NumberValue<Integer> ghostingColorSpeed = new NumberValue<Integer>("handChamsGhostingColorSpeed", 18, 2, 54).visibleWhen(() -> isGhostingVisible() && AnimatedRenderColors.animated(ghostingColorMode.get()));
+    @CommonSetting("render.primary_color") @SettingId("ghosting_color") private final RGBAColorValue ghostingColor = new RGBAColorValue("handChamsGhostingColor", "#B05CFFE6").visibleWhen(this::isGhostingVisible);
+    @CommonSetting("render.secondary_color") @SettingId("ghosting_color_2") private final RGBAColorValue ghostingColor2 = new RGBAColorValue("handChamsGhostingColor2", "#A04D8CFF").visibleWhen(() -> isGhostingVisible() && AnimatedRenderColors.usesSecondary(ghostingColorMode.get()));
+    @CommonSetting("gradient_angle") @SettingId(SETTING_GHOSTING_GRADIENT_ANGLE) private final NumberValue<Float> ghostingGradientAngle = new NumberValue<Float>("handChamsGhostingGradientAngle", 90.0f, 0.0f, 360.0f).visibleWhen(() -> isGhostingVisible() && ghostingColorMode.get() != AnimatedRenderColors.Mode.STATIC
                     && ghostingColorMode.get() != AnimatedRenderColors.Mode.THEME);
-    @CommonSetting("gradient_span") private final NumberValue<Float> ghostingGradientSpan = visibleWhen(
-            num("handChamsGhostingGradientSpan", SETTING_GHOSTING_GRADIENT_SPAN, 1.0f, 0.25f, 4.0f),
-            () -> isGhostingVisible() && ghostingColorMode.get() != AnimatedRenderColors.Mode.STATIC
+    @CommonSetting("gradient_span") @SettingId(SETTING_GHOSTING_GRADIENT_SPAN) private final NumberValue<Float> ghostingGradientSpan = new NumberValue<Float>("handChamsGhostingGradientSpan", 1.0f, 0.25f, 4.0f).visibleWhen(() -> isGhostingVisible() && ghostingColorMode.get() != AnimatedRenderColors.Mode.STATIC
                     && ghostingColorMode.get() != AnimatedRenderColors.Mode.THEME);
-    private final NumberValue<Float> ghostingStrength = visibleWhen(
-            num("handChamsGhostingStrength", SETTING_GHOSTING_STRENGTH, 1.0f, 0.0f, 3.0f),
-            this::isGhostingVisible
-    );
-    private final NumberValue<Float> ghostingDuration = visibleWhen(
-            num("handChamsGhostingDuration", SETTING_GHOSTING_DURATION, 0.28f, 0.05f, 1.25f),
-            this::isGhostingVisible
-    );
-    private final NumberValue<Float> ghostingBlur = visibleWhen(
-            num("handChamsGhostingBlur", SETTING_GHOSTING_BLUR, 3.0f, 0.0f, 12.0f),
-            this::isGhostingVisible
-    );
-    private final ModeValue ghostingQuality = visibleWhen(
-            modeSetting("handChamsGhostingQuality", SETTING_GHOSTING_QUALITY, "Balanced",
-                    "Performance", "Balanced", "High", "Ultra"),
-            this::isGhostingVisible
-    );
-    private final NumberValue<Integer> ghostingOctaves = visibleWhen(
-            num("handChamsGhostingOctaves", SETTING_GHOSTING_OCTAVES, 3, 1, 6),
-            this::isGhostingVisible
-    );
-    private final NumberValue<Float> ghostingSpeed = visibleWhen(
-            num("handChamsGhostingSpeed", SETTING_GHOSTING_SPEED, 0.65f, 0.0f, 3.0f),
-            this::isGhostingVisible
-    );
-    private final NumberValue<Float> ghostingScale = visibleWhen(
-            num("handChamsGhostingScale", SETTING_GHOSTING_SCALE, 3.4f, 0.5f, 12.0f),
-            this::isGhostingVisible
-    );
-    private final NumberValue<Float> ghostingContrast = visibleWhen(
-            num("handChamsGhostingContrast", SETTING_GHOSTING_CONTRAST, 1.1f, 0.35f, 2.4f),
-            this::isGhostingVisible
-    );
-    private final NumberValue<Float> ghostingSwirl = visibleWhen(
-            num("handChamsGhostingSwirl", SETTING_GHOSTING_SWIRL, 0.8f, 0.0f, 3.0f),
-            this::isGhostingVisible
-    );
-    private final NumberValue<Float> ghostingDensity = visibleWhen(
-            num("handChamsGhostingDensity", SETTING_GHOSTING_DENSITY, 1.0f, 0.2f, 2.5f),
-            this::isGhostingVisible
-    );
+    @SettingId(SETTING_GHOSTING_STRENGTH) private final NumberValue<Float> ghostingStrength = new NumberValue<Float>("handChamsGhostingStrength", 1.0f, 0.0f, 3.0f).visibleWhen(this::isGhostingVisible);
+    @SettingId(SETTING_GHOSTING_DURATION) private final NumberValue<Float> ghostingDuration = new NumberValue<Float>("handChamsGhostingDuration", 0.28f, 0.05f, 1.25f).visibleWhen(this::isGhostingVisible);
+    @SettingId(SETTING_GHOSTING_BLUR) private final NumberValue<Float> ghostingBlur = new NumberValue<Float>("handChamsGhostingBlur", 3.0f, 0.0f, 12.0f).visibleWhen(this::isGhostingVisible);
+    @SettingId(SETTING_GHOSTING_QUALITY) private final ModeValue ghostingQuality = new ModeValue("handChamsGhostingQuality", "Balanced", "Performance", "Balanced", "High", "Ultra").visibleWhen(this::isGhostingVisible);
+    @SettingId(SETTING_GHOSTING_OCTAVES) private final NumberValue<Integer> ghostingOctaves = new NumberValue<Integer>("handChamsGhostingOctaves", 3, 1, 6).visibleWhen(this::isGhostingVisible);
+    @SettingId(SETTING_GHOSTING_SPEED) private final NumberValue<Float> ghostingSpeed = new NumberValue<Float>("handChamsGhostingSpeed", 0.65f, 0.0f, 3.0f).visibleWhen(this::isGhostingVisible);
+    @SettingId(SETTING_GHOSTING_SCALE) private final NumberValue<Float> ghostingScale = new NumberValue<Float>("handChamsGhostingScale", 3.4f, 0.5f, 12.0f).visibleWhen(this::isGhostingVisible);
+    @SettingId(SETTING_GHOSTING_CONTRAST) private final NumberValue<Float> ghostingContrast = new NumberValue<Float>("handChamsGhostingContrast", 1.1f, 0.35f, 2.4f).visibleWhen(this::isGhostingVisible);
+    @SettingId(SETTING_GHOSTING_SWIRL) private final NumberValue<Float> ghostingSwirl = new NumberValue<Float>("handChamsGhostingSwirl", 0.8f, 0.0f, 3.0f).visibleWhen(this::isGhostingVisible);
+    @SettingId(SETTING_GHOSTING_DENSITY) private final NumberValue<Float> ghostingDensity = new NumberValue<Float>("handChamsGhostingDensity", 1.0f, 0.2f, 2.5f).visibleWhen(this::isGhostingVisible);
 
-    private final NumberValue<Float> ghostingSmoke = visibleWhen(
-            num("handChamsGhostingSmoke", SETTING_GHOSTING_SMOKE, 0.9f, 0.0f, 2.0f), this::isGhostingVisible);
-    private final NumberValue<Float> ghostingRings = visibleWhen(
-            num("handChamsGhostingRings", SETTING_GHOSTING_RINGS, 0.0f, 0.0f, 2.0f), this::isGhostingVisible);
-    private final NumberValue<Float> ghostingRingFrequency = visibleWhen(
-            num("handChamsGhostingRingFrequency", SETTING_GHOSTING_RING_FREQUENCY, 7.0f, 1.0f, 18.0f),
-            () -> isGhostingVisible() && ghostingRings.get() > 0.0f);
-    private final NumberValue<Float> ghostingRingSpeed = visibleWhen(
-            num("handChamsGhostingRingSpeed", SETTING_GHOSTING_RING_SPEED, 0.65f, 0.0f, 3.0f),
-            () -> isGhostingVisible() && ghostingRings.get() > 0.0f);
+    @SettingId(SETTING_GHOSTING_SMOKE) private final NumberValue<Float> ghostingSmoke = new NumberValue<Float>("handChamsGhostingSmoke", 0.9f, 0.0f, 2.0f).visibleWhen(this::isGhostingVisible);
+    @SettingId(SETTING_GHOSTING_RINGS) private final NumberValue<Float> ghostingRings = new NumberValue<Float>("handChamsGhostingRings", 0.0f, 0.0f, 2.0f).visibleWhen(this::isGhostingVisible);
+    @SettingId(SETTING_GHOSTING_RING_FREQUENCY) private final NumberValue<Float> ghostingRingFrequency = new NumberValue<Float>("handChamsGhostingRingFrequency", 7.0f, 1.0f, 18.0f).visibleWhen(() -> isGhostingVisible() && ghostingRings.get() > 0.0f);
+    @SettingId(SETTING_GHOSTING_RING_SPEED) private final NumberValue<Float> ghostingRingSpeed = new NumberValue<Float>("handChamsGhostingRingSpeed", 0.65f, 0.0f, 3.0f).visibleWhen(() -> isGhostingVisible() && ghostingRings.get() > 0.0f);
 
     private final HandChamsComputeBackend chamsCompute = new HandChamsComputeBackend();
     private final PostProcessPass handsPass = new HandsPass();
@@ -870,11 +789,11 @@ public class Chams extends Module implements PostProcessManager.Owner {
     private boolean isFlameMode() { return "Flame".equals(mode.get()); }
     private boolean isHologramMode() { return "Hologram".equals(mode.get()); }
     private boolean isProjectionMode() { return isClearGlassMode() || isGlowOutlineMode() || isFlameMode() || isHologramMode(); }
-    private boolean hasOutlineEffect() { return isGlowOutlineMode() && outlineEffects.get("glow"); }
+    private boolean hasOutlineEffect() { return isGlowOutlineMode() && outlineEffects.get(OPTION_GLOW); }
     private boolean hasOutlineGlow() { return hasOutlineEffect() && !"Outline".equals(outlineMode.get()); }
-    private boolean hasFlameEffect() { return isFlameMode() && flameEffects.get("flame"); }
-    private boolean usesProjectionGlass() { return isClearGlassMode() || (isGlowOutlineMode() && outlineEffects.get("glass"))
-            || (isFlameMode() && flameEffects.get("glass")); }
+    private boolean hasFlameEffect() { return isFlameMode() && flameEffects.get(OPTION_FLAME); }
+    private boolean usesProjectionGlass() { return isClearGlassMode() || (isGlowOutlineMode() && outlineEffects.get(OPTION_GLASS))
+            || (isFlameMode() && flameEffects.get(OPTION_GLASS)); }
 
     private boolean hasSurfaceEffects() {
         return isHandEffectMode();
@@ -1008,12 +927,12 @@ public class Chams extends Module implements PostProcessManager.Owner {
                 clearGlassTint.get(), clearGlassBlur.get() / 8.0f) : null;
         HandProjectionRenderer.Outline outline = hasOutlineEffect() ? new HandProjectionRenderer.Outline(
                 outlineRadius.get(), hasOutlineGlow() ? outlineStrength.get() : 0.0f,
-                "Glow".equals(outlineMode.get()) ? 0.0f : outlineWidth.get(), outlineEffects.get("additive")) : null;
+                "Glow".equals(outlineMode.get()) ? 0.0f : outlineWidth.get(), outlineEffects.get(OPTION_ADDITIVE)) : null;
         ItemStack main = mc.player.getMainHandItem(), off = mc.player.getOffhandItem();
         boolean leftHanded = mc.player.getMainArm() == HumanoidArm.LEFT;
         HandProjectionRenderer.Flame flame = hasFlameEffect() ? new HandProjectionRenderer.Flame(
                 flameStrength.get(), flameRise.get(), flameWobble.get(), flameLength.get(), flameBrightness.get(),
-                "Rarity".equals(flameColorSource.get()), flameEffects.get("items_only"),
+                "Rarity".equals(flameColorSource.get()), flameEffects.get(OPTION_ITEMS_ONLY),
                 handItemColor(leftHanded ? main : off), handItemColor(leftHanded ? off : main)) : null;
         HandProjectionRenderer.Hologram hologram = isHologramMode() ? new HandProjectionRenderer.Hologram(
                 hologramOpacity.get(), hologramTransparency.get(), hologramScanlines.get(), hologramScanSpeed.get(),

@@ -40,7 +40,7 @@ public abstract class ItemFrameRendererMixin {
             CallbackInfo ci
     ) {
         NoRender noRender = Modules.get(NoRender.class);
-        if (noRender != null && noRender.offEntity("item_frames")) {
+        if (noRender != null && noRender.offEntity(NoRender.OPTION_ITEM_FRAMES)) {
             ci.cancel();
         }
     }
@@ -52,7 +52,7 @@ public abstract class ItemFrameRendererMixin {
     )
     private void combatant$noRenderItemFrameName(ItemFrame frame, double distanceSq, CallbackInfoReturnable<Boolean> cir) {
         NoRender noRender = Modules.get(NoRender.class);
-        if (noRender != null && noRender.offEntity("item_frame_name_tags")) {
+        if (noRender != null && noRender.offEntity(NoRender.OPTION_ITEM_FRAME_NAME_TAGS)) {
             cir.setReturnValue(false);
         }
     }

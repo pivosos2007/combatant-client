@@ -54,6 +54,12 @@ public final class OffhandThreats {
         forcedTotemUntilTick = -1;
     }
 
+    /** Clears tick-domain holds when the owning player or level context is replaced. */
+    public void resetSession() {
+        forcedTotemUntilTick = -1;
+        crystalUnsafeUntilTick = -1;
+    }
+
     public boolean shouldHoldTotem(LocalPlayer player) {
         return shouldHoldTotem(player, effectiveHealth(player));
     }

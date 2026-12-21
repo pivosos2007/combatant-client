@@ -7,6 +7,9 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.config.values.KeyBindValue;
+import combatant.client.config.BindSetting;
+import combatant.client.config.SettingId;
 import net.minecraft.util.Mth;
 import combatant.client.config.values.BindMode;
 import combatant.client.config.values.BooleanValue;
@@ -31,21 +34,14 @@ public final class Zoom extends Module {
     private static final float EPSILON = 0.0005f;
     private static final float MAX_DIVISOR = 50.0f;
 
-    private final ActionBind zoomHoldAction = action(ACTION_ZOOM_HOLD, "C", BindMode.HOLD);
-    private final NumberValue<Float> zoomDivisor = num("zoom_divisor", 4.0f, 1.0f, 30.0f);
-    private final EnumValue<AnimationMode> animation = enumSetting("zoom_animation", "animation", AnimationMode.EASE_OUT_CUBIC);
-    private final NumberValue<Float> smoothIn = num("zoom_smooth_in", "smooth_in", 0.25f, 0.0f, 1.0f);
-    private final NumberValue<Float> smoothOut = num("zoom_smooth_out", "smooth_out", 0.25f, 0.0f, 1.0f);
-    private final NumberValue<Integer> sensitivityPercent = num(
-            "zoom_sensitivity_percent",
-            "sensitivity_percent",
-            100,
-            0,
-            100
-    );
-    private final BooleanValue scrollZoom = bool("zoom_scroll", "scroll_zoom", false);
-    private final NumberValue<Integer> scrollStepPercent = visibleWhen(
-            num("zoom_scroll_step_percent", "scroll_step_percent", 15, 5, 50), scrollZoom::get);
+    @BindSetting @SettingId(ACTION_ZOOM_HOLD) private final ActionBind zoomHoldAction = new ActionBind(new KeyBindValue(ACTION_ZOOM_HOLD, "C"), BindMode.HOLD);
+    @SettingId private final NumberValue<Float> zoomDivisor = new NumberValue<Float>("zoom_divisor", 4.0f, 1.0f, 30.0f);
+    @SettingId("animation") private final EnumValue<AnimationMode> animation = new EnumValue<>("zoom_animation", AnimationMode.EASE_OUT_CUBIC, AnimationMode.values());
+    @SettingId("smooth_in") private final NumberValue<Float> smoothIn = new NumberValue<Float>("zoom_smooth_in", 0.25f, 0.0f, 1.0f);
+    @SettingId("smooth_out") private final NumberValue<Float> smoothOut = new NumberValue<Float>("zoom_smooth_out", 0.25f, 0.0f, 1.0f);
+    @SettingId("sensitivity_percent") private final NumberValue<Integer> sensitivityPercent = new NumberValue<Integer>("zoom_sensitivity_percent", 100, 0, 100);
+    @SettingId("scroll_zoom") private final BooleanValue scrollZoom = new BooleanValue("zoom_scroll", false);
+    @SettingId("scroll_step_percent") private final NumberValue<Integer> scrollStepPercent = new NumberValue<Integer>("zoom_scroll_step_percent", 15, 5, 50).visibleWhen(scrollZoom::get);
 
     private boolean zooming;
     private float progress;

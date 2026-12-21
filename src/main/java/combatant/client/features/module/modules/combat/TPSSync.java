@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.combat;
 
+import combatant.client.config.SettingId;
 import net.minecraft.client.Minecraft;
 import combatant.client.config.values.NumberValue;
 import combatant.client.features.module.Module;
@@ -24,10 +25,10 @@ public class TPSSync extends Module {
 
     private static final String SETTING_START_TPS = "start_tps";
     private final Minecraft mc = Minecraft.getInstance();
-    private final NumberValue<Float> startTps =
-            num("tpssync_start_tps", SETTING_START_TPS, 19.0f, 1.0f, 20.0f);
-    private final NumberValue<Float> minScale =
-            num("tpssync_min_scale", "min_scale", 0.1f, 0.05f, 1.0f);
+    @SettingId(SETTING_START_TPS) private final NumberValue<Float> startTps =
+            new NumberValue<Float>("tpssync_start_tps", 19.0f, 1.0f, 20.0f);
+    @SettingId("min_scale") private final NumberValue<Float> minScale =
+            new NumberValue<Float>("tpssync_min_scale", 0.1f, 0.05f, 1.0f);
 
     /** Server ticks elapsed during one client tick. */
     public float getServerTickDelta() {

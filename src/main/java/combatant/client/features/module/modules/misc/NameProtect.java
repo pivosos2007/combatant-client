@@ -7,13 +7,14 @@
 
 package combatant.client.features.module.modules.misc;
 
+import combatant.client.config.SettingPicker;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.PickerMode;
 
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.SetValue;
 import combatant.client.config.values.StringValue;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -40,11 +41,11 @@ import java.util.regex.Pattern;
         description = "module.nameprotect.description")
 public final class NameProtect extends Module {
 
-    private final StringValue alias = text("alias", "You");
-    private final SetValue aliases = textList("aliases", "aliases", PickerMode.TEXT);
-    private final BooleanValue hideOthers = bool("hide_others", false);
-    private final EnumValue<OthersStyle> othersStyle =
-            visibleWhen(enumMode("others_style", OthersStyle.NUMBERED), hideOthers::get);
+    @SettingId private final StringValue alias = new StringValue("alias", "You");
+    @SettingId("aliases") @SettingPicker(PickerMode.TEXT) private final SetValue aliases = new SetValue("aliases");
+    @SettingId private final BooleanValue hideOthers = new BooleanValue("hide_others", false);
+    @SettingId private final EnumValue<OthersStyle> othersStyle =
+            new EnumValue<>("others_style", OthersStyle.NUMBERED, OthersStyle.values()).visibleWhen(hideOthers::get);
 
     private final Minecraft mc = Minecraft.getInstance();
     private volatile Snapshot snapshot = Snapshot.EMPTY;

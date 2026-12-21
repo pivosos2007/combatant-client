@@ -10,6 +10,7 @@ package combatant.client.features.module.modules.movement;
 import combatant.client.config.values.ActionBind;
 import combatant.client.config.values.ConfigValue;
 import combatant.client.config.values.EnumValue;
+import combatant.client.features.gui.clickgui.settings.ModuleSettings;
 import combatant.client.features.gui.clickgui.settings.Setting;
 import combatant.client.util.player.ElytraRecastUtil;
 import org.junit.jupiter.api.Test;
@@ -62,7 +63,7 @@ final class ElytraFlyVulcanKeyTest {
                     .findFirst()
                     .orElseThrow();
 
-            Setting boostSetting = module.getSettings().stream()
+            Setting boostSetting = ModuleSettings.get(module).stream()
                     .filter(s -> "vulcan_boost_key".equals(s.getId()))
                     .findFirst()
                     .orElseThrow();

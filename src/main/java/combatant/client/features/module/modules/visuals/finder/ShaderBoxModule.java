@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.visuals.finder;
 
+import combatant.client.config.SettingId;
 import combatant.client.config.values.EnumValue;
 import combatant.client.features.module.Module;
 
@@ -14,9 +15,9 @@ import combatant.client.features.module.Module;
 public abstract class ShaderBoxModule extends Module {
     public enum RenderMode { BOX, OUTLINE, FILL }
 
-    protected final EnumValue<RenderMode> renderMode;
+    @SettingId protected final EnumValue<RenderMode> renderMode;
 
     protected ShaderBoxModule(RenderMode defaultMode, RenderMode... modes) {
-        renderMode = enumMode("render_mode", defaultMode, modes);
+        renderMode = new EnumValue<>("render_mode", defaultMode, modes);
     }
 }

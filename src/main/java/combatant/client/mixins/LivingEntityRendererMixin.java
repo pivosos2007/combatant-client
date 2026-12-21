@@ -85,7 +85,7 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity, S extend
         NameTags nameTags = Modules.get(NameTags.class);
         NoRender noRender = Modules.get(NoRender.class);
         if ((nameTags != null && nameTags.isEnabled())
-                || (noRender != null && noRender.offEntity("player_name_tags"))) {
+                || (noRender != null && noRender.offEntity(NoRender.OPTION_PLAYER_NAME_TAGS))) {
             cir.setReturnValue(false);
         }
     }
@@ -105,7 +105,7 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity, S extend
         NoRender noRender = Modules.get(NoRender.class);
         if (!(state instanceof ArmorStandRenderState)
                 || noRender == null
-                || !noRender.offEntity("armor_stands")) {
+                || !noRender.offEntity(NoRender.OPTION_ARMOR_STANDS)) {
             return;
         }
 

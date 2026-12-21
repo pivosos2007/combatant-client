@@ -82,13 +82,12 @@ public final class AutoCrystalBaseEvaluator {
         if (!Float.isFinite(damage) || !Float.isFinite(selfDamage) || selfDamage < 0.0f || damage < BASE_MIN_DAMAGE) {
             return null;
         }
-        boolean overrideDamage = context.shouldOverrideMaxSelfDamage(damage, selfDamage);
-        if ((selfDamage > context.maxSelfDamage() && !overrideDamage)
-                || !context.isSafe(damage, selfDamage, overrideDamage)) {
+        if (selfDamage > context.maxSelfDamage()
+                || !context.isSafe(selfDamage)) {
             return null;
         }
 
-        return new AutoCrystalBasePlanner.BaseData(pos, interactResult, damage, selfDamage, overrideDamage);
+        return new AutoCrystalBasePlanner.BaseData(pos, interactResult, damage, selfDamage);
     }
 
     /** Supplies a coherent client-thread observation and the owning module's damage policy. */
@@ -99,10 +98,8 @@ public final class AutoCrystalBaseEvaluator {
 
         Vec3 resolvePredictedPosition(LivingEntity entity, int ticks);
 
-        boolean shouldOverrideMaxSelfDamage(float damage, float selfDamage);
-
         /** Applies the owning module's health-safety rule to current damage estimates. */
-        boolean isSafe(float damage, float selfDamage, boolean overrideDamage);
+        boolean isSafe(float selfDamage);
 
         /** Effective block interaction reach in blocks. */
         float placeRange();

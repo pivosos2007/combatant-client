@@ -38,6 +38,17 @@ bool uiMaterialTableValid() {
             && uiMaterialWord(0) == 1u && uiMaterialWord(1) == uint(COMBATANT_MATERIAL_PARAMETER_COUNT);
 }
 float uiMaterialFloat(int index) { return uintBitsToFloat(uiMaterialWord(2 + index)); }
+int uiMaterialInt(int index) { return int(uiMaterialWord(2 + index)); }
+vec2 uiMaterialVec2(int index) {
+    return vec2(uiMaterialFloat(index), uiMaterialFloat(index + 1));
+}
+vec3 uiMaterialVec3(int index) {
+    return vec3(uiMaterialFloat(index), uiMaterialFloat(index + 1), uiMaterialFloat(index + 2));
+}
+vec4 uiMaterialVec4(int index) {
+    return vec4(uiMaterialFloat(index), uiMaterialFloat(index + 1),
+            uiMaterialFloat(index + 2), uiMaterialFloat(index + 3));
+}
 vec4 uiMaterialColor(int index) {
     uint c = uiMaterialWord(2 + index);
     return vec4(uvec4((c >> 16u) & 255u, (c >> 8u) & 255u, c & 255u, c >> 24u)) / 255.0;

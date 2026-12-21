@@ -1,5 +1,7 @@
 /*
  * This file is part of the Combatant Client distribution.
+ * Copyright (c) 2026 pivosos2007.
+ *
  * Combatant modifications copyright (c) 2026 pivosos2007.
  *
  * Portions of this file are based on In-Game Account Switcher
@@ -15,8 +17,12 @@ package combatant.client.util.session.microsoft;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import combatant.client.util.session.MicrosoftSessionResult;
+import combatant.client.runtime.OwnerScope;
+import combatant.client.runtime.discovery.ClientService;
+import combatant.client.runtime.discovery.ClientServiceProvider;
+import combatant.client.runtime.task.TaskScope;
 import combatant.client.util.logging.DebugLog;
+import combatant.client.util.session.MicrosoftSessionResult;
 
 import java.net.HttpURLConnection;
 import java.net.URI;
@@ -27,12 +33,21 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Microsoft/Xbox/Minecraft authentication backend.
@@ -40,39 +55,128 @@ import java.util.concurrent.ThreadFactory;
  * <p>Flow and endpoint handling are derived from In-Game Account Switcher
  * (LGPL-3.0-or-later), Copyright (C) 2015-2022 The_Fireplace,
  * Copyright (C) 2021-2026 VidTu.</p>
+ *
+ * <p>The HTTP client, worker executor and in-flight device-code polling tasks
+ * belong to the client-service owner scope and are cancelled on shutdown.</p>
  */
-public final class MicrosoftAuthService {
+@ClientService
+public final class MicrosoftAuthService implements ClientServiceProvider {
 
     private static final String CLIENT_ID = "54fd49e4-2103-4044-9603-2b028c814ec3";
     private static final String USER_AGENT = "Combatant AltManager";
     private static final Duration TIMEOUT = Duration.ofSeconds(Long.getLong("combatant.microsoftAuth.timeout", 15L));
+    private static final int MAX_CONCURRENT_REQUESTS = 4;
+    private static final int MAX_IN_FLIGHT_TASKS = 8;
+    private static final Object REGISTRATION_LOCK = new Object();
+    private static volatile MicrosoftAuthService active;
 
-    private static final ExecutorService EXECUTOR = Executors.newCachedThreadPool(new ThreadFactory() {
-        private int index;
+    private volatile OwnerScope owner;
+    private volatile TaskScope tasks;
+    private volatile ThreadPoolExecutor executor;
+    private volatile HttpClient client;
+    private final Set<CompletableFuture<?>> pending = Collections.synchronizedSet(new HashSet<>());
 
-        @Override
-        public synchronized Thread newThread(Runnable runnable) {
-            Thread thread = new Thread(runnable, "CombatantMicrosoftAuth-" + (++index));
-            thread.setDaemon(true);
-            return thread;
+    public MicrosoftAuthService() {
+    }
+
+    @Override
+    public void start(OwnerScope owner) {
+        Objects.requireNonNull(owner, "owner");
+        synchronized (REGISTRATION_LOCK) {
+            if (active != null) throw new IllegalStateException("Microsoft authentication service already active");
+            ThreadPoolExecutor nextExecutor = new ThreadPoolExecutor(
+                    MAX_CONCURRENT_REQUESTS,
+                    MAX_CONCURRENT_REQUESTS,
+                    0L,
+                    TimeUnit.MILLISECONDS,
+                    new LinkedBlockingQueue<>(),
+                    new ThreadFactory() {
+                        private int index;
+
+                        @Override
+                        public synchronized Thread newThread(Runnable runnable) {
+                            Thread thread = new Thread(runnable, "CombatantMicrosoftAuth-" + (++index));
+                            thread.setDaemon(true);
+                            return thread;
+                        }
+                    },
+                    new ThreadPoolExecutor.AbortPolicy());
+            HttpClient nextClient;
+            try {
+                nextClient = HttpClient.newBuilder()
+                        .connectTimeout(TIMEOUT)
+                        .version(HttpClient.Version.HTTP_2)
+                        .followRedirects(HttpClient.Redirect.NEVER)
+                        .executor(nextExecutor)
+                        .build();
+            } catch (RuntimeException | Error failure) {
+                nextExecutor.shutdownNow();
+                throw failure;
+            }
+            this.owner = owner;
+            this.tasks = owner.tasks(MAX_IN_FLIGHT_TASKS);
+            this.executor = nextExecutor;
+            this.client = nextClient;
+            owner.own(this::stop);
+            active = this;
         }
-    });
+    }
 
-    private static final HttpClient CLIENT = HttpClient.newBuilder()
-            .connectTimeout(TIMEOUT)
-            .version(HttpClient.Version.HTTP_2)
-            .followRedirects(HttpClient.Redirect.NEVER)
-            .executor(EXECUTOR)
-            .build();
+    private void stop() {
+        synchronized (REGISTRATION_LOCK) {
+            if (active == this) active = null;
+        }
+        CancellationException cancelled = new CancellationException("Microsoft authentication service stopped");
+        List<CompletableFuture<?>> waiters;
+        synchronized (pending) {
+            waiters = new ArrayList<>(pending);
+            pending.clear();
+        }
+        for (CompletableFuture<?> waiter : waiters) {
+            waiter.completeExceptionally(cancelled);
+        }
+        TaskScope currentTasks = tasks;
+        tasks = null;
+        if (currentTasks != null) currentTasks.close();
+        HttpClient currentClient = client;
+        client = null;
+        if (currentClient != null) {
+            try {
+                currentClient.shutdownNow();
+            } catch (RuntimeException failure) {
+                DebugLog.warn("[AltManager][MicrosoftAuth] Failed to shut down HTTP client: %s", failure.toString());
+            }
+        }
+        ThreadPoolExecutor currentExecutor = executor;
+        executor = null;
+        if (currentExecutor != null) currentExecutor.shutdownNow();
+        owner = null;
+    }
 
-    private MicrosoftAuthService() {
+    public static MicrosoftAuthService get() {
+        MicrosoftAuthService service = active;
+        if (service == null || !service.isAvailable()) {
+            throw new IllegalStateException("Microsoft authentication service is not active");
+        }
+        return service;
+    }
+
+    private boolean isAvailable() {
+        OwnerScope current = owner;
+        return current != null && !current.isClosed() && client != null;
+    }
+
+    private <T> CompletableFuture<T> track(CompletableFuture<T> future) {
+        pending.add(future);
+        future.whenComplete((ignored, failure) -> pending.remove(future));
+        return future;
     }
 
     /**
      * Requests a device-login challenge from Microsoft without changing the current
      * Minecraft session. HTTP and decoding failures complete the future exceptionally.
      */
-    public static CompletableFuture<MicrosoftDeviceCode> requestDeviceCode() {
+    public CompletableFuture<MicrosoftDeviceCode> requestDeviceCode() {
         String payload = "client_id=" + CLIENT_ID + "&scope=XboxLive.signin%20XboxLive.offline_access";
         HttpRequest request = formPost("https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode", payload);
         return logFailures("request Microsoft device code",
@@ -85,15 +189,66 @@ public final class MicrosoftAuthService {
      * the Xbox/XSTS and Minecraft token exchanges on the authentication executor.
      * A null challenge returns an exceptionally completed future.
      */
-    public static CompletableFuture<MicrosoftSessionResult> loginWithDeviceCode(MicrosoftDeviceCode code) {
+    public CompletableFuture<MicrosoftSessionResult> loginWithDeviceCode(MicrosoftDeviceCode code) {
         if (code == null) {
             return failedLoggedFuture("start Microsoft device-code login", new NullPointerException("code"));
         }
 
         Instant deadline = Instant.now().plus(code.expiresIn());
-        return logFailures("poll Microsoft device-code login",
-                CompletableFuture.supplyAsync(() -> pollUntilAuthorized(code, deadline), EXECUTOR))
-                .thenCompose(MicrosoftAuthService::loginWithMicrosoftTokens);
+        CompletableFuture<MicrosoftTokens> polling = pollDeviceCodeAsync(code, deadline);
+        CompletableFuture<MicrosoftSessionResult> result = new CompletableFuture<>();
+        result.whenComplete((ignored, failure) -> {
+            if (result.isCancelled()) polling.cancel(true);
+        });
+        logFailures("poll Microsoft device-code login", polling).whenComplete((tokens, failure) -> {
+            if (result.isCancelled()) return;
+            if (failure != null) {
+                result.completeExceptionally(failure);
+                return;
+            }
+            loginWithMicrosoftTokens(tokens).whenComplete((session, loginFailure) -> {
+                if (result.isCancelled()) return;
+                if (loginFailure != null) result.completeExceptionally(loginFailure);
+                else result.complete(session);
+            });
+        });
+        return result;
+    }
+
+    private CompletableFuture<MicrosoftTokens> pollDeviceCodeAsync(MicrosoftDeviceCode code, Instant deadline) {
+        CompletableFuture<MicrosoftTokens> result = track(new CompletableFuture<>());
+        TaskScope scope = tasks;
+        ThreadPoolExecutor pool = executor;
+        if (scope == null || pool == null || !isAvailable()) {
+            result.completeExceptionally(new IllegalStateException("Microsoft authentication service is not active"));
+            return result;
+        }
+        AtomicReference<TaskScope.Task> handleRef = new AtomicReference<>();
+        result.whenComplete((ignored, failure) -> {
+            if (result.isCancelled()) {
+                TaskScope.Task handle = handleRef.get();
+                if (handle != null) handle.cancel(true);
+            }
+        });
+        try {
+            TaskScope.Task handle = scope.submit(pool, task -> {
+                try {
+                    task.checkCancelled();
+                    result.complete(pollUntilAuthorized(code, deadline));
+                } catch (Throwable failure) {
+                    result.completeExceptionally(failure);
+                }
+            });
+            handleRef.set(handle);
+            if (result.isCancelled()) {
+                handle.cancel(true);
+            }
+        } catch (RejectedExecutionException rejected) {
+            result.completeExceptionally(new IllegalStateException("Microsoft authentication service is not active", rejected));
+        } catch (RuntimeException failure) {
+            result.completeExceptionally(failure);
+        }
+        return result;
     }
 
     /**
@@ -101,17 +256,17 @@ public final class MicrosoftAuthService {
      * Invalid credentials and service failures complete the returned future
      * exceptionally; the active client session is not changed here.
      */
-    public static CompletableFuture<MicrosoftSessionResult> loginWithRefreshToken(String refreshToken) {
+    public CompletableFuture<MicrosoftSessionResult> loginWithRefreshToken(String refreshToken) {
         String clean;
         try {
             clean = cleanToken(refreshToken, "refreshToken");
         } catch (Throwable t) {
             return failedLoggedFuture("start Microsoft refresh-token login", t);
         }
-        return refreshToMicrosoftTokens(clean).thenCompose(MicrosoftAuthService::loginWithMicrosoftTokens);
+        return refreshToMicrosoftTokens(clean).thenCompose(this::loginWithMicrosoftTokens);
     }
 
-    public static CompletableFuture<MicrosoftSessionResult> loginWithAuthorizationCode(String code, String redirectUri) {
+    public CompletableFuture<MicrosoftSessionResult> loginWithAuthorizationCode(String code, String redirectUri) {
         String cleanCode;
         String cleanRedirect;
         try {
@@ -129,10 +284,10 @@ public final class MicrosoftAuthService {
         return logFailures("exchange Microsoft authorization code",
                 sendJson(formPost("https://login.live.com/oauth20_token.srf", payload), "exchange Microsoft authorization code")
                         .thenApply(MicrosoftTokens::fromJson))
-                .thenCompose(MicrosoftAuthService::loginWithMicrosoftTokens);
+                .thenCompose(this::loginWithMicrosoftTokens);
     }
 
-    private static CompletableFuture<MicrosoftTokens> refreshToMicrosoftTokens(String refreshToken) {
+    private CompletableFuture<MicrosoftTokens> refreshToMicrosoftTokens(String refreshToken) {
         String clean;
         try {
             clean = cleanToken(refreshToken, "refreshToken");
@@ -149,7 +304,7 @@ public final class MicrosoftAuthService {
                         .thenApply(MicrosoftTokens::fromJson));
     }
 
-    static CompletableFuture<MicrosoftSessionResult> loginWithMicrosoftTokens(MicrosoftTokens tokens) {
+    CompletableFuture<MicrosoftSessionResult> loginWithMicrosoftTokens(MicrosoftTokens tokens) {
         if (tokens == null) {
             return failedLoggedFuture("build Microsoft session", new NullPointerException("tokens"));
         }
@@ -161,7 +316,7 @@ public final class MicrosoftAuthService {
                         .thenApply(profile -> new MicrosoftSessionResult(profile.name(), profile.uuid(), minecraftAccess, tokens.refreshToken())));
     }
 
-    private static MicrosoftTokens pollUntilAuthorized(MicrosoftDeviceCode code, Instant deadline) {
+    private MicrosoftTokens pollUntilAuthorized(MicrosoftDeviceCode code, Instant deadline) {
         DeviceAuthPendingException pending = null;
         while (Instant.now().isBefore(deadline)) {
             try {
@@ -179,7 +334,7 @@ public final class MicrosoftAuthService {
         throw new MicrosoftAuthException("Microsoft device-code login expired", pending, "combatant.auth.microsoft.expired");
     }
 
-    private static MicrosoftTokens deviceCodeToMicrosoftTokens(String deviceCode) {
+    private MicrosoftTokens deviceCodeToMicrosoftTokens(String deviceCode) {
         String clean = cleanToken(deviceCode, "deviceCode");
         String payload = "grant_type=urn:ietf:params:oauth:grant-type:device_code" +
                 "&client_id=" + CLIENT_ID +
@@ -187,7 +342,9 @@ public final class MicrosoftAuthService {
         HttpRequest request = formPost("https://login.microsoftonline.com/consumers/oauth2/v2.0/token", payload);
         HttpResponse<String> response;
         try {
-            response = CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+            HttpClient current = client;
+            if (current == null) throw new IllegalStateException("Microsoft authentication service is not active");
+            response = current.send(request, HttpResponse.BodyHandlers.ofString());
         } catch (Throwable t) {
             throw new MicrosoftAuthException("Unable to poll Microsoft device-code login", t);
         }
@@ -214,7 +371,7 @@ public final class MicrosoftAuthService {
         throw badStatus("poll Microsoft device-code login", response);
     }
 
-    private static CompletableFuture<XboxToken> microsoftAccessToXbox(String microsoftAccess) {
+    private CompletableFuture<XboxToken> microsoftAccessToXbox(String microsoftAccess) {
         String clean;
         try {
             clean = cleanToken(microsoftAccess, "microsoftAccess");
@@ -235,7 +392,7 @@ public final class MicrosoftAuthService {
                         .thenApply(XboxToken::fromJson));
     }
 
-    private static CompletableFuture<XboxToken> xboxToXsts(String xboxToken, String expectedHash) {
+    private CompletableFuture<XboxToken> xboxToXsts(String xboxToken, String expectedHash) {
         String cleanToken;
         try {
             cleanToken = cleanToken(xboxToken, "xboxToken");
@@ -270,7 +427,7 @@ public final class MicrosoftAuthService {
                 }));
     }
 
-    private static CompletableFuture<String> xstsToMinecraftAccess(String xstsToken, String userHash) {
+    private CompletableFuture<String> xstsToMinecraftAccess(String xstsToken, String userHash) {
         String cleanToken;
         String cleanHash;
         try {
@@ -287,7 +444,7 @@ public final class MicrosoftAuthService {
                         .thenApply(json -> MicrosoftJson.string(json, "access_token")));
     }
 
-    private static CompletableFuture<MinecraftProfile> minecraftAccessToProfile(String minecraftAccess) {
+    private CompletableFuture<MinecraftProfile> minecraftAccessToProfile(String minecraftAccess) {
         String clean;
         try {
             clean = cleanToken(minecraftAccess, "minecraftAccess");
@@ -336,6 +493,9 @@ public final class MicrosoftAuthService {
         if (cause instanceof DeviceAuthPendingException) {
             return;
         }
+        if (cause instanceof CancellationException) {
+            return;
+        }
 
         String message = cause.getMessage();
         DebugLog.error("[AltManager][MicrosoftAuth] Failed to %s%s", cause, action,
@@ -372,7 +532,7 @@ public final class MicrosoftAuthService {
                 .build();
     }
 
-    private static CompletableFuture<JsonObject> sendJson(HttpRequest request, String action) {
+    private CompletableFuture<JsonObject> sendJson(HttpRequest request, String action) {
         return sendRaw(request, action).thenApply(response -> {
             if (response.statusCode() != HttpURLConnection.HTTP_OK) {
                 throw badStatus(action, response);
@@ -381,11 +541,22 @@ public final class MicrosoftAuthService {
         });
     }
 
-    private static CompletableFuture<HttpResponse<String>> sendRaw(HttpRequest request, String action) {
-        return CLIENT.sendAsync(request, HttpResponse.BodyHandlers.ofString())
-                .exceptionally(t -> {
-                    throw new MicrosoftAuthException("Unable to " + action, t);
-                });
+    private CompletableFuture<HttpResponse<String>> sendRaw(HttpRequest request, String action) {
+        HttpClient current = client;
+        if (current == null) {
+            return CompletableFuture.failedFuture(
+                    new MicrosoftAuthException("Microsoft authentication service is not active"));
+        }
+        CompletableFuture<HttpResponse<String>> future;
+        try {
+            future = current.sendAsync(request, HttpResponse.BodyHandlers.ofString());
+        } catch (RuntimeException failure) {
+            return CompletableFuture.failedFuture(new MicrosoftAuthException("Unable to " + action, failure));
+        }
+        CompletableFuture<HttpResponse<String>> tracked = track(future);
+        return tracked.exceptionally(t -> {
+            throw new MicrosoftAuthException("Unable to " + action, t);
+        });
     }
 
     private static JsonObject parseJson(String body, String action) {

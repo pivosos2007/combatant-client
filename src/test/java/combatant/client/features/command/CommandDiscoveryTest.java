@@ -7,6 +7,7 @@
 
 package combatant.client.features.command;
 
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashSet;
@@ -33,30 +34,44 @@ class CommandDiscoveryTest {
             assertTrue(ids.add(metadata.id()), "duplicate command id: " + metadata.id());
             assertNotNull(command.getClass().getAnnotation(CommandInfo.class));
             assertFalse(metadata.descriptionKey().isBlank(), "missing description i18n key: " + metadata.id());
+            assertTrue(CommandManager.usage(command).startsWith("@"), "missing generated usage: " + metadata.id());
         }
     }
 
     @Test
-    @SuppressWarnings("removal")
-    void keepsLegacyV0MetadataDefaultsWorking() {
+    void commandsRequireCommandInfoMetadata() {
         ClientCommand legacy = new LegacyCommand();
 
-        assertEquals("legacy", legacy.metadata().id());
-        assertEquals(List.of(), legacy.metadata().aliases());
-        assertEquals("legacy", legacy.metadata().usage());
-        assertEquals("legacy", legacy.metadata().description());
+        assertThrows(IllegalStateException.class, legacy::metadata);
+        assertThrows(IllegalStateException.class, () -> CommandManager.register(legacy));
     }
 
-    @SuppressWarnings("removal")
+    @Test
+    void generatedUsageAndRejectedRecognizedCommandsUseDeclarations() {
+        ClientCommand config = CommandManager.find("config");
+        assertNotNull(config);
+        String configUsage = CommandManager.usage(config);
+        assertTrue(configUsage.contains("save"), configUsage);
+        assertTrue(configUsage.contains("load"), configUsage);
+        assertTrue(configUsage.contains("path"), configUsage);
+
+        ClientCommand waypoint = CommandManager.find("waypoint");
+        assertNotNull(waypoint);
+        String waypointUsage = CommandManager.usage(waypoint);
+        assertTrue(waypointUsage.contains("add"), waypointUsage);
+        assertTrue(waypointUsage.contains("remove"), waypointUsage);
+        assertTrue(waypointUsage.contains("list"), waypointUsage);
+        assertTrue(waypointUsage.contains("clear"), waypointUsage);
+
+        // A recognized @command with invalid input is consumed locally and never falls through to chat.
+        assertTrue(CommandManager.handle("@config definitely_invalid"));
+        assertTrue(CommandManager.handle("@toggle"));
+    }
+
     private static final class LegacyCommand implements ClientCommand {
         @Override
-        public String name() {
-            return "legacy";
-        }
-
-        @Override
-        public boolean execute(CommandContext ctx) {
-            return true;
+        public LiteralArgumentBuilder<CommandContext> declaration(LiteralArgumentBuilder<CommandContext> root) {
+            return root;
         }
     }
 }

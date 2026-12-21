@@ -32,6 +32,8 @@ import combatant.client.render.engine.rhi.upload.RhiTeardownBarrier;
 import combatant.client.render.engine.rhi.shader.AdvancedShaderBackend;
 import combatant.client.render.engine.rhi.shader.PatchDrawCommand;
 import combatant.client.render.engine.rhi.shader.RhiResourceBarrier;
+import combatant.client.render.engine.rhi.scissor.GlobalScissorState;
+import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
 import combatant.client.render.engine.rhi.state.PipelineStateBackend;
 import combatant.client.render.engine.rhi.upload.Blaze3dDynamicMeshBackend;
 import combatant.client.render.engine.rhi.upload.Blaze3dPersistentMeshBackend;
@@ -304,12 +306,40 @@ public final class CombatantVulkanBackend implements CombatantRhi {
                         samplerBinds,
                         bindPipeline
                 );
-                command.mesh.drawIndexed(pass, command.label, command.instanceCount);
-                stats.drawCall();
+                NativeDrawScissor clip = commandScissor(command);
+                if (clip == null) {
+                    command.mesh.drawIndexed(pass, command.label, command.instanceCount);
+                    stats.drawCall();
+                } else if (!clip.empty()) {
+                    applyCommandScissor(pass, clip, command);
+                    try {
+                        command.mesh.drawIndexed(pass, command.label, command.instanceCount);
+                        stats.drawCall();
+                    } finally {
+                        restorePassScissor(pass, command);
+                    }
+                }
             } finally {
                 RenderState.lineWidth = previousLineWidth;
                 if (pushMv) RenderSystem.getModelViewStack().popMatrix();
             }
+        }
+    }
+
+    private static NativeDrawScissor commandScissor(RhiDrawCommand command) {
+        return command == null || command.scissor == null ? null
+                : command.scissor.intersectTarget(command.colorAttachment.getWidth(0), command.colorAttachment.getHeight(0));
+    }
+
+    private static void applyCommandScissor(RenderPass pass, NativeDrawScissor clip, RhiDrawCommand command) {
+        pass.enableScissor(clip.x(), clip.glY(command.colorAttachment.getHeight(0)), clip.width(), clip.height());
+    }
+
+    private static void restorePassScissor(RenderPass pass, RhiDrawCommand command) {
+        int width = command.colorAttachment.getWidth(0);
+        int height = command.colorAttachment.getHeight(0);
+        if (!GlobalScissorState.applyTo(pass, new RenderPass.RenderArea(0, 0, width, height))) {
+            pass.disableScissor();
         }
     }
 

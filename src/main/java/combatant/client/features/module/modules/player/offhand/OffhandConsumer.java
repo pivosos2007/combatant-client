@@ -29,6 +29,9 @@ import java.util.function.BooleanSupplier;
  * The eat/gapple lifecycle: offer a suggestion, bring the item to a hand, start the use, watch it finish, lock out
  * the next one. Moving items belongs to {@link OffhandSwapper} (offhand) and {@link MainhandSwitcher} (main hand);
  * putting the main hand back is only ever requested here and carried out by the switcher on a later tick.
+ * Context replacement discards volatile tick state and pending hand-return intent through
+ * {@link #resetForContext()}. Consumption starts from a consuming local use result and observed use end,
+ * neither of which proves server-side application.
  */
 public final class OffhandConsumer {
     private static final int REQUEST_TIMEOUT_TICKS = 10;
@@ -365,6 +368,26 @@ public final class OffhandConsumer {
         reset();
         switcher.reset();
         semiArmed = false;
+        clearSuggestion();
+    }
+
+    /** Discards all tick-domain state and hand-return intent on a player or level context change. */
+    public void resetForContext() {
+        forcingUse = false;
+        offhandActive = false;
+        useQueued = false;
+        useObserved = false;
+        gappleConsumption = false;
+        gappleWasEnchanted = false;
+        lastUseObservedTick = -1;
+        requestTick = -1;
+        lockedUntilTick = -1;
+        semiDeadlineTick = -1;
+        appleGuardUntilTick = -1;
+        displayUntilTick = -1;
+        consumingStack = ItemStack.EMPTY;
+        semiArmed = false;
+        switcher.reset();
         clearSuggestion();
     }
 }

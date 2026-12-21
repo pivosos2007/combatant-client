@@ -7,6 +7,7 @@
 
 package combatant.client.config.subsystem;
 
+import combatant.client.config.CommonSetting;
 import combatant.client.config.SettingDef;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
@@ -22,16 +23,27 @@ import java.util.List;
 public final class InventoryConfig extends SubsystemConfig {
     public static final InventoryConfig INSTANCE = new InventoryConfig();
 
+    @CommonSetting("inventory.swap_policy")
     private final EnumValue<InventorySwapPolicy> inventorySwapPolicy = enumValue("inventorySwapPolicy", InventorySwapPolicy.NONE, InventorySwapPolicy.class);
+    @CommonSetting("inventory.search_scope")
     private final EnumValue<InventorySearchScope> inventorySwapScope = enumValue("inventorySwapScope", InventorySearchScope.FULL, InventorySearchScope.class);
+    @CommonSetting("inventory.swap_visibility")
     private final EnumValue<InventorySwapVisibility> inventorySwapVisibility = enumValue("inventorySwapVisibility", InventorySwapVisibility.SILENT, InventorySwapVisibility.class);
+    @CommonSetting("inventory.restore_item")
     private final BooleanValue inventorySwapRestore = bool("inventorySwapRestore", true);
+    @CommonSetting("inventory.prefer_hotbar")
     private final BooleanValue inventorySwapPreferHotbar = bool("inventorySwapPreferHotbar", true);
+    @CommonSetting("inventory.legit_wait_ticks")
     private final NumberValue<Integer> inventorySwapLegitWaitTicks = number("inventorySwapLegitWaitTicks", 2, 0, 20);
+    @CommonSetting("inventory.strict_inventory_wait_ticks")
     private final NumberValue<Integer> inventorySwapStrictInventoryWaitTicks = number("inventorySwapStrictInventoryWaitTicks", 1, 0, 20);
+    @CommonSetting("inventory.strict_movement_lock_ticks")
     private final NumberValue<Integer> inventorySwapStrictMovementLockTicks = number("inventorySwapStrictMovementLockTicks", 2, 0, 20);
+    @CommonSetting("inventory.queued_min_ticks")
     private final NumberValue<Integer> inventorySwapQueueMinTicks = number("inventorySwapQueueMinTicks", 1, 0, 20);
+    @CommonSetting("inventory.queued_max_ticks")
     private final NumberValue<Integer> inventorySwapQueueMaxTicks = number("inventorySwapQueueMaxTicks", 4, 0, 20);
+    @CommonSetting("inventory.multitask")
     private final BooleanValue multitask = bool("multitask", false);
 
     private InventoryConfig() {
@@ -162,17 +174,17 @@ public final class InventoryConfig extends SubsystemConfig {
     @Override
     public List<SettingDef> getSettingDefs() {
         return settings(
-                SettingDef.bool(multitask).common("inventory.multitask"),
-                SettingDef.mode(inventorySwapPolicy).common("inventory.swap_policy"),
-                SettingDef.mode(inventorySwapScope).common("inventory.search_scope"),
-                SettingDef.mode(inventorySwapVisibility).common("inventory.swap_visibility"),
-                SettingDef.bool(inventorySwapRestore).common("inventory.restore_item"),
-                SettingDef.bool(inventorySwapPreferHotbar).common("inventory.prefer_hotbar"),
-                SettingDef.number(inventorySwapLegitWaitTicks).common("inventory.legit_wait_ticks"),
-                SettingDef.number(inventorySwapStrictInventoryWaitTicks).common("inventory.strict_inventory_wait_ticks"),
-                SettingDef.number(inventorySwapStrictMovementLockTicks).common("inventory.strict_movement_lock_ticks"),
-                SettingDef.number(inventorySwapQueueMinTicks).common("inventory.queued_min_ticks"),
-                SettingDef.number(inventorySwapQueueMaxTicks).common("inventory.queued_max_ticks")
+                SettingDef.bool(multitask),
+                SettingDef.mode(inventorySwapPolicy),
+                SettingDef.mode(inventorySwapScope),
+                SettingDef.mode(inventorySwapVisibility),
+                SettingDef.bool(inventorySwapRestore),
+                SettingDef.bool(inventorySwapPreferHotbar),
+                SettingDef.number(inventorySwapLegitWaitTicks),
+                SettingDef.number(inventorySwapStrictInventoryWaitTicks),
+                SettingDef.number(inventorySwapStrictMovementLockTicks),
+                SettingDef.number(inventorySwapQueueMinTicks),
+                SettingDef.number(inventorySwapQueueMaxTicks)
         );
     }
 

@@ -71,10 +71,16 @@ public final class UiCompositeGroup {
 
         /** Installs only the child-local boundary and restores the containing source on exit. */
         private void renderInto(UiSurfaceCompositor.Destination destination) {
+            applyLocalScope(() -> group.renderInto(destination));
+        }
+
+        /** Detached scope hook used by the renderer and composition contract tests. */
+        void applyLocalScope(Runnable action) {
+            Objects.requireNonNull(action, "action");
             UiSpatialClip.unclipped(() -> {
                 if (scissor != null) GlobalScissorState.push(scissor.x(), scissor.y(),
                         scissor.width(), scissor.height());
-                ClipFunction.withCapturedSnapshot(clip, () -> group.renderInto(destination));
+                ClipFunction.withCapturedSnapshot(clip, action);
             });
         }
     }
@@ -143,13 +149,19 @@ public final class UiCompositeGroup {
         var run = new ArrayList<Direct>();
         for (Entry entry : input) {
             if (entry instanceof Direct direct) run.add(direct);
-            else if (entry instanceof Child child && !child.group.spec.identity()) {
+            else if (entry instanceof Child child && !child.group.spec.identity() && !emptyClip(child.clip())) {
                 finishRun(result, run);
                 result.add(child);
             }
         }
         finishRun(result, run);
         return List.copyOf(result);
+    }
+
+    private static boolean emptyClip(UiClipSnapshot clip) {
+        if (!clip.active()) return false;
+        var bounds = clip.logicalBounds();
+        return !(bounds.width() > 0f && bounds.height() > 0f);
     }
 
     private static void finishRun(List<Entry> result, ArrayList<Direct> run) {

@@ -126,9 +126,10 @@ public final class AutoAnchorActionUtil {
             });
         };
         if (held != null) {
-            // Do not directly use a client-held item while another inventory transaction owns selection.
-            if (!InventorySwap.INSTANCE.itemUseAvailable()) return Outcome.NOT_ATTEMPTED;
-            action.run();
+            InventorySwap swap = InventorySwap.INSTANCE;
+            // Bind the checked hand to the live selection before admitting the phase.
+            swap.withOneShotHotbar(owner, swap.clientSelectedSlot(), InventoryActionKind.BLOCK_INTERACT,
+                    false, false, action);
         } else {
             InventorySwap.INSTANCE.execute(InventorySwapRequest.builder(predicate, action)
                     .scope(scope != null ? scope : InventorySearchScope.FULL)

@@ -7,7 +7,7 @@
 
 package combatant.client.features.module.modules.player.offhand;
 
-import combatant.client.config.values.FlagSetValue;
+import combatant.client.config.values.BooleanGroupValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
@@ -21,8 +21,8 @@ public record OffhandSettings(
         NumberValue<Float> crystalDistance,
         BooleanValue fallCheck,
         BooleanValue saveTaliks,
-        FlagSetValue<?> threats,
-        FlagSetValue<?> fallbacks,
+        BooleanGroupValue threats,
+        BooleanGroupValue fallbacks,
         NumberValue<Integer> shieldFallbackPriority,
         NumberValue<Integer> crystalFallbackPriority,
         NumberValue<Integer> enchantedFallbackPriority,
@@ -31,7 +31,7 @@ public record OffhandSettings(
         BooleanValue passiveSwaps,
         BooleanValue crystalWhenSafe,
         NumberValue<Float> crystalSafeHealth,
-        FlagSetValue<?> itemProfiles,
+        BooleanGroupValue itemProfiles,
         EnumValue<SafeOffhand> safeOffhand,
         EnumValue<ConsumeHand> consumeHand,
         EnumValue<CombatConsume> consumeCombat,
@@ -54,20 +54,34 @@ public record OffhandSettings(
         BooleanValue refillPreferHotbar,
         BooleanValue refillCloseAfter) {
 
-    public static final String THREAT_BROKEN_ARMOR = "broken_armor";
-    public static final String THREAT_MACE = "mace";
-    public static final String THREAT_PROJECTILES = "projectiles";
-    public static final String FALLBACK_SHIELD = "shield";
-    public static final String FALLBACK_CRYSTAL = "crystal";
-    public static final String FALLBACK_ENCHANTED = "enchanted_golden_apple";
-    public static final String FALLBACK_GAPPLE = "golden_apple";
-    public static final String FALLBACK_FOOD = "food";
-    public static final String PROFILE_TOTEM = "totem";
-    public static final String PROFILE_SHIELD = "shield";
-    public static final String PROFILE_CRYSTAL = "crystal";
-    public static final String PROFILE_GAPPLE = "golden_apple";
-    public static final String PROFILE_ENCHANTED = "enchanted_golden_apple";
-    public static final String PROFILE_FOOD = "food";
+    public static final BooleanGroupValue.Member THREAT_BROKEN_ARMOR =
+            BooleanGroupValue.Member.of("broken_armor", true);
+    public static final BooleanGroupValue.Member THREAT_MACE =
+            BooleanGroupValue.Member.of("mace", true);
+    public static final BooleanGroupValue.Member THREAT_PROJECTILES =
+            BooleanGroupValue.Member.of("projectiles", true);
+    public static final BooleanGroupValue.Member FALLBACK_SHIELD =
+            BooleanGroupValue.Member.of("shield", true);
+    public static final BooleanGroupValue.Member FALLBACK_CRYSTAL =
+            BooleanGroupValue.Member.of("crystal", false);
+    public static final BooleanGroupValue.Member FALLBACK_ENCHANTED =
+            BooleanGroupValue.Member.of("enchanted_golden_apple", false);
+    public static final BooleanGroupValue.Member FALLBACK_GAPPLE =
+            BooleanGroupValue.Member.of("golden_apple", false);
+    public static final BooleanGroupValue.Member FALLBACK_FOOD =
+            BooleanGroupValue.Member.of("food", false);
+    public static final BooleanGroupValue.Member PROFILE_TOTEM =
+            BooleanGroupValue.Member.of("totem", true);
+    public static final BooleanGroupValue.Member PROFILE_SHIELD =
+            BooleanGroupValue.Member.of("shield", true);
+    public static final BooleanGroupValue.Member PROFILE_CRYSTAL =
+            BooleanGroupValue.Member.of("crystal", true);
+    public static final BooleanGroupValue.Member PROFILE_GAPPLE =
+            BooleanGroupValue.Member.of("golden_apple", true);
+    public static final BooleanGroupValue.Member PROFILE_ENCHANTED =
+            BooleanGroupValue.Member.of("enchanted_golden_apple", true);
+    public static final BooleanGroupValue.Member PROFILE_FOOD =
+            BooleanGroupValue.Member.of("food", true);
 
     public enum SafeOffhand implements EnumValue.IdProvider {
         KEEP("keep"), TOTEM("totem"), CONTEXTUAL("contextual"), SHIELD("shield"),

@@ -245,6 +245,7 @@ dependencies {
     testAnnotationProcessor 'org.projectlombok:lombok:1.18.46'
     testImplementation platform('org.junit:junit-bom:5.12.2')
     testImplementation 'org.junit.jupiter:junit-jupiter'
+    testImplementation project(':registry-processor')
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
     devCompileOnly project(':profiler-agent')
     devCompileOnly 'org.projectlombok:lombok:1.18.46'
@@ -258,10 +259,8 @@ dependencies {
     // Renderer targets. Sodium is required; Iris stays optional but available in dev runtime.
     modImplementation "maven.modrinth:sodium:${project.sodium_version}"
     compileOnly "maven.modrinth:iris:${project.iris_version}"
-    compileOnly "maven.modrinth:immediatelyfast:${project.immediatelyfast_version}"
     if (providers.gradleProperty("withOptionalModRuntime").map { it.toBoolean() }.orElse(false).get()) {
         runtimeOnly "maven.modrinth:iris:${project.iris_version}"
-        runtimeOnly "maven.modrinth:immediatelyfast:${project.immediatelyfast_version}"
     }
 
     // Xaero is a typed development/runtime integration target. Loom does not bundle

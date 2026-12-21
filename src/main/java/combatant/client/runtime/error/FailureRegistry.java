@@ -18,7 +18,7 @@ import java.util.Objects;
 /** Identity-keyed, thread-safe failure state machine.*/
 public final class FailureRegistry {
     public enum State { HEALTHY, FAILED, QUARANTINED, RECOVERING }
-    public enum Scope { MODULE, SETTING, COMPONENT }
+    public enum Scope { MODULE, SETTING, PRESENTATION, COMPONENT }
 
     public record Failure(long id, Scope scope, String owner, String component, String phase,
                           State state, Instant occurredAt, String summary, String stackTrace,

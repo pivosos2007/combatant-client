@@ -60,8 +60,8 @@ class ActionBindTest {
 
         owner.detach();
         assertEquals(MutationResult.Outcome.APPLIED, other.attach(registry, "test:collision").outcome());
-        assertEquals(MutationResult.Outcome.APPLIED, other.set("C").outcome());
-        assertEquals("C", other.get());
+        assertEquals(MutationResult.Outcome.APPLIED, other.set(InputKeyCatalog.parseChord("C")).outcome());
+        assertEquals("C", other.serialized());
         key("C", InputAction.PRESS);
         assertTrue(other.isPressedOnce());
         other.detach();
@@ -127,15 +127,15 @@ class ActionBindTest {
         assertFalse(second.isAttached());
 
         // Setting chord to NONE keeps ownership reserved; legacy bind/unbind cannot hijack or delete
-        assertEquals(MutationResult.Outcome.APPLIED, first.set("NONE").outcome());
+        assertEquals(MutationResult.Outcome.APPLIED, first.set(InputChord.EMPTY).outcome());
         assertEquals(MutationResult.Outcome.PROHIBITED, second.attach(registry, "test:shared").outcome());
         registry.bind("test:shared", "C");
         registry.unbind("test:shared");
         assertEquals(MutationResult.Outcome.PROHIBITED, second.attach(registry, "test:shared").outcome());
 
-        // KeyBindValue.chord() returns cached instance across repeated calls
-        assertEquals(MutationResult.Outcome.APPLIED, first.set("A").outcome());
-        assertTrue(firstVal.chord() == firstVal.chord());
+        // Typed storage keeps one immutable canonical chord instance
+        assertEquals(MutationResult.Outcome.APPLIED, first.set(InputKeyCatalog.parseChord("A")).outcome());
+        assertTrue(firstVal.get() == firstVal.get());
 
         first.detach();
     }
@@ -155,7 +155,7 @@ class ActionBindTest {
 
             // Rebinding while key B is already held must not synthesize a press edge
             key("B", InputAction.PRESS);
-            assertEquals(MutationResult.Outcome.APPLIED, bind.set("B").outcome());
+            assertEquals(MutationResult.Outcome.APPLIED, bind.set(InputKeyCatalog.parseChord("B")).outcome());
             gate.set(true);
             assertFalse(bind.isPressedOnce());
             assertTrue(bind.isHeld());

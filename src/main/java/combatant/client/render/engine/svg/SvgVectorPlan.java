@@ -8,6 +8,7 @@ package combatant.client.render.engine.svg;
 
 import combatant.client.render.engine.command.UiCommandKind;
 import combatant.client.render.engine.RenderState;
+import combatant.client.render.engine.renderer.ui.OrderedUiBatcher;
 import combatant.client.render.engine.renderer.ui.batch.UiBatchDescriptors;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.renderer.ui.draw.impl.UiMeshPaint;
@@ -31,9 +32,9 @@ import java.util.List;
  * A rejected topology or unsafe AA fringe rejects the entire document before any draw.
  */
 final class SvgVectorPlan {
-    private static final int MAX_LAYERS = 16;
+    static final int MAX_LAYERS = 16;
     private static final int MAX_POINTS_PER_LAYER = 128;
-    private static final int MAX_POINTS_TOTAL = 256;
+    static final int MAX_POINTS_TOTAL = 256;
     // The shared mesh fringe is 0.85 logical px, with a maximum offset miter of four.
     private static final double CLIP_PADDING = 4.0;
 
@@ -50,6 +51,16 @@ final class SvgVectorPlan {
         this.needsClip = needsClip;
         this.tablePaint = layers.stream().anyMatch(layer -> layer.paint().gradient() != null);
     }
+
+    int layerCount() { return layers.size(); }
+    Layer layer(int index) { return layers.get(index); }
+    int pointCount() {
+        int points = 0;
+        for (Layer layer : layers) points += layer.points();
+        return points;
+    }
+    boolean needsClip() { return needsClip; }
+    boolean tablePaint() { return tablePaint; }
 
     /**
      * Flattens the already transformed geometry at a logical-pixel tolerance, preserving
@@ -180,6 +191,49 @@ final class SvgVectorPlan {
             } finally {
                 if (needsClip) ClipFunction.pop();
             }
+        }
+    }
+
+    /** Emits layers into the caller-managed auto batch and viewport clip. */
+    boolean appendLayers(UiDrawContext context, double opacity, double x, double y) {
+        for (Layer layer : layers) {
+            UiRect b = layer.reference();
+            paint.set(UiRect.of(b.x() + x, b.y() + y, b.width(), b.height()), layer.paint());
+            var stops = paint.gradientStops();
+            var batch = stops == null
+                    ? context.batches().getOrCreate(UiBatchDescriptors.PRIMITIVE, null, null)
+                    : context.batches().getOrCreateGradient(stops);
+            if (batch == null) continue;
+            context.record(UiCommandKind.PATH);
+            layer.mesh().appendTranslated(batch.mesh, paint, opacity, x, y);
+        }
+        return true;
+    }
+
+    /**
+     * Records into the detached isolated source batcher. Group/document opacity is applied by
+     * the enclosing composite spec, so every layer keeps unit vertex opacity and only its own
+     * fill, stroke and stop alpha. Local viewport clipping is restored even on failure.
+     */
+    boolean drawDetached(OrderedUiBatcher batcher, double x, double y, double width, double height) {
+        if (batcher == null) return false;
+        if (layers.isEmpty()) return true;
+        if (tablePaint && RenderState.rendering3D) return false;
+        if (needsClip && !ClipFunction.pushDetachedRect(x, y, width, height)) return false;
+        try {
+            for (Layer layer : layers) {
+                UiRect b = layer.reference();
+                paint.set(UiRect.of(b.x() + x, b.y() + y, b.width(), b.height()), layer.paint());
+                var stops = paint.gradientStops();
+                var batch = stops == null
+                        ? batcher.getOrCreate(UiBatchDescriptors.PRIMITIVE, null, null)
+                        : batcher.getOrCreateGradient(stops);
+                if (batch == null) return false;
+                layer.mesh().appendTranslated(batch.mesh, paint, 1.0, x, y);
+            }
+            return true;
+        } finally {
+            if (needsClip) ClipFunction.popDetached();
         }
     }
 }

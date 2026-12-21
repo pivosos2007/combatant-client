@@ -7,55 +7,30 @@
 
 package combatant.client.mixins;
 
+import combatant.client.compat.OptionalMod;
+import combatant.client.util.logging.DebugLog;
 import net.fabricmc.loader.api.FabricLoader;
 import org.objectweb.asm.tree.ClassNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
-import combatant.client.util.logging.DebugLog;
 
 import java.util.List;
 import java.util.Set;
 import java.util.function.Predicate;
 
 public final class CombatantMixinPlugin implements IMixinConfigPlugin {
-    // Sodium 26.2 uses Mojang RenderPipeline for terrain on both GL and Vulkan backends.
-    private static final boolean STUB_SODIUM = false;
-    private static final boolean STUB_IRIS = false;
-    private static final Set<String> DISABLED_SODIUM_SHADOW_GRAPH_MIXINS = Set.of();
-    private static final Set<String> DISABLED_WITH_IRIS_MIXINS = Set.of(
-            "combatant.client.mixins.sodium.SodiumArenaAggregatorStrideMixin",
-            "combatant.client.mixins.sodium.SodiumBlockRendererMixin",
-            "combatant.client.mixins.sodium.SodiumChunkMeshFormatsMixin",
-            "combatant.client.mixins.sodium.SodiumChunkBuilderMeshingTaskMixin",
-            "combatant.client.mixins.sodium.SodiumChunkVertexMixin",
-            "combatant.client.mixins.sodium.SodiumDefaultFluidRendererMixin",
-            "combatant.client.mixins.sodium.SodiumShaderChunkRendererMixin",
-            "combatant.client.mixins.sodium.SodiumVegetationWindRenderMixin"
-    );
-    private static final Set<String> OPTIONAL_LITEMATICA_MIXINS = Set.of(
-            "combatant.client.mixins.litematica.GuiConfigsMixin"
-    );
-    private static final Set<String> OPTIONAL_XAERO_MINIMAP_MIXINS = Set.of(
-            "combatant.client.mixins.xaero.minimap.AbstractWaypointRenderProviderMixin",
-            "combatant.client.mixins.xaero.minimap.MinimapRendererMixin",
-            "combatant.client.mixins.xaero.minimap.RadarStateUpdaterMixin",
-            "combatant.client.mixins.xaero.minimap.ClientSyncedTrackedPlayerManagerMixin",
-            "combatant.client.mixins.xaero.minimap.MinimapClientWorldDataMixin"
-    );
-    private static final Set<String> OPTIONAL_XAERO_LIB_MIXINS = Set.of(
-            "combatant.client.mixins.xaero.lib.ClientConfigManagerMixin"
-    );
-    private static final Set<String> OPTIONAL_XAERO_WORLDMAP_MIXINS = Set.of(
-            "combatant.client.mixins.xaero.worldmap.WaypointRenderProviderMixin"
-    );
-    private static final Set<String> OPTIONAL_SEEDCRACKER_MIXINS = Set.of(
-            "combatant.client.mixins.seedcracker.SeedCrackerCommandsMixin",
-            "combatant.client.mixins.seedcracker.SeedCrackerConfigSaveMixin",
-            "combatant.client.mixins.seedcracker.SeedCrackerFeedbackMixin",
-            "combatant.client.mixins.seedcracker.SeedCrackerLogMixin",
-            "combatant.client.mixins.seedcracker.SeedCrackerDatabaseMixin",
-            "combatant.client.mixins.seedcracker.SeedCrackerFinderQueueMixin",
-            "combatant.client.mixins.seedcracker.SeedCrackerHashGuardMixin"
+    private static final String MIXIN_PACKAGE = "combatant.client.mixins.";
+
+    // These Sodium hooks conflict with Iris' own render pipeline ownership.
+    private static final Set<String> SODIUM_MIXINS_DISABLED_WITH_IRIS = Set.of(
+            "sodium.SodiumArenaAggregatorStrideMixin",
+            "sodium.SodiumBlockRendererMixin",
+            "sodium.SodiumChunkMeshFormatsMixin",
+            "sodium.SodiumChunkBuilderMeshingTaskMixin",
+            "sodium.SodiumChunkVertexMixin",
+            "sodium.SodiumDefaultFluidRendererMixin",
+            "sodium.SodiumShaderChunkRendererMixin",
+            "sodium.SodiumVegetationWindRenderMixin"
     );
     private static volatile boolean loggedSodiumDecision;
 
@@ -74,53 +49,46 @@ public final class CombatantMixinPlugin implements IMixinConfigPlugin {
     }
 
     static boolean shouldApplyMixin(String mixinClassName, Predicate<String> isModLoaded) {
-        if (mixinClassName.startsWith("combatant.client.mixins.sodium.DevDeferred")) {
-            return isModLoaded.test("sodium") && !isModLoaded.test("iris");
-        }
-        if (STUB_SODIUM && mixinClassName.startsWith("combatant.client.mixins.sodium.")) {
-            return false;
-        }
-        if (STUB_IRIS && mixinClassName.startsWith("combatant.client.mixins.iris.")) {
-            return false;
-        }
-        if (DISABLED_SODIUM_SHADOW_GRAPH_MIXINS.contains(mixinClassName)) {
-            return false;
-        }
-        if (OPTIONAL_LITEMATICA_MIXINS.contains(mixinClassName)) {
-            return isModLoaded.test("litematica");
-        }
-        if (OPTIONAL_XAERO_MINIMAP_MIXINS.contains(mixinClassName)) {
-            return isModLoaded.test("xaerominimap");
-        }
-        if (OPTIONAL_XAERO_WORLDMAP_MIXINS.contains(mixinClassName)) {
-            return isModLoaded.test("xaeroworldmap");
-        }
-        if (OPTIONAL_XAERO_LIB_MIXINS.contains(mixinClassName)) {
-            return isModLoaded.test("xaerolib")
-                    || isModLoaded.test("xaerominimap")
-                    || isModLoaded.test("xaeroworldmap");
-        }
-        if (OPTIONAL_SEEDCRACKER_MIXINS.contains(mixinClassName)) {
-            return isModLoaded.test("seedcrackerx");
-        }
-        if (mixinClassName.startsWith("combatant.client.mixins.moreculling.")) {
-            return isModLoaded.test("moreculling");
-        }
-        if (mixinClassName.startsWith("combatant.client.mixins.iris.")) {
-            return isModLoaded.test("iris");
-        }
-        if (DISABLED_WITH_IRIS_MIXINS.contains(mixinClassName)) {
-            return isModLoaded.test("sodium") && !isModLoaded.test("iris");
-        }
-        if (!mixinClassName.startsWith("combatant.client.mixins.sodium.")) {
+        if (mixinClassName == null || !mixinClassName.startsWith(MIXIN_PACKAGE)) {
             return true;
         }
-        boolean sodiumLoaded = isModLoaded.test("sodium");
-        if (!loggedSodiumDecision) {
-            loggedSodiumDecision = true;
-            DebugLog.warn("[SodiumCompat] optional mixins %s", sodiumLoaded ? "enabled" : "disabled");
+        String relative = mixinClassName.substring(MIXIN_PACKAGE.length());
+        if (relative.startsWith("sodium.")) {
+            boolean sodiumLoaded = isModLoaded.test(OptionalMod.SODIUM.id());
+            if (!loggedSodiumDecision) {
+                loggedSodiumDecision = true;
+                DebugLog.warn("[SodiumCompat] optional mixins %s", sodiumLoaded ? "enabled" : "disabled");
+            }
+            if (!sodiumLoaded) return false;
+            boolean irisLoaded = isModLoaded.test(OptionalMod.IRIS.id());
+            if (relative.startsWith("sodium.DevDeferred")) return !irisLoaded;
+            if (SODIUM_MIXINS_DISABLED_WITH_IRIS.contains(relative)) return !irisLoaded;
+            return true;
         }
-        return sodiumLoaded;
+        if (relative.startsWith("iris.")) {
+            return isModLoaded.test(OptionalMod.IRIS.id());
+        }
+        if (relative.startsWith("litematica.")) {
+            return isModLoaded.test(OptionalMod.LITEMATICA.id());
+        }
+        if (relative.startsWith("moreculling.")) {
+            return isModLoaded.test(OptionalMod.MORECULLING.id());
+        }
+        if (relative.startsWith("seedcracker.")) {
+            return isModLoaded.test(OptionalMod.SEEDCRACKER_X.id());
+        }
+        if (relative.startsWith("xaero.minimap.")) {
+            return isModLoaded.test(OptionalMod.XAERO_MINIMAP.id());
+        }
+        if (relative.startsWith("xaero.worldmap.")) {
+            return isModLoaded.test(OptionalMod.XAERO_WORLDMAP.id());
+        }
+        if (relative.startsWith("xaero.lib.")) {
+            return isModLoaded.test(OptionalMod.XAERO_LIB.id())
+                    || isModLoaded.test(OptionalMod.XAERO_MINIMAP.id())
+                    || isModLoaded.test(OptionalMod.XAERO_WORLDMAP.id());
+        }
+        return true;
     }
 
     @Override

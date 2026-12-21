@@ -17,6 +17,7 @@ import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.TextureStorage;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.CombatantWorldMatrices;
+import combatant.client.render.engine.hdr.SceneColor;
 import combatant.client.render.engine.pipeline.world.EnvironmentPipelines;
 import combatant.client.render.engine.renderer.FullScreenRenderer;
 import combatant.client.render.engine.renderer.MeshRenderer;
@@ -33,13 +34,30 @@ import org.joml.Matrix4fStack;
 public enum CustomSkyboxRenderer {
     ;
 
-    public static void render(CameraRenderState camera, GpuBufferSlice fog,
-                              SkyRenderState sky, RenderTarget framebuffer) {
-        ReimaginedVisual visual = Modules.get(ReimaginedVisual.class);
+    public static boolean canRender(CameraRenderState camera, GpuBufferSlice fog,
+                                    SkyRenderState sky, ReimaginedVisual visual) {
         if (camera == null || camera.viewRotationMatrix == null || camera.projectionMatrix == null
-                || sky == null || fog == null || framebuffer == null || visual == null
-                || !visual.isShaderSkyboxEnabled() || IrisRuntime.isModLoaded()) {
-            return;
+                || sky == null || fog == null || visual == null) {
+            return false;
+        }
+        boolean matricesPresent = camera.viewRotationMatrix != null && camera.projectionMatrix != null;
+        Matrix4f view = CombatantWorldMatrices.isValid()
+                ? CombatantWorldMatrices.positionMatrix() : camera.viewRotationMatrix;
+        Matrix4f projection = CombatantWorldMatrices.isValid()
+                ? CombatantWorldMatrices.renderProjectionMatrix() : camera.projectionMatrix;
+        boolean viewValid = view != null && Math.abs(view.determinant()) >= 1.0e-7f;
+        boolean projectionValid = projection != null && Math.abs(projection.determinant()) >= 1.0e-7f;
+        return SkyRenderPolicy.canRenderCustomSky(camera.fogType,
+                camera.entityRenderState != null && camera.entityRenderState.doesMobEffectBlockSky,
+                sky.skybox, IrisRuntime.isModLoaded(), visual.isShaderSkyboxEnabled(),
+                matricesPresent, viewValid, projectionValid);
+    }
+
+    public static boolean render(CameraRenderState camera, GpuBufferSlice fog,
+                                 SkyRenderState sky, RenderTarget framebuffer) {
+        ReimaginedVisual visual = Modules.get(ReimaginedVisual.class);
+        if (framebuffer == null || !canRender(camera, fog, sky, visual)) {
+            return false;
         }
 
         // The world and the sky must use the exact same camera orientation and
@@ -52,10 +70,6 @@ public enum CustomSkyboxRenderer {
                 ? CombatantWorldMatrices.renderProjectionMatrix() : null;
         if (view == null) view = new Matrix4f(camera.viewRotationMatrix);
         if (projection == null) projection = new Matrix4f(camera.projectionMatrix);
-        if (Math.abs(view.determinant()) < 1.0e-7f
-                || Math.abs(projection.determinant()) < 1.0e-7f) {
-            return;
-        }
 
         Matrix4f previousProjection = MeshRenderer.projection();
         boolean previousRendering3D = RenderState.rendering3D;
@@ -83,6 +97,23 @@ public enum CustomSkyboxRenderer {
             }
             ReimaginedVisual.SkyboxMode mode = visual.skyboxMode();
             boolean blackHole = mode == ReimaginedVisual.SkyboxMode.BLACK_HOLE;
+            boolean suppressWaterMedium = combatant.client.render.fog.FogControlPolicy.suppressWaterSkyMedium(
+                    camera.fogType, worldTweaks != null && worldTweaks.isFogControlEnabled(),
+                    worldTweaks != null && worldTweaks.disableWaterFog());
+            float mediumAttenuation = SkyRenderPolicy.waterSkyAttenuation(camera.fogType,
+                    camera.fogData != null ? camera.fogData.skyEnd : Float.NaN, suppressWaterMedium);
+            float mediumRed;
+            float mediumGreen;
+            float mediumBlue;
+            if (camera.fogData != null && camera.fogData.color != null) {
+                mediumRed = SceneColor.srgbToLinear(camera.fogData.color.x);
+                mediumGreen = SceneColor.srgbToLinear(camera.fogData.color.y);
+                mediumBlue = SceneColor.srgbToLinear(camera.fogData.color.z);
+            } else {
+                mediumRed = SceneColor.srgbToLinear(sky.skyColor.x());
+                mediumGreen = SceneColor.srgbToLinear(sky.skyColor.y());
+                mediumBlue = SceneColor.srgbToLinear(sky.skyColor.z());
+            }
             SkyboxShaderUniforms.update(
                     new Matrix4f(projection).invert(), new Matrix4f(view).invert(),
                     sky.skyColor.x(), sky.skyColor.y(), sky.skyColor.z(),
@@ -99,9 +130,14 @@ public enum CustomSkyboxRenderer {
                     visual.dreamCloudDensity(), visual.dreamSkyPalette(), thunder,
                     visual.isDreamAuroraEnabled() ? visual.dreamAuroraIntensity() : 0f,
                     visual.dreamAuroraSpeed(), mode.ordinal(), visual.ambienceSkyBrightness(),
-                    visual.ambienceSkyTintMode(), visual.ambienceSkyPrimary(), visual.ambienceSkySecondary());
+                    visual.ambienceSkyTintMode(), visual.ambienceSkyPrimary(), visual.ambienceSkySecondary(),
+                    mediumAttenuation, mediumRed, mediumGreen, mediumBlue);
             boolean hdrWorld = framebuffer.getColorTextureView().texture().getFormat()
                     == combatant.client.render.engine.hdr.SceneColor.FORMAT;
+            combatant.client.util.logging.SkyTaaDiagnostics.skyRender(camera.fogType,
+                    suppressWaterMedium, hdrWorld, mode.ordinal(),
+                    worldTweaks != null && worldTweaks.isFogModifyEnabled(),
+                    worldTweaks != null && worldTweaks.disableWaterFog());
             if (blackHole) {
                 var transfer = mc.getTextureManager().getTexture(TextureStorage.BLACK_HOLE_TRANSFER);
                 FullScreenRenderer.begin("Combatant Black Hole Sky")
@@ -130,6 +166,7 @@ public enum CustomSkyboxRenderer {
                             .end();
                 }
             }
+            return true;
         } finally {
             modelView.popMatrix();
             MeshRenderer.setProjection(previousProjection);

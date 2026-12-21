@@ -1,0 +1,158 @@
+/*
+ * This file is part of the Combatant Client distribution.
+ * Copyright (c) 2026 pivosos2007.
+ *
+ * Licensed under the GNU General Public License v3.0.
+ */
+
+package combatant.client.compat;
+
+import com.fnt.geardiff.GearDiffConfig;
+import combatant.client.compat.appleskin.AppleSkinIntegration;
+import combatant.client.config.ConfigTestSupport;
+import combatant.client.config.SettingDef;
+import combatant.client.config.subsystem.AppleSkinConfig;
+import combatant.client.config.subsystem.GearDiffSettings;
+import combatant.client.config.values.ConfigValue;
+import combatant.client.runtime.ClientRuntime;
+import combatant.client.runtime.ClientRuntimeTestSupport;
+import combatant.client.runtime.error.FailureIsolation;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import squeek.appleskin.ModConfig;
+
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+final class Ret03ContractTest {
+    @TempDir
+    Path directory;
+
+    @Test
+    void appleSkinGateAndNativeConfigMappingRemainCombatantOwned() throws Exception {
+        ClientRuntime.markActive("Ret03ContractTest setup");
+        FailureIsolation.clearSession();
+        ModConfig previousNative = ModConfig.INSTANCE;
+        try (ConfigTestSupport ignored = ConfigTestSupport.useRoot(directory.resolve("combatant"))) {
+            AppleSkinConfig config = AppleSkinConfig.get();
+            List<SettingDef> defs = config.getSettingDefs();
+            Map<String, Object> original = snapshot(defs);
+            try {
+                assertTrue(AppleSkinIntegration.isEnabled());
+                assertTrue(AppleSkinIntegration.showVanillaHud());
+                assertTrue(AppleSkinIntegration.showDebugInfo());
+                setValue(defs, "enabled", false);
+                assertFalse(AppleSkinIntegration.isEnabled());
+                assertFalse(AppleSkinIntegration.showVanillaHud());
+                assertFalse(AppleSkinIntegration.showDebugInfo());
+                setValue(defs, "enabled", true);
+                setValue(defs, "vanilla_hud", false);
+                assertTrue(AppleSkinIntegration.isEnabled());
+                assertFalse(AppleSkinIntegration.showVanillaHud());
+                setValue(defs, "debug_info", false);
+                assertFalse(AppleSkinIntegration.showDebugInfo());
+
+                setValue(defs, "showFoodValuesInTooltip", false);
+                setValue(defs, "maxHudOverlayFlashAlpha", 0.25f);
+                ModConfig target = new ModConfig();
+                config.applyTo(target);
+                assertFalse(target.showFoodValuesInTooltip);
+                assertEquals(0.25f, target.maxHudOverlayFlashAlpha, 1e-6f);
+                ModConfig.INSTANCE = target;
+                AppleSkinIntegration.syncConfig();
+                assertFalse(target.showFoodValuesInTooltip);
+                assertEquals(0.25f, target.maxHudOverlayFlashAlpha, 1e-6f);
+                ModConfig.INSTANCE = null;
+                assertDoesNotThrow(AppleSkinIntegration::syncConfig);
+
+                ClientRuntimeTestSupport.resetToBootingWithNoOpServices();
+                assertFalse(AppleSkinIntegration.isEnabled());
+                assertFalse(AppleSkinIntegration.showVanillaHud());
+                assertFalse(AppleSkinIntegration.showDebugInfo());
+            } finally {
+                ModConfig.INSTANCE = previousNative;
+                restore(defs, original);
+                ClientRuntimeTestSupport.resetToBootingWithNoOpServices();
+                FailureIsolation.clearSession();
+            }
+        }
+    }
+
+    @Test
+    void gearDiffSettingsMapAllOptionsAndRuntimeGateToNativeConfig() throws Exception {
+        ClientRuntime.markActive("Ret03ContractTest setup");
+        FailureIsolation.clearSession();
+        try (ConfigTestSupport ignored = ConfigTestSupport.useRoot(directory.resolve("combatant"))) {
+            GearDiffSettings settings = GearDiffSettings.get();
+            List<SettingDef> defs = settings.getSettingDefs();
+            Map<String, Object> original = snapshot(defs);
+            try {
+                GearDiffConfig defaults = settings.nativeConfig();
+                assertTrue(defaults.enabled);
+                assertFalse(defaults.requireShift);
+                assertTrue(defaults.compareWithEmptySlot);
+                assertTrue(defaults.showTotals);
+                assertTrue(defaults.showDamagePerSecond);
+                assertTrue(defaults.showAttackCooldown);
+                assertTrue(defaults.showMiningProfile);
+                assertTrue(defaults.showDefenseProfile);
+                assertTrue(defaults.showDurability);
+                assertTrue(defaults.showEnchantments);
+                assertFalse(defaults.hideUnchanged);
+
+                setValue(defs, "requireShift", true);
+                setValue(defs, "showTotals", false);
+                setValue(defs, "hideUnchanged", true);
+                GearDiffConfig mapped = settings.nativeConfig();
+                assertSame(defaults, mapped);
+                assertTrue(mapped.enabled);
+                assertTrue(mapped.requireShift);
+                assertFalse(mapped.showTotals);
+                assertTrue(mapped.hideUnchanged);
+
+                ClientRuntimeTestSupport.resetToBootingWithNoOpServices();
+                GearDiffConfig gated = settings.nativeConfig();
+                assertFalse(gated.enabled);
+                assertTrue(gated.requireShift);
+                assertFalse(gated.showTotals);
+                assertTrue(gated.hideUnchanged);
+            } finally {
+                restore(defs, original);
+                ClientRuntimeTestSupport.resetToBootingWithNoOpServices();
+                FailureIsolation.clearSession();
+            }
+        }
+    }
+
+    private static Map<String, Object> snapshot(List<SettingDef> defs) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (SettingDef def : defs) {
+            if (def.value() != null) out.put(def.id(), def.value().get());
+        }
+        return out;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void setValue(List<SettingDef> defs, String id, Object value) {
+        SettingDef def = defs.stream().filter(candidate -> id.equals(candidate.id())).findFirst().orElseThrow();
+        ConfigValue<Object> configValue = (ConfigValue<Object>) def.value();
+        assertTrue(configValue.set(value).isApplied(), id);
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static void restore(List<SettingDef> defs, Map<String, Object> originals) {
+        for (SettingDef def : defs) {
+            if (def.value() == null || !originals.containsKey(def.id())) continue;
+            ConfigValue value = def.value();
+            value.set(originals.get(def.id()));
+        }
+    }
+}

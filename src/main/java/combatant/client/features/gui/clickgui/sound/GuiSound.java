@@ -82,7 +82,7 @@ public enum GuiSound implements SoundKey {
 
     public void feedback(double gain) {
         ClickGui config = Modules.get(ClickGui.class);
-        if (config != null && !config.isGuiSoundEnabled(configKey())) return;
+        if (config != null && !config.isGuiSoundEnabled(this)) return;
         if (cooldownNs > 0L) {
             long now = System.nanoTime();
             if (now - lastPlayNs < cooldownNs) return;
@@ -92,7 +92,7 @@ public enum GuiSound implements SoundKey {
         if (gain > 0.0 && volume > 0.0) play(SoundOptions.gain(gain * volume));
     }
 
-    private String configKey() {
+    public String configKey() {
         String path = soundDefinition().id().getPath();
         int slash = path.lastIndexOf('/');
         return slash < 0 ? path : path.substring(slash + 1);

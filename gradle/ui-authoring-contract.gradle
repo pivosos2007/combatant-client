@@ -143,6 +143,35 @@ def loadSchema = {
     }
     require(distinctStrings(schema.materialLightingSources) && schema.materialLightingSources.every(identifier),
             'invalid material lighting sources')
+    def surface = schema.surfaceMaterials
+    require(surface instanceof Map && surface.keySet() == (['pathSegment', 'revisionType', 'materialType'] as Set),
+            'invalid surface materials shape')
+    require(surface.pathSegment instanceof List && surface.pathSegment.size() == 2 &&
+            surface.pathSegment.every { field -> field instanceof Map && identifier(field.key) &&
+                    field.type instanceof String && !field.type.isBlank() && docsValid(field.doc) },
+            'invalid surface material path fields')
+    require(surface.pathSegment.collect { it.key } == ['key', 'type'] &&
+            surface.pathSegment[0].type == 'string' && surface.pathSegment[1].type == 'UiNodeType',
+            'surface material path requires key:string and type:UiNodeType')
+    require(surface.revisionType == 'UiInt64' && surface.materialType == 'UiMaterialMetadata',
+            'invalid surface material field types')
+    def expectedContext = [
+            frame: ['UiInt64', false], time: ['number', false], delta: ['number', false],
+            width: ['number', false], height: ['number', false], props: ['UiSnapshot<P>', false],
+            surfaceMaterials: ['UiSurfaceMaterials', true]]
+    require(schema.renderContext instanceof List && schema.renderContext.size() == expectedContext.size(),
+            'invalid render context fields')
+    Set contextKeys = new LinkedHashSet()
+    schema.renderContext.each { field ->
+        require(field instanceof Map && field.keySet().every { it in ['key', 'type', 'optional', 'doc'] } &&
+                identifier(field.key) && contextKeys.add(field.key) && docsValid(field.doc) &&
+                field.type instanceof String && !field.type.isBlank(), 'invalid render context field')
+        def expected = expectedContext[field.key]
+        require(expected != null && field.type == expected[0] &&
+                (field.containsKey('optional') ? field.optional : false) == expected[1],
+                "invalid render context field ${field.key}")
+    }
+    require(contextKeys.size() == expectedContext.size(), 'missing render context fields')
     def scalar = schema.mountedScalar
     require(scalar instanceof Map && scalar.keySet() == (['units', 'destinations', 'opcodes',
             'maxFields', 'maxInputs', 'maxInstructions', 'maxDeclarationId'] as Set), 'invalid mounted scalar shape')
@@ -241,15 +270,50 @@ def declarationSection = { schema, styles ->
                   'export type UiMaterialParameterMetadata = Readonly<{',
                   '  name: string;',
                   '} & ('])
+    def materialDefaultType = { String kind, descriptor ->
+        switch (kind) {
+            case 'vec2': return 'readonly [number, number]'
+            case 'vec3': return 'readonly [number, number, number]'
+            case 'vec4': return 'readonly [number, number, number, number]'
+            default: return descriptor.valueType
+        }
+    }
     schema.materialParameterKinds.each { kind, descriptor ->
         String range = descriptor.range ? 'readonly [number, number] | null' : 'null'
-        lines.add("  | { kind: ${quote(kind)}; unit: ${union(descriptor.units)}; defaultValue: ${descriptor.valueType}; range: ${range} }".toString())
+        lines.add("  | { kind: ${quote(kind)}; unit: ${union(descriptor.units)}; defaultValue: ${materialDefaultType(kind, descriptor)}; range: ${range} }".toString())
     }
     lines.addAll([')>;', 'export type UiMaterialMetadata = Readonly<{',
                   '  id: string;',
                   '  parameters: readonly UiMaterialParameterMetadata[];',
                   "  defaultInputs: Readonly<{ lighting: ${union(schema.materialLightingSources)}; explicitBackdrop: boolean; materialTexture: boolean }>;".toString(),
-                  '}>;', endMarker])
+                  '}>;', ''])
+    lines.add('/** Exact node identity segment on the owner path; never a joined string or child index. */')
+    lines.add('export type UiSurfaceMaterialPathSegment = Readonly<{')
+    schema.surfaceMaterials.pathSegment.each { field ->
+        emitDocs(lines, field.doc)
+        lines.add("  ${field.key}: ${field.type};".toString())
+    }
+    lines.addAll(['}>;', '/** One owner-admitted material description; informational metadata only. */',
+                  'export type UiSurfaceMaterialEntry = Readonly<{',
+                  '  /** Root-to-node path including the root, preserving exact keys and native node kinds. */',
+                  '  path: readonly UiSurfaceMaterialPathSegment[];',
+                  '  /** Detached metadata from the current native definition; not a definition handle, lease or permission. */',
+                  "  material: ${schema.surfaceMaterials.materialType};",
+                  '}>;',
+                  '/** Detached surface material metadata for one owner grant revision; never a resource grant. */',
+                  'export type UiSurfaceMaterials = Readonly<{',
+                  '  /** Exact positive owner revision (i64); values outside the safe integer range decode as bigint. */',
+                  "  revision: ${schema.surfaceMaterials.revisionType};",
+                  '  /** Empty for an explicitly bound empty grant set; ordinary contexts omit surfaceMaterials entirely. */',
+                  '  entries: readonly UiSurfaceMaterialEntry[];',
+                  '}>;', ''])
+    lines.add('/** Per-render host inputs. Snapshot mutation is not a host state write or a mounted subscription. */')
+    lines.add('export type UiRenderContext<P extends object = Record<string, unknown>> = Readonly<{')
+    schema.renderContext.each { field ->
+        emitDocs(lines, field.doc)
+        lines.add("  ${field.key}${field.optional == true ? '?' : ''}: ${field.type};".toString())
+    }
+    lines.addAll(['}>;', endMarker])
     return lines.join('\n')
 }
 

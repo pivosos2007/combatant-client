@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.visuals;
+import combatant.client.config.SettingId;
 import combatant.client.config.CommonSetting;
 
 import combatant.client.render.engine.world.WorldRenderContributions;
@@ -63,85 +64,39 @@ public final class TazikHat extends Module implements WorldRenderContributions.T
     private static final float CHINA_RIM_RADIUS = 0.01f;
     private final Minecraft mc = Minecraft.getInstance();
     private final Random random = new Random();
-    private final EnumValue<HatStyle> style = enumMode("style", HatStyle.TAZIK);
-    private final EnumValue<RenderTarget> renderTarget =
-            enumMode(
-                    "render_target",
-                    RenderTarget.BOTH,
-                    RenderTarget.values()
-            );
-    @CommonSetting("player.use_relations") private final BooleanValue useRelations =
-            bool("use_relations", "use_relations", true);
-    @CommonSetting("render.primary_color") private final RGBAColorValue primaryColor =
-            visibleWhen(color(
-                            "primary_color",
-                            "#CC17C765"
-                    ), () -> !useRelations.get());
-    @CommonSetting({"render.color_mode", "color_mode"}) private final EnumValue<ColorMode> colorMode =
-            enumSetting("color_mode", "color_mode", ColorMode.STATIC, ColorMode.values());
-    @CommonSetting("render.secondary_color") private final RGBAColorValue secondaryColor =
-            visibleWhen(color(
-                            "secondary_color",
-                            "#AA079C46"
-                    ), this::usesSecondaryManualColor);
-    @CommonSetting({"render.color_speed", "color_speed"}) private final NumberValue<Integer> colorSpeed =
-            num("color_speed", "color_speed", 18, 2, 54);
-    @CommonSetting({"render.scale", "scale"}) private final NumberValue<Float> scale =
-            num("scale", "scale", 1.15f, 0.45f, 2.0f);
-    @CommonSetting({"render.depth_test", "depth_test"}) private final BooleanValue depthTest =
-            bool("depth_test", "depth_test", true);
-    private final RGBAColorValue rimColor =
-            visibleWhen(color(
-                    "rim_color",
-                    "#EE52FFA0"
-            ), () -> !useRelations.get());
-    private final NumberValue<Float> helmetScale =
-            num(
-                    "helmet_scale",
-                    1.16f,
-                    1.0f,
-                    1.45f
-            );
-    private final NumberValue<Float> headTopOffset =
-            num(
-                    "head_top_offset",
-                    0.255f,
-                    0.05f,
-                    0.45f
-            );
-    private final NumberValue<Float> headForwardOffset =
-            num(
-                    "head_forward_offset",
-                    0.0f,
-                    -0.25f,
-                    0.25f
-            );
-    private final NumberValue<Float> headRightOffset =
-            num(
-                    "head_right_offset",
-                    0.0f,
-                    -0.25f,
-                    0.25f
-            );
-    private final NumberValue<Float> wobbleStrength =
-            num(
-                    "wobble_strength",
-                    1.0f,
-                    0.0f,
-                    2.5f
-            );
-    private final BooleanValue deathFlight =
-            bool(
-                    "death_flight",
-                    true
-            );
-    private final NumberValue<Float> deathFlightPower =
-            visibleWhen(num(
-                    "death_flight_power",
-                    1.0f,
-                    0.25f,
-                    3.0f
-            ), deathFlight::get);
+    @SettingId private final EnumValue<HatStyle> style = new EnumValue<>("style", HatStyle.TAZIK, HatStyle.values());
+    @SettingId private final EnumValue<RenderTarget> renderTarget =
+            new EnumValue<>("render_target", RenderTarget.BOTH, RenderTarget.values());
+    @CommonSetting("player.use_relations") @SettingId("use_relations") private final BooleanValue useRelations =
+            new BooleanValue("use_relations", true);
+    @CommonSetting("render.primary_color") @SettingId private final RGBAColorValue primaryColor =
+            new RGBAColorValue("primary_color", "#CC17C765").visibleWhen(() -> !useRelations.get());
+    @CommonSetting({"render.color_mode", "color_mode"}) @SettingId("color_mode") private final EnumValue<ColorMode> colorMode =
+            new EnumValue<>("color_mode", ColorMode.STATIC, ColorMode.values());
+    @CommonSetting("render.secondary_color") @SettingId private final RGBAColorValue secondaryColor =
+            new RGBAColorValue("secondary_color", "#AA079C46").visibleWhen(this::usesSecondaryManualColor);
+    @CommonSetting({"render.color_speed", "color_speed"}) @SettingId("color_speed") private final NumberValue<Integer> colorSpeed =
+            new NumberValue<Integer>("color_speed", 18, 2, 54);
+    @CommonSetting({"render.scale", "scale"}) @SettingId("scale") private final NumberValue<Float> scale =
+            new NumberValue<Float>("scale", 1.15f, 0.45f, 2.0f);
+    @CommonSetting({"render.depth_test", "depth_test"}) @SettingId("depth_test") private final BooleanValue depthTest =
+            new BooleanValue("depth_test", true);
+    @SettingId private final RGBAColorValue rimColor =
+            new RGBAColorValue("rim_color", "#EE52FFA0").visibleWhen(() -> !useRelations.get());
+    @SettingId private final NumberValue<Float> helmetScale =
+            new NumberValue<Float>("helmet_scale", 1.16f, 1.0f, 1.45f);
+    @SettingId private final NumberValue<Float> headTopOffset =
+            new NumberValue<Float>("head_top_offset", 0.255f, 0.05f, 0.45f);
+    @SettingId private final NumberValue<Float> headForwardOffset =
+            new NumberValue<Float>("head_forward_offset", 0.0f, -0.25f, 0.25f);
+    @SettingId private final NumberValue<Float> headRightOffset =
+            new NumberValue<Float>("head_right_offset", 0.0f, -0.25f, 0.25f);
+    @SettingId private final NumberValue<Float> wobbleStrength =
+            new NumberValue<Float>("wobble_strength", 1.0f, 0.0f, 2.5f);
+    @SettingId private final BooleanValue deathFlight =
+            new BooleanValue("death_flight", true);
+    @SettingId private final NumberValue<Float> deathFlightPower =
+            new NumberValue<Float>("death_flight_power", 1.0f, 0.25f, 3.0f).visibleWhen(deathFlight::get);
     private final Map<Integer, Long> handledDeaths = new HashMap<>();
     private final Map<Integer, FlyingTazik> flying = new HashMap<>();
 

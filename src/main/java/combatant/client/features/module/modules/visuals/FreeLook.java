@@ -7,6 +7,8 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.config.BindSetting;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BindMode;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.KeyBindValue;
@@ -31,10 +33,10 @@ import net.minecraft.util.Mth;
         description = "module.freelook.description")
 public final class FreeLook extends Module {
     private final Minecraft mc = Minecraft.getInstance();
-    private final ActionBind freeLookKey = action("free_look_key", new KeyBindValue("freeLookKey", "LEFT_ALT"), BindMode.HOLD);
-    private final NumberValue<Float> sensitivity = num("freeLookSensitivity", "sensitivity", 0.15f, 0.02f, 0.5f);
-    private final EnumValue<Perspective> perspective =
-            enumSetting("freeLookPerspective", "perspective", Perspective.BACK, Perspective.values());
+    @BindSetting @SettingId("free_look_key") private final ActionBind freeLookKey = new ActionBind(new KeyBindValue("freeLookKey", "LEFT_ALT"), BindMode.HOLD);
+    @SettingId("sensitivity") private final NumberValue<Float> sensitivity = new NumberValue<Float>("freeLookSensitivity", 0.15f, 0.02f, 0.5f);
+    @SettingId("perspective") private final EnumValue<Perspective> perspective =
+            new EnumValue<>("freeLookPerspective", Perspective.BACK, Perspective.values());
 
     private CameraType previousPerspective;
     private float cameraYaw;
@@ -114,7 +116,7 @@ public final class FreeLook extends Module {
         boolean canUse = player != null
                 && mc.level != null
                 && (freecam == null || !freecam.isEnabled())
-                && !"NONE".equalsIgnoreCase(freeLookKey.get())
+                && !freeLookKey.isNone()
                 && freeLookKey.isHeld();
 
         if (canUse) {

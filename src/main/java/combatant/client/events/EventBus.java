@@ -34,7 +34,8 @@ import java.util.function.BooleanSupplier;
 /**
  * Dispatches {@link EventHandler} methods registered to an event type or its superclass.
  * Handlers of the concrete type run before handlers of each superclass, with
- * descending priority within each type. Module listeners are gated by module state.
+ * descending priority within each type. Callers supply the owner active gate,
+ * isolation key and failure boundary at registration; dispatch runs on the posting thread.
  */
 public final class EventBus {
     private static final Subscriber[] EMPTY_SUBSCRIBERS = new Subscriber[0];
@@ -98,11 +99,6 @@ public final class EventBus {
                     owner.reportFailure(phase, runtime);
                 },
                 FailureBoundary.ISOLATE);
-    }
-
-    /** Registers an independently owned service whose failures can be quarantined safely. */
-    public void registerIsolated(Object listener) {
-        register(listener);
     }
 
     /**
@@ -263,8 +259,22 @@ public final class EventBus {
                 if (!method.isAnnotationPresent(EventHandler.class)) continue;
 
                 Class<?>[] params = method.getParameterTypes();
-                if (params.length != 1) continue;
-                if (!Event.class.isAssignableFrom(params[0])) continue;
+                if (params.length != 1) {
+                    throw new IllegalArgumentException("@EventHandler requires exactly one Event parameter: "
+                            + describe(listener, method));
+                }
+                if (!Event.class.isAssignableFrom(params[0])) {
+                    throw new IllegalArgumentException("@EventHandler parameter must be an Event subclass: "
+                            + describe(listener, method));
+                }
+                if (method.getReturnType() != void.class) {
+                    throw new IllegalArgumentException("@EventHandler method must return void: "
+                            + describe(listener, method));
+                }
+                if (Modifier.isAbstract(method.getModifiers())) {
+                    throw new IllegalArgumentException("@EventHandler method must not be abstract: "
+                            + describe(listener, method));
+                }
 
                 EventHandler meta = method.getAnnotation(EventHandler.class);
                 method.setAccessible(true);
@@ -282,6 +292,10 @@ public final class EventBus {
     }
 
     private record HandlerSignature(String name, List<Class<?>> parameterTypes) {
+    }
+
+    private static String describe(Object listener, Method method) {
+        return listener.getClass().getName() + "#" + method.getName();
     }
 
     private EventInvoker createInvoker(Object listener, Method method) {

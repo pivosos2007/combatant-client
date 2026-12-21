@@ -5,6 +5,7 @@
  */
 package combatant.client.features.module.modules.movement;
 
+import combatant.client.config.SettingId;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import net.minecraft.client.Minecraft;
@@ -38,23 +39,22 @@ import java.util.concurrent.ThreadLocalRandom;
         description = "module.targetstrafe.description")
 public final class TargetStrafe extends Module {
     private final Minecraft mc = Minecraft.getInstance();
-    private final EnumValue<StrafeMode> mode =
-            enumMode("mode", StrafeMode.MATRIX, StrafeMode.MATRIX, StrafeMode.GRIM);
-    private final EnumValue<PointType> grimPointType =
-            visibleWhen(enumMode("grim_point_type", PointType.CUBE, PointType.CUBE, PointType.CENTER, PointType.CIRCLE), this::isGrimMode);
-    private final NumberValue<Float> grimRadius =
-            visibleWhen(num("grim_radius", 0.87f, 0.1f, 1.5f), this::usesGrimRadius);
-    private final EnumValue<PointType> matrixPointType =
-            visibleWhen(enumMode("matrix_point_type", PointType.CIRCLE, PointType.CUBE, PointType.CIRCLE), this::isMatrixMode);
-    private final NumberValue<Float> radius =
-            visibleWhen(num("radius", 2.5f, 0.1f, 7.0f), this::isMatrixMode);
-    private final NumberValue<Float> speed =
-            visibleWhen(num("speed", 0.3f, 0.1f, 1.0f), this::isMatrixMode);
-    private final BooleanValue autoJump = bool("auto_jump", true);
-    private final BooleanValue inFrontOfTarget = bool("in_front_of_target", false);
-    private final EnumValue<DirectionMode> directionMode =
-            enumMode("direction_mode", DirectionMode.CLOCKWISE,
-                    DirectionMode.CLOCKWISE, DirectionMode.COUNTERCLOCKWISE, DirectionMode.RANDOM);
+    @SettingId private final EnumValue<StrafeMode> mode =
+            new EnumValue<>("mode", StrafeMode.MATRIX, StrafeMode.MATRIX, StrafeMode.GRIM);
+    @SettingId private final EnumValue<PointType> grimPointType =
+            new EnumValue<>("grim_point_type", PointType.CUBE, PointType.CUBE, PointType.CENTER, PointType.CIRCLE).visibleWhen(this::isGrimMode);
+    @SettingId private final NumberValue<Float> grimRadius =
+            new NumberValue<Float>("grim_radius", 0.87f, 0.1f, 1.5f).visibleWhen(this::usesGrimRadius);
+    @SettingId private final EnumValue<PointType> matrixPointType =
+            new EnumValue<>("matrix_point_type", PointType.CIRCLE, PointType.CUBE, PointType.CIRCLE).visibleWhen(this::isMatrixMode);
+    @SettingId private final NumberValue<Float> radius =
+            new NumberValue<Float>("radius", 2.5f, 0.1f, 7.0f).visibleWhen(this::isMatrixMode);
+    @SettingId private final NumberValue<Float> speed =
+            new NumberValue<Float>("speed", 0.3f, 0.1f, 1.0f).visibleWhen(this::isMatrixMode);
+    @SettingId private final BooleanValue autoJump = new BooleanValue("auto_jump", true);
+    @SettingId private final BooleanValue inFrontOfTarget = new BooleanValue("in_front_of_target", false);
+    @SettingId private final EnumValue<DirectionMode> directionMode =
+            new EnumValue<>("direction_mode", DirectionMode.CLOCKWISE, DirectionMode.CLOCKWISE, DirectionMode.COUNTERCLOCKWISE, DirectionMode.RANDOM);
 
     private final OrbitNavigator navigator = new OrbitNavigator();
     private LivingEntity lastDirectionTarget;

@@ -208,47 +208,15 @@ final class CombatantAddonContextImpl implements CombatantAddonContext {
             return delegate.metadata();
         }
 
-        @Deprecated(forRemoval = true)
-        @Override
-        @SuppressWarnings("removal")
-        public String name() {
-            return delegate.name();
-        }
-
-        @Deprecated(forRemoval = true)
-        @Override
-        @SuppressWarnings("removal")
-        public java.util.List<String> aliases() {
-            return delegate.aliases();
-        }
-
-        @Deprecated(forRemoval = true)
-        @Override
-        @SuppressWarnings("removal")
-        public String usage() {
-            return delegate.usage();
-        }
-
-        @Deprecated(forRemoval = true)
-        @Override
-        @SuppressWarnings("removal")
-        public String description() {
-            return delegate.description();
-        }
-
         @Override
         public boolean isAvailable() {
             return AddonManager.isActive(addonId) && delegate.isAvailable();
         }
 
         @Override
-        public java.util.List<String> suggest(combatant.client.features.command.CommandContext ctx, int argIndex, String token) {
-            return delegate.suggest(ctx, argIndex, token);
-        }
-
-        @Override
-        public boolean execute(combatant.client.features.command.CommandContext ctx) {
-            return isAvailable() && delegate.execute(ctx);
+        public com.mojang.brigadier.builder.LiteralArgumentBuilder<combatant.client.features.command.CommandContext> declaration(
+                com.mojang.brigadier.builder.LiteralArgumentBuilder<combatant.client.features.command.CommandContext> root) {
+            return delegate.declaration(root);
         }
     }
 }

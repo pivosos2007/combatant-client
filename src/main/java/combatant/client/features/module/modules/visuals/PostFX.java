@@ -6,9 +6,11 @@
  */
 
 package combatant.client.features.module.modules.visuals;
+import combatant.client.config.SettingId;
 import java.util.List;
 
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.ModeValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.RGBColorValue;
@@ -17,20 +19,24 @@ import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.features.module.Modules;
+import combatant.client.render.engine.hdr.HdrScene;
 import combatant.client.render.engine.pipeline.postprocess.ScreenEffectPipelines;
 import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
 import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.postprocess.PostProcessPass;
 import combatant.client.render.engine.renderer.FullScreenRenderer;
+import combatant.client.render.engine.uniform.impl.BloomUniforms;
 import combatant.client.render.engine.uniform.impl.PostFXUniforms;
 import net.minecraft.client.Minecraft;
 
 @ModuleInfo(id = "postfx", displayName = "PostFX", category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.COSMETIC,
         description = "module.postfx.description")
 public class PostFX extends Module implements PostProcessPass, PostProcessManager.Owner {
+    private final PostProcessPass bloomPass = new BloomPass();
+
     @Override
-    public java.util.List<PostProcessPass> postProcessPasses() {
-        return java.util.List.of(this);
+    public List<PostProcessPass> postProcessPasses() {
+        return List.of(bloomPass, this);
     }
 
 
@@ -58,63 +64,82 @@ public class PostFX extends Module implements PostProcessPass, PostProcessManage
     private static final String SETTING_MID_STRENGTH = "mid_strength";
     private static final String SETTING_HIGH_TINT = "high_tint";
     private static final String SETTING_HIGH_STRENGTH = "high_strength";
+    private static final String SETTING_BLOOM_ENABLED = "bloom_enabled";
+    private static final String SETTING_BLOOM_THRESHOLD = "bloom_threshold";
+    private static final String SETTING_BLOOM_INTENSITY = "bloom_intensity";
+    private static final String SETTING_BLOOM_RADIUS = "bloom_radius";
+    private static final String SETTING_BLOOM_SOFT_KNEE = "bloom_soft_knee";
+    private static final String SETTING_BLOOM_TINT = "bloom_tint";
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final ModeValue preset =
-            modeSetting("postFxPreset", SETTING_PRESET, "Vanilla", "Vanilla", "Soft", "Warm", "Cool", "Cinema", "Vibrant", "Custom");
+    @SettingId(SETTING_PRESET) private final ModeValue preset =
+            new ModeValue("postFxPreset", "Vanilla", "Vanilla", "Soft", "Warm", "Cool", "Cinema", "Vibrant", "Custom");
 
-    private final ModeValue lutPreset =
-            visibleWhen(modeSetting("postFxLutPreset", SETTING_LUT_PRESET, "Identity", "Identity", "Warm", "Cool"), this::isCustomPreset);
+    @SettingId(SETTING_LUT_PRESET) private final ModeValue lutPreset =
+            new ModeValue("postFxLutPreset", "Identity", "Identity", "Warm", "Cool").visibleWhen(this::isCustomPreset);
 
-    private final NumberValue<Float> lutStrength =
-            visibleWhen(num("postFxLutStrength", SETTING_LUT_STRENGTH, 0.15f, 0.0f, 1.0f), this::isCustomPreset);
+    @SettingId(SETTING_LUT_STRENGTH) private final NumberValue<Float> lutStrength =
+            new NumberValue<Float>("postFxLutStrength", 0.15f, 0.0f, 1.0f).visibleWhen(this::isCustomPreset);
 
-    private final ModeValue toneMap =
-            visibleWhen(modeSetting("postFxToneMap", SETTING_TONE_MAP, "None", "None", "Filmic"), this::isCustomPreset);
+    @SettingId(SETTING_TONE_MAP) private final ModeValue toneMap =
+            new ModeValue("postFxToneMap", "None", "None", "Filmic").visibleWhen(this::isCustomPreset);
 
-    private final NumberValue<Float> exposure =
-            visibleWhen(num("postFxExposure", SETTING_EXPOSURE, 0.0f, -1.0f, 1.0f), this::isCustomPreset);
-    private final NumberValue<Float> gamma =
-            visibleWhen(num("postFxGamma", SETTING_GAMMA, 1.0f, 0.5f, 2.5f), this::isCustomPreset);
-    private final NumberValue<Float> contrast =
-            visibleWhen(num("postFxContrast", SETTING_CONTRAST, 1.0f, 0.0f, 2.0f), this::isCustomPreset);
-    private final NumberValue<Float> saturation =
-            visibleWhen(num("postFxSaturation", SETTING_SATURATION, 1.0f, 0.0f, 2.0f), this::isCustomPreset);
-    private final NumberValue<Float> vibrance =
-            visibleWhen(num("postFxVibrance", SETTING_VIBRANCE, 1.0f, 0.0f, 2.0f), this::isCustomPreset);
-    private final NumberValue<Float> temperature =
-            visibleWhen(num("postFxTemperature", SETTING_TEMPERATURE, 0.0f, -1.0f, 1.0f), this::isCustomPreset);
-    private final NumberValue<Float> tint =
-            visibleWhen(num("postFxTint", SETTING_TINT, 0.0f, -1.0f, 1.0f), this::isCustomPreset);
+    @SettingId(SETTING_EXPOSURE) private final NumberValue<Float> exposure =
+            new NumberValue<Float>("postFxExposure", 0.0f, -1.0f, 1.0f).visibleWhen(this::isCustomPreset);
+    @SettingId(SETTING_GAMMA) private final NumberValue<Float> gamma =
+            new NumberValue<Float>("postFxGamma", 1.0f, 0.5f, 2.5f).visibleWhen(this::isCustomPreset);
+    @SettingId(SETTING_CONTRAST) private final NumberValue<Float> contrast =
+            new NumberValue<Float>("postFxContrast", 1.0f, 0.0f, 2.0f).visibleWhen(this::isCustomPreset);
+    @SettingId(SETTING_SATURATION) private final NumberValue<Float> saturation =
+            new NumberValue<Float>("postFxSaturation", 1.0f, 0.0f, 2.0f).visibleWhen(this::isCustomPreset);
+    @SettingId(SETTING_VIBRANCE) private final NumberValue<Float> vibrance =
+            new NumberValue<Float>("postFxVibrance", 1.0f, 0.0f, 2.0f).visibleWhen(this::isCustomPreset);
+    @SettingId(SETTING_TEMPERATURE) private final NumberValue<Float> temperature =
+            new NumberValue<Float>("postFxTemperature", 0.0f, -1.0f, 1.0f).visibleWhen(this::isCustomPreset);
+    @SettingId(SETTING_TINT) private final NumberValue<Float> tint =
+            new NumberValue<Float>("postFxTint", 0.0f, -1.0f, 1.0f).visibleWhen(this::isCustomPreset);
 
-    private final NumberValue<Float> vignetteStrength =
-            visibleWhen(num("postFxVignetteStrength", SETTING_VIGNETTE_STRENGTH, 0.08f, 0.0f, 1.0f), this::isCustomPreset);
-    private final NumberValue<Float> vignetteRadius =
-            visibleWhen(num("postFxVignetteRadius", SETTING_VIGNETTE_RADIUS, 0.55f, 0.0f, 1.0f), this::isCustomPreset);
-    private final NumberValue<Float> vignetteSoftness =
-            visibleWhen(num("postFxVignetteSoftness", SETTING_VIGNETTE_SOFTNESS, 0.35f, 0.01f, 1.0f), this::isCustomPreset);
+    @SettingId(SETTING_VIGNETTE_STRENGTH) private final NumberValue<Float> vignetteStrength =
+            new NumberValue<Float>("postFxVignetteStrength", 0.08f, 0.0f, 1.0f).visibleWhen(this::isCustomPreset);
+    @SettingId(SETTING_VIGNETTE_RADIUS) private final NumberValue<Float> vignetteRadius =
+            new NumberValue<Float>("postFxVignetteRadius", 0.55f, 0.0f, 1.0f).visibleWhen(this::isCustomPreset);
+    @SettingId(SETTING_VIGNETTE_SOFTNESS) private final NumberValue<Float> vignetteSoftness =
+            new NumberValue<Float>("postFxVignetteSoftness", 0.35f, 0.01f, 1.0f).visibleWhen(this::isCustomPreset);
 
-    private final NumberValue<Float> grainAmount =
-            visibleWhen(num("postFxGrainAmount", SETTING_GRAIN_AMOUNT, 0.0f, 0.0f, 0.25f), this::isCustomPreset);
-    private final NumberValue<Float> grainSize =
-            visibleWhen(num("postFxGrainSize", SETTING_GRAIN_SIZE, 1.0f, 0.25f, 2.0f), this::isCustomPreset);
-    private final NumberValue<Float> sharpen =
-            num("postFxSharpen", SETTING_SHARPEN, 0.05f, -0.5f, 1.0f);
-    private final NumberValue<Float> chromatic =
-            num("postFxChromatic", SETTING_CHROMA, 0.0f, 0.0f, 0.5f);
+    @SettingId(SETTING_GRAIN_AMOUNT) private final NumberValue<Float> grainAmount =
+            new NumberValue<Float>("postFxGrainAmount", 0.0f, 0.0f, 0.25f).visibleWhen(this::isCustomPreset);
+    @SettingId(SETTING_GRAIN_SIZE) private final NumberValue<Float> grainSize =
+            new NumberValue<Float>("postFxGrainSize", 1.0f, 0.25f, 2.0f).visibleWhen(this::isCustomPreset);
+    @SettingId(SETTING_SHARPEN) private final NumberValue<Float> sharpen =
+            new NumberValue<Float>("postFxSharpen", 0.05f, -0.5f, 1.0f);
+    @SettingId(SETTING_CHROMA) private final NumberValue<Float> chromatic =
+            new NumberValue<Float>("postFxChromatic", 0.0f, 0.0f, 0.5f);
 
-    private final RGBColorValue shadowTint =
-            visibleWhen(colorNoAlpha("postFxShadowTint", SETTING_SHADOW_TINT, "#FFFFFF"), this::isCustomPreset);
-    private final NumberValue<Float> shadowStrength =
-            visibleWhen(num("postFxShadowStrength", SETTING_SHADOW_STRENGTH, 0.0f, 0.0f, 1.0f), this::isCustomPreset);
-    private final RGBColorValue midTint =
-            visibleWhen(colorNoAlpha("postFxMidTint", SETTING_MID_TINT, "#FFFFFF"), this::isCustomPreset);
-    private final NumberValue<Float> midStrength =
-            visibleWhen(num("postFxMidStrength", SETTING_MID_STRENGTH, 0.0f, 0.0f, 1.0f), this::isCustomPreset);
-    private final RGBColorValue highTint =
-            visibleWhen(colorNoAlpha("postFxHighTint", SETTING_HIGH_TINT, "#FFFFFF"), this::isCustomPreset);
-    private final NumberValue<Float> highStrength =
-            visibleWhen(num("postFxHighStrength", SETTING_HIGH_STRENGTH, 0.0f, 0.0f, 1.0f), this::isCustomPreset);
+    @SettingId(SETTING_SHADOW_TINT) private final RGBColorValue shadowTint =
+            new RGBColorValue("postFxShadowTint", "#FFFFFF").visibleWhen(this::isCustomPreset);
+    @SettingId(SETTING_SHADOW_STRENGTH) private final NumberValue<Float> shadowStrength =
+            new NumberValue<Float>("postFxShadowStrength", 0.0f, 0.0f, 1.0f).visibleWhen(this::isCustomPreset);
+    @SettingId(SETTING_MID_TINT) private final RGBColorValue midTint =
+            new RGBColorValue("postFxMidTint", "#FFFFFF").visibleWhen(this::isCustomPreset);
+    @SettingId(SETTING_MID_STRENGTH) private final NumberValue<Float> midStrength =
+            new NumberValue<Float>("postFxMidStrength", 0.0f, 0.0f, 1.0f).visibleWhen(this::isCustomPreset);
+    @SettingId(SETTING_HIGH_TINT) private final RGBColorValue highTint =
+            new RGBColorValue("postFxHighTint", "#FFFFFF").visibleWhen(this::isCustomPreset);
+    @SettingId(SETTING_HIGH_STRENGTH) private final NumberValue<Float> highStrength =
+            new NumberValue<Float>("postFxHighStrength", 0.0f, 0.0f, 1.0f).visibleWhen(this::isCustomPreset);
+
+    @SettingId(SETTING_BLOOM_ENABLED) private final BooleanValue bloomEnabled =
+            new BooleanValue("postFxBloomEnabled", false);
+    @SettingId(SETTING_BLOOM_THRESHOLD) private final NumberValue<Float> bloomThreshold =
+            new NumberValue<Float>("postFxBloomThreshold", 0.78f, 0.1f, 2.0f).visibleWhen(this::isBloomEnabled);
+    @SettingId(SETTING_BLOOM_INTENSITY) private final NumberValue<Float> bloomIntensity =
+            new NumberValue<Float>("postFxBloomIntensity", 0.45f, 0.0f, 2.5f).visibleWhen(this::isBloomEnabled);
+    @SettingId(SETTING_BLOOM_RADIUS) private final NumberValue<Float> bloomRadius =
+            new NumberValue<Float>("postFxBloomRadius", 2.0f, 0.5f, 6.0f).visibleWhen(this::isBloomEnabled);
+    @SettingId(SETTING_BLOOM_SOFT_KNEE) private final NumberValue<Float> bloomSoftKnee =
+            new NumberValue<Float>("postFxBloomSoftKnee", 0.5f, 0.0f, 1.0f).visibleWhen(this::isBloomEnabled);
+    @SettingId(SETTING_BLOOM_TINT) private final RGBColorValue bloomTint =
+            new RGBColorValue("postFxBloomTint", "#FFFFFF").visibleWhen(this::isBloomEnabled);
 
     private final float[] ubo = new float[PostFXUniforms.FLOAT_COUNT];
 
@@ -125,7 +150,11 @@ public class PostFX extends Module implements PostProcessPass, PostProcessManage
 
     @Override
     public boolean isActive() {
-        return isEnabled() && mc != null && mc.player != null && mc.level != null;
+        return isEnabled() && clientReady();
+    }
+
+    boolean clientReady() {
+        return mc != null && mc.player != null && mc.level != null;
     }
 
     @Override
@@ -244,6 +273,10 @@ public class PostFX extends Module implements PostProcessPass, PostProcessManage
 
     private boolean isCustomPreset(String name) {
         return "Custom".equalsIgnoreCase(name);
+    }
+
+    private boolean isBloomEnabled() {
+        return bloomEnabled.get();
     }
 
     private void applyPreset(String name) {
@@ -388,5 +421,59 @@ public class PostFX extends Module implements PostProcessPass, PostProcessManage
         fillColor(ubo, 16, 0xFFFFFFFF, 0.0f);
         fillColor(ubo, 20, 0xFFFFFFFF, 0.0f);
         fillColor(ubo, 24, 0xFFFFFFFF, 0.0f);
+    }
+
+    /** Owned glow pass before grading at priority 4; owner activation gates both passes. */
+    private final class BloomPass implements PostProcessPass {
+        @Override
+        public boolean isActive() {
+            return PostFX.this.isActive() && bloomEnabled.get() && bloomIntensity.get() > 0.0001f;
+        }
+
+        @Override
+        public int getPriority() {
+            return 4;
+        }
+
+        @Override
+        public Phase getPhase() {
+            return Phase.POST_HAND;
+        }
+
+        @Override
+        public boolean render(PostProcessExecutionContext execution) {
+            if (execution == null || execution.context() == null || !isActive()) return false;
+            GpuTextureView src = execution.source();
+            GpuTextureView dst = execution.destination();
+            if (src == null || dst == null) return false;
+
+            FullScreenRenderer.ensureInit();
+
+            var context = execution.context();
+            int w = context.width();
+            int h = context.height();
+            float invW = w > 0 ? 1.0f / w : 0.0f;
+            float invH = h > 0 ? 1.0f / h : 0.0f;
+            boolean hdrScene = HdrScene.active() && context.mainFramebuffer() == HdrScene.target();
+
+            int argb = bloomTint.getArgb();
+            float tintR = ((argb >> 16) & 0xFF) / 255.0f;
+            float tintG = ((argb >> 8) & 0xFF) / 255.0f;
+            float tintB = (argb & 0xFF) / 255.0f;
+
+            BloomUniforms.update(
+                    invW, invH, bloomRadius.get(), bloomThreshold.get(),
+                    tintR, tintG, tintB, bloomIntensity.get(),
+                    bloomSoftKnee.get(), hdrScene);
+
+            var pipeline = hdrScene ? ScreenEffectPipelines.BLOOM_COMPOSITE_HDR : ScreenEffectPipelines.BLOOM_COMPOSITE;
+            FullScreenRenderer.begin("Combatant Bloom")
+                    .attachment(dst)
+                    .pipeline(pipeline)
+                    .uniform("BloomComposite", BloomUniforms.get())
+                    .sampler("u_Texture", src, PostProcessManager.getSampler())
+                    .end();
+            return true;
+        }
     }
 }

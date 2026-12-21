@@ -6,6 +6,7 @@
  */
 package combatant.client.features.module.modules.movement;
 
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.MovementInputEvent;
@@ -27,8 +28,8 @@ import combatant.client.features.module.ModuleSubcategory;
         description = "module.snaptap.description")
 public final class SnapTap extends Module {
 
-    private final BooleanValue horizontal = bool("snapTapHorizontal", "horizontal", true);
-    private final BooleanValue vertical = bool("snapTapVertical", "vertical", true);
+    @SettingId("horizontal") private final BooleanValue horizontal = new BooleanValue("snapTapHorizontal", true);
+    @SettingId("vertical") private final BooleanValue vertical = new BooleanValue("snapTapVertical", true);
 
     private boolean prevLeft;
     private boolean prevRight;

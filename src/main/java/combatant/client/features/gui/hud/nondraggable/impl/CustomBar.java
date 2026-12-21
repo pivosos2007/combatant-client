@@ -23,8 +23,6 @@ import combatant.client.features.map.location.PlayerLocationSnapshot;
 import combatant.client.features.map.location.PlayerLocationSource;
 import combatant.client.features.map.locator.LocatorObservation;
 import combatant.client.features.map.locator.LocatorRuntime;
-import combatant.client.input.CombatantInput;
-import combatant.client.input.InputScope;
 import combatant.client.runtime.animation.easing.Easing;
 import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
 import combatant.client.util.FastFps;
@@ -1324,7 +1322,7 @@ public final class CustomBar extends AbstractHudElement {
 
     @Override
     public void onTick() {
-        if (CombatantInput.bindings().consumePress(bindingName(locatorBarToggle), InputScope.GAME)) {
+        if (locatorBarToggle.isPressedOnce()) {
             BarMode mode = barMode.get();
             if (mode != BarMode.AUTO) {
                 barMode.set(mode == BarMode.LOCATOR ? BarMode.LEVEL : BarMode.LOCATOR);
@@ -1455,9 +1453,6 @@ public final class CustomBar extends AbstractHudElement {
     private boolean locatorLabelModeUsesCenter() {
         LocatorLabelMode mode = locatorLabelMode.get();
         return mode == LocatorLabelMode.CENTER || mode == LocatorLabelMode.CENTER_TARGETS;
-    }
-
-    private String bindingName(ActionBind value) {        return name() + ":" + value.getName();
     }
 
     public enum BarMode implements EnumValue.IdProvider {

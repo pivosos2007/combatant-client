@@ -9,7 +9,7 @@ import { assets } from './assets.js';
 import { color, paint } from './paint.js';
 import { ui } from './ui.js';
 
-const OPTIONS = new Set(['key', 'style', 'sampling', 'tint', 'alphaMask', 'gradient']);
+const OPTIONS = new Set(['key', 'style', 'sampling', 'tint', 'alphaMask', 'gradient', 'secondLayer']);
 const SAMPLING = new Set(['default', 'nearest', 'linear']);
 
 /**
@@ -65,6 +65,7 @@ function optionsOf(options) {
   }
   if (out.key !== undefined && typeof out.key !== 'string') throw new TypeError('Invalid image key.');
   if (out.alphaMask !== undefined && typeof out.alphaMask !== 'boolean') throw new TypeError('Invalid alpha mask.');
+  if (out.secondLayer !== undefined && typeof out.secondLayer !== 'boolean') throw new TypeError('Invalid player-head second layer.');
   if (out.sampling !== undefined && !SAMPLING.has(out.sampling)) throw new TypeError('Invalid image sampling.');
   if (out.tint !== undefined) out.tint = color.normalize(out.tint);
   if (out.gradient !== undefined) {
@@ -79,52 +80,92 @@ function optionsOf(options) {
 }
 
 /**
- * Selects the filter override representable by the current native image path.
- * A nonzero generation or revision selects versioned resolution. Versioned textures and
- * media artwork require unspecified color encoding; explicit sampling must agree with the
- * observed policy. Legacy textures cannot represent nearest or explicit mask filtering.
+ * Lowers one ready metadata snapshot to the props consumed by the matching native image branch.
+ * Versioned texture/media-artwork assets use provider-scoped leases; legacy texture, SVG,
+ * GUI-sprite and player-head assets use their fixed native rendering branches. Options that a
+ * branch does not read are rejected rather than silently dropped.
  *
- * @param {object} view - Validated ready asset metadata snapshot.
- * @param {'default'|'nearest'|'linear'} requested - Authored filter policy.
- * @param {boolean} mask - Whether alpha-mask rendering is requested.
- * @returns {'default'|'nearest'|'linear'} Filter to emit; default omits filterMode so the
- * versioned renderer resolves the current provider policy. Legacy filtering uses the snapshot.
- * @throws {TypeError} If the kind, encoding or filter is unsupported or conflicts with metadata.
+ * @param {object} original - Original validated provider request.
+ * @param {object} view - Frozen ready metadata snapshot.
+ * @param {object} config - Normalized image options.
+ * @returns {object} Detached native image props.
+ * @throws {TypeError} If the kind, encoding, sampling or paint flags are unsupported.
  */
-function samplingFor(view, requested, mask) {
+function readyProps(original, view, config) {
   const versioned = (view.generation !== 0 && view.generation !== 0n) ||
     (view.revision !== 0 && view.revision !== 0n);
-  if (view.kind !== 'texture' && !(versioned && view.kind === 'media-artwork')) {
+  const requested = config.sampling ?? 'default';
+  let filterMode = 'default';
+  if (versioned) {
+    if (view.kind !== 'texture' && view.kind !== 'media-artwork') {
+      throw new TypeError('Unsupported versioned image asset kind: ' + view.kind);
+    }
+    if (view.colorEncoding !== 'unspecified') {
+      throw new TypeError('Explicit color encoding is not supported by versioned image rendering.');
+    }
+    if (requested !== 'default' && view.sampling !== 'default' && requested !== view.sampling) {
+      throw new TypeError('Image sampling conflicts with asset metadata.');
+    }
+    // DEFAULT stays a draw-time policy for versioned leases, never a captured metadata override.
+    filterMode = requested;
+  } else if (view.kind === 'texture') {
+    if (requested !== 'default' && view.sampling !== 'default' && requested !== view.sampling) {
+      throw new TypeError('Image sampling conflicts with asset metadata.');
+    }
+    const effective = requested === 'default' ? view.sampling : requested;
+    if (effective === 'nearest' || (config.alphaMask === true && effective !== 'default')) {
+      throw new TypeError('Requested sampling is unsupported by unversioned image rendering.');
+    }
+    filterMode = effective;
+  } else if (view.kind === 'svg' || view.kind === 'gui-sprite' || view.kind === 'player-head') {
+    if (requested !== 'default' || view.sampling !== 'default') {
+      throw new TypeError('Image sampling is unsupported for ' + view.kind + ' assets.');
+    }
+    if (view.kind === 'svg') {
+      if (config.alphaMask === true && config.gradient === undefined) {
+        throw new TypeError('SVG alpha masking requires gradient paint.');
+      }
+    } else if (config.alphaMask === true) {
+      throw new TypeError('Image alpha masking is unsupported for ' + view.kind + ' assets.');
+    } else if (config.gradient !== undefined) {
+      throw new TypeError('Image gradient is unsupported for ' + view.kind + ' assets.');
+    }
+  } else {
     throw new TypeError('Unsupported image asset kind: ' + view.kind);
   }
-  if (versioned && view.colorEncoding !== 'unspecified') {
-    throw new TypeError('Explicit color encoding is not supported by versioned image rendering.');
+  if (config.secondLayer !== undefined && view.kind !== 'player-head') {
+    throw new TypeError('Image secondLayer is only supported for player-head assets.');
   }
-  if (requested !== 'default' && view.sampling !== 'default' && requested !== view.sampling) {
-    throw new TypeError('Image sampling conflicts with asset metadata.');
+  const props = {
+    assetType: original.assetType, asset: original.asset,
+    intrinsicWidth: original.intrinsicWidth, intrinsicHeight: original.intrinsicHeight,
+    interactive: false, pointerEvents: 'none',
+  };
+  if (filterMode !== 'default') props.filterMode = filterMode;
+  if (config.tint !== undefined) props.tint = config.tint;
+  if (config.secondLayer !== undefined) props.secondLayer = config.secondLayer;
+  if (config.alphaMask !== undefined) props.alphaMask = config.alphaMask;
+  if (config.gradient !== undefined) {
+    props.gradientEnabled = true;
+    props.gradientStartColor = config.gradient.startColor;
+    props.gradientEndColor = config.gradient.endColor;
+    props.gradientAngle = config.gradient.angle;
   }
-  // For a versioned asset, DEFAULT must remain a draw-time policy, not an
-  // explicit override captured from a possibly superseded metadata snapshot.
-  // UiImageRendererBridge resolves the current provider policy and checks its lease.
-  // Legacy textures do not have that ingress and still need explicit lowering.
-  if (versioned) return requested;
-  const effective = requested === 'default' ? view.sampling : requested;
-  if (effective === 'nearest' || (mask && effective !== 'default')) {
-    throw new TypeError('Requested sampling is unsupported by unversioned image rendering.');
-  }
-  return effective;
+  return props;
 }
 
 /**
  * Builds a passive native image or unavailable presentation from detached asset metadata.
- * A ready snapshot authorizes presentation only; the native renderer must resolve the
- * original request and admit any current resource lease before drawing. The image and default
- * spacer have different native types, so equal keys alone do not preserve retained identity.
+ * Ready texture, media-artwork, SVG, GUI-sprite and player-head kinds lower to their matching
+ * native branches; unsupported kinds and options are rejected. A ready snapshot authorizes
+ * presentation only; the native renderer must resolve the original request and admit any
+ * current resource lease before drawing. The image and default spacer have different native
+ * types, so equal keys alone do not preserve retained identity.
  *
  * @param {object} request - Original provider request with intrinsic dimensions in logical UI units.
  * @param {object|null} metadata - Snapshot for that request, or null when no reference exists.
  * The producer is responsible for matching the snapshot to the request.
- * @param {object} [options] - Key, style, filter and optional tint or alpha-mask gradient.
+ * @param {object} [options] - Key, style, filter and optional tint, gradient or player-head second layer.
  * @param {function(object|null,number,number):*} [unavailable] - Synchronous custom placeholder;
  * receives a frozen metadata copy (or null) and intrinsic width/height in logical UI units.
  * Its return is not modified or made passive by this helper.
@@ -140,24 +181,9 @@ function present(request, metadata, options = {}, unavailable) {
     throw new TypeError('Invalid image placeholder renderer.');
   }
   const styled = node => config.modifier === undefined ? node : ui.modify(node, config.modifier);
-  return assets.present(request, metadata, (original, view) => {
-    const sampling = samplingFor(view, config.sampling ?? 'default', config.alphaMask === true);
-    const props = {
-      assetType: original.assetType, asset: original.asset,
-      intrinsicWidth: original.intrinsicWidth, intrinsicHeight: original.intrinsicHeight,
-      interactive: false, pointerEvents: 'none',
-    };
-    if (sampling !== 'default') props.filterMode = sampling;
-    if (config.tint !== undefined) props.tint = config.tint;
-    if (config.alphaMask !== undefined) props.alphaMask = config.alphaMask;
-    if (config.gradient !== undefined) {
-      props.gradientEnabled = true;
-      props.gradientStartColor = config.gradient.startColor;
-      props.gradientEndColor = config.gradient.endColor;
-      props.gradientAngle = config.gradient.angle;
-    }
-    return styled(ui.image({ key: config.key, props }));
-  }, (view, width, height) => unavailable === undefined
+  return assets.present(request, metadata, (original, view) =>
+    styled(ui.image({ key: config.key, props: readyProps(original, view, config) })),
+  (view, width, height) => unavailable === undefined
     ? styled(ui.spacer({ key: config.key, style: { width, height }, interactive: false, pointerEvents: 'none' }))
     : unavailable(view, width, height));
 }

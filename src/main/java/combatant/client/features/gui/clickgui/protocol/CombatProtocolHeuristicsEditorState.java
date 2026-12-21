@@ -108,7 +108,7 @@ public final class CombatProtocolHeuristicsEditorState {
             selected = hit.source();
             boolean enabled = sourceEnabled(hit.source());
             if (button == InputKeys.MOUSE_LEFT) {
-                owner.setSourceEnabled(hit.source().key(), !enabled);
+                owner.setSourceEnabled(hit.source(), !enabled);
             }
             return;
         }
@@ -368,7 +368,7 @@ public final class CombatProtocolHeuristicsEditorState {
     }
 
     private boolean sourceEnabled(CombatProtocolHeuristicSource source) {
-        return owner.sources() != null && owner.sources().get(source.key());
+        return owner.sourceEnabled(source);
     }
 
     private final class InlineEditor {

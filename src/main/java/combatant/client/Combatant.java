@@ -18,6 +18,7 @@ import combatant.client.events.impl.GameTickEvent;
 import combatant.client.features.account.AccountConfig;
 import combatant.client.features.command.CommandManager;
 import combatant.client.features.command.VanillaChatRuntimeCleanup;
+import combatant.client.features.gui.chat.diagnostics.FailureDiagnostics;
 import combatant.client.features.gui.clickgui.ClickGuiRenderer;
 import combatant.client.features.gui.clickgui.settings.I18nPreflightContributors;
 import combatant.client.features.gui.hud.HudElements;
@@ -29,6 +30,7 @@ import combatant.client.features.map.runtime.MapLocationRuntime;
 import combatant.client.features.maplink.runtime.MapLinkRuntime;
 import combatant.client.features.module.ModuleAutoLoader;
 import combatant.client.features.module.ModuleManager;
+import combatant.client.features.module.ModulePersistence;
 import combatant.client.input.CombatantInput;
 import combatant.client.input.ModuleBindInputHandler;
 import combatant.client.input.minecraft.CombatantTextInputBridge;
@@ -124,6 +126,19 @@ public class Combatant implements ClientModInitializer {
         ClientRuntime.registerParticipant(new RuntimeShutdownParticipant() {
             @Override
             public String id() {
+                return "failure-diagnostics";
+            }
+
+            @Override
+            public void shutdown(RuntimeShutdownContext context) {
+                if (!context.jarReplacement()) return;
+                FailureDiagnostics.drain();
+                FailureDiagnostics.shutdown();
+            }
+        });
+        ClientRuntime.registerParticipant(new RuntimeShutdownParticipant() {
+            @Override
+            public String id() {
                 return "modules";
             }
 
@@ -190,6 +205,7 @@ public class Combatant implements ClientModInitializer {
                 if (context.jarReplacement()) {
                     DraggableHudElementRegistry.clearRuntimeReferences();
                     StaticHudElementRegistry.clearRuntimeReferences();
+                    combatant.client.util.target.hud.TargetHudStatusRegistry.clear();
                 }
             }
         });
@@ -258,12 +274,15 @@ public class Combatant implements ClientModInitializer {
         CombatantRenderEngineBootstrap.init();
         PostProcessManager.initialize();
         MainConfig.get(); // Load global settings (debug flag)
-        AccountConfig.get();
         ProxyBackend.init();
         combatant.client.features.gui.chat.diagnostics.FailureDiagnostics.initialize();
         CommandManager.init();
         MediaSessionService.get().init();
-        ClientLifecycleEvents.CLIENT_STARTED.register(client -> RenderPrewarmManager.onClientStarted());
+        ClientLifecycleEvents.CLIENT_STARTED.register(client -> {
+            ModulePersistence.activateStartupModules();
+            AddonManager.notifyClientReady();
+            RenderPrewarmManager.onClientStarted();
+        });
         registerConfigShutdownHook();
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
             // Stop all Combatant callbacks before native-backed subsystems begin one-way shutdown.
@@ -290,14 +309,15 @@ public class Combatant implements ClientModInitializer {
         });
 
         combatant.client.runtime.discovery.ClientServices.start();
+        AccountConfig.get();
 
         // Enabled addons declare built-in module exclusions before auto-discovery.
         AddonManager.prepareModuleLoading();
         ModuleAutoLoader.load("combatant.client.features.module.modules");
         AddonManager.init();
-        ModuleManager.loadAllModuleConfigs();
+        // Fabric invokes this initializer before Minecraft assigns its game thread.
+        ModulePersistence.loadStartupSettings();
         Events.BUS.register(ModuleBindInputHandler.INSTANCE);
-        AddonManager.notifyClientReady();
         HudElements.init();
         StaticHudElementBootstrap.init(); // init vanilla HUD elements config
         Events.BUS.register(I18nPreflightContributors.INSTANCE);
@@ -314,8 +334,8 @@ public class Combatant implements ClientModInitializer {
         Events.BUS.register(ClientAttackEffectListener.INSTANCE);
         Events.BUS.register(combatant.client.util.player.ServerAbilitiesObserver.INSTANCE);
         Events.BUS.register(combatant.client.features.relations.StaffPacketObserver.INSTANCE);
-        Events.BUS.registerIsolated(MapLinkRuntime.get());
-        Events.BUS.registerIsolated(MapLocationRuntime.get());
+        Events.BUS.register(MapLinkRuntime.get());
+        Events.BUS.register(MapLocationRuntime.get());
         Events.BUS.register(SelfBedTracker.INSTANCE);
         Events.BUS.register(combatant.client.util.player.TeleportImpulseTracker.INSTANCE);
         Events.BUS.register(BoatSimulationCache.INSTANCE);
@@ -341,6 +361,7 @@ public class Combatant implements ClientModInitializer {
             Events.BUS.post(new GameTickEvent());
         });
 
+        ClientTickEvents.END_CLIENT_TICK.register(client -> FailureDiagnostics.drain());
         SeedCrackerRuntime.bootstrap();
         ClientTickEvents.END_CLIENT_TICK.register(SeedCrackerRuntime::tick);
         ClientTickEvents.END_CLIENT_TICK.register(DiscordPresence.INSTANCE::tick);

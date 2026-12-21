@@ -7,7 +7,12 @@
 
 package combatant.client.util.player.inventory;
 
-/** Chooses which player-inventory slot (0..35) a totem should be taken from. */
+/**
+ * Chooses which player-inventory slot (0..35) a totem should be taken from. Selection is pure:
+ * main inventory is scanned before the hotbar unless {@code preferHotbar}; {@code excludedSlot}
+ * is skipped, and a plain totem is preferred over an enchanted one when {@code saveEnchanted}.
+ * The result holds no slot reservation or ownership.
+ */
 public final class TotemSlotPicker {
     private TotemSlotPicker() {
     }

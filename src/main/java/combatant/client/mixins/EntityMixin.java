@@ -225,7 +225,7 @@ public abstract class EntityMixin implements IEntity {
     )
     private void combatant$cancelEntityPush(Entity instance, double x, double y, double z) {
         NoPush noPush = Modules.get(NoPush.class);
-        if (noPush == null || !noPush.off("players")) {
+        if (noPush == null || !noPush.playersEnabled()) {
             instance.push(x, y, z);
         }
     }

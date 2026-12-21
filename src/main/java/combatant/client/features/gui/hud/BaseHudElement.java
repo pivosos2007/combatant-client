@@ -13,6 +13,7 @@ import combatant.client.config.*;
 import combatant.client.input.CombatantInput;
 import combatant.client.config.values.*;
 import combatant.client.events.impl.RenderPrewarmCollectEvent;
+import combatant.client.features.gui.clickgui.settings.SettingTranslationOwner;
 import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.features.gui.hud.script.HudScriptLayouts;
 import combatant.client.features.gui.preview.api.PreviewCatalog;
@@ -22,13 +23,14 @@ import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.runtime.error.ErrorHandler;
 import combatant.client.runtime.error.FailureIsolation;
 import java.util.*;
-import java.util.function.Supplier;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.resources.language.I18n;
 
 @HudPlacement(value = HudAnchor.AFTER_SUBTITLES, space = HudRenderSpace.UNSCALED_LOGICAL)
-public abstract class BaseHudElement implements JsonConfigObject, ConfigNameProvider, SettingOwner, SettingDefProvider {
+public abstract class BaseHudElement implements JsonConfigObject, ConfigNameProvider, SettingOwner,
+        SettingDefProvider, SettingTranslationOwner, SettingTextMetadataProvider, ConfigProfileAppliedOwner {
 
     private final HudPlacement placement = getClass().getAnnotation(HudPlacement.class);
     private final String id;
@@ -37,11 +39,11 @@ public abstract class BaseHudElement implements JsonConfigObject, ConfigNameProv
     private final BooleanValue enabled;
     private final List<SettingDef> settingDefs = new ArrayList<>();
     private final Map<ConfigValue<?>, SettingDef> settingDefsByValue = new IdentityHashMap<>();
+    private final List<HudGlassSettings> glassTextSources = new ArrayList<>();
     protected float x;
     protected float y;
     protected float width;
     protected float height;
-    private boolean settingsInitialized = false;
     private boolean previewEnabled = false;
 
     protected BaseHudElement() {
@@ -79,11 +81,7 @@ public abstract class BaseHudElement implements JsonConfigObject, ConfigNameProv
 
     protected final BooleanValue bool(String configName, String settingId, boolean def) {
         BooleanValue value = new BooleanValue(configName, def);
-        SettingDef settingDef = SettingDef.bool(settingId, value);
-        if ("environmental_effects".equals(configName)) {
-            settingDef = settingDef.common("setting.common.environmental_effects");
-        }
-        declare(value, settingDef);
+        declare(value, SettingDef.bool(settingId, value));
         return value;
     }
 
@@ -212,18 +210,10 @@ public abstract class BaseHudElement implements JsonConfigObject, ConfigNameProv
         return value;
     }
 
-    protected final <V extends ConfigValue<?>> V visibleWhen(V value, Supplier<Boolean> supplier) {
+    protected final <V extends ConfigValue<?>> V visibleWhen(V value, BooleanSupplier supplier) {
         SettingDef def = settingDefsByValue.get(value);
         if (def != null) {
             def.visibleWhen(supplier);
-        }
-        return value;
-    }
-
-    protected final <V extends ConfigValue<?>> V common(V value, String commonI18nKey) {
-        SettingDef def = settingDefsByValue.get(value);
-        if (def != null && commonI18nKey != null && !commonI18nKey.isBlank()) {
-            def.common(commonI18nKey);
         }
         return value;
     }
@@ -233,8 +223,19 @@ public abstract class BaseHudElement implements JsonConfigObject, ConfigNameProv
     }
 
     protected final HudGlassSettings declareGlassSettings(HudGlassSettings settings) {
+        if (settings == null) return null;
+        glassTextSources.add(settings);
         for (SettingDef def : settings.settings()) declare(def.value(), def);
         return settings;
+    }
+
+    @Override
+    public SettingTextMetadata textMetadata(ConfigValue<?> value) {
+        for (HudGlassSettings settings : glassTextSources) {
+            SettingTextMetadata metadata = settings.textMetadata(value);
+            if (metadata != null) return metadata;
+        }
+        return null;
     }
 
     protected final void exposeEnabledSetting() {
@@ -399,7 +400,6 @@ public abstract class BaseHudElement implements JsonConfigObject, ConfigNameProv
     }
 
     public final void postInit() {
-        ensureSettingsInitialized();
         ConfigSerializer.load(this);
         onLoaded();
     }
@@ -512,14 +512,17 @@ public abstract class BaseHudElement implements JsonConfigObject, ConfigNameProv
     }
 
     @Override
+    public void afterProfileApplied(boolean allowSave) {
+        if (allowSave) saveConfig();
+    }
+
+    @Override
     public final List<SettingDef> getSettingDefs() {
-        ensureSettingsInitialized();
         return new ArrayList<>(settingDefs);
     }
 
     @Override
     public List<ConfigValue<?>> getConfigValues() {
-        ensureSettingsInitialized();
         Map<String, ConfigValue<?>> map = new LinkedHashMap<>();
         map.put(enabled.getName(), enabled);
         collectExtraConfigValues(map);
@@ -530,12 +533,6 @@ public abstract class BaseHudElement implements JsonConfigObject, ConfigNameProv
             }
         }
         return new ArrayList<>(map.values());
-    }
-
-    private void ensureSettingsInitialized() {
-        if (settingsInitialized) return;
-        settingsInitialized = true;
-        SettingDef.applyI18nAnnotations(this, settingDefs);
     }
 
     private void declare(ConfigValue<?> value, SettingDef def) {

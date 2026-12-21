@@ -10,16 +10,16 @@ package combatant.client.config.profile;
 
 import combatant.client.features.theme.Theme;
 import combatant.client.config.ConfigObject;
+import combatant.client.config.ConfigProfileAppliedOwner;
 import combatant.client.config.model.LoadResult;
 import combatant.client.config.values.FlagSetValue;
 import combatant.client.config.values.ConfigValue;
 import combatant.client.addon.AddonManager;
-import combatant.client.features.gui.hud.BaseHudElement;
-import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
-import combatant.client.features.gui.hud.nondraggable.StaticHudElementRegistry;
 import combatant.client.features.theme.Themes;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleManager;
+import combatant.client.features.module.ModulePersistence;
+import combatant.client.features.module.ModuleStateEvents;
 import combatant.client.util.logging.DebugLog;
 
 import java.util.HashMap;
@@ -30,7 +30,7 @@ public final class ConfigProfileApplier {
         if (snapshot == null) return new ApplyResult(0, 0, 0);
         ApplyCounter counter = new ApplyCounter();
         if (snapshot.meta().type() == ConfigProfileType.MODULES) {
-            ModuleManager.runSilentConfigApply(() -> applyEntries(snapshot, counter));
+            ModuleStateEvents.runSilentConfigApply(() -> applyEntries(snapshot, counter));
         } else {
             applyEntries(snapshot, counter);
         }
@@ -137,9 +137,16 @@ public final class ConfigProfileApplier {
         }
         for (ConfigValue<?> value : byName.values()) {
             if (value instanceof FlagSetValue<?> group && !entry.values().containsKey(group.getName())) {
-                Map<String, Boolean> migrated = group.migrateLegacy(entry.values()::get);
-                if (migrated != null) {
-                    applyProfileValue(group, migrated, entry.ownerId(), group.getName(), counter);
+                LoadResult migrated = group.loadLegacy(entry.values()::get);
+                if (migrated.status() != LoadResult.Status.IGNORED) {
+                    if (migrated.status() == LoadResult.Status.INVALID
+                            || migrated.status() == LoadResult.Status.FAILED) {
+                        counter.rejectedValues++;
+                        DebugLog.config("Config profile rejected legacy value %s.%s: %s",
+                                entry.ownerId(), group.getName(), migrated.reason());
+                    } else if (migrated.status() == LoadResult.Status.PRESERVED_INTENT) {
+                        counter.preservedIntentValues++;
+                    }
                 }
             }
         }
@@ -184,13 +191,7 @@ public final class ConfigProfileApplier {
             if (ownerId.isEmpty()) return null;
         }
         if (ownerId.startsWith("module:")) return ModuleManager.get(ownerId.substring("module:".length()));
-        if (ownerId.startsWith("hud.draggable:")) {
-            return DraggableHudElementRegistry.getById(ownerId.substring("hud.draggable:".length()));
-        }
-        if (ownerId.startsWith("hud.static:")) {
-            return StaticHudElementRegistry.getById(ownerId.substring("hud.static:".length()));
-        }
-        return null;
+        return ConfigProfileCatalogs.resolveOwner(ownerId);
     }
 
     private String stripAddonPrefix(String ownerId) {
@@ -203,13 +204,12 @@ public final class ConfigProfileApplier {
 
     private void afterOwnerApplied(ConfigObject owner, boolean allowSave) {
         if (owner instanceof Module module) {
-            module.applyConfiguredEnabledState();
-            module.syncSettingsFromValues();
-            if (allowSave) module.saveConfig();
+            ModulePersistence.applyConfiguredEnabledState(module);
+            if (allowSave) ModulePersistence.save(module);
             return;
         }
-        if (owner instanceof BaseHudElement hud && allowSave) {
-            hud.saveConfig();
+        if (owner instanceof ConfigProfileAppliedOwner applied) {
+            applied.afterProfileApplied(allowSave);
         }
     }
 

@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.combat;
+import combatant.client.config.SettingId;
 import combatant.client.config.CommonSetting;
 
 import net.minecraft.client.Minecraft;
@@ -35,17 +36,17 @@ import java.util.Optional;
 public class Reach extends Module {
     @CommonSetting("combat.raycast")
 
-    public final EnumValue<KillAura.RaycastMode> raycast =
-            enumSetting("reachContext", "raycast", KillAura.RaycastMode.STRICT, KillAura.RaycastMode.values());
+    @SettingId("raycast") public final EnumValue<KillAura.RaycastMode> raycast =
+            new EnumValue<>("reachContext", KillAura.RaycastMode.STRICT, KillAura.RaycastMode.values());
     private final Minecraft mc = Minecraft.getInstance();
 
-    @CommonSetting("mode") private final EnumValue<Mode> mode =
-            enumSetting("reachMode", "mode", Mode.NORMAL, Mode.values());
+    @CommonSetting("mode") @SettingId("mode") private final EnumValue<Mode> mode =
+            new EnumValue<>("reachMode", Mode.NORMAL, Mode.values());
 
-    @CommonSetting({"combat.range", "target_range", "range"}) private final NumberValue<Double> distance =
-            num("reachDistance", "range", 4.5, 3.0, 6.0);
-    @CommonSetting("combat.wall_range") private final NumberValue<Double> wallDistance =
-            visibleWhen(num("reachWallDistance", "wall_range", 3.0, 0.0, 6.0), () -> raycast.get() == KillAura.RaycastMode.THROUGH_WALLS);
+    @CommonSetting({"combat.range", "target_range", "range"}) @SettingId("range") private final NumberValue<Double> distance =
+            new NumberValue<Double>("reachDistance", 4.5, 3.0, 6.0);
+    @CommonSetting("combat.wall_range") @SettingId("wall_range") private final NumberValue<Double> wallDistance =
+            new NumberValue<Double>("reachWallDistance", 3.0, 0.0, 6.0).visibleWhen(() -> raycast.get() == KillAura.RaycastMode.THROUGH_WALLS);
 
     private static double boxDistanceSq(AABB box, Vec3 p) {
         double dx = 0.0;

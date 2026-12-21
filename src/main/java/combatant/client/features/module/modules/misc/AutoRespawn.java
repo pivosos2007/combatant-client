@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.misc;
 
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.features.command.CommandOutput;
@@ -33,10 +34,10 @@ public final class AutoRespawn extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final NumberValue<Integer> delayTicks =
-            num("autoRespawnDelayTicks", "delay_ticks", 5, 0, 100);
-    private final BooleanValue chatCoordinates =
-            bool("autoRespawnChatCoordinates", "chat_coordinates", true);
+    @SettingId("delay_ticks") private final NumberValue<Integer> delayTicks =
+            new NumberValue<Integer>("autoRespawnDelayTicks", 5, 0, 100);
+    @SettingId("chat_coordinates") private final BooleanValue chatCoordinates =
+            new BooleanValue("autoRespawnChatCoordinates", true);
 
     private int deathTicks;
     private boolean reported;

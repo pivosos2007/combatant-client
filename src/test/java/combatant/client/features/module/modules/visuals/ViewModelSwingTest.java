@@ -10,12 +10,17 @@ package combatant.client.features.module.modules.visuals;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.SharedConstants;
 import net.minecraft.server.Bootstrap;
+import net.minecraft.client.renderer.entity.state.AvatarRenderState;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.component.SwingAnimation;
 import org.joml.Matrix4f;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -24,6 +29,32 @@ final class ViewModelSwingTest {
     static void bootstrapRegistries() {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
+    }
+
+    @Test
+    void idlePoseIsPerHandAndDoesNotStackWithUseOrSwing() {
+        AvatarRenderState state = new AvatarRenderState();
+        assertTrue(ViewModel.isHandAtRest(state, InteractionHand.MAIN_HAND, 0));
+        state.currentSwing = new LivingEntity.SwingDescription(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, 6);
+        assertFalse(ViewModel.isHandAtRest(state, InteractionHand.MAIN_HAND, 0));
+        assertTrue(ViewModel.isHandAtRest(state, InteractionHand.OFF_HAND, 0));
+        state.isUsingItem = true;
+        state.useItemHand = InteractionHand.OFF_HAND;
+        assertFalse(ViewModel.isHandAtRest(state, InteractionHand.OFF_HAND, 5));
+        state.currentSwing = null;
+        assertTrue(ViewModel.isHandAtRest(state, InteractionHand.MAIN_HAND, 5));
+        state.isAutoSpinAttack = true;
+        assertFalse(ViewModel.isHandAtRest(state, InteractionHand.MAIN_HAND, 0));
+    }
+
+    @Test
+    void staticSwingPoseKeepsTheBaseRotationAndMirrorsIt() {
+        PoseStack right = new PoseStack();
+        PoseStack left = new PoseStack();
+        ViewModel.applySwingPose("SwipeBackDown", 0, 5, false, "Y", 0, right, HumanoidArm.RIGHT);
+        ViewModel.applySwingPose("SwipeBackDown", 0, 5, false, "Y", 0, left, HumanoidArm.LEFT);
+        assertNotEquals(new Matrix4f(), right.last().pose());
+        assertXMirrored(right.last().pose(), left.last().pose(), "SwipeBackDown");
     }
 
     @Test

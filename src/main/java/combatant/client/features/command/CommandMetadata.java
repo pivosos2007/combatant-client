@@ -25,20 +25,17 @@ public final class CommandMetadata {
 
     private final String id;
     private final List<String> aliases;
-    private final String usage;
     private final String description;
     private final boolean localizedDescription;
 
     private CommandMetadata(String id,
                             List<String> aliases,
-                            String usage,
                             String description,
                             boolean localizedDescription) {
         this.id = normalizeId(id);
         this.aliases = normalizeAliases(aliases, this.id);
-        this.usage = usage == null || usage.isBlank() ? "@" + this.id : usage.trim();
         if (description == null || description.isBlank()) {
-            this.description = this.usage;
+            this.description = "@" + this.id;
             this.localizedDescription = false;
         } else {
             this.description = description.trim();
@@ -54,10 +51,6 @@ public final class CommandMetadata {
         return aliases;
     }
 
-    public String usage() {
-        return usage;
-    }
-
     public String description() {
         return localizedDescription ? I18n.get(description) : description;
     }
@@ -68,10 +61,7 @@ public final class CommandMetadata {
 
     public static CommandMetadata from(ClientCommand command) {
         if (command == null) throw new IllegalArgumentException("command cannot be null");
-
-        CommandMetadata annotated = annotated(command.getClass());
-        if (annotated != null) return annotated;
-        return fromLegacy(command);
+        return fromAnnotation(command.getClass());
     }
 
     static CommandMetadata fromAnnotation(Class<?> type) {
@@ -87,16 +77,7 @@ public final class CommandMetadata {
     }
 
     private static CommandMetadata from(CommandInfo info) {
-        return new CommandMetadata(info.id(), List.of(info.aliases()), info.usage(), info.descriptionKey(), true);
-    }
-
-    @SuppressWarnings("removal")
-    private static CommandMetadata fromLegacy(ClientCommand command) {
-        String id = command.name();
-        List<String> aliases = command.aliases();
-        String usage = command.usage();
-        String description = command.description();
-        return new CommandMetadata(id, aliases, usage, description, false);
+        return new CommandMetadata(info.id(), List.of(info.aliases()), info.descriptionKey(), true);
     }
 
     private static String normalizeId(String id) {

@@ -15,6 +15,7 @@ import combatant.client.util.player.inventory.InventorySwap;
 import combatant.client.util.player.inventory.PacketWindow;
 import combatant.client.util.screen.ClientScreen;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.item.ItemStack;
@@ -30,6 +31,9 @@ import java.util.function.Predicate;
  * <p>
  * Phases: IDLE -> (OPENING) -> WAIT_BEFORE -> SWAPPING -> (WAIT_BEFORE again while more is needed) -> WAIT_AFTER ->
  * (CLOSING) -> IDLE. It yields to any swap the offhand policy has in flight, so only one path owns the slot.
+ * A session is bound to the screen instance it started with and to a token that invalidates deferred click
+ * predicates on reset; aborting therefore cannot drop queued work owned by another Offhand component.
+ * Completion means a local click was verified, not that the server accepted it.
  */
 public final class OffhandRefillSession {
     private static final int SESSION_TIMEOUT_TICKS = 80;
@@ -50,6 +54,8 @@ public final class OffhandRefillSession {
     private int wait;
     private int sessionTicks;
     private boolean weOpened;
+    private Screen sessionScreen;
+    private int sessionToken;
     /** A click or close of this session was handed to the backend and has not reported back yet. */
     private boolean actionPending;
     private boolean hadTotem;
@@ -98,11 +104,11 @@ public final class OffhandRefillSession {
 
         switch (phase) {
             case OPENING -> {
-                if (ClientScreen.current() instanceof InventoryScreen) enterWait(Phase.WAIT_BEFORE);
+                if (ClientScreen.current() == sessionScreen) enterWait(Phase.WAIT_BEFORE);
                 else if (wait-- <= 0) abort();
             }
             case WAIT_BEFORE -> {
-                if (!(ClientScreen.current() instanceof InventoryScreen)) {
+                if (ClientScreen.current() != sessionScreen) {
                     abort();
                 } else if (wait > 0) {
                     wait--;
@@ -118,7 +124,11 @@ public final class OffhandRefillSession {
                 }
             }
             case WAIT_AFTER -> {
-                if (wait-- <= 0) close(player);
+                if (ClientScreen.current() != sessionScreen) {
+                    finish();
+                } else if (wait-- <= 0) {
+                    close(player);
+                }
             }
             case CLOSING -> {
                 if (!actionPending) finish();
@@ -133,6 +143,8 @@ public final class OffhandRefillSession {
         wait = 0;
         sessionTicks = 0;
         weOpened = false;
+        sessionScreen = null;
+        sessionToken++;
         actionPending = false;
     }
 
@@ -158,13 +170,19 @@ public final class OffhandRefillSession {
     private void begin(LocalPlayer player) {
         sessionTicks = 0;
         weOpened = false;
-        if (ClientScreen.current() instanceof InventoryScreen) {
+        sessionToken++;
+        Screen current = ClientScreen.current();
+        if (current instanceof InventoryScreen) {
+            sessionScreen = current;
             enterWait(Phase.WAIT_BEFORE);
             return;
         }
-        if (!settings.refillOpenInventory().get() || ClientScreen.current() != null) return;
+        sessionScreen = null;
+        if (!settings.refillOpenInventory().get() || current != null) return;
+        InventoryScreen screen = new InventoryScreen(player);
+        ClientScreen.show(screen);
+        sessionScreen = screen;
         weOpened = true;
-        ClientScreen.show(new InventoryScreen(player));
         phase = Phase.OPENING;
         wait = OPEN_WAIT_TICKS;
     }
@@ -210,9 +228,12 @@ public final class OffhandRefillSession {
             enterWait(Phase.WAIT_AFTER);
             return;
         }
-        Predicate<ItemStack> stillValid = stack -> enabled.getAsBoolean() && settings.inventoryRefill().get()
+        int token = sessionToken;
+        Screen screen = sessionScreen;
+        Predicate<ItemStack> stillValid = stack -> token == sessionToken && enabled.getAsBoolean()
+                && settings.inventoryRefill().get()
                 && !(toOffhand && swapper.isPending())
-                && ClientScreen.current() instanceof InventoryScreen
+                && screen != null && ClientScreen.current() == screen
                 && InventoryMover.isTotem(stack);
         Runnable done = () -> actionPending = false;
         actionPending = true;
@@ -227,6 +248,10 @@ public final class OffhandRefillSession {
 
     private void close(LocalPlayer player) {
         if (!weOpened || !settings.refillCloseAfter().get()) {
+            finish();
+            return;
+        }
+        if (sessionScreen == null || ClientScreen.current() != sessionScreen) {
             finish();
             return;
         }
@@ -245,20 +270,20 @@ public final class OffhandRefillSession {
 
     /** Gives up the session; closes the screen if the refill opened it. */
     private void abort() {
-        // Cancelling by owner would also drop Offhand's own queued swaps, so only cancel the refill's
-        // actions when Offhand has nothing of its own in flight.
-        if (!swapper.isPending()) InventorySwap.INSTANCE.cancelQueuedInventoryActions(owner);
-        if (weOpened && ClientScreen.current() instanceof InventoryScreen) closeInventory(false);
+        // A queued refill click is invalidated by the session token; canceling by shared owner
+        // would also drop the policy swap, main-hand restore or queued use owned by this module.
+        if (weOpened && sessionScreen != null && ClientScreen.current() == sessionScreen) closeInventory(false);
         popped = false;
         reset();
     }
 
     /** Closes the inventory screen through the serialized window queue. */
     private boolean closeInventory(boolean tracked) {
+        Screen target = sessionScreen;
         return InventorySwap.INSTANCE.command(owner, InventoryActionKind.INVENTORY_CLOSE, () -> {
             try {
                 LocalPlayer current = mc.player;
-                if (current != null && ClientScreen.current() instanceof InventoryScreen) current.closeContainer();
+                if (current != null && target != null && ClientScreen.current() == target) current.closeContainer();
             } finally {
                 if (tracked) actionPending = false;
             }

@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.player;
 
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.features.module.Module;
@@ -42,12 +43,12 @@ public final class ReBuffNotifier extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final BooleanValue speed = bool("rebuffSpeed", "speed", true);
-    private final BooleanValue strength = bool("rebuffStrength", "strength", true);
-    private final BooleanValue fireResistance = bool("rebuffFireResistance", "fire_resistance", true);
-    private final NumberValue<Integer> thresholdSeconds = num("rebuffThreshold", "threshold", 10, 1, 120);
-    private final BooleanValue notifyOnExpire = bool("rebuffNotifyOnExpire", "notify_on_expire", true);
-    private final BooleanValue sound = bool("rebuffSound", "sound", false);
+    @SettingId("speed") private final BooleanValue speed = new BooleanValue("rebuffSpeed", true);
+    @SettingId("strength") private final BooleanValue strength = new BooleanValue("rebuffStrength", true);
+    @SettingId("fire_resistance") private final BooleanValue fireResistance = new BooleanValue("rebuffFireResistance", true);
+    @SettingId("threshold") private final NumberValue<Integer> thresholdSeconds = new NumberValue<Integer>("rebuffThreshold", 10, 1, 120);
+    @SettingId("notify_on_expire") private final BooleanValue notifyOnExpire = new BooleanValue("rebuffNotifyOnExpire", true);
+    @SettingId("sound") private final BooleanValue sound = new BooleanValue("rebuffSound", false);
 
     // Effects that were active last tick, to tell "expired" from "never had it".
     private final Set<Holder<MobEffect>> seen = new HashSet<>();

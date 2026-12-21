@@ -130,12 +130,12 @@ public abstract class ClientLevelMixin implements ClientLevelEnvironmentSeedView
         NoRender nr = Modules.get(NoRender.class);
         if (nr == null || !nr.isEnabled()) return;
 
-        if (nr.off("eat_particles")
+        if (nr.off(NoRender.OPTION_EAT_PARTICLES)
                 && effect instanceof ItemParticleOption) {
             ci.cancel();
         }
 
-        if (nr.off("hit_particles")) {
+        if (nr.off(NoRender.OPTION_HIT_PARTICLES)) {
             var type = effect.getType();
             if (type == ParticleTypes.DAMAGE_INDICATOR
                     || type == ParticleTypes.CRIT
@@ -144,7 +144,7 @@ public abstract class ClientLevelMixin implements ClientLevelEnvironmentSeedView
             }
         }
 
-        if (nr.off("sweep_particles")) {
+        if (nr.off(NoRender.OPTION_SWEEP_PARTICLES)) {
             var type = effect.getType();
             if (type == ParticleTypes.SWEEP_ATTACK) {
                 ci.cancel();
@@ -156,7 +156,7 @@ public abstract class ClientLevelMixin implements ClientLevelEnvironmentSeedView
     private void combatant$noRenderBlockBreakParticles(BlockPos pos, BlockState state, CallbackInfo ci) {
         NoRender noRender = Modules.get(NoRender.class);
         if (noRender != null
-                && (noRender.offParticle("all_particles") || noRender.offParticle("block_break_particles"))) {
+                && (noRender.offParticle(NoRender.OPTION_ALL_PARTICLES) || noRender.offParticle(NoRender.OPTION_BLOCK_BREAK_PARTICLES))) {
             ci.cancel();
         }
     }
@@ -165,7 +165,7 @@ public abstract class ClientLevelMixin implements ClientLevelEnvironmentSeedView
     private void combatant$noRenderBlockBreakingParticles(BlockPos pos, Direction direction, boolean playSound, CallbackInfo ci) {
         NoRender noRender = Modules.get(NoRender.class);
         if (noRender != null
-                && (noRender.offParticle("all_particles") || noRender.offParticle("block_breaking_particles"))) {
+                && (noRender.offParticle(NoRender.OPTION_ALL_PARTICLES) || noRender.offParticle(NoRender.OPTION_BLOCK_BREAKING_PARTICLES))) {
             ci.cancel();
         }
     }
@@ -185,7 +185,7 @@ public abstract class ClientLevelMixin implements ClientLevelEnvironmentSeedView
     ) {
         NoRender noRender = Modules.get(NoRender.class);
         if (noRender != null
-                && (noRender.offParticle("all_particles") || noRender.offParticle("rain_splash_particles"))) {
+                && (noRender.offParticle(NoRender.OPTION_ALL_PARTICLES) || noRender.offParticle(NoRender.OPTION_RAIN_SPLASH_PARTICLES))) {
             return;
         }
         level.addParticle(effect, x, y, z, vx, vy, vz);

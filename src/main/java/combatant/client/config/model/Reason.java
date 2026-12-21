@@ -18,6 +18,9 @@ public record Reason(String code, List<Object> args) {
 
     public Reason {
         Objects.requireNonNull(code, "code");
+        if (code.isBlank()) {
+            throw new IllegalArgumentException("Reason code must not be blank");
+        }
         args = args == null ? List.of() : List.copyOf(args);
     }
 

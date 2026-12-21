@@ -121,24 +121,26 @@ final class ConfigValuesTest {
         }
 
         // FlagSetValue via BooleanGroupValue
-        BooleanGroupValue boolMap = new BooleanGroupValue("bools", List.of(
-                BooleanGroupValue.Member.of("a", true), BooleanGroupValue.Member.of("b", false)));
+        BooleanGroupValue.Member a = BooleanGroupValue.Member.of("a", true);
+        BooleanGroupValue.Member b = BooleanGroupValue.Member.of("b", false);
+        BooleanGroupValue boolMap = new BooleanGroupValue("bools", List.of(a, b));
         AtomicInteger boolEvents = new AtomicInteger();
         try (var ignored = boolMap.subscribe(rev -> boolEvents.incrementAndGet())) {
-            boolMap.set("b", true);
+            assertTrue(boolMap.set(b, true).isApplied());
             assertEquals(1L, boolMap.revision());
             boolMap.fromJson("not-a-map");
-            assertTrue(boolMap.get("b"), "Non-Map JSON must leave FlagSetValue intact");
+            assertTrue(boolMap.get(b), "Non-Map JSON must leave effective selection intact");
+            assertTrue(boolMap.get(a), "Non-Map JSON must leave FlagSetValue intact");
             assertEquals(1L, boolMap.revision());
             boolMap.fromJson(Map.of("a", false, "b", false));
             assertEquals(2L, boolMap.revision());
             assertEquals(2, boolEvents.get());
-            assertThrows(UnsupportedOperationException.class, () -> boolMap.getAll().put("a", false));
-            assertTrue(boolMap.set("missing", true).isRejected());
-            assertFalse(boolMap.getAll().containsKey("missing"));
+            assertThrows(UnsupportedOperationException.class, () -> boolMap.get().states().clear());
+            assertTrue(boolMap.set(BooleanGroupValue.Member.of("missing", true), true).isRejected());
+            assertFalse(boolMap.get(BooleanGroupValue.Member.of("missing", true)));
             assertEquals(2L, boolMap.revision());
             assertEquals(LoadResult.Status.INVALID, boolMap.fromJson(Map.of("a", "no")).status());
-            assertFalse(boolMap.get("a"));
+            assertFalse(boolMap.get(a));
             assertEquals(2L, boolMap.revision());
         }
 

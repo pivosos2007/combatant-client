@@ -122,6 +122,7 @@ public final class ModuleList extends DraggableHudElement implements ConfigValue
 
     public ModuleList() {
         super("module_list", "ModuleList", "hud.draggable.module_list.description", false);
+        for (Module module : ModuleManager.getModules()) ModuleListInfoResolver.prepare(module);
     }
 
     @Override

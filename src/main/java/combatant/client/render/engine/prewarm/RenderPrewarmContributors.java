@@ -16,7 +16,7 @@ import combatant.client.features.gui.hud.AbstractHudElement;
 import combatant.client.features.gui.hud.draggable.DraggableHudElement;
 import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
 import combatant.client.features.gui.hud.nondraggable.StaticHudElementRegistry;
-import combatant.client.features.module.ModuleManager;
+import combatant.client.features.module.ModuleStateEvents;
 import combatant.client.runtime.OwnerScope;
 import combatant.client.runtime.discovery.ClientService;
 import combatant.client.runtime.discovery.ClientServiceProvider;
@@ -33,7 +33,7 @@ public final class RenderPrewarmContributors implements ClientServiceProvider {
     public void start(OwnerScope owner) {
         Events.BUS.register(this);
         owner.own(() -> Events.BUS.unregister(this));
-        owner.own(ModuleManager.addListener((module, enabled) -> {
+        owner.own(ModuleStateEvents.addListener((module, enabled) -> {
             if (enabled) RenderPrewarmManager.onVisualConfigurationChanged();
         }));
     }

@@ -7,10 +7,14 @@
 
 package combatant.client.features.command.impl;
 
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import combatant.client.features.command.ClientCommand;
+import combatant.client.features.command.CommandArguments;
 import combatant.client.features.command.CommandContext;
 import combatant.client.features.command.CommandInfo;
 import combatant.client.features.command.CommandOutput;
+import combatant.client.features.command.CommandSuggestions;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import net.minecraft.network.chat.ClickEvent;
@@ -21,36 +25,46 @@ import net.minecraft.network.chat.MutableComponent;
 import java.util.List;
 import java.util.Locale;
 
+import static combatant.client.features.command.Commands.argument;
+import static combatant.client.features.command.Commands.executes;
+
 @CommandInfo(
         id = "modules",
         aliases = {"modulelist", "mods"},
-        usage = "@modules [all|enabled|combat|movement|player|visuals|misc] [page]",
         descriptionKey = "command.modules.description"
 )
 public final class ModulesCommand implements ClientCommand {
     private static final int PAGE_SIZE = 10;
+    private static final List<String> FILTERS = List.of(
+            "all", "enabled", "combat", "movement", "player", "visuals", "misc"
+    );
 
     @Override
-    public boolean execute(CommandContext ctx) {
-        String filter = ctx.arg(0) == null ? "all" : ctx.arg(0).toLowerCase(Locale.ROOT);
-        List<Module> modules = CommandUtils.sortedModules().stream()
+    public LiteralArgumentBuilder<CommandContext> declaration(LiteralArgumentBuilder<CommandContext> root) {
+        RequiredArgumentBuilder<CommandContext, String> filter = executes(
+                argument("filter", CommandArguments.choice(FILTERS), CommandSuggestions.choices(FILTERS)),
+                this::show);
+        filter.then(executes(argument("page", CommandArguments.integer()), this::show));
+        return executes(root, this::show).then(filter);
+    }
+
+    private void show(CommandContext ctx) {
+        String filter = ctx.string("filter") == null ? "all" : ctx.string("filter");
+        int page = ctx.integer("page", 1);
+        List<Module> modules = CommandArguments.sortedModules().stream()
                 .filter(module -> accepts(module, filter))
                 .toList();
-        if (!filter.equals("all") && !filter.equals("enabled") && parseCategory(filter) == null) {
-            CommandOutput.warning("Usage: " + metadata().usage());
-            return true;
-        }
         int pages = Math.max(1, (modules.size() + PAGE_SIZE - 1) / PAGE_SIZE);
-        int page = Math.max(1, Math.min(parsePage(ctx.arg(1)), pages));
+        page = Math.max(1, Math.min(page, pages));
         int from = Math.min(modules.size(), (page - 1) * PAGE_SIZE);
         int to = Math.min(modules.size(), from + PAGE_SIZE);
 
-        MutableComponent message = Component.literal("Modules " + filter + " (" + modules.size() + ") — " + page + "/" + pages)
+        MutableComponent message = Component.literal("Modules " + filter + " (" + modules.size() + ") - " + page + "/" + pages)
                 .withStyle(style -> style.withBold(true).withColor(0xFF7EC8FF));
         for (int i = from; i < to; i++) {
             Module module = modules.get(i);
             int color = module.isEnabled() ? 0xFF70E0A0 : 0xFF9AA7B5;
-            message.append(Component.literal("\n• "));
+            message.append(Component.literal("\n "));
             message.append(Component.literal(module.getDisplayName())
                     .withStyle(style -> style
                             .withColor(color)
@@ -62,42 +76,20 @@ public final class ModulesCommand implements ClientCommand {
         }
         if (pages > 1) {
             message.append(Component.literal("\n"));
-            if (page > 1) message.append(pageButton("‹", filter, page - 1));
+            if (page > 1) message.append(pageButton("<", filter, page - 1));
             message.append(Component.literal("  page " + page + "/" + pages + "  "));
-            if (page < pages) message.append(pageButton("›", filter, page + 1));
+            if (page < pages) message.append(pageButton(">", filter, page + 1));
         }
         CommandOutput.send(message);
-        return true;
-    }
-
-    @Override
-    public List<String> suggest(CommandContext ctx, int argIndex, String token) {
-        if (argIndex != 1) return List.of();
-        String lower = token == null ? "" : token.toLowerCase(Locale.ROOT);
-        return List.of("all", "enabled", "combat", "movement", "player", "visuals", "misc").stream()
-                .filter(value -> value.startsWith(lower)).toList();
     }
 
     private static boolean accepts(Module module, String filter) {
         if (filter.equals("all")) return true;
         if (filter.equals("enabled")) return module.isEnabled();
-        ModuleCategory category = parseCategory(filter);
-        return category != null && module.getCategory() == category;
-    }
-
-    private static ModuleCategory parseCategory(String value) {
         try {
-            return ModuleCategory.valueOf(value.toUpperCase(Locale.ROOT));
+            return module.getCategory() == ModuleCategory.valueOf(filter.toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException ignored) {
-            return null;
-        }
-    }
-
-    private static int parsePage(String value) {
-        try {
-            return value == null ? 1 : Integer.parseInt(value);
-        } catch (NumberFormatException ignored) {
-            return 1;
+            return false;
         }
     }
 

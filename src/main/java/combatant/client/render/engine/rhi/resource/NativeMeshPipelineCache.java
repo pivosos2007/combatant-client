@@ -52,9 +52,12 @@ public final class NativeMeshPipelineCache {
             return null;
         }
         try {
+            long start = System.nanoTime();
             RhiMeshPipeline pipeline = backend.createMeshPipeline(descriptor);
             if (pipeline == null) throw new IllegalStateException("Backend returned a null native mesh pipeline");
             pipelines.put(descriptor, pipeline);
+            long elapsedMs = (System.nanoTime() - start) / 1_000_000L;
+            if (elapsedMs >= 50) DebugLog.info("[RHI] On-demand pipeline {} took {} ms", descriptor.label(), elapsedMs);
             return pipeline;
         } catch (UnsupportedOperationException failure) {
             String reason = unsupportedReason(failure);

@@ -7,47 +7,43 @@
 
 package combatant.client.features.command.impl;
 
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import combatant.client.features.command.ClientCommand;
+import combatant.client.features.command.CommandArguments;
 import combatant.client.features.command.CommandContext;
 import combatant.client.features.command.CommandInfo;
 import combatant.client.features.command.CommandOutput;
+import combatant.client.features.command.CommandSuggestions;
+import combatant.client.features.command.ToggleState;
 import combatant.client.features.module.Module;
 
-import java.util.List;
-import java.util.Locale;
+import static combatant.client.features.command.Commands.argument;
+import static combatant.client.features.command.Commands.executes;
 
 @CommandInfo(
         id = "hide",
         aliases = {"modulevisibility", "showmodule"},
-        usage = "@hide <module> [on|off|toggle]",
         descriptionKey = "command.hide.description"
 )
 public final class HideCommand implements ClientCommand {
     @Override
-    public boolean execute(CommandContext ctx) {
-        Module module = CommandUtils.findModule(ctx.arg(0));
-        if (module == null) {
-            CommandOutput.error(ctx.arg(0) == null ? "Usage: " + metadata().usage() : "Module not found: " + ctx.arg(0));
-            return true;
-        }
-        String action = ctx.arg(1);
-        if (!CommandUtils.isState(action)) {
-            CommandOutput.warning("Usage: " + metadata().usage());
-            return true;
-        }
-        boolean hidden = CommandUtils.parseState(action, !module.isShownInModuleList());
-        module.setShownInModuleList(!hidden);
-        CommandOutput.success(module.getDisplayName() + (hidden ? " hidden from ModuleList" : " shown in ModuleList"));
-        return true;
+    public LiteralArgumentBuilder<CommandContext> declaration(LiteralArgumentBuilder<CommandContext> root) {
+        RequiredArgumentBuilder<CommandContext, ToggleState> state =
+                argument("state", CommandArguments.toggleState(), CommandSuggestions.of("on", "off", "toggle"));
+        RequiredArgumentBuilder<CommandContext, Module> module =
+                argument("module", CommandArguments.module(), CommandSuggestions.modules());
+        module = executes(module, this::hide);
+        module.then(executes(state, this::hide));
+        root.then(module);
+        return root;
     }
 
-    @Override
-    public List<String> suggest(CommandContext ctx, int argIndex, String token) {
-        if (argIndex == 1) return CommandUtils.suggestModules(token);
-        if (argIndex == 2) {
-            String lower = token == null ? "" : token.toLowerCase(Locale.ROOT);
-            return List.of("on", "off", "toggle").stream().filter(value -> value.startsWith(lower)).toList();
-        }
-        return List.of();
+    private void hide(CommandContext ctx) {
+        Module module = ctx.argument("module", Module.class);
+        ToggleState state = ctx.argument("state", ToggleState.class);
+        boolean hidden = (state == null ? ToggleState.TOGGLE : state).apply(!module.isShownInModuleList());
+        module.setShownInModuleList(!hidden);
+        CommandOutput.success(module.getDisplayName() + (hidden ? " hidden from ModuleList" : " shown in ModuleList"));
     }
 }

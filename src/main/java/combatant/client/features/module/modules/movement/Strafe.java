@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.movement;
 
+import combatant.client.config.SettingId;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.util.Mth;
@@ -50,13 +51,13 @@ public final class Strafe extends Module {
     private static final int ROTATION_PRIORITY = 15;
 
     private final Minecraft mc = Minecraft.getInstance();
-    private final EnumValue<Mode> mode = enumMode("mode", Mode.MATRIX);
-    private final NumberValue<Float> speed =
-            visibleWhen(num("speed", 0.42f, 0.0f, 1.0f), this::isMatrixMode);
-    private final NumberValue<Float> grimEffectiveDegrees =
-            visibleWhen(num("grim_effective_degrees", 45.0f, 0.0f, 90.0f), this::isGrimMode);
-    private final BooleanValue grimOverrideCrosshairTarget =
-            visibleWhen(bool("grim_override_crosshair_target", false), this::isGrimMode);
+    @SettingId private final EnumValue<Mode> mode = new EnumValue<>("mode", Mode.MATRIX, Mode.values());
+    @SettingId private final NumberValue<Float> speed =
+            new NumberValue<Float>("speed", 0.42f, 0.0f, 1.0f).visibleWhen(this::isMatrixMode);
+    @SettingId private final NumberValue<Float> grimEffectiveDegrees =
+            new NumberValue<Float>("grim_effective_degrees", 45.0f, 0.0f, 90.0f).visibleWhen(this::isGrimMode);
+    @SettingId private final BooleanValue grimOverrideCrosshairTarget =
+            new BooleanValue("grim_override_crosshair_target", false).visibleWhen(this::isGrimMode);
     private float lastYaw;
     private float lastPitch;
 

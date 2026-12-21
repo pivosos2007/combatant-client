@@ -5,6 +5,7 @@
  * Licensed under the GNU General Public License v3.0.
  */
 package combatant.client.render.engine.renderer.ui.runtime.script;
+import combatant.client.config.values.OptionGroupTestSupport;
 
 import combatant.client.config.values.NumberValue;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNodeSpec;
@@ -670,7 +671,7 @@ class UiScriptSettingControlsTest {
             assertSame(first, aggregate.snapshot().get(KEY));
             var original = aggregate.snapshot();
             assertSame(original, aggregate.snapshot());
-            model.set("a", true);
+            OptionGroupTestSupport.set(model, "a", true);
             var second = view.snapshot();
             assertEquals(Map.of("a", true, "b", true), second.get("committed"));
             assertSame(second, aggregate.snapshot().get(KEY));
@@ -715,7 +716,7 @@ class UiScriptSettingControlsTest {
         try (var services = new OwnerScope(UiScriptSources.class, OwnerScope.Lifetime.CLIENT, () -> true);
              var owner = owner()) {
             new UiScriptSources().start(services);
-            var model = new combatant.client.config.values.TargetFilterValue("targets", Map.of(), true);
+            var model = new combatant.client.config.values.TargetFilterValue("targets", true);
             String locked = combatant.client.config.values.TargetFilterFlag.PLAYERS_ONLY.settingId();
             String restricted = combatant.client.config.values.TargetFilterFlag.VISIBLE_ONLY.settingId();
             var declaration = new UiScriptSettingControls.BooleanGroupDeclaration(model, () -> true, () -> true,
@@ -723,13 +724,13 @@ class UiScriptSettingControlsTest {
             var binding = declaration.bind(owner, declaration.available(), declaration.writable());
             try (var state = new UiScriptSettingState(owner, binding)) {
                 var before = state.view().snapshot();
-                assertEquals(model.getAll(), before.get("committed"));
+                assertEquals(OptionGroupTestSupport.selectedMap(model), before.get("committed"));
                 assertEquals(Boolean.TRUE, ((Map<?, ?>) before.get("display")).get(locked));
                 var permissions = (Map<?, ?>) before.get("optionAccess");
                 assertEquals("MODEL_READ_ONLY", permissions.get(locked));
                 assertEquals("HOST_READ_ONLY", permissions.get(restricted));
                 assertEquals("WRITABLE", permissions.get(combatant.client.config.values.TargetFilterFlag.IGNORE_FRIENDS.settingId()));
-                var candidate = new java.util.LinkedHashMap<>(model.getAll());
+                var candidate = new java.util.LinkedHashMap<>(OptionGroupTestSupport.selectedMap(model));
                 candidate.put(restricted, true);
                 long id = binding.readCommands().bindingId();
                 var reply = binding.execute(new combatant.client.render.engine.renderer.ui.runtime.action.UiSettingEditCommand.Apply(
@@ -791,7 +792,7 @@ class UiScriptSettingControlsTest {
                     combatant.client.config.values.BooleanGroupValue.Member.of("b", false)));
             var binding = combatant.client.render.engine.renderer.ui.runtime.action.UiSettingBinding.openBooleanGroup(
                     owner, model, () -> true, () -> true, key -> {
-                        if (mutate.getAndSet(false)) model.set("a", true);
+                        if (mutate.getAndSet(false)) OptionGroupTestSupport.set(model, "a", true);
                         return true;
                     });
             try (var state = new UiScriptSettingState(owner, binding)) {

@@ -163,7 +163,7 @@ public enum TargetingUtil {
         var id = BuiltInRegistries.ENTITY_TYPE.getKey(living.getType());
         boolean marked = id != null && EntityFilters.get().isMarkedEntity(id.toString());
         Player player = living instanceof Player p ? p : null;
-        return TargetFilters.accepts(filters::get, player != null,
+        return filters.accepts(player != null,
                 player == null ? CategoryType.DEFAULT : CategoryRules.determine(player.getGameProfile().name()),
                 player != null && isNaked(player),
                 player == null ? disposition(living, mc.player) : TargetFilters.Disposition.FRIENDLY,
@@ -299,8 +299,14 @@ public enum TargetingUtil {
         private static TargetFilterValue legacyFilters(boolean playersOnly, boolean ignoreFriends,
                                                     boolean ignoreStaff, boolean ignoreEnemies,
                                                     boolean ignoreNaked, boolean ignoreEntities) {
-            TargetFilterValue filters = new TargetFilterValue("targets", java.util.Map.of(TargetFilterFlag.PLAYERS_ONLY, playersOnly, TargetFilterFlag.IGNORE_FRIENDS, ignoreFriends, TargetFilterFlag.IGNORE_STAFF, ignoreStaff, TargetFilterFlag.IGNORE_ENEMIES, ignoreEnemies, TargetFilterFlag.IGNORE_NAKED, ignoreNaked, TargetFilterFlag.IGNORE_MARKED, ignoreEntities), false);
-            return filters;
+            return TargetFilterValue.builder("targets", false)
+                    .defaultTo(TargetFilterFlag.PLAYERS_ONLY, playersOnly)
+                    .defaultTo(TargetFilterFlag.IGNORE_FRIENDS, ignoreFriends)
+                    .defaultTo(TargetFilterFlag.IGNORE_STAFF, ignoreStaff)
+                    .defaultTo(TargetFilterFlag.IGNORE_ENEMIES, ignoreEnemies)
+                    .defaultTo(TargetFilterFlag.IGNORE_NAKED, ignoreNaked)
+                    .defaultTo(TargetFilterFlag.IGNORE_MARKED, ignoreEntities)
+                    .build();
         }
     }
 }

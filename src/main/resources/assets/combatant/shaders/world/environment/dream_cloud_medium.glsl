@@ -111,14 +111,17 @@ vec3 dreamScattering(vec3 p,vec3 ray,float rho,float shadow){
     return lit*(1.-.22*clamp(rho,0.,1.));
 }
 
-float dreamDepthLimit(sampler2D d,vec2 uv,float limit) {
-    vec2 delta=.5/vec2(textureSize(d,0));
-    // Reversed-Z nearest opaque across footprint.
-    float z=max(max(texture(d,uv+vec2(delta.x,delta.y)).r,
-                    texture(d,uv+vec2(-delta.x,delta.y)).r),
-                max(texture(d,uv+vec2(delta.x,-delta.y)).r,
-                    texture(d,uv+vec2(-delta.x,-delta.y)).r));
-    if(z<=.000001)return limit;
-    vec4 q=inverseProjection*vec4(uv*2.-1.,z,1.);
-    return min(limit,length(q.xyz/max(abs(q.w),.00001)));
+float dreamDepthLimit(sampler2D d, vec2 uv, float limit, vec2 center, vec2 filterRadius) {
+    // A reduced-resolution ray supplies multiple full-size pixels. Keep the farthest
+    // visible layer (reverse Z) and let the full-size resolve cut out the silhouette.
+    vec2 delta = max(filterRadius - 1.0 / vec2(textureSize(d, 0)), vec2(0.0));
+    vec4 depths = min(textureGather(d, center + delta), textureGather(d, center - delta));
+    delta.y = -delta.y;
+    depths = min(depths, min(textureGather(d, center + delta), textureGather(d, center - delta)));
+    float z = min(min(depths.x, depths.y), min(depths.z, depths.w));
+    if (z <= .000001) return limit;
+    z = min(z, textureLod(d, uv, 0.0).r);
+    if (z <= .000001) return limit;
+    vec4 q = inverseProjection * vec4(uv * 2.0 - 1.0, z, 1.0);
+    return min(limit, length(q.xyz / max(abs(q.w), .00001)));
 }

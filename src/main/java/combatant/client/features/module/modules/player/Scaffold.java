@@ -17,6 +17,7 @@ import combatant.client.render.engine.hud.HudRenderContributions;
 import combatant.client.render.engine.hud.HudPlacement;
 import combatant.client.render.engine.hud.HudAnchor;
 import combatant.client.render.engine.world.WorldRenderContributions;
+import combatant.client.config.CommonSetting;
 import combatant.client.config.SettingDef;
 import combatant.client.config.values.*;
 import combatant.client.events.EventHandler;
@@ -131,6 +132,7 @@ public class Scaffold extends Module implements WorldRenderContributions.Contrib
             new BooleanValue("auto_block_always", false);
     private final BooleanValue prediction =
             new BooleanValue("prediction", true);
+    @CommonSetting("strict_geometry")
     private final BooleanValue strictGeometry =
             new BooleanValue("strict_geometry", true);
     private final BooleanValue considerInventory =
@@ -139,6 +141,7 @@ public class Scaffold extends Module implements WorldRenderContributions.Contrib
             new BooleanValue("down", false);
     private final BooleanValue eagle =
             new BooleanValue("eagle", false);
+    @CommonSetting("placement.speed")
     private final NumberValue<Double> placementSpeed =
             new NumberValue<>("placement_speed", 20.0, 1.0, 20.0);
     private final NumberValue<Integer> delay =
@@ -492,9 +495,9 @@ public class Scaffold extends Module implements WorldRenderContributions.Contrib
         defs.add(SettingDef.number(autoBlockSlotResetDelay).visibleWhen(autoBlock::get));
         defs.add(SettingDef.number(autoBlockDoNotUseBelowCount).visibleWhen(autoBlock::get));
         defs.add(SettingDef.bool(prediction));
-        defs.add(SettingDef.bool(strictGeometry).common("strict_geometry"));
+        defs.add(SettingDef.bool(strictGeometry));
         defs.add(SettingDef.bool(considerInventory).visibleWhen(() -> rotationTiming.get() == RotationTiming.NORMAL));
-        defs.add(SettingDef.number(placementSpeed).common("placement.speed"));
+        defs.add(SettingDef.number(placementSpeed));
         defs.add(SettingDef.number(delay));
         defs.add(SettingDef.bool(down));
         defs.add(SettingDef.bool(eagle));

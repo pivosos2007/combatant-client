@@ -20,15 +20,15 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class TargetFiltersTest {
     private static TargetFilterValue filters() {
-        return new TargetFilterValue("targets", Map.of(PLAYERS_ONLY, false), false);
+        return TargetFilterValue.builder("targets", false).defaultTo(PLAYERS_ONLY, false).build();
     }
 
     private static boolean player(TargetFilterValue filters, CategoryType category, boolean naked) {
-        return accepts(filters::get, true, category, naked, Disposition.FRIENDLY, false, false);
+        return filters.accepts(true, category, naked, Disposition.FRIENDLY, false, false);
     }
 
     private static boolean mob(TargetFilterValue filters, Disposition disposition, boolean marked) {
-        return accepts(filters::get, false, CategoryType.DEFAULT, false, disposition, marked, false);
+        return filters.accepts(false, CategoryType.DEFAULT, false, disposition, marked, false);
     }
 
     @Test
@@ -51,7 +51,7 @@ class TargetFiltersTest {
                 }
                 assertEquals(player(filters, CategoryType.ENEMY, false), player(filters, CategoryType.BEDWARS_ENEMY, false));
                 assertTrue(mob(filters, Disposition.HOSTILE, false));
-                assertEquals(selection == 0, optionVisible(Section.PLAYERS, IGNORE_FRIENDS, filters::get, false));
+                assertEquals(selection == 0, filters.optionVisible(IGNORE_FRIENDS));
             }
         }
     }
@@ -85,8 +85,8 @@ class TargetFiltersTest {
         filters.set(PLAYERS_ENABLED, false);
         assertTrue(player(filters, CategoryType.FRIEND, false));
         assertTrue(mob(filters, Disposition.NEUTRAL, false));
-        assertFalse(optionVisible(Section.PLAYERS, ONLY_STAFF, filters::get, false));
-        assertTrue(optionVisible(Section.PLAYERS, PLAYERS_ENABLED, filters::get, false));
+        assertFalse(filters.optionVisible(ONLY_STAFF));
+        assertTrue(filters.optionVisible(PLAYERS_ENABLED));
         filters.set(PLAYERS_ENABLED, true);
         assertFalse(player(filters, CategoryType.FRIEND, false));
         assertTrue(player(filters, CategoryType.STAFF, false));
@@ -111,14 +111,14 @@ class TargetFiltersTest {
         filters.set(ONLY_NAKED, true);
         assertTrue(player(filters, CategoryType.FRIEND, true));
         assertFalse(player(filters, CategoryType.FRIEND, false));
-        assertFalse(optionVisible(Section.PLAYERS, IGNORE_NAKED, filters::get, false));
+        assertFalse(filters.optionVisible(IGNORE_NAKED));
         filters.set(IGNORE_MARKED, true);
         filters.set(ONLY_MARKED, true);
         assertFalse(player(filters, CategoryType.FRIEND, true));
-        assertTrue(accepts(filters::get, true, CategoryType.FRIEND, true, Disposition.FRIENDLY, true, true));
+        assertTrue(filters.accepts(true, CategoryType.FRIEND, true, Disposition.FRIENDLY, true, true));
         filters.set(IGNORE_INVISIBLE, true);
-        assertFalse(accepts(filters::get, true, CategoryType.FRIEND, true, Disposition.FRIENDLY, true, true));
-        assertFalse(optionVisible(Section.MARKED, IGNORE_MARKED, filters::get, false));
+        assertFalse(filters.accepts(true, CategoryType.FRIEND, true, Disposition.FRIENDLY, true, true));
+        assertFalse(filters.optionVisible(IGNORE_MARKED));
     }
 
     @Test
@@ -126,17 +126,17 @@ class TargetFiltersTest {
         TargetFilterValue filters = filters();
         filters.set(MOBS_ONLY, true);
         assertFalse(player(filters, CategoryType.DEFAULT, false));
-        assertFalse(sectionVisible(Section.PLAYERS, filters::get, false));
+        assertFalse(filters.sectionVisible(Section.PLAYERS));
         filters.set(ONLY_STAFF, true);
         assertFalse(player(filters, CategoryType.STAFF, false));
         assertTrue(mob(filters, Disposition.HOSTILE, false));
         filters.set(PLAYERS_ONLY, true);
         assertTrue(player(filters, CategoryType.STAFF, false));
         assertFalse(mob(filters, Disposition.HOSTILE, false));
-        assertTrue(sectionVisible(Section.PLAYERS, filters::get, false));
-        assertFalse(sectionVisible(Section.MOBS, filters::get, false));
-        assertFalse(optionVisible(Section.GENERAL, MOBS_ONLY, filters::get, false));
-        assertTrue(optionVisible(Section.GENERAL, PLAYERS_ONLY, filters::get, false));
+        assertTrue(filters.sectionVisible(Section.PLAYERS));
+        assertFalse(filters.sectionVisible(Section.MOBS));
+        assertFalse(filters.optionVisible(MOBS_ONLY));
+        assertTrue(filters.optionVisible(PLAYERS_ONLY));
     }
 
     @Test
@@ -150,8 +150,8 @@ class TargetFiltersTest {
         assertTrue(mob(filters, Disposition.HOSTILE, false));
         assertFalse(mob(filters, Disposition.HOSTILE, true));
         assertFalse(mob(filters, Disposition.FRIENDLY, false));
-        assertTrue(sectionVisible(Section.PLAYERS, filters::get, false));
-        assertTrue(sectionVisible(Section.MOBS, filters::get, false));
+        assertTrue(filters.sectionVisible(Section.PLAYERS));
+        assertTrue(filters.sectionVisible(Section.MOBS));
         filters.set(ONLY_ENEMIES, false);
         assertTrue(player(filters, CategoryType.ENEMY, false));
         assertTrue(mob(filters, Disposition.HOSTILE, false));
@@ -182,15 +182,21 @@ class TargetFiltersTest {
     }
 
     @Test
-    void eachEntityBranchNeverReadsTheOtherGroupsOptions() {
+    void playerAndMobSectionSelectionsDoNotLeakAcrossBranches() {
         TargetFilterValue filters = filters();
-        assertTrue(accepts(key -> {
-            assertFalse(Section.MOBS.flags().contains(key), "Player branch read mob option: " + key);
-            return filters.get(key);
-        }, true, CategoryType.DEFAULT, false, null, false, false));
-        assertTrue(accepts(key -> {
-            assertFalse(Section.PLAYERS.flags().contains(key), "Mob branch read player option: " + key);
-            return filters.get(key);
-        }, false, CategoryType.DEFAULT, false, Disposition.HOSTILE, false, false));
+        assertTrue(filters.accepts(true, CategoryType.DEFAULT, false, Disposition.FRIENDLY, false, false));
+        assertTrue(filters.accepts(false, CategoryType.DEFAULT, false, Disposition.HOSTILE, false, false));
+        for (var flag : Section.MOBS.flags()) {
+            if (flag == TargetFilterFlag.MOBS_ENABLED) continue;
+            filters.set(flag, true);
+        }
+        assertTrue(filters.accepts(true, CategoryType.DEFAULT, false, Disposition.FRIENDLY, false, false));
+        for (var flag : Section.PLAYERS.flags()) {
+            if (flag == TargetFilterFlag.PLAYERS_ENABLED) continue;
+            filters.set(flag, false);
+        }
+        filters.set(TargetFilterFlag.IGNORE_FRIENDLY, false);
+        assertTrue(filters.accepts(false, CategoryType.DEFAULT, false, Disposition.FRIENDLY, false, false));
     }
+
 }

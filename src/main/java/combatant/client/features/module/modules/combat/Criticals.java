@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.combat;
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanGroupValue;
 import combatant.client.config.CommonSetting;
 import java.util.List;
@@ -68,90 +69,50 @@ public final class Criticals extends Module {
     private static final int JUMP_CRIT_LEAD_TICKS = 4;
     private static final int VULCAN_297_JUMP_RECOVERY_TICKS = 8;
     private static final int VULCAN_297_LANDING_RECOVERY_TICKS = 2;
-    private static final String VULCAN_MAIN = "main";
-    private static final String VULCAN_EXEMPTS = "exempts";
-    private static final String EXEMPT_SLOW_FALLING = "slow_falling";
-    private static final String EXEMPT_LEVITATION = "levitation";
+    private static final BooleanGroupValue.Member VULCAN_MAIN = BooleanGroupValue.Member.of("main", true);
+    private static final BooleanGroupValue.Member VULCAN_EXEMPTS = BooleanGroupValue.Member.of("exempts", true);
+    private static final BooleanGroupValue.Member EXEMPT_SLOW_FALLING = BooleanGroupValue.Member.of("slow_falling", true);
+    private static final BooleanGroupValue.Member EXEMPT_LEVITATION = BooleanGroupValue.Member.of("levitation", true);
     private final Minecraft mc = Minecraft.getInstance();
-    private final EnumValue<Mode> mode =
-            enumMode(
-                    "mode",
-                    Mode.JUMP,
-                    Mode.values()
-            );
-    @CommonSetting("combat.criticals") private final EnumValue<SelectionMode> selectionMode =
-            enumSetting("selection_mode", "selection_mode", SelectionMode.SMART, SelectionMode.values());
-    @CommonSetting("combat.when_sprinting") private final BooleanValue whenSprinting =
-            bool("when_sprinting", "when_sprinting", false);
-    @CommonSetting("combat.stop_sprinting") private final EnumValue<StopSprintingMode> stopSprintingMode =
-            visibleWhen(enumSetting("stop_sprinting_mode", "stop_sprinting_mode", StopSprintingMode.LEGIT, StopSprintingMode.values()), whenSprinting::get);
-    private final NumberValue<Float> jumpHeight =
-            visibleWhen(num(
-                    "jump_height",
-                    "jump_height",
-                    0.42f,
-                    0.1f,
-                    0.42f
-            ), () -> mode.get() == Mode.JUMP);
-    @CommonSetting({"combat.range", "target_range", "range"}) private final NumberValue<Float> jumpRange =
-            visibleWhen(num("jump_range", "range", 4.0f, 1.0f, 6.0f), () -> mode.get() == Mode.JUMP || mode.get() == Mode.NO_GROUND || mode.get() == Mode.GRIM_CATLEAN || usesSprintStopTargeting());
-    private final BooleanValue optimizeForCooldown =
-            visibleWhen(bool(
-                    "optimize_for_cooldown",
-                    "optimize_for_cooldown",
-                    true
-            ), () -> mode.get() == Mode.JUMP);
-    private final BooleanValue canBeSeen =
-            visibleWhen(bool(
-                    "can_be_seen",
-                    "can_be_seen",
-                    true
-            ), () -> mode.get() == Mode.JUMP || mode.get() == Mode.TIMER
+    @SettingId private final EnumValue<Mode> mode =
+            new EnumValue<>("mode", Mode.JUMP, Mode.values());
+    @CommonSetting("combat.criticals") @SettingId("selection_mode") private final EnumValue<SelectionMode> selectionMode =
+            new EnumValue<>("selection_mode", SelectionMode.SMART, SelectionMode.values());
+    @CommonSetting("combat.when_sprinting") @SettingId("when_sprinting") private final BooleanValue whenSprinting =
+            new BooleanValue("when_sprinting", false);
+    @CommonSetting("combat.stop_sprinting") @SettingId("stop_sprinting_mode") private final EnumValue<StopSprintingMode> stopSprintingMode =
+            new EnumValue<>("stop_sprinting_mode", StopSprintingMode.LEGIT, StopSprintingMode.values()).visibleWhen(whenSprinting::get);
+    @SettingId("jump_height") private final NumberValue<Float> jumpHeight =
+            new NumberValue<Float>("jump_height", 0.42f, 0.1f, 0.42f).visibleWhen(() -> mode.get() == Mode.JUMP);
+    @CommonSetting({"combat.range", "target_range", "range"}) @SettingId("range") private final NumberValue<Float> jumpRange =
+            new NumberValue<Float>("jump_range", 4.0f, 1.0f, 6.0f).visibleWhen(() -> mode.get() == Mode.JUMP
                     || mode.get() == Mode.NO_GROUND || mode.get() == Mode.GRIM_CATLEAN || usesSprintStopTargeting());
-    private final BooleanValue catleanAirPacket =
-            visibleWhen(bool("criticals_catlean_air_packet", "catlean_air_packet", true), () -> mode.get() == Mode.GRIM_CATLEAN);
-    private final BooleanValue catleanSmartWait =
-            visibleWhen(bool("criticals_catlean_smart_wait", "catlean_smart_wait", true), () -> mode.get() == Mode.GRIM_CATLEAN);
-    private final NumberValue<Integer> catleanMaxWaitTicks =
-            visibleWhen(num("criticals_catlean_max_wait_ticks", "catlean_max_wait_ticks", 6, 1, 12), () -> mode.get() == Mode.GRIM_CATLEAN);
-    private final BooleanValue catleanAutoJump =
-            visibleWhen(bool("criticals_catlean_auto_jump", "catlean_auto_jump", false), () -> mode.get() == Mode.GRIM_CATLEAN);
-    private final EnumValue<PacketMode> packetMode =
-            visibleWhen(enumMode(
-                    "packet_mode",
-                    PacketMode.NO_CHEAT_PLUS,
-                    PacketMode.values()
-            ), () -> mode.get() == Mode.PACKET);
-    private final EnumValue<PacketType> packetType =
-            visibleWhen(enumMode(
-                    "packet_type",
-                    PacketType.FULL,
-                    PacketType.values()
-            ), () -> mode.get() == Mode.PACKET);
-    private final NumberValue<Float> timerSpeed =
-            visibleWhen(num(
-                    "timer_speed",
-                    "timer_speed",
-                    0.8f,
-                    0.1f,
-                    1.0f
-            ), () -> mode.get() == Mode.TIMER);
-    private final NumberValue<Float> timerRange =
-            visibleWhen(num(
-                    "timer_range",
-                    "timer_range",
-                    4.0f,
-                    0.0f,
-                    10.0f
-            ), () -> mode.get() == Mode.TIMER);
-    private final BooleanGroupValue vulcan297Modes = visibleWhen(group("criticalsVulcan297Modes", "vulcan297_modes", List.of(BooleanGroupValue.Member.of(VULCAN_MAIN, true), BooleanGroupValue.Member.of(VULCAN_EXEMPTS, true))),
-            () -> mode.get() == Mode.VULCAN_297);
-    private final BooleanGroupValue vulcan297Exempts = visibleWhen(group(
-            "criticalsVulcan297Exempts", "vulcan297_exempts", vulcan297ExemptDefaults()),
-            () -> mode.get() == Mode.VULCAN_297 && vulcan297Modes.get(VULCAN_EXEMPTS));
+    @SettingId("optimize_for_cooldown") private final BooleanValue optimizeForCooldown =
+            new BooleanValue("optimize_for_cooldown", true).visibleWhen(() -> mode.get() == Mode.JUMP);
+    @SettingId("can_be_seen") private final BooleanValue canBeSeen =
+            new BooleanValue("can_be_seen", true).visibleWhen(() -> mode.get() == Mode.JUMP || mode.get() == Mode.TIMER
+                     || mode.get() == Mode.NO_GROUND || mode.get() == Mode.GRIM_CATLEAN || usesSprintStopTargeting());
+    @SettingId("catlean_air_packet") private final BooleanValue catleanAirPacket =
+            new BooleanValue("criticals_catlean_air_packet", true).visibleWhen(() -> mode.get() == Mode.GRIM_CATLEAN);
+    @SettingId("catlean_smart_wait") private final BooleanValue catleanSmartWait =
+            new BooleanValue("criticals_catlean_smart_wait", true).visibleWhen(() -> mode.get() == Mode.GRIM_CATLEAN);
+    @SettingId("catlean_max_wait_ticks") private final NumberValue<Integer> catleanMaxWaitTicks =
+            new NumberValue<Integer>("criticals_catlean_max_wait_ticks", 6, 1, 12).visibleWhen(() -> mode.get() == Mode.GRIM_CATLEAN);
+    @SettingId("catlean_auto_jump") private final BooleanValue catleanAutoJump =
+            new BooleanValue("criticals_catlean_auto_jump", false).visibleWhen(() -> mode.get() == Mode.GRIM_CATLEAN);
+    @SettingId private final EnumValue<PacketMode> packetMode =
+            new EnumValue<>("packet_mode", PacketMode.NO_CHEAT_PLUS, PacketMode.values()).visibleWhen(() -> mode.get() == Mode.PACKET);
+    @SettingId private final EnumValue<PacketType> packetType =
+            new EnumValue<>("packet_type", PacketType.FULL, PacketType.values()).visibleWhen(() -> mode.get() == Mode.PACKET);
+    @SettingId("timer_speed") private final NumberValue<Float> timerSpeed =
+            new NumberValue<Float>("timer_speed", 0.8f, 0.1f, 1.0f).visibleWhen(() -> mode.get() == Mode.TIMER);
+    @SettingId("timer_range") private final NumberValue<Float> timerRange =
+            new NumberValue<Float>("timer_range", 4.0f, 0.0f, 10.0f).visibleWhen(() -> mode.get() == Mode.TIMER);
+    @SettingId("vulcan297_modes") private final BooleanGroupValue vulcan297Modes = new BooleanGroupValue("criticalsVulcan297Modes", List.of(VULCAN_MAIN, VULCAN_EXEMPTS)).visibleWhen(() -> mode.get() == Mode.VULCAN_297);
+    @SettingId("vulcan297_exempts") private final BooleanGroupValue vulcan297Exempts = new BooleanGroupValue("criticalsVulcan297Exempts", vulcan297ExemptDefaults()).visibleWhen(() -> mode.get() == Mode.VULCAN_297 && vulcan297Modes.get(VULCAN_EXEMPTS));
 
     private static List<BooleanGroupValue.Member> vulcan297ExemptDefaults() {
-        return List.of(BooleanGroupValue.Member.of(EXEMPT_SLOW_FALLING, true), BooleanGroupValue.Member.of(EXEMPT_LEVITATION, true));
+        return List.of(EXEMPT_SLOW_FALLING, EXEMPT_LEVITATION);
     }
 
     private Mode killAuraModeOverride;

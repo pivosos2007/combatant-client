@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.movement;
 
+import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
@@ -24,11 +25,11 @@ import net.minecraft.client.Minecraft;
         category = ModuleCategory.MOVEMENT, subcategory = ModuleSubcategory.BASIC,
         description = "module.elytrarecast.description")
 public final class ElytraRecast extends Module {
-    private final EnumValue<ElytraRecastUtil.Mode> mode = enumSetting("recast_mode", "recast_mode",
+    @SettingId private final EnumValue<ElytraRecastUtil.Mode> mode = new EnumValue<>("recast_mode",
             ElytraRecastUtil.Mode.NORMAL, ElytraRecastUtil.Mode.values());
-    private final BooleanValue autoJump = bool("recast_auto_jump", false);
-    private final BooleanValue autoWalk = bool("recast_auto_walk", false);
-    private final NumberValue<Integer> delay = num("recast_delay", 0, 0, 5);
+    @SettingId private final BooleanValue autoJump = new BooleanValue("recast_auto_jump", false);
+    @SettingId private final BooleanValue autoWalk = new BooleanValue("recast_auto_walk", false);
+    @SettingId private final NumberValue<Integer> delay = new NumberValue<>("recast_delay", 0, 0, 5);
 
     @Override
     public void onTick() {

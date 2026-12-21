@@ -119,7 +119,7 @@ public final class EditableClickGuiTheme implements SettingOwner {
     }
 
     private void add(List<Setting> out, SettingDef def) {
-        Setting setting = SettingFactory.fromDef(def);
+        Setting setting = SettingFactory.fromDef(this, def);
         if (setting != null) out.add(setting);
     }
 
