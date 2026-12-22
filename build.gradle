@@ -161,6 +161,19 @@ def generatedIndexManifestResources = layout.buildDirectory.dir("generated/resou
 def combatantRootIndexName = gradle.ext.combatantRootIndexName
 def combatantDevIndexName = gradle.ext.combatantDevIndexName
 def combatantIndexNames = gradle.ext.combatantIndexNames as List<String>
+def packagedThirdPartyLicenses = [
+        "AccurateBlockPlacement-Reborn-MIT.txt",
+        "Noto-OFL-1.1.txt",
+        "Noto-CJK-OFL-1.1.txt",
+        "Montserrat-OFL-1.1.txt",
+        "SourceSans3-OFL-1.1.txt",
+        "GFBS-glTF-MIT.txt",
+        "JglTF-MIT.txt",
+        "GeckoLib-MIT.txt",
+        "GearDiff-MIT.txt",
+        "AppleSkin-Unlicense.txt",
+        "Jackson-Apache-2.0.txt"
+]
 def javetVersion = "6.0.3"
 def targetJavaVersion = 25
 
@@ -1370,38 +1383,10 @@ jar {
     }
     from("THIRD_PARTY_NOTICES.md")
     from("CREDITS.md")
-    from("THIRD_PARTY_LICENSES/AccurateBlockPlacement-Reborn-MIT.txt") {
-        into "THIRD_PARTY_LICENSES"
-    }
-    from("THIRD_PARTY_LICENSES/Noto-OFL-1.1.txt") {
-        into "THIRD_PARTY_LICENSES"
-    }
-    from("THIRD_PARTY_LICENSES/Noto-CJK-OFL-1.1.txt") {
-        into "THIRD_PARTY_LICENSES"
-    }
-    from("THIRD_PARTY_LICENSES/Montserrat-OFL-1.1.txt") {
-        into "THIRD_PARTY_LICENSES"
-    }
-    from("THIRD_PARTY_LICENSES/SourceSans3-OFL-1.1.txt") {
-        into "THIRD_PARTY_LICENSES"
-    }
-    from("THIRD_PARTY_LICENSES/GFBS-glTF-MIT.txt") {
-        into "THIRD_PARTY_LICENSES"
-    }
-    from("THIRD_PARTY_LICENSES/JglTF-MIT.txt") {
-        into "THIRD_PARTY_LICENSES"
-    }
-    from("THIRD_PARTY_LICENSES/GeckoLib-MIT.txt") {
-        into "THIRD_PARTY_LICENSES"
-    }
-    from("THIRD_PARTY_LICENSES/GearDiff-MIT.txt") {
-        into "THIRD_PARTY_LICENSES"
-    }
-    from("THIRD_PARTY_LICENSES/AppleSkin-Unlicense.txt") {
-        into "THIRD_PARTY_LICENSES"
-    }
-    from("THIRD_PARTY_LICENSES/Jackson-Apache-2.0.txt") {
-        into "THIRD_PARTY_LICENSES"
+    packagedThirdPartyLicenses.each { String licenseName ->
+        from("THIRD_PARTY_LICENSES/${licenseName}") {
+            into "THIRD_PARTY_LICENSES"
+        }
     }
     from({
         [configurations.bundledLibrary, configurations.linuxBundledLibrary]
@@ -1609,10 +1594,476 @@ def verifyComponentDeclarations = tasks.register("verifyComponentDeclarations") 
     }
 }
 
+def verifyResourcePackaging = tasks.register("verifyResourcePackaging") {
+    group = "verification"
+    description = "Verifies resource inputs/outputs, path collisions, required metadata, natives, licenses, nested mods and dev isolation."
+    dependsOn tasks.named("jar")
+    def bundle = tasks.named("jar").flatMap { it.archiveFile }
+    def modules = configurations.clientModules
+    inputs.file(bundle)
+    inputs.files(modules)
+    inputs.files(fileTree("src/main/resources"), fileTree("src/dev/resources"))
+    inputs.property("devEnabled", combatantDevEnabled.get())
+
+    doLast {
+        def failures = []
+        def addFailure = { String message -> failures.add(message) }
+        def crcCache = new HashMap<String, Long>()
+        def fileCrc = { File file ->
+            String key = file.absolutePath
+            if (crcCache.containsKey(key)) return crcCache[key]
+            def crc = new java.util.zip.CRC32()
+            file.withInputStream { stream ->
+                byte[] buffer = new byte[65536]
+                int read
+                while ((read = stream.read(buffer)) >= 0) {
+                    if (read > 0) crc.update(buffer, 0, read)
+                }
+            }
+            long value = crc.value
+            crcCache[key] = value
+            return value
+        }
+        def collectFiles = { File root, Closure filter ->
+            def result = new TreeMap<String, File>()
+            if (root == null || !root.isDirectory()) return result
+            root.eachFileRecurse { File file ->
+                if (!file.isFile()) return
+                String rel = root.toPath().toAbsolutePath().normalize()
+                        .relativize(file.toPath().toAbsolutePath().normalize())
+                        .toString().replace(File.separatorChar, '/' as char)
+                if (filter == null || filter.call(rel)) result[rel] = file
+            }
+            return result
+        }
+        def sameAsFile = { java.util.zip.ZipEntry entry, File file ->
+            entry != null && !entry.isDirectory() && entry.size == file.length() && entry.crc == fileCrc(file)
+        }
+        def sourceEntries = new LinkedHashMap<String, Map<String, Object>>()
+        def registerSource = { String owner, String rel, File file ->
+            def existing = sourceEntries[rel]
+            if (existing != null) {
+                addFailure("Duplicate resource path '${rel}' from ${existing.owner} and ${owner}")
+            } else {
+                sourceEntries[rel] = [owner: owner, file: file]
+            }
+        }
+        def rootSource = collectFiles(file("src/main/resources")) { String rel ->
+            if (rel ==~ /assets\/combatant\/.*\/README\.md/) return false
+            if (rel.startsWith('javet/natives/') && rel ==~ /.*\.(dll|so|dylib)$/) return false
+            return true
+        }
+        rootSource.each { rel, file -> registerSource('root:src/main/resources', rel, file) }
+        [
+                ["svg-msdf", svgMsdfGeneratedResources.asFile],
+                ["uniform", generatedUniformResources.get().asFile],
+                ["index-manifest", generatedIndexManifestResources.get().asFile],
+                ["ui-scripts", generatedUiScriptResources.asFile],
+                ["javet-natives", javetNativeGeneratedResources.get().asFile]
+        ].each { entry ->
+            collectFiles(entry[1], null).each { rel, file -> registerSource("generated:${entry[0]}", rel, file) }
+        }
+        clientModulePaths.each { String path ->
+            collectFiles(project(path).file("src/main/resources"), null).each { rel, file ->
+                registerSource("module:${path}", rel, file)
+            }
+        }
+        def rootExpected = new TreeMap<String, File>()
+        def moduleExpected = new LinkedHashMap<String, Map<String, File>>()
+        clientModulePaths.each { moduleExpected[it] = new TreeMap<String, File>() }
+        sourceEntries.each { rel, info ->
+            if (info.owner == 'root:src/main/resources' || info.owner.startsWith('generated:')) {
+                rootExpected[rel] = info.file as File
+            } else if (info.owner.startsWith('module:')) {
+                moduleExpected[info.owner.substring('module:'.length())][rel] = info.file as File
+            }
+        }
+        def devSourceEntries = new TreeMap<String, File>()
+        [
+                ["src/dev/resources", file("src/dev/resources")],
+                ["generated:dev-ui-fonts", googleMaterialFontRoot.get().asFile]
+        ].each { entry ->
+            collectFiles(entry[1], null).each { rel, file ->
+                if (devSourceEntries.containsKey(rel)) {
+                    addFailure("Duplicate development resource path '${rel}' in ${entry[0]}")
+                } else {
+                    devSourceEntries[rel] = file
+                }
+            }
+        }
+        devSourceEntries.each { rel, file ->
+            def release = sourceEntries[rel]
+            if (release != null) {
+                addFailure("Development resource '${rel}' collides with release resource from ${release.owner}")
+            }
+        }
+
+        def mainResourcesOut = sourceSets.main.output.resourcesDir
+        def mainOutput = collectFiles(mainResourcesOut, null)
+        rootExpected.each { rel, file ->
+            def owner = sourceEntries[rel].owner
+            if (!mainOutput.containsKey(rel)) {
+                addFailure("Missing processed resource '${rel}' from ${owner}")
+            } else if (rel != 'fabric.mod.json') {
+                File processed = mainOutput[rel]
+                if (processed.length() != file.length() || fileCrc(processed) != fileCrc(file)) {
+                    addFailure("Processed resource differs from its declared input '${rel}' from ${owner}")
+                }
+            }
+        }
+        mainOutput.keySet().each { rel ->
+            if (!rootExpected.containsKey(rel)) addFailure("Unexpected processed resource '${rel}' in ${mainResourcesOut}")
+        }
+
+        def devResourcesOut = sourceSets.dev.output.resourcesDir
+        def devOutput = collectFiles(devResourcesOut, null)
+        if (combatantDevEnabled.get()) {
+            if (devResourcesOut == null) {
+                addFailure("Development resources have no output directory")
+            } else {
+                devSourceEntries.each { rel, file ->
+                    if (!devOutput.containsKey(rel)) {
+                        addFailure("Missing processed development resource '${rel}'")
+                    } else {
+                        File processed = devOutput[rel]
+                        if (processed.length() != file.length() || fileCrc(processed) != fileCrc(file)) {
+                            addFailure("Processed development resource differs from its input '${rel}'")
+                        }
+                    }
+                }
+                devOutput.keySet().each { rel ->
+                    if (!devSourceEntries.containsKey(rel)) addFailure("Unexpected processed development resource '${rel}' in ${devResourcesOut}")
+                }
+            }
+        }
+
+        def moduleArtifacts = new LinkedHashMap<String, File>()
+        clientModulePaths.each { String path ->
+            def jarTask = project(path).tasks.findByName('jar')
+            if (jarTask == null) {
+                addFailure("Missing jar task for module ${path}")
+                return
+            }
+            File moduleJarFile = jarTask.archiveFile.get().asFile
+            moduleArtifacts[path] = moduleJarFile
+            if (!moduleJarFile.isFile()) {
+                addFailure("Missing module archive for ${path}: ${moduleJarFile}")
+                return
+            }
+            def expectedResources = moduleExpected[path]
+            def expectedIndex = "META-INF/combatant/index/${gradle.ext.combatantModuleIndexNames[path]}.idx"
+            def foundResources = new HashSet<String>()
+            def seenEntries = new HashSet<String>()
+            new java.util.zip.ZipFile(moduleJarFile).withCloseable { moduleJar ->
+                moduleJar.entries().each { entry ->
+                    if (entry.directory) return
+                    if (!seenEntries.add(entry.name)) {
+                        addFailure("Duplicate entry '${entry.name}' in module archive ${moduleJarFile.name}")
+                    }
+                    if (entry.name.endsWith('.class') || entry.name == 'META-INF/MANIFEST.MF') return
+                    if (entry.name == expectedIndex) return
+                    if (entry.name.startsWith('META-INF/combatant/index/') && entry.name.endsWith('.idx')) {
+                        addFailure("Unexpected component index '${entry.name}' in module archive ${moduleJarFile.name}")
+                        return
+                    }
+                    File file = expectedResources[entry.name]
+                    if (file == null) {
+                        addFailure("Unexpected module resource '${entry.name}' in ${moduleJarFile.name}")
+                        return
+                    }
+                    foundResources.add(entry.name)
+                    if (!sameAsFile(entry, file)) {
+                        addFailure("Module resource '${entry.name}' in ${moduleJarFile.name} differs from its source")
+                    }
+                }
+            }
+            expectedResources.keySet().each { rel ->
+                if (!foundResources.contains(rel)) addFailure("Missing module resource '${rel}' in ${moduleJarFile.name}")
+            }
+        }
+
+        def bundledEntryNames = new HashSet<String>()
+        [configurations.bundledLibrary, configurations.linuxBundledLibrary].each { configuration ->
+            configuration.files.each { File dependency ->
+                if (!dependency.isFile() || !dependency.name.endsWith('.jar')) return
+                new java.util.zip.ZipFile(dependency).withCloseable { zip ->
+                    zip.entries().each { entry ->
+                        if (entry.directory) return
+                        String name = entry.name
+                        if (name == 'META-INF/MANIFEST.MF' || name == 'pbr.vert' || name == 'pbr.frag') return
+                        if (name.startsWith('com/google/gson/') || name.startsWith('org/slf4j/')) return
+                        if (name ==~ /META-INF\/[^\/]+\.(SF|RSA|DSA)$/) return
+                        bundledEntryNames.add(name)
+                    }
+                }
+            }
+        }
+
+        def packagedRoot = new LinkedHashMap<String, java.util.zip.ZipEntry>()
+        File rootJarFile = bundle.get().asFile
+        if (!rootJarFile.isFile()) {
+            addFailure("Missing packaged archive ${rootJarFile}")
+        } else {
+            new java.util.zip.ZipFile(rootJarFile).withCloseable { rootJar ->
+                def duplicates = new TreeSet<String>()
+                rootJar.entries().each { entry ->
+                    if (entry.directory) return
+                    if (packagedRoot.containsKey(entry.name)) duplicates.add(entry.name)
+                    else packagedRoot[entry.name] = entry
+                }
+                duplicates.each { addFailure("Duplicate packaged entry '${it}' in ${rootJarFile.name}") }
+
+                rootExpected.each { rel, source ->
+                    def entry = packagedRoot[rel]
+                    if (entry == null) {
+                        addFailure("Missing packaged resource '${rel}' from ${sourceEntries[rel].owner}")
+                    } else if (mainOutput.containsKey(rel) && !sameAsFile(entry, mainOutput[rel])) {
+                        addFailure("Packaged root resource differs from processed output '${rel}'")
+                    }
+                }
+                moduleExpected.each { path, resources ->
+                    resources.each { rel, source ->
+                        def entry = packagedRoot[rel]
+                        if (entry == null) addFailure("Missing packaged resource '${rel}' from module ${path}")
+                        else if (!sameAsFile(entry, source)) addFailure("Packaged module resource differs from source '${rel}' from ${path}")
+                    }
+                }
+
+                def fabricEntry = packagedRoot['fabric.mod.json']
+                if (fabricEntry == null) {
+                    addFailure("Missing packaged resource 'fabric.mod.json'")
+                } else {
+                    def metadata = null
+                    try {
+                        metadata = new JsonSlurper().parseText(
+                                new String(rootJar.getInputStream(fabricEntry).withCloseable { it.bytes }, 'UTF-8'))
+                    } catch (Throwable error) {
+                        addFailure("Invalid packaged fabric.mod.json: ${error.message}")
+                    }
+                    if (metadata instanceof Map) {
+                        if (metadata.id?.toString() != combatantModId) {
+                            addFailure("Packaged mod id '${metadata.id}' does not match '${combatantModId}'")
+                        }
+                        if (metadata.version?.toString() != project.version.toString()) {
+                            addFailure("Packaged mod version '${metadata.version}' does not match '${project.version}'")
+                        }
+                        def mixins = metadata.mixins instanceof Collection ? metadata.mixins.collect { it.toString() } : []
+                        if (!mixins.contains('combatant.mixins.json')) addFailure("Packaged metadata does not reference combatant.mixins.json")
+                        if (combatantDevEnabled.get()) {
+                            if (!mixins.contains('combatant-dev.mixins.json')) addFailure("Development metadata does not reference combatant-dev.mixins.json")
+                        } else if (mixins.contains('combatant-dev.mixins.json')) {
+                            addFailure("Development mixin configuration leaked into release metadata")
+                        }
+                        def nestedFiles = metadata.jars instanceof Collection
+                                ? metadata.jars.collect { it instanceof Map ? it.file?.toString() : it?.toString() }.findAll { it != null }
+                                : []
+                        if (nestedFiles != ['META-INF/jars/geckolib-bundled.jar']) {
+                            addFailure("Unexpected nested mod declaration(s): ${nestedFiles}")
+                        }
+                        def entrypoints = metadata.entrypoints instanceof Map ? metadata.entrypoints : [:]
+                        entrypoints.each { key, values ->
+                            def declarations = values instanceof Collection ? values : [values]
+                            declarations.each { value ->
+                                def descriptor = value instanceof Map ? (value.value ?: value.class) : value
+                                if (descriptor == null) return
+                                String className = descriptor.toString().split('::')[0]
+                                if (className.contains(':')) className = className.substring(0, className.indexOf(':'))
+                                if (!packagedRoot.containsKey(className.replace('.', '/') + '.class')) {
+                                    addFailure("Missing entrypoint class '${className}' for ${key}")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                ['combatant.mixins.json', 'assets/combatant/lang/en_us.json', 'assets/combatant/lang/ru_ru.json',
+                 'assets/combatant/ui/api/ui.contract.json'].each { anchor ->
+                    if (!packagedRoot.containsKey(anchor)) addFailure("Missing required resource '${anchor}'")
+                }
+
+                def expectedIndexNames = combatantIndexNames
+                expectedIndexNames.findAll { combatantDevEnabled.get() || it != combatantDevIndexName }.each { indexName ->
+                    String indexEntry = "META-INF/combatant/index/${indexName}.idx"
+                    if (!packagedRoot.containsKey(indexEntry)) addFailure("Missing component index '${indexEntry}'")
+                }
+                if (!combatantDevEnabled.get()) {
+                    String devIndexEntry = "META-INF/combatant/index/${combatantDevIndexName}.idx"
+                    if (packagedRoot.containsKey(devIndexEntry)) addFailure("Development component index leaked into release archive: '${devIndexEntry}'")
+                }
+                packagedRoot.keySet().findAll { it.startsWith('META-INF/combatant/index/') }.each { name ->
+                    if (name == 'META-INF/combatant/index/indexes.list') return
+                    if (!name.endsWith('.idx') || !expectedIndexNames.contains(name.substring('META-INF/combatant/index/'.length(), name.length() - 4))) {
+                        addFailure("Unexpected component index entry '${name}'")
+                    }
+                }
+
+                def licenseMap = new LinkedHashMap<String, File>()
+                licenseMap['THIRD_PARTY_NOTICES.md'] = file('THIRD_PARTY_NOTICES.md')
+                licenseMap['CREDITS.md'] = file('CREDITS.md')
+                licenseMap[("LICENSE_${project.property('archives_base_name')}").toString()] = file('LICENSE')
+                packagedThirdPartyLicenses.each { String licenseName ->
+                    licenseMap[("THIRD_PARTY_LICENSES/${licenseName}").toString()] = file("THIRD_PARTY_LICENSES/${licenseName}")
+                }
+                licenseMap.each { entryName, source ->
+                    if (!source.isFile()) {
+                        addFailure("Missing license source '${source}'")
+                        return
+                    }
+                    def entry = packagedRoot[entryName]
+                    if (entry == null) addFailure("Missing packaged license/notice '${entryName}'")
+                    else if (!sameAsFile(entry, source)) addFailure("Packaged license/notice '${entryName}' differs from source")
+                }
+                packagedRoot.keySet().findAll { it.startsWith('THIRD_PARTY_LICENSES/') }.each { name ->
+                    if (!licenseMap.containsKey(name)) addFailure("Unexpected packaged license entry '${name}'")
+                }
+
+                def javetExpected = collectFiles(javetNativeGeneratedResources.get().asFile, null)
+                javetExpected.each { rel, source ->
+                    def entry = packagedRoot[rel]
+                    if (entry == null) addFailure("Missing packaged Javet native resource '${rel}'")
+                    else if (!sameAsFile(entry, source)) addFailure("Packaged Javet native resource differs from generated output '${rel}'")
+                }
+                def javetAllowed = new HashSet<String>(javetExpected.keySet())
+                javetAllowed.add('javet/natives/README.txt')
+                packagedRoot.keySet().findAll { it.startsWith('javet/natives/') }.each { name ->
+                    if (!javetAllowed.contains(name)) addFailure("Unexpected Javet native entry '${name}'")
+                }
+                packagedRoot.keySet().findAll { it ==~ /.*\.(dll|so|dylib)$/ }.each { String name ->
+                    if (bundledEntryNames.contains(name)) return
+                    if (!(name.startsWith('javet/natives/') || name.startsWith('mediaplayerinfo/natives/')
+                            || name.startsWith('assets/combatant/discord/natives/'))) {
+                        addFailure("Native binary outside declared owners: '${name}'")
+                    }
+                }
+
+                def nestedEntries = packagedRoot.keySet().findAll { it.startsWith('META-INF/jars/') } as TreeSet
+                if (nestedEntries != (['META-INF/jars/geckolib-bundled.jar'] as TreeSet)) {
+                    addFailure("Unexpected nested mod archive entries: ${nestedEntries}")
+                }
+                def geckoEntry = packagedRoot['META-INF/jars/geckolib-bundled.jar']
+                if (geckoEntry != null) {
+                    boolean geckoId = false
+                    try {
+                        rootJar.getInputStream(geckoEntry).withCloseable { stream ->
+                            new java.util.zip.ZipInputStream(stream).withCloseable { nested ->
+                                java.util.zip.ZipEntry entry
+                                while ((entry = nested.nextEntry) != null) {
+                                    if (entry.name == 'fabric.mod.json') {
+                                        def nestedMetadata = new JsonSlurper().parseText(
+                                                new String(nested.readAllBytes(), 'UTF-8'))
+                                        geckoId = nestedMetadata instanceof Map && nestedMetadata.id?.toString() == 'geckolib'
+                                    }
+                                    nested.closeEntry()
+                                }
+                            }
+                        }
+                    } catch (Throwable error) {
+                        addFailure("Invalid nested GeckoLib archive: ${error.message}")
+                    }
+                    if (!geckoId) addFailure("Nested archive META-INF/jars/geckolib-bundled.jar is not a GeckoLib mod")
+                }
+
+                def manifestEntry = packagedRoot['META-INF/MANIFEST.MF']
+                if (manifestEntry == null) {
+                    addFailure("Missing packaged META-INF/MANIFEST.MF")
+                } else {
+                    String manifestText = new String(rootJar.getInputStream(manifestEntry).withCloseable { it.bytes }, 'UTF-8')
+                    if (!manifestText.contains('Multi-Release: true')) addFailure("Packaged manifest is not Multi-Release: true")
+                }
+                def devOwnedPaths = new HashSet<String>()
+                devOwnedPaths.addAll(devSourceEntries.keySet())
+                if (combatantDevEnabled.get()) {
+                    devOwnedPaths.addAll(devOutput.keySet())
+                }
+                def moduleOwnedPaths = new HashSet<String>()
+                moduleExpected.values().each { moduleOwnedPaths.addAll(it.keySet()) }
+                packagedRoot.keySet().findAll { it.startsWith('META-INF/') && !it.endsWith('.class') }.each { name ->
+                    if (name == 'META-INF/MANIFEST.MF' || name == 'META-INF/jars/geckolib-bundled.jar') return
+                    if (name.startsWith('META-INF/combatant/index/')) return
+                    if (bundledEntryNames.contains(name)) return
+                    if (rootExpected.containsKey(name) || moduleOwnedPaths.contains(name)) return
+                    if (combatantDevEnabled.get() && devOwnedPaths.contains(name)) return
+                    addFailure("Unexpected META-INF entry '${name}'")
+                }
+
+                def devClassPaths = new TreeSet<String>()
+                sourceSets.dev.output.classesDirs.files.each { dir ->
+                    collectFiles(dir, null).keySet().findAll { it.endsWith('.class') }.each { devClassPaths.add(it) }
+                }
+                if (combatantDevEnabled.get()) {
+                    devSourceEntries.each { rel, source ->
+                        def entry = packagedRoot[rel]
+                        if (entry == null) addFailure("Missing packaged development resource '${rel}'")
+                        else {
+                            File expected = devOutput.containsKey(rel) ? devOutput[rel] : source
+                            if (!sameAsFile(entry, expected)) addFailure("Packaged development resource differs from processed output '${rel}'")
+                        }
+                    }
+                    devClassPaths.each { rel ->
+                        if (!packagedRoot.containsKey(rel)) addFailure("Missing packaged development class '${rel}'")
+                    }
+                    if (!packagedRoot.containsKey('combatant-dev.mixins.json')) addFailure("Missing development mixin configuration")
+                } else {
+                    def leaked = new TreeSet<String>()
+                    devSourceEntries.keySet().each { rel -> if (packagedRoot.containsKey(rel)) leaked.add("dev resource '${rel}'") }
+                    devClassPaths.each { rel -> if (packagedRoot.containsKey(rel)) leaked.add("dev class '${rel}'") }
+                    ['combatant-dev.mixins.json', 'assets/combatant/font/roboto_regular.ttf',
+                     'assets/combatant/font/roboto_medium.ttf', 'assets/combatant/font/Roboto-LICENSE.txt',
+                     'combatant/client/features/module/modules/misc/DevErrorProbe.class'].each { marker ->
+                        if (packagedRoot.containsKey(marker)) leaked.add("dev marker '${marker}'")
+                    }
+                    packagedRoot.keySet().findAll { name ->
+                        name.startsWith('combatant/client/render/engine/deferred/')
+                                || name.startsWith('combatant/client/profiling/')
+                                || name.startsWith('assets/combatant_dev/')
+                                || name.startsWith('assets/combatant/shaders/deferred/')
+                                || name.startsWith('assets/combatant/models/dev/')
+                                || name.startsWith('assets/combatant/textures/dev/')
+                                || name.startsWith('assets/combatant/ui/modules/dev/')
+                    }.each { name -> leaked.add("dev path '${name}'") }
+                    leaked.each { addFailure("Development file leaked into release archive: ${it}") }
+                }
+
+                def allowedNonClass = new HashSet<String>()
+                allowedNonClass.addAll(rootExpected.keySet())
+                allowedNonClass.addAll(moduleOwnedPaths)
+                if (combatantDevEnabled.get()) allowedNonClass.addAll(devSourceEntries.keySet())
+                allowedNonClass.addAll(licenseMap.keySet())
+                allowedNonClass.addAll(['META-INF/MANIFEST.MF', 'META-INF/jars/geckolib-bundled.jar'])
+                expectedIndexNames.each { allowedNonClass.add(("META-INF/combatant/index/${it}.idx").toString()) }
+                allowedNonClass.add('META-INF/combatant/index/indexes.list')
+                allowedNonClass.addAll(bundledEntryNames)
+                packagedRoot.keySet().findAll { !it.endsWith('.class') }.each { name ->
+                    if (!allowedNonClass.contains(name)) addFailure("Unexpected packaged resource entry '${name}'")
+                }
+
+                def nativeCount = packagedRoot.keySet().count { name ->
+                    name ==~ /.*\.(dll|so|dylib)$/ || name.startsWith('javet/natives/')
+                            || name.startsWith('mediaplayerinfo/natives/')
+                            || name.startsWith('assets/combatant/discord/natives/')
+                }
+                def metaCount = packagedRoot.keySet().count { name ->
+                    name.startsWith('META-INF/') && !name.endsWith('.class')
+                }
+                logger.lifecycle("[Resource packaging] dev={} rootInputs={} processed={} moduleResources={} devResources={} licenses={} natives={} nestedMods={} metaInf={} bundledEntries={} packagedEntries={}",
+                        combatantDevEnabled.get(), rootExpected.size(), mainOutput.size(),
+                        moduleOwnedPaths.size(), devSourceEntries.size(), licenseMap.size(), nativeCount,
+                        nestedEntries.size(), metaCount, bundledEntryNames.size(), packagedRoot.size())
+            }
+        }
+
+        if (!failures.isEmpty()) {
+            def unique = failures.unique().sort()
+            unique.each { logger.error("[Resource packaging] ${it}") }
+            throw new GradleException("Resource packaging validation failed with ${unique.size()} error(s)")
+        }
+    }
+}
+
 tasks.register("verifyBundledModules") {
     group = "verification"
     description = "Checks internal modules, component index manifest and loading from jar and split classpath."
-    dependsOn verifyComponentDeclarations
+    dependsOn verifyComponentDeclarations, verifyResourcePackaging
     def bundle = tasks.named("jar").flatMap { it.archiveFile }
     def modules = configurations.clientModules
     inputs.file(bundle)
@@ -1768,6 +2219,7 @@ tasks.named('check') {
     dependsOn clientModulePaths.collect { it + ':check' }
     dependsOn tasks.named('verifyModuleBoundaries')
     dependsOn tasks.named('verifyComponentDeclarations')
+    dependsOn tasks.named('verifyResourcePackaging')
     dependsOn tasks.named('verifySvgMsdfToolIsolation')
 }
 
