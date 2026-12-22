@@ -1044,7 +1044,7 @@ tasks.register("generateSvgMsdf", Exec) {
     description = "Generates MTSDF texture assets for tintable SVG icons."
     dependsOn tasks.named("compileSvgMsdfToolJava")
 
-    def inputDir = file("src/main/resources/assets/combatant/svg")
+    def inputDir = file("src/modules/client/src/main/resources/assets/combatant/svg")
     def outputDir = svgMsdfGeneratedResources.dir("assets/combatant/svg/msdf")
     def script = file("tools/msdf/GenerateSvgMsdf.ps1")
     def cacheHelper = file("tools/msdf/MsdfCache.ps1")
@@ -1091,7 +1091,8 @@ tasks.register("generateFontMsdf", Exec) {
     description = "Regenerates compact MSDF atlases for bundled icon and symbol fonts."
 
     def script = file("tools/msdf/GenerateFontMsdf.ps1")
-    inputs.files(fileTree("src/main/resources/assets/combatant/font") {
+    def fontRoot = file("src/modules/client/src/main/resources/assets/combatant/font")
+    inputs.files(fileTree(fontRoot) {
         include "matrix_sans_print.ttf", "icons.ttf", "iconsnur.ttf", "mediaplayer.ttf", "vanilla_symbols.ttf", "weather_icons.ttf"
     })
     inputs.file(script)
@@ -1099,8 +1100,8 @@ tasks.register("generateFontMsdf", Exec) {
     inputs.files(fileTree("tools/msdf") { include "msdf-atlas-gen.exe" })
     def atlasBases = ["matrix_sans_print", "icons", "iconsnur", "mediaplayer", "vanilla_symbols", "weather_icons"]
     outputs.files(atlasBases.collectMany { base -> [
-            file("src/main/resources/assets/combatant/font/msdf/${base}.json"),
-            file("src/main/resources/assets/combatant/font/msdf/${base}.png")
+            new File(fontRoot, "msdf/${base}.json"),
+            new File(fontRoot, "msdf/${base}.png")
     ] })
 
     commandLine "powershell",
