@@ -15,7 +15,6 @@ import combatant.client.features.gui.clickgui.ClickGuiRenderer;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.hdr.HdrScene;
 import combatant.client.render.engine.msaa.MsaaWorldTarget;
-import combatant.client.render.iris.IrisRuntime;
 import combatant.client.runtime.RuntimeGate;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
@@ -37,7 +36,7 @@ public abstract class HdrGameRendererMixin {
     @WrapMethod(method = "renderLevel")
     private void combatant$hdrScene(Operation<Void> original) {
         HdrScene.reset();
-        if (!RuntimeGate.isPanic() && !IrisRuntime.isModLoaded()
+        if (!RuntimeGate.isPanic()
                 && !ClickGuiRenderer.suppressesBackgroundRendering()
                 && !combatant.client.features.gui.preview.VisualPreviewRuntime.isActive() && HdrScene.requested()) {
             var tick = minecraft.getDeltaTracker();
@@ -50,7 +49,7 @@ public abstract class HdrGameRendererMixin {
             original.call();
             completed = true;
         } finally {
-            if (!IrisRuntime.isModLoaded()) MsaaWorldTarget.resolveToMain(minecraft);
+            MsaaWorldTarget.resolveToMain(minecraft);
             if (completed) HdrScene.present();
             else HdrScene.reset();
         }

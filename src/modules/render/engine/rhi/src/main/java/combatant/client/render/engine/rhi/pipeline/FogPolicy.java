@@ -10,10 +10,9 @@ package combatant.client.render.engine.rhi.pipeline;
 public enum FogPolicy {
     NONE,
     VANILLA,
-    COMBATANT,
-    SHADERPACK;
+    COMBATANT;
 
     public boolean requiresWorldFogUniform() {
-        return this == VANILLA || this == COMBATANT || this == SHADERPACK;
+        return this == VANILLA || this == COMBATANT;
     }
 }

@@ -5,12 +5,6 @@
   "package": "combatant.client.mixins",
   "compatibilityLevel": "JAVA_21",
   "client": [
-    "DevDeferredClientPacketListenerMixin",
-    "DevDeferredGameRendererMixin",
-    "DevDeferredLevelRendererMixin",
-
-    "sodium.DevDeferredSodiumShaderChunkRendererMixin",
-    "sodium.DevDeferredSodiumGeometryBindingMixin"
   ],
   "injectors": {
     "defaultRequire": 1

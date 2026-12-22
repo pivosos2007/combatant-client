@@ -24,7 +24,6 @@ import combatant.client.render.engine.depth.PreTranslucentDepth;
 import combatant.client.render.engine.depth.SeeInvisiblesVisualDepth;
 import combatant.client.render.engine.depth.WorldSceneDepth;
 import combatant.client.render.engine.material.MaterialRegistry;
-import combatant.client.render.iris.IrisRuntime;
 import combatant.client.util.logging.DebugLog;
 import combatant.client.util.media.MediaSessionService;
 
@@ -40,13 +39,10 @@ public enum ResourceReloadHooks {
             WorldSceneDepth.reset();
         }
 
-        IrisRuntime.invalidateIntegration("resource_reload");
-
         boolean shaderResourcesPublished = false;
         try {
             // Static resource-backed systems are discovered through @AssetLoad.
             AssetAutoLoader.reload(manager);
-            IrisRuntime.invalidateImportedGeometryResidency();
             MaterialRegistry.global().reload(manager);
 
             SettingI18n.prepareI18nPreflightPass();
@@ -62,12 +58,6 @@ public enum ResourceReloadHooks {
             }
 
             MediaSessionService.get().onResourceReload();
-
-            try {
-                IrisRuntime.registerCombatantPipelines();
-            } catch (RuntimeException t) {
-                DebugLog.error("[Combatant] Iris pipeline registration failed after resource reload", t);
-            }
 
             // Shader compilation is a discovered post-reload asset hook.
             AssetAutoLoader.postReload(manager);

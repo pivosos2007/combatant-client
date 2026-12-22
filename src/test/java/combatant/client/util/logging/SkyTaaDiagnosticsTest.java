@@ -31,25 +31,25 @@ final class SkyTaaDiagnosticsTest {
     @Test
     void skyAndTaaStateKeysTrackOnlyDiscreteTransitions() {
         String pass = SkyTaaDiagnostics.skyPassState(FogType.WATER, DimensionType.Skybox.OVERWORLD,
-                false, true, true, SkyRenderPolicy.SkyPassChoice.CUSTOM, true, true);
+                true, true, SkyRenderPolicy.SkyPassChoice.CUSTOM, true, true);
         assertEquals(pass, SkyTaaDiagnostics.skyPassState(FogType.WATER, DimensionType.Skybox.OVERWORLD,
-                false, true, true, SkyRenderPolicy.SkyPassChoice.CUSTOM, true, true));
+                true, true, SkyRenderPolicy.SkyPassChoice.CUSTOM, true, true));
         assertNotEquals(pass, SkyTaaDiagnostics.skyPassState(FogType.WATER, DimensionType.Skybox.OVERWORLD,
-                false, true, true, SkyRenderPolicy.SkyPassChoice.CUSTOM, false, true));
+                true, true, SkyRenderPolicy.SkyPassChoice.CUSTOM, false, true));
         assertNotEquals(pass, SkyTaaDiagnostics.skyPassState(FogType.ATMOSPHERIC, DimensionType.Skybox.OVERWORLD,
-                false, true, true, SkyRenderPolicy.SkyPassChoice.CUSTOM, true, true));
+                true, true, SkyRenderPolicy.SkyPassChoice.CUSTOM, true, true));
 
         String render = SkyTaaDiagnostics.skyRenderState(FogType.WATER, true, true, 3, true, true);
         assertEquals(render, SkyTaaDiagnostics.skyRenderState(FogType.WATER, true, true, 3, true, true));
         assertNotEquals(render, SkyTaaDiagnostics.skyRenderState(FogType.WATER, false, true, 3, true, true));
 
-        String taa = SkyTaaDiagnostics.taaResolveState(false, "RGBA16_FLOAT", true, true, true,
+        String taa = SkyTaaDiagnostics.taaResolveState("RGBA16_FLOAT", true, true, true,
                 true, true, false, 2.0f, 0.0f, true);
-        assertEquals(taa, SkyTaaDiagnostics.taaResolveState(false, "RGBA16_FLOAT", true, true, true,
+        assertEquals(taa, SkyTaaDiagnostics.taaResolveState("RGBA16_FLOAT", true, true, true,
                 true, true, false, 2.0f, 0.0f, true));
-        assertNotEquals(taa, SkyTaaDiagnostics.taaResolveState(false, "RGBA16_FLOAT", false, true, true,
+        assertNotEquals(taa, SkyTaaDiagnostics.taaResolveState("RGBA16_FLOAT", false, true, true,
                 true, true, false, 2.0f, 0.0f, true));
-        assertNotEquals(taa, SkyTaaDiagnostics.taaResolveState(false, "RGBA8_UNORM", true, true, true,
+        assertNotEquals(taa, SkyTaaDiagnostics.taaResolveState("RGBA8_UNORM", true, true, true,
                 true, true, false, 2.0f, 0.0f, true));
     }
 
@@ -60,20 +60,20 @@ final class SkyTaaDiagnosticsTest {
             DebugLog.setMode(DebugMode.OFF);
             assertFalse(SkyTaaDiagnostics.isEnabled());
             assertDoesNotThrow(() -> SkyTaaDiagnostics.skyPass(FogType.WATER,
-                    DimensionType.Skybox.OVERWORLD, false, true, true,
+                    DimensionType.Skybox.OVERWORLD, true, true,
                     SkyRenderPolicy.SkyPassChoice.CUSTOM, true, true));
-            assertDoesNotThrow(() -> SkyTaaDiagnostics.taaResolve(false, "RGBA16_FLOAT",
+            assertDoesNotThrow(() -> SkyTaaDiagnostics.taaResolve("RGBA16_FLOAT",
                     false, true, false, true, true, true, 2.0f, 0.0f, true));
             DebugLog.setMode(DebugMode.RENDER_THREAD);
             assertTrue(SkyTaaDiagnostics.isEnabled());
             // Same state repeated across frames: the state gate admits only the first call.
-            SkyTaaDiagnostics.skyPass(FogType.LAVA, DimensionType.Skybox.OVERWORLD, false,
+            SkyTaaDiagnostics.skyPass(FogType.LAVA, DimensionType.Skybox.OVERWORLD,
                     true, false, SkyRenderPolicy.SkyPassChoice.VANILLA, false, false);
-            SkyTaaDiagnostics.skyPass(FogType.LAVA, DimensionType.Skybox.OVERWORLD, false,
+            SkyTaaDiagnostics.skyPass(FogType.LAVA, DimensionType.Skybox.OVERWORLD,
                     true, false, SkyRenderPolicy.SkyPassChoice.VANILLA, false, false);
-            SkyTaaDiagnostics.taaResolve(true, "RGBA8_UNORM", false, true, false,
+            SkyTaaDiagnostics.taaResolve("RGBA8_UNORM", false, true, false,
                     true, false, false, -2.0f, 0.0f, true);
-            SkyTaaDiagnostics.taaResolve(true, "RGBA8_UNORM", false, true, false,
+            SkyTaaDiagnostics.taaResolve("RGBA8_UNORM", false, true, false,
                     true, false, false, -2.0f, 0.0f, true);
         } finally {
             DebugLog.setMode(previous);

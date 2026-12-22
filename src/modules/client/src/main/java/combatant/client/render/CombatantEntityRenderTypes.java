@@ -20,7 +20,6 @@ import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.resources.Identifier;
 import combatant.client.mixins.accessors.RenderLayerInvokerAccessor;
 
-import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -68,10 +67,6 @@ public enum CombatantEntityRenderTypes {
 
     public static RenderType entityTranslucentNoDepthWrite(Identifier texture, boolean cull) {
         return ENTITY_TRANSLUCENT_CACHE.computeIfAbsent(new Key(texture, cull), CombatantEntityRenderTypes::createEntityTranslucent);
-    }
-
-    public static List<RenderPipeline> irisMappedPipelines() {
-        return List.of(ENTITY_TRANSLUCENT_NO_DEPTH_WRITE, ENTITY_TRANSLUCENT_NO_DEPTH_WRITE_NO_CULL);
     }
 
     private static RenderType createEntityTranslucent(Key key) {

@@ -16,7 +16,6 @@ import com.mojang.renderpearl.api.vertex.VertexFormat;
 import combatant.client.mixininterface.IRenderPipeline;
 import combatant.client.render.engine.rhi.pipeline.PipelineDomain;
 import combatant.client.render.engine.rhi.pipeline.RenderPipelineRegistry;
-import combatant.client.render.iris.IrisRuntime;
 import net.minecraft.client.renderer.ShaderDefines;
 import org.joml.Vector4fc;
 
@@ -58,7 +57,7 @@ public final class HdrPipelineVariants {
 
     public static CompiledRenderPipeline select(CompiledRenderPipeline compiled,
             List<RenderPassDescriptor.Attachment<Optional<Vector4fc>>> attachments) {
-        if (!HdrScene.active() || IrisRuntime.isModLoaded() || attachments.isEmpty()
+        if (!HdrScene.active() || attachments.isEmpty()
                 || attachments.getFirst() == null) return compiled;
         RenderPipeline base = sourceOf(compiled);
         if (base == null || base instanceof Variant) return compiled;
@@ -71,7 +70,7 @@ public final class HdrPipelineVariants {
 
     /** Resolves the logical pipeline before RHI command validation, only for owned world targets. */
     public static RenderPipeline forWorldAttachment(RenderPipeline base, GpuTextureView attachment) {
-        if (!HdrScene.active() || IrisRuntime.isModLoaded() || attachment == null) return base;
+        if (!HdrScene.active() || attachment == null) return base;
         RenderPipeline variant = worldVariantFor(base, attachment.texture().getFormat(),
                 HdrScene.ownsColorAttachment(attachment));
         if (variant != base) {

@@ -23,7 +23,6 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import combatant.client.util.block.BlockOutlineShapeResolver;
-import combatant.client.render.iris.IrisRuntime;
 import combatant.client.render.sky.SkyRenderPolicy;
 import combatant.client.mixins.accessors.GameRendererAccessor;
 import combatant.client.mixins.accessors.LevelExtractorAccessor;
@@ -53,7 +52,6 @@ public abstract class LevelExtractorMixin {
     @Inject(method = "extract", at = @At("HEAD"))
     private void combatant$ensureSkyRenderer(DeltaTracker tickCounter, Camera camera, float tickDelta,
                                              CallbackInfo ci) {
-        if (IrisRuntime.isModLoaded()) return;
         LevelRendererAccessor renderer = (LevelRendererAccessor) levelRenderer;
         SkyRenderer current = renderer.combatant$getSkyRendering();
         if (shouldResetSkyRenderer) {
@@ -62,7 +60,7 @@ public abstract class LevelExtractorMixin {
             current = null;
             shouldResetSkyRenderer = false;
         }
-        if (!SkyRenderPolicy.shouldProvideSkyRenderer(false, current != null)) return;
+        if (!SkyRenderPolicy.shouldProvideSkyRenderer(current != null)) return;
         GameRenderer gameRenderer = renderer.combatant$getGameRenderer();
         if (gameRenderer == null) return;
         RenderTarget target = ((GameRendererAccessor) gameRenderer).combatant$getMainRenderTargetRaw();

@@ -261,13 +261,6 @@ public final class WorldPassCompiler {
             if (depth == null) depth = PreTranslucentDepth.getDepthViewFor(colorView);
             stats.depthPrePassBinding();
         } else {
-            if (combatant.client.render.iris.IrisEarlyWorldBridge.isRendering()) {
-                GpuTextureView earlyDepth = framebuffer != null ? framebuffer.getDepthTextureView() : null;
-                if (earlyDepth != null && samples(earlyDepth) == samples(colorView)) {
-                    stats.depthMainBinding();
-                    return earlyDepth;
-                }
-            }
             // SeeInvisibles remains normally alpha-blended in the scene. Late 3D visuals
             // depth-test against a separate scene+player silhouette, not an altered scene depth.
             depth = SeeInvisiblesVisualDepth.depthViewFor(colorView);

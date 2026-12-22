@@ -374,7 +374,7 @@ public class JumpCircles extends Module implements WorldRenderContributions.Post
     @Override
     public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         // Early world submission is authoritative. Retain the legacy late path only for
-        // shaderpack/preview paths which have no opaque-to-translucent interception.
+        // preview paths which have no opaque-to-translucent interception.
         if (VanillaBeforeTranslucentPass.jumpCirclesRenderedEarly() || !needsEarlyPass() || isPostProcessMode()) return;
         renderSpriteCircles(renderer);
     }

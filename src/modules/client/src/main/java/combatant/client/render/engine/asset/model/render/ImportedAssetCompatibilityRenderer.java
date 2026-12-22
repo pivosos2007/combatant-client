@@ -32,7 +32,6 @@ import combatant.client.render.engine.scene.visibility.SceneViewContext;
 import combatant.client.render.engine.scene.visibility.SceneVisibilityMode;
 import combatant.client.render.engine.uniform.impl.AssetCompatibilityMaterialUniforms;
 import combatant.client.render.engine.uniform.impl.AssetInstanceUniforms;
-import combatant.client.render.iris.IrisRuntime;
 import combatant.client.util.logging.DebugLog;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
@@ -43,13 +42,11 @@ import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 
 /**
- * Shaderpack-off world-entity path for imported static assets.
+ * World-entity path for imported static assets.
  *
  * <p>This is not the Photon renderer. It proves geometry/material/texture residency,
- * depth, transforms and visibility before pack-specific G-buffer insertion exists. World instances
- * stay off when Iris owns the world instead of pretending to reproduce the active shaderpack. HAND
- * instances use a separate native first-person submission after the world/post pass, so the same
- * semantic route works with both vanilla/Sodium and Iris.</p>
+ * depth, transforms and visibility. HAND instances use a separate native first-person
+ * submission after the world/post pass.</p>
  */
 public final class ImportedAssetCompatibilityRenderer {
     private static volatile ImportedAssetCompatibilityRenderStats stats = ImportedAssetCompatibilityRenderStats.EMPTY;
@@ -58,10 +55,6 @@ public final class ImportedAssetCompatibilityRenderer {
 
     /** Submits opaque imported assets in vanilla's solid-entity section of the main world pass. */
     public static void renderWorldEntities(RenderTarget worldTarget) {
-        if (IrisRuntime.isShaderpackRendererActive()) {
-            diagnostic("shaderpack-active", 0, 0);
-            return;
-        }
         if (worldTarget == null) {
             diagnostic("no-world-target", 0, 0);
             return;
@@ -153,11 +146,7 @@ public final class ImportedAssetCompatibilityRenderer {
         MeshRenderer.setProjection(new Matrix4f(projection));
         RenderState.rendering3D = true;
         try {
-            if (IrisRuntime.isShaderpackRendererActive()) {
-                IrisRuntime.runWithNativeShaderBypass(() -> CombatantRenderSystem.rhi().drawMeshes(commands));
-            } else {
-                CombatantRenderSystem.rhi().drawMeshes(commands);
-            }
+            CombatantRenderSystem.rhi().drawMeshes(commands);
         } finally {
             RenderState.rendering3D = previousRendering3D;
             MeshRenderer.setProjection(previousProjection);

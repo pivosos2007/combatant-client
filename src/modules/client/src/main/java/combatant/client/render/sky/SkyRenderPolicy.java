@@ -37,8 +37,8 @@ public final class SkyRenderPolicy {
 
     private SkyRenderPolicy() {}
 
-    public static boolean shouldProvideSkyRenderer(boolean irisLoaded, boolean skyRendererPresent) {
-        return !irisLoaded && !skyRendererPresent;
+    public static boolean shouldProvideSkyRenderer(boolean skyRendererPresent) {
+        return !skyRendererPresent;
     }
 
     /**
@@ -47,9 +47,9 @@ public final class SkyRenderPolicy {
      * stored SkyRenderer target is the raw SDR main target that HdrScene.present() overwrites.
      */
     public static VanillaSkyTargetRoute vanillaSkyTargetRoute(boolean hasMsaaOverride,
-                                                               boolean hdrActive, boolean irisLoaded) {
+                                                               boolean hdrActive) {
         if (hasMsaaOverride) return VanillaSkyTargetRoute.MSAA_OVERRIDE;
-        if (!irisLoaded && hdrActive) return VanillaSkyTargetRoute.HDR_SCENE;
+        if (hdrActive) return VanillaSkyTargetRoute.HDR_SCENE;
         return VanillaSkyTargetRoute.STORED;
     }
 
@@ -63,11 +63,10 @@ public final class SkyRenderPolicy {
         return fogType == FogType.POWDER_SNOW || fogType == FogType.LAVA || mobEffectBlocksSky;
     }
 
-    /** Mirrors the LevelRenderer addSkyPass guards without changing the Iris fallback path. */
+    /** Mirrors the LevelRenderer addSkyPass guards. */
     public static boolean shouldRenderCustomSky(FogType fogType, boolean mobEffectBlocksSky,
-                                                DimensionType.Skybox skybox, boolean irisLoaded,
-                                                boolean shaderSkyEnabled) {
-        return !irisLoaded && shaderSkyEnabled && skybox == DimensionType.Skybox.OVERWORLD
+                                                DimensionType.Skybox skybox, boolean shaderSkyEnabled) {
+        return shaderSkyEnabled && skybox == DimensionType.Skybox.OVERWORLD
                 && !shouldSkipSky(fogType, mobEffectBlocksSky);
     }
 
@@ -76,18 +75,18 @@ public final class SkyRenderPolicy {
      * concrete fog state. Otherwise the vanilla pass remains responsible for the background.
      */
     public static boolean canRenderCustomSky(FogType fogType, boolean mobEffectBlocksSky,
-                                             DimensionType.Skybox skybox, boolean irisLoaded,
+                                             DimensionType.Skybox skybox,
                                              boolean shaderSkyEnabled, boolean cameraMatricesValid,
                                              boolean viewDeterminantValid, boolean projectionDeterminantValid) {
-        return shouldRenderCustomSky(fogType, mobEffectBlocksSky, skybox, irisLoaded, shaderSkyEnabled)
+        return shouldRenderCustomSky(fogType, mobEffectBlocksSky, skybox, shaderSkyEnabled)
                 && cameraMatricesValid && viewDeterminantValid && projectionDeterminantValid;
     }
 
     public static SkyPassChoice skyPassChoice(FogType fogType, boolean mobEffectBlocksSky,
-                                              DimensionType.Skybox skybox, boolean irisLoaded,
+                                              DimensionType.Skybox skybox,
                                               boolean shaderSkyEnabled, boolean cameraMatricesValid,
                                               boolean viewDeterminantValid, boolean projectionDeterminantValid) {
-        return canRenderCustomSky(fogType, mobEffectBlocksSky, skybox, irisLoaded, shaderSkyEnabled,
+        return canRenderCustomSky(fogType, mobEffectBlocksSky, skybox, shaderSkyEnabled,
                 cameraMatricesValid, viewDeterminantValid, projectionDeterminantValid)
                 ? SkyPassChoice.CUSTOM : SkyPassChoice.VANILLA;
     }

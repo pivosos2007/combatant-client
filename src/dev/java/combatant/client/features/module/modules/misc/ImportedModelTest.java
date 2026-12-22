@@ -36,7 +36,7 @@ import org.joml.Matrix4f;
 
 import java.io.IOException;
 
-/** Dev acceptance harness for imported geometry and shaderpack-owned material rendering. */
+/** Dev acceptance harness for imported geometry and material rendering. */
 @ModuleInfo(id = "gltfassettest", displayName = "Imported Model Test", category = ModuleCategory.MISC)
 public final class ImportedModelTest extends Module {
     @SettingId("asset") private final StringValue assetLocation =

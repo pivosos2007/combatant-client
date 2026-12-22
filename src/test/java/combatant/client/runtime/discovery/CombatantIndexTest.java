@@ -140,7 +140,7 @@ final class CombatantIndexTest {
                 nonModuleEntries += CombatantIndex.entries(kind).size();
             }
         }
-        assertEquals(428, nonModuleEntries);
+        assertEquals(426, nonModuleEntries);
 
         List<String> services = GeneratedClientIndex.services().stream()
                 .map(entry -> entry.type().getName())

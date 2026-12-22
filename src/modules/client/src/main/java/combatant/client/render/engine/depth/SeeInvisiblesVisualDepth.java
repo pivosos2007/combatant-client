@@ -18,8 +18,6 @@ import combatant.client.render.ViewObstructionFadeState;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.CombatantWorldMatrices;
 import combatant.client.render.engine.renderer.FeatureTargetRenderer;
-import combatant.client.render.iris.IrisRuntime;
-import combatant.client.render.iris.IrisSceneDepth;
 import combatant.client.util.logging.DebugLog;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
@@ -32,7 +30,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Late Combatant world effects are rendered after the vanilla/Iris translucent composite.
+ * Late Combatant world effects are rendered after the vanilla translucent composite.
  * A translucent entity correctly does not write the scene depth, so those later effects
  * would otherwise appear ON TOP of an invisible player's translucent skin.
  *
@@ -108,7 +106,7 @@ public final class SeeInvisiblesVisualDepth {
         FEATURE.release();
     }
 
-    /** Called immediately before the late 3D world passes on BOTH vanilla and Iris. */
+    /** Called immediately before the late 3D world passes. */
     public static void begin(RenderTarget colorTarget) {
         clearPublishedDepth();
         if (snapshot.isEmpty() || colorTarget == null || !live(colorTarget.getDepthTextureView())
@@ -135,8 +133,7 @@ public final class SeeInvisiblesVisualDepth {
     }
 
     private static void capture(Minecraft mc, RenderTarget colorTarget) {
-        GpuTextureView sourceDepth = IrisRuntime.isShaderpackRendererActive()
-                ? IrisSceneDepth.mainDepthView() : colorTarget.getDepthTextureView();
+        GpuTextureView sourceDepth = colorTarget.getDepthTextureView();
         GpuTextureView sourcePreDepth = preTranslucentSourceFor(colorTarget);
         if (samples(colorTarget.getColorTextureView()) != 1) return;
         if (!canCopy(sourceDepth, colorTarget)) sourceDepth = null;
@@ -194,16 +191,8 @@ public final class SeeInvisiblesVisualDepth {
         preActive = pre != null;
     }
 
-    /**
-     * Iris depthtex1 is the actual opaque (pre-water) scene depth; the Minecraft
-     * main target depth copied at beginTranslucents is not always authoritative.
-     * Copy it to our own render-attachment-capable target before drawing silhouettes.
-     */
+    /** Copy the pre-translucent opaque depth to a render-attachment-capable target before drawing silhouettes. */
     private static GpuTextureView preTranslucentSourceFor(RenderTarget colorTarget) {
-        if (IrisRuntime.isShaderpackRendererActive()) {
-            GpuTextureView irisPre = IrisSceneDepth.preTranslucentDepthView();
-            if (canCopy(irisPre, colorTarget)) return irisPre;
-        }
         return PreTranslucentDepth.getDepthViewFor(colorTarget.getColorTextureView());
     }
 

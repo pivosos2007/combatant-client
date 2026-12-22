@@ -19,7 +19,6 @@ import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.RenderFrameContext;
 import combatant.client.render.engine.msaa.MsaaWorldTarget;
 import combatant.client.render.engine.rhi.resource.RenderResourceManager;
-import combatant.client.render.iris.IrisRuntime;
 import combatant.client.util.logging.DebugLog;
 
 /**
@@ -119,8 +118,7 @@ public enum PreTranslucentDepth {
     }
 
     public static GpuTextureView getDepthView() {
-        // Do not accept a stale vanilla snapshot; Iris keeps its existing capture path.
-        if (!IrisRuntime.isShaderpackRendererActive() && !hasCapturedThisFrame()) return null;
+        if (!hasCapturedThisFrame()) return null;
         if (MsaaWorldTarget.isActive() && capturedMsaa && live(msaaDepthView)) {
             return msaaDepthView;
         }
@@ -154,7 +152,7 @@ public enum PreTranslucentDepth {
 
     public static GpuTextureView getDepthViewFor(GpuTextureView colorAttachment) {
         int requiredSamples = samples(colorAttachment);
-        if (!IrisRuntime.isShaderpackRendererActive() && !hasCapturedThisFrame()) return null;
+        if (!hasCapturedThisFrame()) return null;
         if (requiredSamples > 1
                 && capturedMsaa
                 && live(msaaDepthView)

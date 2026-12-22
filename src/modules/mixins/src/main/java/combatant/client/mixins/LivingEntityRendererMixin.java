@@ -59,7 +59,6 @@ import combatant.client.features.module.modules.visuals.SeeInvisibles;
 import combatant.client.render.ViewObstructionFadeContext;
 import combatant.client.render.engine.depth.SeeInvisiblesVisualDepth;
 import combatant.client.render.ViewObstructionFadeState;
-import combatant.client.render.iris.IrisRuntime;
 import combatant.client.util.aiming.RotationManager;
 import combatant.client.util.aiming.data.Rotation;
 
@@ -257,7 +256,7 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity, S extend
         var scope = ModelCollapseCapture.current();
         if (scope == null || scope.target == null) return false;
         if (scope.hide) return true;
-        if (scope.builder != null || scope.failure != null || IrisRuntime.isRenderingShadowPass()
+        if (scope.builder != null || scope.failure != null
                 || renderType.isOutline() || sprite != null) return false;
         KillEffect effect = Modules.get(KillEffect.class);
         if (effect == null || !effect.capturesCollapse()) return false;
@@ -391,9 +390,6 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity, S extend
             return RenderTypes.entityCutout(getTextureLocation(state));
         }
         if (original == null || original.hasBlending()) {
-            return original;
-        }
-        if (IrisRuntime.isRenderingShadowPass()) {
             return original;
         }
         if (!(state instanceof ViewObstructionFadeState fadeState)

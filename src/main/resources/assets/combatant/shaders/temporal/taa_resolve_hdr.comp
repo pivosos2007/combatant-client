@@ -194,7 +194,7 @@ void main() {
             previousClip = u_Taa.previousProjection * u_Taa.previousView * vec4(worldDirection, 0.0);
         } else {
             viewPosition = centerViewH.xyz / centerViewH.w;
-            // Match shaderpack/native reprojection: a surface position is a point, not a
+            // Match native reprojection: a surface position is a point, not a
             // direction. Using w=0 drops camera-bob/view translation and produces visible
             // temporal swimming, especially in screen-space reflections on water.
             vec3 worldRelative = (u_Taa.currentInverseView * vec4(viewPosition, 1.0)).xyz;

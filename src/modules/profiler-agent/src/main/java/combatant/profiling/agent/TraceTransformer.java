@@ -34,7 +34,7 @@ final class TraceTransformer implements ClassFileTransformer {
     private static final String TASK_SCOPE = "combatant/client/runtime/task/TaskScope";
     private static final String TASK_TYPE = TASK_SCOPE + "$Task";
     private static final String[] ALLOWED = {"combatant/client", "net/minecraft", "com/mojang/renderpearl",
-            "com/mojang/blaze3d", "net/caffeinemc/mods/sodium", "net/irisshaders/iris", "com/caoccao/javet"};
+            "com/mojang/blaze3d", "net/caffeinemc/mods/sodium", "com/caoccao/javet"};
     private static final String V8_RUNTIME = "com/caoccao/javet/interop/V8Runtime";
     private static final String UI_SCRIPT = "combatant/client/render/engine/renderer/ui/runtime/script/";
     private static final String HMI_SCRIPT = "combatant/client/features/hmi_recode/script/";

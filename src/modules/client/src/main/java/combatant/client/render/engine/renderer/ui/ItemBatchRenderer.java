@@ -68,7 +68,7 @@ public final class ItemBatchRenderer {
             Integer.getInteger("combatant.render.itemOverlay.preallocatedItems", 256));
 
     // GuiItemAtlas feature rendering must not share GameRenderer's staged vertex buffer.
-    // During world/Iris rendering that buffer can already be uploaded/in-use; if a second
+    // During world rendering that buffer can already be uploaded/in-use; if a second
     // FeatureRenderDispatcher begins on it, prepareFrame() may fail after PreparedFrame.begin(),
     // leaving that dispatcher permanently poisoned ("PreparedFrame already in use").
     //

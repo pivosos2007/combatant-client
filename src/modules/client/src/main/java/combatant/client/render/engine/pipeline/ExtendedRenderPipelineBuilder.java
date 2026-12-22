@@ -190,7 +190,7 @@ public class ExtendedRenderPipelineBuilder {
         return this;
     }
 
-    /** Declares a bind group supplied by Minecraft/Iris instead of rebuilding its ABI here. */
+    /** Declares a bind group supplied by Minecraft instead of rebuilding its ABI here. */
     public ExtendedRenderPipelineBuilder withExternalBindGroupLayout(BindGroupLayout layout) {
         if (layout != null) delegate.withBindGroupLayout(layout);
         return this;

@@ -69,7 +69,7 @@ public abstract class SodiumVideoSettingsScreenMixin {
         Minecraft client = Minecraft.getInstance();
         if (client == null || client.getWindow() == null) return;
 
-        // A child screen (notably Iris' ShaderPackScreen) closes on ESC key-press and restores
+        // A child screen closes on ESC key-press and restores
         // this same Sodium screen before that physical key is released. Sodium normally closes
         // itself from keyReleased(ESC), so without this one-shot guard the return immediately
         // falls through one more screen. Only arm while ESC is physically held during re-init.

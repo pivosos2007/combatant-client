@@ -24,8 +24,6 @@ import combatant.client.config.values.ConfigValue;
 import combatant.client.config.values.ModeValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.RGBColorValue;
-import combatant.client.render.iris.IrisAaIntegration;
-import combatant.client.render.iris.IrisAaOwner;
 
 import java.util.List;
 import java.util.ArrayList;
@@ -77,7 +75,6 @@ public final class VisualConfig extends SubsystemConfig implements SettingTextMe
     private final BooleanValue clickGuiModulesHints = bool("clickGuiModulesHints", true);
     private final BooleanValue clickGuiHudEditorHints = bool("clickGuiHudEditorHints", true);
     private final BooleanValue modernSodiumGui = bool("modernSodiumGui", true);
-    private final BooleanValue modernIrisGui = bool("modernIrisGui", true);
 
     private VisualConfig() {
         boldText.subscribe(ignored -> typographyRevision++);
@@ -210,16 +207,11 @@ public final class VisualConfig extends SubsystemConfig implements SettingTextMe
     }
 
     public boolean isTaaRuntimeActive() {
-        return IrisAaIntegration.resolve(getAntialiasing3dMode()).owner() == IrisAaOwner.COMBATANT_TAA;
+        return isTaaSelected();
     }
 
     public int getMsaa3dSamples() {
-        var ownership = IrisAaIntegration.resolve(getAntialiasing3dMode());
-        if (ownership.owner() != IrisAaOwner.COMBATANT_MSAA) return 0;
-        // The vanilla/Sodium wrapper must not wrap Iris' main target. A shaderpack adapter
-        // allocates and resolves multisample gbuffer attachments at Iris' own world boundary.
-        if (ownership.shaderpackActive()) return 0;
-        return getConfiguredMsaa3dSamples();
+        return isMsaa3dSelected() ? getConfiguredMsaa3dSamples() : 0;
     }
 
     public int getConfiguredMsaa3dSamples() {
@@ -263,10 +255,6 @@ public final class VisualConfig extends SubsystemConfig implements SettingTextMe
         return modernSodiumGui.get();
     }
 
-    public boolean isModernIrisGuiEnabled() {
-        return modernIrisGui.get();
-    }
-
     @Override
     protected void afterLoad() {
         String legacy = legacyMsaa3d.get();
@@ -299,8 +287,7 @@ public final class VisualConfig extends SubsystemConfig implements SettingTextMe
                 SettingDef.bool(themeWave),
                 SettingDef.bool(combatantMainMenu),
                 SettingDef.bool(menuClockShowSeconds),
-                SettingDef.bool(modernSodiumGui),
-                SettingDef.bool(modernIrisGui)
+                SettingDef.bool(modernSodiumGui)
         ));
         definitions.add(SettingDef.bool(boldText));
         definitions.add(SettingDef.mode(primaryTextFamily));

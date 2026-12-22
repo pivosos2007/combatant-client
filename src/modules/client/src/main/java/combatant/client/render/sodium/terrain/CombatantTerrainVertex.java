@@ -3,7 +3,7 @@
  * Copyright (c) 2026 pivosos2007.
  *
  * The terrain vertex layout was implemented with reference to Sodium's
- * CompactChunkVertex packing and Iris-style additional terrain attributes.
+ * CompactChunkVertex packing and additional packed terrain attributes.
  * See THIRD_PARTY_NOTICES.md for the scope of this design reference.
  *
  * Licensed under the GNU General Public License v3.0.
@@ -199,7 +199,7 @@ public final class CombatantTerrainVertex implements ChunkVertexEncoder {
             MemoryUtil.memPutInt(ptr + this.materialMetaOffset, packMaterialMeta(extension, vertex.ao));
             MemoryUtil.memPutInt(ptr + this.tangentOffset, packedTangent);
             MemoryUtil.memPutInt(ptr + this.materialSurfaceOffset, extension.combatant$getPackedScalarSurface());
-            // Deferred needs the unoccluded tint; forward Sodium continues to consume a_Color above.
+            // Preserve the unoccluded tint separately from vertex AO for material-aware terrain consumers.
             MemoryUtil.memPutInt(ptr + this.baseColorOffset, vertex.color);
 
             ptr += this.stride;

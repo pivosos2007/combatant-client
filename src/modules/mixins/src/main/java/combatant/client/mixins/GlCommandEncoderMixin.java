@@ -11,7 +11,6 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.renderpearl.backend.opengl.GlRenderPipeline;
 import combatant.client.render.engine.rhi.backend.gl.GlNativeStateTracker;
-import combatant.client.render.iris.IrisRuntime;
 import com.mojang.renderpearl.backend.opengl.DirectStateAccess;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -31,33 +30,17 @@ public abstract class GlCommandEncoderMixin {
     @Unique private long combatant$nativeGraphicsRevision;
 
     /**
-     * Iris unlocks its deferred depth/color masks before drawing. RenderPearl normally
-     * reapplies the pipeline immediately afterwards, but skips that work when its cached pipeline
-     * identity is unchanged. Imported geometry uses a persistent pipeline and a fresh render pass,
-     * so this cache hit could inherit depth-test/depth-write state from the preceding shaderpack
-     * pass. safeToMultiply is scoped specifically around Combatant's Iris geometry submission.
+     * RenderPearl skips reapplying pipeline state when its cached pipeline identity is unchanged.
+     * A native GL state change can invalidate depth-test/depth-write setup behind that cache, so
+     * invalidate the cached pipeline identity whenever external native graphics work is observed.
      */
     @Inject(method = "setupDraw", at = @At("HEAD"))
-    private void combatant$reapplyImportedIrisPipelineState(CallbackInfo ci) {
+    private void combatant$invalidatePipelineAfterNativeStateChange(CallbackInfo ci) {
         long revision = GlNativeStateTracker.nativeGraphicsRevision();
         if (combatant$nativeGraphicsRevision != revision) {
             combatant$nativeGraphicsRevision = revision;
             lastPipeline = null;
         }
-        // Mod-loaded check first: this mixin applies with or without Iris installed.
-        if (IrisRuntime.isImportedGeometrySubmission() && IrisRuntime.isShaderpackRendererActive()) {
-            lastPipeline = null;
-        }
-    }
-
-    /**
-     * setupDraw is shared by ordinary draws, direct multi-draw and indirect draws. At RETURN the
-     * concrete Iris/Blaze3D program is selected. ExtendedShader also has a dedicated RETURN hook
-     * so injection ordering cannot leave its later custom-uniform push as the final writer.
-     */
-    @Inject(method = "setupDraw", at = @At("RETURN"))
-    private void combatant$applyImportedGeometryDrawUniforms(CallbackInfo ci) {
-        IrisRuntime.applyImportedGeometryDrawUniforms();
     }
 
     @WrapOperation(

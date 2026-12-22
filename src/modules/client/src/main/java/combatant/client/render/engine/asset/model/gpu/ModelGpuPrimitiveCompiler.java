@@ -17,7 +17,7 @@ import java.nio.ByteOrder;
 import java.util.Objects;
 
 /**
- * Packs normalized model CPU geometry into Combatant's canonical shaderpack-neutral vertex ABI and
+ * Packs normalized model CPU geometry into Combatant's canonical renderer-neutral vertex ABI and
  * uploads it through the shared persistent RHI path. No GL/Vulkan API appears here.
  */
 public final class ModelGpuPrimitiveCompiler {

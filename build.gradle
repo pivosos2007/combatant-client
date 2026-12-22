@@ -300,12 +300,8 @@ dependencies {
 
     clientModulePaths.each { path -> clientModules project(path) }
 
-    // Renderer targets. Sodium is required; Iris stays optional but available in dev runtime.
+    // Sodium is a required renderer integration target.
     modImplementation "maven.modrinth:sodium:${project.sodium_version}"
-    compileOnly "maven.modrinth:iris:${project.iris_version}"
-    if (providers.gradleProperty("withOptionalModRuntime").map { it.toBoolean() }.orElse(false).get()) {
-        runtimeOnly "maven.modrinth:iris:${project.iris_version}"
-    }
 
     // Xaero is a typed development/runtime integration target. Loom does not bundle
     // modImplementation dependencies into Combatant's distributable jar.
@@ -1022,20 +1018,6 @@ tasks.named("processResources") {
 // the explicit `test` / `check` tasks, but the normal `build` path only assembles artifacts.
 tasks.named('build') {
     setDependsOn([tasks.named('assemble')])
-}
-
-tasks.register("validateIrisPatches", JavaExec) {
-    group = "verification"
-    description = "Compiles bundled Iris patch manifests against a shaderpack zip without modifying it."
-    dependsOn classes
-    classpath = sourceSets.main.runtimeClasspath
-    mainClass = "combatant.client.render.iris.patch.ShaderPatchCompilerCli"
-    doFirst {
-        if (!project.hasProperty("shaderpack")) {
-            throw new GradleException("Pass -Pshaderpack=<path-to-shaderpack.zip>")
-        }
-        args project.property("shaderpack")
-    }
 }
 
 tasks.register("generateSvgMsdf", Exec) {
@@ -1828,6 +1810,18 @@ def verifyResourcePackaging = tasks.register("verifyResourcePackaging") {
                     }
                 }
 
+                def retiredPaths = packagedRoot.keySet().findAll { name ->
+                    name.startsWith('net/irisshaders/')
+                            || name.startsWith('combatant/client/render/iris/')
+                            || name.startsWith('combatant/client/compat/iris/')
+                            || name.startsWith('combatant/client/mixins/iris/')
+                            || name.startsWith('combatant/client/render/engine/pipeline/iris/')
+                            || name.startsWith('assets/combatant/shaders/iris-patches/')
+                            || name.startsWith('combatant/client/render/engine/deferred/')
+                            || name.startsWith('assets/combatant/shaders/deferred/')
+                }
+                retiredPaths.each { addFailure("Retired integration path packaged: ${it}") }
+
                 def fabricEntry = packagedRoot['fabric.mod.json']
                 if (fabricEntry == null) {
                     addFailure("Missing packaged resource 'fabric.mod.json'")
@@ -1845,6 +1839,13 @@ def verifyResourcePackaging = tasks.register("verifyResourcePackaging") {
                         }
                         if (metadata.version?.toString() != project.version.toString()) {
                             addFailure("Packaged mod version '${metadata.version}' does not match '${project.version}'")
+                        }
+                        def retiredModIds = ['iris', 'immediatelyfast']
+                        ['depends', 'suggests'].each { section ->
+                            def entries = metadata[section] instanceof Map ? metadata[section].keySet() : []
+                            entries.findAll { id -> retiredModIds.contains(id.toString().toLowerCase(java.util.Locale.ROOT)) }.each { id ->
+                                addFailure("Retired mod '${id}' must not be declared in packaged fabric.mod.json ${section}")
+                            }
                         }
                         def mixins = metadata.mixins instanceof Collection ? metadata.mixins.collect { it.toString() } : []
                         if (!mixins.contains('combatant.mixins.json')) addFailure("Packaged metadata does not reference combatant.mixins.json")
@@ -2012,10 +2013,8 @@ def verifyResourcePackaging = tasks.register("verifyResourcePackaging") {
                         if (packagedRoot.containsKey(marker)) leaked.add("dev marker '${marker}'")
                     }
                     packagedRoot.keySet().findAll { name ->
-                        name.startsWith('combatant/client/render/engine/deferred/')
-                                || name.startsWith('combatant/client/profiling/')
+                        name.startsWith('combatant/client/profiling/')
                                 || name.startsWith('assets/combatant_dev/')
-                                || name.startsWith('assets/combatant/shaders/deferred/')
                                 || name.startsWith('assets/combatant/models/dev/')
                                 || name.startsWith('assets/combatant/textures/dev/')
                                 || name.startsWith('assets/combatant/ui/modules/dev/')

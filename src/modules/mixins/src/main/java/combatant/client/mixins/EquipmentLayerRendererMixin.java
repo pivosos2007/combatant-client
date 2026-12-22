@@ -26,7 +26,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import combatant.client.render.ViewObstructionFadeContext;
 import combatant.client.render.effects.collapse.ModelCollapseCapture;
-import combatant.client.render.iris.IrisRuntime;
 
 @Mixin(EquipmentLayerRenderer.class)
 public abstract class EquipmentLayerRendererMixin {
@@ -83,7 +82,7 @@ public abstract class EquipmentLayerRendererMixin {
     )
     private RenderType combatant$useTranslucentArmorWhenViewFaded(Identifier texture) {
         RenderType result;
-        if (combatant.client.render.engine.depth.SeeInvisiblesVisualDepth.isCapturing() || IrisRuntime.isRenderingShadowPass()) {
+        if (combatant.client.render.engine.depth.SeeInvisiblesVisualDepth.isCapturing()) {
             result = RenderTypes.armorCutoutNoCull(texture);
         } else if (ViewObstructionFadeContext.isActive() && ViewObstructionFadeContext.alpha() < 0.99f) {
             result = RenderTypes.entityTranslucent(texture);

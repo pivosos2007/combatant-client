@@ -16,7 +16,6 @@ import net.fabricmc.loader.api.FabricLoader;
  */
 public enum OptionalMod {
     SODIUM("sodium", "Sodium"),
-    IRIS("iris", "Iris"),
     SODIUM_EXTRA("sodium-extra", "Sodium Extra"),
     LITEMATICA("litematica", "Litematica"),
     MORECULLING("moreculling", "MoreCulling"),

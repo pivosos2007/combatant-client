@@ -39,7 +39,7 @@ final class SkyUnderwaterRecoveryTest {
 
         SkyRenderPolicy.restoreWaterSky(camera, false, false);
         assertTrue(SkyRenderPolicy.shouldRenderCustomSky(camera.fogType,
-                camera.entityRenderState.doesMobEffectBlockSky, DimensionType.Skybox.OVERWORLD, false, true));
+                camera.entityRenderState.doesMobEffectBlockSky, DimensionType.Skybox.OVERWORLD, true));
 
         for (FogType medium : new FogType[]{FogType.NONE, FogType.LAVA, FogType.POWDER_SNOW}) {
             camera.fogType = medium;
@@ -168,23 +168,23 @@ final class SkyUnderwaterRecoveryTest {
     @Test
     void customSkyPassCancelsVanillaOnlyWhenItCanDrawAndFallsBackOtherwise() {
         boolean valid = SkyRenderPolicy.canRenderCustomSky(FogType.WATER, false,
-                DimensionType.Skybox.OVERWORLD, false, true, true, true, true);
+                DimensionType.Skybox.OVERWORLD, true, true, true, true);
         assertTrue(valid);
         assertEquals(SkyRenderPolicy.SkyPassChoice.CUSTOM, SkyRenderPolicy.skyPassChoice(
-                FogType.WATER, false, DimensionType.Skybox.OVERWORLD, false, true,
+                FogType.WATER, false, DimensionType.Skybox.OVERWORLD, true,
                 true, true, true));
         // Degenerate camera matrices used to cancel vanilla and then exit the custom pass.
         assertEquals(SkyRenderPolicy.SkyPassChoice.VANILLA, SkyRenderPolicy.skyPassChoice(
-                FogType.WATER, false, DimensionType.Skybox.OVERWORLD, false, true,
+                FogType.WATER, false, DimensionType.Skybox.OVERWORLD, true,
                 true, false, true));
         assertEquals(SkyRenderPolicy.SkyPassChoice.VANILLA, SkyRenderPolicy.skyPassChoice(
-                FogType.WATER, false, DimensionType.Skybox.OVERWORLD, false, true,
+                FogType.WATER, false, DimensionType.Skybox.OVERWORLD, true,
                 false, true, true));
         assertEquals(SkyRenderPolicy.SkyPassChoice.VANILLA, SkyRenderPolicy.skyPassChoice(
-                FogType.WATER, true, DimensionType.Skybox.OVERWORLD, false, true,
+                FogType.WATER, true, DimensionType.Skybox.OVERWORLD, true,
                 true, true, true));
         assertEquals(SkyRenderPolicy.SkyPassChoice.VANILLA, SkyRenderPolicy.skyPassChoice(
-                FogType.LAVA, false, DimensionType.Skybox.OVERWORLD, false, true,
+                FogType.LAVA, false, DimensionType.Skybox.OVERWORLD, true,
                 true, true, true));
 
         // Runtime failure after cancellation (e.g. missing framebuffer) must hand the frame
@@ -210,7 +210,7 @@ final class SkyUnderwaterRecoveryTest {
         DimensionType.Skybox legacySkybox = legacyRendererPresent
                 ? DimensionType.Skybox.OVERWORLD : DimensionType.Skybox.NONE;
         assertEquals(SkyRenderPolicy.SkyPassChoice.VANILLA, SkyRenderPolicy.skyPassChoice(
-                FogType.ATMOSPHERIC, false, legacySkybox, false, true, true, true, true));
+                FogType.ATMOSPHERIC, false, legacySkybox, true, true, true, true));
         // Vanilla addSkyPass created the renderer but returned on Skybox.NONE without drawing.
         boolean vanillaCreatedRenderer = true;
         assertTrue(vanillaCreatedRenderer);
@@ -218,15 +218,13 @@ final class SkyUnderwaterRecoveryTest {
 
         // Fixed: extraction ensures the renderer exists (and is recreated on reload reset)
         // before SkyRenderer.extractRenderState fills the state.
-        assertTrue(SkyRenderPolicy.shouldProvideSkyRenderer(false, false));
-        boolean rendererPresent = SkyRenderPolicy.shouldProvideSkyRenderer(false, false);
+        assertTrue(SkyRenderPolicy.shouldProvideSkyRenderer(false));
+        boolean rendererPresent = SkyRenderPolicy.shouldProvideSkyRenderer(false);
         DimensionType.Skybox skybox = rendererPresent
                 ? DimensionType.Skybox.OVERWORLD : DimensionType.Skybox.NONE;
         assertEquals(SkyRenderPolicy.SkyPassChoice.CUSTOM, SkyRenderPolicy.skyPassChoice(
-                FogType.ATMOSPHERIC, false, skybox, false, true, true, true, true));
-        // Iris falls back to vanilla lifecycle untouched.
-        assertFalse(SkyRenderPolicy.shouldProvideSkyRenderer(true, false));
-        assertFalse(SkyRenderPolicy.shouldProvideSkyRenderer(false, true));
+                FogType.ATMOSPHERIC, false, skybox, true, true, true, true));
+        assertFalse(SkyRenderPolicy.shouldProvideSkyRenderer(true));
     }
 
     private static FogData vanillaWaterFog() {

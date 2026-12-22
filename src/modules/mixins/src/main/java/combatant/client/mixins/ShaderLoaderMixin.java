@@ -26,7 +26,6 @@ import combatant.client.mixins.accessors.ShaderLoaderDefinitionsAccessor;
 import combatant.client.mixins.accessors.ShaderSourceKeyAccessor;
 import combatant.client.render.engine.shader.CombatantShaderSources;
 import combatant.client.render.engine.shader.EntityFadeShaderSource;
-import combatant.client.render.iris.IrisCompatibilityGuards;
 import combatant.client.util.logging.DebugLog;
 import combatant.client.util.resources.RenderResourceReadiness;
 import combatant.client.util.resources.ResourceReloadHooks;
@@ -77,15 +76,6 @@ public abstract class ShaderLoaderMixin {
             DebugLog.renderThread("[ShaderSource] registered Combatant .vert/.frag sources in ShaderManager: " + added + " keys");
         }
         return added > 0;
-    }
-
-    @Unique
-    private static boolean combatant$allowVanillaEntityShaderOverride() {
-        if (IrisCompatibilityGuards.suppressCombatantTerrainShaderOverrides()) {
-            return false;
-        }
-
-        return true;
     }
 
     @Unique
@@ -172,9 +162,7 @@ public abstract class ShaderLoaderMixin {
         replaced.putAll(shaderSources);
 
         boolean changed = combatant$addExtendedShaderSources(resourceManager, replaced);
-        if (combatant$allowVanillaEntityShaderOverride()) {
-            changed |= combatant$applyEntityOverride(resourceManager, replaced);
-        }
+        changed |= combatant$applyEntityOverride(resourceManager, replaced);
 
         if (!changed) {
             return definitions;

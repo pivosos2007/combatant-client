@@ -58,8 +58,6 @@ public interface CombatantAddonContext extends CombatantAddonRuntimeContext {
     @UsedImplicitly
     void registerModuleExtension(String moduleId, CombatantModuleExtension extension);
     @UsedImplicitly
-    void registerIrisShaderPatchManifest(String manifestResourcePath);
-    @UsedImplicitly
     void registerRenderCallback(String callbackId, CombatantRenderStage stage, CombatantRenderCallback callback);
     @UsedImplicitly
     void registerPostProcessPass(String passId, PostProcessPass.Phase phase, int priority, CombatantPostProcessCallback callback);

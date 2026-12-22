@@ -20,7 +20,7 @@ final class GpuCallSites {
         return owner != null && !owner.contains("/profiling/") && !owner.contains("/ProfilerCommand")
                 && (owner.startsWith("com/mojang/renderpearl/") || owner.startsWith("com/mojang/blaze3d/")
                 || owner.startsWith("net/minecraft/client/") || owner.startsWith("combatant/client/")
-                || owner.startsWith("net/caffeinemc/mods/sodium/") || owner.startsWith("net/irisshaders/iris/"));
+                || owner.startsWith("net/caffeinemc/mods/sodium/"));
     }
 
     static boolean drawMethod(String name) {

@@ -13,14 +13,13 @@ import com.mojang.renderpearl.api.vertex.VertexFormat;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.mixininterface.IRenderPipeline;
 import combatant.client.render.engine.rhi.pipeline.RenderPipelineRegistry;
-import combatant.client.render.iris.IrisRuntime;
 
 import java.util.Map;
 import java.util.WeakHashMap;
 
 /**
  * Keeps fullscreen post-processing output formats aligned with Combatant's HDR ping-pong buffers.
- * Variants are created only during a Combatant-owned HDR frame; shaderpack targets are excluded.
+ * Variants are created only during a Combatant-owned HDR frame.
  */
 public final class HdrFullscreenPipelines {
     private static final Map<RenderPipeline, RenderPipeline> HDR_VARIANTS = new WeakHashMap<>();
@@ -28,7 +27,7 @@ public final class HdrFullscreenPipelines {
     private HdrFullscreenPipelines() { }
 
     public static RenderPipeline forAttachment(RenderPipeline pipeline, GpuTextureView attachment) {
-        if (!HdrScene.active() || IrisRuntime.isModLoaded() || pipeline == null || attachment == null
+        if (!HdrScene.active() || pipeline == null || attachment == null
                 || attachment.texture().getFormat() != SceneColor.FORMAT
                 || pipeline.getLocation() == null || !"combatant".equals(pipeline.getLocation().getNamespace())
                 || !(pipeline instanceof IRenderPipeline extended)

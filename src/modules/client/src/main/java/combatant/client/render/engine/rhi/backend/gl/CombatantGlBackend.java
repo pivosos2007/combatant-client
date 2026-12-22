@@ -44,7 +44,6 @@ import combatant.client.render.engine.rhi.upload.DynamicMeshWrites;
 import combatant.client.render.engine.rhi.upload.PersistentMeshBackend;
 import combatant.client.render.engine.uniform.impl.MeshUniforms;
 import combatant.client.render.engine.uniform.impl.UIBatchUniforms;
-import combatant.client.render.iris.IrisRuntime;
 import combatant.client.util.logging.DebugLog;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -212,7 +211,7 @@ public final class CombatantGlBackend implements CombatantRhi {
         RhiDrawCommand first = (RhiDrawCommand) commands.get(start);
         stats.renderPass(first.colorAttachments, first.depthAttachment);
         try (RenderPass pass = createPass(encoder, first.label, first.colorAttachments, first.depthAttachment, first.clearDepth)) {
-            // Pipelines that reuse Minecraft/Iris bind-group layouts expect the current frame's
+            // Pipelines that reuse Minecraft bind-group layouts expect the current frame's
             // Projection/Globals/Fog/Lighting UBOs to be present on the RenderPass. Combatant's
             // own MeshData pipelines do not need them, but binding the defaults is harmless there
             // and makes external-layout pipelines obey the same contract as BufferUploader.
@@ -380,22 +379,15 @@ public final class CombatantGlBackend implements CombatantRhi {
 
         // Minecraft 26.2 no longer derives DynamicTransforms from the mutable model-view stack at
         // draw time. The stack is only CPU-side state: callers must snapshot it into the dynamic
-        // UBO and bind that slice explicitly. This is critical for Iris' ExtendedShader path: the
-        // transformed gbuffers_entities shader reads ModelViewMat from DynamicTransforms, while
-        // Combatant has already multiplied command.transform into the stack above. Without this
-        // binding imported geometry is submitted with whichever stale vanilla transform happened
-        // to be bound previously and is normally projected completely out of view.
+        // UBO and bind that slice explicitly. Without this binding, draws with non-identity model
+        // views can read whichever stale transform was bound previously.
         GpuBufferSlice dynamicTransforms = requirements.dynamicTransforms()
                 ? RenderSystem.getDynamicUniforms().writeTransform(RenderSystem.getModelViewMatrixCopy())
                 : null;
 
         // Pipeline spec was resolved before uniform setup above.
         if (bindPipeline) {
-            if (CombatantRenderPipelines.isRigPipeline(command.pipeline)) {
-                IrisRuntime.setNativePipeline(pass, command.pipeline);
-            } else {
-                pass.setPipeline(RenderSystem.getCompiledPipeline(command.pipeline));
-            }
+            pass.setPipeline(RenderSystem.getCompiledPipeline(command.pipeline));
         }
 
         int uniformBinds = 0;

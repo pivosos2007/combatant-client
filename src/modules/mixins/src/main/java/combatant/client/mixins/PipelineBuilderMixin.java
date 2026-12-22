@@ -14,7 +14,6 @@ import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.frontend.shaders.PipelineBuilder;
 import combatant.client.render.engine.hdr.HdrPipelineVariants;
 import combatant.client.render.engine.shader.CombatantShaderSources;
-import combatant.client.render.iris.IrisRuntime;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
@@ -32,7 +31,7 @@ public abstract class PipelineBuilderMixin {
     private CompletableFuture<CompiledRenderPipeline.Pending> combatant$rememberPipeline(
             CompletableFuture<CompiledRenderPipeline.Pending> pending, RenderPipeline pipeline,
             ShaderSource source, Executor executor) {
-        return IrisRuntime.isModLoaded() ? pending : HdrPipelineVariants.trackCompilation(pipeline, pending);
+        return HdrPipelineVariants.trackCompilation(pipeline, pending);
     }
 
     @com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation(

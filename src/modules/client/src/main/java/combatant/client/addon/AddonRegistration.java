@@ -25,7 +25,6 @@ final class AddonRegistration {
     final List<String> commands = new ArrayList<>();
     final List<String> clickGuiSections = new ArrayList<>();
     final List<String> moduleExtensions = new ArrayList<>();
-    final List<String> irisPatchManifests = new ArrayList<>();
     final List<String> renderCallbacks = new ArrayList<>();
     final List<String> postProcessPasses = new ArrayList<>();
     final List<AddonIssue> issues = new ArrayList<>();
@@ -68,7 +67,6 @@ final class AddonRegistration {
                 commands.size(),
                 clickGuiSections.size(),
                 moduleExtensions.size(),
-                irisPatchManifests.size(),
                 List.copyOf(issues)
         );
     }

@@ -310,30 +310,6 @@ public final class PlayerModels {
                 PlayerModelRenderDiagnostics.queued(snapshot.asset());
                 return true;
             }
-            if (PlayerModelGpuRenderer.canSubmitIrisCollectorFallback()) {
-                // Keep the imported geometry in Iris' ordinary entity collector when its
-                // optional GL compute path is unavailable. Returning false here would
-                // submit the vanilla player model despite having a valid replacement.
-                int color = tint == -1 ? 0xFFFFFFFF : tint;
-                int alpha = Math.round(((color >>> 24) & 0xFF) * snapshot.opacity());
-                int effectiveTint = (color & 0x00FFFFFF) | (alpha << 24);
-                boolean submitted = false;
-                for (PlayerModelCompiler.Surface surface : snapshot.asset().surfaces()) {
-                    RenderType type = originalType.isOutline() ? originalType
-                            : surface.translucent() || snapshot.faded()
-                                    ? RenderTypes.entityTranslucent(snapshot.asset().texture())
-                                    : RenderTypes.entityCutout(snapshot.asset().texture());
-                    PlayerRigCpuRenderer.submitReplacement(collector, surface.mesh(), snapshot.rig(), matrices,
-                            type, light, overlay, effectiveTint, maskColor,
-                            snapshot.asset(), snapshot.skin(), part -> true);
-                    submitted = true;
-                }
-                if (submitted) {
-                    target.combatant$setReplacementSubmitted(true);
-                    PlayerModelRenderDiagnostics.fallback(snapshot.asset(), PlayerModelGpuRenderer.lastRejectReason());
-                    return true;
-                }
-            }
             return false;
         } finally { matrices.popPose(); }
     }

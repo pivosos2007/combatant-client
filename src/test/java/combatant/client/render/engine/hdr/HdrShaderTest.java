@@ -68,8 +68,6 @@ final class HdrShaderTest {
                         "assets/combatant/shaders/core/entity_dither.fsh", "assets/combatant/shaders/sodium/block_layer_opaque.fsh", "assets/combatant/shaders/common/geometry/pos_color.frag")) {
                     String source = HdrShaderSources.linearize(expand(path, new HashSet<>()), functions);
                     compile(compiler, options, path, source, "#define USE_FOG\n");
-                    if (path.contains("combatant/shaders/sodium")) compile(compiler, options, path + " MRT", source,
-                            "#define USE_FOG\n#define COMBATANT_DEFERRED_GBUFFER\n");
                     if (!path.endsWith("common/geometry/pos_color.frag")) compile(compiler, options, path + " OIT", source,
                             "#define USE_FOG\n" + oitDefines);
                 }

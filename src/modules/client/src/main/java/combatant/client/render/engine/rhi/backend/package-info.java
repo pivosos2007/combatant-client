@@ -13,6 +13,6 @@
  * contracts. They are selected by the active RenderPearl device/backend; callers must not mix
  * handles or borrowed views across backend lifetime changes. Backend-specific validation and
  * capability fallbacks are documented in the implementing classes; standalone GL/Vulkan paths
- * remain isolated from Iris compatibility hooks.</p>
+ * remain isolated from external renderer compatibility hooks.</p>
  */
 package combatant.client.render.engine.rhi.backend;

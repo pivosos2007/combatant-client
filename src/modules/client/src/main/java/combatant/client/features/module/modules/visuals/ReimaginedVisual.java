@@ -41,8 +41,6 @@ import combatant.client.render.engine.renderer.FullScreenRenderer;
 import combatant.client.render.engine.rhi.CombatantRhi;
 import combatant.client.render.engine.rhi.shader.RhiStorageImage;
 import combatant.client.render.engine.uniform.impl.DepthOfFieldUniforms;
-import combatant.client.render.iris.IrisRuntime;
-import combatant.client.render.iris.IrisSceneDepth;
 import combatant.client.render.sky.DreamFroxelCloudRenderer;
 import combatant.client.render.sky.DreamSkyPalette;
 import combatant.client.util.logging.DebugLog;
@@ -63,7 +61,7 @@ public class ReimaginedVisual extends Module implements PostProcessPass, PostPro
     static {
         combatant.client.render.engine.hdr.HdrScene.registerConsumer("reimagined-sky", () -> {
             ReimaginedVisual visual = Modules.get(ReimaginedVisual.class);
-            return visual != null && !IrisRuntime.isModLoaded() && (visual.isShaderSkyboxEnabled() || visual.areDreamCloudsEnabled());
+            return visual != null && (visual.isShaderSkyboxEnabled() || visual.areDreamCloudsEnabled());
         });
     }
 
@@ -94,10 +92,6 @@ public class ReimaginedVisual extends Module implements PostProcessPass, PostPro
     private static final String SETTING_DOF_MAX_RADIUS = "dof_max_radius";
     private static final String SETTING_DOF_QUALITY = "dof_quality";
     private static final String SETTING_DOF_DEBUG_COC = "dof_debug_coc";
-    private static final Reason IRIS_SHADER_SKYBOX_REASON =
-            Reason.of("setting.reimaginedvisual.skybox_shader.iris_blocked");
-    private static final Reason IRIS_DOF_REASON =
-            Reason.of("setting.reimaginedvisual.depth_of_field.iris_blocked");
     private static final Reason VEGETATION_WIND_REQUIRES_SODIUM =
             Reason.of("setting.reimaginedvisual.vegetation_wind.requires_sodium");
     private static final List<BooleanGroupValue.Member> DEFAULT_EFFECTS = createDefaultEffects();
@@ -125,16 +119,16 @@ public class ReimaginedVisual extends Module implements PostProcessPass, PostPro
         public int slices() { return slices; }
     }
 
-    @SettingId(SETTING_DREAM_CLOUDS) private final BooleanValue dreamClouds = shaderSkyboxNotAppliedWithIris(
-            new BooleanValue("reimaginedVisualDreamClouds", true));
-    @SettingId(SETTING_DREAM_CLOUD_HEIGHT) private final NumberValue<Float> dreamCloudHeight = shaderSkyboxNotAppliedWithIris(new NumberValue<Float>("reimaginedVisualDreamCloudHeight", 192.0f, -32.0f, 512.0f).visibleWhen(this::areDreamCloudSettingsVisible));
-    @SettingId(SETTING_DREAM_CLOUD_THICKNESS) private final NumberValue<Float> dreamCloudThickness = shaderSkyboxNotAppliedWithIris(new NumberValue<Float>("reimaginedVisualDreamCloudThickness", 125.0f, 16.0f, 320.0f).visibleWhen(this::areDreamCloudSettingsVisible));
-    @SettingId(SETTING_DREAM_CLOUD_COVERAGE) private final NumberValue<Float> dreamCloudCoverage = shaderSkyboxNotAppliedWithIris(new NumberValue<Float>("reimaginedVisualDreamCloudCoverage", 0.53f, 0.0f, 1.0f).visibleWhen(this::areDreamCloudSettingsVisible));
-    @SettingId(SETTING_DREAM_CLOUD_SCALE) private final NumberValue<Float> dreamCloudScale = shaderSkyboxNotAppliedWithIris(new NumberValue<Float>("reimaginedVisualDreamCloudScale", 1.4f, 0.4f, 4.0f).visibleWhen(this::areDreamCloudSettingsVisible));
-    @SettingId(SETTING_DREAM_CLOUD_DENSITY) private final NumberValue<Float> dreamCloudDensity = shaderSkyboxNotAppliedWithIris(new NumberValue<Float>("reimaginedVisualDreamCloudDensity", 0.75f, 0.05f, 2.0f).visibleWhen(this::areDreamCloudSettingsVisible));
-    @SettingId(SETTING_DREAM_CLOUD_QUALITY) private final EnumValue<DreamCloudQuality> dreamCloudQuality = shaderSkyboxNotAppliedWithIris(new EnumValue<>("reimaginedVisualDreamCloudQuality", DreamCloudQuality.MEDIUM, DreamCloudQuality.values()).visibleWhen(this::areDreamCloudSettingsVisible));
-    @SettingId(SETTING_DREAM_FAR_CLOUDS) private final BooleanValue dreamFarClouds = shaderSkyboxNotAppliedWithIris(new BooleanValue("reimaginedVisualDreamFarClouds", true).visibleWhen(this::areDreamCloudSettingsVisible));
-    @SettingId(SETTING_DREAM_CIRRUS) private final BooleanValue dreamCirrus = shaderSkyboxNotAppliedWithIris(new BooleanValue("reimaginedVisualDreamCirrus", true).visibleWhen(this::areDreamCloudSettingsVisible));
+    @SettingId(SETTING_DREAM_CLOUDS) private final BooleanValue dreamClouds =
+            new BooleanValue("reimaginedVisualDreamClouds", true);
+    @SettingId(SETTING_DREAM_CLOUD_HEIGHT) private final NumberValue<Float> dreamCloudHeight = new NumberValue<Float>("reimaginedVisualDreamCloudHeight", 192.0f, -32.0f, 512.0f).visibleWhen(this::areDreamCloudSettingsVisible);
+    @SettingId(SETTING_DREAM_CLOUD_THICKNESS) private final NumberValue<Float> dreamCloudThickness = new NumberValue<Float>("reimaginedVisualDreamCloudThickness", 125.0f, 16.0f, 320.0f).visibleWhen(this::areDreamCloudSettingsVisible);
+    @SettingId(SETTING_DREAM_CLOUD_COVERAGE) private final NumberValue<Float> dreamCloudCoverage = new NumberValue<Float>("reimaginedVisualDreamCloudCoverage", 0.53f, 0.0f, 1.0f).visibleWhen(this::areDreamCloudSettingsVisible);
+    @SettingId(SETTING_DREAM_CLOUD_SCALE) private final NumberValue<Float> dreamCloudScale = new NumberValue<Float>("reimaginedVisualDreamCloudScale", 1.4f, 0.4f, 4.0f).visibleWhen(this::areDreamCloudSettingsVisible);
+    @SettingId(SETTING_DREAM_CLOUD_DENSITY) private final NumberValue<Float> dreamCloudDensity = new NumberValue<Float>("reimaginedVisualDreamCloudDensity", 0.75f, 0.05f, 2.0f).visibleWhen(this::areDreamCloudSettingsVisible);
+    @SettingId(SETTING_DREAM_CLOUD_QUALITY) private final EnumValue<DreamCloudQuality> dreamCloudQuality = new EnumValue<>("reimaginedVisualDreamCloudQuality", DreamCloudQuality.MEDIUM, DreamCloudQuality.values()).visibleWhen(this::areDreamCloudSettingsVisible);
+    @SettingId(SETTING_DREAM_FAR_CLOUDS) private final BooleanValue dreamFarClouds = new BooleanValue("reimaginedVisualDreamFarClouds", true).visibleWhen(this::areDreamCloudSettingsVisible);
+    @SettingId(SETTING_DREAM_CIRRUS) private final BooleanValue dreamCirrus = new BooleanValue("reimaginedVisualDreamCirrus", true).visibleWhen(this::areDreamCloudSettingsVisible);
     public enum SkyboxMode implements EnumValue.AliasProvider {
         DREAMCORE, AURORA, BLACK_HOLE, STARFALL, GRADIENT;
 
@@ -146,12 +140,12 @@ public class ReimaginedVisual extends Module implements PostProcessPass, PostPro
     public enum SkyColorMode { THEME, CUSTOM, RAINBOW }
     public enum FireflyColorMode { THEME, CUSTOM }
 
-    @SettingId("skybox_mode") private final EnumValue<SkyboxMode> skyboxMode = shaderSkyboxNotAppliedWithIris(new EnumValue<>("skybox_mode", SkyboxMode.DREAMCORE, SkyboxMode.values()).visibleWhen(this::isShaderSkyboxSettingsVisible));
-    @SettingId("ambience_sky_color_mode") private final EnumValue<SkyColorMode> ambienceSkyColorMode = shaderSkyboxNotAppliedWithIris(new EnumValue<>("ambience_sky_color_mode", SkyColorMode.THEME, SkyColorMode.values()).visibleWhen(this::isAlternateSkyVisible));
-    @SettingId("ambience_sky_second_color") private final BooleanValue ambienceSkySecondColor = shaderSkyboxNotAppliedWithIris(new BooleanValue("ambience_sky_second_color", true).visibleWhen(() -> isAlternateSkyVisible() && ambienceSkyColorMode.get() != SkyColorMode.RAINBOW));
-    @SettingId("ambience_sky_color") private final RGBColorValue ambienceSkyColor = shaderSkyboxNotAppliedWithIris(new RGBColorValue("ambience_sky_color", "#62DCC5").visibleWhen(this::isAlternateCustomColorVisible));
-    @SettingId("ambience_sky_color2") private final RGBColorValue ambienceSkyColor2 = shaderSkyboxNotAppliedWithIris(new RGBColorValue("ambience_sky_color2", "#9379EA").visibleWhen(() -> isAlternateCustomColorVisible() && ambienceSkySecondColor.get()));
-    @SettingId("ambience_sky_brightness") private final NumberValue<Float> ambienceSkyBrightness = shaderSkyboxNotAppliedWithIris(new NumberValue<Float>("ambience_sky_brightness", 1f, .1f, 2f).visibleWhen(this::isAlternateSkyVisible));
+    @SettingId("skybox_mode") private final EnumValue<SkyboxMode> skyboxMode = new EnumValue<>("skybox_mode", SkyboxMode.DREAMCORE, SkyboxMode.values()).visibleWhen(this::isShaderSkyboxSettingsVisible);
+    @SettingId("ambience_sky_color_mode") private final EnumValue<SkyColorMode> ambienceSkyColorMode = new EnumValue<>("ambience_sky_color_mode", SkyColorMode.THEME, SkyColorMode.values()).visibleWhen(this::isAlternateSkyVisible);
+    @SettingId("ambience_sky_second_color") private final BooleanValue ambienceSkySecondColor = new BooleanValue("ambience_sky_second_color", true).visibleWhen(() -> isAlternateSkyVisible() && ambienceSkyColorMode.get() != SkyColorMode.RAINBOW);
+    @SettingId("ambience_sky_color") private final RGBColorValue ambienceSkyColor = new RGBColorValue("ambience_sky_color", "#62DCC5").visibleWhen(this::isAlternateCustomColorVisible);
+    @SettingId("ambience_sky_color2") private final RGBColorValue ambienceSkyColor2 = new RGBColorValue("ambience_sky_color2", "#9379EA").visibleWhen(() -> isAlternateCustomColorVisible() && ambienceSkySecondColor.get());
+    @SettingId("ambience_sky_brightness") private final NumberValue<Float> ambienceSkyBrightness = new NumberValue<Float>("ambience_sky_brightness", 1f, .1f, 2f).visibleWhen(this::isAlternateSkyVisible);
 
     private boolean isDreamcoreSkyVisible() {
         return isShaderSkyboxSettingsVisible() && skyboxMode.get() == SkyboxMode.DREAMCORE;
@@ -179,23 +173,23 @@ public class ReimaginedVisual extends Module implements PostProcessPass, PostPro
 
     public enum SkyPaletteMode { THEME, WORLD_TWEAKS, CUSTOM }
 
-    @SettingId(SETTING_DREAM_SKY_PALETTE) private final EnumValue<SkyPaletteMode> dreamSkyPaletteMode = shaderSkyboxNotAppliedWithIris(new EnumValue<>("reimaginedVisualDreamSkyPalette", SkyPaletteMode.WORLD_TWEAKS, SkyPaletteMode.values()).visibleWhen(this::isDreamPaletteVisible));
+    @SettingId(SETTING_DREAM_SKY_PALETTE) private final EnumValue<SkyPaletteMode> dreamSkyPaletteMode = new EnumValue<>("reimaginedVisualDreamSkyPalette", SkyPaletteMode.WORLD_TWEAKS, SkyPaletteMode.values()).visibleWhen(this::isDreamPaletteVisible);
     private boolean areCustomSkyColorsVisible() {
         return isDreamPaletteVisible() && dreamSkyPaletteMode.get() == SkyPaletteMode.CUSTOM;
     }
-    @SettingId("dream_day_zenith") private final RGBColorValue dreamDayZenith = shaderSkyboxNotAppliedWithIris(new RGBColorValue("reimaginedDreamDayZenith", "#558ECC").visibleWhen(() -> areCustomSkyColorsVisible() && isDreamcoreSkyVisible()));
-    @SettingId("dream_day_horizon") private final RGBColorValue dreamDayHorizon = shaderSkyboxNotAppliedWithIris(new RGBColorValue("reimaginedDreamDayHorizon", "#B5C9E3").visibleWhen(() -> areCustomSkyColorsVisible() && isDreamcoreSkyVisible()));
-    @SettingId("dream_night_zenith") private final RGBColorValue dreamNightZenith = shaderSkyboxNotAppliedWithIris(new RGBColorValue("reimaginedDreamNightZenith", "#07122B").visibleWhen(() -> areCustomSkyColorsVisible() && isDreamcoreSkyVisible()));
-    @SettingId("dream_night_horizon") private final RGBColorValue dreamNightHorizon = shaderSkyboxNotAppliedWithIris(new RGBColorValue("reimaginedDreamNightHorizon", "#302E58").visibleWhen(() -> areCustomSkyColorsVisible() && isDreamcoreSkyVisible()));
-    @SettingId("dream_sky_glow") private final RGBColorValue dreamSkyGlow = shaderSkyboxNotAppliedWithIris(new RGBColorValue("reimaginedDreamSkyGlow", "#F4A9B7").visibleWhen(() -> areCustomSkyColorsVisible() && isDreamcoreSkyVisible()));
-    @SettingId("dream_stars") private final RGBColorValue dreamStars = shaderSkyboxNotAppliedWithIris(new RGBColorValue("reimaginedDreamStars", "#E4EEFF").visibleWhen(() -> areCustomSkyColorsVisible() && isDreamcoreSkyVisible()));
-    @SettingId("dream_cloud_light") private final RGBColorValue dreamCloudLight = shaderSkyboxNotAppliedWithIris(new RGBColorValue("reimaginedDreamCloudLight", "#F4F7FF").visibleWhen(() -> areCustomSkyColorsVisible() && dreamClouds.get()));
-    @SettingId("dream_cloud_shadow") private final RGBColorValue dreamCloudShadow = shaderSkyboxNotAppliedWithIris(new RGBColorValue("reimaginedDreamCloudShadow", "#8295CC").visibleWhen(() -> areCustomSkyColorsVisible() && dreamClouds.get()));
-    @SettingId("dream_aurora_primary") private final RGBColorValue dreamAuroraPrimary = shaderSkyboxNotAppliedWithIris(new RGBColorValue("reimaginedDreamAuroraPrimary", "#6BEBD2").visibleWhen(() -> areCustomSkyColorsVisible() && isDreamcoreSkyVisible()));
-    @SettingId("dream_aurora_secondary") private final RGBColorValue dreamAuroraSecondary = shaderSkyboxNotAppliedWithIris(new RGBColorValue("reimaginedDreamAuroraSecondary", "#9B7CFF").visibleWhen(() -> areCustomSkyColorsVisible() && isDreamcoreSkyVisible()));
-    @SettingId(SETTING_DREAM_AURORA) private final BooleanValue dreamAurora = shaderSkyboxNotAppliedWithIris(new BooleanValue("reimaginedDreamAurora", true).visibleWhen(this::isDreamcoreSkyVisible));
-    @SettingId(SETTING_DREAM_AURORA_INTENSITY) private final NumberValue<Float> dreamAuroraIntensity = shaderSkyboxNotAppliedWithIris(new NumberValue<Float>("reimaginedDreamAuroraIntensity", .55f, 0f, 2f).visibleWhen(() -> isDreamcoreSkyVisible() && dreamAurora.get()));
-    @SettingId(SETTING_DREAM_AURORA_SPEED) private final NumberValue<Float> dreamAuroraSpeed = shaderSkyboxNotAppliedWithIris(new NumberValue<Float>("reimaginedDreamAuroraSpeed", 1f, .05f, 3f).visibleWhen(() -> isDreamcoreSkyVisible() && dreamAurora.get()));
+    @SettingId("dream_day_zenith") private final RGBColorValue dreamDayZenith = new RGBColorValue("reimaginedDreamDayZenith", "#558ECC").visibleWhen(() -> areCustomSkyColorsVisible() && isDreamcoreSkyVisible());
+    @SettingId("dream_day_horizon") private final RGBColorValue dreamDayHorizon = new RGBColorValue("reimaginedDreamDayHorizon", "#B5C9E3").visibleWhen(() -> areCustomSkyColorsVisible() && isDreamcoreSkyVisible());
+    @SettingId("dream_night_zenith") private final RGBColorValue dreamNightZenith = new RGBColorValue("reimaginedDreamNightZenith", "#07122B").visibleWhen(() -> areCustomSkyColorsVisible() && isDreamcoreSkyVisible());
+    @SettingId("dream_night_horizon") private final RGBColorValue dreamNightHorizon = new RGBColorValue("reimaginedDreamNightHorizon", "#302E58").visibleWhen(() -> areCustomSkyColorsVisible() && isDreamcoreSkyVisible());
+    @SettingId("dream_sky_glow") private final RGBColorValue dreamSkyGlow = new RGBColorValue("reimaginedDreamSkyGlow", "#F4A9B7").visibleWhen(() -> areCustomSkyColorsVisible() && isDreamcoreSkyVisible());
+    @SettingId("dream_stars") private final RGBColorValue dreamStars = new RGBColorValue("reimaginedDreamStars", "#E4EEFF").visibleWhen(() -> areCustomSkyColorsVisible() && isDreamcoreSkyVisible());
+    @SettingId("dream_cloud_light") private final RGBColorValue dreamCloudLight = new RGBColorValue("reimaginedDreamCloudLight", "#F4F7FF").visibleWhen(() -> areCustomSkyColorsVisible() && dreamClouds.get());
+    @SettingId("dream_cloud_shadow") private final RGBColorValue dreamCloudShadow = new RGBColorValue("reimaginedDreamCloudShadow", "#8295CC").visibleWhen(() -> areCustomSkyColorsVisible() && dreamClouds.get());
+    @SettingId("dream_aurora_primary") private final RGBColorValue dreamAuroraPrimary = new RGBColorValue("reimaginedDreamAuroraPrimary", "#6BEBD2").visibleWhen(() -> areCustomSkyColorsVisible() && isDreamcoreSkyVisible());
+    @SettingId("dream_aurora_secondary") private final RGBColorValue dreamAuroraSecondary = new RGBColorValue("reimaginedDreamAuroraSecondary", "#9B7CFF").visibleWhen(() -> areCustomSkyColorsVisible() && isDreamcoreSkyVisible());
+    @SettingId(SETTING_DREAM_AURORA) private final BooleanValue dreamAurora = new BooleanValue("reimaginedDreamAurora", true).visibleWhen(this::isDreamcoreSkyVisible);
+    @SettingId(SETTING_DREAM_AURORA_INTENSITY) private final NumberValue<Float> dreamAuroraIntensity = new NumberValue<Float>("reimaginedDreamAuroraIntensity", .55f, 0f, 2f).visibleWhen(() -> isDreamcoreSkyVisible() && dreamAurora.get());
+    @SettingId(SETTING_DREAM_AURORA_SPEED) private final NumberValue<Float> dreamAuroraSpeed = new NumberValue<Float>("reimaginedDreamAuroraSpeed", 1f, .05f, 3f).visibleWhen(() -> isDreamcoreSkyVisible() && dreamAurora.get());
 
     public DreamSkyPalette dreamSkyPalette() {
         if (dreamSkyPaletteMode.get() == SkyPaletteMode.THEME) return DreamSkyPalette.fromTheme();
@@ -220,11 +214,11 @@ public class ReimaginedVisual extends Module implements PostProcessPass, PostPro
     @SettingId("wind_gusts") private final BooleanValue windGusts = windCompatibility(new BooleanValue("wind_gusts", true).visibleWhen(vegetationWind::get));
 
     private <V extends ConfigValue<?>> V windCompatibility(V value) {
-        value.unavailableWhen(() -> IrisRuntime.isModLoaded() || !OptionalMod.SODIUM.isLoaded(),
+        value.unavailableWhen(() -> !OptionalMod.SODIUM.isLoaded(),
                 VEGETATION_WIND_REQUIRES_SODIUM);
         return value;
     }
-    public boolean isVegetationWindEnabled() { return isEnabled() && vegetationWind.get() && !IrisRuntime.isModLoaded() && OptionalMod.SODIUM.isLoaded(); }
+    public boolean isVegetationWindEnabled() { return isEnabled() && vegetationWind.get() && OptionalMod.SODIUM.isLoaded(); }
     public float windGrassStrength() { return windGrass.get(); }
     public float windLeavesStrength() { return windLeaves.get(); }
     public float windSpeed() { return windSpeed.get(); }
@@ -266,17 +260,17 @@ public class ReimaginedVisual extends Module implements PostProcessPass, PostPro
     @SettingId(SETTING_RAIN_DISTANCE) private final NumberValue<Integer> proceduralRainDistance = new NumberValue<Integer>("reimaginedVisualRainDistance", 96, 32, 120).visibleWhen(this::isProceduralRainSelected);
     private final ProceduralRainRenderer proceduralRainRenderer = new ProceduralRainRenderer();
     @SettingId(SETTING_DOF_FAR_START) private final NumberValue<Float> dofFarStart =
-            depthOfFieldNotAppliedWithIris(new NumberValue<Float>("reimaginedVisualDofFarStart", 4.0f, 0.0f, 512.0f).visibleWhen(this::isDepthOfFieldSettingsVisible));
+            new NumberValue<Float>("reimaginedVisualDofFarStart", 4.0f, 0.0f, 512.0f).visibleWhen(this::isDepthOfFieldSettingsVisible);
     @SettingId(SETTING_DOF_FAR_TRANSITION) private final NumberValue<Float> dofFarTransition =
-            depthOfFieldNotAppliedWithIris(new NumberValue<Float>("reimaginedVisualDofFarTransition", 24.0f, 1.0f, 1024.0f).visibleWhen(this::isDepthOfFieldSettingsVisible));
+            new NumberValue<Float>("reimaginedVisualDofFarTransition", 24.0f, 1.0f, 1024.0f).visibleWhen(this::isDepthOfFieldSettingsVisible);
     @SettingId(SETTING_DOF_STRENGTH) private final NumberValue<Float> dofStrength =
-            depthOfFieldNotAppliedWithIris(new NumberValue<Float>("reimaginedVisualDofStrength", 0.65f, 0.0f, 1.5f).visibleWhen(this::isDepthOfFieldSettingsVisible));
+            new NumberValue<Float>("reimaginedVisualDofStrength", 0.65f, 0.0f, 1.5f).visibleWhen(this::isDepthOfFieldSettingsVisible);
     @SettingId(SETTING_DOF_MAX_RADIUS) private final NumberValue<Float> dofMaxRadius =
-            depthOfFieldNotAppliedWithIris(new NumberValue<Float>("reimaginedVisualDofMaxRadius", 8.0f, 0.0f, 32.0f).visibleWhen(this::isDepthOfFieldSettingsVisible));
+            new NumberValue<Float>("reimaginedVisualDofMaxRadius", 8.0f, 0.0f, 32.0f).visibleWhen(this::isDepthOfFieldSettingsVisible);
     @SettingId(SETTING_DOF_QUALITY) private final EnumValue<DepthOfFieldQuality> dofQuality =
-            depthOfFieldNotAppliedWithIris(new EnumValue<>("reimaginedVisualDofQuality", DepthOfFieldQuality.MEDIUM, DepthOfFieldQuality.values()).visibleWhen(this::isDepthOfFieldSettingsVisible));
+            new EnumValue<>("reimaginedVisualDofQuality", DepthOfFieldQuality.MEDIUM, DepthOfFieldQuality.values()).visibleWhen(this::isDepthOfFieldSettingsVisible);
     @SettingId(SETTING_DOF_DEBUG_COC) private final BooleanValue dofDebugCoc =
-            depthOfFieldNotAppliedWithIris(new BooleanValue("reimaginedVisualDofDebugCoc", false).visibleWhen(this::isDepthOfFieldSettingsVisible));
+            new BooleanValue("reimaginedVisualDofDebugCoc", false).visibleWhen(this::isDepthOfFieldSettingsVisible);
     private boolean depthSamplerSupported = true;
     private boolean dofFocusResolveSupported = true;
     private boolean dofComputeSupported = true;
@@ -347,7 +341,6 @@ public class ReimaginedVisual extends Module implements PostProcessPass, PostPro
                 && mc != null
                 && mc.player != null
                 && mc.level != null
-                && !isDepthOfFieldBlockedByIris()
                 && depthSamplerSupported;
     }
 
@@ -569,16 +562,6 @@ public class ReimaginedVisual extends Module implements PostProcessPass, PostPro
     }
 
     private DepthBindings resolveWorldSceneDepth() {
-        if (IrisSceneDepth.isValid()) {
-            return new DepthBindings(
-                    IrisSceneDepth.mainDepthView(),
-                    IrisSceneDepth.preTranslucentDepthView(),
-                    IrisSceneDepth.preHandDepthView(),
-                    null,
-                    null,
-                    null
-            );
-        }
         if (!WorldSceneDepth.isValid() || !WorldSceneDepth.hasMain()) {
             return DepthBindings.empty();
         }
@@ -596,15 +579,6 @@ public class ReimaginedVisual extends Module implements PostProcessPass, PostPro
         return isEffectSelected(EFFECT_SHADER_SKY);
     }
 
-    private boolean isShaderSkyboxBlockedByIris() {
-        return IrisRuntime.isModLoaded();
-    }
-
-    private <V extends ConfigValue<?>> V shaderSkyboxNotAppliedWithIris(V value) {
-        value.unavailableWhen(this::isShaderSkyboxBlockedByIris, IRIS_SHADER_SKYBOX_REASON);
-        return value;
-    }
-
     public static boolean isDepthOfFieldRequestedStatic() {
         ReimaginedVisual module = module();
         return module != null && module.isEnabled() && module.isEffectSelected(EFFECT_DEPTH_OF_FIELD);
@@ -613,16 +587,6 @@ public class ReimaginedVisual extends Module implements PostProcessPass, PostPro
     public static boolean isDepthOfFieldActiveStatic() {
         ReimaginedVisual module = module();
         return module != null && module.isActive();
-    }
-
-    private boolean isDepthOfFieldBlockedByIris() {
-        return IrisRuntime.isShaderpackRendererActive()
-                && !combatant.client.render.iris.IrisCompatibilityGuards.supportsCombatantDepthOfField();
-    }
-
-    private <V extends ConfigValue<?>> V depthOfFieldNotAppliedWithIris(V value) {
-        value.unavailableWhen(this::isDepthOfFieldBlockedByIris, IRIS_DOF_REASON);
-        return value;
     }
 
     private boolean isDepthOfFieldSettingsVisible() {

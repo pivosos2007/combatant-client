@@ -27,7 +27,6 @@ import combatant.client.render.engine.hdr.HdrScene;
 import combatant.client.render.engine.msaa.MsaaWorldTarget;
 import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.visuals.NoRender;
-import combatant.client.render.iris.IrisRuntime;
 import combatant.client.render.sky.SkyRenderPolicy;
 
 @Mixin(SkyRenderer.class)
@@ -46,8 +45,7 @@ public abstract class SkyRendererMixin {
     )
     private RenderTarget combatant$currentWorldTarget(SkyRenderer instance) {
         RenderTarget msaa = MsaaWorldTarget.getFramebufferOverride();
-        return switch (SkyRenderPolicy.vanillaSkyTargetRoute(msaa != null, HdrScene.active(),
-                IrisRuntime.isModLoaded())) {
+        return switch (SkyRenderPolicy.vanillaSkyTargetRoute(msaa != null, HdrScene.active())) {
             case MSAA_OVERRIDE -> msaa;
             case HDR_SCENE -> {
                 RenderTarget scene = HdrScene.target();

@@ -23,7 +23,6 @@ import combatant.client.render.engine.rhi.CombatantRhi;
 import combatant.client.render.engine.rhi.shader.RhiStorageImage;
 import combatant.client.render.engine.rhi.shader.StorageAccess;
 import combatant.client.render.engine.rhi.shader.StorageImageDescriptor;
-import combatant.client.render.iris.IrisSceneDepth;
 import combatant.client.util.logging.DebugLog;
 import net.minecraft.client.Minecraft;
 import org.jetbrains.annotations.Nullable;
@@ -77,15 +76,11 @@ public final class PostProcessGraphResources implements AutoCloseable {
 
         clearFrameState();
         mainFramebuffer = main;
-        GpuTextureView mainDepth = IrisSceneDepth.isValid()
-                ? IrisSceneDepth.mainDepthView()
-                : WorldSceneDepth.hasMain() ? WorldSceneDepth.mainDepthView() : main.getDepthTextureView();
-        GpuTextureView preTranslucentDepth = IrisSceneDepth.isValid()
-                ? IrisSceneDepth.preTranslucentDepthView()
-                : PreTranslucentDepth.getCapturedDepthView();
-        GpuTextureView staticWorldDepth = IrisSceneDepth.isValid()
-                ? null
-                : WorldSceneDepth.hasItemEntity() ? WorldSceneDepth.itemEntityDepthView() : null;
+        GpuTextureView mainDepth = WorldSceneDepth.hasMain()
+                ? WorldSceneDepth.mainDepthView() : main.getDepthTextureView();
+        GpuTextureView preTranslucentDepth = PreTranslucentDepth.getCapturedDepthView();
+        GpuTextureView staticWorldDepth = WorldSceneDepth.hasItemEntity()
+                ? WorldSceneDepth.itemEntityDepthView() : null;
         context = new PostProcessContext(
                 phase,
                 tickDelta,

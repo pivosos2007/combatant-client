@@ -33,7 +33,6 @@
     "geckolib": ">=${geckolib_version}"
   },
   "suggests": {
-    "iris": "1.11.7+mc26.3",
     "viafabricplus": "*",
     "seedcrackerx": ">=2.16.2",
     "sodium-extra": "*"

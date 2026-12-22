@@ -42,7 +42,7 @@ final class SkyWaterCompositionTest {
     void waterKeepsCustomSkyEnabledWithAttenuationInsteadOfSkippingOrClearing() {
         assertFalse(SkyRenderPolicy.shouldSkipSky(FogType.WATER, false));
         assertTrue(SkyRenderPolicy.shouldRenderCustomSky(FogType.WATER, false,
-                DimensionType.Skybox.OVERWORLD, false, true));
+                DimensionType.Skybox.OVERWORLD, true));
         float attenuation = SkyRenderPolicy.waterSkyAttenuation(FogType.WATER, 96.0f, false);
         assertTrue(attenuation > 0.0f);
         assertTrue(attenuation < 1.0f, "Underwater sky must stay visible, not become flat fog");
@@ -86,13 +86,11 @@ final class SkyWaterCompositionTest {
     @Test
     void vanillaSkyFallbackStaysOnTheHdrSceneTargetInsteadOfBeingOverwrittenByFogPresent() {
         assertEquals(SkyRenderPolicy.VanillaSkyTargetRoute.HDR_SCENE,
-                SkyRenderPolicy.vanillaSkyTargetRoute(false, true, false));
+                SkyRenderPolicy.vanillaSkyTargetRoute(false, true));
         assertEquals(SkyRenderPolicy.VanillaSkyTargetRoute.MSAA_OVERRIDE,
-                SkyRenderPolicy.vanillaSkyTargetRoute(true, true, false));
+                SkyRenderPolicy.vanillaSkyTargetRoute(true, true));
         assertEquals(SkyRenderPolicy.VanillaSkyTargetRoute.STORED,
-                SkyRenderPolicy.vanillaSkyTargetRoute(false, false, false));
-        assertEquals(SkyRenderPolicy.VanillaSkyTargetRoute.STORED,
-                SkyRenderPolicy.vanillaSkyTargetRoute(false, true, true));
+                SkyRenderPolicy.vanillaSkyTargetRoute(false, false));
 
         // Clear -> sky -> opaque/water load -> HdrScene.present order. Under water the HDR clear
         // colour is the linearised water fog colour. If SkyRenderer still writes the stored raw
@@ -104,7 +102,7 @@ final class SkyWaterCompositionTest {
                 "raw-main sky is overwritten by the fog-coloured HDR scene");
         assertNotEquals(rawMain[2], legacyPresent[2]);
 
-        var route = SkyRenderPolicy.vanillaSkyTargetRoute(false, true, false);
+        var route = SkyRenderPolicy.vanillaSkyTargetRoute(false, true);
         if (route == SkyRenderPolicy.VanillaSkyTargetRoute.HDR_SCENE) hdrScene = SKY.clone();
         float[] fixedPresent = hdrScene.clone();
         assertArrayEquals(SKY, fixedPresent, 1.0e-6f,
@@ -112,18 +110,16 @@ final class SkyWaterCompositionTest {
     }
 
     @Test
-    void powderSnowLavaMobEffectDimensionsAndIrisKeepExistingPolicy() {
+    void powderSnowLavaMobEffectAndDimensionsKeepExistingPolicy() {
         assertTrue(SkyRenderPolicy.shouldSkipSky(FogType.POWDER_SNOW, false));
         assertTrue(SkyRenderPolicy.shouldSkipSky(FogType.LAVA, false));
         assertTrue(SkyRenderPolicy.shouldSkipSky(FogType.WATER, true));
         assertFalse(SkyRenderPolicy.shouldRenderCustomSky(FogType.WATER, true,
-                DimensionType.Skybox.OVERWORLD, false, true));
+                DimensionType.Skybox.OVERWORLD, true));
         assertFalse(SkyRenderPolicy.shouldRenderCustomSky(FogType.WATER, false,
-                DimensionType.Skybox.NONE, false, true));
+                DimensionType.Skybox.NONE, true));
         assertFalse(SkyRenderPolicy.shouldRenderCustomSky(FogType.WATER, false,
-                DimensionType.Skybox.OVERWORLD, true, true));
-        assertFalse(SkyRenderPolicy.shouldRenderCustomSky(FogType.WATER, false,
-                DimensionType.Skybox.OVERWORLD, false, false));
+                DimensionType.Skybox.OVERWORLD, false));
         assertEquals(0.0f, SkyRenderPolicy.waterSkyAttenuation(FogType.POWDER_SNOW, 24.0f, false));
         assertEquals(0.0f, SkyRenderPolicy.waterSkyAttenuation(FogType.LAVA, 24.0f, false));
     }

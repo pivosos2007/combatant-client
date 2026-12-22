@@ -76,7 +76,7 @@ public final class RigRenderPipelines {
     public static final RenderPipeline PLAYER_RIG_FAST_TRANSLUCENT = playerRigPipeline(
             "player_rig_fast_translucent", shader("entity/rig/rig_player_lit_translucent.frag"), true);
 
-    /** HDR equivalents for explicitly allocated RGBA16F targets; never override Iris MRT. */
+    /** HDR equivalents for explicitly allocated RGBA16F targets; never override external multi-target bindings. */
     @PipelineRegister
     public static final RenderPipeline PLAYER_RIG_FAST_CUTOUT_HDR = playerRigPipeline(
             "player_rig_fast_cutout_hdr", shader("entity/rig/rig_player_lit_cutout.frag"), false, GpuFormat.RGBA16_FLOAT);
@@ -163,7 +163,7 @@ public final class RigRenderPipelines {
             "rig_trail_classic", shader("entity/rig/rig_trail_classic.frag"), false, BlendFunction.TRANSLUCENT
     );
 
-    /** Shaderpack-off entity-translucent path for static imported PBR geometry. */
+    /** Entity-translucent path for static imported PBR geometry. */
     @PipelineRegister
     public static final RenderPipeline ASSET_COMPATIBILITY_TRANSLUCENT_CULL = assetCompatibilityPipeline(
             "asset_compatibility_translucent_cull", true, true

@@ -57,7 +57,6 @@ import combatant.client.render.engine.depth.PreTranslucentDepth;
 import combatant.client.render.engine.depth.WorldSceneDepth;
 import combatant.client.render.engine.msaa.MsaaWorldTarget;
 import combatant.client.render.engine.world.VanillaBeforeTranslucentPass;
-import combatant.client.render.iris.IrisRuntime;
 import combatant.client.render.sky.CustomSkyboxRenderer;
 import combatant.client.render.sky.SkyRenderPolicy;
 import net.minecraft.client.CloudStatus;
@@ -147,7 +146,7 @@ public abstract class LevelRendererMixin {
     }
 
     @Inject(method = "render", at = @At("HEAD"))
-    private void combatant$captureIrisModelView(
+    private void combatant$captureModelView(
             GraphicsResourceAllocator allocator,
             boolean renderBlockOutline,
             net.minecraft.client.renderer.state.level.CameraRenderState cameraRenderState,
@@ -245,10 +244,6 @@ public abstract class LevelRendererMixin {
             EntityDepthLayer.reset();
         }
 
-        if (IrisRuntime.isShaderpackRendererActive()) {
-            WorldSceneDepth.reset();
-            return;
-        }
         if (!combatant$needsWorldSceneDepthCapture()) {
             WorldSceneDepth.reset();
             return;
@@ -299,11 +294,6 @@ public abstract class LevelRendererMixin {
             RenderPass solidPass,
             Operation<Void> original
     ) {
-        if (IrisRuntime.isShaderpackRendererActive()) {
-            original.call(renderer, sections, prepared, solidPass);
-            return;
-        }
-
         RenderTarget framebuffer = combatant$getFramebuffer(targets.main);
         if (framebuffer == null || framebuffer.getColorTextureView() == null
                 || framebuffer.getDepthTextureView() == null) {
@@ -340,14 +330,12 @@ public abstract class LevelRendererMixin {
     private void combatant$snapshotBeforeOit(ChunkSectionsToRender sections,
                                              FeatureRenderDispatcher.PreparedFrame prepared,
                                              CallbackInfo ci) {
-        if (!IrisRuntime.isShaderpackRendererActive()) {
-            RenderTarget mainFramebuffer = combatant$getFramebuffer(targets.main);
-            combatant.client.features.playermodel.PlayerModelGpuRenderer.renderBeforeTranslucency(mainFramebuffer);
-            combatant$renderCollapseOpaque(mainFramebuffer);
-            PreTranslucentDepth.captureFrom(mainFramebuffer);
-            combatant$renderDreamClouds(mainFramebuffer);
-            VanillaBeforeTranslucentPass.render(mainFramebuffer);
-        }
+        RenderTarget mainFramebuffer = combatant$getFramebuffer(targets.main);
+        combatant.client.features.playermodel.PlayerModelGpuRenderer.renderBeforeTranslucency(mainFramebuffer);
+        combatant$renderCollapseOpaque(mainFramebuffer);
+        PreTranslucentDepth.captureFrom(mainFramebuffer);
+        combatant$renderDreamClouds(mainFramebuffer);
+        VanillaBeforeTranslucentPass.render(mainFramebuffer);
     }
 
     /**
@@ -381,16 +369,13 @@ public abstract class LevelRendererMixin {
     private void combatant$finishPlayerGpuOit(ChunkSectionsToRender sections,
                                               FeatureRenderDispatcher.PreparedFrame prepared,
                                               CallbackInfo ci) {
-        if (!IrisRuntime.isShaderpackRendererActive()) {
-            combatant.client.features.playermodel.PlayerModelGpuRenderer.renderAfterTranslucency(
-                    combatant$getFramebuffer(targets.main));
-        }
+        combatant.client.features.playermodel.PlayerModelGpuRenderer.renderAfterTranslucency(
+                combatant$getFramebuffer(targets.main));
     }
 
 
     @Unique
     private static boolean combatant$replaceVanillaClouds() {
-        if (IrisRuntime.isModLoaded()) return false;
         ReimaginedVisual visual = Modules.get(ReimaginedVisual.class);
         if (visual == null || !(visual.isShaderSkyboxEnabled() || visual.isDreamCloudsRequested())) return false;
         Minecraft client = Minecraft.getInstance();
@@ -462,7 +447,6 @@ public abstract class LevelRendererMixin {
                                      net.minecraft.client.renderer.state.level.CameraRenderState cameraRenderState,
                                      GpuBufferSlice fog, CallbackInfo ci) {
         if (cameraRenderState == null) return;
-        boolean irisLoaded = IrisRuntime.isModLoaded();
         LevelRendererAccessor accessor = (LevelRendererAccessor) this;
         SkyRenderState sky = accessor.combatant$getWorldRenderState().skyRenderState;
         WorldTweaks worldTweaks = Modules.get(WorldTweaks.class);
@@ -471,11 +455,11 @@ public abstract class LevelRendererMixin {
         boolean canRender = visual != null
                 && CustomSkyboxRenderer.canRender(cameraRenderState, fog, sky, visual);
         combatant.client.util.logging.SkyTaaDiagnostics.skyPass(cameraRenderState.fogType,
-                sky != null ? sky.skybox : null, irisLoaded, shaderSky, canRender,
+                sky != null ? sky.skybox : null, shaderSky, canRender,
                 canRender ? SkyRenderPolicy.SkyPassChoice.CUSTOM : SkyRenderPolicy.SkyPassChoice.VANILLA,
                 worldTweaks != null && worldTweaks.disableWaterFog(),
                 worldTweaks != null && worldTweaks.isFogModifyEnabled());
-        if (irisLoaded || shouldSkipSky(cameraRenderState)) return;
+        if (shouldSkipSky(cameraRenderState)) return;
         if (sky == null || sky.skybox != DimensionType.Skybox.OVERWORLD) return;
         if (worldTweaks != null) worldTweaks.applySkyOverrides(sky);
         if (visual == null || !canRender) return;

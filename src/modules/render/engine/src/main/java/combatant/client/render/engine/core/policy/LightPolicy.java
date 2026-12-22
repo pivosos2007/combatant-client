@@ -8,7 +8,7 @@
 package combatant.client.render.engine.core.policy;
 
 /**
- * Placeholder for Combatant lighting policy. Kept explicit so fullbright/ambient/shaderpack hooks do not leak into renderers.
+ * Placeholder for Combatant lighting policy. Kept explicit so fullbright/ambient hooks do not leak into renderers.
  */
 public interface LightPolicy {
     LightPolicy VANILLA = new LightPolicy() {
