@@ -26,6 +26,7 @@ tasks.withType(JavaCompile).configureEach {
 
 tasks.named('test') {
     useJUnitPlatform()
+    workingDir = rootProject.projectDir
 }
 
 tasks.withType(AbstractArchiveTask).configureEach {
