@@ -25,6 +25,9 @@ public @interface ConfigSubsystem {
     /** Root-level legacy config names used only when the subsystem file does not exist yet. */
     String[] legacyNames() default {};
 
+    /** Legacy subsystem-relative paths used only when the current subsystem file does not exist. */
+    String[] legacySubsystems() default {};
+
     /** SettingOwner name used for existing setting i18n keys. Empty means the subsystem id. */
     String settingOwner() default "";
 }

@@ -42,7 +42,7 @@ import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.mixins.accessors.MultiPlayerGameModeAccessor;
 import combatant.client.mixins.accessors.PlayerInventoryAccessor;
 import combatant.client.util.player.BreakSpeedUtil;
-import combatant.client.compat.geardiff.GearAttributes;
+import combatant.client.util.item.GearAttributes;
 import combatant.client.util.player.ToolSelection;
 import combatant.client.util.player.inventory.InventorySwap;
 

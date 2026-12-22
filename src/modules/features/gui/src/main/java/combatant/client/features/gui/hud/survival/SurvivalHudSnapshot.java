@@ -7,7 +7,7 @@
 
 package combatant.client.features.gui.hud.survival;
 
-import combatant.client.compat.geardiff.GearAttributes;
+import combatant.client.util.item.GearAttributes;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.damagesource.CombatRules;
 import net.minecraft.world.entity.EquipmentSlot;

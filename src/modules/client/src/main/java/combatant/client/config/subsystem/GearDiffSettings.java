@@ -53,10 +53,16 @@ public final class GearDiffSettings extends SubsystemConfig {
 
     @Override
     public List<SettingDef> getSettingDefs() {
-        return settings(SettingDef.bool(enabled), SettingDef.bool(requireShift),
-                SettingDef.bool(compareWithEmptySlot), SettingDef.bool(showTotals),
-                SettingDef.bool(showDamagePerSecond), SettingDef.bool(showAttackCooldown),
-                SettingDef.bool(showMiningProfile), SettingDef.bool(showDefenseProfile),
-                SettingDef.bool(showDurability), SettingDef.bool(showEnchantments), SettingDef.bool(hideUnchanged));
+        return settings(SettingDef.bool(enabled),
+                SettingDef.bool(requireShift).visibleWhen(enabled::get),
+                SettingDef.bool(compareWithEmptySlot).visibleWhen(enabled::get),
+                SettingDef.bool(showTotals).visibleWhen(enabled::get),
+                SettingDef.bool(showDamagePerSecond).visibleWhen(enabled::get),
+                SettingDef.bool(showAttackCooldown).visibleWhen(enabled::get),
+                SettingDef.bool(showMiningProfile).visibleWhen(enabled::get),
+                SettingDef.bool(showDefenseProfile).visibleWhen(enabled::get),
+                SettingDef.bool(showDurability).visibleWhen(enabled::get),
+                SettingDef.bool(showEnchantments).visibleWhen(enabled::get),
+                SettingDef.bool(hideUnchanged).visibleWhen(enabled::get));
     }
 }
