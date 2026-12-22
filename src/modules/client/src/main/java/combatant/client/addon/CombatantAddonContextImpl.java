@@ -14,7 +14,7 @@ import combatant.client.api.v0.module.CombatantModuleExtension;
 import combatant.client.api.v0.render.CombatantPostProcessCallback;
 import combatant.client.api.v0.render.CombatantRenderCallback;
 import combatant.client.api.v0.render.CombatantRenderStage;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import combatant.client.features.command.ClientCommand;
 import combatant.client.features.command.CommandManager;
 import combatant.client.features.gui.hud.AbstractHudElement;
@@ -27,7 +27,6 @@ import combatant.client.features.module.ModuleManager;
 import combatant.client.features.module.ModuleSubcategoryRegistry;
 import combatant.client.render.engine.pipeline.CombatantRenderPipelines;
 import combatant.client.render.engine.postprocess.PostProcessPass;
-import combatant.client.render.iris.patch.ShaderPatchEngine;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
 
@@ -161,15 +160,6 @@ final class CombatantAddonContextImpl implements CombatantAddonContext {
             registration.moduleExtensions.add(moduleId);
         } else {
             registration.issue(AddonIssue.Severity.WARNING, "Module extension target is unavailable", moduleId);
-        }
-    }
-
-    @Override
-    public void registerIrisShaderPatchManifest(String manifestResourcePath) {
-        if (ShaderPatchEngine.registerManifestResource(manifestResourcePath)) {
-            registration.irisPatchManifests.add(manifestResourcePath);
-        } else {
-            registration.issue(AddonIssue.Severity.WARNING, "Iris patch manifest registration failed", manifestResourcePath);
         }
     }
 

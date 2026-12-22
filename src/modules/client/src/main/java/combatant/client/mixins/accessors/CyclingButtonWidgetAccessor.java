@@ -11,8 +11,6 @@ import net.minecraft.client.gui.components.CycleButton;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 
-import java.util.function.Function;
-
 @Mixin(CycleButton.class)
 public interface CyclingButtonWidgetAccessor<T> {
     @Accessor("spriteSupplier")
@@ -20,9 +18,6 @@ public interface CyclingButtonWidgetAccessor<T> {
 
     @Accessor("displayState")
     CycleButton.DisplayState combatant$getLabelType();
-
-    @Accessor("valueStringifier")
-    Function<T, net.minecraft.network.chat.Component> combatant$getValueToText();
 }
 
 

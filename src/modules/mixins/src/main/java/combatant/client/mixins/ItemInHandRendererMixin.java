@@ -34,7 +34,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import combatant.client.features.hmi_recode.HoldMyItems;
 import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.visuals.ViewModel;
-import combatant.client.render.iris.IrisRuntime;
 
 @Environment(EnvType.CLIENT)
 @Mixin(value = FirstPersonHandsAndItemsRenderer.class, priority = 1100)
@@ -51,12 +50,13 @@ public abstract class ItemInHandRendererMixin {
     }
 
     @Shadow
-    private void renderPlayerArm(
+    private void submitPlayerArm(
             PoseStack matrices,
             SubmitNodeCollector queue,
             int light,
             float equipProgress,
             float swingProgress,
+            InteractionHand hand,
             HumanoidArm arm,
             PlayerRenderState playerRenderState
     ) {
@@ -106,34 +106,10 @@ public abstract class ItemInHandRendererMixin {
                     ? player.getMainArm()
                     : player.getMainArm().getOpposite();
 
-            // HMI cancels submitArmWithItem and therefore must preserve Iris' own solid/translucent
-            // hand filtering itself. Without this, solid swords/tools are submitted again in
-            // HAND_TRANSLUCENT, while a translucent held block can drag HMI's opaque gripping arm
-            // into the translucent phase. Both cases produce broken arm/item depth with packs.
-            boolean irisHandPass = IrisRuntime.isShaderpackRendererActive();
-            boolean irisItemTranslucent = irisHandPass && IrisRuntime.isHeldItemTranslucent(item);
-            boolean irisRenderingSolid = irisHandPass && IrisRuntime.isHandRenderingSolid();
-            boolean irisSplitHeldItem = irisHandPass
-                    && !item.isEmpty()
-                    && irisItemTranslucent
-                    && IrisRuntime.hasAnySolidHand();
-
-            // Normal Iris rule: cancel this item when phase == translucency. HMI only overrides that
-            // rule for a translucent held item in the solid phase, where it needs to submit the
-            // gripping arm alone and cache the item pose for the later translucent phase.
-            if (irisHandPass && !irisSplitHeldItem && irisRenderingSolid == irisItemTranslucent) {
-                ci.cancel();
-                return;
-            }
-
-            boolean irisSolidArmOnly = irisSplitHeldItem && irisRenderingSolid;
-            boolean irisTranslucentItemOnly = irisSplitHeldItem && !irisRenderingSolid;
-            boolean hmiReplay = irisTranslucentItemOnly && viewModel.beginHmiReplayPass();
             boolean renderEmptyHand = item.isEmpty()
                     && hand == InteractionHand.MAIN_HAND
                     && !player.isInvisible();
             boolean renderHoldingHand = !item.isEmpty()
-                    && !irisTranslucentItemOnly
                     && viewModel.shouldRenderHmiHoldingHands()
                     && !player.isInvisible();
 
@@ -160,7 +136,7 @@ public abstract class ItemInHandRendererMixin {
                     if (renderEmptyHand) {
                         matrices.pushPose();
                         try {
-                            renderPlayerArm(matrices, queue, light, 0.0f, 0.0f, arm, playerRenderState);
+                            submitPlayerArm(matrices, queue, light, 0.0f, 0.0f, hand, arm, playerRenderState);
                         } finally {
                             matrices.popPose();
                         }
@@ -169,37 +145,27 @@ public abstract class ItemInHandRendererMixin {
                     if (renderHoldingHand) {
                         matrices.pushPose();
                         try {
-                            renderPlayerArm(matrices, queue, light, 0.0f, 0.0f, arm, playerRenderState);
+                            submitPlayerArm(matrices, queue, light, 0.0f, 0.0f, hand, arm, playerRenderState);
                         } finally {
                             matrices.popPose();
                         }
                     }
 
-                    if (irisSolidArmOnly) {
-                        // The item itself belongs to Iris' translucent hand phase. Evaluate its HMI
-                        // pose/model commands once now so the later phase can replay exactly the
-                        // same state without advancing JS springs/events a second time.
-                        HoldMyItems.applyItemPose(item, new PoseStack());
-                    } else {
-                        matrices.pushPose();
-                        try {
-                            HoldMyItems.applyItemPose(item, matrices);
-                            viewModel.applyMini(matrices, item);
-                            var state = hand == InteractionHand.MAIN_HAND
-                                    ? handRenderState.mainHandRenderState
-                                    : handRenderState.offHandRenderState;
-                            state.submit(matrices, queue, light, OverlayTexture.NO_OVERLAY, 0);
-                        } finally {
-                            matrices.popPose();
-                        }
+                    matrices.pushPose();
+                    try {
+                        HoldMyItems.applyItemPose(item, matrices);
+                        viewModel.applyMini(matrices, item);
+                        var state = hand == InteractionHand.MAIN_HAND
+                                ? handRenderState.mainHandRenderState
+                                : handRenderState.offHandRenderState;
+                        state.submit(matrices, queue, light, OverlayTexture.NO_OVERLAY, 0);
+                    } finally {
+                        matrices.popPose();
                     }
                 }
             } finally {
                 HoldMyItems.endHandRender();
                 matrices.popPose();
-                if (hmiReplay) {
-                    viewModel.endHmiReplayPass();
-                }
             }
 
             ci.cancel();
@@ -221,7 +187,7 @@ public abstract class ItemInHandRendererMixin {
                 viewModel.swingZ.get() + (isInLiquid(player) ? viewModel.liquidOffsetZ.get() : 0.0f));
     }
 
-    @Inject(method = "renderPlayerHand", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "submitPlayerHand", at = @At("HEAD"), cancellable = true)
     private void combatant$selectedFirstPersonModelHand(PoseStack matrices, SubmitNodeCollector queue,
                                                         int light, HumanoidArm arm,
                                                         PlayerRenderState state, CallbackInfo ci) {
@@ -230,13 +196,14 @@ public abstract class ItemInHandRendererMixin {
         }
     }
 
-    @Inject(method = "renderPlayerArm", at = @At("HEAD"))
+    @Inject(method = "submitPlayerArm", at = @At("HEAD"))
     private void combatant$applyHmiHandRelative(
             PoseStack matrices,
             SubmitNodeCollector queue,
             int light,
             float equipProgress,
             float swingProgress,
+            InteractionHand hand,
             HumanoidArm arm,
             PlayerRenderState playerRenderState,
             CallbackInfo ci
@@ -306,7 +273,7 @@ public abstract class ItemInHandRendererMixin {
     }
 
     @Inject(
-            method = "swingArm",
+            method = "swingArmWithItem",
             at = @At("HEAD"),
             cancellable = true
     )

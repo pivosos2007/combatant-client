@@ -210,7 +210,7 @@ public enum SessionChanger {
         try {
             MinecraftAccessor accessor = (MinecraftAccessor) client;
             MinecraftServicesDiscoveryService authService =
-                    MinecraftServicesDiscoveryService.create(client.getProxy(), data.online());
+                    MinecraftServicesDiscoveryService.create(client.getProxy(), data.online(), net.minecraft.SharedConstants.getCurrentVersion().id());
 
             Services services = Services.create(authService, client.gameDirectory);
             GameConfig original = client instanceof MinecraftGameConfigHolder holder ? holder.combatant$getGameConfig() : null;

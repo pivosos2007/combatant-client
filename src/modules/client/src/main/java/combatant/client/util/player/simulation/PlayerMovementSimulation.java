@@ -332,7 +332,7 @@ abstract class PlayerMovementSimulation implements ActorPredictionSeries.Stepper
     }
 
     private static float modifiedFriction(float base, float modifier) {
-        return Mth.clamp(1.0f - (1.0f - base) * modifier, 0.0f, 1.0f);
+        return Math.clamp(1.0f - (1.0f - base) * modifier, 0.0f, 1.0f);
     }
 
     private float getMovementSpeed(float slipperiness) {
@@ -431,8 +431,8 @@ abstract class PlayerMovementSimulation implements ActorPredictionSeries.Stepper
             return motion;
         }
 
-        double x = Mth.clamp(motion.x, -0.15f, 0.15f);
-        double z = Mth.clamp(motion.z, -0.15f, 0.15f);
+        double x = Math.clamp(motion.x, -0.15f, 0.15f);
+        double z = Math.clamp(motion.z, -0.15f, 0.15f);
         double y = Math.max(motion.y, -0.15f);
         if (y < 0.0 && profile.sneaking()) {
             y = 0.0;

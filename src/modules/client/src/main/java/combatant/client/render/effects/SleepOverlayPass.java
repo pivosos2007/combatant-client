@@ -83,9 +83,9 @@ public final class SleepOverlayPass implements PostProcessPass {
         lastUpdateMs = now;
 
         float rate = target >= strength ? (1.0f / FADE_IN_SECONDS) : (1.0f / FADE_OUT_SECONDS);
-        float step = Mth.clamp(rate * dt, 0.0f, 1.0f);
+        float step = Math.clamp(rate * dt, 0.0f, 1.0f);
         strength += (target - strength) * step;
-        strength = Mth.clamp(strength, 0.0f, 1.0f);
+        strength = Math.clamp(strength, 0.0f, 1.0f);
         return strength;
     }
 }

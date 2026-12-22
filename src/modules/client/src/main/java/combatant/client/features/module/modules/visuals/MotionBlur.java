@@ -118,8 +118,8 @@ public final class MotionBlur extends Module implements PostProcessPass, PostPro
             history.invalidate();
             return false;
         }
-        // The graph already resolves the world-stage depth for this phase (Iris capture, world
-        // capture, or the main framebuffer before hands). Re-deriving that view here and matching
+        // The graph already resolves the world-stage depth for this phase (world capture,
+        // or the main framebuffer before hands). Re-deriving that view here and matching
         // it by identity disabled the module whenever the selection differed or a view instance
         // was not shared, so only availability is checked.
         int width = context.width();

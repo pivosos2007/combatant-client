@@ -12,8 +12,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientboundAddEntityMotionPacket;
 import net.minecraft.network.protocol.game.ClientboundDamageEventPacket;
-import net.minecraft.network.protocol.game.ClientboundExplodePacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.level.block.Block;
@@ -103,7 +103,7 @@ public final class Sprint extends Module {
             armVulcanExternalSprintSuppress();
         } else if (packet instanceof ClientboundSetEntityMotionPacket velocity && velocity.id() == player.getId()) {
             armVulcanExternalSprintSuppress();
-        } else if (packet instanceof ClientboundExplodePacket explosion && explosion.playerKnockback().isPresent()) {
+        } else if (packet instanceof ClientboundAddEntityMotionPacket motion && motion.id() == player.getId()) {
             armVulcanExternalSprintSuppress();
         }
     }

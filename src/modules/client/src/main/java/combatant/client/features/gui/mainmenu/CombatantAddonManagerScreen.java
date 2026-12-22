@@ -137,7 +137,7 @@ public final class CombatantAddonManagerScreen extends Screen {
     }
 
     private static int withAlpha(int rgb, int alpha) {
-        return (rgb & 0x00FFFFFF) | (Mth.clamp(alpha, 0, 255) << 24);
+        return (rgb & 0x00FFFFFF) | (Math.clamp(alpha, 0, 255) << 24);
     }
 
     private static String tr(String key, Object... args) {
@@ -152,7 +152,10 @@ public final class CombatantAddonManagerScreen extends Screen {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor context) {
+        int mouseX = context.mouseX();
+        int mouseY = context.mouseY();
+        float delta = context.deltaTracker().getGameTimeDeltaTicks();
         updateUiMetrics();
         ensureSelection();
         clampScroll();
@@ -173,7 +176,7 @@ public final class CombatantAddonManagerScreen extends Screen {
     }
 
     @Override
-    public void extractBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+    public void extractBackground(GuiGraphicsExtractor context) {
     }
 
     @Override
@@ -838,8 +841,8 @@ public final class CombatantAddonManagerScreen extends Screen {
         float listH = listHeight(layout());
         float contentH = Math.max(0f, rows * CARD_H + Math.max(0, rows - 1) * CARD_GAP);
         float max = Math.max(0f, contentH - listH);
-        targetScrollOffset = Mth.clamp(targetScrollOffset, 0f, max);
-        scrollOffset = Mth.clamp(scrollOffset, 0f, max);
+        targetScrollOffset = Math.clamp(targetScrollOffset, 0f, max);
+        scrollOffset = Math.clamp(scrollOffset, 0f, max);
     }
 
     private boolean openPath(Path path) {

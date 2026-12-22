@@ -10,7 +10,7 @@ package combatant.client.render.engine.renderer.ui;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.mixininterface.IMsaaTexture;
@@ -456,7 +456,7 @@ final class UiNativeClip {
         if (family != Family.OUTLINE_TEXT && (family.extraUniform == ExtraUniform.MSDF) != batch.font.isMsdf()) return false;
         var atlas = TextRenderSystem.resolvedGlyphTexture(batch.font);
         if (atlas == null) return false;
-        if (!append(family, rhi, batch.mesh, color, underlay, atlas.getTextureView(), null, atlas.getSampler(),
+        if (!append(family, rhi, batch.mesh, color, underlay, atlas.textureView(), null, atlas.sampler(),
                 batch.clipSnapshot, appliedScissor, null, batch.font, batch.label, primary, replays, null, batch.effectChain)) return false;
         TextRenderSystem.noteGlyphMeshUpload(batch.font, batch.mesh, batch.placement);
         return true;

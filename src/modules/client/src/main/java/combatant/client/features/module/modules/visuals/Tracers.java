@@ -37,7 +37,7 @@ import combatant.client.util.screen.ClientScreen;
 import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureHandle;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
@@ -122,7 +122,7 @@ public class Tracers extends Module implements WorldRenderContributions.Contribu
     }
 
     private static int withAlpha(int argb, int alpha) {
-        int a = Mth.clamp(alpha, 0, 255);
+        int a = Math.clamp(alpha, 0, 255);
         return (argb & 0x00FFFFFF) | (a << 24);
     }
 
@@ -153,10 +153,10 @@ public class Tracers extends Module implements WorldRenderContributions.Contribu
     private static void drawArrows(Identifier textureId, int count) {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.gameRenderer == null || mc.gameRenderer.mainRenderTarget() == null) return;
-        AbstractTexture tex = mc.getTextureManager().getTexture(textureId);
+        TextureHandle tex = mc.getTextureManager().getTexture(textureId);
         if (tex == null) return;
-        GpuTextureView view = tex.getTextureView();
-        GpuSampler sampler = tex.getSampler();
+        GpuTextureView view = tex.textureView();
+        GpuSampler sampler = tex.sampler();
         if (view == null || sampler == null) return;
 
         ARROW_MESH.begin();

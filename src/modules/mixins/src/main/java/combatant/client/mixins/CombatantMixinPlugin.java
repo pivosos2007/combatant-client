@@ -21,17 +21,6 @@ import java.util.function.Predicate;
 public final class CombatantMixinPlugin implements IMixinConfigPlugin {
     private static final String MIXIN_PACKAGE = "combatant.client.mixins.";
 
-    // These Sodium hooks conflict with Iris' own render pipeline ownership.
-    private static final Set<String> SODIUM_MIXINS_DISABLED_WITH_IRIS = Set.of(
-            "sodium.SodiumArenaAggregatorStrideMixin",
-            "sodium.SodiumBlockRendererMixin",
-            "sodium.SodiumChunkMeshFormatsMixin",
-            "sodium.SodiumChunkBuilderMeshingTaskMixin",
-            "sodium.SodiumChunkVertexMixin",
-            "sodium.SodiumDefaultFluidRendererMixin",
-            "sodium.SodiumShaderChunkRendererMixin",
-            "sodium.SodiumVegetationWindRenderMixin"
-    );
     private static volatile boolean loggedSodiumDecision;
 
     @Override
@@ -59,14 +48,7 @@ public final class CombatantMixinPlugin implements IMixinConfigPlugin {
                 loggedSodiumDecision = true;
                 DebugLog.warn("[SodiumCompat] optional mixins %s", sodiumLoaded ? "enabled" : "disabled");
             }
-            if (!sodiumLoaded) return false;
-            boolean irisLoaded = isModLoaded.test(OptionalMod.IRIS.id());
-            if (relative.startsWith("sodium.DevDeferred")) return !irisLoaded;
-            if (SODIUM_MIXINS_DISABLED_WITH_IRIS.contains(relative)) return !irisLoaded;
-            return true;
-        }
-        if (relative.startsWith("iris.")) {
-            return isModLoaded.test(OptionalMod.IRIS.id());
+            return sodiumLoaded;
         }
         if (relative.startsWith("litematica.")) {
             return isModLoaded.test(OptionalMod.LITEMATICA.id());

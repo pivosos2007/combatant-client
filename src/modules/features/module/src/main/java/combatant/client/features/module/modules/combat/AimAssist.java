@@ -210,7 +210,7 @@ public final class AimAssist extends Module {
             fractionYaw = 0.0f;
         } else {
             yawAssistWeight = Math.min(1.0f, yawAssistWeight + ASSIST_RECOVERY_PER_TICK);
-            pendingYaw = Mth.clamp(yawDelta * speedEnvelope * yawAssistWeight, -maxStep, maxStep);
+            pendingYaw = Math.clamp(yawDelta * speedEnvelope * yawAssistWeight, -maxStep, maxStep);
         }
         if (opposesManualInput(manualPitch, pitchDelta)) {
             pitchAssistWeight = 0.0f;
@@ -218,7 +218,7 @@ public final class AimAssist extends Module {
             fractionPitch = 0.0f;
         } else {
             pitchAssistWeight = Math.min(1.0f, pitchAssistWeight + ASSIST_RECOVERY_PER_TICK);
-            pendingPitch = Mth.clamp(pitchDelta * speedEnvelope * pitchAssistWeight, -maxStep, maxStep);
+            pendingPitch = Math.clamp(pitchDelta * speedEnvelope * pitchAssistWeight, -maxStep, maxStep);
         }
         remainingSeconds = TICK_SECONDS;
     }
@@ -261,9 +261,9 @@ public final class AimAssist extends Module {
             return;
         }
         if (remainingSeconds <= 0.0f) return;
-        float dt = Mth.clamp(FastFps.frameTiming().frameDeltaSeconds(), 0.0f, MAX_FRAME_SECONDS);
+        float dt = Math.clamp(FastFps.frameTiming().frameDeltaSeconds(), 0.0f, MAX_FRAME_SECONDS);
         if (dt <= 0.0f) return;
-        float portion = Mth.clamp(dt / remainingSeconds, 0.0f, 1.0f);
+        float portion = Math.clamp(dt / remainingSeconds, 0.0f, 1.0f);
         float yawSlice = pendingYaw * portion;
         float pitchSlice = pendingPitch * portion;
         pendingYaw -= yawSlice;
@@ -372,9 +372,9 @@ public final class AimAssist extends Module {
         double my = Math.min(NEAREST_EDGE_MARGIN, box.getYsize() * 0.25);
         double mz = Math.min(NEAREST_EDGE_MARGIN, box.getZsize() * 0.25);
         return new Vec3(
-                Mth.clamp(projected.x, box.minX + mx, box.maxX - mx),
-                Mth.clamp(projected.y, box.minY + my, box.maxY - my),
-                Mth.clamp(projected.z, box.minZ + mz, box.maxZ - mz));
+                Math.clamp(projected.x, box.minX + mx, box.maxX - mx),
+                Math.clamp(projected.y, box.minY + my, box.maxY - my),
+                Math.clamp(projected.z, box.minZ + mz, box.maxZ - mz));
     }
 
     private boolean isLookingAt(LocalPlayer player, Vec3 eye, AABB box, float tickDelta) {

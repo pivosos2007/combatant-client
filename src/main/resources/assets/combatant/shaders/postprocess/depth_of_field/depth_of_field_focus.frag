@@ -49,7 +49,7 @@ bool validRawDepth(float d) {
 float mergeDepth(float currentDepth, float candidateDepth) {
     if (!validRawDepth(candidateDepth)) return currentDepth;
     if (!validRawDepth(currentDepth)) return candidateDepth;
-    // Minecraft/Iris scene depth is reversed-Z: larger values are closer.
+    // Minecraft scene depth is reversed-Z: larger values are closer.
     return max(currentDepth, candidateDepth);
 }
 

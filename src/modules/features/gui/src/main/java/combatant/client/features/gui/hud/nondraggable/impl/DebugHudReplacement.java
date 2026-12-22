@@ -7,6 +7,7 @@
 
 package combatant.client.features.gui.hud.nondraggable.impl;
 
+import combatant.client.features.gui.hud.nondraggable.debug.DebugHudLineRegistry;
 import combatant.client.features.theme.Theme;
 import combatant.client.features.theme.Themes;
 import combatant.client.render.engine.color.RenderColor;
@@ -54,11 +55,22 @@ public enum DebugHudReplacement {
     }
 
     public static void captureLines(List<String> lines, boolean leftAligned) {
+        if (lines == null || lines.isEmpty()) return;
         List<String> copy = immutableCopy(lines);
         Snapshot current = snapshot;
-        snapshot = leftAligned
-                ? new Snapshot(copy, current.right())
-                : new Snapshot(current.left(), copy);
+        if (leftAligned) {
+            snapshot = new Snapshot(concat(current.left(), copy), current.right());
+        } else {
+            snapshot = new Snapshot(current.left(), concat(current.right(), copy));
+        }
+    }
+
+    private static List<String> concat(List<String> first, List<String> second) {
+        if (first.isEmpty()) return second;
+        List<String> merged = new ArrayList<>(first.size() + second.size());
+        merged.addAll(first);
+        merged.addAll(second);
+        return Collections.unmodifiableList(merged);
     }
 
     public static void renderTopLayer(GuiGraphicsExtractor ctx) {
@@ -92,11 +104,14 @@ public enum DebugHudReplacement {
         List<MeasuredLine> right;
         float lineHeight;
 
+        List<String> leftLines = DebugHudLineRegistry.decorate(captured.left());
+        List<String> rightLines = DebugHudLineRegistry.decorateVanillaRight(captured.right());
+
         text.begin(FONT_SCALE, false, false);
         try {
             lineHeight = (float) Math.ceil(text.getHeight(true) + LINE_GAP);
-            left = measure(text, captured.left());
-            right = measure(text, captured.right());
+            left = measure(text, leftLines);
+            right = measure(text, rightLines);
         } finally {
             text.end();
         }

@@ -18,8 +18,8 @@ public final class PlayerModelRenderDiagnostics {
     private static final long WINDOW_NS = 5_000_000_000L;
     private static boolean enabled;
     private static long start;
-    private static long gpuQueued, cpuFallback, glDraws, irisDraws, irisComputeVertices;
-    private static long cpuEmittedVertices, cpuEmissionNs, glSubmissionNs, irisSubmissionNs;
+    private static long gpuQueued, cpuFallback, glDraws;
+    private static long cpuEmittedVertices, cpuEmissionNs, glSubmissionNs;
     private static String fallbackReason = "none";
     private static String targetFormat = "unknown";
     private static PlayerModels.Ready lastAsset;
@@ -38,8 +38,8 @@ public final class PlayerModelRenderDiagnostics {
 
     private static void clear() {
         start = System.nanoTime();
-        gpuQueued = cpuFallback = glDraws = irisDraws = irisComputeVertices = 0;
-        cpuEmittedVertices = cpuEmissionNs = glSubmissionNs = irisSubmissionNs = 0;
+        gpuQueued = cpuFallback = glDraws = 0;
+        cpuEmittedVertices = cpuEmissionNs = glSubmissionNs = 0;
         fallbackReason = "none";
         targetFormat = "unknown";
         lastAsset = null;
@@ -87,27 +87,19 @@ public final class PlayerModelRenderDiagnostics {
         glSubmissionNs += elapsedNs;
     }
 
-    public static void irisIssued(int count, int vertexCount, long elapsedNs) {
-        if (!enabled) return;
-        irisDraws += count;
-        irisComputeVertices += vertexCount;
-        irisSubmissionNs += elapsedNs;
-    }
-
     private static void reportIfDue() {
         long now = System.nanoTime();
         long duration = now - start;
         if (duration < WINDOW_NS) return;
-        LOG.info("[PlayerModelPerf] {}s mesh={} vertices/{} triangles | target={} GPU queued={} GL indexed draws={} Iris indexed draws={} Iris compute vertices={} | CPU fallbacks={} reason={} CPU VertexConsumer vertices={} | CPU emission={}ms GL submission={}ms Iris dispatch+submission={}ms (CPU timings only)",
+        LOG.info("[PlayerModelPerf] {}s mesh={} vertices/{} triangles | target={} GPU queued={} GL indexed draws={} | CPU fallbacks={} reason={} CPU VertexConsumer vertices={} | CPU emission={}ms GL submission={}ms (CPU timings only)",
                 String.format(java.util.Locale.ROOT, "%.1f", duration / 1_000_000_000.0), vertices, triangles,
-                targetFormat, gpuQueued, glDraws, irisDraws, irisComputeVertices,
+                targetFormat, gpuQueued, glDraws,
                 cpuFallback, fallbackReason, cpuEmittedVertices,
                 String.format(java.util.Locale.ROOT, "%.3f", cpuEmissionNs / 1_000_000.0),
-                String.format(java.util.Locale.ROOT, "%.3f", glSubmissionNs / 1_000_000.0),
-                String.format(java.util.Locale.ROOT, "%.3f", irisSubmissionNs / 1_000_000.0));
+                String.format(java.util.Locale.ROOT, "%.3f", glSubmissionNs / 1_000_000.0));
         start = now;
-        gpuQueued = cpuFallback = glDraws = irisDraws = irisComputeVertices = 0;
-        cpuEmittedVertices = cpuEmissionNs = glSubmissionNs = irisSubmissionNs = 0;
+        gpuQueued = cpuFallback = glDraws = 0;
+        cpuEmittedVertices = cpuEmissionNs = glSubmissionNs = 0;
         fallbackReason = "none";
         targetFormat = "unknown";
     }

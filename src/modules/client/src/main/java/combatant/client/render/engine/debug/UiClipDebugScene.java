@@ -33,7 +33,7 @@ import combatant.client.render.helpers.ClipFunction;
 import combatant.client.render.helpers.ScissorFunction;
 import combatant.client.util.logging.DebugLog;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureHandle;
 
 /**
  * Manual shader-visible clip acceptance overlay.
@@ -241,9 +241,9 @@ public enum UiClipDebugScene {
 
     private static void drawTexture(UiDrawContext renderer, Minecraft mc,
                                     float x, float y, float w, float h) {
-        AbstractTexture texture = mc.getTextureManager().getTexture(TextureStorage.DEFAULT_CIRCLE);
-        if (texture == null || texture.getTextureView() == null || texture.getSampler() == null) return;
-        CombatantRenderSystem.ui().drawContext().submit(UiTexturedQuadComponent.quad(texture.getTextureView(), texture.getSampler(), x, y, w, h, 0xEFFFFFFF));
+        TextureHandle texture = mc.getTextureManager().getTexture(TextureStorage.DEFAULT_CIRCLE);
+        if (texture == null || texture.textureView() == null || texture.sampler() == null) return;
+        CombatantRenderSystem.ui().drawContext().submit(UiTexturedQuadComponent.quad(texture.textureView(), texture.sampler(), x, y, w, h, 0xEFFFFFFF));
     }
 
     private static void drawLabel(String value, float x, float y, float size, int argb) {

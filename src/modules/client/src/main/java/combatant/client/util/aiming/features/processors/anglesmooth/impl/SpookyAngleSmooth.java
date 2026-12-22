@@ -58,9 +58,9 @@ public final class SpookyAngleSmooth extends AngleSmooth {
         }
 
         double wHalf = entity.getBbWidth() / Math.max(1.0f, widthDiv);
-        double yExpand = Mth.clamp(entity.getEyeY() - entity.getY(), 0.0, entity.getBbHeight());
-        double xExpand = Mth.clamp(mc.player.getX() - entity.getX(), -wHalf, wHalf);
-        double zExpand = Mth.clamp(mc.player.getZ() - entity.getZ(), -wHalf, wHalf);
+        double yExpand = Math.clamp(entity.getEyeY() - entity.getY(), 0.0, entity.getBbHeight());
+        double xExpand = Math.clamp(mc.player.getX() - entity.getX(), -wHalf, wHalf);
+        double zExpand = Math.clamp(mc.player.getZ() - entity.getZ(), -wHalf, wHalf);
 
         return new Vec3(
                 entity.getX() + xExpand / Math.max(0.001f, xDiv),
@@ -173,7 +173,7 @@ public final class SpookyAngleSmooth extends AngleSmooth {
         } else if (lookingAtHitbox) {
             targetSpeed = random(0.15f, 0.35f);
         } else if (entity != null) {
-            float distanceFactor = Mth.clamp(rotationDifference / 30.0f, 0.1f, 1.0f);
+            float distanceFactor = Math.clamp(rotationDifference / 30.0f, 0.1f, 1.0f);
             targetSpeed = random(0.25f, 0.45f) * distanceFactor;
         } else {
             targetSpeed = AttackPressing.INSTANCE.lastClickPassed() > 600L ? random(0.2f, 0.35f) : 0.53f;
@@ -182,8 +182,8 @@ public final class SpookyAngleSmooth extends AngleSmooth {
 
         float lineYaw = Math.abs(yawDelta / rotationDifference) * 180.0f;
         float linePitch = Math.abs(pitchDelta / rotationDifference) * 90.0f;
-        float moveYaw = Mth.clamp(yawDelta, -lineYaw, lineYaw);
-        float movePitch = Mth.clamp(pitchDelta, -linePitch, linePitch);
+        float moveYaw = Math.clamp(yawDelta, -lineYaw, lineYaw);
+        float movePitch = Math.clamp(pitchDelta, -linePitch, linePitch);
 
         float totalJitterYaw = currentJitterYaw + circleYaw;
         float totalJitterPitch = currentJitterPitch + circlePitch;
@@ -196,7 +196,7 @@ public final class SpookyAngleSmooth extends AngleSmooth {
 
         float newYaw = Mth.lerp(currentSpeed, baseRotation.yaw(), baseRotation.yaw() + moveYaw) + totalJitterYaw;
         float newPitch = Mth.lerp(currentSpeed, baseRotation.pitch(), baseRotation.pitch() + movePitch) + totalJitterPitch;
-        Rotation output = new Rotation(newYaw, Mth.clamp(newPitch, -90.0f, 90.0f), false);
+        Rotation output = new Rotation(newYaw, Math.clamp(newPitch, -90.0f, 90.0f), false);
         virtualRotation = output;
         return output;
     }

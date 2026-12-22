@@ -67,7 +67,6 @@ public final class AddonsCommand implements ClientCommand {
                     + " commands=" + addon.commands()
                     + " clickGui=" + addon.clickGuiSections()
                     + " extensions=" + addon.moduleExtensions()
-                    + " irisPatches=" + addon.irisPatchManifests()
                     + (addon.restartRequired() ? " restart-required" : ""));
         }
     }

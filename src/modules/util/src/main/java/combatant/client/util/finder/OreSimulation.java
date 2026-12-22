@@ -25,7 +25,7 @@ import net.minecraft.world.level.biome.FeatureSorter;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.dimension.LevelStem;
-import net.minecraft.world.level.levelgen.WorldGenerationContext;
+import net.minecraft.world.level.levelgen.VerticalAnchor;
 import net.minecraft.world.level.levelgen.WorldgenRandom;
 import net.minecraft.world.level.levelgen.XoroshiroRandomSource;
 import net.minecraft.world.level.levelgen.feature.AbstractOreFeature;
@@ -242,7 +242,7 @@ public final class OreSimulation {
 
     private void run(Level level, long worldSeed, int chunkX, int chunkZ, List<OreSpec> which, int indexOffset,
                      List<Hit> out) {
-        WorldGenerationContext context = new WorldGenerationContext(generator, level);
+        VerticalAnchor.Context context = VerticalAnchor.Context.from(generator, level);
         WorldgenRandom random = new WorldgenRandom(new XoroshiroRandomSource(0L));
         int minX = chunkX << 4;
         int minZ = chunkZ << 4;
@@ -268,12 +268,12 @@ public final class OreSimulation {
     // Vanilla streams positions through the modifiers lazily, so each position runs through
     // every remaining modifier and the ore placement before the next one starts. Recursion
     // over the modifier list reproduces that call order.
-    private boolean placeAll(Level level, WorldgenRandom random, WorldGenerationContext context,
+    private boolean placeAll(Level level, WorldgenRandom random, VerticalAnchor.Context context,
                              OreSpec spec, BlockPos origin, List<Hit> out) {
         return apply(level, random, context, spec, 0, origin, out);
     }
 
-    private boolean apply(Level level, WorldgenRandom random, WorldGenerationContext context,
+    private boolean apply(Level level, WorldgenRandom random, VerticalAnchor.Context context,
                           OreSpec spec, int modifierIndex, BlockPos pos, List<Hit> out) {
         if (modifierIndex == spec.modifiers().size()) {
             if (spec.scattered()) {

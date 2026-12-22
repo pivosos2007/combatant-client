@@ -438,7 +438,7 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
 
     private static int multiplyAlpha(int argb, float alphaMultiplier) {
         int alpha = (argb >>> 24) & 0xFF;
-        int outAlpha = Mth.clamp(Math.round(alpha * alphaMultiplier), 0, 255);
+        int outAlpha = Math.clamp(Math.round(alpha * alphaMultiplier), 0, 255);
         return (outAlpha << 24) | (argb & 0x00FFFFFF);
     }
 
@@ -514,7 +514,7 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
             return;
         }
 
-        int spawnCount = Mth.clamp(spawnPerTick.get(), 0, available);
+        int spawnCount = Math.clamp(spawnPerTick.get(), 0, available);
         for (int i = 0; i < spawnCount; i++) {
             Particle particle = createParticle();
             if (particle != null) {
@@ -539,13 +539,13 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
 
         {
             if (isSpriteMode()) {
-                ambient.renderSprites(renderer, depthTest.get(), Mth.clamp(tickDelta, 0f, 1f), spriteSize.get(),
+                ambient.renderSprites(renderer, depthTest.get(), Math.clamp(tickDelta, 0f, 1f), spriteSize.get(),
                         spriteScaleAlpha.get(), textureGradient.get(), textureGradientAngle.get(),
                         this::ambientColor, this::ambientSecondaryColor);
                 return;
             }
             if (isDashMode()) {
-                ambient.renderDashes(renderer, depthTest.get(), Mth.clamp(tickDelta, 0f, 1f),
+                ambient.renderDashes(renderer, depthTest.get(), Math.clamp(tickDelta, 0f, 1f),
                         dashOpacity.get() / 100f, dashGlow.get() / 100f,
                         this::ambientColor, colorSpread.get() == 0 ? 0 : 360);
                 return;
@@ -673,7 +673,7 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
         ColorBlendMode tintMode = funnelTintMode.get();
         TextureTintUniforms.update(
                 funnelTintRgb(),
-                tintMode == ColorBlendMode.ORIGINAL ? 0.0f : Mth.clamp(funnelTintStrength.get(), 0.0f, 1.0f),
+                tintMode == ColorBlendMode.ORIGINAL ? 0.0f : Math.clamp(funnelTintStrength.get(), 0.0f, 1.0f),
                 tintMode.ordinal()
         );
 
@@ -762,7 +762,7 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
 
                 float lifeT = particle.lifeProgress();
                 float flashCenter = 0.34f + ColorEffects.hash01(particle.visualPhase + 5.73f) * 0.38f;
-                float flash = 1.0f - Easing.SMOOTHSTEP.applyClampedIeee(Mth.clamp(Math.abs(lifeT - flashCenter) / 0.13f, 0.0f, 1.0f));
+                float flash = 1.0f - Easing.SMOOTHSTEP.applyClampedIeee(Math.clamp(Math.abs(lifeT - flashCenter) / 0.13f, 0.0f, 1.0f));
                 if (flash > 0.002f) {
                     int flashArgb = funnelColor(baseColor, 0x7FE8FF, alpha * FUNNEL_FLASH_ALPHA_MULTIPLIER * flash);
                     int flashArgb2 = funnelColor(gradientColor, 0x7FE8FF, alpha * FUNNEL_FLASH_ALPHA_MULTIPLIER * flash);
@@ -1034,7 +1034,7 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
 
     private static int gradientCorner(int startArgb, int endArgb, float x, float y,
                                       float dx, float dy, float denom) {
-        float t = Mth.clamp(0.5f + 0.5f * ((x * dx + y * dy) / denom), 0.0f, 1.0f);
+        float t = Math.clamp(0.5f + 0.5f * ((x * dx + y * dy) / denom), 0.0f, 1.0f);
         return AnimatedRenderColors.mixArgb(startArgb, endArgb, t);
     }
 
@@ -1158,7 +1158,7 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
                 return 1.0f;
             }
             float fade = 1.0f - (age - lifeMs) / (float) ALPHA_ANIM_MS;
-            return Easing.SMOOTHSTEP.applyClampedIeee(Mth.clamp(fade, 0.0f, 1.0f));
+            return Easing.SMOOTHSTEP.applyClampedIeee(Math.clamp(fade, 0.0f, 1.0f));
         }
 
         private float funnelAlpha() {

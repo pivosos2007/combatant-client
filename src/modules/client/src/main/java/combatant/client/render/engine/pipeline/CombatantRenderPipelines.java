@@ -15,7 +15,7 @@ package combatant.client.render.engine.pipeline;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.GpuFormat;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.ShaderType;
 import com.mojang.renderpearl.api.pipeline.UniformType;
 import combatant.client.render.engine.pipeline.entity.RigRenderPipelines;
@@ -249,8 +249,7 @@ public enum CombatantRenderPipelines {
 
     /**
      * For RHI draws into Combatant-owned color targets, select the variant that matches the
-     * actual color texture format. Iris G-buffer programs are NOT routed through this API:
-     * they must continue through Iris' own entity pipelines and MRT bindings.
+     * actual color texture format.
      */
     public static RenderPipeline rigEntity(RigRenderMode mode, GpuFormat targetFormat) {
         RigRenderMode resolved = mode == null ? RigRenderMode.CUTOUT : mode;

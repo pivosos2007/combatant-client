@@ -9,6 +9,7 @@ package combatant.client.render.engine.rhi.backend;
 
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
+import com.mojang.renderpearl.api.pipeline.RenderPassLayout;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.render.engine.rhi.RhiColorAttachment;
 import org.joml.Vector4f;
@@ -18,6 +19,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.OptionalInt;
+import java.util.function.Supplier;
 
 /**
  * Backend-neutral attachment validation and descriptor construction for one render pass.
@@ -106,19 +108,51 @@ public final class RhiPassAttachmentPlan {
     public String label() { return label; }
 
     /**
-     * Applies the validated color/depth slots and render area to a backend descriptor builder.
-     * The builder retains the borrowed views only for descriptor construction.
+     * Builds the layout matching these slots: physical attachments contain every used color target
+     * in slot order followed by the optional depth attachment, while the single subpass retains
+     * unused color slot positions as {@code ATTACHMENT_UNUSED}.
      */
-    public RenderPassDescriptor.Builder apply(RenderPassDescriptor.Builder builder) {
-        for (RhiColorAttachment color : colors) {
+    public RenderPassLayout layout(String name) {
+        RenderPassLayout.Builder builder = RenderPassLayout.builder(name);
+        RenderPassLayout.Builder.Subpass subpass = builder.withSubpass(name);
+        for (int slot = 0; slot < colors.size(); slot++) {
+            RhiColorAttachment color = colors.get(slot);
             if (color.isUnused()) {
-                builder.withUnusedColorAttachment();
+                subpass.withColorAttachment(null, slot);
             } else {
-                builder.withColorAttachment(color.view(), clearColor(color.clearColor()));
+                RenderPassLayout.Builder.Attachment attachment =
+                        builder.withAttachment(color.view().texture().getFormat());
+                subpass.withColorAttachment(attachment, slot);
             }
         }
-        if (depth != null) builder.withDepthAttachment(depth, clearDepth);
-        return builder.withRenderArea(new RenderPass.RenderArea(0, 0, width, height));
+        if (depth != null) {
+            RenderPassLayout.Builder.Attachment attachment =
+                    builder.withAttachment(depth.texture().getFormat());
+            subpass.withDepthAttachment(attachment);
+        }
+        return builder.build();
+    }
+
+    /**
+     * Builds a render-pass descriptor using the exact RenderPearl 26.4 layout and attachment list.
+     * Unused color slots remain subpass placeholders and do not create physical attachments.
+     */
+    public RenderPassDescriptor build(Supplier<String> label) {
+        String name = label != null ? label.get() : null;
+        String safeName = name != null ? name : (this.label != null ? this.label : "render pass");
+        RenderPassLayout layout = layout(safeName);
+        RenderPassDescriptor.Builder builder = RenderPassDescriptor.builder(label, layout);
+        for (RhiColorAttachment color : colors) {
+            if (color.isUnused()) continue;
+            Optional<Vector4fc> clear = clearColor(color.clearColor());
+            if (clear.isPresent()) builder.withAttachment(color.view(), clear.get());
+            else builder.withAttachment(color.view());
+        }
+        if (depth != null) {
+            if (clearDepth.isPresent()) builder.withAttachment(depth, (float) clearDepth.getAsDouble());
+            else builder.withAttachment(depth);
+        }
+        return builder.build(new RenderPass.RenderArea(0, 0, width, height));
     }
 
     /**

@@ -14,7 +14,9 @@
 package combatant.client.render.engine.pipeline.ui;
 
 import com.mojang.renderpearl.api.pipeline.BlendFunction;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import combatant.client.render.engine.pipeline.BlendFunctions;
 import combatant.client.render.engine.pipeline.CombatantRenderPipelines;
 import combatant.client.render.engine.pipeline.DepthTestFunction;
@@ -23,6 +25,9 @@ import combatant.client.render.engine.pipeline.PipelineRegister;
 import combatant.client.render.engine.pipeline.RenderPipelineContract;
 import combatant.client.render.engine.shader.CombatantShaderSources;
 import combatant.client.render.engine.vertex.CombatantVertexFormats;
+import net.minecraft.client.gui.GuiPipeline;
+import net.minecraft.client.renderer.BindGroupLayouts;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
 import net.minecraft.resources.Identifier;
 
 public final class UiTexturePipelines {
@@ -33,10 +38,19 @@ public final class UiTexturePipelines {
     private UiTexturePipelines() {}
 
     @PipelineRegister
-    public static final RenderPipeline GUI_TEXTURE_LOOKUP = new ExtendedRenderPipelineBuilder(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED_SNIPPET)
+    public static final RenderPipeline GUI_TEXTURE_LOOKUP_PIPELINE = new ExtendedRenderPipelineBuilder(RenderPipelines.GLOBALS_SNIPPET)
             .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/gui_texture_lookup"))
+            .withExternalBindGroupLayout(BindGroupLayouts.PROJECTION)
+            .withExternalBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
+            .withExternalBindGroupLayout(BindGroupLayouts.SAMPLER0)
+            .withExternalSampler("Sampler0")
+            .withVertexFormat(DefaultVertexFormat.POSITION_TEX_COLOR, PrimitiveTopology.QUADS)
+            .withVertexShader(Identifier.withDefaultNamespace("core/position_tex_color"))
             .withFragmentShader(shader("ui/geometry/gui_texture_lookup.frag"))
+            .withBlend(BlendFunction.TRANSLUCENT)
             .build();
+
+    public static final GuiPipeline GUI_TEXTURE_LOOKUP = GuiPipeline.of(() -> GUI_TEXTURE_LOOKUP_PIPELINE);
 
     @PipelineRegister
     public static final RenderPipeline UI_TEXTURED = new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)

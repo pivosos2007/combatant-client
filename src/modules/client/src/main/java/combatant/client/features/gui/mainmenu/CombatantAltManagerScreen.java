@@ -185,7 +185,7 @@ public final class CombatantAltManagerScreen extends Screen {
     }
 
     private static int withAlpha(int rgb, int alpha) {
-        return (rgb & 0x00FFFFFF) | (Mth.clamp(alpha, 0, 255) << 24);
+        return (rgb & 0x00FFFFFF) | (Math.clamp(alpha, 0, 255) << 24);
     }
 
     private static String tr(String key, Object... args) {
@@ -217,7 +217,10 @@ public final class CombatantAltManagerScreen extends Screen {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor context) {
+        int mouseX = context.mouseX();
+        int mouseY = context.mouseY();
+        float delta = context.deltaTracker().getGameTimeDeltaTicks();
         updateUiMetrics();
         clampScroll();
 
@@ -250,7 +253,7 @@ public final class CombatantAltManagerScreen extends Screen {
     }
 
     @Override
-    public void extractBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+    public void extractBackground(GuiGraphicsExtractor context) {
     }
 
     @Override

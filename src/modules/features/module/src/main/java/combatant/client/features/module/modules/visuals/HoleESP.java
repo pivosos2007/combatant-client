@@ -250,10 +250,10 @@ public final class HoleESP extends Module implements combatant.client.features.m
         double maxSqr = Math.max(1.0, (double) rangeXZ.get() * rangeXZ.get());
         float factor = (float) (distSqr / maxSqr);
         factor = 1.0f - easeOutExpo(factor);
-        factor = Mth.clamp(factor, 0.0f, 1.0f);
+        factor = Math.clamp(factor, 0.0f, 1.0f);
 
         int baseAlpha = (argb >>> 24) & 0xFF;
-        int outAlpha = Mth.clamp((int) (factor * Math.min(alpha, baseAlpha)), 0, 255);
+        int outAlpha = Math.clamp((int) (factor * Math.min(alpha, baseAlpha)), 0, 255);
         return (outAlpha << 24) | (argb & 0x00FFFFFF);
     }
 

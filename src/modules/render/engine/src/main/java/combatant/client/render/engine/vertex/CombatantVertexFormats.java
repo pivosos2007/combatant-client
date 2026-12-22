@@ -13,7 +13,7 @@
 
 package combatant.client.render.engine.vertex;
 
-import com.mojang.renderpearl.api.vertex.VertexFormat;
+import com.mojang.blaze3d.vertex.VertexFormat;
 
 public enum CombatantVertexFormats {
     ;
@@ -277,7 +277,7 @@ public enum CombatantVertexFormats {
             .build();
 
     /**
-     * Canonical imported PBR surface vertex. The layout is shaderpack-neutral and intentionally
+     * Canonical imported PBR surface vertex. The layout is renderer-neutral and intentionally
      * carries both glTF UV sets so adapter code can honor per-texture texCoord selection.
      * 12 + 8 + 8 + 12 + 16 + 4 = 60 bytes.
      */

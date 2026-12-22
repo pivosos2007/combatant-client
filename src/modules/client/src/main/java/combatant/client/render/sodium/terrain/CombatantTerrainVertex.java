@@ -3,7 +3,7 @@
  * Copyright (c) 2026 pivosos2007.
  *
  * The terrain vertex layout was implemented with reference to Sodium's
- * CompactChunkVertex packing and Iris-style additional terrain attributes.
+ * CompactChunkVertex packing and additional packed terrain attributes.
  * See THIRD_PARTY_NOTICES.md for the scope of this design reference.
  *
  * Licensed under the GNU General Public License v3.0.
@@ -78,8 +78,8 @@ public final class CombatantTerrainVertex implements ChunkVertexEncoder {
     }
 
     private static int encodeLight(int light) {
-        int sky = Mth.clamp(((light >>> 16) & 0xFF) + 8, 8, 248);
-        int block = Mth.clamp(((light >>> 0) & 0xFF) + 8, 8, 248);
+        int sky = Math.clamp(((light >>> 16) & 0xFF) + 8, 8, 248);
+        int block = Math.clamp(((light >>> 0) & 0xFF) + 8, 8, 248);
         return (block << 0) | (sky << 8);
     }
 
@@ -94,7 +94,7 @@ public final class CombatantTerrainVertex implements ChunkVertexEncoder {
     }
 
     private static int packMaterialMeta(CombatantChunkVertexExtension extension, float ao) {
-        int packedAo = Math.round(Mth.clamp(ao, 0.0f, 1.0f) * 255.0f) & 0xFF;
+        int packedAo = Math.round(Math.clamp(ao, 0.0f, 1.0f) * 255.0f) & 0xFF;
         int mapMask = extension.combatant$getMaterialMapPresenceMask() & 0xFF;
         int featureMask = extension.combatant$getMaterialFeatureMask() & 0xFFFF;
         return packedAo | (mapMask << 8) | (featureMask << 16);
@@ -158,7 +158,7 @@ public final class CombatantTerrainVertex implements ChunkVertexEncoder {
     }
 
     private static int packSnorm8(float value) {
-        int signed = Math.round(Mth.clamp(value, -1.0f, 1.0f) * 127.0f);
+        int signed = Math.round(Math.clamp(value, -1.0f, 1.0f) * 127.0f);
         return signed & 0xFF;
     }
 
@@ -199,7 +199,7 @@ public final class CombatantTerrainVertex implements ChunkVertexEncoder {
             MemoryUtil.memPutInt(ptr + this.materialMetaOffset, packMaterialMeta(extension, vertex.ao));
             MemoryUtil.memPutInt(ptr + this.tangentOffset, packedTangent);
             MemoryUtil.memPutInt(ptr + this.materialSurfaceOffset, extension.combatant$getPackedScalarSurface());
-            // Deferred needs the unoccluded tint; forward Sodium continues to consume a_Color above.
+            // Preserve the unoccluded tint separately from vertex AO for material-aware terrain consumers.
             MemoryUtil.memPutInt(ptr + this.baseColorOffset, vertex.color);
 
             ptr += this.stride;

@@ -70,7 +70,6 @@ public final class LevelWalkTerrain implements TerrainCache.SectionSource {
             Arrays.fill(out, WalkTerrain.UNKNOWN);
             return true;
         }
-        if (detached && level.isDebug()) return false;
         var view = ClientWorldView.of(level);
         var blocks = view.blocks();
         if (baseY >= level.getMinY() && baseY + 15 < level.getMaxY()

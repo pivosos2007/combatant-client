@@ -67,7 +67,7 @@ public record CameraMediumState(
         for (int i = 0; i < MAX_COLUMN_SCAN; i++) {
             BlockPos above = topCell.above();
             FluidState aboveState = minecraft.level.getFluidState(above);
-            if (aboveState == null || !fluid.isSame(aboveState.getType())) break;
+            if (aboveState == null || aboveState.getType() != fluid) break;
             topCell = above;
             topState = aboveState;
         }

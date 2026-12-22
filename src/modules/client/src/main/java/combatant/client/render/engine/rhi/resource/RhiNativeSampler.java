@@ -12,10 +12,10 @@ import com.mojang.renderpearl.api.device.GpuDevice;
 import com.mojang.renderpearl.api.textures.AddressMode;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
-import com.mojang.renderpearl.backend.opengl.GlSampler;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import com.mojang.renderpearl.backend.vulkan.VulkanGpuSampler;
 import combatant.client.mixininterface.IGlBackendInfo;
+import combatant.client.mixininterface.IGlSamplerAccess;
 import combatant.client.mixininterface.IVulkanBackendInfo;
 import combatant.client.mixins.accessors.FrontendGpuDeviceAccessor;
 import org.lwjgl.opengl.ARBTextureFilterMinmax;
@@ -124,8 +124,8 @@ public final class RhiNativeSampler {
                 custom ? ((IVulkanBackendInfo) backend).combatant$customBorderBudget() : null);
         GpuSampler sampler = createBase(device, spec);
         try {
-            if (!(sampler instanceof GlSampler gl)) throw new IllegalStateException("Expected RenderPearl GlSampler");
-            applyGl(gl.getId(), spec, border);
+            if (!(sampler instanceof IGlSamplerAccess gl)) throw new IllegalStateException("Expected RenderPearl GlSampler");
+            applyGl(gl.combatant$glSamplerId(), spec, border);
             return sampler;
         } catch (RuntimeException | Error failure) {
             closeAfterFailure(sampler, failure);

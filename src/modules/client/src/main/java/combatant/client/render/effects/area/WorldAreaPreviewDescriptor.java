@@ -34,17 +34,17 @@ public record WorldAreaPreviewDescriptor(
         shape = shape == null ? Shape.CIRCLE : shape;
         center = center == null ? Vec3.ZERO : center;
         radius = Math.max(0.0f, radius);
-        innerRadius = Mth.clamp(innerRadius, 0.0f, radius);
+        innerRadius = Math.clamp(innerRadius, 0.0f, radius);
         height = Math.max(0.0f, height);
         halfExtents = halfExtents == null ? Vec3.ZERO : new Vec3(
                 Math.max(0.0, halfExtents.x),
                 Math.max(0.0, halfExtents.y),
                 Math.max(0.0, halfExtents.z)
         );
-        segments = Mth.clamp(segments, 8, 256);
+        segments = Math.clamp(segments, 8, 256);
         polygonPoints = polygonPoints == null ? List.of() : List.copyOf(polygonPoints);
-        fillOpacity = Mth.clamp(fillOpacity, 0.0f, 1.0f);
-        strokeOpacity = Mth.clamp(strokeOpacity, 0.0f, 1.0f);
+        fillOpacity = Math.clamp(fillOpacity, 0.0f, 1.0f);
+        strokeOpacity = Math.clamp(strokeOpacity, 0.0f, 1.0f);
     }
 
     public enum Shape {

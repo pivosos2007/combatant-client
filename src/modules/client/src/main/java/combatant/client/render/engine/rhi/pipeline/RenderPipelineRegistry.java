@@ -7,9 +7,9 @@
 
 package combatant.client.render.engine.rhi.pipeline;
 
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.ShaderType;
-import com.mojang.renderpearl.api.vertex.VertexFormat;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import combatant.client.mixininterface.IRenderPipeline;
 import net.minecraft.resources.Identifier;
 import java.util.Collection;

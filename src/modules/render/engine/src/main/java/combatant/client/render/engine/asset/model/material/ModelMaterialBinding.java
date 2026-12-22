@@ -11,7 +11,7 @@ import combatant.client.render.engine.material.MaterialSurfaceDescriptor;
 
 /**
  * Canonical Combatant material plus model factors that are not yet part of the shared terrain material ABI.
- * Shaderpack adapters consume this contract; import code never encodes Photon/LabPBR channels itself.
+ * External renderer adapters consume this contract; import code never encodes proprietary shader channels itself.
  */
 public record ModelMaterialBinding(
         MaterialSurfaceDescriptor surface,

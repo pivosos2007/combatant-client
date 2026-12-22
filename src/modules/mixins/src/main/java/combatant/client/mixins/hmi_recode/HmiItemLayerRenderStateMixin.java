@@ -10,6 +10,7 @@ package combatant.client.mixins.hmi_recode;
 
 import combatant.client.features.hmi_recode.HoldMyItems;
 import combatant.client.features.hmi_recode.render.HmiModelQuadList;
+import combatant.client.features.module.modules.visuals.lootview.LootViewCapture;
 import net.minecraft.client.resources.model.geometry.ItemQuads;
 import net.minecraft.client.renderer.item.ItemStackRenderState;
 import org.spongepowered.asm.mixin.Mixin;
@@ -36,6 +37,7 @@ public abstract class HmiItemLayerRenderStateMixin {
             index = 6
     )
     private ItemQuads combatant$hmi$attachModelPose(ItemQuads quads) {
+        LootViewCapture.collect(quads);
         if (quads.isEmpty()) return quads;
 
         var commands = HoldMyItems.snapshotModelProgram();

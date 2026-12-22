@@ -314,7 +314,7 @@ public final class WorldCollisionQueries {
     }
 
     private static boolean captureContextSupported(ClientLevel level) {
-        return !level.isDebug() && !Events.BUS.hasListeners(EventCollision.class)
+        return !Events.BUS.hasListeners(EventCollision.class)
                 && !Events.BUS.hasListeners(BlockCollisionShapeEvent.class);
     }
 

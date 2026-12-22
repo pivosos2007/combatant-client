@@ -14,7 +14,6 @@ import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.msaa.MsaaWorldTarget;
 import combatant.client.render.engine.pipeline.postprocess.CopyPipelines;
 import combatant.client.render.engine.renderer.FullScreenRenderer;
-import combatant.client.render.iris.IrisRuntime;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
@@ -41,8 +40,6 @@ public final class HdrScene {
 
     public static void begin(RenderTarget destination) {
         reset();
-        // Iris owns its framebuffers and shaderpack output transform, even during pack reloads.
-        if (IrisRuntime.isModLoaded()) return;
         scene = CombatantRenderSystem.resources().frameTransientHdr(
                 "world.scene_color", destination.width, destination.height, true, "render-engine");
         output = destination;

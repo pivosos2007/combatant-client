@@ -164,8 +164,8 @@ public final class ScaffoldPlacementGeometry {
 
     /** Yaw that looks straight at the block: level with the eye along the face, half way through it along its normal. */
     private static float straightAtBlockYaw(Vec3 mid, BlockPos pos, Direction face) {
-        double x = face.getAxis() == Direction.Axis.X ? 0.5 : Mth.clamp(mid.x - pos.getX(), 0.12, 0.88);
-        double z = face.getAxis() == Direction.Axis.Z ? 0.5 : Mth.clamp(mid.z - pos.getZ(), 0.12, 0.88);
+        double x = face.getAxis() == Direction.Axis.X ? 0.5 : Math.clamp(mid.x - pos.getX(), 0.12, 0.88);
+        double z = face.getAxis() == Direction.Axis.Z ? 0.5 : Math.clamp(mid.z - pos.getZ(), 0.12, 0.88);
         Vec3 aim = new Vec3(pos.getX() + x, mid.y, pos.getZ() + z);
         Vec3 delta = aim.subtract(mid);
         return Math.hypot(delta.x, delta.z) < 1.0E-3 ? 0.0f : Rotation.lookingAt(aim, mid).yaw();
@@ -234,7 +234,7 @@ public final class ScaffoldPlacementGeometry {
     private static double inside(double value, double min, double max) {
         double lo = min + 0.01;
         double hi = max - 0.01;
-        return lo > hi ? (min + max) * 0.5 : Mth.clamp(value, lo, hi);
+        return lo > hi ? (min + max) * 0.5 : Math.clamp(value, lo, hi);
     }
 
     /** Largest inset of the block for which every eye's ray still hits it, or -1 when even the full block is missed. */

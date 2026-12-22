@@ -333,15 +333,15 @@ public final class UiRadialEncoder {
         double ringSize = radius * 2.0;
 
         float start = normalizeDegrees(startAngleDeg);
-        float sweep = Mth.clamp(sweepAngleDeg, 0.0f, 360.0f);
+        float sweep = Math.clamp(sweepAngleDeg, 0.0f, 360.0f);
         float offset = angularOffset - (float) Math.floor(angularOffset);
         float cycles = Math.max(0.001f, angularCycles);
         float mode = Math.max(0, colorMode);
-        float track = Mth.clamp(trackAlpha, 0.0f, 1.0f);
-        float body = Mth.clamp(bodyAlpha, 0.0f, 1.0f);
+        float track = Math.clamp(trackAlpha, 0.0f, 1.0f);
+        float body = Math.clamp(bodyAlpha, 0.0f, 1.0f);
         float glowPower = Math.max(0.0f, glowStrength);
         float head = Math.max(0.0f, headBoost);
-        float trackGlowAmount = Mth.clamp(trackGlow, 0.0f, 1.0f);
+        float trackGlowAmount = Math.clamp(trackGlow, 0.0f, 1.0f);
 
         int i1 = mesh.vec2(x, y).local2(x, y).color(r, g, b, a)
                 .vec4(ringX, ringY, ringSize, ringSize)

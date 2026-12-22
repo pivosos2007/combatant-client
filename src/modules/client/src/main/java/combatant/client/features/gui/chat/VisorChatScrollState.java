@@ -62,7 +62,7 @@ final class VisorChatScrollState {
         float trackH = Math.max(1f, boxH - 20f);
         float thumbH = Math.min(trackH, Math.max(18f, trackH * ((float) visibleLines / totalLines)));
         float ratio = (float) startLine / (float) scrollable;
-        float thumbY = trackY + (trackH - thumbH) * Mth.clamp(ratio, 0f, 1f);
+        float thumbY = trackY + (trackH - thumbH) * Math.clamp(ratio, 0f, 1f);
 
         sbTrackX = trackX;
         sbTrackY = trackY;
@@ -95,10 +95,10 @@ final class VisorChatScrollState {
         float trackSpan = sbTrackH - sbThumbH;
         if (trackSpan <= 0f) return;
         float rel = (float) (my - sbTrackY - sbDragOffset);
-        float t = Mth.clamp(rel / trackSpan, 0f, 1f);
+        float t = Math.clamp(rel / trackSpan, 0f, 1f);
         int scrollable = Math.max(0, sbTotalLines - sbVisibleLines);
         int targetStart = Math.round(t * scrollable);
-        scrollOffsetLines = Mth.clamp(sbTotalLines - sbVisibleLines - targetStart, 0, scrollable);
+        scrollOffsetLines = Math.clamp(sbTotalLines - sbVisibleLines - targetStart, 0, scrollable);
         lastScrollInteractionMs = System.currentTimeMillis();
     }
 
@@ -116,7 +116,7 @@ final class VisorChatScrollState {
 
     void wheel(double delta) {
         int step = delta > 0 ? 3 : -3;
-        scrollOffsetLines = Mth.clamp(scrollOffsetLines + step, 0, maxScrollLines);
+        scrollOffsetLines = Math.clamp(scrollOffsetLines + step, 0, maxScrollLines);
         lastScrollInteractionMs = System.currentTimeMillis();
     }
 

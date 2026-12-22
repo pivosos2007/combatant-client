@@ -21,7 +21,7 @@ public enum TextRenderUtil {
         List<FlatPart> out = new ArrayList<>();
         if (text == null) return out;
 
-        text.visit((style, str) -> {
+        text.visitWithoutResult((style, str) -> {
             if (str == null || str.isEmpty()) return Optional.empty();
 
             Style s = style == null ? Style.EMPTY : style;
@@ -42,7 +42,7 @@ public enum TextRenderUtil {
         List<Part> out = new ArrayList<>();
         if (text == null) return out;
 
-        text.visit((style, str) -> {
+        text.visitWithoutResult((style, str) -> {
             if (str == null || str.isEmpty()) return Optional.empty();
 
             Style s = style == null ? Style.EMPTY : style;

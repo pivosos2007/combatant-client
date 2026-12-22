@@ -43,8 +43,6 @@ import combatant.client.render.engine.scene.visibility.SceneVisibilityStatsSnaps
 import combatant.client.render.engine.text.TextCommandStatsSnapshot;
 import combatant.client.render.engine.text.TextRenderSystem;
 import combatant.client.render.engine.world.WorldRenderStatsSnapshot;
-import combatant.client.render.iris.IrisRuntime;
-import combatant.client.render.iris.IrisRuntimeSnapshot;
 import combatant.client.render.sodium.SodiumFrameContext;
 import combatant.client.render.sodium.SodiumRenderBridge;
 import combatant.client.render.sodium.SodiumTerrainInteropStatsSnapshot;
@@ -172,8 +170,6 @@ public enum CombatantRenderSystem {
                         "PostProcessManager", () -> PostProcessManager.releaseBackendResources(previous)),
                 combatant.client.render.engine.rhi.RhiDrawSupport.step(
                         "ModelGpuResidencyManager", () -> ModelGpuResidencyManager.global().releaseBackend(previous)),
-                combatant.client.render.engine.rhi.RhiDrawSupport.step(
-                        "IrisRuntime", () -> IrisRuntime.releaseImportedGeometryBackend(previous)),
                 combatant.client.render.engine.rhi.RhiDrawSupport.step(
                         "RigGpuMeshCache", () -> combatant.client.render.engine.rig.gpu.RigGpuMeshCache.global().releaseBackend(previous)),
                 combatant.client.render.engine.rhi.RhiDrawSupport.step(
@@ -443,10 +439,6 @@ public enum CombatantRenderSystem {
         return SODIUM.terrainInterop().statsSnapshot();
     }
 
-    public static IrisRuntimeSnapshot irisSnapshot() {
-        return IrisRuntime.snapshot();
-    }
-
     public static UniformAllocatorStatsSnapshot uniformStatsSnapshot() {
         return UNIFORMS.statsSnapshot();
     }
@@ -555,8 +547,6 @@ public enum CombatantRenderSystem {
                             "PostProcessManager", () -> PostProcessManager.releaseBackendResources(activeRhi)),
                     combatant.client.render.engine.rhi.RhiDrawSupport.step(
                             "ModelGpuResidencyManager", () -> ModelGpuResidencyManager.global().releaseBackend(activeRhi)),
-                    combatant.client.render.engine.rhi.RhiDrawSupport.step(
-                            "IrisRuntime", () -> IrisRuntime.releaseImportedGeometryBackend(activeRhi)),
                     combatant.client.render.engine.rhi.RhiDrawSupport.step(
                             "RigGpuMeshCache", () -> combatant.client.render.engine.rig.gpu.RigGpuMeshCache.global().releaseBackend(activeRhi)),
                     combatant.client.render.engine.rhi.RhiDrawSupport.step(

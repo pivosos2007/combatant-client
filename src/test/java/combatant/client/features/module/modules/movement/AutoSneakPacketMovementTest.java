@@ -8,7 +8,6 @@
 package combatant.client.features.module.modules.movement;
 
 import combatant.client.mixins.LocalPlayerMixin;
-import combatant.client.mixins.NoSlowInputMixin;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Field;
@@ -208,14 +207,13 @@ final class AutoSneakPacketMovementTest {
         assertTrue((flag.access & org.objectweb.asm.Opcodes.ACC_STATIC) == 0);
         assertTrue((flag.access & org.objectweb.asm.Opcodes.ACC_PRIVATE) != 0);
 
-        ClassNode noSlowInputMixin = readClass(NoSlowInputMixin.class);
         assertTrue(hasModifyExpressionValue(
-                        noSlowInputMixin,
+                        localPlayerMixin,
                         "combatant$noSlowNeutralize",
                         "modifyInput",
                         "Lnet/minecraft/client/player/LocalPlayer;itemUseSpeedMultiplier()F"),
                 "NoSlow item-use multiplier hook must remain in modifyInput");
-        assertTrue(hasInject(noSlowInputMixin, "combatant$noSlowApply", "modifyInput"),
+        assertTrue(hasInject(localPlayerMixin, "combatant$noSlowApply", "modifyInput"),
                 "NoSlow item-use vector hook must remain on modifyInput");
     }
 

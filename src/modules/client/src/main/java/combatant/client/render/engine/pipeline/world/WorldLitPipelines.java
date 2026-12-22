@@ -8,7 +8,7 @@
 package combatant.client.render.engine.pipeline.world;
 
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.UniformType;
 import combatant.client.render.engine.hdr.HdrPipelineVariants;
 import combatant.client.render.engine.pipeline.CombatantRenderPipelines;

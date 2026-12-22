@@ -14,6 +14,6 @@ public final class PacingMath {
 
     public static int immediatePacingTarget(int refreshRate) {
         int base = refreshRate > 0 ? refreshRate : 120;
-        return Mth.clamp(base * 2, 120, 360);
+        return Math.clamp(base * 2, 120, 360);
     }
 }

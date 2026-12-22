@@ -430,7 +430,7 @@ public final class AutoDodge extends Module {
         }
 
         double currentDistance = threatLine.nearestPoint(playerPos2d).distanceTo(playerPos2d);
-        int horizon = Mth.clamp(Math.min(hit.tickDelta() + 1, pathCheckTicks.get()), 1, 12);
+        int horizon = Math.clamp(Math.min(hit.tickDelta() + 1, pathCheckTicks.get()), 1, 12);
 
         CandidatePlan best = null;
         double bestScore = -Double.MAX_VALUE;

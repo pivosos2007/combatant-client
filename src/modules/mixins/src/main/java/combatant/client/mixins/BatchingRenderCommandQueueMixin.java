@@ -29,7 +29,7 @@ public abstract class BatchingRenderCommandQueueMixin {
     @Unique
     private static int combatant$markViewObstructionFade(int argb, float alpha, boolean msaaActive) {
         int rgb = (argb & 0x00FEFEFE) | (msaaActive ? COMBATANT_VIEW_FADE_A2C_MARK : COMBATANT_VIEW_FADE_DITHER_MARK);
-        int alphaByte = Math.round(255.0f * Mth.clamp(alpha, 0.0f, 1.0f));
+        int alphaByte = Math.round(255.0f * Math.clamp(alpha, 0.0f, 1.0f));
         return rgb | ((alphaByte & 0xFF) << 24);
     }
 

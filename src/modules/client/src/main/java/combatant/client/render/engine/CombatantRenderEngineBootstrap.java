@@ -10,7 +10,6 @@ package combatant.client.render.engine;
 import combatant.client.addon.ClickGuiSectionManager;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.pipeline.CombatantRenderPipelines;
-import combatant.client.render.iris.IrisRuntime;
 import combatant.client.util.resources.asset.AssetAutoLoader;
 import net.minecraft.client.Minecraft;
 
@@ -23,7 +22,6 @@ public enum CombatantRenderEngineBootstrap {
         // RHI backend selection must be lazy: onInitializeClient can run before RenderSystem has
         // created the final GpuDevice, which would permanently select the wrong backend on Vulkan.
         CombatantRenderSystem.ui().initialize();
-        IrisRuntime.registerCombatantPipelines();
         Minecraft mc = Minecraft.getInstance();
         AssetAutoLoader.initialize(mc != null ? mc.getResourceManager() : null);
     }

@@ -94,13 +94,16 @@ public final class VisualPreviewScreen extends Screen {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor context) {
+        int mouseX = context.mouseX();
+        int mouseY = context.mouseY();
+        float delta = context.deltaTracker().getGameTimeDeltaTicks();
         // The preview only receives an actual player render state while a world is loaded.
         // The complete scene is rendered by VisualPreviewRenderer in the SCREEN_TOP phase.
     }
 
     @Override
-    public void extractBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+    public void extractBackground(GuiGraphicsExtractor context) {
         // No vanilla world blur/dim pass. The preview owns the full framebuffer.
     }
 
@@ -123,7 +126,7 @@ public final class VisualPreviewScreen extends Screen {
                 || (!profile.middleSubjectDrag() && dragButton == combatant.client.input.InputKeys.MOUSE_LEFT));
         if (subjectDrag) {
             targetYaw += dx * profile.subjectSensitivity() * sensitivity;
-            targetPitch = Mth.clamp(targetPitch + dy * profile.subjectSensitivity() * sensitivity, -89.0f, 89.0f);
+            targetPitch = Math.clamp(targetPitch + dy * profile.subjectSensitivity() * sensitivity, -89.0f, 89.0f);
             return;
         }
 
@@ -133,7 +136,7 @@ public final class VisualPreviewScreen extends Screen {
         switch (profile.cameraMode()) {
             case ORBIT, FREE_FLY -> {
                 targetCameraYaw += dx * profile.cameraSensitivity() * sensitivity;
-                targetCameraPitch = Mth.clamp(
+                targetCameraPitch = Math.clamp(
                         targetCameraPitch + dy * profile.cameraSensitivity() * sensitivity,
                         -89.0f,
                         89.0f
@@ -200,11 +203,11 @@ public final class VisualPreviewScreen extends Screen {
         if (settingsVisible && settingsPanel.isActive()
                 && settingsPanel.mouseScrolled(vx, vy, verticalAmount)) return true;
         switch (provider.interactionProfile().wheelMode()) {
-            case SUBJECT_SCALE -> targetZoom = Mth.clamp(
+            case SUBJECT_SCALE -> targetZoom = Math.clamp(
                     targetZoom * (float) Math.pow(1.10, verticalAmount), 0.35f, 3.5f);
-            case CAMERA_DOLLY -> targetCameraDolly = Mth.clamp(
+            case CAMERA_DOLLY -> targetCameraDolly = Math.clamp(
                     targetCameraDolly + (float) verticalAmount * 0.16f, -1.8f, 0.62f);
-            case FLY_SPEED -> flySpeed = Mth.clamp(
+            case FLY_SPEED -> flySpeed = Math.clamp(
                     flySpeed * (float) Math.pow(1.12, verticalAmount), 0.15f, 8.0f);
             case NONE -> {
             }
@@ -347,7 +350,7 @@ public final class VisualPreviewScreen extends Screen {
         combatant.client.input.minecraft.CombatantTextInputBridge.focus(
                 textInputTarget, Math.round(mouseX), Math.round(mouseY), Math.round(mouseX + 1f), Math.round(mouseY + 16f));
         float inputScale = sceneUiScale();
-        float panelScale = Mth.clamp(inputScale * 1.5f, 2.55f, 3.0f);
+        float panelScale = Math.clamp(inputScale * 1.5f, 2.55f, 3.0f);
         float expectedPanelW = 115.0f * panelScale;
         float anchorX = width - expectedPanelW - 24.0f * panelScale - 12.0f;
         settingsPanel.render(anchorX, 12.0f, 0.0f, height - 24.0f, mouseX, mouseY, settingsPanel.panelWidth(inputScale));
@@ -365,7 +368,7 @@ public final class VisualPreviewScreen extends Screen {
         long now = System.nanoTime();
         float dt = lastFrameNanos == 0L ? 1.0f / 60.0f : (now - lastFrameNanos) / 1_000_000_000.0f;
         lastFrameNanos = now;
-        dt = Mth.clamp(dt, 0.0f, 0.05f);
+        dt = Math.clamp(dt, 0.0f, 0.05f);
 
         updateFreeFlightTargets(dt);
         float rotationBlend = 1.0f - (float) Math.exp(-14.0f * dt);
@@ -428,7 +431,7 @@ public final class VisualPreviewScreen extends Screen {
         targetCameraYaw = 0.0f;
         targetCameraPitch = 0.0f;
         targetCameraDolly = 0.0f;
-        targetZoom = Mth.clamp(provider.initialZoom(), 0.35f, 3.5f);
+        targetZoom = Math.clamp(provider.initialZoom(), 0.35f, 3.5f);
         targetPanX = targetPanY = 0.0f;
         targetCameraX = targetCameraY = targetCameraZ = 0.0f;
         if (!immediate) return;

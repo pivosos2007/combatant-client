@@ -57,7 +57,7 @@ public final class GlNativeStateTracker {
     }
 
     public static void restoreBlaze3dProgram() {
-        GlStateManager._glUseProgram(blaze3dProgram);
+        org.lwjgl.opengl.GL20C.glUseProgram(blaze3dProgram);
     }
 
     public static void resetBlaze3dProgram() {

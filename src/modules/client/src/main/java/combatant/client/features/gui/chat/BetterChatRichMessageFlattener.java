@@ -37,14 +37,14 @@ final class BetterChatRichMessageFlattener {
 
     private static void appendTextNode(TextNode text, List<Segment> segments) {
         String[] previousItemKey = {null};
-        text.component().visit((style, value) -> {
-            if (value == null || value.isEmpty()) return Optional.empty();
+        text.component().visitWithoutResult((style, value) -> {
+            if (value == null || value.isEmpty()) return java.util.Optional.empty();
             Style safeStyle = style == null ? Style.EMPTY : style;
             ItemStack hoveredItem = itemFromStyle(safeStyle);
             if (hoveredItem.isEmpty()) {
                 previousItemKey[0] = null;
                 segments.add(Segment.text(value, safeStyle));
-                return Optional.empty();
+                return java.util.Optional.empty();
             }
 
             String itemKey = BetterChatStoreManager.hoverItemKey(hoveredItem);
@@ -57,7 +57,7 @@ final class BetterChatRichMessageFlattener {
                 segments.add(Segment.text(value, safeStyle));
             }
             previousItemKey[0] = itemKey;
-            return Optional.empty();
+            return java.util.Optional.empty();
         }, Style.EMPTY);
     }
 

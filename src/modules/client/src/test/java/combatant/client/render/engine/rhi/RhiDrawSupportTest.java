@@ -9,7 +9,7 @@ package combatant.client.render.engine.rhi;
 
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.UniformType;
 import combatant.client.render.engine.pipeline.ExtendedRenderPipelineBuilder;
 import java.util.ArrayList;

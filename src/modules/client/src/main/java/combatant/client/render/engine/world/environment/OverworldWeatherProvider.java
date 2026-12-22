@@ -6,7 +6,6 @@
  */
 package combatant.client.render.engine.world.environment;
 
-import combatant.client.render.world.ClientLevelEnvironmentSeedView;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
@@ -49,8 +48,8 @@ public final class OverworldWeatherProvider implements WeatherProvider {
                                 BiomeClimateState climate,
                                 long frameId) {
         if (level == null || cameraPosition == null) return WeatherState.NONE;
-        long seed = level instanceof ClientLevelEnvironmentSeedView seeded
-                ? seeded.combatant$environmentSeed() : mix64(level.dimension().identifier().hashCode());
+        // 26.4.1 no longer sends the world seed to the client; keep a stable per-dimension model seed.
+        long seed = mix64(level.dimension().identifier().hashCode());
         long clock = level.getOverworldClockTime();
         double modelTicks = clock + clamp01(partialTick);
         float rain = clamp01(level.getRainLevel(clamp01(partialTick)));

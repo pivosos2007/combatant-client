@@ -8,6 +8,7 @@
 package combatant.client.render.engine.rhi.backend.vulkan.util;
 
 import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
+import com.mojang.renderpearl.api.pipeline.RenderPassLayout;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import org.jetbrains.annotations.Nullable;
 import combatant.client.mixininterface.IMsaaTexture;
@@ -61,7 +62,7 @@ public enum VulkanRenderStateBridge {
     }
 
     public static String msaaDisableReason() {
-        return runtimeMsaaDisableReason;
+        return "renderpearl-26.4.1-single-sample-renderpass";
     }
 
     public static void disableMsaaAfterFailure(String reason, Throwable t) {
@@ -116,13 +117,13 @@ public enum VulkanRenderStateBridge {
     }
 
     public static int requestedTextureSamples() {
-        if (forceDisableMsaa()) return 1;
+        if (forceDisableMsaa() || !msaaSupported()) return 1;
         return selectSupportedSamples(REQUESTED_TEXTURE_SAMPLES.get());
     }
 
     public static <T> T withTextureSamples(int samples, java.util.function.Supplier<T> factory) {
         int previous = REQUESTED_TEXTURE_SAMPLES.get();
-        REQUESTED_TEXTURE_SAMPLES.set(forceDisableMsaa() ? 1 : selectSupportedSamples(samples));
+        REQUESTED_TEXTURE_SAMPLES.set(forceDisableMsaa() || !msaaSupported() ? 1 : selectSupportedSamples(samples));
         try {
             return factory.get();
         } finally {
@@ -131,7 +132,7 @@ public enum VulkanRenderStateBridge {
     }
 
     public static int normalizeSamples(int samples) {
-        return forceDisableMsaa() ? 1 : selectSupportedSamples(samples);
+        return forceDisableMsaa() || !msaaSupported() ? 1 : selectSupportedSamples(samples);
     }
 
     public static int currentRenderPassSamples() {
@@ -177,9 +178,9 @@ public enum VulkanRenderStateBridge {
     }
 
     public static boolean msaaSupported() {
-        return !forceDisableMsaa()
-                && (supportedFramebufferSampleCounts & ~VK_SAMPLE_COUNT_1_BIT) != 0
-                && supportedDepthResolveModes != VK_RESOLVE_MODE_NONE;
+        // RenderPearl 26.4.1 encodes single-sample VkRenderPass attachments and pipelines and
+        // exposes no resolve attachment contract; multisampled render passes cannot be admitted.
+        return false;
     }
 
     public static int depthResolveMode() {
@@ -229,17 +230,16 @@ public enum VulkanRenderStateBridge {
     private static int validateAndGetSamples(@Nullable RenderPassDescriptor descriptor) {
         if (descriptor == null) return 1;
         int samples = 0;
-        List<RenderPassDescriptor.Attachment<java.util.Optional<org.joml.Vector4fc>>> colors = descriptor.colorAttachments();
-        if (colors != null) {
-            for (RenderPassDescriptor.Attachment<?> attachment : colors) {
+        List<RenderPassDescriptor.Attachment> attachments = descriptor.attachments();
+        if (attachments != null) {
+            for (RenderPassDescriptor.Attachment attachment : attachments) {
                 samples = mergeAttachmentSamples(samples, samplesFor(attachment));
             }
         }
-        samples = mergeAttachmentSamples(samples, samplesFor(descriptor.depthAttachment()));
         if (samples == 0) samples = 1;
-        if (samples > 1 && (forceDisableMsaa() || (supportedFramebufferSampleCounts & samples) == 0)) {
+        if (samples > 1) {
             throw new IllegalStateException("Unsupported Vulkan render-pass sample count: " + samples
-                    + " (supported mask=0x" + Integer.toHexString(supportedFramebufferSampleCounts) + ")");
+                    + " (reason=" + msaaDisableReason() + ")");
         }
         return samples;
     }
@@ -254,7 +254,7 @@ public enum VulkanRenderStateBridge {
         return current;
     }
 
-    private static int samplesFor(@Nullable RenderPassDescriptor.Attachment<?> attachment) {
+    private static int samplesFor(@Nullable RenderPassDescriptor.Attachment attachment) {
         if (attachment == null || attachment.textureView() == null || attachment.textureView().texture() == null) {
             return 0;
         }

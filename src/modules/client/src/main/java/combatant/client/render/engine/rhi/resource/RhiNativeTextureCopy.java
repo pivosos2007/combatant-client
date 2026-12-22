@@ -8,8 +8,8 @@
 package combatant.client.render.engine.rhi.resource;
 
 import com.mojang.renderpearl.api.textures.GpuTexture;
-import com.mojang.renderpearl.backend.opengl.GlTexture;
 import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
+import combatant.client.mixininterface.IGlTextureAccess;
 import com.mojang.renderpearl.backend.vulkan.VulkanGpuTexture;
 import com.mojang.renderpearl.frontend.FrontendCommandEncoder;
 import combatant.client.mixininterface.IVulkanCommandEncoderAccess;
@@ -77,7 +77,7 @@ final class RhiNativeTextureCopy {
                 encoder.copyTextureToTexture(source, destination, mip, 0, 0, region.x(), region.y(),
                         region.width(), region.height());
             }
-        } else if (source instanceof GlTexture glSource && destination instanceof GlTexture glDestination) {
+        } else if (source instanceof IGlTextureAccess glSource && destination instanceof IGlTextureAccess glDestination) {
             copyGl(glSource, glDestination, sourceBase, plan);
         } else if (source instanceof VulkanGpuTexture vkSource && destination instanceof VulkanGpuTexture vkDestination
                 && encoder.backend() instanceof IVulkanCommandEncoderAccess access && !access.combatant$renderPassActive()) {
@@ -91,14 +91,14 @@ final class RhiNativeTextureCopy {
      * Uses copy-image where available, otherwise a same-format framebuffer blit.
      * A driver error does not trigger a retry with a different path.
      */
-    private static void copyGl(GlTexture source, GlTexture destination, int sourceBase, RhiTextureCopyPlan plan) {
+    private static void copyGl(IGlTextureAccess source, IGlTextureAccess destination, int sourceBase, RhiTextureCopyPlan plan) {
         checkGlError("before cross-mip copy");
         var caps = GL.getCapabilities();
         if (glPath(caps.OpenGL43, caps.GL_ARB_copy_image, caps.glCopyImageSubData) == GlPath.COPY_IMAGE) {
             for (int mip = 0; mip < plan.mipLevels(); mip++) {
                 var r = plan.levels().get(mip);
-                GL43C.glCopyImageSubData(source.glId(), GL11C.GL_TEXTURE_2D, sourceBase + mip, r.x(), r.y(), 0,
-                        destination.glId(), GL11C.GL_TEXTURE_2D, mip, 0, 0, 0, r.width(), r.height(), 1);
+                GL43C.glCopyImageSubData(source.combatant$glTextureId(), GL11C.GL_TEXTURE_2D, sourceBase + mip, r.x(), r.y(), 0,
+                        destination.combatant$glTextureId(), GL11C.GL_TEXTURE_2D, mip, 0, 0, 0, r.width(), r.height(), 1);
             }
         } else {
             DebugLog.warnOnce("rhi.resident.copy-image.fbo",
@@ -114,7 +114,7 @@ final class RhiNativeTextureCopy {
      * normal native calls. No callback may interleave; this is not a general GL state scope.
      * If cleanup itself throws, subsequent cleanup operations are not guaranteed to execute.
      */
-    private static void copyGlFramebuffer(GlTexture source, GlTexture destination,
+    private static void copyGlFramebuffer(IGlTextureAccess source, IGlTextureAccess destination,
                                           int sourceBase, RhiTextureCopyPlan plan) {
         int oldRead = GL11C.glGetInteger(GL30C.GL_READ_FRAMEBUFFER_BINDING);
         int oldDraw = GL11C.glGetInteger(GL30C.GL_DRAW_FRAMEBUFFER_BINDING);
@@ -136,9 +136,9 @@ final class RhiNativeTextureCopy {
             for (int mip = 0; mip < plan.mipLevels(); mip++) {
                 var r = plan.levels().get(mip);
                 GL30C.glFramebufferTexture2D(GL30C.GL_READ_FRAMEBUFFER, GL30C.GL_COLOR_ATTACHMENT0,
-                        GL11C.GL_TEXTURE_2D, source.glId(), sourceBase + mip);
+                        GL11C.GL_TEXTURE_2D, source.combatant$glTextureId(), sourceBase + mip);
                 GL30C.glFramebufferTexture2D(GL30C.GL_DRAW_FRAMEBUFFER, GL30C.GL_COLOR_ATTACHMENT0,
-                        GL11C.GL_TEXTURE_2D, destination.glId(), mip);
+                        GL11C.GL_TEXTURE_2D, destination.combatant$glTextureId(), mip);
                 if (GL30C.glCheckFramebufferStatus(GL30C.GL_READ_FRAMEBUFFER) != GL30C.GL_FRAMEBUFFER_COMPLETE
                         || GL30C.glCheckFramebufferStatus(GL30C.GL_DRAW_FRAMEBUFFER) != GL30C.GL_FRAMEBUFFER_COMPLETE)
                     throw new IllegalStateException("Incomplete cross-mip copy framebuffer at level " + mip);

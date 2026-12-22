@@ -11,7 +11,6 @@ import com.mojang.blaze3d.ProjectionType;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.systems.ScissorState;
 import com.mojang.blaze3d.vertex.PoseStack;
 import combatant.client.features.gui.preview.VisualPreviewRuntime;
 import combatant.client.features.gui.preview.VisualPreviewSceneContext;
@@ -200,7 +199,6 @@ public enum VisualPreviewHandRenderer {
             Matrix4f modelView,
             GpuBufferSlice shaderLights,
             GpuBufferSlice shaderFog,
-            ScissorState scissor,
             boolean rendering3D
     ) {
         static PreviewRenderState capture() {
@@ -210,7 +208,6 @@ public enum VisualPreviewHandRenderer {
                     RenderSystem.getModelViewMatrixCopy(),
                     RenderSystem.getShaderLights(),
                     RenderSystem.getShaderFog(),
-                    new ScissorState(RenderSystem.getScissorStateForRenderTypeDraws()),
                     RenderState.rendering3D
             );
         }
@@ -222,7 +219,6 @@ public enum VisualPreviewHandRenderer {
             }
             RenderSystem.setShaderLights(shaderLights);
             RenderSystem.setShaderFog(shaderFog);
-            RenderSystem.getScissorStateForRenderTypeDraws().setFrom(scissor);
             RenderState.rendering3D = rendering3D;
         }
     }

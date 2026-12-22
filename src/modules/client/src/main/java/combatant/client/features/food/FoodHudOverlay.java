@@ -13,7 +13,7 @@ package combatant.client.features.food;
 import combatant.client.config.subsystem.FoodConfig;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.effect.MobEffects;
@@ -245,7 +245,7 @@ public final class FoodHudOverlay {
             } else if (effectiveSaturationOfBar > 0.25f) {
                 u = iconSize;
             }
-            context.blit(RenderPipelines.GUI_TEXTURED, FoodTextures.MOD_ICONS, x, y, u, v,
+            context.blit(GuiPipeline.TEXTURED, FoodTextures.MOD_ICONS, x, y, u, v,
                     iconSize, iconSize, 256, 256, alphaColor);
         }
     }
@@ -266,11 +266,11 @@ public final class FoodHudOverlay {
             int y = top + offset.y;
             Identifier backgroundSprite = FoodTextures.getFoodTexture(useRottenTextures, FoodTextures.FoodType.EMPTY);
             int backgroundColor = FoodTextures.argbFromRGBA(1.0f, 1.0f, 1.0f, alpha * 0.25f);
-            context.blitSprite(RenderPipelines.GUI_TEXTURED, backgroundSprite, x, y, iconSize, iconSize, backgroundColor);
+            context.blitSprite(GuiPipeline.TEXTURED, backgroundSprite, x, y, iconSize, iconSize, backgroundColor);
             boolean isHalf = i * 2 + 1 == modifiedFood;
             Identifier iconSprite = FoodTextures.getFoodTexture(useRottenTextures,
                     isHalf ? FoodTextures.FoodType.HALF : FoodTextures.FoodType.FULL);
-            context.blitSprite(RenderPipelines.GUI_TEXTURED, iconSprite, x, y, iconSize, iconSize, alphaColor);
+            context.blitSprite(GuiPipeline.TEXTURED, iconSprite, x, y, iconSize, iconSize, alphaColor);
         }
     }
 
@@ -290,11 +290,11 @@ public final class FoodHudOverlay {
             int y = top + offset.y;
             Identifier backgroundSprite = FoodTextures.getHeartTexture(hardcore, FoodTextures.HeartType.CONTAINER);
             int backgroundColor = FoodTextures.argbFromRGBA(1.0f, 1.0f, 1.0f, alpha * 0.25f);
-            context.blitSprite(RenderPipelines.GUI_TEXTURED, backgroundSprite, x, y, iconSize, iconSize, backgroundColor);
+            context.blitSprite(GuiPipeline.TEXTURED, backgroundSprite, x, y, iconSize, iconSize, backgroundColor);
             boolean isHalf = i * 2 + 1 == fixedModifiedHealth;
             Identifier iconSprite = FoodTextures.getHeartTexture(hardcore,
                     isHalf ? FoodTextures.HeartType.HALF : FoodTextures.HeartType.FULL);
-            context.blitSprite(RenderPipelines.GUI_TEXTURED, iconSprite, x, y, iconSize, iconSize, alphaColor);
+            context.blitSprite(GuiPipeline.TEXTURED, iconSprite, x, y, iconSize, iconSize, alphaColor);
         }
     }
 
@@ -309,7 +309,7 @@ public final class FoodHudOverlay {
         if (width <= 0) return;
         int height = 9;
         int color = FoodTextures.argbFromRGBA(1.0f, 1.0f, 1.0f, 0.75f);
-        context.blit(RenderPipelines.GUI_TEXTURED, FoodTextures.MOD_ICONS, right - width, top,
+        context.blit(GuiPipeline.TEXTURED, FoodTextures.MOD_ICONS, right - width, top,
                 81 - width, 18.0f, width, height, 256, 256, color);
     }
 

@@ -106,7 +106,7 @@ public final class SmartAngleSmooth extends AngleSmooth {
         Rotation baseRotation = virtualRotation != null ? virtualRotation : currentRotation;
         float angle = baseRotation.angleTo(targetRotation);
         float finishThreshold = resetting
-                ? Mth.clamp(snapThreshold.get() * 0.28f, 0.12f, 0.45f)
+                ? Math.clamp(snapThreshold.get() * 0.28f, 0.12f, 0.45f)
                 : Math.max(0.05f, snapThreshold.get());
         if (angle <= finishThreshold) {
             virtualRotation = targetRotation;
@@ -119,7 +119,7 @@ public final class SmartAngleSmooth extends AngleSmooth {
         float distanceScale = 1.0f;
         if (!resetting && rotationTarget != null) {
             double distance = rotationTarget.distanceToPlayer();
-            distanceScale = Mth.clamp((float) (0.80 + distance * 0.15), 0.80f, 1.55f);
+            distanceScale = Math.clamp((float) (0.80 + distance * 0.15), 0.80f, 1.55f);
         }
 
         float motionScale = resetting ? computeResetScale(angle) : computeDecelerateScale(angle);
@@ -129,9 +129,9 @@ public final class SmartAngleSmooth extends AngleSmooth {
                 pitchFactor * distanceScale * motionScale
         );
 
-        float jitterScale = Mth.clamp(angle / 30.0f, 0.0f, 1.0f);
+        float jitterScale = Math.clamp(angle / 30.0f, 0.0f, 1.0f);
         if (resetting) {
-            jitterScale *= Mth.clamp(angle / 18.0f, 0.0f, 0.35f);
+            jitterScale *= Math.clamp(angle / 18.0f, 0.0f, 0.35f);
             resetTicks++;
         }
         if (jitterScale > 0.0f) {
@@ -142,7 +142,7 @@ public final class SmartAngleSmooth extends AngleSmooth {
             float pitchOffset = (float) Math.cos(phase * 1.11f + seed) * jitterPitch.get() * jitterScale;
             Rotation output = new Rotation(
                     stepped.yaw() + yawOffset,
-                    Mth.clamp(stepped.pitch() + pitchOffset, -90.0f, 90.0f),
+                    Math.clamp(stepped.pitch() + pitchOffset, -90.0f, 90.0f),
                     false
             );
             virtualRotation = output;
@@ -169,9 +169,9 @@ public final class SmartAngleSmooth extends AngleSmooth {
     }
 
     private float computeResetScale(float angle) {
-        float ramp = Mth.clamp((resetTicks + 1.0f) / 4.0f, 0.0f, 1.0f);
+        float ramp = Math.clamp((resetTicks + 1.0f) / 4.0f, 0.0f, 1.0f);
         float accel = 0.38f + 0.62f * smoothStep(ramp);
-        return Mth.clamp(computeDecelerateScale(angle) * accel, 0.08f, 1.0f);
+        return Math.clamp(computeDecelerateScale(angle) * accel, 0.08f, 1.0f);
     }
 
     private float computeDecelerateScale(float angle) {
@@ -180,8 +180,8 @@ public final class SmartAngleSmooth extends AngleSmooth {
         }
 
         float start = Math.max(0.05f, decelerateAngle.get());
-        float min = Mth.clamp(decelerateMinFactor.get(), 0.05f, 1.0f);
-        float t = Mth.clamp(angle / start, 0.0f, 1.0f);
+        float min = Math.clamp(decelerateMinFactor.get(), 0.05f, 1.0f);
+        float t = Math.clamp(angle / start, 0.0f, 1.0f);
         float smooth = smoothStep(t);
         return min + (1.0f - min) * smooth;
     }

@@ -71,7 +71,7 @@ public final class WorldOrbitGravity implements PostProcessPass {
                 center,
                 horizonRadius,
                 lensRadius,
-                Mth.clamp(strength, 0.0f, 1.5f),
+                Math.clamp(strength, 0.0f, 1.5f),
                 phase,
                 tintArgb,
                 depthTest
@@ -113,7 +113,7 @@ public final class WorldOrbitGravity implements PostProcessPass {
         boolean zeroToOneDepth = execution.rhi().capabilities().zeroToOneDepth();
 
         int tint = request.tintArgb();
-        int phaseByte = Mth.clamp(Math.round(Mth.frac(request.phase()) * 255.0f), 0, 255);
+        int phaseByte = Math.clamp(Math.round(Mth.frac(request.phase()) * 255.0f), 0, 255);
         int packed = (phaseByte << 24) | (tint & 0x00FFFFFF);
         JumpShockwaveUniforms.update(
                 inverseViewProjection,

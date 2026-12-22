@@ -65,7 +65,6 @@ import combatant.client.render.engine.uniform.impl.ShaderEspGradientUniforms;
 import combatant.client.render.engine.uniform.impl.ShaderEspSmokeUniforms;
 import combatant.client.render.helpers.MatteHudStyle;
 import combatant.client.render.helpers.ScreenSpaceOverlay2D;
-import combatant.client.render.iris.IrisCombatantFrameHooks;
 import combatant.client.util.player.PlayerHealthResolver;
 import combatant.client.util.text.FastFormat;
 import java.util.*;
@@ -1035,9 +1034,6 @@ public class ESP extends Module implements WorldRenderContributions.Contributor,
     }
 
     private FeatureRenderDispatcher getShaderEspRenderDispatcher() {
-        if (IrisCombatantFrameHooks.isRenderingAfterIrisFinalization()) {
-            return getStandaloneShaderEspRenderDispatcher();
-        }
         if (mc != null && mc.levelRenderer instanceof LevelRendererAccessor accessor) {
             FeatureRenderDispatcher dispatcher = accessor.combatant$getEntityRenderDispatcher();
             if (dispatcher != null) {

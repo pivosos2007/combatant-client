@@ -18,7 +18,6 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.gen.Invoker;
 import org.spongepowered.asm.mixin.gen.Accessor;
 import combatant.client.mixininterface.IVulkanCommandEncoderAccess;
-import org.lwjgl.vulkan.VkRenderingInfo;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -65,28 +64,6 @@ public abstract class VulkanCommandEncoderMixin implements IVulkanCommandEncoder
         VulkanMsaaResolveBridge.beginRenderPass();
         VulkanRenderStateBridge.beginRenderPass(descriptor);
     }
-
-
-    @Inject(
-            method = "createRenderPass",
-            at = @At(value = "INVOKE", target = "Lorg/lwjgl/vulkan/KHRDynamicRendering;vkCmdBeginRenderingKHR(Lorg/lwjgl/vulkan/VkCommandBuffer;Lorg/lwjgl/vulkan/VkRenderingInfo;)V", shift = At.Shift.BEFORE)
-    )
-    private void combatant$configureAttachments(RenderPassDescriptor descriptor,
-                                                CallbackInfoReturnable<RenderPassBackend> cir,
-                                                @Local VkRenderingInfo renderingInfo) {
-        try {
-            VulkanMsaaResolveBridge.configure(descriptor, renderingInfo);
-        } catch (Throwable t) {
-            boolean snapshotResolve = VulkanMsaaResolveBridge.snapshotActive();
-            VulkanMsaaResolveBridge.abortRenderPass();
-            if (!snapshotResolve) {
-                VulkanRenderStateBridge.disableMsaaAfterFailure("dynamic rendering resolve configuration", t);
-            }
-            throw t instanceof RuntimeException runtime ? runtime
-                    : new IllegalStateException("Failed to configure Vulkan MSAA resolve", t);
-        }
-    }
-
 
     @Inject(method = "submitRenderPass", at = @At("TAIL"))
     private void combatant$endVulkanRenderPassState(CallbackInfo ci) {

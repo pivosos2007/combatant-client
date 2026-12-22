@@ -205,7 +205,7 @@ public final class StorageESP extends ShaderBoxModule implements combatant.clien
                 }
             } else if (kind == Kind.SHULKER && be instanceof ShulkerBoxBlockEntity shulker) {
                 DyeColor color = shulker.getColor();
-                if (color != null) dye = 0xFF000000 | color.getTextureDiffuseColor();
+                if (color != null) dye = 0xFF000000 | combatant.client.util.color.DyeColorRgb.rgb(color);
             }
             if (out == null) out = new ArrayList<>();
             out.add(new Found(pos.asLong(), partner, kind, box, dye));

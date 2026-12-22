@@ -26,7 +26,6 @@ public record AddonSnapshot(
         int commands,
         int clickGuiSections,
         int moduleExtensions,
-        int irisPatchManifests,
         List<AddonIssue> issues
 ) {
 }

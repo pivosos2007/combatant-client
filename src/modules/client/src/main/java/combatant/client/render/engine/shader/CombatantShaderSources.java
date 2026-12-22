@@ -49,7 +49,7 @@ public enum CombatantShaderSources {
 
     public static boolean isShaderSourceOrInclude(Identifier id) {
         String path = id.getPath();
-        return ShaderType.byLocation(id) != null
+        return vanillaTypeByLocation(id) != null
                 || path.endsWith(".glsl")
                 || path.endsWith(VERT_EXTENSION)
                 || path.endsWith(FRAG_EXTENSION)
@@ -59,8 +59,16 @@ public enum CombatantShaderSources {
                 || path.endsWith(GEOMETRY_EXTENSION);
     }
 
+    private static ShaderType vanillaTypeByLocation(Identifier id) {
+        if (id == null) return null;
+        for (ShaderType type : ShaderType.values()) {
+            if (id.getPath().endsWith(type.getExtension())) return type;
+        }
+        return null;
+    }
+
     public static ShaderType typeByLocation(Identifier id) {
-        ShaderType vanilla = ShaderType.byLocation(id);
+        ShaderType vanilla = vanillaTypeByLocation(id);
         if (vanilla != null) return vanilla;
 
         String path = id.getPath();

@@ -7,7 +7,7 @@
 
 package combatant.client.render.engine.rhi.backend.vulkan.state;
 
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import combatant.client.render.engine.rhi.msaa.MsaaControl;
 import combatant.client.render.engine.rhi.state.PipelineStateBackend;
 

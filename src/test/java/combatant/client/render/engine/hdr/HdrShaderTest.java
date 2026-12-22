@@ -6,7 +6,9 @@
  */
 package combatant.client.render.engine.hdr;
 
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.pipeline.RenderPassLayout;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -16,7 +18,10 @@ import java.util.List;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.RenderPassLayouts;
+import net.minecraft.client.renderer.oit.OitStage;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
+import net.minecraft.client.renderer.pipeline.variant.ItemRenderPipelineVariant;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -55,9 +60,12 @@ final class HdrShaderTest {
                 for (String name : shaders) {
                     String source = expand("assets/minecraft/shaders/core/" + name + ".fsh", new HashSet<>());
                     String defines = name.equals("rendertype_end_portal")
-                            ? RenderPipelines.END_PORTAL.getShaderDefines().asSourceDirectives() : "";
+                            ? RenderPipelines.endPortal(new RenderPipelines.EndPortalParameters(false, false))
+                                    .getShaderDefines().asSourceDirectives()
+                            : "";
                     compile(compiler, options, name, HdrShaderSources.linearize(source, functions), defines);
-                    if (source.contains("sampleColorForAccumulation")) {
+                    // 26.4.1 OIT shaders use Vulkan-only subpassInput declarations and input_attachment_index.
+                    if (vulkan && source.contains("sampleColorForAccumulation")) {
                         compile(compiler, options, name + " OIT", HdrShaderSources.linearize(source, functions),
                                 oitDefines);
                         compile(compiler, options, name + " additive OIT", HdrShaderSources.linearize(source, functions),
@@ -68,12 +76,10 @@ final class HdrShaderTest {
                         "assets/combatant/shaders/core/entity_dither.fsh", "assets/combatant/shaders/sodium/block_layer_opaque.fsh", "assets/combatant/shaders/common/geometry/pos_color.frag")) {
                     String source = HdrShaderSources.linearize(expand(path, new HashSet<>()), functions);
                     compile(compiler, options, path, source, "#define USE_FOG\n");
-                    if (path.contains("combatant/shaders/sodium")) compile(compiler, options, path + " MRT", source,
-                            "#define USE_FOG\n#define COMBATANT_DEFERRED_GBUFFER\n");
-                    if (!path.endsWith("common/geometry/pos_color.frag")) compile(compiler, options, path + " OIT", source,
+                    if (vulkan && !path.endsWith("common/geometry/pos_color.frag")) compile(compiler, options, path + " OIT", source,
                             "#define USE_FOG\n" + oitDefines);
                 }
-                compileItemPermutations(compiler, options, functions);
+                compileItemPermutations(compiler, options, functions, vulkan);
                 compileWorldMaterials(compiler, options, functions);
                 for (String name : List.of("postprocess/copy/scene_present.frag", "world/environment/dream_sky_present.frag",
                         "world/environment/dream_cloud_composite.frag", "world/environment/dream_cloud_composite_hdr.frag", "world/environment/reimagined_skybox.frag")) {
@@ -135,24 +141,32 @@ final class HdrShaderTest {
         }
     }
 
-    private static void compileItemPermutations(long compiler, long options, String functions) throws Exception {
-        List<RenderPipeline> pipelines = new ArrayList<>(List.of(RenderPipelines.ITEM_CUTOUT,
-                RenderPipelines.ITEM_CUTOUT_GLINT, RenderPipelines.ITEM_CUTOUT_GLINT_SPECIAL,
-                RenderPipelines.ITEM_TRANSLUCENT, RenderPipelines.ITEM_TRANSLUCENT_GLINT,
-                RenderPipelines.ITEM_TRANSLUCENT_GLINT_SPECIAL));
-        for (var set : List.of(RenderPipelines.OIT_ITEM, RenderPipelines.OIT_ITEM_GLINT,
-                RenderPipelines.OIT_ITEM_GLINT_SPECIAL)) {
-            pipelines.add(set.depthBoundsPipeline());
-            pipelines.add(set.transmittancePipeline());
-            pipelines.add(set.accumulatePipeline());
+    private static void compileItemPermutations(long compiler, long options, String functions, boolean vulkan)
+            throws Exception {
+        List<ItemEntry> entries = new ArrayList<>();
+        for (var variant : List.of(ItemRenderPipelineVariant.CUTOUT,
+                ItemRenderPipelineVariant.CUTOUT_GLINT, ItemRenderPipelineVariant.CUTOUT_GLINT_SPECIAL,
+                ItemRenderPipelineVariant.TRANSLUCENT, ItemRenderPipelineVariant.TRANSLUCENT_GLINT,
+                ItemRenderPipelineVariant.TRANSLUCENT_GLINT_SPECIAL)) {
+            entries.add(new ItemEntry(item(variant, null), List.of(SceneColor.FORMAT), false));
+        }
+        if (vulkan) {
+            for (var variant : List.of(ItemRenderPipelineVariant.TRANSLUCENT,
+                    ItemRenderPipelineVariant.TRANSLUCENT_GLINT,
+                    ItemRenderPipelineVariant.TRANSLUCENT_GLINT_SPECIAL)) {
+                entries.add(new ItemEntry(item(variant, OitStage.DEPTH_BOUNDS),
+                        oitFormats(OitStage.DEPTH_BOUNDS), true));
+                entries.add(new ItemEntry(item(variant, OitStage.TRANSMITTANCE),
+                        oitFormats(OitStage.TRANSMITTANCE), true));
+                entries.add(new ItemEntry(item(variant, OitStage.ACCUMULATE),
+                        List.of(SceneColor.FORMAT), true));
+            }
         }
         String vertex = expand("assets/minecraft/shaders/core/item.vsh", new HashSet<>());
         String fragment = expand("assets/minecraft/shaders/core/item.fsh", new HashSet<>());
-        for (var pipeline : pipelines) {
-            boolean oit = pipeline.getShaderDefines().flags().contains("OIT");
-            var formats = oit ? pipeline.getColorTargetStates().stream().map(state -> state.format()).toList()
-                    : List.of(SceneColor.FORMAT);
-            var variant = HdrPipelineVariants.variantFor(pipeline, formats, !oit);
+        for (ItemEntry entry : entries) {
+            var pipeline = entry.pipeline();
+            var variant = HdrPipelineVariants.variantFor(pipeline, entry.formats(), !entry.oit());
             String defines = variant.getShaderDefines().asSourceDirectives();
             String converted = variant.getShaderDefines().flags().contains(HdrPipelineVariants.LEGACY_COLOR)
                     ? HdrShaderSources.linearize(fragment, functions) : fragment;
@@ -161,6 +175,22 @@ final class HdrShaderTest {
         }
     }
 
+    private static RenderPipeline item(ItemRenderPipelineVariant variant, OitStage stage) {
+        return RenderPipelines.item(new RenderPipelines.ItemParameters(variant, stage));
+    }
+
+    private static List<GpuFormat> oitFormats(OitStage stage) {
+        RenderPassLayout layout = RenderPassLayouts.OIT;
+        RenderPassLayout.Subpass subpass = stage.subpass();
+        List<GpuFormat> formats = new ArrayList<>();
+        for (int slot = 0; slot < subpass.colorAttachments().size(); slot++) {
+            int physical = subpass.colorAttachments().getByte(slot);
+            formats.add(physical < 0 ? null : layout.attachmentFormats().get(physical));
+        }
+        return formats;
+    }
+
+    private record ItemEntry(RenderPipeline pipeline, List<GpuFormat> formats, boolean oit) {}
     private static void compile(long compiler, long options, String name, String source, String defines) {
         source = source.replaceFirst("#version [^\\n]+", "#version 460 core\n" + defines);
         long result = shaderc_compile_into_spv(compiler, source,

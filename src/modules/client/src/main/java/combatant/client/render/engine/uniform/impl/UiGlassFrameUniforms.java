@@ -58,9 +58,9 @@ public enum UiGlassFrameUniforms {
         // Keep state in normalized window coordinates: one frame can contain
         // differently scaled logical UI views without jumping the fluid state.
         float nextRawX = mc != null && mc.mouseHandler != null
-                ? (float) mc.mouseHandler.xpos() / windowW : rawX;
+                ? (float) combatant.client.input.MousePosition.xpos(mc) / windowW : rawX;
         float nextRawY = mc != null && mc.mouseHandler != null
-                ? (float) mc.mouseHandler.ypos() / windowH : rawY;
+                ? (float) combatant.client.input.MousePosition.ypos(mc) / windowH : rawY;
         boolean pressed = mc != null && mc.getWindow() != null
                 && combatant.client.input.CombatantInput.state().isPressed(
                 combatant.client.input.InputDevice.MOUSE, combatant.client.input.InputKeys.MOUSE_LEFT);

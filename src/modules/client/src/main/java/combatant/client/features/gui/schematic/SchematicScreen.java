@@ -49,11 +49,13 @@ public final class SchematicScreen extends Screen {
     }
 
     @Override
-    public void extractBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+    public void extractBackground(GuiGraphicsExtractor context) {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor context, int mx, int my, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor context) {
+        int mx = context.mouseX();
+        int my = context.mouseY();
         panel.renderStandalone(context, mx, my);
     }
 

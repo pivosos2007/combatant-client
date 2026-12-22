@@ -7,7 +7,7 @@
 
 package combatant.client.render.engine.rhi.backend.gl.state;
 
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import combatant.client.mixininterface.IRenderPipeline;
 import combatant.client.render.engine.rhi.backend.gl.GlNativeStateTracker;
 import combatant.client.render.engine.rhi.msaa.MsaaControl;

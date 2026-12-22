@@ -92,8 +92,8 @@ public enum SvgMsdfRegistry {
         if (options.colorMode() == SvgColorMode.GRADIENT_LINEAR) {
             int[] colors = gradientColors(width, height, options);
             context.submit(UiTexturedQuadComponent.msdf(
-                    entry.texture.getTextureView(),
-                    entry.texture.getSampler(),
+                    entry.texture.textureView(),
+                    entry.texture.sampler(),
                     x,
                     y,
                     width,
@@ -108,8 +108,8 @@ public enum SvgMsdfRegistry {
             ));
         } else {
             context.submit(UiTexturedQuadComponent.msdf(
-                    entry.texture.getTextureView(),
-                    entry.texture.getSampler(),
+                    entry.texture.textureView(),
+                    entry.texture.sampler(),
                     x,
                     y,
                     width,

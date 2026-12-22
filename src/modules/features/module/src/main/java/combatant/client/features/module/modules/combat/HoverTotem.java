@@ -75,7 +75,9 @@ public final class HoverTotem extends Module {
             return;
         }
 
-        Slot slot = ((AbstractContainerScreenAccessor) screen).combatant$getHoveredSlot();
+        net.minecraft.client.gui.components.inventory.SlotWidget hoveredWidget =
+                ((AbstractContainerScreenAccessor) screen).combatant$getHoveredSlotWidget();
+        Slot slot = hoveredWidget == null ? null : hoveredWidget.slot();
         if (slot == null || slot.index != hoveredIndex || screen.getMenu().containerId != containerId) {
             hoveredIndex = slot != null ? slot.index : -1;
             containerId = screen.getMenu().containerId;

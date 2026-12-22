@@ -23,7 +23,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.movement.NoPush;
 
-import static net.minecraft.world.level.material.FlowingFluid.FALLING;
 
 @Mixin(FlowingFluid.class)
 public abstract class FlowingFluidMixin {
@@ -40,7 +39,7 @@ public abstract class FlowingFluidMixin {
         double e = 0.0;
         BlockPos.MutableBlockPos mutable = new BlockPos.MutableBlockPos();
         Vec3 vec3d = new Vec3(d, 0.0, e);
-        if (state.getValue(FALLING)) {
+        if (state.isFalling()) {
             for (Direction direction2 : Direction.Plane.HORIZONTAL) {
                 mutable.setWithOffset(pos, direction2);
                 if (!this.isSolidFace(world, mutable, direction2) && !this.isSolidFace(world, mutable.above(), direction2)) {

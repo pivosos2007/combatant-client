@@ -94,7 +94,7 @@ public final class RenderResourceManager implements AutoCloseable {
     /**
      * Acquires a persistent intermediate target in an explicit color format. An extent change
      * replaces the allocation and retires the old target. This does not replace Minecraft's
-     * or Iris' externally owned scene attachments.
+     * or externally owned scene attachments.
      *
      * @param name logical target name
      * @param width width in pixels, clamped to at least one

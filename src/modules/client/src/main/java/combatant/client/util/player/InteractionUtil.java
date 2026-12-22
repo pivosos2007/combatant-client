@@ -37,7 +37,7 @@ public enum InteractionUtil {
         double dist = Mth.sqrt((float) (difX * difX + difZ * difZ));
 
         float yaw = (float) Mth.wrapDegrees(Math.toDegrees(Math.atan2(difZ, difX)) - 90.0);
-        float pitch = (float) Mth.clamp(Mth.wrapDegrees(Math.toDegrees(Math.atan2(difY, dist))), -90f, 90f);
+        float pitch = (float) Math.clamp(Mth.wrapDegrees(Math.toDegrees(Math.atan2(difY, dist))), -90f, 90f);
 
         return new float[]{yaw, pitch};
     }

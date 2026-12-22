@@ -140,7 +140,6 @@ public final class WorldEnvironmentQueries {
         if (!WorldCollisionQueries.validMovement(volume, Vec3.ZERO)) {
             return WorldFluidSnapshot.Capture.unavailable(UnknownReason.INVALID_GEOMETRY, 0);
         }
-        if (level.isDebug()) return WorldFluidSnapshot.Capture.failed(CaptureStatus.UNSUPPORTED_CONTEXT, 0);
         var halo = volume.inflate(1.0);
         if (!ClientWorldView.validRegion(halo)) {
             return WorldFluidSnapshot.Capture.unavailable(UnknownReason.INVALID_GEOMETRY, 0);
@@ -196,7 +195,7 @@ public final class WorldEnvironmentQueries {
     /** Current observed fluid facts; also validate the consumer's task generation at commit. */
     public boolean fluidObservationCurrent(WorldFluidSnapshot snapshot) {
         view.requireActive();
-        return snapshot != null && !level.isDebug() && view.isObservationCurrent(snapshot.observation())
+        return snapshot != null && view.isObservationCurrent(snapshot.observation())
                 && view.blocks().dependenciesCurrent(snapshot.dependencies());
     }
 
@@ -311,7 +310,7 @@ public final class WorldEnvironmentQueries {
         var current = WorldCollisionQueries.FluidKind.EMPTY;
         double surface = Double.NaN;
         Top surfaceStatus = Top.OBSERVED;
-        boolean cacheable = !level.isDebug();
+        boolean cacheable = true;
         int previousSectionY = Integer.MIN_VALUE;
         for (int y = y1; y >= y0; --y) {
             int sectionY = y >> 4;

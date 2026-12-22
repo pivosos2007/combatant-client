@@ -37,7 +37,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureHandle;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.AABB;
@@ -171,7 +171,7 @@ public final class WorldPostProcessMasks implements PostProcessPass {
                                       float opacity,
                                       boolean depthTest) {
         if (texture == null || p0 == null || p1 == null || p2 == null || p3 == null) return;
-        float a = Mth.clamp(opacity, 0.0f, 1.0f);
+        float a = Math.clamp(opacity, 0.0f, 1.0f);
         if (a <= MIN_ALPHA) return;
 
         AABB bounds = bounds(p0, p1, p2, p3).inflate(0.035);
@@ -186,9 +186,9 @@ public final class WorldPostProcessMasks implements PostProcessPass {
         pending.add(new DistortionQuad(
                 texture,
                 p0, p1, p2, p3,
-                Mth.clamp(strength, 0.0f, 1.0f),
-                Mth.clamp(swirl, -1.0f, 1.0f),
-                Mth.clamp(reflection, 0.0f, 1.0f),
+                Math.clamp(strength, 0.0f, 1.0f),
+                Math.clamp(swirl, -1.0f, 1.0f),
+                Math.clamp(reflection, 0.0f, 1.0f),
                 a,
                 depthTest
         ));
@@ -205,7 +205,7 @@ public final class WorldPostProcessMasks implements PostProcessPass {
                                             float warp,
                                             boolean depthTest) {
         if (center == null || radius <= 0.0f) return;
-        float a = Mth.clamp(opacity, 0.0f, 1.0f);
+        float a = Math.clamp(opacity, 0.0f, 1.0f);
         if (a <= MIN_ALPHA) return;
 
         double extent = Math.max(0.05, radius);
@@ -223,12 +223,12 @@ public final class WorldPostProcessMasks implements PostProcessPass {
         }
         pendingSpheres.add(new DistortionSphere(
                 center, radius, phaseRadians,
-                Mth.clamp(strength, 0.0f, 1.0f),
-                Mth.clamp(swirl, -1.0f, 1.0f),
+                Math.clamp(strength, 0.0f, 1.0f),
+                Math.clamp(swirl, -1.0f, 1.0f),
                 a,
-                Mth.clamp(cavityWeight, 0.0f, 1.0f),
-                Mth.clamp(rimWeight, 0.0f, 1.0f),
-                Mth.clamp(warp, 0.0f, 1.0f),
+                Math.clamp(cavityWeight, 0.0f, 1.0f),
+                Math.clamp(rimWeight, 0.0f, 1.0f),
+                Math.clamp(warp, 0.0f, 1.0f),
                 depthTest
         ));
     }
@@ -355,8 +355,8 @@ public final class WorldPostProcessMasks implements PostProcessPass {
 
             for (Map.Entry<QuadBatchKey, List<DistortionQuad>> entry : byTexture.entrySet()) {
                 QuadBatchKey key = entry.getKey();
-                AbstractTexture texture = mc.getTextureManager().getTexture(key.texture());
-                if (texture == null || texture.getTextureView() == null || texture.getSampler() == null) continue;
+                TextureHandle texture = mc.getTextureManager().getTexture(key.texture());
+                if (texture == null || texture.textureView() == null || texture.sampler() == null) continue;
 
                 var pipeline = reflection
                         ? key.depthTest()
@@ -382,7 +382,7 @@ public final class WorldPostProcessMasks implements PostProcessPass {
                             .clearColor(first ? NEUTRAL_CLEAR_ARGB : null)
                             .pipeline(pipeline)
                             .mesh(mesh)
-                            .sampler("u_Texture", texture.getTextureView(), texture.getSampler());
+                            .sampler("u_Texture", texture.textureView(), texture.sampler());
                     if (key.depthTest() && sampleDepth) {
                         renderer.sampler("u_Depth", depth, depthSampler);
                     }
@@ -441,10 +441,10 @@ public final class WorldPostProcessMasks implements PostProcessPass {
     }
 
     private static void addQuad(MeshBuilder mesh, DistortionQuad q, boolean reflective) {
-        int strength = Mth.clamp(Math.round(q.strength() * 255.0f), 0, 255);
-        int swirl = Mth.clamp(Math.round((q.swirl() * 0.5f + 0.5f) * 255.0f), 0, 255);
-        int reflection = reflective ? Mth.clamp(Math.round(q.reflection() * 255.0f), 0, 255) : 128;
-        int alpha = Mth.clamp(Math.round(q.opacity() * 255.0f), 0, 255);
+        int strength = Math.clamp(Math.round(q.strength() * 255.0f), 0, 255);
+        int swirl = Math.clamp(Math.round((q.swirl() * 0.5f + 0.5f) * 255.0f), 0, 255);
+        int reflection = reflective ? Math.clamp(Math.round(q.reflection() * 255.0f), 0, 255) : 128;
+        int alpha = Math.clamp(Math.round(q.opacity() * 255.0f), 0, 255);
 
         mesh.ensureQuadCapacity();
         int i0 = mesh.vec3(q.p0().x, q.p0().y, q.p0().z).vec2(0.0, 1.0).color(strength, swirl, reflection, alpha).next();
@@ -495,8 +495,8 @@ public final class WorldPostProcessMasks implements PostProcessPass {
         float nz = (float) (Math.sin(theta) * cosPhi);
         Vec3 p = sphere.center().add(nx * sphere.radius(), ny * sphere.radius(), nz * sphere.radius());
 
-        int cavity = Mth.clamp(Math.round(sphere.cavityWeight() * 255.0f), 0, 255);
-        int rim = Mth.clamp(Math.round(sphere.rimWeight() * 255.0f), 0, 255);
+        int cavity = Math.clamp(Math.round(sphere.cavityWeight() * 255.0f), 0, 255);
+        int rim = Math.clamp(Math.round(sphere.rimWeight() * 255.0f), 0, 255);
         return mesh.vec3(p.x, p.y, p.z)
                 .vec2(u, v)
                 .color(cavity, rim, 255, 255)

@@ -40,10 +40,29 @@ import combatant.client.input.InputKeys;
 import combatant.client.input.event.MouseInputEvent;
 import combatant.client.input.event.ScrollInputEvent;
 import combatant.client.input.minecraft.MinecraftInputAdapter;
+import combatant.client.mixininterface.IMouseHandlerAccess;
 import combatant.client.util.player.inventory.InventorySwap;
 
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.MouseButtonEvent;
+import combatant.client.features.gui.inventory.VanillaContainerMotion;
+import combatant.client.features.gui.inventory.VanillaContainerSlide;
 @Mixin(MouseHandler.class)
-public class MouseHandlerMixin {
+public class MouseHandlerMixin implements IMouseHandlerAccess {
+    @org.spongepowered.asm.mixin.Shadow
+    private double xpos;
+    @org.spongepowered.asm.mixin.Shadow
+    private double ypos;
+
+    @Override
+    public double combatant$xpos() {
+        return xpos;
+    }
+
+    @Override
+    public double combatant$ypos() {
+        return ypos;
+    }
 
     @WrapMethod(method = "onScroll")
     private void combatant$clientViewScroll(long window, double xOffset, double yOffset, Operation<Void> original) {
@@ -117,8 +136,8 @@ public class MouseHandlerMixin {
             int button = event.key().physicalKey();
             if (pressed && button == InputKeys.MOUSE_LEFT && ClientScreen.current() instanceof JoinMultiplayerScreen screen) {
                 double scale = Math.max(1.0, mc.getWindow().getGuiScale());
-                float mx = (float) (mc.mouseHandler.xpos() / scale);
-                float my = (float) (mc.mouseHandler.ypos() / scale);
+                float mx = (float) (combatant.client.input.MousePosition.xpos(mc) / scale);
+                float my = (float) (combatant.client.input.MousePosition.ypos(mc) / scale);
                 if (combatant$proxyButtonHit(mx, my)) {
                     ClientScreen.show(mc, new CombatantProxyManagerScreen(screen));
                     ci.cancel();
@@ -126,8 +145,8 @@ public class MouseHandlerMixin {
                 }
             }
             if (ClientScreen.current() instanceof net.minecraft.client.gui.screens.ChatScreen) {
-                double mx = mc.mouseHandler.xpos();
-                double my = mc.mouseHandler.ypos();
+                double mx = combatant.client.input.MousePosition.xpos(mc);
+                double my = combatant.client.input.MousePosition.ypos(mc);
                 if (BetterChatRenderer.onMouseButton(mx, my, button, pressed)) {
                     ci.cancel();
                     return;
@@ -213,7 +232,7 @@ public class MouseHandlerMixin {
 
             fc.camYaw += yawDelta;
             fc.camPitch += pitchDelta;
-            fc.camPitch = Mth.clamp(fc.camPitch, -90.0F, 90.0F);
+            fc.camPitch = Math.clamp(fc.camPitch, -90.0F, 90.0F);
             return;
         }
 
@@ -254,5 +273,38 @@ public class MouseHandlerMixin {
         double factor = Mth.lerp(percent, 1.0f, divisor);
         if (factor <= 0.0001) return original;
         return originalValue / factor;
+    }
+
+    @WrapOperation(method = "onButton", at = @At(value = "INVOKE", target =
+            "Lnet/minecraft/client/gui/screens/Screen;mouseClicked(Lnet/minecraft/client/input/MouseButtonEvent;Z)Z"))
+    private boolean combatant$containerClick(Screen screen, MouseButtonEvent event, boolean doubleClick,
+                                             Operation<Boolean> original) {
+        return original.call(screen, VanillaContainerSlide.localEvent(screen, event), doubleClick);
+    }
+
+    @WrapOperation(method = "onButton", at = @At(value = "INVOKE", target =
+            "Lnet/minecraft/client/gui/screens/Screen;mouseReleased(Lnet/minecraft/client/input/MouseButtonEvent;)Z"))
+    private boolean combatant$containerRelease(Screen screen, MouseButtonEvent event, Operation<Boolean> original) {
+        return original.call(screen, VanillaContainerSlide.localEvent(screen, event));
+    }
+
+    @WrapOperation(method = "onScroll", at = @At(value = "INVOKE", target =
+            "Lnet/minecraft/client/gui/screens/Screen;mouseScrolled(DDDD)Z"))
+    private boolean combatant$containerScroll(Screen screen, double x, double y, double dx, double dy,
+                                              Operation<Boolean> original) {
+        return original.call(screen, x, VanillaContainerMotion.localY(screen, y), dx, dy);
+    }
+
+    @WrapOperation(method = "handleAccumulatedMovement", at = @At(value = "INVOKE", target =
+            "Lnet/minecraft/client/gui/screens/Screen;mouseMoved(DD)V"))
+    private void combatant$containerMouseMoved(Screen screen, double x, double y, Operation<Void> original) {
+        original.call(screen, x, VanillaContainerMotion.localY(screen, y));
+    }
+
+    @WrapOperation(method = "handleAccumulatedMovement", at = @At(value = "INVOKE", target =
+            "Lnet/minecraft/client/gui/screens/Screen;mouseDragged(Lnet/minecraft/client/input/MouseButtonEvent;DD)Z"))
+    private boolean combatant$containerDrag(Screen screen, MouseButtonEvent event, double dx, double dy,
+                                            Operation<Boolean> original) {
+        return original.call(screen, VanillaContainerSlide.localEvent(screen, event), dx, dy);
     }
 }

@@ -185,7 +185,7 @@ public final class LootView extends Module implements WorldRenderContributions.C
             for (int i = count - 1; i >= 0; i--) {
                 Entry entry = visible.get(i);
                 if (!(world.getEntity(entry.id) instanceof ItemEntity item)) continue;
-                float fade = Mth.clamp((range - (float) Math.sqrt(entry.distanceSquared)) / (range * 0.2f), 0f, 1f);
+                float fade = Math.clamp((range - (float) Math.sqrt(entry.distanceSquared)) / (range * 0.2f), 0f, 1f);
                 float appear = LootSilhouette.appearance(item.tickCount + tickDelta);
                 if (fade <= 0f || appear <= 0f) continue;
                 float[] color = RarityColorUtil.INSTANCE.getRarityColor(item.getItem());

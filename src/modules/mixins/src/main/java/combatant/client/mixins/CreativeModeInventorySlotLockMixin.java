@@ -10,6 +10,7 @@ import combatant.client.util.player.inventory.InventoryComponentMap;
 import combatant.client.util.player.inventory.InventorySlotLocks;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
+import net.minecraft.client.gui.components.inventory.SlotWidget;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.Slot;
@@ -25,8 +26,9 @@ public abstract class CreativeModeInventorySlotLockMixin {
     @Shadow private Slot destroyItemSlot;
 
     @Inject(method = "slotClicked", at = @At("HEAD"), cancellable = true)
-    private void combatant$protectCreativeInventory(Slot slot, int slotId, int button,
+    private void combatant$protectCreativeInventory(SlotWidget slotWidget, int slotId, int button,
                                                     ContainerInput input, CallbackInfo ci) {
+        Slot slot = slotWidget.slot();
         Player player = Minecraft.getInstance().player;
         if (player == null) return;
         int realIndex = InventoryComponentMap.playerInventoryIndex(slot, player);

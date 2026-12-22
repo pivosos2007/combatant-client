@@ -6,7 +6,7 @@
  */
 package combatant.client.mixins;
 
-import com.mojang.renderpearl.backend.api.BackendRenderPipeline;
+import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import com.mojang.renderpearl.backend.vulkan.VulkanRenderPipeline;
 import combatant.client.render.engine.rhi.backend.vulkan.util.VulkanPipelineVariants;
@@ -22,7 +22,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class VulkanRenderPipelineMixin {
     @Inject(method = "compile", at = @At("RETURN"))
     private static void combatant$rememberOriginalCreateInfo(VulkanDevice device,
-                                                             BackendRenderPipeline.CreateInfo createInfo,
+                                                             CompiledRenderPipeline.CreateInfo createInfo,
                                                              CallbackInfoReturnable<VulkanRenderPipeline> cir) {
         VulkanPipelineVariants.registerBase(cir.getReturnValue(), createInfo);
     }

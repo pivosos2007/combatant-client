@@ -21,6 +21,8 @@ public abstract class BufferManagerDefaultBufferManagerMixin {
                                             int[] colorMipLevels,
                                             int depthAttachment,
                                             int depthMipLevel,
+                                            int stencilAttachment,
+                                            int stencilMipLevel,
                                             int bindTarget,
                                             CallbackInfo ci) {
         if (colorAttachments == null || colorAttachments.length != 1) {

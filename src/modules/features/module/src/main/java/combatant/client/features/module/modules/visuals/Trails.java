@@ -9,7 +9,7 @@ package combatant.client.features.module.modules.visuals;
 
 import combatant.client.config.SettingId;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import combatant.client.config.values.*;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.WorldChangeEvent;
@@ -911,7 +911,7 @@ public class Trails extends Module implements WorldRenderContributions.Contribut
             if (out.isEmpty() && previousSample != null && previousSample.bornTime() < cutoff) {
                 float span = sample.bornTime() - previousSample.bornTime();
                 float blend = span > 1.0e-5f
-                        ? Mth.clamp((cutoff - previousSample.bornTime()) / span, 0.0f, 1.0f)
+                        ? Math.clamp((cutoff - previousSample.bornTime()) / span, 0.0f, 1.0f)
                         : 1.0f;
                 Vec3 clippedTail = previousSample.position().lerp(p, blend);
                 if (finite(clippedTail)) {

@@ -17,7 +17,7 @@ import combatant.client.render.engine.uniform.MeshBuilder;
 import combatant.client.render.engine.ui.material.UiTexturePlacement;
 import combatant.client.render.helpers.ClipFunction;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureHandle;
 import net.minecraft.resources.Identifier;
 
 import static combatant.client.render.engine.renderer.ui.draw.impl.UiMeshGeometry.clampRoundedRadius;
@@ -123,10 +123,10 @@ public final class UiRoundedTextureEncoder {
                                Identifier textureId) {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || textureId == null) return;
-        AbstractTexture tex = mc.getTextureManager().getTexture(textureId);
+        TextureHandle tex = mc.getTextureManager().getTexture(textureId);
         if (tex == null) return;
-        GpuTextureView view = tex.getTextureView();
-        GpuSampler sampler = tex.getSampler();
+        GpuTextureView view = tex.textureView();
+        GpuSampler sampler = tex.sampler();
         if (view == null || sampler == null) return;
         roundedTexRect(x, y, w, h, radius, 0.0f, 0, 0, 1, 1, argb, view, sampler);
     }
@@ -142,10 +142,10 @@ public final class UiRoundedTextureEncoder {
                                    Identifier textureId) {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || textureId == null) return;
-        AbstractTexture tex = mc.getTextureManager().getTexture(textureId);
+        TextureHandle tex = mc.getTextureManager().getTexture(textureId);
         if (tex == null) return;
-        GpuTextureView view = tex.getTextureView();
-        GpuSampler sampler = tex.getSampler();
+        GpuTextureView view = tex.textureView();
+        GpuSampler sampler = tex.sampler();
         if (view == null || sampler == null) return;
         roundedTexMaskRect(x, y, w, h, radius, 0.0f, 0, 0, 1, 1, argb, view, sampler);
     }
@@ -162,10 +162,10 @@ public final class UiRoundedTextureEncoder {
                                            Identifier textureId) {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || textureId == null) return;
-        AbstractTexture tex = mc.getTextureManager().getTexture(textureId);
+        TextureHandle tex = mc.getTextureManager().getTexture(textureId);
         if (tex == null) return;
-        GpuTextureView view = tex.getTextureView();
-        GpuSampler sampler = tex.getSampler();
+        GpuTextureView view = tex.textureView();
+        GpuSampler sampler = tex.sampler();
         if (view == null || sampler == null) return;
         roundedTexMaskRectGradient(x, y, w, h, radius, softness, 0, 0, 1, 1,
                 startArgb, endArgb, angleDeg, view, sampler);
@@ -177,10 +177,10 @@ public final class UiRoundedTextureEncoder {
                                int argb, Identifier textureId) {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || textureId == null) return;
-        AbstractTexture tex = mc.getTextureManager().getTexture(textureId);
+        TextureHandle tex = mc.getTextureManager().getTexture(textureId);
         if (tex == null) return;
-        GpuTextureView view = tex.getTextureView();
-        GpuSampler sampler = tex.getSampler();
+        GpuTextureView view = tex.textureView();
+        GpuSampler sampler = tex.sampler();
         if (view == null || sampler == null) return;
         roundedTexRect(x, y, w, h, radius, 0.0f, texX1, texY1, texX2, texY2, argb, view, sampler);
     }
@@ -191,10 +191,10 @@ public final class UiRoundedTextureEncoder {
                                    int argb, Identifier textureId) {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || textureId == null) return;
-        AbstractTexture tex = mc.getTextureManager().getTexture(textureId);
+        TextureHandle tex = mc.getTextureManager().getTexture(textureId);
         if (tex == null) return;
-        GpuTextureView view = tex.getTextureView();
-        GpuSampler sampler = tex.getSampler();
+        GpuTextureView view = tex.textureView();
+        GpuSampler sampler = tex.sampler();
         if (view == null || sampler == null) return;
         roundedTexMaskRect(x, y, w, h, radius, 0.0f, texX1, texY1, texX2, texY2, argb, view, sampler);
     }

@@ -9,7 +9,7 @@ import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import combatant.client.features.gui.preview.VisualPreviewRuntime;
 import combatant.client.features.module.Modules;
@@ -25,22 +25,19 @@ import combatant.client.render.engine.rhi.RhiDrawCommand;
 import combatant.client.render.engine.rig.gpu.RigGpuMeshCache;
 import combatant.client.render.engine.rig.shader.PlayerRigLightingUniforms;
 import combatant.client.render.engine.rig.shader.RigBonesUniforms;
-import combatant.client.render.iris.IrisRuntime;
 import combatant.client.util.logging.DebugLog;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.fog.FogRenderer;
 import net.minecraft.client.renderer.rendertype.RenderType;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureHandle;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import org.joml.Matrix4f;
 
 /**
  * World entity GPU skinning, with the same indexed rig vertex ABI used by the general 3D engine.
  * Vanilla/RenderPearl pipelines perform depth testing, while immutable geometry lives in VRAM.
- * With an active Iris shaderpack, the dedicated compute adapter skins vertices into Iris' own
- * ENTITY layout and draws through mapped ENTITIES programs at the proper Iris pass boundaries.
  * Draws are submitted on GPU for both world and isolated model preview scenes.
  */
 public final class PlayerModelGpuRenderer {
@@ -83,9 +80,6 @@ public final class PlayerModelGpuRenderer {
             return lighting;
         }
     }
-    /** Mod-agnostic payload; optional Iris classes must not link in vanilla mode. */
-    public record IrisDraw(PlayerModels.Snapshot snapshot, Matrix4f model,
-                           int light, int overlay, int tint) {}
     private static final List<Submission> PENDING = new ArrayList<>(2);
     // The preview owns its attachments/projection; never mix these submissions
     // with the world frame queue or its camera matrices.
@@ -104,7 +98,6 @@ public final class PlayerModelGpuRenderer {
     private static final List<Submission> SHADER_ESP_PENDING = new ArrayList<>(2);
     private static RenderTarget shaderEspMaskTarget;
     private static boolean opaqueDrawn;
-    private static boolean irisQueued;
     // A screen can be open while the LEVEL renderer still draws the world.
     // Only the actual LevelRenderer.render lifetime determines whether a
     // submit belongs to the deferred world GPU pass.
@@ -118,15 +111,6 @@ public final class PlayerModelGpuRenderer {
     public static String lastRejectReason() { return lastReject; }
 
     private static boolean reject(String why) { lastReject = why; return false; }
-
-    /** True only for the visible world entity collector, not ESP/depth/preview captures. */
-    public static boolean canSubmitIrisCollectorFallback() {
-        return collectingWorld && entityDepthTarget == null && shaderEspMaskTarget == null
-                && !VisualPreviewRuntime.isRenderingSubject()
-                && !SeeInvisiblesVisualDepth.isCapturing()
-                && !ShaderEspRenderContext.isActive()
-                && IrisRuntime.isShaderpackRendererActive();
-    }
 
     private PlayerModelGpuRenderer() {}
 
@@ -143,13 +127,11 @@ public final class PlayerModelGpuRenderer {
         boolean preview = !depthCapture && !shaderEspCapture && VisualPreviewRuntime.isRenderingSubject()
                 && mc.level != null && mc.player != null && mc.gameMode != null;
         if (!collectingWorld && !preview && !depthCapture && !shaderEspCapture) return reject("non-render-context");
-        // EntityDepthLayer always owns a private vanilla/RHI attachment, including
-        // when the visible scene is rendered by Iris.
-        boolean iris = !preview && !depthCapture && !shaderEspCapture && IrisRuntime.isShaderpackRendererActive();
+        // EntityDepthLayer always owns a private vanilla/RHI attachment.
         // The deferred pass runs outside the vanilla entity collector. Without a
         // current camera view/projection its MeshData could inherit the last UI or
         // previous-world transform. Never accept a replacement before these exist.
-        if (!preview && !iris && !depthCapture && !shaderEspCapture && !CombatantWorldMatrices.isValid())
+        if (!preview && !depthCapture && !shaderEspCapture && !CombatantWorldMatrices.isValid())
             return reject("world-matrices-unavailable");
         if (!shaderEspCapture && (type.isOutline() || outlineColor != 0)) return reject("outline");
         // The auxiliary silhouette must go through the vanilla depth collector, not
@@ -166,41 +148,35 @@ public final class PlayerModelGpuRenderer {
             // Preflight the *complete* asset while the vanilla collector can still be chosen.
             // Uploading at render time would otherwise turn a failed GPU allocation into a
             // missing body for the current frame.
-            if (iris) {
-                if (!IrisRuntime.preparePlayerRig(snapshot.asset())) return reject("iris-preflight-compute-or-upload");
-            } else {
-                // The 26.3 RenderPearl frontend requires an exact match between the
-                // pass attachment list and the pipeline's declared color targets.
-                // Validate BEFORE accepting a replacement into the deferred queue:
-                // on a mismatch the vanilla player renderer handles this frame.
-                var worldColor = (shaderEspCapture ? shaderEspMaskTarget
-                        : depthCapture ? entityDepthTarget
-                        : mc.gameRenderer.mainRenderTarget()).getColorTextureView();
-                if (worldColor == null) return reject("missing-world-color-view");
-                var worldFormat = worldColor.texture().getFormat();
-                for (var surface : snapshot.asset().surfaces()) {
-                    RenderPipeline pipeline = shaderEspCapture
-                            ? (worldFormat == com.mojang.renderpearl.api.GpuFormat.RGBA8_UNORM
-                                ? RigRenderPipelines.PLAYER_RIG_SHADER_ESP_MASK : null)
-                            : RigRenderPipelines.playerPipeline(
-                                    !depthCapture && surface.translucent() && !snapshot.faded(), worldFormat);
-                    if (pipeline == null) return reject("unsupported-world-color-format:" + worldFormat);
-                    var targets = pipeline.getColorTargetStates();
-                    if (targets.size() != 1 || targets.get(0) == null
-                            || targets.get(0).format() != worldFormat) {
-                        return reject("gpu-color-target-contract");
-                    }
+            // RenderPearl requires an exact match between the pass attachment list and the
+            // pipeline's declared color targets. Validate BEFORE accepting a replacement into
+            // the deferred queue: on a mismatch the vanilla player renderer handles this frame.
+            var worldColor = (shaderEspCapture ? shaderEspMaskTarget
+                    : depthCapture ? entityDepthTarget
+                    : mc.gameRenderer.mainRenderTarget()).getColorTextureView();
+            if (worldColor == null) return reject("missing-world-color-view");
+            var worldFormat = worldColor.texture().getFormat();
+            for (var surface : snapshot.asset().surfaces()) {
+                RenderPipeline pipeline = shaderEspCapture
+                        ? (worldFormat == com.mojang.renderpearl.api.GpuFormat.RGBA8_UNORM
+                            ? RigRenderPipelines.PLAYER_RIG_SHADER_ESP_MASK : null)
+                        : RigRenderPipelines.playerPipeline(
+                                !depthCapture && surface.translucent() && !snapshot.faded(), worldFormat);
+                if (pipeline == null) return reject("unsupported-world-color-format:" + worldFormat);
+                var targets = pipeline.getColorTargetStates();
+                if (targets.size() != 1 || targets.get(0) == null
+                        || combatant.client.render.engine.pipeline.PipelineColorFormats.first(pipeline) != worldFormat) {
+                    return reject("gpu-color-target-contract");
                 }
-                var rhi = CombatantRenderSystem.rhi();
-                for (var surface : snapshot.asset().surfaces()) {
-                    RigGpuMeshCache.global().acquire(rhi, surface.mesh());
-                }
+            }
+            var rhi = CombatantRenderSystem.rhi();
+            for (var surface : snapshot.asset().surfaces()) {
+                RigGpuMeshCache.global().acquire(rhi, surface.mesh());
             }
             (shaderEspCapture ? SHADER_ESP_PENDING
                     : depthCapture ? ENTITY_DEPTH_PENDING : preview ? PREVIEW_PENDING : PENDING).add(
                     new Submission(snapshot, new Matrix4f(matrices.last().pose()), light, overlay,
                             shaderEspCapture ? outlineColor : tint));
-            if (iris) irisQueued = true;
             lastReject = "none";
             return true;
         } catch (RuntimeException | LinkageError failure) {
@@ -227,7 +203,6 @@ public final class PlayerModelGpuRenderer {
         entityDepthTarget = null;
         abortShaderEspMaskCapture();
         opaqueDrawn = false;
-        irisQueued = false;
         collectingWorld = true;
     }
 
@@ -341,10 +316,8 @@ public final class PlayerModelGpuRenderer {
 
     public static void endWorldFrame() {
         collectingWorld = false;
-        // Iris flushes the queued rigs from its own pipeline callbacks. These can
-        // run after LevelRenderer.render returns, unlike the native world passes.
-        // The next beginWorldFrame still discards any submissions left by an aborted frame.
-        if (!irisQueued) PENDING.clear();
+        // The next beginWorldFrame also discards any submissions left by an aborted frame.
+        PENDING.clear();
         opaqueDrawn = false;
     }
 
@@ -354,7 +327,7 @@ public final class PlayerModelGpuRenderer {
      * later GameRenderer world overlay hook.
      */
     public static void renderBeforeTranslucency(RenderTarget target) {
-        if (opaqueDrawn || PENDING.isEmpty() || IrisRuntime.isShaderpackRendererActive()) return;
+        if (opaqueDrawn || PENDING.isEmpty()) return;
         opaqueDrawn = true;
         drawGpu(PENDING, target, CombatantWorldMatrices.positionMatrix(),
                 CombatantWorldMatrices.renderProjectionMatrix(), false);
@@ -362,7 +335,7 @@ public final class PlayerModelGpuRenderer {
 
     /** After vanilla translucent terrain/entities have finished, draw transparent rig surfaces. */
     public static void renderAfterTranslucency(RenderTarget target) {
-        if (PENDING.isEmpty() || IrisRuntime.isShaderpackRendererActive()) return;
+        if (PENDING.isEmpty()) return;
         try {
             if (opaqueDrawn) drawGpu(PENDING, target,
                     CombatantWorldMatrices.positionMatrix(),
@@ -426,9 +399,9 @@ public final class PlayerModelGpuRenderer {
             if (pipeline == null) throw new IllegalStateException("Unsupported player color format: " + targetFormat);
             for (Submission draw : draws) {
                 PlayerModels.Snapshot snapshot = draw.snapshot();
-                AbstractTexture texture = Minecraft.getInstance().getTextureManager()
+                TextureHandle texture = Minecraft.getInstance().getTextureManager()
                         .getTexture(snapshot.asset().texture());
-                if (texture == null || texture.getTextureView() == null || texture.getSampler() == null)
+                if (texture == null || texture.textureView() == null || texture.sampler() == null)
                     throw new IllegalStateException("Player model texture lost GPU residency");
                 GpuBufferSlice bones = null;
                 GpuBufferSlice lighting = null;
@@ -457,7 +430,7 @@ public final class PlayerModelGpuRenderer {
                             .uniform(RigBonesUniforms.BLOCK_NAME, bones)
                             .uniform(PlayerRigLightingUniforms.BLOCK_NAME, lighting)
                             .uniform("Lighting", shaderLights)
-                            .sampler("u_Texture", texture.getTextureView(), texture.getSampler())
+                            .sampler("u_Texture", texture.textureView(), texture.sampler())
                             .sampler("u_Lightmap", lightmap, lightSampler);
                     if (fog != null) command.uniform("Fog", fog);
                     commands.add(command.build());
@@ -486,9 +459,9 @@ public final class PlayerModelGpuRenderer {
             var pipeline = RigRenderPipelines.PLAYER_RIG_SHADER_ESP_MASK;
             var commands = new ArrayList<RhiDrawCommand>();
             for (Submission draw : draws) {
-                AbstractTexture texture = Minecraft.getInstance().getTextureManager()
+                TextureHandle texture = Minecraft.getInstance().getTextureManager()
                         .getTexture(draw.snapshot().asset().texture());
-                if (texture == null || texture.getTextureView() == null || texture.getSampler() == null)
+                if (texture == null || texture.textureView() == null || texture.sampler() == null)
                     throw new IllegalStateException("Player model texture lost GPU residency");
                 GpuBufferSlice bones = draw.bones();
                 GpuBufferSlice maskColor = PlayerRigLightingUniforms.upload(draw.light(), 1.0f, 0.0f, draw.tint);
@@ -503,7 +476,7 @@ public final class PlayerModelGpuRenderer {
                             .transform(modelView)
                             .uniform(RigBonesUniforms.BLOCK_NAME, bones)
                             .uniform(PlayerRigLightingUniforms.BLOCK_NAME, maskColor)
-                            .sampler("u_Texture", texture.getTextureView(), texture.getSampler())
+                            .sampler("u_Texture", texture.textureView(), texture.sampler())
                             .build());
                 }
             }
@@ -525,22 +498,6 @@ public final class PlayerModelGpuRenderer {
         }
     }
 
-    /** Called by Iris inside its real G-buffer/forward boundaries, before shaderpack composite. */
-    public static void renderIris(boolean translucent) {
-        if (PENDING.isEmpty() || IrisRuntime.isRenderingShadowPass()) return;
-        var draws = new ArrayList<IrisDraw>(PENDING.size());
-        for (Submission submission : PENDING) {
-            draws.add(new IrisDraw(
-                    submission.snapshot(), submission.matrix(), submission.light(),
-                    submission.overlay(), submission.tint));
-        }
-        IrisRuntime.drawPlayerRigs(draws, translucent);
-        if (translucent) {
-            PENDING.clear();
-            irisQueued = false;
-        }
-    }
-
     public static void reset() {
         PENDING.clear();
         PREVIEW_PENDING.clear();
@@ -550,17 +507,14 @@ public final class PlayerModelGpuRenderer {
         abortEntityDepthCapture();
         abortShaderEspMaskCapture();
         opaqueDrawn = false;
-        irisQueued = false;
         collectingWorld = false;
         retryAfterNanos = 0;
         lastReject = "none";
-        IrisRuntime.invalidatePlayerRigs();
     }
 
     private static void disable(Throwable reason) {
         retryAfterNanos = System.nanoTime() + ERROR_RETRY_NS;
         PENDING.clear();
-        irisQueued = false;
         PREVIEW_PENDING.clear();
         HAND_PENDING.clear();
         previewHandMaskCapture = null;

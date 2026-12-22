@@ -15,9 +15,10 @@ package combatant.client.render.engine.pipeline;
 
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.pipeline.*;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.BlendFactor;
 import com.mojang.renderpearl.api.pipeline.UniformType;
-import com.mojang.renderpearl.api.vertex.VertexFormat;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import combatant.client.mixininterface.IRenderPipeline;
 import combatant.client.render.engine.rhi.pipeline.DepthPolicy;
 import combatant.client.render.engine.rhi.pipeline.PipelineDomain;
@@ -27,6 +28,7 @@ import combatant.client.render.engine.rhi.pipeline.TransformPolicy;
 import combatant.client.render.engine.vertex.CombatantVertexFormats;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -44,6 +46,7 @@ public class ExtendedRenderPipelineBuilder {
     private final List<UniformSpec> uniforms = new ArrayList<>();
     private final List<String> inheritedSamplers = new ArrayList<>();
     private final List<String> inheritedUniforms = new ArrayList<>();
+    private final Map<Integer, GpuFormat> declaredColorFormats = new HashMap<>();
     private boolean lineSmooth;
     private DepthTestFunction depthTestFunction;
     private net.minecraft.resources.Identifier location;
@@ -140,8 +143,9 @@ public class ExtendedRenderPipelineBuilder {
             throw new IllegalArgumentException("color target index out of range: " + index);
         }
         if (format == null) throw new IllegalArgumentException("format");
+        declaredColorFormats.put(index, format);
         delegate.withColorTargetState(index, new ColorTargetState(
-                Optional.ofNullable(blend), format, writeMask));
+                Optional.ofNullable(blend), writeMask));
         return this;
     }
 
@@ -153,12 +157,14 @@ public class ExtendedRenderPipelineBuilder {
         if (index < 0 || index >= ColorTargetState.MAX_COLOR_TARGETS) {
             throw new IllegalArgumentException("color target index out of range: " + index);
         }
+        declaredColorFormats.remove(index);
         delegate.withUnusedColorTargetState(index);
         return this;
     }
 
     public ExtendedRenderPipelineBuilder withBlend(BlendFunction blend) {
-        delegate.withColorTargetState(new ColorTargetState(Optional.of(blend), GpuFormat.RGBA8_UNORM, ColorTargetState.WRITE_ALL));
+        declaredColorFormats.putIfAbsent(0, GpuFormat.RGBA8_UNORM);
+        delegate.withColorTargetState(new ColorTargetState(blend));
         return this;
     }
 
@@ -175,8 +181,9 @@ public class ExtendedRenderPipelineBuilder {
     }
 
     public ExtendedRenderPipelineBuilder withoutBlend() {
+        declaredColorFormats.putIfAbsent(0, GpuFormat.RGBA8_UNORM);
         delegate.withColorTargetState(new ColorTargetState(
-                Optional.empty(), GpuFormat.RGBA8_UNORM, ColorTargetState.WRITE_ALL));
+                Optional.empty(), ColorTargetState.WRITE_ALL));
         return this;
     }
 
@@ -190,7 +197,7 @@ public class ExtendedRenderPipelineBuilder {
         return this;
     }
 
-    /** Declares a bind group supplied by Minecraft/Iris instead of rebuilding its ABI here. */
+    /** Declares a bind group supplied by Minecraft instead of rebuilding its ABI here. */
     public ExtendedRenderPipelineBuilder withExternalBindGroupLayout(BindGroupLayout layout) {
         if (layout != null) delegate.withBindGroupLayout(layout);
         return this;
@@ -237,6 +244,13 @@ public class ExtendedRenderPipelineBuilder {
         applyBindGroupLayout();
         RenderPipeline pipeline = delegate.build();
         PipelineMetadata metadata = buildMetadata();
+        List<GpuFormat> declaredFormats = new ArrayList<>();
+        List<ColorTargetState> states = pipeline.getColorTargetStates();
+        for (int i = 0; i < states.size(); i++) {
+            declaredFormats.add(states.get(i) == null ? null
+                    : declaredColorFormats.getOrDefault(i, GpuFormat.RGBA8_UNORM));
+        }
+        PipelineColorFormats.register(pipeline, declaredFormats);
         if (pipeline instanceof IRenderPipeline combatantPipeline) {
             combatantPipeline.combatant$setLineSmooth(lineSmooth);
             combatantPipeline.combatant$setContract(contract);

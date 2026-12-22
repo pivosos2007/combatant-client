@@ -64,9 +64,9 @@ public class ChatComponentMixin {
         combatant$vanillaChatMotion.arrived(now);
     }
 
-    @WrapMethod(method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/gui/Font;IIILnet/minecraft/client/gui/components/ChatComponent$DisplayMode;Z)V")
+    @WrapMethod(method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/gui/Font;ILnet/minecraft/client/gui/components/ChatComponent$DisplayMode;Z)V")
     private void combatant$vanillaChatExtract(GuiGraphicsExtractor context, Font font, int tick,
-                                            int mouseX, int mouseY, DisplayMode mode, boolean inChat,
+                                            DisplayMode mode, boolean inChat,
                                             Operation<Void> original) {
         if (combatant$animateVanillaChat()) {
             combatant$vanillaChatMotion.synchronize(Minecraft.getInstance().getConnection());
@@ -76,7 +76,7 @@ public class ChatComponentMixin {
             combatant$vanillaChatMotion.clear();
             combatant$vanillaChatOffset = 0f;
         }
-        original.call(context, font, tick, mouseX, mouseY, mode, inChat);
+        original.call(context, font, tick, mode, inChat);
     }
 
     @ModifyArg(method = "extractRenderState(Lnet/minecraft/client/gui/components/ChatComponent$ChatGraphicsAccess;IILnet/minecraft/client/gui/components/ChatComponent$DisplayMode;)V",
@@ -132,13 +132,11 @@ public class ChatComponentMixin {
         BetterChatStoreManager.flushActive();
     }
 
-    @Inject(method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/gui/Font;IIILnet/minecraft/client/gui/components/ChatComponent$DisplayMode;Z)V",
+    @Inject(method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/gui/Font;ILnet/minecraft/client/gui/components/ChatComponent$DisplayMode;Z)V",
             at = @At("HEAD"), cancellable = true)
     private void combatant$betterChat$hideVanilla(GuiGraphicsExtractor context,
                                                   Font textRenderer,
                                                   int currentTick,
-                                                  int mouseX,
-                                                  int mouseY,
                                                   DisplayMode displayMode,
                                                   boolean inChat,
                                                   CallbackInfo ci) {

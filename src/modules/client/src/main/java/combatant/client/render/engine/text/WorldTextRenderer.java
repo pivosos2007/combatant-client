@@ -13,7 +13,7 @@ import combatant.client.render.engine.pipeline.world.WorldRenderPipelines;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.render.engine.uniform.MeshBuilder;
 import combatant.client.render.engine.uniform.impl.MsdfTextUniforms;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureHandle;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3f;
 
@@ -93,8 +93,8 @@ public enum WorldTextRenderer {
         for (Run run : layout.runs()) {
             var selection = run.selection();
             GlyphFont font = selection.font();
-            AbstractTexture texture = font.getTexture();
-            if (font.isReady() && texture != null && texture.getTextureView() != null && texture.getSampler() != null) {
+            TextureHandle texture = font.getTexture();
+            if (font.isReady() && texture != null && texture.textureView() != null && texture.sampler() != null) {
                 var pipeline = effect
                         ? (depth == Renderer3D.DepthMode.NONE
                         ? WorldRenderPipelines.WORLD_TEXT_EFFECT : WorldRenderPipelines.WORLD_TEXT_EFFECT_DEPTH)
@@ -232,9 +232,9 @@ public enum WorldTextRenderer {
     }
 
     /** Only the glyph atlas is necessary: the effect shader gets its MSDF range per vertex. */
-    private static Renderer3D.BatchBindings effectBindings(AbstractTexture texture) {
-        var view = texture.getTextureView();
-        var sampler = texture.getSampler();
+    private static Renderer3D.BatchBindings effectBindings(TextureHandle texture) {
+        var view = texture.textureView();
+        var sampler = texture.sampler();
         if (cachedEffectBindings != null && cachedEffectView == view && cachedEffectSampler == sampler) {
             return cachedEffectBindings;
         }
@@ -302,9 +302,9 @@ public enum WorldTextRenderer {
      * merge into a single batch by identity. Keep the last set instead of rebuilding two lists (and an
      * uniform-resolver closure) per string.
      */
-    private static Renderer3D.BatchBindings textBindings(GlyphFont font, AbstractTexture texture) {
-        var view = texture.getTextureView();
-        var sampler = texture.getSampler();
+    private static Renderer3D.BatchBindings textBindings(GlyphFont font, TextureHandle texture) {
+        var view = texture.textureView();
+        var sampler = texture.sampler();
         boolean msdf = font.isMsdf();
         float pxRange = msdf ? font.getPxRange() : 0.0f;
         int atlasWidth = msdf ? font.getAtlasWidth() : 0;

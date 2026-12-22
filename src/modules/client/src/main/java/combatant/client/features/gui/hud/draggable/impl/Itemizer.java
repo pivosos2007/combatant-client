@@ -280,8 +280,8 @@ public final class Itemizer extends DraggableHudElement {
         float my = 0.0f;
         if (chat && mc.mouseHandler != null) {
             float uiScale = HudScale.scale(mc.getWindow().getWidth(), mc.getWindow().getHeight());
-            mx = HudScale.toVirtual((float) mc.mouseHandler.xpos(), uiScale);
-            my = HudScale.toVirtual((float) mc.mouseHandler.ypos(), uiScale);
+            mx = HudScale.toVirtual((float) combatant.client.input.MousePosition.xpos(mc), uiScale);
+            my = HudScale.toVirtual((float) combatant.client.input.MousePosition.ypos(mc), uiScale);
         }
         int hovered = chat ? hoveredCard(mx, my) : -1;
         UiScriptModule script = ensureModule();

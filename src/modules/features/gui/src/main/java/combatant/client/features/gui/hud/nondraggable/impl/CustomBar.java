@@ -330,7 +330,7 @@ public final class CustomBar extends AbstractHudElement {
         } else {
             // The narrow inner pill needs an explicit scene blur just like CustomHotbar.
             // Liquid-glass refraction alone is not enough on a 5px-high element.
-            float blurAlpha = Mth.clamp(BAR_BLUR_ALPHA * overlay, 0.0f, 1.0f);
+            float blurAlpha = Math.clamp(BAR_BLUR_ALPHA * overlay, 0.0f, 1.0f);
             // The liquid-glass pipeline already builds a Kawase scene blur. An
             // additional independent blurRect here would bake blur into the sharp
             // source and make viscosity/clean reveal unable to restore clarity.
@@ -344,7 +344,7 @@ public final class CustomBar extends AbstractHudElement {
                     HudRenderUtil.scaleAlpha(trackA, 0.76f), 0.0f));
         }
 
-        float fillW = XP_BAR_WIDTH * Mth.clamp(progress, 0.0f, 1.0f) * scale;
+        float fillW = XP_BAR_WIDTH * Math.clamp(progress, 0.0f, 1.0f) * scale;
         if (fillW > 0.0f && !locator) {
             int fillStart = applyBarAlpha(colors.fillStart(), bm);
             int fillEnd = applyBarAlpha(colors.fillEnd(), bm);
@@ -767,7 +767,7 @@ public final class CustomBar extends AbstractHudElement {
                         for (int listIndex = 0; listIndex < slotted.size(); listIndex++) {
                             LocatorLabel label = slotted.get(listIndex);
                             int rowIndex = targetRows.getOrDefault(label.key(), listIndex);
-                            float anim = Mth.clamp(label.alpha(), 0f, 1f);
+                            float anim = Math.clamp(label.alpha(), 0f, 1f);
                             float ease = locatorLabelEase(anim);
                             float rowW = rowWidths.getOrDefault(label.key(), LOCATOR_LABEL_ROW_MIN_WIDTH * scale);
                             float rowX = screenCenterX - rowW * 0.5f;
@@ -782,7 +782,7 @@ public final class CustomBar extends AbstractHudElement {
                         for (int listIndex = 0; listIndex < slotted.size(); listIndex++) {
                             LocatorLabel label = slotted.get(listIndex);
                             int rowIndex = targetRows.getOrDefault(label.key(), listIndex);
-                            float anim = Mth.clamp(label.alpha(), 0f, 1f);
+                            float anim = Math.clamp(label.alpha(), 0f, 1f);
                             float ease = locatorLabelEase(anim);
                             float rowW = rowWidths.getOrDefault(label.key(), LOCATOR_LABEL_ROW_MIN_WIDTH * scale);
                             float rowX = screenCenterX - rowW * 0.5f;
@@ -844,7 +844,7 @@ public final class CustomBar extends AbstractHudElement {
         float distanceGap = distancePillW > 0.0f ? LOCATOR_LABEL_DISTANCE_GAP * scale : 0.0f;
 
         float wanted = padX * 2.0f + nameW + distanceGap + distancePillW;
-        return Mth.clamp(wanted,
+        return Math.clamp(wanted,
                 LOCATOR_LABEL_ROW_MIN_WIDTH * scale,
                 LOCATOR_LABEL_ROW_MAX_WIDTH * scale);
     }
@@ -985,7 +985,7 @@ public final class CustomBar extends AbstractHudElement {
     }
 
     private static int rainbowColor(float t, CustomBar bm) {
-        float hue = Mth.clamp(t, 0f, 1f);
+        float hue = Math.clamp(t, 0f, 1f);
         int rgb = Color.HSBtoRGB(hue, 0.65f, 1.0f) & 0x00FFFFFF;
         return applyBarAlpha(ColorMath.colorWithAlpha(rgb, XP_FILL_ALPHA), bm);
     }
@@ -1022,7 +1022,7 @@ public final class CustomBar extends AbstractHudElement {
     }
 
     private static RenderColor locatorOutlineColor(int baseArgb, float dist, CustomBar bm) {
-        float t = Mth.clamp(dist / LOCATOR_OUTLINE_DISTANCE, 0f, 1f);
+        float t = Math.clamp(dist / LOCATOR_OUTLINE_DISTANCE, 0f, 1f);
         int baseRgb = baseArgb & 0x00FFFFFF;
         int rgb = ColorMath.mixRgb(baseRgb, 0x000000, 0.25f + 0.35f * t);
         int alpha = Math.round(Mth.lerp(230f, 120f, t));
@@ -1031,7 +1031,7 @@ public final class CustomBar extends AbstractHudElement {
     }
 
     private static float locatorOutlineThickness(float dist) {
-        float t = Mth.clamp(dist / LOCATOR_OUTLINE_DISTANCE, 0f, 1f);
+        float t = Math.clamp(dist / LOCATOR_OUTLINE_DISTANCE, 0f, 1f);
         return Mth.lerp(LOCATOR_OUTLINE_MAX, LOCATOR_OUTLINE_MIN, t);
     }
 
@@ -1135,7 +1135,7 @@ public final class CustomBar extends AbstractHudElement {
 
         float range = LOCATOR_HEAD_SCALE_END - LOCATOR_HEAD_SCALE_START;
         if (range <= 0.0f) return 1.0f;
-        float t = Mth.clamp((dist - LOCATOR_HEAD_SCALE_START) / range, 0f, 1f);
+        float t = Math.clamp((dist - LOCATOR_HEAD_SCALE_START) / range, 0f, 1f);
         return Mth.lerp(t, 1.0f, LOCATOR_HEAD_MIN_SCALE);
     }
 

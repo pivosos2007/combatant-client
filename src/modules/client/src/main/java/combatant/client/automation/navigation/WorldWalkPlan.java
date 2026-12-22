@@ -58,7 +58,7 @@ final class WorldWalkPlan implements AutoCloseable {
     static WorldWalkPlan start(LevelWalkTerrain live, long start, long goal, int maxDrop, int maxNodes,
                                boolean allowPartial, int snapshotByteBudget) {
         var level = Minecraft.getInstance().level;
-        if (level == null || level.isDebug() || snapshotByteBudget < SECTION_BYTES) return null;
+        if (level == null || snapshotByteBudget < SECTION_BYTES) return null;
         long shapeEpoch = BlockShapeCacheEpoch.stableRevision();
         if (shapeEpoch < 0) return null;
         return new WorldWalkPlan(live, ClientWorldView.of(level).worldEpoch(), shapeEpoch, TagFacts.capture(),

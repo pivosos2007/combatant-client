@@ -131,8 +131,8 @@ public enum HudRenderUtil {
             ViewportContext viewport = ViewportContext.current();
             float viewportWidth = viewport != null ? Math.max(1f, viewport.width()) : rawWidth;
             float viewportHeight = viewport != null ? Math.max(1f, viewport.height()) : rawHeight;
-            float mouseX = (float) mc.mouseHandler.xpos() / rawWidth * viewportWidth;
-            float mouseY = (float) mc.mouseHandler.ypos() / rawHeight * viewportHeight;
+            float mouseX = (float) combatant.client.input.MousePosition.xpos(mc) / rawWidth * viewportWidth;
+            float mouseY = (float) combatant.client.input.MousePosition.ypos(mc) / rawHeight * viewportHeight;
             boolean down = combatant.client.input.CombatantInput.state().isPressed(
                     combatant.client.input.InputDevice.MOUSE, combatant.client.input.InputKeys.MOUSE_LEFT);
             interaction = owner.sample(mouseX, mouseY, down, x, y, w, h,

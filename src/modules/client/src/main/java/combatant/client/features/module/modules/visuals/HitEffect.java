@@ -8,7 +8,7 @@
 package combatant.client.features.module.modules.visuals;
 
 import combatant.client.config.SettingId;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.ModeValue;
@@ -150,14 +150,14 @@ public class HitEffect extends Module implements WorldRenderContributions.PostEf
     }
 
     private static float smoothstep(float t) {
-        t = Mth.clamp(t, 0.0f, 1.0f);
+        t = Math.clamp(t, 0.0f, 1.0f);
         return t * t * (3.0f - 2.0f * t);
     }
 
     private static int applyOpacity(int argb, float opacity) {
-        opacity = Mth.clamp(opacity, 0.0f, 1.0f);
+        opacity = Math.clamp(opacity, 0.0f, 1.0f);
         int a = (argb >>> 24) & 0xFF;
-        int na = Mth.clamp(Math.round(a * opacity), 0, 255);
+        int na = Math.clamp(Math.round(a * opacity), 0, 255);
         return (na << 24) | (argb & 0x00FFFFFF);
     }
 
@@ -264,9 +264,9 @@ public class HitEffect extends Module implements WorldRenderContributions.PostEf
                 iterator.remove();
                 continue;
             }
-            float t = Mth.clamp((float) elapsed / blast.durationMs(), 0.0f, 1.0f);
+            float t = Math.clamp((float) elapsed / blast.durationMs(), 0.0f, 1.0f);
             float radius = blast.maxRadius() * (float) Math.pow(t, 0.6);
-            float fade = 1.0f - Mth.clamp((t - 0.4f) / 0.6f, 0.0f, 1.0f);
+            float fade = 1.0f - Math.clamp((t - 0.4f) / 0.6f, 0.0f, 1.0f);
             float strength = blast.strength() * fade;
             if (radius > 0.001f && strength > 0.001f) {
                 WorldBlastShockwaves.submit(blast.center(), radius, strength, depthTest.get());
@@ -302,7 +302,7 @@ public class HitEffect extends Module implements WorldRenderContributions.PostEf
         long now = bubbleTime();
         List<WorldHitBubbles.Ripple> batch = new ArrayList<>(bubbles.size());
         for (HitBubble bubble : bubbles) {
-            float progress = Mth.clamp((now - bubble.startedAt()) / (float) bubbleDuration.get(), 0.0f, 1.0f);
+            float progress = Math.clamp((now - bubble.startedAt()) / (float) bubbleDuration.get(), 0.0f, 1.0f);
             if (progress >= 1.0f) continue;
             batch.add(new WorldHitBubbles.Ripple(bubble.center(), progress));
         }
@@ -446,8 +446,8 @@ public class HitEffect extends Module implements WorldRenderContributions.PostEf
         float[] hsb = Color.RGBtoHSB(r, g, b, null);
         float hue = hsb[0] + (random.nextFloat() - 0.5f) * 0.18f;
         hue -= (float) Math.floor(hue);
-        float saturation = Mth.clamp(hsb[1] * (0.82f + random.nextFloat() * 0.28f), 0.35f, 1.0f);
-        float brightness = Mth.clamp(hsb[2] * (0.92f + random.nextFloat() * 0.16f), 0.55f, 1.0f);
+        float saturation = Math.clamp(hsb[1] * (0.82f + random.nextFloat() * 0.28f), 0.35f, 1.0f);
+        float brightness = Math.clamp(hsb[2] * (0.92f + random.nextFloat() * 0.16f), 0.55f, 1.0f);
         int rgb = Color.HSBtoRGB(hue, saturation, brightness) & 0x00FFFFFF;
         return (alpha << 24) | rgb;
     }

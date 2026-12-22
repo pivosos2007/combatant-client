@@ -160,7 +160,7 @@ public enum BedwarsTeamColorUtil {
             return null;
         }
 
-        return bedBlock.getColor().getTextureDiffuseColor() & 0x00FFFFFF;
+        return net.minecraft.util.CommonColors.TEXTURE_TINT_COLORS.pick(bedBlock.getColor()) & 0x00FFFFFF;
     }
 
     public static int replaceRgb(int argb, int rgb) {

@@ -23,7 +23,6 @@ import combatant.client.render.engine.pipeline.world.WorldRenderPipelines;
 import combatant.client.render.engine.renderer.MeshRenderer;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.render.engine.rhi.pipeline.RenderPipelineRegistry;
-import combatant.client.render.iris.IrisRuntime;
 import combatant.client.util.logging.DebugLog;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.culling.Frustum;
@@ -98,14 +97,11 @@ public final class VanillaBeforeTranslucentPass {
         // into the scene before water, then tinted when translucency composites.
         // Only an explicitly registered early effect may ever execute here.
         if (!needsEarlyEffects()) return;
-        if (IrisRuntime.isShaderpackRendererActive()
-                && !combatant.client.render.iris.IrisEarlyWorldBridge.isRendering()) return;
         SeeInvisibles seeInvisibles = Modules.get(SeeInvisibles.class);
         boolean translucentPlayer = seeInvisibles != null && seeInvisibles.isEnabled()
                 && seeInvisibles.getInvisiblePlayerAlpha01() > 0.0f
                 && seeInvisibles.getInvisiblePlayerAlpha01() < 1.0f;
-        if (translucentPlayer && !combatant.client.render.iris.IrisEarlyWorldBridge.isRendering()
-                && !PreTranslucentDepth.hasCapturedThisFrame()) return;
+        if (translucentPlayer && !PreTranslucentDepth.hasCapturedThisFrame()) return;
 
         Matrix4f view = CombatantWorldMatrices.positionMatrix();
         Matrix4f projection = CombatantWorldMatrices.renderProjectionMatrix();
@@ -148,7 +144,7 @@ public final class VanillaBeforeTranslucentPass {
             RenderState.cameraRotation.set(mc.gameRenderer.mainCamera().rotation());
             RenderState.cameraYaw = mc.gameRenderer.mainCamera().yRot();
             RenderState.cameraPitch = mc.gameRenderer.mainCamera().xRot();
-            RenderState.cameraSubmersion = mc.gameRenderer.mainCamera().getFluidInCamera();
+            RenderState.cameraSubmersion = mc.gameRenderer.mainCamera().getFogType();
             RenderState.worldTranslucent = RenderState.cameraSubmersion == net.minecraft.world.level.material.FogType.WATER
                     || RenderState.cameraSubmersion == net.minecraft.world.level.material.FogType.LAVA
                     || RenderState.cameraSubmersion == net.minecraft.world.level.material.FogType.POWDER_SNOW;

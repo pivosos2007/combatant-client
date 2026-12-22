@@ -10,12 +10,15 @@ import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.textures.*;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureHandle;
 import javax.imageio.ImageIO;
 import java.io.*;
 import java.util.*;
 
-final class PlayerModelTexture extends AbstractTexture {
+final class PlayerModelTexture implements TextureHandle {
+    private GpuTexture texture;
+    private GpuTextureView textureView;
+    private GpuSampler sampler;
     record Level(int width, int height, int[] pixels) {}
     record Quality(float scale, boolean linear) {}
     private static final int MIN_REDUCED_SIDE = 32;
@@ -32,7 +35,7 @@ final class PlayerModelTexture extends AbstractTexture {
                 try (NativeImage image = new NativeImage(level.width, level.height, false)) {
                     for (int y = 0; y < level.height; y++) for (int x = 0; x < level.width; x++)
                         image.setPixel(x, y, level.pixels[y * level.width + x]);
-                    RenderSystem.getDevice().createCommandEncoder().writeToTexture(texture, image, mip, 0, 0, 0);
+                    image.writeToGpuTexture(RenderSystem.getDevice().createCommandEncoder(), texture, mip, 0, 0, 0);
                 }
             }
             FilterMode filter = quality.linear ? FilterMode.LINEAR : FilterMode.NEAREST;
@@ -40,6 +43,26 @@ final class PlayerModelTexture extends AbstractTexture {
                     filter, filter, true);
             textureView = RenderSystem.getDevice().createTextureView(texture);
         } catch (RuntimeException failure) { close(); throw failure; }
+    }
+
+    @Override
+    public GpuTextureView textureView() {
+        return textureView;
+    }
+
+    @Override
+    public GpuSampler sampler() {
+        return sampler;
+    }
+
+    void close() {
+        GpuTextureView view = textureView;
+        GpuTexture image = texture;
+        textureView = null;
+        texture = null;
+        sampler = null;
+        if (view != null) view.close();
+        if (image != null) image.close();
     }
 
     static List<Level> decode(byte[] bytes, Quality quality) throws IOException {

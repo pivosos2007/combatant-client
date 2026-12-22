@@ -38,7 +38,7 @@ public final class ExplosionRenderUtil {
     }
 
     public static AABB lerpBox(AABB from, AABB to, float progress) {
-        float t = Mth.clamp(progress, 0.0f, 1.0f);
+        float t = Math.clamp(progress, 0.0f, 1.0f);
         return new AABB(
                 Mth.lerp(t, from.minX, to.minX), Mth.lerp(t, from.minY, to.minY), Mth.lerp(t, from.minZ, to.minZ),
                 Mth.lerp(t, from.maxX, to.maxX), Mth.lerp(t, from.maxY, to.maxY), Mth.lerp(t, from.maxZ, to.maxZ)
@@ -47,7 +47,7 @@ public final class ExplosionRenderUtil {
 
     public static int applyOpacity(int argb, float opacity) {
         int alpha = (argb >>> 24) & 0xFF;
-        int outAlpha = Mth.clamp((int) (alpha * Mth.clamp(opacity, 0.0f, 1.0f)), 0, 255);
+        int outAlpha = Math.clamp((int) (alpha * Math.clamp(opacity, 0.0f, 1.0f)), 0, 255);
         return (outAlpha << 24) | (argb & 0x00FFFFFF);
     }
 

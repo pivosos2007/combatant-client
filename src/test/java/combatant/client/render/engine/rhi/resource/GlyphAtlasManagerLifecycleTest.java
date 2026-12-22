@@ -13,7 +13,6 @@ import com.mojang.renderpearl.api.textures.GpuTexture;
 import combatant.client.render.engine.Texture;
 import combatant.client.render.engine.rhi.upload.Blaze3dFrameFence;
 import combatant.client.render.engine.rhi.upload.ReadOnlyTableFenceFixture;
-import net.minecraft.client.renderer.texture.AbstractTexture;
 import org.junit.jupiter.api.Test;
 import sun.misc.Unsafe;
 
@@ -266,7 +265,7 @@ final class GlyphAtlasManagerLifecycleTest {
             Field unsafeField = Unsafe.class.getDeclaredField("theUnsafe");
             unsafeField.setAccessible(true);
             UNSAFE = (Unsafe) unsafeField.get(null);
-            TEXTURE_FIELD = AbstractTexture.class.getDeclaredField("texture");
+            TEXTURE_FIELD = Texture.class.getDeclaredField("texture");
             TEXTURE_FIELD.setAccessible(true);
         } catch (ReflectiveOperationException failure) {
             throw new ExceptionInInitializerError(failure);

@@ -7,7 +7,7 @@
 
 package combatant.client.render.engine.renderer;
 
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import combatant.client.render.engine.pipeline.world.WorldRenderPipelines;
 import combatant.client.render.engine.uniform.MeshBuilder;
 

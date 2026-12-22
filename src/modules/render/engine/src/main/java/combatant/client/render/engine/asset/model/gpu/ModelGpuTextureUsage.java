@@ -11,7 +11,7 @@ package combatant.client.render.engine.asset.model.gpu;
  * <p>One model texture may legally be referenced by both color and data semantics. Residency is
  * therefore keyed by texture index + usage instead of pretending that an image has one universal
  * color space. The physical format remains backend-neutral RGBA8; this usage controls mip
- * generation and tells compatibility/shaderpack material code how sampled values are interpreted.</p>
+ * generation and tells compatibility/material code how sampled values are interpreted.</p>
  */
 public enum ModelGpuTextureUsage {
     /** baseColor/emissive: encoded sRGB color, alpha remains linear coverage. */

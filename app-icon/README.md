@@ -1,6 +1,6 @@
 # Combatant icon
 
-Rendering also updates the five Intake window icons in `src/main/resources/assets/combatant/icons`.
+Rendering also updates the five Intake window icons in `src/modules/client/src/main/resources/assets/combatant/icons`.
 
 Run from the repository root with Node.js, Edge, GPU acceleration and ImageMagick 7.
 

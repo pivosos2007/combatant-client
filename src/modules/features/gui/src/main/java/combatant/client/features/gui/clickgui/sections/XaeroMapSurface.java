@@ -63,7 +63,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureHandle;
 import net.minecraft.client.resources.language.I18n;
 import xaero.lib.client.config.ClientConfigManager;
 import xaero.lib.client.graphics.GpuTextureAndView;
@@ -999,8 +999,8 @@ final class XaeroMapSurface {
         double px = clamp(point.x(), areaX + edgeX, areaX + areaWidth - edgeX);
         double py = clamp(point.y(), areaY + edgeY, areaY + areaHeight - edgeY);
         int color = arrowColor();
-        AbstractTexture texture = minecraft.getTextureManager().getTexture(WorldMap.guiTextures);
-        if (texture == null || texture.getTextureView() == null) return;
+        TextureHandle texture = minecraft.getTextureManager().getTexture(WorldMap.guiTextures);
+        if (texture == null || texture.textureView() == null) return;
         if (left || right || up || down) {
             float direction = left
                     ? (up ? 1.5f : down ? 0.5f : 1.0f)
@@ -1748,7 +1748,7 @@ final class XaeroMapSurface {
         return LegacyTextUtil.stripLegacy(translated).replace('\n', ' ').replace('\r', ' ').trim();
     }
 
-    private static void drawXaeroMapObject(AbstractTexture texture,
+    private static void drawXaeroMapObject(TextureHandle texture,
                                            double centerX, double centerY,
                                            double width, double height,
                                            double pivotX, double pivotY,
@@ -1757,7 +1757,7 @@ final class XaeroMapSurface {
                                            double textureWidth, double textureHeight,
                                            int color) {
         CombatantRenderSystem.ui().drawContext().submit(UiTexturedQuadComponent.rotated(
-                texture.getTextureView(), combatant.client.render.engine.postprocess.PostProcessManager.getSampler(),
+                texture.textureView(), combatant.client.render.engine.postprocess.PostProcessManager.getSampler(),
                 centerX, centerY, width, height, pivotX, pivotY, angle,
                 textureX / 256.0, textureY / 256.0,
                 (textureX + textureWidth) / 256.0, (textureY + textureHeight) / 256.0,

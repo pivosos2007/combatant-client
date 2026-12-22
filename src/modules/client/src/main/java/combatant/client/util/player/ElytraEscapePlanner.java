@@ -227,7 +227,7 @@ public final class ElytraEscapePlanner {
         }
         double speed = Math.max(0.3, Math.max(velocity.length(),
                 physics.afterMove(velocity, heading, 1, physics.possibleBoostTicks()).length()));
-        return Mth.clamp(Math.max(minimum, recovery + (int) Math.ceil(clearance / speed)), 1, MAX_HORIZON);
+        return Math.clamp(Math.max(minimum, recovery + (int) Math.ceil(clearance / speed)), 1, MAX_HORIZON);
     }
 
     public static Trajectory forecast(CollisionWorld world, AABB bounds, Vec3 velocity, Rotation heading,
@@ -429,7 +429,7 @@ public final class ElytraEscapePlanner {
             }
             boolean horizontalContact = !Mth.equal(attempted.x, clipped.x) || !Mth.equal(attempted.z, clipped.z);
             boolean verticalContact = !Mth.equal(attempted.y, clipped.y);
-            double margin = Mth.clamp(MIN_CLEARANCE + attempted.horizontalDistance() * 0.03,
+            double margin = Math.clamp(MIN_CLEARANCE + attempted.horizontalDistance() * 0.03,
                     MIN_CLEARANCE, MAX_CLEARANCE);
             boolean fastGroundApproach = attempted.y < 0.0
                     && (attempted.y <= -HARD_LANDING_VERTICAL_SPEED
@@ -467,7 +467,7 @@ public final class ElytraEscapePlanner {
             if (avoidPoint != null) {
                 Vec3 start = bounds.getCenter();
                 double fraction = clipped.lengthSqr() > 0.0
-                        ? Mth.clamp(avoidPoint.subtract(start).dot(clipped) / clipped.lengthSqr(), 0.0, 1.0) : 0.0;
+                        ? Math.clamp(avoidPoint.subtract(start).dot(clipped) / clipped.lengthSqr(), 0.0, 1.0) : 0.0;
                 nearestDistance = Math.min(nearestDistance, start.add(clipped.scale(fraction)).distanceToSqr(avoidPoint));
             }
             FluidRisk risk = world.fluidRisk(bounds, clipped);

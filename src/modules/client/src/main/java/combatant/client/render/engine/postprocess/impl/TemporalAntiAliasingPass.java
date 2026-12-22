@@ -17,8 +17,8 @@ import combatant.client.render.engine.postprocess.PostProcessPass;
 import combatant.client.render.engine.postprocess.PostProcessRegister;
 import combatant.client.render.engine.rhi.CombatantRhi;
 import combatant.client.render.engine.rhi.shader.RhiStorageImage;
-import combatant.client.render.iris.IrisRuntime;
 import combatant.client.util.logging.DebugLog;
+import combatant.client.util.logging.SkyTaaDiagnostics;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
@@ -43,8 +43,7 @@ public final class TemporalAntiAliasingPass implements PostProcessPass, PostProc
     private boolean wasSelected;
 
     public static boolean shouldJitter() {
-        // Shaderpack raster jitter is injected by the selected data-driven adapter.
-        if (!MainConfig.get().isTaaRuntimeActive() || IrisRuntime.isShaderpackRendererActive()) return false;
+        if (!MainConfig.get().isTaaRuntimeActive()) return false;
         try {
             return PostProcessManager.get(TemporalAntiAliasingPass.class).computeSupported && PostProcessExecutionPolicy.useCompute(CombatantRenderSystem.rhi());
         } catch (Throwable ignored) {
@@ -54,9 +53,7 @@ public final class TemporalAntiAliasingPass implements PostProcessPass, PostProc
 
     @Override
     public boolean isActive() {
-        // This is the main-framebuffer graph path only. A shaderpack adapter invokes the same
-        // backend from its declared temporal stage through renderShaderpack().
-        boolean selected = MainConfig.get().isTaaRuntimeActive() && !IrisRuntime.isShaderpackRendererActive();
+        boolean selected = MainConfig.get().isTaaRuntimeActive();
         if (!selected && wasSelected) invalidateHistory();
         wasSelected = selected;
         return selected && computeSupported;
@@ -96,30 +93,7 @@ public final class TemporalAntiAliasingPass implements PostProcessPass, PostProc
                 matrices.copyProjection(CombatantWorldMatrices.Projection.UNJITTERED_RENDER, capturedProjection),
                 matrices.cameraPosition(),
                 zeroToOne ? 1.0f : 2.0f, zeroToOne ? 0.0f : -1.0f,
-                0.0f, true, false);
-    }
-
-    /** Runs the canonical TAA backend at a shaderpack-owned HDR stage. */
-    public boolean renderShaderpack(CombatantRhi rhi,
-                                    RhiStorageImage destination,
-                                    GpuTextureView currentColor,
-                                    GpuTextureView currentDepth,
-                                    Matrix4fc currentView,
-                                    Matrix4fc currentProjection,
-                                    Vec3 currentCamera) {
-        if (!MainConfig.get().isTaaRuntimeActive() || !IrisRuntime.isShaderpackRendererActive()
-                || !computeSupported || rhi == null || destination == null
-                || currentColor == null || currentDepth == null) {
-            invalidateHistory();
-            return false;
-        }
-        // Iris presents depthtex* to shaderpacks as forward depth by rewriting depth reads to
-        // (1 - rawDepth), while the physical GPU depth texture remains Minecraft reverse-Z.
-        // CapturedRenderingState.gbufferProjection has reverse-Z already undone and therefore
-        // expects forward [-1, 1] NDC. Convert raw reverse-Z depth with: z = 1 - 2 * rawDepth.
-        return renderResources(rhi, destination, currentColor, currentDepth,
-                currentView, currentProjection, currentCamera,
-                -2.0f, 1.0f, 0.0f, true, true);
+                0.0f, true);
     }
 
     private boolean renderResources(CombatantRhi rhi,
@@ -132,8 +106,7 @@ public final class TemporalAntiAliasingPass implements PostProcessPass, PostProc
                                     float depthNdcScale,
                                     float depthNdcBias,
                                     float backgroundDepth,
-                                    boolean greaterDepthIsCloser,
-                                    boolean shaderpackPath) {
+                                    boolean greaterDepthIsCloser) {
         Matrix4f currentView = currentViewSource == null ? null : new Matrix4f(currentViewSource);
         Matrix4f currentProjection = currentProjectionSource == null ? null : new Matrix4f(currentProjectionSource);
         if (currentView == null || currentProjection == null
@@ -154,10 +127,9 @@ public final class TemporalAntiAliasingPass implements PostProcessPass, PostProc
             MainConfig config = MainConfig.get();
             boolean fxaa = config.isTaaFxaaEnabled();
             boolean sharpen = config.isTaaSharpenEnabled();
-            combatant.client.util.logging.SkyTaaDiagnostics.taaResolve(shaderpackPath,
-                    String.valueOf(destination.descriptor().format()), usableHistory, sameWorld,
-                    historyValid, computeSupported, fxaa, sharpen, depthNdcScale,
-                    backgroundDepth, greaterDepthIsCloser);
+            SkyTaaDiagnostics.taaResolve(String.valueOf(destination.descriptor().format()),
+                    usableHistory, sameWorld, historyValid, computeSupported, fxaa, sharpen,
+                    depthNdcScale, backgroundDepth, greaterDepthIsCloser);
             backend.render(
                     rhi, destination, currentColor, currentDepth,
                     currentView, currentProjection, reprojectionView, reprojectionProjection,

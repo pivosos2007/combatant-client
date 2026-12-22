@@ -11,7 +11,7 @@ import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.renderpearl.api.pipeline.BlendFunction;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.pipeline.DepthStencilState;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.CompareOp;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import net.minecraft.client.renderer.BindGroupLayouts;
@@ -20,7 +20,6 @@ import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.resources.Identifier;
 import combatant.client.mixins.accessors.RenderLayerInvokerAccessor;
 
-import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -70,16 +69,12 @@ public enum CombatantEntityRenderTypes {
         return ENTITY_TRANSLUCENT_CACHE.computeIfAbsent(new Key(texture, cull), CombatantEntityRenderTypes::createEntityTranslucent);
     }
 
-    public static List<RenderPipeline> irisMappedPipelines() {
-        return List.of(ENTITY_TRANSLUCENT_NO_DEPTH_WRITE, ENTITY_TRANSLUCENT_NO_DEPTH_WRITE_NO_CULL);
-    }
-
     private static RenderType createEntityTranslucent(Key key) {
         RenderPipeline pipeline = key.cull
                 ? ENTITY_TRANSLUCENT_NO_DEPTH_WRITE
                 : ENTITY_TRANSLUCENT_NO_DEPTH_WRITE_NO_CULL;
 
-        RenderSetup setup = RenderSetup.builder(pipeline)
+        RenderSetup setup = RenderSetup.nonOitBuilder(pipeline)
                 .withTexture("Sampler0", key.texture)
                 .useLightmap()
                 .useOverlay()

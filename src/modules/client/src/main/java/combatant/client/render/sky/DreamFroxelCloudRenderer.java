@@ -20,7 +20,6 @@ import combatant.client.render.engine.pipeline.world.EnvironmentPipelines;
 import combatant.client.render.engine.renderer.FullScreenRenderer;
 import combatant.client.render.engine.rhi.CombatantRhi;
 import combatant.client.render.engine.rhi.shader.*;
-import combatant.client.render.iris.IrisRuntime;
 import combatant.client.util.logging.DebugLog;
 import java.util.List;
 import net.minecraft.client.Minecraft;
@@ -171,7 +170,7 @@ public final class DreamFroxelCloudRenderer implements AutoCloseable {
 
     public void render(RenderTarget framebuffer, ReimaginedVisual visual, SkyRenderState sky) {
         if (framebuffer == null || framebuffer.getColorTextureView() == null || visual == null
-                || sky == null || !visual.areDreamCloudsEnabled() || IrisRuntime.isModLoaded()) {
+                || sky == null || !visual.areDreamCloudsEnabled()) {
             historyReady = false;
             return;
         }

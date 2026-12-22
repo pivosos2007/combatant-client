@@ -77,15 +77,15 @@ public final class CommonChecks {
     }
 
     public static double angleToBoxDegrees(Vec3 eye, float yaw, float pitch, AABB box) {
-        double cx = Mth.clamp(eye.x, box.minX, box.maxX);
-        double cy = Mth.clamp(eye.y, box.minY, box.maxY);
-        double cz = Mth.clamp(eye.z, box.minZ, box.maxZ);
+        double cx = Math.clamp(eye.x, box.minX, box.maxX);
+        double cy = Math.clamp(eye.y, box.minY, box.maxY);
+        double cz = Math.clamp(eye.z, box.minZ, box.maxZ);
         Vec3 toBox = new Vec3(cx - eye.x, cy - eye.y, cz - eye.z);
         if (toBox.lengthSqr() < 1.0E-9) {
             return 0.0;
         }
         Vec3 look = Vec3.directionFromRotation(pitch, yaw).normalize();
-        double dot = Mth.clamp(look.dot(toBox.normalize()), -1.0, 1.0);
+        double dot = Math.clamp(look.dot(toBox.normalize()), -1.0, 1.0);
         return Math.toDegrees(Math.acos(dot));
     }
 

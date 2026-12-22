@@ -9,6 +9,7 @@ package combatant.client.profiling;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.commands.GpuQueryPool;
+import com.mojang.renderpearl.backend.api.CommandEncoderBackend;
 import com.mojang.renderpearl.backend.api.GpuDeviceBackend;
 import combatant.client.mixininterface.IGlBackendInfo;
 import com.mojang.renderpearl.backend.opengl.GlQueryPool;
@@ -37,6 +38,7 @@ final class GpuTimestampCapture implements AutoCloseable {
     private final ArrayList<Page> pages = new ArrayList<>();
     private final ArrayDeque<Page> freeGlPages = new ArrayDeque<>();
     private GpuDeviceBackend backend;
+    private CommandEncoderBackend glEncoder;
     private Thread owner;
     private GLCapabilities capabilities;
     private long deviceGeneration;
@@ -99,6 +101,7 @@ final class GpuTimestampCapture implements AutoCloseable {
         if ((current instanceof IGlBackendInfo && (validBits < 1 || validBits > 64))
                 || !Double.isFinite(period) || period <= 0) return false;
         backend = current;
+        glEncoder = current instanceof IGlBackendInfo ? current.createCommandEncoder() : null;
         owner = Thread.currentThread();
         deviceGeneration++;
         return true;
@@ -187,7 +190,7 @@ final class GpuTimestampCapture implements AutoCloseable {
                 Page candidate = pages.get(i);
                 if (!candidate.sealed && candidate.used < pairsPerPage
                         && (vulkan ? candidate.pool instanceof VulkanRecordingQueries.QueryPage vk && vk.recording == recording
-                                   : candidate.pool instanceof GlPool)) {
+                                   : candidate.pool instanceof GlQueryPool)) {
                     page = candidate;
                     break;
                 }
@@ -200,7 +203,8 @@ final class GpuTimestampCapture implements AutoCloseable {
                         saturated++; return new Start(null, "query capacity");
                     }
                     long createStart = System.nanoTime();
-                    GpuQueryPool pool = vulkan ? VulkanRecordingQueries.createPage(commands, recording, pairsPerPage * 2) : new GlPool();
+                    GpuQueryPool pool = vulkan ? VulkanRecordingQueries.createPage(commands, recording, pairsPerPage * 2)
+                            : backend.createTimestampQueryPool(pairsPerPage * 2);
                     poolCreationNanos += System.nanoTime() - createStart;
                     if (pool == null) { saturated++; return new Start(null, "recording query capacity or allocation failure"); }
                     pagesCreated++;
@@ -223,9 +227,10 @@ final class GpuTimestampCapture implements AutoCloseable {
         }
     }
 
-    private static boolean timestamp(Ticket ticket, int index) {
+    private boolean timestamp(Ticket ticket, int index) {
         if (ticket.page.pool instanceof VulkanRecordingQueries.QueryPage vk) return vk.write(ticket.commands, index);
-        ((GlPool) ticket.page.pool).write(index);
+        if (glEncoder == null) return false;
+        glEncoder.writeTimestamp(ticket.page.pool, index);
         return true;
     }
 
@@ -263,7 +268,7 @@ final class GpuTimestampCapture implements AutoCloseable {
         if (closed || disabled || pages.isEmpty() || !sameOwner()) return;
         long started = System.nanoTime();
         int glBudget = GL_POLL_PAIRS_PER_PUMP;
-        for (Page page : pages) if (page.pool instanceof GlPool) page.sealed = true;
+        for (Page page : pages) if (page.pool instanceof GlQueryPool) page.sealed = true;
         try {
             if (backend instanceof VulkanDevice vk && vk.vkDevice().getCapabilities().VK_EXT_calibrated_timestamps
                     && (!calibrationAttempted || started - lastCalibrationAttempt >= VK_CALIBRATION_INTERVAL_NANOS)) {
@@ -301,7 +306,7 @@ final class GpuTimestampCapture implements AutoCloseable {
                     }
                 }
                 if (page.open == 0 && page.pending.isEmpty()) {
-                    if (page.pool instanceof GlPool && page.reusable) {
+                    if (page.pool instanceof GlQueryPool && page.reusable) {
                         page.used = 0;
                         page.sealed = false;
                         freeGlPages.addLast(page);
@@ -440,7 +445,7 @@ final class GpuTimestampCapture implements AutoCloseable {
             } else abandonedPages++;
         }
         freeGlPages.clear();
-        backend = null; owner = null; capabilities = null; graphicsFamily = -1; vulkanFamilyBits = new int[0]; deviceGeneration++;
+        backend = null; glEncoder = null; owner = null; capabilities = null; graphicsFamily = -1; vulkanFamilyBits = new int[0]; deviceGeneration++;
         calibration = null;
         calibrationAttempted = false;
         lastCalibrationAttempt = 0;
@@ -463,11 +468,6 @@ final class GpuTimestampCapture implements AutoCloseable {
                 + ", calibrationNanos=" + calibrationNanos + ", calibrationMaxNanos=" + calibrationMaxNanos
                 + ", calibrationAttempts=" + calibrationAttempts + ", calibrationFailures=" + calibrationFailures + "; "
                 + (tracy == null ? "Tracy GPU " + tracyStatus : tracy.statistics()) + "; " + VulkanRecordingQueries.statistics();
-    }
-
-    private static final class GlPool extends GlQueryPool {
-        GlPool() { super(PAIRS_PER_PAGE * 2); }
-        void write(int index) { writeTimestamp(index); }
     }
 
     private static final class Page {

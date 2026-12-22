@@ -7,14 +7,13 @@
 
 package combatant.client.mixins;
 
-import com.mojang.renderpearl.api.pipeline.ShaderSource;
+import com.mojang.blaze3d.pipeline.ShaderSource;
 import com.mojang.renderpearl.api.pipeline.ShaderType;
 import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
-import com.mojang.renderpearl.frontend.shaders.PipelineBuilder;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.PipelineBuilder;
 import combatant.client.render.engine.hdr.HdrPipelineVariants;
 import combatant.client.render.engine.shader.CombatantShaderSources;
-import combatant.client.render.iris.IrisRuntime;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
@@ -31,16 +30,17 @@ public abstract class PipelineBuilderMixin {
     @ModifyReturnValue(method = "compilePipeline", at = @At("RETURN"), remap = false)
     private CompletableFuture<CompiledRenderPipeline.Pending> combatant$rememberPipeline(
             CompletableFuture<CompiledRenderPipeline.Pending> pending, RenderPipeline pipeline,
+            com.mojang.renderpearl.api.pipeline.RenderPassLayout.Subpass subpass,
             ShaderSource source, Executor executor) {
-        return IrisRuntime.isModLoaded() ? pending : HdrPipelineVariants.trackCompilation(pipeline, pending);
+        return HdrPipelineVariants.trackCompilation(pipeline, pending);
     }
 
     @com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation(
             method = "generateBackendCreateInfo", remap = false,
-            at = @At(value = "INVOKE", target = "Lcom/mojang/renderpearl/frontend/shaders/PipelineBuilder;loadShaderSource(Lnet/minecraft/resources/Identifier;Lcom/mojang/renderpearl/api/pipeline/ShaderType;Lcom/mojang/renderpearl/api/pipeline/ShaderSource;)Ljava/lang/String;"))
+            at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/pipeline/PipelineBuilder;loadShaderSource(Lnet/minecraft/resources/Identifier;Lcom/mojang/renderpearl/api/pipeline/ShaderType;Lcom/mojang/blaze3d/pipeline/ShaderSource;)Ljava/lang/String;"))
     private String combatant$linearSceneShader(Identifier id, ShaderType type, ShaderSource source,
             com.llamalad7.mixinextras.injector.wrapoperation.Operation<String> original,
-            @com.llamalad7.mixinextras.sugar.Local(argsOnly = true) com.mojang.renderpearl.api.pipeline.RenderPipeline pipeline) {
+            @com.llamalad7.mixinextras.sugar.Local(argsOnly = true) com.mojang.blaze3d.pipeline.RenderPipeline pipeline) {
         String text = original.call(id, type, source);
         if (type != ShaderType.FRAGMENT || !pipeline.getShaderDefines().flags().contains(
                 combatant.client.render.engine.hdr.HdrPipelineVariants.LEGACY_COLOR)) return text;
@@ -57,7 +57,7 @@ public abstract class PipelineBuilderMixin {
     }
 
     @Inject(
-            method = "loadShaderSource(Lnet/minecraft/resources/Identifier;Lcom/mojang/renderpearl/api/pipeline/ShaderType;Lcom/mojang/renderpearl/api/pipeline/ShaderSource;)Ljava/lang/String;",
+            method = "loadShaderSource(Lnet/minecraft/resources/Identifier;Lcom/mojang/renderpearl/api/pipeline/ShaderType;Lcom/mojang/blaze3d/pipeline/ShaderSource;)Ljava/lang/String;",
             at = @At("HEAD"),
             cancellable = true,
             remap = false

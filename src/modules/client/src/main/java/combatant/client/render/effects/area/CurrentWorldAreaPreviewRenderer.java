@@ -125,7 +125,7 @@ public final class CurrentWorldAreaPreviewRenderer {
                                      int strokeColor,
                                      boolean hemisphereOnly) {
         if (radius <= 0.0f || verticalRadius <= 0.0f) return;
-        int lonSegments = Mth.clamp(segments, 8, 96);
+        int lonSegments = Math.clamp(segments, 8, 96);
         int latSegments = Math.max(4, lonSegments / 2);
         float minPhi = hemisphereOnly ? 0.0f : (float) (-Math.PI * 0.5);
         float maxPhi = (float) (Math.PI * 0.5);
@@ -236,7 +236,7 @@ public final class CurrentWorldAreaPreviewRenderer {
 
     private static int applyOpacity(int argb, float opacity) {
         int alpha = (argb >>> 24) & 0xFF;
-        int out = Mth.clamp(Math.round(alpha * Mth.clamp(opacity, 0.0f, 1.0f)), 0, 255);
+        int out = Math.clamp(Math.round(alpha * Math.clamp(opacity, 0.0f, 1.0f)), 0, 255);
         return (out << 24) | (argb & 0x00FFFFFF);
     }
 

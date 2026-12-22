@@ -153,7 +153,7 @@ public final class SelfBedTracker {
 
     private boolean matchesArmorColor(LocalPlayer player, BedBlock bedBlock) {
         Integer armorColor = getArmorColor(player);
-        return armorColor != null && armorColor == bedBlock.getColor().getTextureDiffuseColor();
+        return armorColor != null && armorColor == combatant.client.util.color.DyeColorRgb.rgb(bedBlock.getColor());
     }
 
     private boolean isNearTrackedSpawn(BlockPos pos, double distance) {

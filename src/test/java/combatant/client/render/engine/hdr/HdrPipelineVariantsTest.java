@@ -8,20 +8,27 @@ package combatant.client.render.engine.hdr;
 
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.BlendFunction;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
-import com.mojang.renderpearl.api.vertex.VertexFormat;
+import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.renderpearl.api.pipeline.RenderPassLayout;
 import com.mojang.renderpearl.frontend.FrontendRenderPipeline;
+import combatant.client.render.engine.pipeline.PipelineColorFormats;
 import combatant.client.render.engine.pipeline.entity.RigRenderPipelines;
 import it.unimi.dsi.fastutil.objects.Object2IntMaps;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.RenderPassLayouts;
+import net.minecraft.client.renderer.oit.OitStage;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
+import net.minecraft.client.renderer.pipeline.variant.ItemRenderPipelineVariant;
 import net.minecraft.client.renderer.ShaderDefines;
 import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
@@ -30,11 +37,12 @@ import static org.junit.jupiter.api.Assertions.*;
 final class HdrPipelineVariantsTest {
     @Test
     void sameNameItemCompilationsRetainTheirSourceRegardlessOfCompletionOrder() {
-        var plain = RenderPipelines.ITEM_CUTOUT;
-        var glint = RenderPipelines.ITEM_CUTOUT_GLINT;
-        var special = RenderPipelines.ITEM_CUTOUT_GLINT_SPECIAL;
-        assertEquals(plain.getLocation(), glint.getLocation());
-        assertEquals(plain.getLocation(), special.getLocation());
+        var plain = item(ItemRenderPipelineVariant.CUTOUT);
+        var glint = item(ItemRenderPipelineVariant.CUTOUT_GLINT);
+        var special = item(ItemRenderPipelineVariant.CUTOUT_GLINT_SPECIAL);
+        assertNotSame(plain, glint);
+        assertNotSame(plain, special);
+        assertNotNull(plain.getLocation());
         assertNotEquals(plain.getVertexFormatBinding(0), special.getVertexFormatBinding(0));
 
         var plainCompiled = compiled(plain);
@@ -70,14 +78,17 @@ final class HdrPipelineVariantsTest {
     @Test
     void itemVariantsPreserveDrawContractsAndHaveDistinctRegistryIds() {
         var ids = new HashSet<>();
-        for (var base : List.of(RenderPipelines.ITEM_CUTOUT, RenderPipelines.ITEM_CUTOUT_GLINT,
-                RenderPipelines.ITEM_CUTOUT_GLINT_SPECIAL, RenderPipelines.ITEM_TRANSLUCENT,
-                RenderPipelines.ITEM_TRANSLUCENT_GLINT, RenderPipelines.ITEM_TRANSLUCENT_GLINT_SPECIAL)) {
+        for (var base : List.of(item(ItemRenderPipelineVariant.CUTOUT),
+                item(ItemRenderPipelineVariant.CUTOUT_GLINT),
+                item(ItemRenderPipelineVariant.CUTOUT_GLINT_SPECIAL),
+                item(ItemRenderPipelineVariant.TRANSLUCENT),
+                item(ItemRenderPipelineVariant.TRANSLUCENT_GLINT),
+                item(ItemRenderPipelineVariant.TRANSLUCENT_GLINT_SPECIAL))) {
             var variant = HdrPipelineVariants.variantFor(base, List.of(SceneColor.FORMAT), true);
             assertNotSame(base, variant);
             assertTrue(ids.add(variant.getLocation()), variant.getLocation().toString());
             assertDrawContract(base, variant);
-            assertEquals(SceneColor.FORMAT, variant.getColorTargetStates().getFirst().format());
+            assertEquals(SceneColor.FORMAT, PipelineColorFormats.first(variant));
             var expectedFlags = new HashSet<>(base.getShaderDefines().flags());
             expectedFlags.add(HdrPipelineVariants.LEGACY_COLOR);
             assertEquals(expectedFlags, variant.getShaderDefines().flags());
@@ -88,17 +99,19 @@ final class HdrPipelineVariantsTest {
 
     @Test
     void oitConvertsOnlyAccumulatedColorAndPreservesCompositePremultiplication() {
-        for (var set : List.of(RenderPipelines.OIT_ITEM, RenderPipelines.OIT_ITEM_GLINT,
-                RenderPipelines.OIT_ITEM_GLINT_SPECIAL)) {
-            for (var data : List.of(set.depthBoundsPipeline(), set.transmittancePipeline())) {
-                var formats = data.getColorTargetStates().stream().map(state -> state.format()).toList();
+        for (var variant : List.of(ItemRenderPipelineVariant.TRANSLUCENT,
+                ItemRenderPipelineVariant.TRANSLUCENT_GLINT,
+                ItemRenderPipelineVariant.TRANSLUCENT_GLINT_SPECIAL)) {
+            for (var stage : List.of(OitStage.DEPTH_BOUNDS, OitStage.TRANSMITTANCE)) {
+                var data = item(variant, stage);
+                var formats = oitFormats(stage);
                 assertSame(data, HdrPipelineVariants.variantFor(data, formats, false));
             }
-            var base = set.accumulatePipeline();
-            var variant = HdrPipelineVariants.variantFor(base, List.of(SceneColor.FORMAT), false);
-            assertNotSame(base, variant);
-            assertDrawContract(base, variant);
-            assertTrue(variant.getShaderDefines().flags().contains(HdrPipelineVariants.LEGACY_COLOR));
+            var base = item(variant, OitStage.ACCUMULATE);
+            var hdrVariant = HdrPipelineVariants.variantFor(base, List.of(SceneColor.FORMAT), false);
+            assertNotSame(base, hdrVariant);
+            assertDrawContract(base, hdrVariant);
+            assertTrue(hdrVariant.getShaderDefines().flags().contains(HdrPipelineVariants.LEGACY_COLOR));
         }
         var composite = RenderPipelines.OIT_COMPOSITE;
         var variant = HdrPipelineVariants.variantFor(composite, List.of(SceneColor.FORMAT), true);
@@ -111,12 +124,12 @@ final class HdrPipelineVariantsTest {
     void worldRigTrailsResolveBeforeRhiValidation() {
         for (var base : List.of(RigRenderPipelines.RIG_TRAIL_CLASSIC,
                 RigRenderPipelines.RIG_TRAIL_CLASSIC_DEPTH)) {
-            assertEquals(GpuFormat.RGBA8_UNORM, base.getColorTargetStates().getFirst().format());
+            assertEquals(GpuFormat.RGBA8_UNORM, PipelineColorFormats.first(base));
             assertSame(base, HdrPipelineVariants.worldVariantFor(base, GpuFormat.RGBA8_UNORM, true));
             assertSame(base, HdrPipelineVariants.worldVariantFor(base, SceneColor.FORMAT, false));
             var hdr = HdrPipelineVariants.worldVariantFor(base, SceneColor.FORMAT, true);
             assertNotSame(base, hdr);
-            assertEquals(SceneColor.FORMAT, hdr.getColorTargetStates().getFirst().format());
+            assertEquals(SceneColor.FORMAT, PipelineColorFormats.first(hdr));
             assertTrue(hdr.getShaderDefines().flags().contains(HdrPipelineVariants.LINEAR_COLOR));
             assertTrue(hdr.getShaderDefines().flags().contains(HdrPipelineVariants.DISPLAY_OPACITY));
             assertFalse(hdr.getShaderDefines().flags().contains(HdrPipelineVariants.LEGACY_COLOR));
@@ -129,7 +142,7 @@ final class HdrPipelineVariantsTest {
 
     @Test
     void unrelatedTargetsAndSdrDrawsKeepOriginalPipeline() {
-        var base = RenderPipelines.ITEM_CUTOUT;
+        var base = item(ItemRenderPipelineVariant.CUTOUT);
         assertSame(base, HdrPipelineVariants.variantFor(base, List.of(GpuFormat.RGBA8_UNORM), false));
         assertSame(base, HdrPipelineVariants.variantFor(base, List.of(SceneColor.FORMAT), false));
         assertSame(base, HdrPipelineVariants.variantFor(base, List.of(), true));
@@ -150,7 +163,7 @@ final class HdrPipelineVariantsTest {
                 HdrPipelineVariants.LINEAR_COLOR, HdrPipelineVariants.DATA_OUTPUT)) {
             var source = worldPipeline(BlendFunction.TRANSLUCENT, contract);
             var hdr = HdrPipelineVariants.variantFor(source, List.of(SceneColor.FORMAT), true);
-            assertEquals(SceneColor.FORMAT, hdr.getColorTargetStates().getFirst().format());
+            assertEquals(SceneColor.FORMAT, PipelineColorFormats.first(hdr));
             assertFalse(hdr.getShaderDefines().flags().contains(HdrPipelineVariants.LEGACY_COLOR));
             assertEquals(!contract.equals(HdrPipelineVariants.DATA_OUTPUT),
                     hdr.getShaderDefines().flags().contains(HdrPipelineVariants.LINEAR_COLOR));
@@ -175,16 +188,18 @@ final class HdrPipelineVariantsTest {
     }
 
     private static RenderPipeline worldPipeline(GpuFormat format, BlendFunction blend, String... flags) {
-        var source = RenderPipelines.ITEM_CUTOUT;
+        var source = item(ItemRenderPipelineVariant.CUTOUT);
         var defines = ShaderDefines.builder();
         for (String flag : flags) defines.define(flag);
-        return new RenderPipeline(Identifier.fromNamespaceAndPath("combatant", "pipeline/world_contract_test"),
+        RenderPipeline pipeline = new RenderPipeline(
+                Identifier.fromNamespaceAndPath("combatant", "pipeline/world_contract_test"),
                 source.getShaders(), defines.build(), source.getBindGroupLayouts(),
-                new ColorTargetState[]{new ColorTargetState(java.util.Optional.ofNullable(blend),
-                        format, ColorTargetState.WRITE_ALL)},
+                new ColorTargetState[]{new ColorTargetState(Optional.ofNullable(blend), ColorTargetState.WRITE_ALL)},
                 source.getDepthStencilState(), source.getPolygonMode(), source.isCull(),
                 source.getVertexFormatBindings().toArray(VertexFormat[]::new),
-                source.getPrimitiveTopology(), source.pushConstantSize(), source.getSortKey()) { };
+                source.getPrimitiveTopology(), source.pushConstantSize()) { };
+        PipelineColorFormats.register(pipeline, List.of(format));
+        return pipeline;
     }
 
     @Test
@@ -194,7 +209,7 @@ final class HdrPipelineVariantsTest {
             var hdr = HdrFullscreenPipelines.variantFor(base);
             assertNotSame(base, hdr);
             assertDrawContract(base, hdr);
-            assertEquals(SceneColor.FORMAT, hdr.getColorTargetStates().getFirst().format());
+            assertEquals(SceneColor.FORMAT, PipelineColorFormats.first(hdr));
             assertTrue(hdr.getShaderDefines().flags().contains(HdrPipelineVariants.LINEAR_COLOR));
             assertFalse(hdr.getShaderDefines().flags().contains(HdrPipelineVariants.LEGACY_COLOR));
             assertSame(hdr, HdrFullscreenPipelines.variantFor(hdr));
@@ -207,7 +222,7 @@ final class HdrPipelineVariantsTest {
 
     @Test
     void failedCompilationsPreserveFailureSemantics() {
-        var base = RenderPipelines.ITEM_CUTOUT;
+        var base = item(ItemRenderPipelineVariant.CUTOUT);
         assertNull(HdrPipelineVariants.trackCompilation(base,
                 CompletableFuture.completedFuture(CompiledRenderPipeline.Pending.NULL)).join().finishCompile());
         var failure = new IllegalStateException("compilation failed");
@@ -215,10 +230,31 @@ final class HdrPipelineVariantsTest {
         assertSame(failure, assertThrows(CompletionException.class, future::join).getCause());
     }
 
+    private static RenderPipeline item(ItemRenderPipelineVariant variant) {
+        return RenderPipelines.item(new RenderPipelines.ItemParameters(variant, null));
+    }
+
+    private static RenderPipeline item(ItemRenderPipelineVariant variant, OitStage stage) {
+        return RenderPipelines.item(new RenderPipelines.ItemParameters(variant, stage));
+    }
+
+    private static List<GpuFormat> oitFormats(OitStage stage) {
+        RenderPassLayout layout = RenderPassLayouts.OIT;
+        RenderPassLayout.Subpass subpass = stage.subpass();
+        List<GpuFormat> formats = new ArrayList<>();
+        for (int slot = 0; slot < subpass.colorAttachments().size(); slot++) {
+            int physical = subpass.colorAttachments().getByte(slot);
+            formats.add(physical < 0 ? null : layout.attachmentFormats().get(physical));
+        }
+        return formats;
+    }
+
     private static FrontendRenderPipeline compiled(RenderPipeline source) {
         return new FrontendRenderPipeline(source.getLocation().toString(), null,
-                source.getVertexFormatBindings(), Object2IntMaps.emptyMap(), List.of(),
-                source.getColorTargetStates(), source.wantsDepthTexture(), source.pushConstantSize());
+                new it.unimi.dsi.fastutil.ints.IntArrayList(),
+                Object2IntMaps.emptyMap(), List.of(),
+                source.getColorTargetStates(), source.wantsDepthTexture(),
+                source.pushConstantSize(), null);
     }
 
     private static void assertDrawContract(RenderPipeline base, RenderPipeline variant) {
@@ -231,7 +267,7 @@ final class HdrPipelineVariantsTest {
         assertEquals(base.getPolygonMode(), variant.getPolygonMode());
         assertEquals(base.isCull(), variant.isCull());
         assertEquals(base.pushConstantSize(), variant.pushConstantSize());
-        assertEquals(base.getSortKey(), variant.getSortKey());
+        assertEquals(base.getColorTargetStates().size(), variant.getColorTargetStates().size());
         assertEquals(base.getColorTargetStates().getFirst().blendFunction(),
                 variant.getColorTargetStates().getFirst().blendFunction());
         assertEquals(base.getColorTargetStates().getFirst().writeMask(),

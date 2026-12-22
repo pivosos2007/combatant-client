@@ -31,7 +31,7 @@ import java.util.concurrent.TimeUnit;
 /**
  * Never downloads or applies a server resource pack. The pack push is swallowed and the server is told the
  * pack was accepted immediately and loaded after a delay, so required-pack checks pass without the pack.
- * The packet hook lives in {@code ResourcePackSpoofMixin}.
+ * The packet hook lives in {@code ClientCommonPacketListenerImplMixin}.
  */
 @ModuleInfo(
         id = "serverrpspoofer",

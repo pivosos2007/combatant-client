@@ -43,7 +43,7 @@ public final class PlayerModelVisualEffects {
 
     public static Values sample(AbstractClientPlayer player, ViewObstructionFadeState fade) {
         float target = fade != null && fade.combatant$isViewObstructionFadeActive()
-                ? Mth.clamp(fade.combatant$getViewObstructionFadeAlpha(), 0.0f, 1.0f) : 1.0f;
+                ? Math.clamp(fade.combatant$getViewObstructionFadeAlpha(), 0.0f, 1.0f) : 1.0f;
         long now = System.nanoTime();
         Animation animation = ANIMATIONS.get(player);
         if (animation == null) {
@@ -54,7 +54,7 @@ public final class PlayerModelVisualEffects {
         }
         // Clamp both ends: repeated extraction in one frame must not advance the
         // effect, and a paused client must not advance it by several seconds.
-        float delta = Mth.clamp((now - animation.updatedAt) * 1.0e-9f, 0.0f, 0.1f);
+        float delta = Math.clamp((now - animation.updatedAt) * 1.0e-9f, 0.0f, 0.1f);
         animation.updatedAt = now;
         animation.opacity = approach(animation.opacity, target, delta,
                 target < animation.opacity ? FADE_IN_SECONDS : FADE_OUT_SECONDS);

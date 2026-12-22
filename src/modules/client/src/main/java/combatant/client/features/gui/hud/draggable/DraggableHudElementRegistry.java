@@ -495,8 +495,8 @@ public enum DraggableHudElementRegistry {
         boolean chatOpen = ClientScreen.current() instanceof ChatScreen;
         boolean dragEditorOpen = forceVisible && ClientScreen.current() != null;
         boolean allowDragging = chatOpen || dragEditorOpen;
-        float fbX = (float) mc.mouseHandler.xpos();
-        float fbY = (float) mc.mouseHandler.ypos();
+        float fbX = (float) combatant.client.input.MousePosition.xpos(mc);
+        float fbY = (float) combatant.client.input.MousePosition.ypos(mc);
         float mx = HudScale.toVirtual(fbX, uiScale);
         float my = HudScale.toVirtual(fbY, uiScale);
 
@@ -1253,8 +1253,8 @@ public enum DraggableHudElementRegistry {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.getWindow() == null) return;
         float scale = HudScale.scale(mc.getWindow().getWidth(), mc.getWindow().getHeight());
-        float mx = HudScale.toVirtual((float) mc.mouseHandler.xpos(), scale);
-        float my = HudScale.toVirtual((float) mc.mouseHandler.ypos(), scale);
+        float mx = HudScale.toVirtual((float) combatant.client.input.MousePosition.xpos(mc), scale);
+        float my = HudScale.toVirtual((float) combatant.client.input.MousePosition.ypos(mc), scale);
         for (DraggableHudElement child : WIDGETS) {
             if (child == dragging || !isWidgetVisibleForLinkOverlay(child)) continue;
             if (child.getParentId() == null || child.getParentSide() == WidgetAnchorSide.NONE) continue;

@@ -22,7 +22,6 @@ import combatant.client.render.engine.pipeline.world.EnvironmentPipelines;
 import combatant.client.render.engine.renderer.FullScreenRenderer;
 import combatant.client.render.engine.renderer.MeshRenderer;
 import combatant.client.render.engine.uniform.impl.SkyboxShaderUniforms;
-import combatant.client.render.iris.IrisRuntime;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.state.level.SkyRenderState;
@@ -49,7 +48,7 @@ public enum CustomSkyboxRenderer {
         boolean projectionValid = projection != null && Math.abs(projection.determinant()) >= 1.0e-7f;
         return SkyRenderPolicy.canRenderCustomSky(camera.fogType,
                 camera.entityRenderState != null && camera.entityRenderState.doesMobEffectBlockSky,
-                sky.skybox, IrisRuntime.isModLoaded(), visual.isShaderSkyboxEnabled(),
+                sky.skybox, visual.isShaderSkyboxEnabled(),
                 matricesPresent, viewValid, projectionValid);
     }
 
@@ -144,7 +143,7 @@ public enum CustomSkyboxRenderer {
                         .attachment(framebuffer)
                         .pipeline(hdrWorld ? EnvironmentPipelines.BLACK_HOLE_HDR : EnvironmentPipelines.BLACK_HOLE_SDR)
                         .uniform("SkyboxShader", SkyboxShaderUniforms.get())
-                        .sampler("u_BlackHoleTransfer", transfer.getTextureView(),
+                        .sampler("u_BlackHoleTransfer", transfer.textureView(),
                                 RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST))
                         .end();
             } else {

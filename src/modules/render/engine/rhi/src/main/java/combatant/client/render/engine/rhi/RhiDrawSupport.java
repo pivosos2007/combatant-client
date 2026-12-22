@@ -8,7 +8,7 @@
 package combatant.client.render.engine.rhi;
 
 import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import combatant.client.render.engine.rhi.pipeline.PipelineMetadata;
 import java.util.IdentityHashMap;
 import java.util.List;

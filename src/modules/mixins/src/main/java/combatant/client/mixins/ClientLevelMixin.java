@@ -37,19 +37,15 @@ import combatant.client.util.world.observation.ClientWorldView;
 import combatant.client.util.world.observation.WorldViewOwner;
 import net.minecraft.world.entity.Entity;
 import combatant.client.render.engine.light.BlockLightChangeTracker;
-import combatant.client.render.world.ClientLevelEnvironmentSeedView;
 import org.spongepowered.asm.mixin.Unique;
 
 @Mixin(ClientLevel.class)
-public abstract class ClientLevelMixin implements ClientLevelEnvironmentSeedView, WorldViewOwner {
+public abstract class ClientLevelMixin implements WorldViewOwner {
 
     @Shadow protected abstract LevelEntityGetter<Entity> getEntities();
 
     @Override
     public Iterable<Entity> combatant$observedEntities() { return getEntities().getAll(); }
-
-    @Unique
-    private long combatant$environmentSeed;
 
     @Unique
     private ClientWorldView combatant$worldView;
@@ -60,24 +56,16 @@ public abstract class ClientLevelMixin implements ClientLevelEnvironmentSeedView
     }
 
     @Inject(method = "<init>", at = @At("RETURN"))
-    private void combatant$captureEnvironmentSeed(ClientPacketListener connection,
-                                                   ClientLevel.ClientLevelData levelData,
-                                                   ResourceKey<Level> dimension,
-                                                   Holder<DimensionType> dimensionType,
-                                                   int viewDistance,
-                                                   int simulationDistance,
-                                                   LevelExtractor extractor,
-                                                   boolean debug,
-                                                   long seed,
-                                                   int seaLevel,
-                                                   CallbackInfo ci) {
-        combatant$environmentSeed = seed;
+    private void combatant$initializeWorldView(ClientPacketListener connection,
+                                               ClientLevel.ClientLevelData levelData,
+                                               ResourceKey<Level> dimension,
+                                               Holder<DimensionType> dimensionType,
+                                               int viewDistance,
+                                               int simulationDistance,
+                                               LevelExtractor extractor,
+                                               int seaLevel,
+                                               CallbackInfo ci) {
         combatant$worldView = new ClientWorldView((ClientLevel) (Object) this);
-    }
-
-    @Override
-    public long combatant$environmentSeed() {
-        return combatant$environmentSeed;
     }
 
     @Inject(method = "setServerVerifiedBlockState", at = @At("TAIL"))

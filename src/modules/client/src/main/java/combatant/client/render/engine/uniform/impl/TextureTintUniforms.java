@@ -30,7 +30,7 @@ public enum TextureTintUniforms {
         DATA.tint[0] = ((tintRgb >>> 16) & 0xFF) / 255.0f;
         DATA.tint[1] = ((tintRgb >>> 8) & 0xFF) / 255.0f;
         DATA.tint[2] = (tintRgb & 0xFF) / 255.0f;
-        DATA.tint[3] = Mth.clamp(strength, 0.0f, 1.0f);
+        DATA.tint[3] = Math.clamp(strength, 0.0f, 1.0f);
 
         DATA.params[0] = mode;
         DATA.params[1] = 0.0f;

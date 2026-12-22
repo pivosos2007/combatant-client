@@ -12,7 +12,7 @@ import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.device.GpuDevice;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.backend.opengl.GlConst;
-import com.mojang.renderpearl.backend.opengl.GlTexture;
+import combatant.client.mixininterface.IGlTextureAccess;
 import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
 import com.mojang.renderpearl.backend.vulkan.VulkanConst;
 import com.mojang.renderpearl.backend.vulkan.VulkanGpuTexture;
@@ -228,7 +228,7 @@ final class RhiNativeMipmaps {
             throw new IllegalStateException("Native mip generation requires the current encoder outside a render pass");
         switch (plan.path()) {
             case GL_DSA, GL_BOUND -> {
-                if (!(texture instanceof GlTexture gl)) throw new IllegalStateException("Expected OpenGL texture");
+                if (!(texture instanceof IGlTextureAccess gl)) throw new IllegalStateException("Expected OpenGL texture");
                 generateGl(gl, plan.path());
             }
             case VULKAN_BLIT -> {
@@ -246,16 +246,17 @@ final class RhiNativeMipmaps {
      * Generates through DSA or temporarily binds the texture on the active unit.
      * The bound path restores the actual binding in finally; renderer callbacks must not interleave.
      */
-    private static void generateGl(GlTexture texture, Path path) {
+    private static void generateGl(IGlTextureAccess texture, Path path) {
         checkGlError("before mip generation");
+        int glId = texture.combatant$glTextureId();
         if (path == Path.GL_DSA) {
-            GL45C.glGenerateTextureMipmap(texture.glId());
+            GL45C.glGenerateTextureMipmap(glId);
         } else {
             // Preserve the actual active-unit binding without altering RenderPearl's cached binding.
             // No game rendering or callback may interleave this temporary native binding.
             int previous = GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D);
             try {
-                GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, texture.glId());
+                GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, glId);
                 GL30C.glGenerateMipmap(GL11C.GL_TEXTURE_2D);
             } finally {
                 GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, previous);

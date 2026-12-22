@@ -6,7 +6,7 @@
 package combatant.client.render.engine.asset.model.gpu;
 
 import com.mojang.renderpearl.api.pipeline.IndexType;
-import com.mojang.renderpearl.api.vertex.VertexFormat;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import combatant.client.render.engine.asset.model.geometry.ModelCompiledPrimitive;
 import combatant.client.render.engine.rhi.CombatantRhi;
 import combatant.client.render.engine.rhi.upload.PersistentGpuMesh;
@@ -17,7 +17,7 @@ import java.nio.ByteOrder;
 import java.util.Objects;
 
 /**
- * Packs normalized model CPU geometry into Combatant's canonical shaderpack-neutral vertex ABI and
+ * Packs normalized model CPU geometry into Combatant's canonical renderer-neutral vertex ABI and
  * uploads it through the shared persistent RHI path. No GL/Vulkan API appears here.
  */
 public final class ModelGpuPrimitiveCompiler {

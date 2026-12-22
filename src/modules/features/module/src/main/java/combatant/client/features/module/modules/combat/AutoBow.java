@@ -628,7 +628,7 @@ public class AutoBow extends Module implements HudRenderContributions.Contributo
         }
 
         int offset = (int) Math.round(ThreadLocalRandom.current().nextGaussian() * (random / 2.0));
-        currentChargeRandom = Mth.clamp(offset, -random, random);
+        currentChargeRandom = Math.clamp(offset, -random, random);
     }
 
     private Vec2 projectTargetToLogical(LivingEntity target, float logicalWidth, float logicalHeight, float tickDelta) {
@@ -693,8 +693,8 @@ public class AutoBow extends Module implements HudRenderContributions.Contributo
         }
 
         return new Vec2(
-                Mth.clamp(centerX, minX, maxX),
-                Mth.clamp(centerY, minY, maxY)
+                Math.clamp(centerX, minX, maxX),
+                Math.clamp(centerY, minY, maxY)
         );
     }
 

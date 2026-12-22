@@ -8,6 +8,7 @@
 package combatant.client.mixins;
 import combatant.client.features.module.modules.visuals.NoRender;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
@@ -42,6 +43,7 @@ import combatant.client.render.engine.debug.UiClipDebugScene;
 import combatant.client.render.engine.depth.PreTranslucentDepth;
 import combatant.client.render.engine.depth.SeeInvisiblesVisualDepth;
 import combatant.client.render.engine.depth.WorldSceneDepth;
+import combatant.client.render.engine.hdr.HdrScene;
 import combatant.client.render.engine.msaa.MsaaWorldTarget;
 import combatant.client.render.engine.pipeline.world.WorldRenderPipelines;
 import combatant.client.render.engine.postprocess.PostProcessManager;
@@ -57,12 +59,8 @@ import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.render.engine.world.VanillaBeforeTranslucentPass;
 import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.render.helpers.PlayerPoseCapture;
-import combatant.client.render.iris.IrisCombatantFrameHooks;
-import combatant.client.render.iris.IrisCompatibilityGuards;
-import combatant.client.render.iris.IrisFinalizedSceneRenderer;
-import combatant.client.render.iris.IrisRuntime;
-import combatant.client.render.iris.IrisSecondHandScene;
 import combatant.client.render.sky.SkyRenderPolicy;
+import combatant.client.runtime.RuntimeGate;
 import combatant.client.util.logging.DebugLog;
 import combatant.client.util.player.inventory.InventorySwap;
 import combatant.client.util.screen.ClientScreen;
@@ -102,11 +100,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(GameRenderer.class)
-public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
+public abstract class GameRendererMixin {
     @Unique
     private SubmitNodeStorage combatant$pendingChamsHandSnapshot;
-    @Unique
-    private boolean combatant$nativeIrisHandPrepared;
 
     @WrapMethod(method = "tick")
     private void combatant$clientViewTick(Operation<Void> original) {
@@ -136,20 +132,6 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
         } finally {
             InventorySwap.INSTANCE.endClientView();
         }
-    }
-
-    @Inject(
-            method = "render3dHud",
-            at = @At(
-                    value = "INVOKE",
-                    target = "Lnet/minecraft/client/renderer/GameRenderer;renderItemInHand(Lnet/minecraft/client/renderer/state/level/CameraRenderState;Lnet/minecraft/client/renderer/state/level/PlayerRenderState;Lcom/mojang/renderpearl/api/textures/GpuTextureView;)V",
-                    shift = At.Shift.BEFORE
-            )
-    )
-    private void combatant$renderIrisHandInSecondScene(CallbackInfo ci) {
-        if (!IrisRuntime.isModLoaded()) return;
-        IrisSecondHandScene.finalizeWorld();
-        IrisCombatantFrameHooks.renderAfterIrisFinalization();
     }
 
     @Inject(method = "renderItemInHand(Lnet/minecraft/client/renderer/state/level/CameraRenderState;Lnet/minecraft/client/renderer/state/level/PlayerRenderState;Lcom/mojang/renderpearl/api/textures/GpuTextureView;)V",
@@ -196,25 +178,9 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
         }
 
         Chams chams = Modules.get(Chams.class);
-        if (!IrisRuntime.isShaderpackRendererActive()) {
-            if (chams != null && chamsSnapshot != null) {
-                chams.renderPreparedHandScene(chamsSnapshot);
-            }
-            return;
+        if (chams != null && chamsSnapshot != null) {
+            chams.renderPreparedHandScene(chamsSnapshot);
         }
-
-        Minecraft client = Minecraft.getInstance();
-        if (client.player == null || client.gameMode == null
-                || cameraRenderState == null
-                || cameraRenderState.isPanoramicMode
-                || cameraRenderState.entityRenderState == null
-                || cameraRenderState.entityRenderState.isSleeping
-                || !client.options.getCameraType().isFirstPerson()
-                || client.gameMode.getPlayerMode() == GameType.SPECTATOR) return;
-
-        if (chams == null || !chams.isActive()) return;
-        chams.renderIrisHandMask((GameRenderer) (Object) this, cameraRenderState,
-                handPoseStack.last().pose(), cameraRenderState.cameraEntityPartialTicks);
     }
 
     @Unique
@@ -232,6 +198,9 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
     @Shadow
     @Final
     private Minecraft minecraft;
+    @Shadow
+    @Final
+    private RenderTarget mainRenderTarget;
     @Shadow
     @Final
     private Camera mainCamera;
@@ -337,7 +306,7 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
         if (viewModel != null && viewModel.smoothRunLoweringEnabled()) {
             if (minecraft != null && minecraft.getCameraEntity() instanceof AbstractClientPlayer player) {
                 float movement = player.avatarState().getInterpolatedBob(tickDelta);
-                float yOffset = -Mth.clamp(movement, 0.0f, 1.0f) * viewModel.getSmoothRunLoweringAmount();
+                float yOffset = -Math.clamp(movement, 0.0f, 1.0f) * viewModel.getSmoothRunLoweringAmount();
                 if (Math.abs(yOffset) > 0.0001f) {
                     matrices.translate(0.0f, yOffset, 0.0f);
                 }
@@ -372,7 +341,7 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
     private void combatant$restoreSubmergedSky(DeltaTracker tracker, float tickDelta, CallbackInfo ci) {
         CameraRenderState camera = gameRenderState.levelRenderState.cameraRenderState;
         if (!camera.entityRenderState.doesMobEffectBlockSky
-                || !(mainCamera.entity() instanceof LivingEntity living) || IrisRuntime.isModLoaded()) return;
+                || !(mainCamera.entity() instanceof LivingEntity living)) return;
         ReimaginedVisual visual = Modules.get(ReimaginedVisual.class);
         if (visual == null || !visual.isShaderSkyboxEnabled()
                 || living.level().dimensionType().skybox() != DimensionType.Skybox.OVERWORLD) return;
@@ -429,7 +398,7 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
             RenderState.cameraYaw = mainCamera.yRot();
             RenderState.cameraPitch = mainCamera.xRot();
             RenderState.cameraLook = Vec3.directionFromRotation(RenderState.cameraPitch, RenderState.cameraYaw).normalize();
-            RenderState.cameraSubmersion = mainCamera.getFluidInCamera();
+            RenderState.cameraSubmersion = mainCamera.getFogType();
             RenderState.worldTranslucent = isWorldTranslucent(RenderState.cameraSubmersion);
             RenderState.frustum = mainCamera != null
                     ? mainCamera.getCapturedFrustum()
@@ -483,9 +452,6 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
 
             var mv = com.mojang.blaze3d.systems.RenderSystem.getModelViewStack();
             mv.pushMatrix();
-            if (IrisCombatantFrameHooks.isRenderingAfterIrisFinalization()) {
-                mv.identity();
-            }
             mv.mul(position);
             combatant$matrices.pushPose();
             Matrix4f projection = useCapturedMatrices
@@ -618,9 +584,6 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
             MsaaWorldTarget.shutdown(minecraft);
             return;
         }
-        if (IrisRuntime.isModLoaded()) {
-            IrisCombatantFrameHooks.beginRenderLevel(minecraft.getDeltaTracker());
-        }
         int samples = MainConfig.get().getMsaa3dSamples();
         // Subsequent 3D/world overlays and depth-based post effects must see
         // the depth that was rendered into MSAA, even without a capture module.
@@ -628,19 +591,15 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
     }
 
     @Inject(method = "renderLevel", at = @At("RETURN"))
-    private void combatant$endIrisFrameHooks(CallbackInfo ci) {
+    private void combatant$endWorldFrameHooks(CallbackInfo ci) {
         PlayerPoseCapture.endWorldFrame();
-        if (ClickGuiRenderer.suppressesBackgroundRendering() || VisualPreviewRuntime.isActive()) return;
-        if (IrisRuntime.isModLoaded()) {
-            IrisCombatantFrameHooks.endRenderLevel(minecraft.getDeltaTracker());
-        }
     }
 
     @Redirect(
             method = "renderLevel",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/client/renderer/LevelRenderer;render(Lcom/mojang/blaze3d/resource/GraphicsResourceAllocator;ZLnet/minecraft/client/renderer/state/level/CameraRenderState;Lcom/mojang/renderpearl/api/buffers/GpuBufferSlice;Lorg/joml/Vector4f;ZZ)V"
+                    target = "Lnet/minecraft/client/renderer/LevelRenderer;render(Lcom/mojang/blaze3d/resource/GraphicsResourceAllocator;ZLnet/minecraft/client/renderer/state/level/CameraRenderState;Lcom/mojang/renderpearl/api/buffers/GpuBufferSlice;Z)V"
             )
     )
     private void combatant$skipWorldForVisualPreview(LevelRenderer renderer,
@@ -648,19 +607,17 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
                                                       boolean renderBlockOutline,
                                                       CameraRenderState camera,
                                                       GpuBufferSlice fog,
-                                                      Vector4f clearColor,
-                                                      boolean renderSky,
-                                                      boolean renderTerrain) {
+                                                      boolean hasPostEffects) {
         if (ClickGuiRenderer.suppressesBackgroundRendering() || VisualPreviewRuntime.isActive()) return;
-        renderer.render(resources, renderBlockOutline, camera, fog, clearColor, renderSky, renderTerrain);
+        renderer.render(resources, renderBlockOutline, camera, fog, hasPostEffects);
         // This is the completed world, before the hand stage can clear its depth.
         // Preserve the framegraph snapshot; only supply a missing main-world capture.
-        if (!IrisRuntime.isShaderpackRendererActive() && combatant$needsResolvedMainDepth()) {
+        if (combatant$needsResolvedMainDepth()) {
             WorldSceneDepth.captureResolvedMain(minecraft.gameRenderer.mainRenderTarget());
         }
         // A PRE_DEPTH snapshot taken here would be AFTER translucent rendering.
         // If the early opaque capture failed, do not replace it with final-world depth.
-        if (!IrisRuntime.isShaderpackRendererActive() && !PreTranslucentDepth.hasCapturedThisFrame()) {
+        if (!PreTranslucentDepth.hasCapturedThisFrame()) {
             DebugLog.warnOnChange("pretranslucent-depth.no-opaque-snapshot", "vanilla-world",
                     "[PreTranslucentDepth] no opaque depth snapshot: vanilla capture hook missing or failed");
         }
@@ -740,10 +697,6 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
     )
     private void combatant$postProcess(CallbackInfo ci) {
         if (ClickGuiRenderer.suppressesBackgroundRendering() || VisualPreviewRuntime.isActive()) return;
-        if (IrisRuntime.isShaderpackRendererActive()
-                && IrisCompatibilityGuards.deferIrisFinalizationForSecondHandScene()) {
-            return;
-        }
         combatant$renderPreHandPostProcess(minecraft.getDeltaTracker());
     }
 
@@ -812,12 +765,6 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
         }
     }
 
-    @Override
-    public void combatant$renderAfterIrisFinalization(DeltaTracker tickCounter) {
-        if (ClickGuiRenderer.suppressesBackgroundRendering() || VisualPreviewRuntime.isActive()) return;
-        combatant$renderPreHandPostProcess(tickCounter);
-    }
-
     @Inject(
             method = "render3dHud",
             at = @At(
@@ -873,9 +820,6 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
 
             var mv = com.mojang.blaze3d.systems.RenderSystem.getModelViewStack();
             mv.pushMatrix();
-            if (IrisCombatantFrameHooks.isRenderingAfterIrisFinalization()) {
-                mv.identity();
-            }
             mv.mul(position);
             combatant$postMatrices.pushPose();
             Matrix4f projection = useCapturedMatrices
@@ -976,7 +920,6 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
     @Inject(method = "renderItemInHand(Lnet/minecraft/client/renderer/state/level/CameraRenderState;Lnet/minecraft/client/renderer/state/level/PlayerRenderState;Lcom/mojang/renderpearl/api/textures/GpuTextureView;)V", at = @At("HEAD"), cancellable = true)
     private void freecam$hand(CameraRenderState cameraRenderState, PlayerRenderState playerRenderState, GpuTextureView depthTextureView, CallbackInfo ci) {
         combatant$pendingChamsHandSnapshot = null;
-        combatant$nativeIrisHandPrepared = false;
         if (ClickGuiRenderer.suppressesBackgroundRendering() || VisualPreviewRuntime.isActive()) {
             ci.cancel();
             return;
@@ -1002,34 +945,11 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
             PlayerRenderState playerRenderState,
             GpuTextureView depthTextureView,
             @Local(ordinal = 0) PoseStack handPoseStack) {
-        combatant$nativeIrisHandPrepared = IrisCompatibilityGuards.suppressIrisHandRendering()
-                && IrisRuntime.submitNativeHandScene(
-                        cameraRenderState.cameraEntityPartialTicks, handPoseStack, storage);
-
         Chams module = Modules.get(Chams.class);
         combatant$pendingChamsHandSnapshot = module != null
                 ? module.snapshotPreparedHandScene(storage)
                 : null;
         return original.call(dispatcher, storage);
-    }
-
-    @WrapOperation(
-            method = "renderItemInHand(Lnet/minecraft/client/renderer/state/level/CameraRenderState;Lnet/minecraft/client/renderer/state/level/PlayerRenderState;Lcom/mojang/renderpearl/api/textures/GpuTextureView;)V",
-            at = @At(
-                    value = "INVOKE",
-                    target = "Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher;renderAllFeatures(Lcom/mojang/renderpearl/api/commands/RenderPass;Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher$PreparedFrame;)V"
-            )
-    )
-    private void combatant$renderPreparedHandFrame(RenderPass renderPass,
-                                                   FeatureRenderDispatcher.PreparedFrame frame,
-                                                   Operation<Void> original) {
-        boolean nativeIrisHand = combatant$nativeIrisHandPrepared;
-        combatant$nativeIrisHandPrepared = false;
-        if (nativeIrisHand) {
-            IrisRuntime.runWithNativeShaderBypass(() -> original.call(renderPass, frame));
-        } else {
-            original.call(renderPass, frame);
-        }
     }
 
     @Inject(method = "render()V", at = @At("TAIL"))
@@ -1145,5 +1065,54 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
         if (noRender != null && noRender.off(NoRender.OPTION_VIEW_BOB)) {
             ci.cancel();
         }
+    }
+
+    @WrapMethod(method = "renderLevel")
+    private void combatant$hdrScene(Operation<Void> original) {
+        HdrScene.reset();
+        if (!RuntimeGate.isPanic()
+                && !ClickGuiRenderer.suppressesBackgroundRendering()
+                && !VisualPreviewRuntime.isActive() && HdrScene.requested()) {
+            var tick = minecraft.getDeltaTracker();
+            CombatantRenderSystem.beginFrame(tick.getGameTimeDeltaPartialTick(true),
+                    tick.getGameTimeDeltaTicks(), tick.getRealtimeDeltaTicks(), new Matrix4f(), new Matrix4f());
+            HdrScene.begin(mainRenderTarget);
+        }
+        boolean completed = false;
+        try {
+            original.call();
+            completed = true;
+        } finally {
+            MsaaWorldTarget.resolveToMain(minecraft);
+            if (completed) HdrScene.present();
+            else HdrScene.reset();
+        }
+    }
+
+    /**
+     * PRE_HAND is dispatched inside render3dHud before this call. Keep HDR active until its
+     * post-process graph has written back to the scene; the hand and screen effects use SDR.
+     */
+    @WrapOperation(method = "render3dHud", at = @At(value = "INVOKE", target =
+            "Lnet/minecraft/client/renderer/GameRenderer;renderItemInHand(" +
+                    "Lnet/minecraft/client/renderer/state/level/CameraRenderState;" +
+                    "Lnet/minecraft/client/renderer/state/level/PlayerRenderState;" +
+                    "Lcom/mojang/renderpearl/api/textures/GpuTextureView;)V"))
+    private void combatant$presentHdrBeforeHand(GameRenderer renderer,
+                                                CameraRenderState camera,
+                                                PlayerRenderState player,
+                                                GpuTextureView handDepth,
+                                                Operation<Void> original) {
+        HdrScene.present();
+        original.call(renderer, camera, player, handDepth);
+    }
+
+    // render3dHud chooses the hand depth before PRE_HAND. It must use the SDR target,
+    // not the HDR world target which is still active until the hand invocation.
+    @ModifyExpressionValue(method = {"renderItemInHand", "integrate3DHudDepth"},
+            at = @At(value = "FIELD", target =
+                    "Lnet/minecraft/client/renderer/GameRenderer;mainRenderTarget:Lcom/mojang/blaze3d/pipeline/RenderTarget;"))
+    private RenderTarget combatant$linearHudTarget(RenderTarget original) {
+        return HdrScene.resolveTarget(original);
     }
 }

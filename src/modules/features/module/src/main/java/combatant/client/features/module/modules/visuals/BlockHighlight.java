@@ -95,11 +95,11 @@ public class BlockHighlight extends Module implements WorldRenderContributions.T
 
     private static float stageToProgress(int stage) {
         if (stage < 0) return 0.0f;
-        return Mth.clamp(stage / 10.0f, 0.0f, 1.0f);
+        return Math.clamp(stage / 10.0f, 0.0f, 1.0f);
     }
 
     private static int interpolateArgb(int from, int to, float amount) {
-        amount = Mth.clamp(amount, 0.0f, 1.0f);
+        amount = Math.clamp(amount, 0.0f, 1.0f);
 
         int a = interpolateChannel(alpha(from), alpha(to), amount);
         int r = interpolateChannel(red(from), red(to), amount);
@@ -114,7 +114,7 @@ public class BlockHighlight extends Module implements WorldRenderContributions.T
     }
 
     private static int withAlpha(int argb, int alpha) {
-        return (Mth.clamp(alpha, 0, 255) << 24) | (argb & 0x00FFFFFF);
+        return (Math.clamp(alpha, 0, 255) << 24) | (argb & 0x00FFFFFF);
     }
 
     private static int red(int argb) {
@@ -210,7 +210,7 @@ public class BlockHighlight extends Module implements WorldRenderContributions.T
         int bottomAlpha = alpha(surfaceColor.getArgb());
         int topAlpha = surfaceGradient.get() ? alpha(surfaceColor2.getArgb()) : bottomAlpha;
         float t = (float) ((y - box.minY) / Math.max(1.0e-6, box.maxY - box.minY));
-        return withAlpha(palette, interpolateChannel(bottomAlpha, topAlpha, Mth.clamp(t, 0.0f, 1.0f)));
+        return withAlpha(palette, interpolateChannel(bottomAlpha, topAlpha, Math.clamp(t, 0.0f, 1.0f)));
     }
 
     private void renderBreakingHighlight(Renderer3D renderer) {
@@ -245,7 +245,7 @@ public class BlockHighlight extends Module implements WorldRenderContributions.T
         BlockPos pos = accessor.combatant$getCurrentBreakingPos();
         if (pos == null) return;
 
-        float progress = Mth.clamp(accessor.combatant$getCurrentBreakingProgress(), 0.0f, 1.0f);
+        float progress = Math.clamp(accessor.combatant$getCurrentBreakingProgress(), 0.0f, 1.0f);
         renderBreakingInfo(renderer, pos, progress);
     }
 
@@ -258,13 +258,13 @@ public class BlockHighlight extends Module implements WorldRenderContributions.T
         VoxelShape shape = state.getShape(mc.level, pos, CollisionContext.empty());
         if (shape.isEmpty()) return;
 
-        float clamped = Mth.clamp(progress, 0.0f, 1.0f);
+        float clamped = Math.clamp(progress, 0.0f, 1.0f);
         int argb = interpolateArgb(breakingColor.getArgb(), breakingColor2.getArgb(), clamped);
 
         shape.move(pos.getX(), pos.getY(), pos.getZ()).forAllBoxes((minX, minY, minZ, maxX, maxY, maxZ) -> {
             AABB box = animateBox(new AABB(minX, minY, minZ, maxX, maxY, maxZ), clamped);
             if (isRenderable(box)) {
-                float rim = Mth.clamp(alpha(argb) / 255.0f * 2.0f, 0.25f, 1.0f);
+                float rim = Math.clamp(alpha(argb) / 255.0f * 2.0f, 0.25f, 1.0f);
                 GlowSurfaces.box(renderer, box, argb, argb, rim,
                         glowAnimation.get(), glowSpeed.get(), glowAccent.get(), false, true, false);
             }
@@ -278,7 +278,7 @@ public class BlockHighlight extends Module implements WorldRenderContributions.T
             case STATIC -> 1.0;
         };
 
-        scale = Mth.clamp((float) scale, 0.0f, 1.0f);
+        scale = Math.clamp((float) scale, 0.0f, 1.0f);
         if (scale >= 0.999f) {
             return box;
         }

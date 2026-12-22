@@ -160,9 +160,9 @@ public enum XaeroWaypointHudOverlay {
         boolean temporaryWaypointsGlobal = effectiveBoolean(config, MinimapProfiledConfigOptions.TEMPORARY_WAYPOINTS_GLOBAL);
         boolean keepNames = effectiveBoolean(config, MinimapProfiledConfigOptions.WAYPOINT_NAME_IN_WORLD);
         int distanceMode = effectiveInt(config, MinimapProfiledConfigOptions.WAYPOINT_DISTANCE_IN_WORLD);
-        int horizontalPointingAngle = Mth.clamp(
+        int horizontalPointingAngle = Math.clamp(
                 effectiveInt(config, MinimapProfiledConfigOptions.WAYPOINT_HORIZONTAL_POINTING_ANGLE), 0, 180);
-        int verticalPointingAngle = Mth.clamp(
+        int verticalPointingAngle = Math.clamp(
                 effectiveInt(config, MinimapProfiledConfigOptions.WAYPOINT_VERTICAL_POINTING_ANGLE), 0, 180);
         boolean displayShortDistance = effectiveBoolean(config, MinimapProfiledConfigOptions.WAYPOINT_SHORT_DISTANCE_IN_WORLD);
         int kmThreshold = effectiveInt(config, MinimapProfiledConfigOptions.WAYPOINT_CONVERT_DISTANCE_TO_KM_AT);

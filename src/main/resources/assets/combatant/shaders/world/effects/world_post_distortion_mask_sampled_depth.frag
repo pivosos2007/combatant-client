@@ -8,7 +8,7 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
-/* Iris depth copies are sampled textures, not Blaze3D render attachments. */
+/* Depth copies are sampled textures, not Blaze3D render attachments. */
 uniform sampler2D u_Texture;
 uniform sampler2D u_Depth;
 

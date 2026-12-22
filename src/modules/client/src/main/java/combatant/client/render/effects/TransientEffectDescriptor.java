@@ -48,6 +48,6 @@ public record TransientEffectDescriptor(
     }
 
     public float progress(long nowMs) {
-        return Mth.clamp((nowMs - spawnTimeMs) / (float) lifetimeMs, 0.0f, 1.0f);
+        return Math.clamp((nowMs - spawnTimeMs) / (float) lifetimeMs, 0.0f, 1.0f);
     }
 }

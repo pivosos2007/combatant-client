@@ -318,7 +318,7 @@ final class TabListModel {
 
     private static List<StyledFragment> flatten(Component component) {
         List<StyledFragment> out = new ArrayList<>();
-        component.visit((style, text) -> {
+        component.visitWithoutResult((style, text) -> {
             if (text != null && !text.isEmpty()) {
                 out.add(new StyledFragment(text, style == null ? Style.EMPTY : style));
             }

@@ -8,12 +8,9 @@
 package combatant.client.render.engine.rhi.backend.vulkan.msaa;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
-import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.backend.vulkan.VulkanGpuTextureView;
-import org.lwjgl.vulkan.VkRenderingAttachmentInfo;
-import org.lwjgl.vulkan.VkRenderingInfo;
 import combatant.client.mixininterface.IMsaaTexture;
 import combatant.client.render.engine.rhi.backend.vulkan.util.VulkanRenderStateBridge;
 
@@ -28,9 +25,8 @@ import static org.lwjgl.vulkan.VK12.*;
 /**
  * Connects Combatant's multisampled world target to Mojang's single-sampled main target.
  *
- * <p>The resolve is described on the same {@link VkRenderingAttachmentInfo} objects that Mojang
- * submits to dynamic rendering. No standalone resolve command is recorded, so color and depth
- * complete together at {@code vkCmdEndRenderingKHR} and remain ordered with subsequent passes.</p>
+ * <p>RenderPearl 26.4.1 uses single-sample VkRenderPass attachments and exposes no resolve
+ * attachment contract, so MSAA admission is disabled by {@code VulkanRenderStateBridge}.</p>
  */
 public enum VulkanMsaaResolveBridge {
     ;
@@ -176,62 +172,6 @@ public enum VulkanMsaaResolveBridge {
         if (source != null && source.texture() != null) {
             restoreSnapshotTarget(source.texture());
         }
-    }
-
-    public static void configure(RenderPassDescriptor descriptor, VkRenderingInfo renderingInfo) {
-        if (descriptor == null || renderingInfo == null || VulkanRenderStateBridge.currentRenderPassSamples() <= 1) {
-            return;
-        }
-
-        List<RenderPassDescriptor.Attachment<java.util.Optional<org.joml.Vector4fc>>> colors = descriptor.colorAttachments();
-        VkRenderingAttachmentInfo.Buffer vkColors = renderingInfo.pColorAttachments();
-        if (colors != null && vkColors != null) {
-            if (vkColors.remaining() != colors.size()) {
-                throw new IllegalStateException("Vulkan color attachment count changed before MSAA resolve configuration");
-            }
-            for (int i = 0; i < colors.size(); i++) {
-                RenderPassDescriptor.Attachment<?> attachment = colors.get(i);
-                if (attachment == null) continue;
-                ResolveTarget target = target(attachment.textureView().texture());
-                if (target == null) continue;
-                if (target.aspect != Aspect.COLOR) {
-                    throw new IllegalStateException("Depth resolve target registered for a color attachment");
-                }
-                validate(attachment.textureView(), target.view);
-                vkColors.get(i)
-                        .resolveMode(VK_RESOLVE_MODE_AVERAGE_BIT)
-                        .resolveImageView(target.vulkanView().vkImageView())
-                        .resolveImageLayout(VK_IMAGE_LAYOUT_GENERAL);
-                if (target.discardSource) {
-                    vkColors.get(i).storeOp(VK_ATTACHMENT_STORE_OP_DONT_CARE);
-                }
-                PENDING.add(target);
-            }
-        }
-
-        RenderPassDescriptor.Attachment<?> depth = descriptor.depthAttachment();
-        if (depth == null) return;
-        ResolveTarget target = target(depth.textureView().texture());
-        if (target == null) return;
-        if (target.aspect != Aspect.DEPTH) {
-            throw new IllegalStateException("Color resolve target registered for a depth attachment");
-        }
-        VkRenderingAttachmentInfo vkDepth = renderingInfo.pDepthAttachment();
-        if (vkDepth == null) {
-            throw new IllegalStateException("Mojang did not create VkRenderingAttachmentInfo for the depth attachment");
-        }
-        if (renderingInfo.pStencilAttachment() != null && !VulkanRenderStateBridge.independentResolveNone()) {
-            throw new IllegalStateException("Device cannot resolve MSAA depth independently while a stencil attachment is active");
-        }
-        validate(depth.textureView(), target.view);
-        vkDepth
-                .resolveMode(VulkanRenderStateBridge.depthResolveMode())
-                .resolveImageView(target.vulkanView().vkImageView())
-                .resolveImageLayout(VK_IMAGE_LAYOUT_GENERAL);
-        if (target.discardSource) {
-            vkDepth.storeOp(VK_ATTACHMENT_STORE_OP_DONT_CARE);
-        }
-        PENDING.add(target);
     }
 
     private static void register(GpuTexture source, GpuTextureView destination, Aspect aspect, boolean snapshot) {

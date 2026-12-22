@@ -8,7 +8,7 @@
 package combatant.client.render.engine.rhi;
 
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 
 import java.util.List;
 
@@ -17,10 +17,10 @@ public enum RenderPassCompatibility {
     ;
 
     /**
-     * Verify the RenderPearl 26.3 render-pass ABI before a draw is handed to the backend.
-     * FrontendRenderPass.setPipeline() requires the exact color attachment count (including
-     * unused slots), and a format match for each bound color target. A pipeline with no
-     * declared target is NOT an implicit one-target pipeline.
+     * Verify the RenderPearl 26.4 render-pass target contract before a draw is handed to the backend.
+     * FrontendRenderPass.setPipeline() requires the pipeline's declared color slot count (including
+     * null unused slots) to match the pass color slots one-for-one. Attachment formats are validated
+     * by RenderPassLayout/RenderPassDescriptor construction and FrontendCommandEncoder.
      */
     public static void requirePipelineColorTargets(RenderPipeline pipeline,
                                                     List<RhiColorAttachment> passColors) {
@@ -31,17 +31,16 @@ public enum RenderPassCompatibility {
         if (states.size() != passColors.size()) {
             throw new IllegalStateException("RHI color attachment contract for "
                     + pipeline.getLocation() + ": pipeline declares " + states.size()
-                    + " color targets but render pass uses " + passColors.size());
+                    + " color target slots but render pass uses " + passColors.size());
         }
         for (int slot = 0; slot < states.size(); slot++) {
             RhiColorAttachment attachment = passColors.get(slot);
-            if (attachment.isUnused()) continue; // RenderPearl explicitly supports unused slots.
             ColorTargetState state = states.get(slot);
-            if (state == null || state.format() != attachment.view().texture().getFormat()) {
-                throw new IllegalStateException("RHI color target mismatch for "
+            if ((state == null) != attachment.isUnused()) {
+                throw new IllegalStateException("RHI color target slot usage mismatch for "
                         + pipeline.getLocation() + " at slot " + slot
-                        + ": pipeline=" + (state == null ? "unused" : state.format())
-                        + ", pass=" + attachment.view().texture().getFormat());
+                        + ": pipeline=" + (state == null ? "unused" : "used")
+                        + ", pass=" + (attachment.isUnused() ? "unused" : "used"));
             }
         }
     }

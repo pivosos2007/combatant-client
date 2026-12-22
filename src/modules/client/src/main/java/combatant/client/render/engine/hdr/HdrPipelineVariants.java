@@ -9,16 +9,15 @@ package combatant.client.render.engine.hdr;
 import com.google.common.collect.MapMaker;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.GpuFormat;
-import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
 import com.mojang.renderpearl.api.pipeline.*;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import com.mojang.renderpearl.api.vertex.VertexFormat;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import combatant.client.mixininterface.IRenderPipeline;
+import combatant.client.render.engine.pipeline.PipelineColorFormats;
 import combatant.client.render.engine.rhi.pipeline.PipelineDomain;
 import combatant.client.render.engine.rhi.pipeline.RenderPipelineRegistry;
-import combatant.client.render.iris.IrisRuntime;
 import net.minecraft.client.renderer.ShaderDefines;
-import org.joml.Vector4fc;
 
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
@@ -57,21 +56,22 @@ public final class HdrPipelineVariants {
     }
 
     public static CompiledRenderPipeline select(CompiledRenderPipeline compiled,
-            List<RenderPassDescriptor.Attachment<Optional<Vector4fc>>> attachments) {
-        if (!HdrScene.active() || IrisRuntime.isModLoaded() || attachments.isEmpty()
-                || attachments.getFirst() == null) return compiled;
+                                                RenderPassLayout.Subpass subpass,
+                                                List<GpuTextureView> colorAttachments) {
+        if (!HdrScene.active() || subpass == null || colorAttachments.isEmpty()
+                || colorAttachments.getFirst() == null) return compiled;
         RenderPipeline base = sourceOf(compiled);
         if (base == null || base instanceof Variant) return compiled;
-        List<GpuFormat> formats = attachments.stream().map(attachment -> attachment == null ? null
-                : attachment.textureView().texture().getFormat()).toList();
+        List<GpuFormat> formats = colorAttachments.stream().map(view -> view == null ? null
+                : view.texture().getFormat()).toList();
         RenderPipeline variant = variantFor(base, formats,
-                HdrScene.ownsColorAttachment(attachments.getFirst().textureView()));
-        return variant == base ? compiled : RenderSystem.getCompiledPipeline(variant);
+                HdrScene.ownsColorAttachment(colorAttachments.getFirst()));
+        return variant == base ? compiled : RenderSystem.getCompiledPipeline(variant, subpass);
     }
 
     /** Resolves the logical pipeline before RHI command validation, only for owned world targets. */
     public static RenderPipeline forWorldAttachment(RenderPipeline base, GpuTextureView attachment) {
-        if (!HdrScene.active() || IrisRuntime.isModLoaded() || attachment == null) return base;
+        if (!HdrScene.active() || attachment == null) return base;
         RenderPipeline variant = worldVariantFor(base, attachment.texture().getFormat(),
                 HdrScene.ownsColorAttachment(attachment));
         if (variant != base) {
@@ -88,30 +88,28 @@ public final class HdrPipelineVariants {
 
     static RenderPipeline variantFor(RenderPipeline base, List<GpuFormat> formats, boolean sceneAttachment) {
         if (base instanceof Variant || formats.isEmpty() || formats.getFirst() == null) return base;
-        ColorTargetState[] states = base.getColorTargetStates().toArray(ColorTargetState[]::new);
-        if (states.length != formats.size()) return base;
+        if (base.getColorTargetStates().size() != formats.size()) return base;
         // OIT accumulates into its own FP16 color attachment and composites into the HDR world later.
         // That attachment is deliberately not owned by HdrScene, but its *color* must be scene-linear.
         boolean oitColor = !sceneAttachment && isOitColorAccumulation(base, formats);
         if (!sceneAttachment && !oitColor) return base;
-        boolean changed = false;
         boolean hdr = false;
-        for (int i = 0; i < states.length; i++) {
+        boolean changed = false;
+        List<GpuFormat> declared = PipelineColorFormats.declared(base);
+        for (int i = 0; i < formats.size(); i++) {
             GpuFormat format = formats.get(i);
-            if (format == null || states[i] == null) continue;
-            hdr |= format == SceneColor.FORMAT;
-            if (states[i].format() == GpuFormat.RGBA8_UNORM && format == SceneColor.FORMAT) {
-                states[i] = new ColorTargetState(states[i].blendFunction(), format, states[i].writeMask());
-                changed = true;
-            }
+            if (format == SceneColor.FORMAT) hdr = true;
+            GpuFormat sourceFormat = i < declared.size() ? declared.get(i) : GpuFormat.RGBA8_UNORM;
+            if (sourceFormat == GpuFormat.RGBA8_UNORM && format == SceneColor.FORMAT) changed = true;
         }
-        boolean legacy = hdr && legacyColor(base);
-        boolean managed = hdr && base.getShaderDefines().flags().contains(MANAGED_COLOR)
+        if (!hdr) return base;
+        boolean legacy = legacyColor(base);
+        boolean managed = base.getShaderDefines().flags().contains(MANAGED_COLOR)
                 && !base.getShaderDefines().flags().contains(LINEAR_COLOR);
         if (!changed && !legacy && !managed) return base;
-        String key = Arrays.toString(states) + ":" + legacy + ":" + managed;
+        String key = formats + ":" + legacy + ":" + managed;
         return VARIANTS.computeIfAbsent(base, ignored -> new HashMap<>())
-                .computeIfAbsent(key, ignored -> new Variant(base, states, legacy, managed));
+                .computeIfAbsent(key, ignored -> new Variant(base, formats, legacy, managed));
     }
 
     private static boolean isOitColorAccumulation(RenderPipeline pipeline,
@@ -136,20 +134,22 @@ public final class HdrPipelineVariants {
             return !fragment.contains("oit_composite") && !fragment.contains("blit")
                     && !fragment.contains("post/") && !fragment.contains("depth");
         }
-        if (base.getColorTargetStates().getFirst().format() == SceneColor.FORMAT) return false;
+        if (PipelineColorFormats.first(base) == SceneColor.FORMAT) return false;
         return base instanceof IRenderPipeline extended
                 && extended.combatant$getMetadata().domain() == PipelineDomain.WORLD
                 || path.startsWith("pipeline/world_") || path.startsWith("pipeline/rig_");
     }
 
     private static final class Variant extends RenderPipeline {
-        Variant(RenderPipeline base, ColorTargetState[] states, boolean legacy, boolean managed) {
+        Variant(RenderPipeline base, List<GpuFormat> formats, boolean legacy, boolean managed) {
             super(base.getLocation().withSuffix("__hdr_" + Long.toUnsignedString(nextVariantId++, 36)
                             + (legacy ? "_linear" : "")),
                     base.getShaders(), variantDefines(base, legacy, managed),
-                    base.getBindGroupLayouts(), states, base.getDepthStencilState(), base.getPolygonMode(),
+                    base.getBindGroupLayouts(), base.getColorTargetStates().toArray(ColorTargetState[]::new),
+                    base.getDepthStencilState(), base.getPolygonMode(),
                     base.isCull(), base.getVertexFormatBindings().toArray(VertexFormat[]::new),
-                    base.getPrimitiveTopology(), base.pushConstantSize(), base.getSortKey());
+                    base.getPrimitiveTopology(), base.pushConstantSize());
+            PipelineColorFormats.register(this, formats);
             if (base instanceof IRenderPipeline from && (Object) this instanceof IRenderPipeline to) {
                 to.combatant$setMetadata(from.combatant$getMetadata());
                 to.combatant$setContract(from.combatant$getContract());

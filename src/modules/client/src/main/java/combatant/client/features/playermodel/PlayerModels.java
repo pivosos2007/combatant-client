@@ -261,9 +261,14 @@ public final class PlayerModels {
 
     private static Identifier upload(List<PlayerModelTexture.Level> levels, PlayerModelTexture.Quality quality) {
         Identifier id = Identifier.fromNamespaceAndPath("combatant", "player_models/body_" + UUID.randomUUID());
-        var texture = new PlayerModelTexture(id.toString(), levels, quality);
-        try { Minecraft.getInstance().getTextureManager().register(id, texture); }
-        catch (RuntimeException failure) { texture.close(); throw failure; }
+        var textures = Minecraft.getInstance().getTextureManager();
+        try {
+            textures.registerProvider(id, new PlayerModelTextureProvider(id.toString(), levels, quality));
+            textures.getTexture(id);
+        } catch (RuntimeException failure) {
+            textures.release(id);
+            throw failure;
+        }
         return id;
     }
 
@@ -309,30 +314,6 @@ public final class PlayerModels {
                 target.combatant$setReplacementSubmitted(true);
                 PlayerModelRenderDiagnostics.queued(snapshot.asset());
                 return true;
-            }
-            if (PlayerModelGpuRenderer.canSubmitIrisCollectorFallback()) {
-                // Keep the imported geometry in Iris' ordinary entity collector when its
-                // optional GL compute path is unavailable. Returning false here would
-                // submit the vanilla player model despite having a valid replacement.
-                int color = tint == -1 ? 0xFFFFFFFF : tint;
-                int alpha = Math.round(((color >>> 24) & 0xFF) * snapshot.opacity());
-                int effectiveTint = (color & 0x00FFFFFF) | (alpha << 24);
-                boolean submitted = false;
-                for (PlayerModelCompiler.Surface surface : snapshot.asset().surfaces()) {
-                    RenderType type = originalType.isOutline() ? originalType
-                            : surface.translucent() || snapshot.faded()
-                                    ? RenderTypes.entityTranslucent(snapshot.asset().texture())
-                                    : RenderTypes.entityCutout(snapshot.asset().texture());
-                    PlayerRigCpuRenderer.submitReplacement(collector, surface.mesh(), snapshot.rig(), matrices,
-                            type, light, overlay, effectiveTint, maskColor,
-                            snapshot.asset(), snapshot.skin(), part -> true);
-                    submitted = true;
-                }
-                if (submitted) {
-                    target.combatant$setReplacementSubmitted(true);
-                    PlayerModelRenderDiagnostics.fallback(snapshot.asset(), PlayerModelGpuRenderer.lastRejectReason());
-                    return true;
-                }
             }
             return false;
         } finally { matrices.popPose(); }

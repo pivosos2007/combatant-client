@@ -1014,7 +1014,7 @@ public final class ElytraTarget extends Module {
     }
 
     private Vec3 calculateMaceJumperTurnPoint(LocalPlayer player) {
-        float progress = (float) Mth.clamp((player.tickCount - maceJumperTurnAge)
+        float progress = (float) Math.clamp((player.tickCount - maceJumperTurnAge)
                 / (double) MACE_JUMPER_TURN_TICKS, 0.0, 1.0);
         double pitch = maceJumperTurnStartPitch + (65.0 - maceJumperTurnStartPitch) * progress;
         // Reblending horizontal direction every tick could switch its sign
@@ -1054,9 +1054,9 @@ public final class ElytraTarget extends Module {
 
         double attackBand = getAuraAttackBand(currentTarget);
         double configuredDistance = Math.max(2.0, idealChaseDistance.get());
-        double idealDistance = Mth.clamp(configuredDistance, attackBand * 0.85, Math.max(attackBand * 1.55, attackBand + 1.0));
+        double idealDistance = Math.clamp(configuredDistance, attackBand * 0.85, Math.max(attackBand * 1.55, attackBand + 1.0));
         double passThrough = horizontalDistance < idealDistance
-                ? Mth.clamp(idealDistance - horizontalDistance, 0.45, Math.max(1.2, attackBand * 0.7))
+                ? Math.clamp(idealDistance - horizontalDistance, 0.45, Math.max(1.2, attackBand * 0.7))
                 : Math.min(Math.max(1.15, attackBand * 0.55), horizontalDistance * 0.16);
         double lift = player.getDeltaMovement().y < -0.22 ? 1.5 : 0.0;
         return targetCenter.add(direction.scale(passThrough)).add(0.0, lift, 0.0);
@@ -1084,7 +1084,7 @@ public final class ElytraTarget extends Module {
         double attackBand = getAuraAttackBand(currentTarget);
         double attackRange = getAuraAttackRange(currentTarget);
         double maxOrbitRadius = Math.max(ORBIT_MIN_RADIUS, Math.min(ORBIT_MAX_RADIUS, attackRange - ORBIT_ATTACK_RANGE_MARGIN));
-        double orbitRadius = Mth.clamp(attackBand * 0.38, ORBIT_MIN_RADIUS, maxOrbitRadius);
+        double orbitRadius = Math.clamp(attackBand * 0.38, ORBIT_MIN_RADIUS, maxOrbitRadius);
         if (horizontalDistance < attackBand * 0.78) {
             orbitRadius = Math.min(maxOrbitRadius, orbitRadius + (attackBand * 0.78 - horizontalDistance) * 0.22);
         }
@@ -1092,14 +1092,14 @@ public final class ElytraTarget extends Module {
             orbitRadius *= 0.55;
         }
 
-        double forwardLead = Mth.clamp(horizontalDistance - attackBand * 0.72, 0.35, Math.max(1.15, attackBand * 0.78));
+        double forwardLead = Math.clamp(horizontalDistance - attackBand * 0.72, 0.35, Math.max(1.15, attackBand * 0.78));
         if (currentTarget.getDeltaMovement().horizontalDistance() <= GROUND_TARGET_STILL_SPEED) {
             forwardLead = Math.min(forwardLead, Math.max(0.75, attackRange * 0.55));
         }
 
         Vec3 tangent = new Vec3(-direction.z, 0.0, direction.x).normalize().scale(orbitSide * orbitRadius);
         double targetHeight = currentTarget.getBoundingBox().getYsize();
-        double verticalLead = Mth.clamp((targetCenter.y - player.getEyeY()) * 0.35, -0.65, 1.15);
+        double verticalLead = Math.clamp((targetCenter.y - player.getEyeY()) * 0.35, -0.65, 1.15);
         if (player.getDeltaMovement().y < -0.18) {
             verticalLead += 0.65;
         }
@@ -1142,7 +1142,7 @@ public final class ElytraTarget extends Module {
         if (killAura == null || currentTarget == null) {
             return 3.0;
         }
-        return Mth.clamp(killAura.getEffectiveRange(currentTarget), 1.0, 6.0);
+        return Math.clamp(killAura.getEffectiveRange(currentTarget), 1.0, 6.0);
     }
 
     private double getAuraAttackBand(LivingEntity currentTarget) {
@@ -1194,7 +1194,7 @@ public final class ElytraTarget extends Module {
         // The inventory swap consumes several movement ticks. At high closing speeds
         // the same time budget represents a much larger distance to the target.
         int speedLead = (int) Math.ceil(Math.max(0.0, approachSpeed - 0.65) * 2.5);
-        return Mth.clamp(preparationLeadTicks.get() + speedLead, 0, 36);
+        return Math.clamp(preparationLeadTicks.get() + speedLead, 0, 36);
     }
 
     private boolean hasSuperFireworkSteering() {
@@ -1233,7 +1233,7 @@ public final class ElytraTarget extends Module {
 
     /** Advances pursuit interception with the same flight/rocket model as collision forecasts. */
     private Vec3 predictPursuitTargetCenter(LocalPlayer player, LivingEntity currentTarget) {
-        int maxTicks = Mth.clamp(pursuitPredictionTicks.get(), 0, 20);
+        int maxTicks = Math.clamp(pursuitPredictionTicks.get(), 0, 20);
         if (maxTicks == 0) return predictTargetCenter(currentTarget, 0);
         Vec3 origin = player.getEyePosition();
         Vec3 velocity = player.getDeltaMovement();
@@ -1257,7 +1257,7 @@ public final class ElytraTarget extends Module {
             Vec3 relativeMove = nextOrigin.subtract(origin).subtract(nextTarget.subtract(lastTarget));
             double lengthSq = relativeMove.lengthSqr();
             double fraction = lengthSq > 1.0E-6
-                    ? Mth.clamp(-relativeStart.dot(relativeMove) / lengthSq, 0.0, 1.0) : 0.0;
+                    ? Math.clamp(-relativeStart.dot(relativeMove) / lengthSq, 0.0, 1.0) : 0.0;
             if (relativeStart.add(relativeMove.scale(fraction)).lengthSqr() <= attackBand * attackBand) {
                 return lastTarget.lerp(nextTarget, fraction);
             }
@@ -1279,7 +1279,7 @@ public final class ElytraTarget extends Module {
     }
 
     private Vec3 predictTargetCenter(LivingEntity currentTarget, int ticks) {
-        int safeTicks = Mth.clamp(ticks, 0, 20);
+        int safeTicks = Math.clamp(ticks, 0, 20);
         Vec3 base = currentTarget.getBoundingBox().getCenter();
         if (safeTicks <= 0) {
             return base;
@@ -1830,7 +1830,7 @@ public final class ElytraTarget extends Module {
         Vec3 relativeVelocity = velocity.subtract(target.getDeltaMovement());
         double closingSpeed = (relativeVelocity.x * toTarget.x + relativeVelocity.z * toTarget.z)
                 / horizontalGap;
-        double availableTicks = Mth.clamp((height - 3.0) / Math.max(0.8, -velocity.y), 3.0, 12.0);
+        double availableTicks = Math.clamp((height - 3.0) / Math.max(0.8, -velocity.y), 3.0, 12.0);
         double projectedGap = horizontalGap - closingSpeed * availableTicks;
         double safeContactBand = Math.max(2.3, getAuraAttackBand(target) - 1.25);
         boolean fallingShort = projectedGap > safeContactBand;
@@ -1938,7 +1938,7 @@ public final class ElytraTarget extends Module {
 
             if (damageQuery == null) {
                 damageQuery = ExplosionDamageUtil.prepareCrystalDamage(player,
-                        Mth.clamp(crystalFearPredictionTicks.get(), 0, 12), true);
+                        Math.clamp(crystalFearPredictionTicks.get(), 0, 12), true);
             }
             float damage = damageQuery.damageWithCutoff(crystalPos, crystalFearMinDamage.get());
             if (!isDangerousCrystalDamage(player, damage)) continue;
@@ -1960,7 +1960,7 @@ public final class ElytraTarget extends Module {
     private Vec3 predictSelfCrystalPosition(LocalPlayer player) {
         Vec3 predicted = player.getEyePosition();
         Vec3 velocity = player.getDeltaMovement();
-        int ticks = Mth.clamp(crystalFearPredictionTicks.get(), 0, 12);
+        int ticks = Math.clamp(crystalFearPredictionTicks.get(), 0, 12);
         Rotation heading = RotationManager.INSTANCE.getMovementRotation();
         FlightModel physics = flightPhysics(player);
         for (int i = 0; i < ticks; i++) {

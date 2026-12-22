@@ -325,7 +325,7 @@ public final class Scoreboard extends DraggableHudElement {
             return Component.empty();
         }
         MutableComponent out = Component.empty();
-        text.visit((style, value) -> {
+        text.visitWithoutResult((style, value) -> {
             if (value != null && !value.isEmpty()) {
                 out.append(Component.literal(normalizeHeaderGlyphs(value)).setStyle(style));
             }

@@ -62,8 +62,9 @@ public final class FakeLagController {
         if (packet instanceof ClientboundSetEntityMotionPacket(int id, Vec3 movement)) {
             return localPlayerId != null && id == localPlayerId && movement != null && movement.lengthSqr() > 0.0;
         }
-        if (packet instanceof ClientboundExplodePacket explosion) {
-            return explosion.playerKnockback().map(v -> v.lengthSqr() > 0.0).orElse(false);
+        if (packet instanceof ClientboundAddEntityMotionPacket motion) {
+            return localPlayerId != null && motion.id() == localPlayerId
+                    && motion.impulse() != null && motion.impulse().lengthSqr() > 0.0;
         }
         return packet instanceof ClientboundSetHealthPacket;
     }

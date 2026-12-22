@@ -433,8 +433,8 @@ public class AttributeSwap extends Module {
         double reach = aura != null && aura.isEnabled() ? aura.getEffectiveRange(target) : 3.0;
         Vec3 eye = player.getEyePosition();
         AABB box = target.getBoundingBox();
-        if (eye.distanceToSqr(Mth.clamp(eye.x, box.minX, box.maxX),
-                Mth.clamp(eye.y, box.minY, box.maxY), Mth.clamp(eye.z, box.minZ, box.maxZ)) > reach * reach) return;
+        if (eye.distanceToSqr(Math.clamp(eye.x, box.minX, box.maxX),
+                Math.clamp(eye.y, box.minY, box.maxY), Math.clamp(eye.z, box.minZ, box.maxZ)) > reach * reach) return;
 
         int maceSlot = findDesiredMaceSlot(player, target);
         if (maceSlot == -1) return;
@@ -908,9 +908,9 @@ public class AttributeSwap extends Module {
         double reach = aura != null && aura.isEnabled() ? aura.getEffectiveRange(target) : 3.0;
         AABB box = target.getBoundingBox();
         Vec3 contact = new Vec3(
-                Mth.clamp(eye.x, box.minX, box.maxX),
-                Mth.clamp(eye.y, box.minY, box.maxY),
-                Mth.clamp(eye.z, box.minZ, box.maxZ)
+                Math.clamp(eye.x, box.minX, box.maxX),
+                Math.clamp(eye.y, box.minY, box.maxY),
+                Math.clamp(eye.z, box.minZ, box.maxZ)
         );
         if (eye.distanceToSqr(contact) > reach * reach) return false;
         return SmashTrajectory.hasClearAttackLine(player, eye, box, reach);
@@ -1331,7 +1331,7 @@ public class AttributeSwap extends Module {
     }
 
     private double estimateRawAttackDamage(LocalPlayer player, LivingEntity target, ItemStack stack, double cooldownProgress) {
-        double safeCooldown = Mth.clamp(cooldownProgress, 0.0, 1.0);
+        double safeCooldown = Math.clamp(cooldownProgress, 0.0, 1.0);
         double damage = 1.0 + getMainHandAttackDamage(stack);
         damage += estimateWeaponEnchantmentDamageBonus(target, stack);
         if (safeCooldown < 1.0) {
@@ -1396,7 +1396,7 @@ public class AttributeSwap extends Module {
 
         double toughness = target.getAttributeValue(Attributes.ARMOR_TOUGHNESS);
         double toughnessFactor = 2.0 + toughness / 4.0;
-        double armorEffectiveness = Mth.clamp(
+        double armorEffectiveness = Math.clamp(
                 armor - damage / toughnessFactor,
                 armor * 0.2,
                 20.0
@@ -1404,7 +1404,7 @@ public class AttributeSwap extends Module {
 
         int breachLevel = getEnchantmentLevel(weaponStack, Enchantments.BREACH);
         if (breachLevel > 0) {
-            armorEffectiveness = Mth.clamp(armorEffectiveness - 0.15 * breachLevel, 0.0, 1.0);
+            armorEffectiveness = Math.clamp(armorEffectiveness - 0.15 * breachLevel, 0.0, 1.0);
         }
 
         return damage * (1.0 - armorEffectiveness);

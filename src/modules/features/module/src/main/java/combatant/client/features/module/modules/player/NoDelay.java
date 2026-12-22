@@ -374,7 +374,7 @@ public final class NoDelay extends Module {
     private Vec3 mouseRatio() {
         int width = mc.getWindow().getScreenWidth(), height = mc.getWindow().getScreenHeight();
         return width > 0 && height > 0
-                ? new Vec3(mc.mouseHandler.xpos() / width, mc.mouseHandler.ypos() / height, 0) : null;
+                ? new Vec3(combatant.client.input.MousePosition.xpos(mc) / width, combatant.client.input.MousePosition.ypos(mc) / height, 0) : null;
     }
 
     private PlacementTarget snapshot(BlockHitResult hit, InteractionHand hand) {

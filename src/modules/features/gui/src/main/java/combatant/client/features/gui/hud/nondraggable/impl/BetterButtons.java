@@ -567,15 +567,15 @@ public final class BetterButtons extends AbstractHudElement {
         if (ctx == null || widget == null) return;
         renderButton(ctx, widget, null, hover, enabled, focused);
 
-        TextIconButtonWidgetAccessor accessor = (TextIconButtonWidgetAccessor) widget;
-        int texW = accessor.combatant$getTextureWidth();
-        int texH = accessor.combatant$getTextureHeight();
+        ScaledWidgetSprites sprite = ((TextIconButtonWidgetAccessor) widget).combatant$getSprite();
+        int texW = sprite.width();
+        int texH = sprite.height();
         float iconX = iconOnly
                 ? widget.getX() + (widget.getWidth() - texW) * 0.5f
                 : widget.getX() + widget.getWidth() - texW - 2.0f;
         float iconY = renderY(widget) + (widget.getHeight() - texH) * 0.5f;
-        boolean hoverState = widget.isActive() && (widget.isHoveredOrFocused() || focused || hover > 0.001f);
-        Identifier spriteId = accessor.combatant$getTexture().get(widget.isActive(), hoverState);
+        boolean hoverState = widget.isActive() && (widget.isHovered() || widget.isFocused() || focused || hover > 0.001f);
+        Identifier spriteId = sprite.sprites().get(widget.isActive(), hoverState);
         ButtonParallax parallax = computeParallax(widget, hover);
         drawGuiSpriteWarped(spriteId, iconX, iconY, texW, texH, widget.getAlpha(), parallax,
                 widget.getX(), renderY(widget), widget.getWidth(), widget.getHeight());

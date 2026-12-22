@@ -19,6 +19,6 @@ public enum DreamSkyLighting {
     public static float nightFactor(SkyRenderState sky) {
         if (sky == null) return 0f;
         float sunHeight = Mth.cos(sky.sunAngle);
-        return Mth.clamp((0.16f - sunHeight) * 2.4f, 0f, 1f);
+        return Math.clamp((0.16f - sunHeight) * 2.4f, 0f, 1f);
     }
 }

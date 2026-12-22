@@ -54,7 +54,7 @@ public final class Zoom extends Module {
         zooming = held;
 
         float targetProgress = held ? 1.0f : 0.0f;
-        float smooth = Mth.clamp(held ? smoothIn.get() : smoothOut.get(), 0.0f, 1.0f);
+        float smooth = Math.clamp(held ? smoothIn.get() : smoothOut.get(), 0.0f, 1.0f);
         if (smooth <= EPSILON) {
             progress = targetProgress;
         } else {
@@ -68,7 +68,7 @@ public final class Zoom extends Module {
         // Forget the scrolled level only once fully zoomed out, so releasing the key does not jump.
         if (!held && progress <= EPSILON) scrollFactor = 1.0f;
 
-        float targetDivisor = Mth.clamp(zoomDivisor.get() * scrollFactor, 1.0f, MAX_DIVISOR);
+        float targetDivisor = Math.clamp(zoomDivisor.get() * scrollFactor, 1.0f, MAX_DIVISOR);
         float eased = animation.get().apply(progress);
         currentDivisor = Math.max(1.0f, ScalarInterpolation.lerpClampedNativePrecision(1.0f, targetDivisor, eased));
     }
@@ -86,7 +86,7 @@ public final class Zoom extends Module {
         if (!isEnabled() || !scrollZoom.get() || !zooming || vertical == 0.0) return false;
         float step = 1.0f + scrollStepPercent.get() / 100.0f;
         float next = vertical > 0.0 ? scrollFactor * step : scrollFactor / step;
-        scrollFactor = Mth.clamp(next, 1.0f / zoomDivisor.get(), MAX_DIVISOR / zoomDivisor.get());
+        scrollFactor = Math.clamp(next, 1.0f / zoomDivisor.get(), MAX_DIVISOR / zoomDivisor.get());
         return true;
     }
 
@@ -103,7 +103,7 @@ public final class Zoom extends Module {
     }
 
     public float getSensitivityPercent() {
-        return Mth.clamp(sensitivityPercent.get(), 0, 100);
+        return Math.clamp(sensitivityPercent.get(), 0, 100);
     }
 
     public enum AnimationMode {

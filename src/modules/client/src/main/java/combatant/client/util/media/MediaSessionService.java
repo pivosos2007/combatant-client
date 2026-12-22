@@ -12,15 +12,13 @@
 
 package combatant.client.util.media;
 
-import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Util;
+import combatant.client.util.resources.ImageTextureProvider;
 import combatant.client.util.logging.DebugLog;
 import combatant.client.runtime.distribution.DistributionCapabilities;
 
-import java.io.ByteArrayInputStream;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -75,17 +73,6 @@ public final class MediaSessionService {
 
         PollRun(MediaPlayerInfo backend) {
             this.backend = backend;
-        }
-    }
-
-    private static NativeImage getArtworkAsNativeImage(MediaInfo mediaInfo) {
-        byte[] bytes = mediaInfo.artworkPng();
-        if (bytes == null || bytes.length == 0) return null;
-        try {
-            return NativeImage.read(new ByteArrayInputStream(bytes));
-        } catch (Exception e) {
-            DebugLog.errorOnce("media-artwork-native-image", "[MediaSessionService] Failed to read artwork NativeImage", e);
-            return null;
         }
     }
 
@@ -402,21 +389,11 @@ public final class MediaSessionService {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.getTextureManager() == null || media == null
                 || media.artworkPng() == null || media.artworkPng().length == 0) return;
-        NativeImage image = getArtworkAsNativeImage(media);
-        if (image == null) return;
-        DynamicTexture texture;
         try {
-            texture = new DynamicTexture(() -> "combatant_media_artwork", image);
-        } catch (RuntimeException error) {
-            image.close();
-            DebugLog.errorOnce("media-artwork-create", "[MediaSessionService] Failed to create artwork texture", error);
-            return;
-        }
-        try {
-            mc.getTextureManager().register(ARTWORK_ID, texture);
+            mc.getTextureManager().registerProvider(ARTWORK_ID,
+                    new ImageTextureProvider("combatant_media_artwork", media.artworkPng()));
             artworkTexture = ARTWORK_ID;
         } catch (RuntimeException error) {
-            texture.close();
             artworkTexture = null;
             DebugLog.errorOnce("media-artwork-register", "[MediaSessionService] Failed to register artwork texture", error);
         }

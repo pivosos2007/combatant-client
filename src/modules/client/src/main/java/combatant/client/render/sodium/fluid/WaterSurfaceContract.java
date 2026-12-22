@@ -81,7 +81,7 @@ public final class WaterSurfaceContract {
 
     private static boolean sameFluid(BlockAndTintGetter level, BlockPos pos, Fluid fluid) {
         FluidState neighbor = level.getFluidState(pos);
-        return neighbor != null && fluid.isSame(neighbor.getType());
+        return neighbor != null && fluid == neighbor.getType();
     }
 
     /** Geometric orientation of the captured producer quad, in world axes. */

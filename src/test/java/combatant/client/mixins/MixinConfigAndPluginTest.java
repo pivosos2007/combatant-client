@@ -69,6 +69,7 @@ final class MixinConfigAndPluginTest {
         Set<String> seen = new HashSet<>();
         for (String fqcn : mainCfg.allFullNames()) {
             assertTrue(seen.add(fqcn), "Duplicate mixin in combatant.mixins.json: " + fqcn);
+            assertFalse(fqcn.contains(".iris."), "Retired Iris mixin must not remain: " + fqcn);
             assertNotNull(cl.getResource(fqcn.replace('.', '/') + ".class"),
                     "Missing compiled class for mixin: " + fqcn);
         }
@@ -100,11 +101,6 @@ final class MixinConfigAndPluginTest {
                         "Sodium mixin must not apply without sodium: " + fqcn);
                 assertTrue(CombatantMixinPlugin.shouldApplyMixin(fqcn, "sodium"::equals),
                         "Sodium mixin should apply when sodium is loaded: " + fqcn);
-            } else if (rel.startsWith("iris.")) {
-                assertFalse(CombatantMixinPlugin.shouldApplyMixin(fqcn, mod -> false),
-                        "Iris mixin must not apply without iris: " + fqcn);
-                assertTrue(CombatantMixinPlugin.shouldApplyMixin(fqcn, "iris"::equals),
-                        "Iris mixin should apply when iris is loaded: " + fqcn);
             } else if (rel.startsWith("xaero.minimap.")) {
                 assertFalse(CombatantMixinPlugin.shouldApplyMixin(fqcn, mod -> false),
                         "Xaero minimap mixin must not apply without xaerominimap: " + fqcn);
@@ -140,16 +136,8 @@ final class MixinConfigAndPluginTest {
             }
         }
 
-        // Iris-disabled Sodium mixins must return false when both sodium and iris are loaded.
-        String disabledWithIris = "combatant.client.mixins.sodium.SodiumShaderChunkRendererMixin";
-        assertTrue(CombatantMixinPlugin.shouldApplyMixin(disabledWithIris, "sodium"::equals));
-        assertFalse(CombatantMixinPlugin.shouldApplyMixin(disabledWithIris,
-                mod -> "sodium".equals(mod) || "iris".equals(mod)));
-        assertFalse(CombatantMixinPlugin.shouldApplyMixin(
-                "combatant.client.mixins.sodium.DevDeferredSodiumShaderChunkRendererMixin",
-                mod -> "sodium".equals(mod) || "iris".equals(mod)));
-        assertFalse(CombatantMixinPlugin.shouldApplyMixin(
-                "combatant.client.mixins.sodium.SodiumFutureMixin", mod -> false));
+        assertTrue(CombatantMixinPlugin.shouldApplyMixin(
+                "combatant.client.mixins.sodium.SodiumFutureMixin", mod -> false) == false);
         assertTrue(CombatantMixinPlugin.shouldApplyMixin(
                 "combatant.client.mixins.sodium.SodiumFutureMixin", "sodium"::equals));
     }

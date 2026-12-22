@@ -30,7 +30,7 @@ public final class AspectRatio extends Module {
 
     public float getMultiplier() {
         if (!isEnabled()) return 1.0f;
-        return Mth.clamp(aspect.get(), 0.2f, 3.0f);
+        return Math.clamp(aspect.get(), 0.2f, 3.0f);
     }
 
     public static float currentMultiplier() {
@@ -49,7 +49,7 @@ public final class AspectRatio extends Module {
 
     public static void applyToProjection(Matrix4f projection, float multiplier) {
         if (projection == null) return;
-        float mul = Mth.clamp(multiplier, 0.2f, 3.0f);
+        float mul = Math.clamp(multiplier, 0.2f, 3.0f);
         if (Math.abs(mul - 1.0f) <= EPSILON) return;
 
         projection.m00(projection.m00() * mul);

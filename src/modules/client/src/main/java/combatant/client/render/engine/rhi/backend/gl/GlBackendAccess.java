@@ -8,6 +8,7 @@
 package combatant.client.render.engine.rhi.backend.gl;
 
 import com.mojang.renderpearl.api.device.GpuDevice;
+import com.mojang.renderpearl.backend.api.GpuDeviceBackend;
 import com.mojang.blaze3d.systems.RenderSystem;
 import org.jetbrains.annotations.Nullable;
 import combatant.client.mixininterface.IGlBackendInfo;
@@ -19,9 +20,14 @@ import combatant.client.mixins.accessors.FrontendGpuDeviceAccessor;
 public enum GlBackendAccess {
     ;
 
-    public static @Nullable IGlBackendInfo current() {
+    public static @Nullable GpuDeviceBackend currentBackend() {
         GpuDevice device = RenderSystem.tryGetDevice();
         if (!(device instanceof FrontendGpuDeviceAccessor accessor)) return null;
-        return accessor.combatant$getBackend() instanceof IGlBackendInfo glBackend ? glBackend : null;
+        return accessor.combatant$getBackend();
+    }
+
+    public static @Nullable IGlBackendInfo current() {
+        GpuDeviceBackend backend = currentBackend();
+        return backend instanceof IGlBackendInfo glBackend ? glBackend : null;
     }
 }

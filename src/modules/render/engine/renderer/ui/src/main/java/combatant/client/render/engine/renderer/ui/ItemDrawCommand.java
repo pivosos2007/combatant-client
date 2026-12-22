@@ -71,9 +71,9 @@ public final class ItemDrawCommand {
         this.drawItem = drawItem;
         this.overlayFlags = overlayFlags;
         this.stackCountText = stackCountText;
-        this.durabilityThresholdPercent = Mth.clamp(durabilityThresholdPercent, 0, 100);
-        this.durabilityTextColorThresholdPercent = Mth.clamp(durabilityTextColorThresholdPercent, 0, 100);
-        this.alpha = Mth.clamp(alpha, 0.0f, 1.0f);
+        this.durabilityThresholdPercent = Math.clamp(durabilityThresholdPercent, 0, 100);
+        this.durabilityTextColorThresholdPercent = Math.clamp(durabilityTextColorThresholdPercent, 0, 100);
+        this.alpha = Math.clamp(alpha, 0.0f, 1.0f);
         this.warp = RenderWarpStack.current();
     }
 }

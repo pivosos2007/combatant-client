@@ -10,7 +10,7 @@ package combatant.client.mixins.sodium;
 import net.minecraft.resources.Identifier;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import combatant.client.render.sodium.terrain.VegetationWindUniforms;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
@@ -25,13 +25,13 @@ import combatant.client.render.engine.core.CombatantRenderSystem;
  * in vanilla .vsh/.fsh form.
  */
 @Pseudo
-@Mixin(targets = "net.caffeinemc.mods.sodium.client.render.chunk.ShaderChunkRenderer", remap = false)
+@Mixin(targets = "net.caffeinemc.mods.sodium.client.render.chunk.shader.SodiumTerrainPipelines", remap = false)
 public abstract class SodiumShaderChunkRendererMixin {
     @WrapOperation(
-            method = {"createShader", "createOITShader"},
-            at = @At(value = "INVOKE", target = "Lcom/mojang/renderpearl/api/pipeline/RenderPipeline$Builder;withVertexShader(Lnet/minecraft/resources/Identifier;)Lcom/mojang/renderpearl/api/pipeline/RenderPipeline$Builder;")
+            method = "createShader",
+            at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/pipeline/RenderPipeline$Builder;withVertexShader(Lnet/minecraft/resources/Identifier;)Lcom/mojang/blaze3d/pipeline/RenderPipeline$Builder;")
     )
-    private RenderPipeline.Builder combatant$useCombatantSodiumVertexShader(RenderPipeline.Builder builder,
+    private static RenderPipeline.Builder combatant$useCombatantSodiumVertexShader(RenderPipeline.Builder builder,
             Identifier original, Operation<RenderPipeline.Builder> operation) {
         Identifier shader = CombatantRenderSystem.sodium().shaderWorkarounds().overrideShaderIdentifier(original);
         if (!shader.equals(original)) builder.withBindGroupLayout(VegetationWindUniforms.LAYOUT);
@@ -39,14 +39,14 @@ public abstract class SodiumShaderChunkRendererMixin {
     }
 
     @ModifyArg(
-            method = {"createShader", "createOITShader"},
+            method = "createShader",
             at = @At(
                     value = "INVOKE",
-                    target = "Lcom/mojang/renderpearl/api/pipeline/RenderPipeline$Builder;withFragmentShader(Lnet/minecraft/resources/Identifier;)Lcom/mojang/renderpearl/api/pipeline/RenderPipeline$Builder;"
+                    target = "Lcom/mojang/blaze3d/pipeline/RenderPipeline$Builder;withFragmentShader(Lnet/minecraft/resources/Identifier;)Lcom/mojang/blaze3d/pipeline/RenderPipeline$Builder;"
             ),
             index = 0
     )
-    private Identifier combatant$useCombatantSodiumFragmentShader(Identifier original) {
+    private static Identifier combatant$useCombatantSodiumFragmentShader(Identifier original) {
         return CombatantRenderSystem.sodium().shaderWorkarounds().overrideShaderIdentifier(original);
     }
 }

@@ -52,7 +52,7 @@ import java.util.UUID;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.PlayerInfo;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureHandle;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.entity.Entity;
@@ -640,8 +640,8 @@ final class XaeroMapElements {
     private float drawRadarDot(MapScreenPoint point, Element element, boolean highlighted) {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft == null) return 0.0f;
-        AbstractTexture texture = minecraft.getTextureManager().getTexture(TextureLocations.GUI_TEXTURES);
-        if (texture == null || texture.getTextureView() == null) return 0.0f;
+        TextureHandle texture = minecraft.getTextureManager().getTexture(TextureLocations.GUI_TEXTURES);
+        if (texture == null || texture.textureView() == null) return 0.0f;
 
         ClientConfigManager minimapConfig = HudMod.INSTANCE.getHudConfigs().getClientConfigManager();
         int dotsStyle = (Integer) minimapConfig.getEffective(MinimapProfiledConfigOptions.RADAR_DOTS_STYLE);
@@ -690,7 +690,7 @@ final class XaeroMapElements {
         float x = (float) point.x() + origin * renderScale;
         float y = (float) point.y() + origin * renderScale;
         GpuSampler sampler = smoothDots ? radarIconSampler() : mapIconSampler();
-        CombatantRenderSystem.ui().drawContext().submit(UiTexturedQuadComponent.uv(texture.getTextureView(), sampler,
+        CombatantRenderSystem.ui().drawContext().submit(UiTexturedQuadComponent.uv(texture.textureView(), sampler,
                 x, y, size, size,
                 sourceX / 256.0, (sourceY + sourceSize) / 256.0,
                 (sourceX + sourceSize) / 256.0, sourceY / 256.0,

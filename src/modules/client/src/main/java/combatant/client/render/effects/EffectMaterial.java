@@ -19,7 +19,7 @@ public record EffectMaterial(
         BlendPolicy blendPolicy
 ) {
     public EffectMaterial {
-        opacity = Mth.clamp(opacity, 0.0f, 1.0f);
+        opacity = Math.clamp(opacity, 0.0f, 1.0f);
         emission = Math.max(0.0f, emission);
         depthPolicy = depthPolicy == null ? DepthPolicy.MAIN : depthPolicy;
         blendPolicy = blendPolicy == null ? BlendPolicy.ALPHA : blendPolicy;

@@ -18,7 +18,7 @@ import combatant.client.api.v0.module.CombatantModuleExtension;
 import combatant.client.api.v0.render.CombatantPostProcessCallback;
 import combatant.client.api.v0.render.CombatantRenderCallback;
 import combatant.client.api.v0.render.CombatantRenderStage;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import combatant.client.render.engine.postprocess.PostProcessPass;
 import net.fabricmc.loader.api.ModContainer;
 
@@ -57,8 +57,6 @@ public interface CombatantAddonContext extends CombatantAddonRuntimeContext {
     void registerClickGuiSection(String sectionId, String label, CombatantClickGuiSection section);
     @UsedImplicitly
     void registerModuleExtension(String moduleId, CombatantModuleExtension extension);
-    @UsedImplicitly
-    void registerIrisShaderPatchManifest(String manifestResourcePath);
     @UsedImplicitly
     void registerRenderCallback(String callbackId, CombatantRenderStage stage, CombatantRenderCallback callback);
     @UsedImplicitly

@@ -44,7 +44,6 @@ import combatant.client.render.engine.rhi.upload.DynamicMeshWrites;
 import combatant.client.render.engine.rhi.upload.PersistentMeshBackend;
 import combatant.client.render.engine.uniform.impl.MeshUniforms;
 import combatant.client.render.engine.uniform.impl.UIBatchUniforms;
-import combatant.client.render.iris.IrisRuntime;
 import combatant.client.util.logging.DebugLog;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -74,7 +73,7 @@ public final class CombatantGlBackend implements CombatantRhi {
     private final RenderPipelineRegistry pipelines = RenderPipelineRegistry.global();
     private final Matrix4f projectionScratch = new Matrix4f();
     private final Matrix4f modelViewScratch = new Matrix4f();
-    private final IdentityHashMap<com.mojang.renderpearl.api.pipeline.RenderPipeline, Boolean> dynamicTransformsUse = new IdentityHashMap<>();
+    private final IdentityHashMap<com.mojang.blaze3d.pipeline.RenderPipeline, Boolean> dynamicTransformsUse = new IdentityHashMap<>();
 
     private Matrix4f meshModelView(RhiDrawCommand command) {
         // This mesh was submitted from LevelRenderer's opaque boundary, outside the
@@ -212,14 +211,14 @@ public final class CombatantGlBackend implements CombatantRhi {
         RhiDrawCommand first = (RhiDrawCommand) commands.get(start);
         stats.renderPass(first.colorAttachments, first.depthAttachment);
         try (RenderPass pass = createPass(encoder, first.label, first.colorAttachments, first.depthAttachment, first.clearDepth)) {
-            // Pipelines that reuse Minecraft/Iris bind-group layouts expect the current frame's
+            // Pipelines that reuse Minecraft bind-group layouts expect the current frame's
             // Projection/Globals/Fog/Lighting UBOs to be present on the RenderPass. Combatant's
             // own MeshData pipelines do not need them, but binding the defaults is harmless there
             // and makes external-layout pipelines obey the same contract as BufferUploader.
             RenderSystem.bindDefaultUniforms(pass);
 
             RhiPassBindingCache bindings = new RhiPassBindingCache();
-            com.mojang.renderpearl.api.pipeline.RenderPipeline activePipeline = null;
+            com.mojang.blaze3d.pipeline.RenderPipeline activePipeline = null;
             boolean multiDrawAvailable = !multiDrawRuntimeDisabled && capabilities().multiDrawDirectSeparate();
 
             int cursor = start;
@@ -380,22 +379,15 @@ public final class CombatantGlBackend implements CombatantRhi {
 
         // Minecraft 26.2 no longer derives DynamicTransforms from the mutable model-view stack at
         // draw time. The stack is only CPU-side state: callers must snapshot it into the dynamic
-        // UBO and bind that slice explicitly. This is critical for Iris' ExtendedShader path: the
-        // transformed gbuffers_entities shader reads ModelViewMat from DynamicTransforms, while
-        // Combatant has already multiplied command.transform into the stack above. Without this
-        // binding imported geometry is submitted with whichever stale vanilla transform happened
-        // to be bound previously and is normally projected completely out of view.
+        // UBO and bind that slice explicitly. Without this binding, draws with non-identity model
+        // views can read whichever stale transform was bound previously.
         GpuBufferSlice dynamicTransforms = requirements.dynamicTransforms()
                 ? RenderSystem.getDynamicUniforms().writeTransform(RenderSystem.getModelViewMatrixCopy())
                 : null;
 
         // Pipeline spec was resolved before uniform setup above.
         if (bindPipeline) {
-            if (CombatantRenderPipelines.isRigPipeline(command.pipeline)) {
-                IrisRuntime.setNativePipeline(pass, command.pipeline);
-            } else {
-                pass.setPipeline(RenderSystem.getCompiledPipeline(command.pipeline));
-            }
+            pass.setPipeline(RenderSystem.getCompiledPipeline(command.pipeline, pass.activeSubpass()));
         }
 
         int uniformBinds = 0;
@@ -450,15 +442,14 @@ public final class CombatantGlBackend implements CombatantRhi {
             RhiPassAttachmentPlan attachmentPlan = RhiPassAttachmentPlan.validate(command.label,
                     List.of(new RhiColorAttachment(command.colorAttachment, command.clearColor)),
                     command.depthAttachment, command.clearDepth);
-            RenderPassDescriptor.Builder descriptor = RenderPassDescriptor.builder(() -> command.label);
-            attachmentPlan.apply(descriptor);
+            RenderPassDescriptor descriptor = attachmentPlan.build(() -> command.label);
             stats.renderPass(command.colorAttachment, command.depthAttachment);
-            try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(descriptor.build())) {
+            try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(descriptor)) {
                 RenderSystem.bindDefaultUniforms(pass);
                 if (command.pipelineSpec == null) pipelines.require(command.pipeline);
                 stats.pipelineUse(command.pipeline, command.pipelineSpec,
                         command.uniforms.size() + 1, command.samplers.size(), true);
-                pass.setPipeline(RenderSystem.getCompiledPipeline(command.pipeline));
+                pass.setPipeline(RenderSystem.getCompiledPipeline(command.pipeline, pass.activeSubpass()));
                 pass.setUniform("MeshData", meshData);
                 for (RhiUniformBinding uniform : command.uniforms) {
                     pass.setUniform(uniform.name(), uniform.slice());
@@ -482,9 +473,7 @@ public final class CombatantGlBackend implements CombatantRhi {
                                   com.mojang.renderpearl.api.textures.GpuTextureView depth,
                                   OptionalDouble clearDepth) {
         RhiPassAttachmentPlan plan = RhiPassAttachmentPlan.validate(label, colors, depth, clearDepth);
-        RenderPassDescriptor.Builder descriptor = RenderPassDescriptor.builder(() -> label);
-        plan.apply(descriptor);
-        return encoder.createRenderPass(descriptor.build());
+        return encoder.createRenderPass(plan.build(() -> label));
     }
 
     @Override

@@ -5,8 +5,8 @@ Licensed under the GNU General Public License v3.0.
 #>
 
 param(
-    [string]$FontRoot = "src/main/resources/assets/combatant/font",
-    [string]$OutputRoot = "src/main/resources/assets/combatant/font/msdf",
+    [string]$FontRoot = "src/modules/client/src/main/resources/assets/combatant/font",
+    [string]$OutputRoot = "src/modules/client/src/main/resources/assets/combatant/font/msdf",
     [string]$CacheRoot = ".gradle/combatant/msdf",
     [switch]$GlyphIdAtlas
 )

@@ -28,7 +28,6 @@ import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.features.module.Modules;
 import combatant.client.features.theme.Theme;
 import combatant.client.features.theme.Themes;
-import combatant.client.mixins.iris.IrisHandRendererAccessor;
 import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.animation.AnimatedRenderColors;
 import combatant.client.render.engine.core.CombatantRenderSystem;
@@ -53,8 +52,6 @@ import combatant.client.render.engine.uniform.impl.HandMetallicUniforms;
 import combatant.client.render.engine.uniform.impl.HandRiftUniforms;
 import combatant.client.render.engine.uniform.impl.HandSmokeUniforms;
 import combatant.client.render.helpers.TickDelta;
-import combatant.client.render.iris.IrisRuntime;
-import net.irisshaders.iris.pathways.HandRenderer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.RenderBuffers;
@@ -419,7 +416,6 @@ public class Chams extends Module implements PostProcessManager.Owner {
         // prepareFrame() consumes/clears its SubmitNodeStorage. Chams must never feed
         // Minecraft's live hand storage into the auxiliary mask dispatcher, otherwise the real
         // vanilla hand pass that follows has no submits left to draw.
-        if (IrisRuntime.isShaderpackRendererActive() && !VisualPreviewRuntime.isRenderingSubject()) return null;
         if (!isActiveForHandRender() || mc.player == null || mc.level == null) return null;
         if (storage == null || !hands.get() || !shouldRenderHand()) return null;
         if (!isFirstPersonHandContext()) return null;
@@ -466,7 +462,6 @@ public class Chams extends Module implements PostProcessManager.Owner {
     public boolean renderPreparedHandScene(SubmitNodeStorage storage) {
         // The storage passed here is an isolated snapshot. Minecraft's original hand storage has
         // already been rendered to the scene by the vanilla dispatcher before this method runs.
-        if (IrisRuntime.isShaderpackRendererActive() && !VisualPreviewRuntime.isRenderingSubject()) return false;
         if (!isActiveForHandRender() || mc.player == null || mc.level == null) return false;
         if (storage == null) return false;
         if (!hands.get() || !shouldRenderHand()) return false;
@@ -503,100 +498,6 @@ public class Chams extends Module implements PostProcessManager.Owner {
         }
 
         return true;
-    }
-
-    public boolean renderIrisHandMask(GameRenderer renderer,
-                                      CameraRenderState cameraRenderState,
-                                      Matrix4fc positionMatrix,
-                                      float tickDelta) {
-        if (!IrisRuntime.isShaderpackRendererActive() || !isActiveForHandRender() || mc.player == null || mc.level == null) {
-            return false;
-        }
-        if (!hands.get() || !shouldRenderHand() || !isFirstPersonHandContext()) {
-            return false;
-        }
-        if (renderer == null || cameraRenderState == null || positionMatrix == null) {
-            return false;
-        }
-
-        FeatureRenderDispatcher dispatcher = getStandaloneHandFeatureDispatcher();
-        if (dispatcher == null) {
-            return false;
-        }
-
-        maskReady = false;
-        ensureBuffers();
-        if (handMask == null || handMask.getColorTexture() == null) {
-            return false;
-        }
-
-        var encoder = RenderSystem.getDevice().createCommandEncoder();
-        encoder.clearColorTexture(handMask.getColorTexture(), new org.joml.Vector4f(0.0f, 0.0f, 0.0f, 0.0f));
-        if (handMask.getDepthTexture() != null) {
-            encoder.clearDepthTexture(handMask.getDepthTexture(), 0.0);
-        }
-
-        boolean prevRendering3D = RenderState.rendering3D;
-        boolean previousSolidPhase = HandRenderer.INSTANCE.isRenderingSolid();
-        RenderState.rendering3D = true;
-        RenderSystem.backupProjectionMatrix();
-        ViewModel viewModel = Modules.get(ViewModel.class);
-        boolean hmiReplay = false;
-        try {
-            hmiReplay = viewModel != null && viewModel.beginHmiReplayPass();
-            renderIrisHandMaskPhase(renderer, cameraRenderState, positionMatrix, dispatcher, tickDelta, true);
-            renderIrisHandMaskPhase(renderer, cameraRenderState, positionMatrix, dispatcher, tickDelta, false);
-            // Iris' replay also sends custom arms straight to the RHI instead of
-            // the feature dispatcher. Use the camera/projection captured for the
-            // visible first-person hand pass, not the shaderpack's world matrices.
-            combatant.client.features.playermodel.PlayerModelGpuRenderer.renderHandMask(
-                    handMask.getColorTextureView(), handMask.getDepthTextureView());
-        } finally {
-            try {
-                if (hmiReplay) viewModel.endHmiReplayPass();
-            } finally {
-                ((IrisHandRendererAccessor) HandRenderer.INSTANCE).combatant$setRenderingSolid(previousSolidPhase);
-                RenderSystem.restoreProjectionMatrix();
-                RenderState.rendering3D = prevRendering3D;
-            }
-        }
-
-        markHandMaskReady();
-        return true;
-    }
-
-    private void renderIrisHandMaskPhase(GameRenderer renderer,
-                                          CameraRenderState cameraRenderState,
-                                          Matrix4fc positionMatrix,
-                                          FeatureRenderDispatcher dispatcher,
-                                          float tickDelta,
-                                          boolean solidPhase) {
-        IrisHandRendererAccessor irisHand = (IrisHandRendererAccessor) HandRenderer.INSTANCE;
-        irisHand.combatant$setRenderingSolid(solidPhase);
-
-        PoseStack handMatrices = irisHand.combatant$invokeSetupGlState(renderer, cameraRenderState, positionMatrix, tickDelta);
-        handMatrices.pushPose();
-        var modelView = RenderSystem.getModelViewStack();
-        modelView.pushMatrix();
-        try {
-            modelView.set(handMatrices.last().pose());
-
-            SubmitNodeStorage handSubmits = new SubmitNodeStorage();
-            var playerState = renderer.gameRenderState().levelRenderState.playerRenderState;
-            // Iris hands are submitted through the vanilla first-person hand renderer in this integration.
-            renderer.firstPersonHandsAndItemsRenderer.submitHandsWithItems(
-                    tickDelta, new PoseStack(), handSubmits,
-                    playerState, playerState.firstPersonHandsAndItems);
-
-            combatant.client.render.engine.renderer.FeatureTargetRenderer.render(
-                    "combatant:iris-hand-mask", dispatcher, handSubmits,
-                    handMask.getColorTextureView(), handMask.getDepthTextureView(),
-                    combatant.client.render.engine.renderer.FeatureTargetRenderer.Selection.ALL);
-        } finally {
-            modelView.popMatrix();
-            handMatrices.popPose();
-            endStandaloneHandFrame();
-        }
     }
 
     private boolean shouldRenderHand() {

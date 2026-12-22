@@ -27,13 +27,12 @@
     }
   ],
   "depends": {
-    "sodium": ">=0.9.4+mc26.3 <0.10.0",
-    "fabricloader": ">=0.19.5",
+    "sodium": ">=0.9.4+mc26.4 <0.10.0",
+    "fabricloader": ">=0.20.1",
     "minecraft": "${minecraft_version}",
     "geckolib": ">=${geckolib_version}"
   },
   "suggests": {
-    "iris": "1.11.7+mc26.3",
     "viafabricplus": "*",
     "seedcrackerx": ">=2.16.2",
     "sodium-extra": "*"

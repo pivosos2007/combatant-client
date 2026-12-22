@@ -529,8 +529,8 @@ public enum RuntimeTextLayout {
         MutableComponent out = Component.empty();
         boolean[] hasOutput = {false};
         boolean[] pendingSpace = {false};
-        value.visit((style, text) -> {
-            if (text == null || text.isEmpty()) return Optional.empty();
+        value.visitWithoutResult((style, text) -> {
+            if (text == null || text.isEmpty()) return java.util.Optional.empty();
             StringBuilder safe = new StringBuilder(text.length() + 1);
             for (int offset = 0; offset < text.length(); ) {
                 int codePoint = text.codePointAt(offset);
@@ -552,7 +552,7 @@ public enum RuntimeTextLayout {
             if (!safe.isEmpty()) {
                 out.append(Component.literal(safe.toString()).setStyle(style != null ? style : Style.EMPTY));
             }
-            return Optional.empty();
+            return java.util.Optional.empty();
         }, Style.EMPTY);
         return out;
     }

@@ -107,7 +107,7 @@ public enum BetterChatRenderer {
             lastWarpActive = projection.warp().active();
         }
         VisorChatPainter paint = new VisorChatPainter(renderer, settings, VIEW.openness());
-        VisorChatMouse mouse = VisorChatMouse.resolve(projection, mc.mouseHandler.xpos(), mc.mouseHandler.ypos());
+        VisorChatMouse mouse = VisorChatMouse.resolve(projection, combatant.client.input.MousePosition.xpos(mc), combatant.client.input.MousePosition.ypos(mc));
         try (var ignoredWarp = RenderWarpStack.push(projection.warp())) {
             VisorChatLayout.Frame layout = VisorChatLayout.build(history, settings, SCROLL, VIEW, autoFollow,
                     preview, showTs, visibleLimit, baseX, baseY, width, stableHeight, fontSize);

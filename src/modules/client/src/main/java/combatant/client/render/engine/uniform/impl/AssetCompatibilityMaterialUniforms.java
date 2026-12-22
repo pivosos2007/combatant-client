@@ -13,7 +13,7 @@ import combatant.client.render.engine.asset.model.data.ModelTextureInfo;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.rhi.uniform.CombatantUniformAllocator;
 
-/** Std140 material payload for the shaderpack-off/dev imported-asset compatibility renderer. */
+/** Std140 material payload for the imported-asset compatibility renderer. */
 public final class AssetCompatibilityMaterialUniforms {
     public static final int BASE_COLOR = 1 << 0;
     public static final int METALLIC_ROUGHNESS = 1 << 1;

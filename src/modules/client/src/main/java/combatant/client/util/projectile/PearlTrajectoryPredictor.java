@@ -116,7 +116,7 @@ public final class PearlTrajectoryPredictor {
             }
             if (entity != null || blockHit) {
                 double full = step.displacement().lengthSqr();
-                double fraction = full == 0.0 ? 0.0 : Mth.clamp(travel.dot(step.displacement()) / full, 0.0, 1.0);
+                double fraction = full == 0.0 ? 0.0 : Math.clamp(travel.dot(step.displacement()) / full, 0.0, 1.0);
                 double time = tick + fraction;
                 samples.add(new Sample(time, terminal, step.nextVelocity(), TravelMedium.DRY));
                 Impact impact = entity != null

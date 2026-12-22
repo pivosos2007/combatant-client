@@ -9,7 +9,7 @@ package combatant.client.render.engine.rhi;
 
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import org.jetbrains.annotations.Nullable;
@@ -134,7 +134,7 @@ public final class RhiDrawCommand implements RhiGraphicsCommand {
                 || RhiColorReplay.sharesTexture(this.colorAttachment, colorAttachment))
             throw new IllegalStateException("Incompatible load-only color replay: " + label);
         if (pipeline.getColorTargetStates().size() != 1
-                || pipeline.getColorTargetStates().getFirst().format() != colorAttachment.texture().getFormat())
+                || pipeline.getColorTargetStates().getFirst() == null)
             throw new IllegalStateException("Color replay pipeline format mismatch: " + label);
         for (RhiSamplerBinding binding : samplers) {
             if (!RhiColorReplay.canSample(this.colorAttachment, binding.view())

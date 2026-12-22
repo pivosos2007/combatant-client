@@ -7,7 +7,7 @@
 
 package combatant.client.mixins.sodium;
 
-import com.mojang.renderpearl.api.vertex.VertexFormat;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import combatant.client.render.sodium.terrain.CombatantChunkMeshFormats;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
@@ -24,7 +24,7 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 public abstract class SodiumArenaAggregatorStrideMixin {
     @Redirect(
             method = "<init>",
-            at = @At(value = "INVOKE", target = "Lcom/mojang/renderpearl/api/vertex/VertexFormat;getVertexSize()I"),
+            at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/vertex/VertexFormat;getVertexSize()I"),
             remap = false
     )
     private int combatant$extendedGeometryStride(VertexFormat compactFormat) {

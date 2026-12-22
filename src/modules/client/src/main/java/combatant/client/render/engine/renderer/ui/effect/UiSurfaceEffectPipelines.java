@@ -8,7 +8,8 @@ package combatant.client.render.engine.renderer.ui.effect;
 
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.pipeline.*;
-import com.mojang.renderpearl.api.vertex.VertexFormat;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import combatant.client.mixininterface.IRenderPipeline;
 import combatant.client.render.engine.pipeline.BlendFunctions;
 import combatant.client.render.engine.pipeline.ui.UiEffectPipelines;
@@ -89,7 +90,7 @@ public final class UiSurfaceEffectPipelines {
                 : output != null && output.premultiplied()
                         ? BlendFunction.TRANSLUCENT_PREMULTIPLIED_ALPHA : BlendFunction.TRANSLUCENT;
         if (output == null || base.getColorTargetStates().size() != 1
-                || base.getColorTargetStates().getFirst().format() != GpuFormat.RGBA8_UNORM
+                || base.getColorTargetStates().getFirst() == null
                 || !blend.equals(base.getColorTargetStates().getFirst().blendFunction().orElse(null))
                 || base.getShaderDefines().flags().contains("COMBATANT_SCENE_LINEAR_COLOR")) {
             throw new IllegalArgumentException("Surface effect output contract not supported: " + base.getLocation());
@@ -123,7 +124,7 @@ public final class UiSurfaceEffectPipelines {
                     base.getShaderDefines(), UiSurfaceEffectPipelines.layouts(base), base.getColorTargetStates().toArray(ColorTargetState[]::new),
                     base.getDepthStencilState(), base.getPolygonMode(), base.isCull(),
                     base.getVertexFormatBindings().toArray(VertexFormat[]::new), base.getPrimitiveTopology(),
-                    base.pushConstantSize(), base.getSortKey());
+                    base.pushConstantSize());
             var registry = RenderPipelineRegistry.global();
             var metadata = registry.require(base).metadata().toBuilder()
                     .requiredUniform("UIEffectState").sampler("uEffectTable").build();

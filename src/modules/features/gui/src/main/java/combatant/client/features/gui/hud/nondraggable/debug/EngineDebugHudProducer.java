@@ -11,7 +11,6 @@ import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.debug.RenderThread2DDebugRenderer;
 import combatant.client.render.engine.msaa.MsaaWorldTarget;
 import combatant.client.render.engine.text.FontDebugStats;
-import combatant.client.render.iris.IrisAaIntegration;
 import combatant.client.util.logging.DebugMode;
 import combatant.client.util.sound.SoundDebugStats;
 
@@ -48,7 +47,6 @@ final class EngineDebugHudProducer {
         lines.add("§cCombatant Engine");
         lines.add("status:§aok");
         lines.add(msaa);
-        lines.add("iris " + IrisAaIntegration.resolve(MainConfig.get().getAntialiasing3dMode()).shortLine());
 
         RenderThread2DDebugRenderer.Snapshot debug2d = RenderThread2DDebugRenderer.snapshot();
         lines.add(String.format("2d rt gui: frame=%d gui=%dx%d rects=%d err=%s",

@@ -226,7 +226,7 @@ public final class MaterialAtlasManager {
             NativeImage level = copyImage(image);
             try {
                 for (int mip = 0; mip < mipLevels; mip++) {
-                    RenderSystem.getDevice().createCommandEncoder().writeToTexture(texture, level, mip, 0, 0, 0);
+                    level.writeToGpuTexture(RenderSystem.getDevice().createCommandEncoder(), texture, mip, 0, 0, 0);
                     if (mip + 1 < mipLevels) {
                         NativeImage next = downsample(level, kind);
                         level.close();
@@ -248,8 +248,9 @@ public final class MaterialAtlasManager {
         NativeImage level = copyImage(frame);
         try {
             for (int mip = 0; mip < atlas.mipLevels(); mip++) {
-                RenderSystem.getDevice().createCommandEncoder().writeToTexture(
-                        atlas.texture(), level, mip, 0, sprite.getX() >> mip, sprite.getY() >> mip
+                level.writeToGpuTexture(
+                        RenderSystem.getDevice().createCommandEncoder(), atlas.texture(),
+                        mip, 0, sprite.getX() >> mip, sprite.getY() >> mip
                 );
                 if (mip + 1 < atlas.mipLevels()) {
                     NativeImage next = downsample(level, atlas.kind());

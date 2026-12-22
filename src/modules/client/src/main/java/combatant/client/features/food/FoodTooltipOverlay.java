@@ -14,7 +14,7 @@ import combatant.client.config.subsystem.FoodConfig;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.ComponentContents;
@@ -158,21 +158,21 @@ public final class FoodTooltipOverlay implements ClientTooltipComponent, Tooltip
         boolean rotten = FoodHelper.isRotten(this.consumableComponent);
 
         for (int i = 0; i < this.hungerBars * 2; i += 2) {
-            context.blitSprite(RenderPipelines.GUI_TEXTURED, FoodTextures.FOOD_EMPTY_TEXTURE, x, y, 9, 9);
+            context.blitSprite(GuiPipeline.TEXTURED, FoodTextures.FOOD_EMPTY_TEXTURE, x, y, 9, 9);
             FoodOutline outline = FoodOutline.get(modifiedFoodHunger, defaultFoodHunger, i);
             if (outline != FoodOutline.NORMAL) {
-                context.blitSprite(RenderPipelines.GUI_TEXTURED, FoodTextures.HUNGER_OUTLINE_SPRITE, x, y, 9, 9, outline.argb());
+                context.blitSprite(GuiPipeline.TEXTURED, FoodTextures.HUNGER_OUTLINE_SPRITE, x, y, 9, 9, outline.argb());
             }
             boolean defaultHalf = defaultFoodHunger - 1 == i;
             Identifier defaultFoodIcon = FoodTextures.getFoodTexture(rotten,
                     defaultHalf ? FoodTextures.FoodType.HALF : FoodTextures.FoodType.FULL);
-            context.blitSprite(RenderPipelines.GUI_TEXTURED, defaultFoodIcon, x, y, 9, 9,
+            context.blitSprite(GuiPipeline.TEXTURED, defaultFoodIcon, x, y, 9, 9,
                     FoodTextures.argbFromRGBA(1.0f, 1.0f, 1.0f, 0.25f));
             if (modifiedFoodHunger > i) {
                 boolean modifiedHalf = modifiedFoodHunger - 1 == i;
                 Identifier modifiedFoodIcon = FoodTextures.getFoodTexture(rotten,
                         modifiedHalf ? FoodTextures.FoodType.HALF : FoodTextures.FoodType.FULL);
-                context.blitSprite(RenderPipelines.GUI_TEXTURED, modifiedFoodIcon, x, y, 9, 9);
+                context.blitSprite(GuiPipeline.TEXTURED, modifiedFoodIcon, x, y, 9, 9);
             }
             x -= 9;
         }
@@ -196,7 +196,7 @@ public final class FoodTooltipOverlay implements ClientTooltipComponent, Tooltip
             int color = shouldBeFaded
                     ? FoodTextures.argbFromRGBA(1.0f, 1.0f, 1.0f, 0.5f)
                     : FoodTextures.argbFromRGBA(1.0f, 1.0f, 1.0f, 1.0f);
-            context.blit(RenderPipelines.GUI_TEXTURED, FoodTextures.MOD_ICONS, x, y,
+            context.blit(GuiPipeline.TEXTURED, FoodTextures.MOD_ICONS, x, y,
                     effectiveSaturationOfBar >= 1.0f ? 21.0f
                             : (effectiveSaturationOfBar > 0.5f ? 14.0f
                             : (effectiveSaturationOfBar > 0.25f ? 7.0f
