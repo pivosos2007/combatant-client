@@ -12,6 +12,7 @@ import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
+import net.minecraft.network.protocol.common.ClientboundResourcePackPushPacket;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -20,6 +21,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import combatant.client.events.Events;
 import combatant.client.events.impl.ClientMovePacketRewriteEvent;
+import combatant.client.events.impl.ResourcePackPushEvent;
 
 @Mixin(ClientCommonPacketListenerImpl.class)
 public abstract class ClientCommonPacketListenerImplMixin {
@@ -38,6 +40,13 @@ public abstract class ClientCommonPacketListenerImplMixin {
         if (replacement != null && replacement != move) {
             ci.cancel();
             connection.send(replacement);
+        }
+    }
+
+    @Inject(method = "handleResourcePackPush", at = @At("HEAD"), cancellable = true)
+    private void combatant$spoofResourcePack(ClientboundResourcePackPushPacket packet, CallbackInfo ci) {
+        if (Events.BUS.post(new ResourcePackPushEvent(packet, connection)).isCancelled()) {
+            ci.cancel();
         }
     }
 }

@@ -43,6 +43,7 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.features.module.Modules;
@@ -58,6 +59,8 @@ import combatant.client.render.engine.depth.EntityDepthLayer;
 import combatant.client.render.engine.depth.SeeInvisiblesVisualDepth;
 import combatant.client.render.engine.depth.PreTranslucentDepth;
 import combatant.client.render.engine.depth.WorldSceneDepth;
+import combatant.client.render.engine.hdr.HdrScene;
+import combatant.client.render.engine.hdr.SceneColor;
 import combatant.client.render.engine.msaa.MsaaWorldTarget;
 import combatant.client.render.engine.world.VanillaBeforeTranslucentPass;
 import combatant.client.render.sky.CustomSkyboxRenderer;
@@ -572,4 +575,10 @@ public abstract class LevelRendererMixin {
         }
     }
 
+    /** The clear value is separate from the legacy sRGB fog uniform consumed by shader variants. */
+    @ModifyVariable(method = "render", at = @At("HEAD"), argsOnly = true)
+    private Vector4f combatant$linearClear(Vector4f color) {
+        return HdrScene.active() ? new Vector4f(SceneColor.srgbToLinear(color.x),
+                SceneColor.srgbToLinear(color.y), SceneColor.srgbToLinear(color.z), color.w) : color;
+    }
 }

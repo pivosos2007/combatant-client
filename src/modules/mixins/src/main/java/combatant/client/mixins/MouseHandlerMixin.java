@@ -43,6 +43,10 @@ import combatant.client.input.minecraft.MinecraftInputAdapter;
 import combatant.client.mixininterface.IMouseHandlerAccess;
 import combatant.client.util.player.inventory.InventorySwap;
 
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.MouseButtonEvent;
+import combatant.client.features.gui.inventory.VanillaContainerMotion;
+import combatant.client.features.gui.inventory.VanillaContainerSlide;
 @Mixin(MouseHandler.class)
 public class MouseHandlerMixin implements IMouseHandlerAccess {
     @org.spongepowered.asm.mixin.Shadow
@@ -269,5 +273,38 @@ public class MouseHandlerMixin implements IMouseHandlerAccess {
         double factor = Mth.lerp(percent, 1.0f, divisor);
         if (factor <= 0.0001) return original;
         return originalValue / factor;
+    }
+
+    @WrapOperation(method = "onButton", at = @At(value = "INVOKE", target =
+            "Lnet/minecraft/client/gui/screens/Screen;mouseClicked(Lnet/minecraft/client/input/MouseButtonEvent;Z)Z"))
+    private boolean combatant$containerClick(Screen screen, MouseButtonEvent event, boolean doubleClick,
+                                             Operation<Boolean> original) {
+        return original.call(screen, VanillaContainerSlide.localEvent(screen, event), doubleClick);
+    }
+
+    @WrapOperation(method = "onButton", at = @At(value = "INVOKE", target =
+            "Lnet/minecraft/client/gui/screens/Screen;mouseReleased(Lnet/minecraft/client/input/MouseButtonEvent;)Z"))
+    private boolean combatant$containerRelease(Screen screen, MouseButtonEvent event, Operation<Boolean> original) {
+        return original.call(screen, VanillaContainerSlide.localEvent(screen, event));
+    }
+
+    @WrapOperation(method = "onScroll", at = @At(value = "INVOKE", target =
+            "Lnet/minecraft/client/gui/screens/Screen;mouseScrolled(DDDD)Z"))
+    private boolean combatant$containerScroll(Screen screen, double x, double y, double dx, double dy,
+                                              Operation<Boolean> original) {
+        return original.call(screen, x, VanillaContainerMotion.localY(screen, y), dx, dy);
+    }
+
+    @WrapOperation(method = "handleAccumulatedMovement", at = @At(value = "INVOKE", target =
+            "Lnet/minecraft/client/gui/screens/Screen;mouseMoved(DD)V"))
+    private void combatant$containerMouseMoved(Screen screen, double x, double y, Operation<Void> original) {
+        original.call(screen, x, VanillaContainerMotion.localY(screen, y));
+    }
+
+    @WrapOperation(method = "handleAccumulatedMovement", at = @At(value = "INVOKE", target =
+            "Lnet/minecraft/client/gui/screens/Screen;mouseDragged(Lnet/minecraft/client/input/MouseButtonEvent;DD)Z"))
+    private boolean combatant$containerDrag(Screen screen, MouseButtonEvent event, double dx, double dy,
+                                            Operation<Boolean> original) {
+        return original.call(screen, VanillaContainerSlide.localEvent(screen, event), dx, dy);
     }
 }

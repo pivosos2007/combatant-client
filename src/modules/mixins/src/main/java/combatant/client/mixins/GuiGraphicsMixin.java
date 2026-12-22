@@ -25,6 +25,7 @@ import org.spongepowered.asm.mixin.gen.Invoker;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import combatant.client.features.gui.hud.CooldownRender;
 import combatant.client.features.gui.hud.nondraggable.impl.BetterTooltips;
 import combatant.client.features.module.Modules;
@@ -39,6 +40,17 @@ import combatant.client.util.pvp.ItemCooldownSnapshot;
 import combatant.client.util.pvp.PvpState;
 import combatant.client.util.pvp.client.CooldownsState;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import combatant.client.features.gui.inventory.VanillaContainerMotion;
+import net.minecraft.client.model.object.banner.BannerFlagModel;
+import net.minecraft.client.model.object.book.BookModel;
+import net.minecraft.client.renderer.entity.state.EntityRenderState;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.DyeColor;
+import net.minecraft.world.level.block.entity.BannerPatternLayers;
+import org.joml.Quaternionfc;
+import org.joml.Vector3fc;
 @Mixin(GuiGraphicsExtractor.class)
 public abstract class GuiGraphicsMixin implements IGuiGraphics {
     @Final
@@ -232,5 +244,51 @@ public abstract class GuiGraphicsMixin implements IGuiGraphics {
         if (ClientScreen.current() == null) {
             ci.cancel();
         }
+    }
+
+    @WrapMethod(method = "containsPointInScissor(II)Z")
+    private boolean combatant$containerScissorPoint(int x, int y, Operation<Boolean> original) {
+        return original.call(x, y + VanillaContainerMotion.extractionOffset());
+    }
+
+    // Native picture-in-picture states store absolute bounds rather than the GUI pose.
+    @WrapMethod(method = "entity(Lnet/minecraft/client/renderer/entity/state/EntityRenderState;FLorg/joml/Vector3fc;Lorg/joml/Quaternionfc;Lorg/joml/Quaternionfc;IIII)V")
+    private void combatant$containerEntity(EntityRenderState state, float scale, Vector3fc translation,
+                                           Quaternionfc rotation, Quaternionfc cameraRotation,
+                                           int x0, int y0, int x1, int y1, Operation<Void> original) {
+        int offset = VanillaContainerMotion.extractionOffset();
+        original.call(state, scale, translation, rotation, cameraRotation, x0, y0 + offset, x1, y1 + offset);
+    }
+
+    @WrapMethod(method = "book(Lnet/minecraft/client/model/object/book/BookModel;Lnet/minecraft/resources/Identifier;FFFIIII)V")
+    private void combatant$containerBook(BookModel model, Identifier texture, float scale, float open,
+                                         float page, int x0, int y0, int x1, int y1, Operation<Void> original) {
+        int offset = VanillaContainerMotion.extractionOffset();
+        original.call(model, texture, scale, open, page, x0, y0 + offset, x1, y1 + offset);
+    }
+
+    @WrapMethod(method = "bannerPattern(Lnet/minecraft/client/model/object/banner/BannerFlagModel;Lnet/minecraft/world/item/DyeColor;Lnet/minecraft/world/level/block/entity/BannerPatternLayers;IIII)V")
+    private void combatant$containerBanner(BannerFlagModel model, DyeColor color, BannerPatternLayers layers,
+                                           int x0, int y0, int x1, int y1, Operation<Void> original) {
+        int offset = VanillaContainerMotion.extractionOffset();
+        original.call(model, color, layers, x0, y0 + offset, x1, y1 + offset);
+    }
+
+    @WrapMethod(method = "setTooltipForNextFrameInternal(Lnet/minecraft/client/gui/Font;Ljava/util/List;IILnet/minecraft/client/gui/screens/inventory/tooltip/ClientTooltipPositioner;Lnet/minecraft/resources/Identifier;ZI)V")
+    private void combatant$containerTooltipAnchor(net.minecraft.client.gui.Font font,
+                                                  java.util.List<ClientTooltipComponent> components,
+                                                  int x, int y, ClientTooltipPositioner positioner,
+                                                  net.minecraft.resources.Identifier style,
+                                                  boolean replaceExisting, int extraIndex,
+                                                  Operation<Void> original) {
+        original.call(font, components, x, y + VanillaContainerMotion.extractionOffset(), positioner,
+                style, replaceExisting, extraIndex);
+    }
+
+    @Inject(method = "mouseY", at = @At("RETURN"), cancellable = true)
+    private void combatant$containerMouseY(CallbackInfoReturnable<Integer> cir) {
+        int offset = VanillaContainerMotion.extractionOffset();
+        int value = cir.getReturnValue();
+        if (offset != 0 && value >= 0) cir.setReturnValue(value - offset);
     }
 }

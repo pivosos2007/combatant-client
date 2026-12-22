@@ -845,4 +845,22 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
         }
     }
 
+    @ModifyExpressionValue(
+            method = "modifyInput",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/LocalPlayer;itemUseSpeedMultiplier()F")
+    )
+    private float combatant$noSlowNeutralize(float original) {
+        if (!Events.BUS.hasListeners(ItemUseInputMultiplierEvent.class)) return original;
+        LocalPlayer self = (LocalPlayer) (Object) this;
+        return Events.BUS.post(new ItemUseInputMultiplierEvent(self, original)).getMultiplier();
+    }
+
+    @Inject(method = "modifyInput", at = @At("RETURN"), cancellable = true)
+    private void combatant$noSlowApply(Vec2 input, CallbackInfoReturnable<Vec2> cir) {
+        if (!Events.BUS.hasListeners(ItemUseInputVectorEvent.class)) return;
+        LocalPlayer self = (LocalPlayer) (Object) this;
+        Vec2 original = cir.getReturnValue();
+        Vec2 modified = Events.BUS.post(new ItemUseInputVectorEvent(self, original)).getInput();
+        if (modified != original) cir.setReturnValue(modified);
+    }
 }

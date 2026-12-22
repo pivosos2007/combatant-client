@@ -17,13 +17,14 @@ import org.spongepowered.asm.mixin.Mixin;
 
 @Mixin(WidgetTooltipHolder.class)
 public abstract class VanillaContainerWidgetMotionMixin {
-    @WrapMethod(method = "createTooltipPositioner(Lnet/minecraft/client/gui/navigation/ScreenRectangle;ZZ)Lnet/minecraft/client/gui/screens/inventory/tooltip/ClientTooltipPositioner;")
+    @WrapMethod(method = "createTooltipPositioner(Lnet/minecraft/client/gui/navigation/ScreenRectangle;ZZZ)Lnet/minecraft/client/gui/screens/inventory/tooltip/ClientTooltipPositioner;")
     private ClientTooltipPositioner combatant$containerWidgetTooltip(ScreenRectangle rectangle, boolean hovered,
-                                                                     boolean focused, Operation<ClientTooltipPositioner> original) {
+                                                                     boolean focused, boolean besideCursor,
+                                                                     Operation<ClientTooltipPositioner> original) {
         int offset = VanillaContainerMotion.extractionOffset();
         if (offset != 0) {
             rectangle = new ScreenRectangle(rectangle.left(), rectangle.top() + offset, rectangle.width(), rectangle.height());
         }
-        return original.call(rectangle, hovered, focused);
+        return original.call(rectangle, hovered, focused, besideCursor);
     }
 }

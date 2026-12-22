@@ -7,6 +7,7 @@
 
 package combatant.client.mixins;
 
+import combatant.client.automation.placement.PlacementTracker;
 import combatant.client.events.Events;
 import combatant.client.events.impl.ClientEntitiesRemovedEvent;
 import combatant.client.events.impl.ClientEntityAddedEvent;
@@ -382,5 +383,10 @@ public abstract class ClientPacketListenerMixin {
                 OpponentCooldownManager.recordUse(player.getUUID(), Items.TOTEM_OF_UNDYING);
             }
         }
+    }
+
+    @Inject(method = "handleBlockChangedAck", at = @At("TAIL"))
+    private void combatant$onBlockChangedAck(ClientboundBlockChangedAckPacket packet, CallbackInfo ci) {
+        PlacementTracker.INSTANCE.onAcknowledged(packet.sequence());
     }
 }
