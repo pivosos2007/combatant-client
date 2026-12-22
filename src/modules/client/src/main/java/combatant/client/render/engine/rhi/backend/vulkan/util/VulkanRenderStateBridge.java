@@ -117,13 +117,13 @@ public enum VulkanRenderStateBridge {
     }
 
     public static int requestedTextureSamples() {
-        if (forceDisableMsaa()) return 1;
+        if (forceDisableMsaa() || !msaaSupported()) return 1;
         return selectSupportedSamples(REQUESTED_TEXTURE_SAMPLES.get());
     }
 
     public static <T> T withTextureSamples(int samples, java.util.function.Supplier<T> factory) {
         int previous = REQUESTED_TEXTURE_SAMPLES.get();
-        REQUESTED_TEXTURE_SAMPLES.set(forceDisableMsaa() ? 1 : selectSupportedSamples(samples));
+        REQUESTED_TEXTURE_SAMPLES.set(forceDisableMsaa() || !msaaSupported() ? 1 : selectSupportedSamples(samples));
         try {
             return factory.get();
         } finally {
@@ -132,7 +132,7 @@ public enum VulkanRenderStateBridge {
     }
 
     public static int normalizeSamples(int samples) {
-        return forceDisableMsaa() ? 1 : selectSupportedSamples(samples);
+        return forceDisableMsaa() || !msaaSupported() ? 1 : selectSupportedSamples(samples);
     }
 
     public static int currentRenderPassSamples() {

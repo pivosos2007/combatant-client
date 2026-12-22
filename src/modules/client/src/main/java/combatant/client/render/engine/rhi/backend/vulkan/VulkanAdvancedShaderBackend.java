@@ -43,8 +43,6 @@ import java.util.List;
 import java.util.Map;
 
 import static org.lwjgl.util.shaderc.Shaderc.*;
-import static org.lwjgl.vulkan.KHRDynamicRendering.vkCmdBeginRenderingKHR;
-import static org.lwjgl.vulkan.KHRDynamicRendering.vkCmdEndRenderingKHR;
 import static org.lwjgl.vulkan.VK12.*;
 
 /**
@@ -365,6 +363,7 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
         List<StageModule> modules = new ArrayList<>(5);
         long descriptorSetLayout = 0L;
         long pipelineLayout = 0L;
+        long renderPass = 0L;
         long pipeline = 0L;
         try (MemoryStack stack = MemoryStack.stackPush()) {
             modules.add(compileStage(device, descriptor.vertexShader(), CombatantShaderSources.VERT_EXTENSION,
@@ -454,15 +453,7 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
                     .sType$Default()
                     .pDynamicStates(stack.ints(VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR));
 
-            java.nio.IntBuffer colorVkFormats = stack.mallocInt(descriptor.colorFormats().size());
-            for (GpuFormat colorFormat : descriptor.colorFormats()) colorVkFormats.put(VulkanConst.toVk(colorFormat));
-            colorVkFormats.flip();
-            VkPipelineRenderingCreateInfoKHR rendering = VkPipelineRenderingCreateInfoKHR.calloc(stack)
-                    .sType$Default()
-                    .colorAttachmentCount(descriptor.colorFormats().size())
-                    .pColorAttachmentFormats(colorVkFormats);
-            if (descriptor.depthFormat() != null) rendering.depthAttachmentFormat(VulkanConst.toVk(descriptor.depthFormat()));
-
+            renderPass = createNativeRenderPass(device, descriptor, stack);
             VkGraphicsPipelineCreateInfo.Buffer pipelineInfo = VkGraphicsPipelineCreateInfo.calloc(1, stack);
             pipelineInfo.get(0).sType$Default()
                     .pStages(stageInfos)
@@ -476,17 +467,18 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
                     .pViewportState(viewport)
                     .pDynamicState(dynamic)
                     .layout(pipelineLayout)
-                    .pNext(rendering);
+                    .renderPass(renderPass);
             LongBuffer pPipeline = stack.mallocLong(1);
             check(vkCreateGraphicsPipelines(device, 0L, pipelineInfo, null, pPipeline),
                     "vkCreateGraphicsPipelines(patch)", descriptor.label());
             pipeline = pPipeline.get(0);
             return new VulkanPatchPipeline(ownerDevice, device, descriptor,
-                    descriptorSetLayout, pipelineLayout, pipeline);
+                    descriptorSetLayout, pipelineLayout, pipeline, renderPass);
         } catch (RuntimeException | Error t) {
             if (pipeline != 0L) vkDestroyPipeline(device, pipeline, null);
             if (pipelineLayout != 0L) vkDestroyPipelineLayout(device, pipelineLayout, null);
             if (descriptorSetLayout != 0L) vkDestroyDescriptorSetLayout(device, descriptorSetLayout, null);
+            if (renderPass != 0L) vkDestroyRenderPass(device, renderPass, null);
             throw t;
         } finally {
             for (StageModule module : modules) {
@@ -670,31 +662,34 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
         VulkanCommandEncoder encoder = currentEncoder();
         VkCommandBuffer commandBuffer = commandBuffer(encoder);
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            VkRenderingAttachmentInfo.Buffer colorAttachment = VkRenderingAttachmentInfo.calloc(colors.size(), stack);
-            for (int i = 0; i < colors.size(); i++) {
-                colorAttachment.get(i).sType$Default()
-                        .imageView(colors.get(i).vkImageView())
-                        .imageLayout(VK_IMAGE_LAYOUT_GENERAL)
-                        .loadOp(VK_ATTACHMENT_LOAD_OP_LOAD)
-                        .storeOp(VK_ATTACHMENT_STORE_OP_STORE);
-            }
-            VkRenderingInfo rendering = VkRenderingInfo.calloc(stack).sType$Default();
-            rendering.renderArea().offset().set(0, 0);
-            rendering.renderArea().extent().set(color0.getWidth(0), color0.getHeight(0));
-            rendering.layerCount(1).pColorAttachments(colorAttachment);
+            boolean depthEnabled = pipeline.descriptor.depthMode() != AdvancedDepthMode.DISABLED;
+            if (depthEnabled && depth == null) throw new IllegalArgumentException("Patch pipeline requires a depth attachment");
+            int attachmentCount = colors.size() + (depthEnabled ? 1 : 0);
+            LongBuffer attachmentViews = stack.mallocLong(attachmentCount);
+            for (int i = 0; i < colors.size(); i++) attachmentViews.put(i, colors.get(i).vkImageView());
+            if (depthEnabled) attachmentViews.put(colors.size(), depth.vkImageView());
 
-            VkRenderingAttachmentInfo depthAttachment = null;
-            if (pipeline.descriptor.depthMode() != AdvancedDepthMode.DISABLED) {
-                if (depth == null) throw new IllegalArgumentException("Patch pipeline requires a depth attachment");
-                depthAttachment = VkRenderingAttachmentInfo.calloc(stack).sType$Default()
-                        .imageView(depth.vkImageView())
-                        .imageLayout(VK_IMAGE_LAYOUT_GENERAL)
-                        .loadOp(VK_ATTACHMENT_LOAD_OP_LOAD)
-                        .storeOp(VK_ATTACHMENT_STORE_OP_STORE);
-                rendering.pDepthAttachment(depthAttachment);
-            }
+            VkFramebufferCreateInfo framebufferInfo = VkFramebufferCreateInfo.calloc(stack)
+                    .sType$Default()
+                    .renderPass(pipeline.renderPass)
+                    .pAttachments(attachmentViews)
+                    .width(color0.getWidth(0))
+                    .height(color0.getHeight(0))
+                    .layers(1);
+            LongBuffer pFramebuffer = stack.mallocLong(1);
+            check(vkCreateFramebuffer(pipeline.device, framebufferInfo, null, pFramebuffer),
+                    "vkCreateFramebuffer(patch)", command.label());
+            long framebuffer = pFramebuffer.get(0);
+            encoder.queueForDestroy((Destroyable) () -> vkDestroyFramebuffer(pipeline.device, framebuffer, null));
 
-            vkCmdBeginRenderingKHR(commandBuffer, rendering);
+            VkRenderPassBeginInfo begin = VkRenderPassBeginInfo.calloc(stack)
+                    .sType$Default()
+                    .renderPass(pipeline.renderPass)
+                    .framebuffer(framebuffer);
+            begin.renderArea().offset().set(0, 0);
+            begin.renderArea().extent().set(color0.getWidth(0), color0.getHeight(0));
+            begin.clearValueCount(0);
+            vkCmdBeginRenderPass(commandBuffer, begin, VK_SUBPASS_CONTENTS_INLINE);
             try {
                 VkViewport.Buffer viewport = VkViewport.calloc(1, stack);
                 viewport.get(0).x(0.0f).y(0.0f)
@@ -747,7 +742,7 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
                             ? 1 : command.indirectDrawCount()); draw++) stats.drawCall();
                 }
             } finally {
-                vkCmdEndRenderingKHR(commandBuffer);
+                vkCmdEndRenderPass(commandBuffer);
             }
         }
     }
@@ -821,6 +816,78 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
         ByteBuffer spirv = compiler.compile(shader.toString(), source, shadercKind);
         long module = createShaderModule(device, spirv, stack, shader.toString());
         return new StageModule(vkStage, module, spirv);
+    }
+
+    private static long createNativeRenderPass(VkDevice device, NativeGraphicsDescriptor descriptor, MemoryStack stack) {
+        int colorCount = descriptor.colorFormats().size();
+        boolean depthEnabled = descriptor.depthMode() != AdvancedDepthMode.DISABLED;
+        if (colorCount == 0) throw new IllegalArgumentException("Native Vulkan patch pipeline requires a color attachment");
+        if (depthEnabled && descriptor.depthFormat() == null) {
+            throw new IllegalArgumentException("Native Vulkan patch pipeline enables depth without a depth format");
+        }
+        int attachmentCount = colorCount + (depthEnabled ? 1 : 0);
+        int samples = vkSamples(descriptor.samples());
+        VkAttachmentDescription.Buffer attachments = VkAttachmentDescription.calloc(attachmentCount, stack);
+        for (int i = 0; i < colorCount; i++) {
+            attachments.get(i)
+                    .format(VulkanConst.toVk(descriptor.colorFormats().get(i)))
+                    .samples(samples)
+                    .loadOp(VK_ATTACHMENT_LOAD_OP_LOAD)
+                    .storeOp(VK_ATTACHMENT_STORE_OP_STORE)
+                    .stencilLoadOp(VK_ATTACHMENT_LOAD_OP_DONT_CARE)
+                    .stencilStoreOp(VK_ATTACHMENT_STORE_OP_DONT_CARE)
+                    .initialLayout(VK_IMAGE_LAYOUT_GENERAL)
+                    .finalLayout(VK_IMAGE_LAYOUT_GENERAL);
+        }
+        if (depthEnabled) {
+            attachments.get(colorCount)
+                    .format(VulkanConst.toVk(descriptor.depthFormat()))
+                    .samples(samples)
+                    .loadOp(VK_ATTACHMENT_LOAD_OP_LOAD)
+                    .storeOp(VK_ATTACHMENT_STORE_OP_STORE)
+                    .stencilLoadOp(VK_ATTACHMENT_LOAD_OP_DONT_CARE)
+                    .stencilStoreOp(VK_ATTACHMENT_STORE_OP_DONT_CARE)
+                    .initialLayout(VK_IMAGE_LAYOUT_GENERAL)
+                    .finalLayout(VK_IMAGE_LAYOUT_GENERAL);
+        }
+        VkAttachmentReference.Buffer colorReferences = VkAttachmentReference.calloc(colorCount, stack);
+        for (int i = 0; i < colorCount; i++) {
+            colorReferences.get(i).attachment(i).layout(VK_IMAGE_LAYOUT_GENERAL);
+        }
+        VkAttachmentReference depthReference = null;
+        if (depthEnabled) {
+            depthReference = VkAttachmentReference.calloc(stack)
+                    .attachment(colorCount)
+                    .layout(VK_IMAGE_LAYOUT_GENERAL);
+        }
+        VkSubpassDescription.Buffer subpass = VkSubpassDescription.calloc(1, stack);
+        subpass.get(0)
+                .pipelineBindPoint(VK_PIPELINE_BIND_POINT_GRAPHICS)
+                .pColorAttachments(colorReferences);
+        if (depthReference != null) subpass.get(0).pDepthStencilAttachment(depthReference);
+        VkSubpassDependency.Buffer dependency = VkSubpassDependency.calloc(1, stack);
+        dependency.get(0)
+                .srcSubpass(VK_SUBPASS_EXTERNAL)
+                .dstSubpass(0)
+                .srcStageMask(VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
+                        | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT
+                        | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT)
+                .dstStageMask(VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
+                        | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT
+                        | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT)
+                .srcAccessMask(VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT)
+                .dstAccessMask(VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT
+                        | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT)
+                .dependencyFlags(0);
+        VkRenderPassCreateInfo passInfo = VkRenderPassCreateInfo.calloc(stack)
+                .sType$Default()
+                .pAttachments(attachments)
+                .pSubpasses(subpass)
+                .pDependencies(dependency);
+        LongBuffer pRenderPass = stack.mallocLong(1);
+        check(vkCreateRenderPass(device, passInfo, null, pRenderPass),
+                "vkCreateRenderPass(patch)", descriptor.label());
+        return pRenderPass.get(0);
     }
 
     private static long createShaderModule(VkDevice device, ByteBuffer spirv, MemoryStack stack, String label) {
@@ -1344,6 +1411,7 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
         private final long descriptorSetLayout;
         private final long pipelineLayout;
         private final long pipeline;
+        private final long renderPass;
         private boolean closed;
 
         private VulkanPatchPipeline(VulkanDevice ownerDevice,
@@ -1351,13 +1419,15 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
                                     NativeGraphicsDescriptor descriptor,
                                     long descriptorSetLayout,
                                     long pipelineLayout,
-                                    long pipeline) {
+                                    long pipeline,
+                                    long renderPass) {
             this.ownerDevice = ownerDevice;
             this.device = device;
             this.descriptor = descriptor;
             this.descriptorSetLayout = descriptorSetLayout;
             this.pipelineLayout = pipelineLayout;
             this.pipeline = pipeline;
+            this.renderPass = renderPass;
         }
 
         @Override public String label() { return descriptor.label(); }
@@ -1372,6 +1442,7 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
                 vkDestroyPipeline(device, pipeline, null);
                 vkDestroyPipelineLayout(device, pipelineLayout, null);
                 if (descriptorSetLayout != 0L) vkDestroyDescriptorSetLayout(device, descriptorSetLayout, null);
+                vkDestroyRenderPass(device, renderPass, null);
             });
         }
     }

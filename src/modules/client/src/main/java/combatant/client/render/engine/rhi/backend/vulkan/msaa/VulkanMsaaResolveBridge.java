@@ -25,9 +25,8 @@ import static org.lwjgl.vulkan.VK12.*;
 /**
  * Connects Combatant's multisampled world target to Mojang's single-sampled main target.
  *
- * <p>The resolve is described on the same {@link VkRenderingAttachmentInfo} objects that Mojang
- * submits to dynamic rendering. No standalone resolve command is recorded, so color and depth
- * complete together at {@code vkCmdEndRenderingKHR} and remain ordered with subsequent passes.</p>
+ * <p>RenderPearl 26.4.1 uses single-sample VkRenderPass attachments and exposes no resolve
+ * attachment contract, so MSAA admission is disabled by {@code VulkanRenderStateBridge}.</p>
  */
 public enum VulkanMsaaResolveBridge {
     ;
