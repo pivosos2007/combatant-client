@@ -19,6 +19,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.EnumMap;
+import java.util.Enumeration;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -165,6 +166,28 @@ final class CombatantIndexTest {
                 GeneratedClientIndex.notificationChannels().stream()
                         .map(entry -> entry.type().getName())
                         .toList());
+    }
+
+    @Test
+    void discoversEachRenderPrewarmAdapterOnce() throws Exception {
+        List<String> services = GeneratedClientIndex.services().stream()
+                .map(entry -> entry.type().getName())
+                .toList();
+        ClassLoader loader = CombatantIndexTest.class.getClassLoader();
+        for (String adapter : List.of(
+                "combatant.client.features.gui.clickgui.prewarm.ClickGuiRenderPrewarmAdapter",
+                "combatant.client.features.gui.hud.prewarm.HudRenderPrewarmAdapter",
+                "combatant.client.features.module.ModuleRenderPrewarmAdapter")) {
+            assertEquals(1, services.stream().filter(adapter::equals).count(), adapter);
+            int resources = 0;
+            Enumeration<URL> found = loader.getResources(adapter.replace('.', '/') + ".class");
+            while (found.hasMoreElements()) {
+                found.nextElement();
+                resources++;
+            }
+            assertEquals(1, resources, adapter);
+            assertFalse(Class.forName(adapter, false, loader).isInterface());
+        }
     }
 
     private static void write(Path root, String relative, String content) throws IOException {

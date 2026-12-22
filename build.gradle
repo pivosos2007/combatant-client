@@ -486,7 +486,6 @@ tasks.register("verifyUniformBindingContracts", UniformCodegenTask) {
 
 tasks.named("compileJava", JavaCompile) {
     options.compilerArgs.add("-Acombatant.indexName=${combatantRootIndexName}".toString())
-    dependsOn configurations.clientModules
     dependsOn tasks.named("verifyUniformBindingContracts"), tasks.named("verifyUiApiContract")
 }
 
@@ -1372,7 +1371,6 @@ jar {
         rename { "${it}_${project.archives_base_name}" }
     }
     // Internal Java libraries share the client's package and mod identity.
-    dependsOn configurations.clientModules
     from({ configurations.clientModules.collect { zipTree(it) } }) {
         exclude 'META-INF/MANIFEST.MF'
         duplicatesStrategy = DuplicatesStrategy.FAIL
@@ -2081,6 +2079,11 @@ tasks.register("verifyBundledModules") {
         def requiredIndexNames = expectedIndexNames.findAll { it != combatantDevIndexName }
         def registry = new TreeSet<String>()
         def actualIndexNames = new TreeSet<String>()
+        def renderPrewarmAdapters = [
+                'combatant.client.features.gui.clickgui.prewarm.ClickGuiRenderPrewarmAdapter',
+                'combatant.client.features.gui.hud.prewarm.HudRenderPrewarmAdapter',
+                'combatant.client.features.module.ModuleRenderPrewarmAdapter'
+        ]
         new java.util.zip.ZipFile(archive).withCloseable { rootJar ->
             def manifestEntry = rootJar.getEntry("META-INF/combatant/index/indexes.list")
             if (manifestEntry == null) {
@@ -2138,6 +2141,34 @@ tasks.register("verifyBundledModules") {
             ['pbr.vert', 'pbr.frag'].each { name ->
                 if (rootJar.getEntry(name) != null) throw new GradleException("Unexpected root shader: ${name}")
             }
+            renderPrewarmAdapters.each { String adapter ->
+                String path = adapter.replace('.', '/') + '.class'
+                int count = 0
+                rootJar.entries().each { entry -> if (entry.name == path) count++ }
+                if (count != 1) throw new GradleException("Expected one ${path} entry in ${archive.name}, found ${count}")
+            }
+        }
+        def readServiceTypes = { ClassLoader loader ->
+            def generated = loader.loadClass('combatant.client.runtime.discovery.GeneratedClientIndex')
+            generated.getMethod('services').invoke(null).collect { entry -> entry.type().getName() }
+        }
+        def verifyRenderPrewarmAdapters = { String origin, ClassLoader loader, List<String> serviceTypes ->
+            renderPrewarmAdapters.each { String adapter ->
+                int services = serviceTypes.count { it == adapter }
+                if (services != 1) {
+                    throw new GradleException("Expected one ${adapter} service in ${origin}, found ${services}")
+                }
+                def resources = loader.getResources(adapter.replace('.', '/') + '.class')
+                int resourceCount = 0
+                while (resources.hasMoreElements()) {
+                    resources.nextElement()
+                    resourceCount++
+                }
+                if (resourceCount != 1) {
+                    throw new GradleException("Expected one ${adapter} class resource in ${origin}, found ${resourceCount}")
+                }
+                Class.forName(adapter, false, loader)
+            }
         }
         def readEntries = { ClassLoader loader ->
             def index = loader.loadClass('combatant.client.runtime.discovery.CombatantIndex')
@@ -2150,7 +2181,11 @@ tasks.register("verifyBundledModules") {
             return discovered
         }
         // Exclude the Gradle and development classpaths so they cannot mask a missing class.
-        new URLClassLoader([archive.toURI().toURL()] as URL[], ClassLoader.getPlatformClassLoader()).withCloseable { loader ->
+        // External compile dependencies provide Minecraft/Gson APIs that the runtime supplies.
+        def externalUrls = configurations.compileClasspath.files.findAll { File file ->
+            !file.absolutePath.startsWith(project.projectDir.absolutePath + File.separator + "src" + File.separator)
+        }.collect { file -> file.toURI().toURL() }
+        new URLClassLoader(([archive.toURI().toURL()] + externalUrls) as URL[], ClassLoader.getPlatformClassLoader()).withCloseable { loader ->
             ['combatant.client.render.engine.ui.effect.UiEffectScope',
              'combatant.client.render.engine.ui.effect.UiEffectChain',
              'combatant.client.runtime.animation.AnimationValueType',
@@ -2159,6 +2194,7 @@ tasks.register("verifyBundledModules") {
             }
             def stack = loader.loadClass('combatant.client.render.engine.renderer.ui.effect.UiEffectStack')
             stack.getMethod('snapshot').invoke(stack.getConstructor().newInstance())
+            verifyRenderPrewarmAdapters('packaged jar', loader, readServiceTypes(loader))
             def discovered = readEntries(loader)
             if (registry.empty || registry != discovered) {
                 throw new GradleException("Component index mismatch, missing: ${registry - discovered}, unexpected: ${discovered - registry}")
@@ -2174,7 +2210,9 @@ tasks.register("verifyBundledModules") {
             def devResourcesDir = sourceSets.dev.output.resourcesDir
             if (devResourcesDir != null && devResourcesDir.exists()) splitUrls.add(devResourcesDir.toURI().toURL())
         }
+        splitUrls.addAll(externalUrls)
         new URLClassLoader(splitUrls as URL[], ClassLoader.getPlatformClassLoader()).withCloseable { loader ->
+            verifyRenderPrewarmAdapters('split classpath', loader, readServiceTypes(loader))
             def discovered = readEntries(loader)
             if (registry.empty || registry != discovered) {
                 throw new GradleException("Split classpath component index mismatch, missing: ${registry - discovered}, unexpected: ${discovered - registry}")
