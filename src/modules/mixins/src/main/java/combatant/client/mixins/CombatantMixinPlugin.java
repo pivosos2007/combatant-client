@@ -56,9 +56,6 @@ public final class CombatantMixinPlugin implements IMixinConfigPlugin {
         if (relative.startsWith("moreculling.")) {
             return isModLoaded.test(OptionalMod.MORECULLING.id());
         }
-        if (relative.startsWith("seedcracker.")) {
-            return isModLoaded.test(OptionalMod.SEEDCRACKER_X.id());
-        }
         if (relative.startsWith("xaero.minimap.")) {
             return isModLoaded.test(OptionalMod.XAERO_MINIMAP.id());
         }

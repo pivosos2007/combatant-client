@@ -33,7 +33,6 @@ public final class MainSettingsRegistry {
         register(new SecuritySettingsContributor());
         register(new InventorySettingsContributor());
         register(new RuntimeSettingsContributor());
-        register(new SeedCrackerSettingsContributor());
         register(new FoodSettingsContributor());
         register(new GearDiffSettingsContributor());
     }

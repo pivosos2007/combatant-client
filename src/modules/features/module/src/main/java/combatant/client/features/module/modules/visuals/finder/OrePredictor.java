@@ -38,8 +38,6 @@ import combatant.client.util.finder.FinderRender;
 import combatant.client.util.finder.LoadedChunkScanner;
 import combatant.client.util.finder.OreSimulation;
 import combatant.client.util.finder.ServerSeedCheck;
-import combatant.client.compat.seedcracker.SeedCrackerRuntime;
-import combatant.client.compat.seedcracker.SeedSnapshots;
 import combatant.client.util.logging.DebugLog;
 
 import java.util.ArrayList;
@@ -122,14 +120,10 @@ public final class OrePredictor extends Module implements WorldRenderContributio
     private String scannedSeed = "";
     private ClientLevel seedCheckedLevel;
     private String seedCheckedValue = "";
-    private boolean missingSeedWarned;
 
-    /** Manually entered seed always wins; the saved snapshot is selected per server/worldgen. */
     private String effectiveSeed() {
         String manual = seed.get();
-        if (manual != null && !manual.isBlank()) return manual;
-        var recovered = SeedSnapshots.forNativeOreSimulation();
-        return recovered.isPresent() ? Long.toString(recovered.getAsLong()) : "";
+        return manual != null && !manual.isBlank() ? manual : "";
     }
 
     @Override
@@ -137,7 +131,6 @@ public final class OrePredictor extends Module implements WorldRenderContributio
         scanner.clear();
         scannedSeed = "";
         seedCheckedLevel = null;
-        missingSeedWarned = false;
         overworldSimulation();
         netherSimulation();
     }
@@ -197,13 +190,7 @@ public final class OrePredictor extends Module implements WorldRenderContributio
         }
         if (!future.isDone()) return;
 
-        if (effectiveSeed().isBlank()) {
-            if (!missingSeedWarned) {
-                missingSeedWarned = true;
-                SeedCrackerRuntime.propose("OrePredictor");
-            }
-            return;
-        }
+        if (effectiveSeed().isBlank()) return;
         checkSeedAgainstServer();
         if (!effectiveSeed().equals(scannedSeed)) {
             scannedSeed = effectiveSeed();

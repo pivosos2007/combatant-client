@@ -13,7 +13,6 @@ import combatant.client.automation.AutomationRuntime;
 import combatant.client.discord.DiscordPresence;
 import combatant.client.features.food.FoodSyncRuntime;
 import combatant.client.compat.geardiff.GearCompare;
-import combatant.client.compat.seedcracker.SeedCrackerRuntime;
 import combatant.client.config.MainConfig;
 import combatant.client.events.Events;
 import combatant.client.events.impl.GameTickEvent;
@@ -366,8 +365,6 @@ public class Combatant implements ClientModInitializer {
         });
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> FailureDiagnostics.drain());
-        SeedCrackerRuntime.bootstrap();
-        ClientTickEvents.END_CLIENT_TICK.register(SeedCrackerRuntime::tick);
         ClientTickEvents.END_CLIENT_TICK.register(DiscordPresence.INSTANCE::tick);
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             combatant.client.config.ConfigSerializer.captureDue();

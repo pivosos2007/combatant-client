@@ -20,7 +20,6 @@ public enum OptionalMod {
     LITEMATICA("litematica", "Litematica"),
     MORECULLING("moreculling", "MoreCulling"),
     ENTITY_CULLING("entityculling", "EntityCulling"),
-    SEEDCRACKER_X("seedcrackerx", "SeedCrackerX"),
     XAERO_LIB("xaerolib", "Xaero Lib"),
     XAERO_MINIMAP("xaerominimap", "Xaero's Minimap"),
     XAERO_WORLDMAP("xaeroworldmap", "Xaero's World Map"),

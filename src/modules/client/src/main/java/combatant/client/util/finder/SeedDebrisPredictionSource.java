@@ -23,12 +23,10 @@ import combatant.client.features.command.CommandOutput;
 import combatant.client.notification.NotificationChannels;
 import combatant.client.notification.ClientNotificationChannel;
 import combatant.client.notification.NotificationMessage;
-import combatant.client.compat.seedcracker.SeedCrackerRuntime;
 import net.minecraft.network.protocol.Packet;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
-import combatant.client.compat.seedcracker.SeedSnapshots;
 import combatant.client.util.logging.DebugLog;
 
 import java.util.ArrayList;
@@ -157,15 +155,13 @@ public final class SeedDebrisPredictionSource {
     private final Supplier<String> seedOverride;
     private final IntSupplier rangeChunks;
     private final BooleanSupplier showUnverified;
-    private final BooleanSupplier offerRecovery;
     private boolean failed;
 
     public SeedDebrisPredictionSource(Supplier<String> seedOverride, IntSupplier rangeChunks,
-                                      BooleanSupplier showUnverified, BooleanSupplier offerRecovery) {
+                                      BooleanSupplier showUnverified) {
         this.seedOverride = seedOverride;
         this.rangeChunks = rangeChunks;
         this.showUnverified = showUnverified;
-        this.offerRecovery = offerRecovery;
         this.scanner = new LoadedChunkScanner<>(this::predict, rangeChunks, 6, 3000L, 1);
     }
 
@@ -186,12 +182,10 @@ public final class SeedDebrisPredictionSource {
     private ClientLevel calibratedLevel;
     private String scannedSeed = "";
 
-    /** Manually entered seed always wins; the saved snapshot is selected per server/worldgen. */
+    /** Manually entered seed, or empty when predictions are disabled. */
     private String effectiveSeed() {
         String manual = seedOverride.get();
-        if (manual != null && !manual.isBlank()) return manual;
-        var recovered = SeedSnapshots.forNativeOreSimulation();
-        return recovered.isPresent() ? Long.toString(recovered.getAsLong()) : "";
+        return manual != null && !manual.isBlank() ? manual : "";
     }
 
     public void enable() {
@@ -269,11 +263,9 @@ public final class SeedDebrisPredictionSource {
         return true;
     }
 
-    /** Use manually selected seed or a locally saved full world seed, never a structure-seed candidate. */
     private void pickCandidates() {
         if (scannedSeed == null || scannedSeed.isBlank()) {
             serverHash = "hidden";
-            if (offerRecovery.getAsBoolean()) SeedCrackerRuntime.propose("BlockESP");
             return;
         }
         long candidate = parseSeed(scannedSeed);

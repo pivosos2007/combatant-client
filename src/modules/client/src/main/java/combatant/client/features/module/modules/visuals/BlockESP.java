@@ -110,7 +110,6 @@ public class BlockESP extends Module implements combatant.client.features.map.in
     // The seed source is opt-in, independent from observed block states and anti-xray scans.
     // Controls are declared through Module's SettingDef API: the Spectrum 2 settings UI
     @SettingId("seed_source") private final BooleanValue seedSourceEnabled = new BooleanValue("blockEspSeedSource", false);
-    @SettingId("seed_offer_scan") private final BooleanValue seedOfferScan = new BooleanValue("blockEspSeedOfferScan", true).visibleWhen(seedSourceEnabled::get);
     @SettingId("seed_override") private final StringValue seedOverride = new StringValue("blockEspSeedOverride", "").visibleWhen(seedSourceEnabled::get);
     @SettingId("seed_range") private final NumberValue<Integer> seedRangeChunks = new NumberValue<Integer>("blockEspSeedRange", 6, 1, 12).visibleWhen(seedSourceEnabled::get);
     @SettingId("seed_max_predictions") private final NumberValue<Integer> seedMaxPredictions = new NumberValue<Integer>("blockEspSeedMaxPredictions", 2048, 32, 8192).visibleWhen(seedSourceEnabled::get);
@@ -121,7 +120,7 @@ public class BlockESP extends Module implements combatant.client.features.map.in
     @SettingId("seed_respect_distance") private final BooleanValue seedRespectDistance = new BooleanValue("blockEspSeedRespectDistance", false).visibleWhen(seedSourceEnabled::get);
     @SettingId("seed_hide_observed") private final BooleanValue seedHideObserved = new BooleanValue("blockEspSeedHideObserved", true).visibleWhen(seedSourceEnabled::get);
     private final SeedDebrisPredictionSource seedDebris = new SeedDebrisPredictionSource(
-            seedOverride::get, seedRangeChunks::get, seedShowUnverified::get, seedOfferScan::get);
+            seedOverride::get, seedRangeChunks::get, seedShowUnverified::get);
     private volatile boolean seedSourceActive;
 
     @SettingId("cluster_tracers") private final BooleanValue clusterTracersValue =

@@ -83,7 +83,6 @@ final class MixinConfigAndPluginTest {
 
         // Common "mixins" array must not contain client-only optional mod mixins.
         for (String entry : mainCfg.common()) {
-            assertFalse(entry.startsWith("seedcracker."), "seedcracker mixin belongs in client[]: " + entry);
             assertFalse(entry.startsWith("xaero."), "xaero mixin belongs in client[]: " + entry);
         }
     }
@@ -117,10 +116,6 @@ final class MixinConfigAndPluginTest {
                 assertTrue(CombatantMixinPlugin.shouldApplyMixin(fqcn, "xaerolib"::equals));
                 assertTrue(CombatantMixinPlugin.shouldApplyMixin(fqcn, "xaerominimap"::equals));
                 assertTrue(CombatantMixinPlugin.shouldApplyMixin(fqcn, "xaeroworldmap"::equals));
-            } else if (rel.startsWith("seedcracker.")) {
-                assertFalse(CombatantMixinPlugin.shouldApplyMixin(fqcn, mod -> false),
-                        "SeedCracker mixin must not apply without seedcrackerx: " + fqcn);
-                assertTrue(CombatantMixinPlugin.shouldApplyMixin(fqcn, "seedcrackerx"::equals));
             } else if (rel.startsWith("moreculling.")) {
                 assertFalse(CombatantMixinPlugin.shouldApplyMixin(fqcn, mod -> false),
                         "MoreCulling mixin must not apply without moreculling: " + fqcn);

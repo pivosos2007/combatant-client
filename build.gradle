@@ -108,12 +108,6 @@ repositories {
         url = 'https://maven.lenni0451.net/snapshots'
     }
     maven {
-        // SeedCrackerX 2.16.2 (Minecraft 26.3), optional external Fabric mod.
-        name = 'CurseMaven'
-        url = 'https://cursemaven.com'
-        content { includeGroup 'curse.maven' }
-    }
-    maven {
         // JitPack (for com.github.* artifacts like CubeConverter)
         url = 'https://jitpack.io'
     }
@@ -313,12 +307,6 @@ dependencies {
     if (providers.gradleProperty("withViaFabricPlusRuntime").map { it.toBoolean() }.orElse(false).get()) {
         // Dev/runtime only (not bundled) to test locally.
         runtimeOnly "com.viaversion:viafabricplus:${project.viafabricplus_version}"
-    }
-
-    // SeedCrackerX 2.16.2 / Minecraft 26.3; integration only, original mod is not bundled.
-    compileOnly("curse.maven:seedcracker-x-1717761:9009342") { transitive = false }
-    if (providers.gradleProperty("withSeedCrackerRuntime").map { it.toBoolean() }.orElse(false).get()) {
-        runtimeOnly("curse.maven:seedcracker-x-1717761:9009342") { transitive = false }
     }
 
     // Entity Culling (optional): typed compile-time API for shader ESP visibility compat.

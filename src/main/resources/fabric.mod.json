@@ -13,9 +13,6 @@
   "entrypoints": {
     "client": [
       "combatant.client.Combatant"
-    ],
-    "seedcrackerx": [
-      "combatant.client.compat.seedcracker.SeedCrackerEntrypoint"
     ]
   },
   "mixins": [
@@ -34,7 +31,6 @@
   },
   "suggests": {
     "viafabricplus": "*",
-    "seedcrackerx": ">=2.16.2",
     "sodium-extra": "*"
   }
 }
