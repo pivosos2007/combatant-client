@@ -28,6 +28,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class Ret03ContractTest {
@@ -48,6 +49,7 @@ final class Ret03ContractTest {
             assertEquals("food", config.getConfigName());
             assertEquals("appleskin_config", config.name());
             List<SettingDef> defs = config.getSettingDefs();
+            assertSame(defs, config.getSettingDefs());
             Map<String, Object> original = snapshot(defs);
             try {
                 assertTrue(FoodDisplay.isEnabled());
@@ -100,6 +102,7 @@ final class Ret03ContractTest {
         try (ConfigTestSupport ignored = ConfigTestSupport.useRoot(directory.resolve("combatant"))) {
             GearDiffSettings settings = GearDiffSettings.get();
             List<SettingDef> defs = settings.getSettingDefs();
+            assertSame(defs, settings.getSettingDefs());
             Map<String, Object> original = snapshot(defs);
             try {
                 GearDiffOptions defaults = settings.options();

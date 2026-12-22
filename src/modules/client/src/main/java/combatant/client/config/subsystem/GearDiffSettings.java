@@ -30,6 +30,8 @@ public final class GearDiffSettings extends SubsystemConfig {
     private final BooleanValue showEnchantments = bool("showEnchantments", true);
     private final BooleanValue hideUnchanged = bool("hideUnchanged", false);
 
+    private final List<SettingDef> definitions = createSettingDefs();
+
     private GearDiffSettings() { loadConfig(); }
 
     public static GearDiffSettings get() { return INSTANCE; }
@@ -53,6 +55,10 @@ public final class GearDiffSettings extends SubsystemConfig {
 
     @Override
     public List<SettingDef> getSettingDefs() {
+        return definitions;
+    }
+
+    private List<SettingDef> createSettingDefs() {
         return settings(SettingDef.bool(enabled),
                 SettingDef.bool(requireShift).visibleWhen(enabled::get),
                 SettingDef.bool(compareWithEmptySlot).visibleWhen(enabled::get),

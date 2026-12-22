@@ -30,6 +30,8 @@ public final class FoodConfig extends SubsystemConfig {
     private final BooleanValue showVanillaAnimationsOverlay = bool("showVanillaAnimationsOverlay", true);
     private final NumberValue<Float> maxHudOverlayFlashAlpha = number("maxHudOverlayFlashAlpha", 0.65f, 0f, 1f);
 
+    private final List<SettingDef> definitions = createSettingDefs();
+
     private FoodConfig() {
         loadConfig();
     }
@@ -57,26 +59,32 @@ public final class FoodConfig extends SubsystemConfig {
         return enabled.get() && vanillaHud.get();
     }
 
-    private boolean hudPredictionsEnabled() {
+    private boolean heldFoodPreviewEnabled() {
+        return hudOverlaysEnabled() && (showFoodValuesHudOverlay.get() || showFoodHealthHudOverlay.get());
+    }
+
+    private boolean hudIconsEnabled() {
         return showFoodValuesHudOverlay.get() || showSaturationHudOverlay.get() || showFoodHealthHudOverlay.get();
     }
 
     @Override
     public List<SettingDef> getSettingDefs() {
+        return definitions;
+    }
+
+    private List<SettingDef> createSettingDefs() {
         return settings(
                 SettingDef.bool(enabled),
                 SettingDef.bool(vanillaHud).visibleWhen(enabled::get),
                 SettingDef.bool(showSaturationHudOverlay).visibleWhen(this::hudOverlaysEnabled),
                 SettingDef.bool(showFoodValuesHudOverlay).visibleWhen(this::hudOverlaysEnabled),
                 SettingDef.bool(showFoodValuesHudOverlayWhenOffhand)
-                        .visibleWhen(() -> hudOverlaysEnabled()
-                                && (showFoodValuesHudOverlay.get() || showFoodHealthHudOverlay.get())),
+                        .visibleWhen(this::heldFoodPreviewEnabled),
                 SettingDef.bool(showFoodExhaustionHudUnderlay).visibleWhen(this::hudOverlaysEnabled),
                 SettingDef.bool(showFoodHealthHudOverlay).visibleWhen(this::hudOverlaysEnabled),
                 SettingDef.bool(showVanillaAnimationsOverlay)
-                        .visibleWhen(() -> hudOverlaysEnabled() && hudPredictionsEnabled()),
-                SettingDef.number(maxHudOverlayFlashAlpha)
-                        .visibleWhen(() -> hudOverlaysEnabled() && hudPredictionsEnabled()),
+                        .visibleWhen(() -> hudOverlaysEnabled() && hudIconsEnabled()),
+                SettingDef.number(maxHudOverlayFlashAlpha).visibleWhen(this::heldFoodPreviewEnabled),
                 SettingDef.bool(showFoodValuesInTooltip).visibleWhen(enabled::get),
                 SettingDef.bool(showFoodValuesInTooltipAlways)
                         .visibleWhen(() -> enabled.get() && showFoodValuesInTooltip.get()),

@@ -90,10 +90,11 @@ final class FoodOptionsTest {
 
                 set(defs, "showSaturationHudOverlay", true);
                 assertTrue(visible(defs, "showVanillaAnimationsOverlay"));
-                assertTrue(visible(defs, "maxHudOverlayFlashAlpha"));
+                assertFalse(visible(defs, "maxHudOverlayFlashAlpha"));
                 assertFalse(visible(defs, "showFoodValuesHudOverlayWhenOffhand"));
 
                 set(defs, "showFoodHealthHudOverlay", true);
+                assertTrue(visible(defs, "maxHudOverlayFlashAlpha"));
                 assertTrue(visible(defs, "showFoodValuesHudOverlayWhenOffhand"));
             } finally {
                 restore(defs, original);
