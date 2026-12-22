@@ -52,8 +52,8 @@ final class RenderPrewarmIncrementalPlanTest {
             }
 
             @Override
-            public void prewarmClickGuiUiObjects() {
-                steps.add("clickgui");
+            public void prewarmUiObjects() {
+                steps.add("ui");
             }
 
             @Override
@@ -80,12 +80,12 @@ final class RenderPrewarmIncrementalPlanTest {
         }
         assertFalse(plan.step(recorder));
 
-        // 1 cpu + 1 fonts + 1 clickgui + 2 svg slices (2 + 1) + 2 glass + 2 pbr = 9 ticks
+        // 1 cpu + 1 fonts + 1 ui + 2 svg slices (2 + 1) + 2 glass + 2 pbr = 9 ticks
         assertEquals(9, ticks);
         assertEquals(List.of(
                 "cpu",
                 "fonts:1",
-                "clickgui",
+                "ui",
                 "svg:icons/a.svg",
                 "svg:icons/b.svg",
                 "svg:icons/c.svg",
