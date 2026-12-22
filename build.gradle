@@ -2035,6 +2035,15 @@ def verifyResourcePackaging = tasks.register("verifyResourcePackaging") {
                 packagedRoot.keySet().findAll { !it.endsWith('.class') }.each { name ->
                     if (!allowedNonClass.contains(name)) addFailure("Unexpected packaged resource entry '${name}'")
                 }
+                def allowedUiPrefixes = ['assets/combatant/ui/', 'assets/combatant/shaders/ui/', 'assets/combatant/textures/ui/']
+                def uiResources = packagedRoot.keySet().findAll { !it.endsWith('.class') && it.contains('/ui/') }
+                uiResources.findAll { name -> !allowedUiPrefixes.any { prefix -> name.startsWith(prefix) } }.each { name ->
+                    addFailure("UI resource in unexpected path '${name}'")
+                }
+                def pbrResources = packagedRoot.keySet().findAll { !it.endsWith('.class') && (it.contains('/pbr/') || it.startsWith('assets/combatant/pbr/')) }
+                pbrResources.findAll { name -> !name.startsWith('assets/combatant/textures/ui/pbr/') }.each { name ->
+                    addFailure("PBR resource in unexpected path '${name}'")
+                }
 
                 def nativeCount = packagedRoot.keySet().count { name ->
                     name ==~ /.*\.(dll|so|dylib)$/ || name.startsWith('javet/natives/')
