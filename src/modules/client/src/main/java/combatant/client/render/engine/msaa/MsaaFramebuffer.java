@@ -13,6 +13,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import combatant.client.mixininterface.IMsaaTexture;
 import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.rhi.msaa.MsaaTarget;
 import lombok.Getter;
 
 /**
@@ -27,7 +28,7 @@ import lombok.Getter;
  * a framebuffer pool, the target and its attachment views are borrowed.
  */
 @Getter
-public final class MsaaFramebuffer extends RenderTarget {
+public final class MsaaFramebuffer extends RenderTarget implements MsaaTarget {
     /** Requested count during initial creation; actual color sample count after successful allocation. */
     private int samples;
 

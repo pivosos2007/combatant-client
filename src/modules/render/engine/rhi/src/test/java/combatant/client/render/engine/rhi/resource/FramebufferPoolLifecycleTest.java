@@ -187,6 +187,36 @@ final class FramebufferPoolLifecycleTest {
         assertEquals(0, leaks.liveCount());
     }
 
+    @Test
+    void frameTransientRejectsIncompatibleFormatsAndNonSingleSampleRequests() {
+        var targets = new TargetList();
+        var leaks = new ResourceLeakTracker();
+        var queue = new FrameResourceRetirementQueue();
+        var pool = new FramebufferPool(leaks, queue, targets);
+        var descriptor = new TransientTargetDescriptor("scene", 8, 8, false,
+                GpuFormat.RGBA8_UNORM, 1, TransientTargetDescriptor.Lifetime.FRAME, "owner");
+        FakeTextureTarget live = (FakeTextureTarget) pool.acquireFrameTransient(descriptor);
+        assertSame(live, pool.acquireFrameTransient(descriptor));
+        assertThrows(IllegalStateException.class, () -> pool.acquireFrameTransient(
+                new TransientTargetDescriptor("scene", 8, 8, false, GpuFormat.RGBA16_FLOAT, 1,
+                        TransientTargetDescriptor.Lifetime.FRAME, "owner")));
+        assertThrows(IllegalArgumentException.class, () -> pool.acquireFrameTransient(
+                new TransientTargetDescriptor("msaa", 8, 8, true, GpuFormat.RGBA8_UNORM, 4,
+                        TransientTargetDescriptor.Lifetime.FRAME, "owner")));
+        assertThrows(IllegalArgumentException.class, () -> pool.acquireFrameTransient(
+                new TransientTargetDescriptor("pass", 8, 8, true, GpuFormat.RGBA8_UNORM, 1,
+                        TransientTargetDescriptor.Lifetime.PASS, "owner")));
+        assertEquals(1, targets.created.size());
+        pool.invalidate();
+        pool.invalidate();
+        pool.close();
+        assertEquals(0, live.destroys);
+        queue.drainAll();
+        assertEquals(1, live.destroys);
+        assertEquals(0, pool.memorySnapshot().reservedTargets());
+        assertEquals(0, leaks.liveCount());
+    }
+
     private static final Unsafe UNSAFE;
 
     static {

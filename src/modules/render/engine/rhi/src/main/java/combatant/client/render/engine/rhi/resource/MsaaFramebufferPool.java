@@ -8,7 +8,8 @@
 package combatant.client.render.engine.rhi.resource;
 
 import com.mojang.renderpearl.api.GpuFormat;
-import combatant.client.render.engine.msaa.MsaaFramebuffer;
+import combatant.client.render.engine.rhi.msaa.MsaaTarget;
+import combatant.client.render.engine.rhi.msaa.MsaaTargetFactory;
 import combatant.client.render.engine.rhi.upload.Blaze3dFrameFence;
 import combatant.client.render.engine.rhi.upload.FrameFencedReuse;
 
@@ -20,6 +21,9 @@ import java.util.Queue;
 
 /**
  * Owns multisampled frame-scoped targets separately from the single-sample {@link FramebufferPool}.
+ *
+ * <p>The pool owns frame binding, reuse keys, fence-gated reuse and retirement accounting;
+ * {@link MsaaTargetFactory} supplies concrete allocations at the backend boundary.
  *
  * <p>Access is confined to the render thread. Logical bindings last until frame sealing,
  * the next frame begin or invalidation. Physical targets are reused only after their
@@ -34,7 +38,7 @@ import java.util.Queue;
  * retired targets may make total attachment payload exceed both limits. No resolve target
  * or resolved contents are provided by this pool.
  */
-public final class MsaaFramebufferPool implements AutoCloseable {
+public final class MsaaFramebufferPool<T extends MsaaTarget> implements AutoCloseable {
     /**
      * Maximum count of completed reusable targets retained after idle trimming.
      */
@@ -51,12 +55,13 @@ public final class MsaaFramebufferPool implements AutoCloseable {
 
     private final ResourceLeakTracker leakTracker;
     private final FrameResourceRetirementQueue retirement;
-    private final Map<String, FrameTransient> frameLive = new HashMap<>();
-    private final FrameFencedReuse<FrameTransient> awaitingReuse = new FrameFencedReuse<>();
-    private final Map<String, Queue<MsaaFramebuffer>> available = new HashMap<>();
-    private final ArrayDeque<MsaaFramebuffer> lru = new ArrayDeque<>();
-    private final Map<MsaaFramebuffer, String> availableKeys = new IdentityHashMap<>();
-    private final FramebufferMemoryLedger<MsaaFramebuffer> memory = new FramebufferMemoryLedger<>();
+    private final MsaaTargetFactory<T> targetFactory;
+    private final Map<String, FrameTransient<T>> frameLive = new HashMap<>();
+    private final FrameFencedReuse<FrameTransient<T>> awaitingReuse = new FrameFencedReuse<>();
+    private final Map<String, Queue<T>> available = new HashMap<>();
+    private final ArrayDeque<T> lru = new ArrayDeque<>();
+    private final Map<T, String> availableKeys = new IdentityHashMap<>();
+    private final FramebufferMemoryLedger<T> memory = new FramebufferMemoryLedger<>();
 
     private long acquires;
     private long reuses;
@@ -66,9 +71,11 @@ public final class MsaaFramebufferPool implements AutoCloseable {
     private int peakFrameLive;
     private long idleBytes;
 
-    MsaaFramebufferPool(ResourceLeakTracker leakTracker, FrameResourceRetirementQueue retirement) {
+    MsaaFramebufferPool(ResourceLeakTracker leakTracker, FrameResourceRetirementQueue retirement,
+                        MsaaTargetFactory<T> targetFactory) {
         this.leakTracker = leakTracker;
         this.retirement = retirement;
+        this.targetFactory = java.util.Objects.requireNonNull(targetFactory, "targetFactory");
     }
 
     /**
@@ -86,7 +93,7 @@ public final class MsaaFramebufferPool implements AutoCloseable {
      * @throws IllegalStateException if a live logical binding has incompatible requirements or
      *         the active device cannot construct a consistent multisampled target
      */
-    public MsaaFramebuffer acquireFrameTransient(TransientTargetDescriptor descriptor) {
+    public T acquireFrameTransient(TransientTargetDescriptor descriptor) {
         if (descriptor == null) throw new IllegalArgumentException("descriptor");
         if (descriptor.lifetime() != TransientTargetDescriptor.Lifetime.FRAME) {
             throw new IllegalArgumentException("MSAA pool currently requires FRAME lifetime: "
@@ -97,13 +104,13 @@ public final class MsaaFramebufferPool implements AutoCloseable {
                     + descriptor.logicalName() + " samples=" + descriptor.samples());
         }
         if (descriptor.colorFormat() != GpuFormat.RGBA8_UNORM
-                && descriptor.colorFormat() != combatant.client.render.engine.hdr.SceneColor.FORMAT) {
+                && descriptor.colorFormat() != GpuFormat.RGBA16_FLOAT) {
             throw new IllegalArgumentException("Unsupported transient MSAA color format: "
                     + descriptor.colorFormat());
         }
 
         String logicalKey = descriptor.logicalKey();
-        FrameTransient existing = frameLive.get(logicalKey);
+        FrameTransient<T> existing = frameLive.get(logicalKey);
         if (existing != null) {
             if (!existing.descriptor.compatibilityKey().equals(descriptor.compatibilityKey())) {
                 throw new IllegalStateException("Transient MSAA descriptor changed while live: "
@@ -114,12 +121,12 @@ public final class MsaaFramebufferPool implements AutoCloseable {
         }
 
         String compatibilityKey = descriptor.compatibilityKey();
-        Queue<MsaaFramebuffer> compatible = available.computeIfAbsent(
+        Queue<T> compatible = available.computeIfAbsent(
                 compatibilityKey, ignored -> new ArrayDeque<>()
         );
-        MsaaFramebuffer target = compatible.poll();
+        T target = compatible.poll();
         if (target == null) {
-            target = new MsaaFramebuffer(
+            target = targetFactory.create(
                     descriptor.logicalName(),
                     descriptor.width(),
                     descriptor.height(),
@@ -138,7 +145,7 @@ public final class MsaaFramebufferPool implements AutoCloseable {
             reuses++;
         }
 
-        frameLive.put(logicalKey, new FrameTransient(descriptor, target));
+        frameLive.put(logicalKey, new FrameTransient<>(descriptor, target));
         acquires++;
         peakFrameLive = Math.max(peakFrameLive, frameLive.size());
         return target;
@@ -171,7 +178,7 @@ public final class MsaaFramebufferPool implements AutoCloseable {
      */
     private void deferFrameTransients() {
         if (frameLive.isEmpty()) return;
-        for (FrameTransient allocation : frameLive.values()) {
+        for (FrameTransient<T> allocation : frameLive.values()) {
             awaitingReuse.defer(allocation);
             memory.pin(allocation.target);
             releases++;
@@ -201,7 +208,7 @@ public final class MsaaFramebufferPool implements AutoCloseable {
      * Publishes a completed target to the queue for its original requested compatibility key
      * and moves its accounting to reusable. A different logical owner can acquire it.
      */
-    private void makeAvailable(FrameTransient allocation) {
+    private void makeAvailable(FrameTransient<T> allocation) {
         String key = allocation.descriptor.compatibilityKey();
         available.computeIfAbsent(key, ignored -> new ArrayDeque<>()).add(allocation.target);
         lru.addLast(allocation.target);
@@ -215,10 +222,10 @@ public final class MsaaFramebufferPool implements AutoCloseable {
      */
     private void trimIdle() {
         while (lru.size() > MAX_IDLE_TARGETS || idleBytes > MAX_IDLE_BYTES) {
-            MsaaFramebuffer target = lru.pollFirst();
+            T target = lru.pollFirst();
             if (target == null) break;
             String key = availableKeys.remove(target);
-            Queue<MsaaFramebuffer> queue = key != null ? available.get(key) : null;
+            Queue<T> queue = key != null ? available.get(key) : null;
             if (queue != null) {
                 queue.remove(target);
                 if (queue.isEmpty()) available.remove(key);
@@ -243,14 +250,14 @@ public final class MsaaFramebufferPool implements AutoCloseable {
      * Transfers live, pending, sealed and idle targets to the retirement queue and clears their pool indexes.
      */
     private void closeTargets() {
-        for (FrameTransient allocation : frameLive.values()) {
+        for (FrameTransient<T> allocation : frameLive.values()) {
             retireTarget(allocation.target);
         }
         frameLive.clear();
         awaitingReuse.discard(allocation -> retireTarget(allocation.target));
-        for (Queue<MsaaFramebuffer> queue : available.values()) {
+        for (Queue<T> queue : available.values()) {
             while (!queue.isEmpty()) {
-                MsaaFramebuffer target = queue.poll();
+                T target = queue.poll();
                 retireTarget(target);
             }
         }
@@ -266,7 +273,7 @@ public final class MsaaFramebufferPool implements AutoCloseable {
      * not retry a failed cleanup callback; disappearance from accounting is not proof of
      * successful native destruction.
      */
-    private void retireTarget(MsaaFramebuffer target) {
+    private void retireTarget(T target) {
         memory.retire(target);
         retirement.retire(() -> {
             try {
@@ -297,7 +304,7 @@ public final class MsaaFramebufferPool implements AutoCloseable {
      */
     public int pooledCount() {
         int total = frameLive.size() + awaitingReuse.size();
-        for (Queue<MsaaFramebuffer> queue : available.values()) total += queue.size();
+        for (Queue<T> queue : available.values()) total += queue.size();
         return total;
     }
 
@@ -363,6 +370,6 @@ public final class MsaaFramebufferPool implements AutoCloseable {
      * @param descriptor original request determining reuse compatibility
      * @param target pool-owned allocation with its actual sample count
      */
-    private record FrameTransient(TransientTargetDescriptor descriptor, MsaaFramebuffer target) {
+    private record FrameTransient<T extends MsaaTarget>(TransientTargetDescriptor descriptor, T target) {
     }
 }

@@ -7,7 +7,6 @@
 
 package combatant.client.render.engine.rhi.resource;
 
-import combatant.client.util.logging.DebugLog;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -18,6 +17,8 @@ import java.util.Queue;
 import java.util.Set;
 import java.util.function.Consumer;
 import org.jetbrains.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Package-private registry for pooled temporary targets with identity-based double-release and
@@ -25,6 +26,7 @@ import org.jetbrains.annotations.Nullable;
  * callers must update accounting transitions around successful poll, release and close calls.
  */
 final class TemporaryTargetRegistry<T> {
+    private static final Logger LOGGER = LoggerFactory.getLogger("Combatant/Rhi");
     private final Map<String, Queue<T>> temporary = new HashMap<>();
     private final Map<T, String> borrowedKeys = new IdentityHashMap<>();
     private final Set<T> pooled = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -138,13 +140,8 @@ final class TemporaryTargetRegistry<T> {
         try {
             releaser.accept(target);
         } catch (RuntimeException t) {
-            DebugLog.warnOnChange(
-                    "combatant.rhi.temptarget.close.failed",
-                    t.getClass().getSimpleName() + "|" + t.getMessage(),
-                    "[CombatantRHI] failed to destroy temporary render target: {}: {}",
-                    t.getClass().getSimpleName(),
-                    t.getMessage()
-            );
+            LOGGER.warn("[CombatantRHI] failed to destroy temporary render target: {}: {}",
+                    t.getClass().getSimpleName(), t.getMessage());
         }
     }
 }

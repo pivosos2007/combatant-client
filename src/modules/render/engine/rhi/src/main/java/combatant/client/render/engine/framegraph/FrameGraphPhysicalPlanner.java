@@ -17,7 +17,7 @@ public final class FrameGraphPhysicalPlanner {
     private FrameGraphPhysicalPlanner() {
     }
 
-    public static FrameGraphPhysicalPlan plan(List<FrameGraphPassContract> passes,
+    public static FrameGraphPhysicalPlan plan(List<? extends FrameGraphPassResources> passes,
                                               Map<FrameGraphResourceKey, FrameGraphResourceDeclaration> declarations) {
         return plan(passes, declarations, true);
     }
@@ -26,7 +26,7 @@ public final class FrameGraphPhysicalPlanner {
      * Builds a physical allocation plan. Callers may disable transient aliasing while bringing up
      * a renderer integration; logical lifetime/validity semantics remain unchanged.
      */
-    public static FrameGraphPhysicalPlan plan(List<FrameGraphPassContract> passes,
+    public static FrameGraphPhysicalPlan plan(List<? extends FrameGraphPassResources> passes,
                                               Map<FrameGraphResourceKey, FrameGraphResourceDeclaration> declarations,
                                               boolean allowTransientAliasing) {
         if (passes == null || passes.isEmpty()) return FrameGraphPhysicalPlan.EMPTY;
@@ -34,7 +34,7 @@ public final class FrameGraphPhysicalPlanner {
         LinkedHashMap<FrameGraphResourceKey, MutableLogical> logical = new LinkedHashMap<>();
 
         for (int passIndex = 0; passIndex < passes.size(); passIndex++) {
-            FrameGraphPassContract pass = passes.get(passIndex);
+            FrameGraphPassResources pass = passes.get(passIndex);
             for (FrameGraphResourceUse use : pass.resources()) {
                 FrameGraphResourceKey key = use.resource();
                 FrameGraphResourceDeclaration declaration = declared.get(key);

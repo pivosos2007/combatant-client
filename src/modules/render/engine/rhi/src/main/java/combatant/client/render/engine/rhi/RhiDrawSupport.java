@@ -9,17 +9,21 @@ package combatant.client.render.engine.rhi;
 
 import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
-import combatant.client.util.logging.DebugLog;
+import combatant.client.render.engine.rhi.pipeline.PipelineMetadata;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Objects;
 import java.util.function.BiConsumer;
 import org.jetbrains.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Shared RHI helpers for draw-state uniform inspection and fault-isolated teardown across backends.
  */
 public final class RhiDrawSupport {
     private static final String DYNAMIC_TRANSFORMS_UNIFORM = "DynamicTransforms";
+    private static final Logger LOGGER = LoggerFactory.getLogger("Combatant/Rhi");
 
     private RhiDrawSupport() {
     }
@@ -72,14 +76,30 @@ public final class RhiDrawSupport {
     }
 
     /**
+     * Closes every borrowed mesh handle attached to the submitted command stream after submission.
+     * Closing a handle releases its borrow only; backend-owned arena or persistent storage is not freed.
+     */
+    public static void closeMeshes(List<? extends RhiGraphicsCommand> commands) {
+        if (commands == null) return;
+        for (RhiGraphicsCommand command : commands) {
+            if (command != null && command.mesh() != null) command.mesh().close();
+        }
+    }
+
+    /**
+     * Returns whether the pipeline metadata requires the runtime-filled uniform.
+     */
+    public static boolean requiresUniform(@Nullable PipelineMetadata metadata, @Nullable String uniformName) {
+        return metadata != null && uniformName != null && metadata.requiresUniform(uniformName);
+    }
+
+    /**
      * Executes every teardown step in order, isolating failures so later resources still release,
-     * and logs warnings via {@link DebugLog}. Returns the number of steps that threw.
+     * and logs warnings through the RHI logger. Returns the number of steps that threw.
      */
     public static int runAllIsolated(String scope, TeardownStep... steps) {
         String safeScope = scope == null || scope.isBlank() ? "rhi" : scope;
-        return runAllIsolated((stepLabel, error) -> DebugLog.warnOnChange(
-                "combatant.rhi.teardown." + safeScope + "." + stepLabel,
-                error.getClass().getSimpleName() + "|" + error.getMessage(),
+        return runAllIsolated((stepLabel, error) -> LOGGER.warn(
                 "[CombatantRHI] teardown failed (scope={}, step={}): {}: {}",
                 safeScope,
                 stepLabel,
