@@ -8,7 +8,9 @@ package combatant.client.render.engine.pipeline.ui;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.pipeline.BlendFunction;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.pipeline.RenderPassLayout;
 import com.mojang.renderpearl.api.pipeline.UniformType;
 import combatant.client.render.engine.pipeline.CombatantRenderPipelines;
 import combatant.client.render.engine.pipeline.DepthTestFunction;
@@ -23,6 +25,9 @@ import net.minecraft.resources.Identifier;
 
 public final class UiGlassVisualPipelines {
     private static final Map<Key, RenderPipeline> PIPELINES = new HashMap<>();
+    // Cache the synthetic prewarm subpass so repeated calls reuse one compiled pipeline entry.
+    private static final RenderPassLayout PREWARM = RenderPassLayout.simple("ui_glass_prewarm",
+            GpuFormat.RGBA8_UNORM);
 
     private UiGlassVisualPipelines() {}
 
@@ -37,7 +42,7 @@ public final class UiGlassVisualPipelines {
         for (boolean clip : new boolean[]{false, true}) {
             for (boolean underlay : new boolean[]{false, true}) {
                 RenderPipeline pipeline = resolve(shader, clip, underlay);
-                if (RenderSystem.getCompiledPipelineNullable(pipeline) == null) {
+                if (RenderSystem.getCompiledPipelineNullable(pipeline, PREWARM.subpass(0)) == null) {
                     throw new IllegalStateException("Cannot precompile glass pipeline " + pipeline.getLocation());
                 }
             }

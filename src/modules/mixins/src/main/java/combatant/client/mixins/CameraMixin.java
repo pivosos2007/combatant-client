@@ -18,7 +18,6 @@ import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.world.level.material.FogType;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
-import org.joml.Matrix4fc;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -114,12 +113,7 @@ public abstract class CameraMixin {
             // already prepared cullFrustum before this TAIL injection, so moving the camera
             // without rebuilding it leaves section frustum tests anchored at the old position.
             move(-back, up, right);
-            Vec3 cameraPos = ((Camera) (Object) this).position();
-            combatant$prepareCullFrustum(
-                    getViewRotationMatrix(new Matrix4f()),
-                    combatant$createProjectionMatrixForCulling(),
-                    cameraPos
-            );
+            combatant$prepareCullFrustum();
         }
     }
 
@@ -148,7 +142,7 @@ public abstract class CameraMixin {
         }
 
         if (hasFovControl && module.disableFluidFov()) {
-            FogType type = ((Camera) (Object) this).getFluidInCamera();
+            FogType type = ((Camera) (Object) this).getFogType();
             if (type == FogType.WATER || type == FogType.LAVA) {
                 float effectScale = combatant$getFovEffectScale();
                 float factor = Mth.lerp(effectScale, 1.0f, 0.85714287f);
@@ -191,11 +185,8 @@ public abstract class CameraMixin {
     @Invoker("getMaxZoom")
     protected abstract float combatant$getMaxZoom(float desiredDistance);
 
-    @Invoker("createProjectionMatrixForCulling")
-    protected abstract Matrix4f combatant$createProjectionMatrixForCulling();
-
     @Invoker("prepareCullFrustum")
-    protected abstract void combatant$prepareCullFrustum(Matrix4fc viewMatrix, Matrix4f projectionMatrix, Vec3 cameraPos);
+    protected abstract void combatant$prepareCullFrustum();
 
     @Inject(method = "update", at = @At("TAIL"))
     private void freecam$override(
@@ -217,9 +208,8 @@ public abstract class CameraMixin {
                 }
                 if (yaw != 0 || pitch != 0) {
                     Camera camera = (Camera) (Object) this;
-                    this.setRotation(camera.yRot() + yaw, Mth.clamp(camera.xRot() + pitch, -90.0f, 90.0f));
-                    this.combatant$prepareCullFrustum(this.getViewRotationMatrix(new Matrix4f()),
-                            this.combatant$createProjectionMatrixForCulling(), camera.position());
+                    this.setRotation(camera.yRot() + yaw, Math.clamp(camera.xRot() + pitch, -90.0f, 90.0f));
+                    this.combatant$prepareCullFrustum();
                 }
             }
             return;
@@ -238,7 +228,7 @@ public abstract class CameraMixin {
         fc.syncCameraEntity(fc.camPos, fc.camPosPrev);
 
         this.setPosition(p);
-        this.combatant$prepareCullFrustum(this.getViewRotationMatrix(new Matrix4f()), this.combatant$createProjectionMatrixForCulling(), p);
+        this.combatant$prepareCullFrustum();
     }
 
     @Inject(method = "extractRenderState", at = @At("TAIL"))

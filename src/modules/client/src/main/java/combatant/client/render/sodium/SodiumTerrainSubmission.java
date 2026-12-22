@@ -7,7 +7,6 @@
 
 package combatant.client.render.sodium;
 
-import com.mojang.renderpearl.api.textures.GpuSampler;
 import combatant.client.render.engine.material.MaterialDomain;
 import combatant.client.render.engine.scene.SceneDrawClass;
 import net.caffeinemc.mods.sodium.client.render.chunk.ChunkRenderMatrices;
@@ -24,14 +23,12 @@ public record SodiumTerrainSubmission(SceneDrawClass drawClass,
                                       double cameraX,
                                       double cameraY,
                                       double cameraZ,
-                                      FogParameters fog,
-                                      GpuSampler sampler) {
+                                      FogParameters fog) {
     public SodiumTerrainSubmission {
         drawClass = Objects.requireNonNull(drawClass, "drawClass");
         materialDomain = Objects.requireNonNull(materialDomain, "materialDomain");
         matrices = Objects.requireNonNull(matrices, "matrices");
         terrainPass = Objects.requireNonNull(terrainPass, "terrainPass");
         fog = Objects.requireNonNull(fog, "fog");
-        sampler = Objects.requireNonNull(sampler, "sampler");
     }
 }

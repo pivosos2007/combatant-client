@@ -278,9 +278,9 @@ public final class FireworkUseController {
         double reach = killAura.getEffectiveRange(target);
         var eye = player.getEyePosition();
         var box = target.getBoundingBox();
-        double x = net.minecraft.util.Mth.clamp(eye.x, box.minX, box.maxX);
-        double y = net.minecraft.util.Mth.clamp(eye.y, box.minY, box.maxY);
-        double z = net.minecraft.util.Mth.clamp(eye.z, box.minZ, box.maxZ);
+        double x = Math.clamp(eye.x, box.minX, box.maxX);
+        double y = Math.clamp(eye.y, box.minY, box.maxY);
+        double z = Math.clamp(eye.z, box.minZ, box.maxZ);
         if (eye.distanceToSqr(x, y, z) > reach * reach) return false;
         return killAura.willAttackInTicks(0) || killAura.willAttackInTicks(1);
     }

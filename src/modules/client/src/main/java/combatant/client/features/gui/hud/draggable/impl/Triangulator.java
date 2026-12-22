@@ -246,7 +246,7 @@ public final class Triangulator extends DraggableHudElement {
             for (int j = i + 1; j < throwsToSolve.size(); j++) {
                 CachedThrow throwJ = throwsToSolve.get(j);
                 double dot = Math.abs(throwI.dirX() * throwJ.dirX() + throwI.dirZ() * throwJ.dirZ());
-                double angle = Math.toDegrees(Math.acos(Mth.clamp(dot, -1.0, 1.0)));
+                double angle = Math.toDegrees(Math.acos(Math.clamp(dot, -1.0, 1.0)));
                 strongestAngle = Math.max(strongestAngle, angle);
 
                 double cross = throwI.dirX() * throwJ.dirZ() - throwI.dirZ() * throwJ.dirX();
@@ -261,7 +261,7 @@ public final class Triangulator extends DraggableHudElement {
                 double intersectionZ = throwI.pointZ() + throwI.dirZ() * t;
                 double pairWeight = (0.35 + throwI.quality() * 0.65)
                         * (0.35 + throwJ.quality() * 0.65)
-                        * Mth.clamp(0.35 + angle / Math.max(0.35, minAngleThreshold), 0.35, 4.0);
+                        * Math.clamp(0.35 + angle / Math.max(0.35, minAngleThreshold), 0.35, 4.0);
 
                 pairX += intersectionX * pairWeight;
                 pairZ += intersectionZ * pairWeight;
@@ -283,14 +283,14 @@ public final class Triangulator extends DraggableHudElement {
         double rmse = Math.sqrt(errorSum / throwsToSolve.size());
         double quality = qualitySum / throwsToSolve.size();
         double effectiveAngleThreshold = Math.max(0.35, Math.min(minAngleThreshold, 2.0));
-        double angleScore = Mth.clamp(
+        double angleScore = Math.clamp(
                 (strongestAngle - effectiveAngleThreshold) / Math.max(0.5, 12.0 - effectiveAngleThreshold),
                 0.0,
                 1.0
         );
-        double errorScore = Mth.clamp(1.0 - rmse / 64.0, 0.0, 1.0);
-        double countBonus = Mth.clamp((throwsToSolve.size() - 1.0) / 3.0, 0.0, 1.0);
-        double confidence = Mth.clamp(
+        double errorScore = Math.clamp(1.0 - rmse / 64.0, 0.0, 1.0);
+        double countBonus = Math.clamp((throwsToSolve.size() - 1.0) / 3.0, 0.0, 1.0);
+        double confidence = Math.clamp(
                 quality * 0.45 + angleScore * 0.25 + errorScore * 0.20 + countBonus * 0.10,
                 0.0,
                 1.0
@@ -316,7 +316,7 @@ public final class Triangulator extends DraggableHudElement {
     }
 
     private static String formatPercent(double value) {
-        return Math.round(Mth.clamp(value, 0.0, 1.0) * 100.0) + "%";
+        return Math.round(Math.clamp(value, 0.0, 1.0) * 100.0) + "%";
     }
 
     private static String formatThrowPoint(CachedThrow cachedThrow) {
@@ -1106,7 +1106,7 @@ public final class Triangulator extends DraggableHudElement {
             for (Observation observation : observations) {
                 centroidX += observation.x();
                 centroidZ += observation.z();
-                double dot = Mth.clamp(observation.dirX() * dirX + observation.dirZ() * dirZ, -1.0, 1.0);
+                double dot = Math.clamp(observation.dirX() * dirX + observation.dirZ() * dirZ, -1.0, 1.0);
                 avgCos += dot;
                 minCos = Math.min(minCos, dot);
             }
@@ -1126,19 +1126,19 @@ public final class Triangulator extends DraggableHudElement {
                 return null;
             }
 
-            double stabilityScore = Mth.clamp(
+            double stabilityScore = Math.clamp(
                     (avgCos - stabilityThreshold) / Math.max(1.0e-5, 1.0 - stabilityThreshold),
                     0.0,
                     1.0
             );
-            double minCosScore = Mth.clamp(
+            double minCosScore = Math.clamp(
                     (minCos - (stabilityThreshold - 0.01)) / Math.max(1.0e-5, 1.01 - stabilityThreshold),
                     0.0,
                     1.0
             );
             double deviationScore = Math.exp(-deviation / 0.15);
-            double speedScore = Mth.clamp(avgSpeed / 0.35, 0.0, 1.0);
-            double quality = Mth.clamp(
+            double speedScore = Math.clamp(avgSpeed / 0.35, 0.0, 1.0);
+            double quality = Math.clamp(
                     stabilityScore * 0.40 + minCosScore * 0.25 + deviationScore * 0.20 + speedScore * 0.15,
                     0.0,
                     1.0

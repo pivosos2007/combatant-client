@@ -57,7 +57,7 @@ public enum RotationUtil {
         if (!Float.isFinite(yaw) || !Float.isFinite(pitch)) {
             return new float[]{0.0f, 0.0f};
         }
-        return new float[]{wrapDegrees(yaw), Mth.clamp(wrapDegrees(pitch), -90.0f, 90.0f)};
+        return new float[]{wrapDegrees(yaw), Math.clamp(wrapDegrees(pitch), -90.0f, 90.0f)};
     }
 
     public static float[] getRotationsToEntity(Entity from, Entity target) {

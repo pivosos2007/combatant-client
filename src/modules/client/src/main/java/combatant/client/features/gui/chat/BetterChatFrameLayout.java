@@ -79,7 +79,7 @@ record BetterChatFrameLayout(float x, float y, float w, float h,
             float groupY = first.y0() - messagePadY;
             float maxGroupWidth = Math.max(32f, width - padding * 2f);
             float desiredWidth = maxRight - groupX + messagePadX + Math.max(0f, timestampReserve);
-            float groupWidth = Mth.clamp(desiredWidth, 76f, maxGroupWidth);
+            float groupWidth = Math.clamp(desiredWidth, 76f, maxGroupWidth);
             float groupHeight = last.y1() - first.y0() + messagePadY * 2f;
             groups.add(new MessageGroup(last.message(), first.messageGroup(), groupX, groupY,
                     groupWidth, groupHeight, first, last));

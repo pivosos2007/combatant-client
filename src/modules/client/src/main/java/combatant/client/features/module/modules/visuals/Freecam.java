@@ -233,7 +233,7 @@ public class Freecam extends Module {
     }
 
     public Vec3 getCameraPos(float tickDelta) {
-        float t = Mth.clamp(tickDelta, 0.0f, 1.0f);
+        float t = Math.clamp(tickDelta, 0.0f, 1.0f);
         return new Vec3(
                 Mth.lerp(t, camPosPrev.x, camPos.x),
                 Mth.lerp(t, camPosPrev.y, camPos.y),
@@ -267,7 +267,7 @@ public class Freecam extends Module {
     /** Mouse wheel while the camera moves: faster or slower, shown as a short notice. Returns true when used. */
     public boolean onScroll(double vertical) {
         if (!isEnabled() || !scrollSpeed.get() || !cameraInput || vertical == 0.0) return false;
-        speedScale = Mth.clamp(speedScale * (vertical > 0.0 ? 1.15 : 1.0 / 1.15), 0.1, 10.0);
+        speedScale = Math.clamp(speedScale * (vertical > 0.0 ? 1.15 : 1.0 / 1.15), 0.1, 10.0);
         NotificationChannels.upsert(ClientNotificationChannel.class, NotificationKey.SPEED, NotificationMessage.message(Freecam.class, NotificationMessage.Severity.INFO, I18n.get("notification.freecam.speed", String.format("%.1f", speedScale))));
         return true;
     }

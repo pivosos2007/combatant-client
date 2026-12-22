@@ -127,7 +127,7 @@ public final class ParticleLayoutEvaluator {
         float pulse = 0.72f + 0.28f * (float) Math.sin(time * 2.4f + rune * 0.9f + localT * TAU);
         return new ParticleLayoutSample(
                 offset,
-                Mth.clamp(pulse, 0.25f, 1.0f),
+                Math.clamp(pulse, 0.25f, 1.0f),
                 0.72f + 0.28f * pulse,
                 (float) Math.toDegrees(baseAngle),
                 rune * 47 + Math.round(localT * 90.0f)
@@ -186,7 +186,7 @@ public final class ParticleLayoutEvaluator {
         float scale = 1.0f - 0.35f * wave;
         return new ParticleLayoutSample(
                 new Vec3(Math.cos(angle) * radius, y, Math.sin(angle) * radius),
-                Mth.clamp(alpha * 1.35f, 0.0f, 1.0f),
+                Math.clamp(alpha * 1.35f, 0.0f, 1.0f),
                 Math.max(0.35f, scale),
                 (float) Math.toDegrees(angle),
                 Math.round(t * 360.0f) + ring * 75

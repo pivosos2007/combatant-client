@@ -166,7 +166,7 @@ public final class TransientAttackKernels {
         if (mesh == null) return;
 
         float intensity = effect.parameters().p1();
-        int count = Mth.clamp(Math.round(effect.parameters().p2()), 8, 48);
+        int count = Math.clamp(Math.round(effect.parameters().p2()), 8, 48);
         Quaternionf camera = RenderState.cameraRotation;
 
         float coreSize = radius * (0.18f + t * 0.45f);
@@ -211,7 +211,7 @@ public final class TransientAttackKernels {
         );
         if (mesh == null) return;
 
-        int rays = Mth.clamp(Math.round(effect.parameters().p1()), 3, 64);
+        int rays = Math.clamp(Math.round(effect.parameters().p1()), 3, 64);
         float intensity = effect.parameters().p2();
         float baseSize = Math.max(0.02f, effect.parameters().p3());
         Quaternionf camera = RenderState.cameraRotation;
@@ -240,8 +240,8 @@ public final class TransientAttackKernels {
                                           float tickDelta,
                                           long nowMs) {
         float t = effect.progress(nowMs);
-        float appear = smooth(Mth.clamp(t / 0.12f, 0.0f, 1.0f));
-        float fade = 1.0f - smooth(Mth.clamp((t - 0.24f) / 0.76f, 0.0f, 1.0f));
+        float appear = smooth(Math.clamp(t / 0.12f, 0.0f, 1.0f));
+        float fade = 1.0f - smooth(Math.clamp((t - 0.24f) / 0.76f, 0.0f, 1.0f));
         float alpha = appear * fade;
         if (alpha <= 0.002f) return;
 
@@ -257,7 +257,7 @@ public final class TransientAttackKernels {
         );
         if (mesh == null) return;
 
-        int count = Mth.clamp(Math.round(effect.parameters().p1()), 12, 96);
+        int count = Math.clamp(Math.round(effect.parameters().p1()), 12, 96);
         float intensity = effect.parameters().p2();
         float coreScale = effect.parameters().p3();
         Quaternionf camera = RenderState.cameraRotation;
@@ -282,7 +282,7 @@ public final class TransientAttackKernels {
             addBillboard(mesh, p, shellSize, camera, withAlpha(color, Math.round(localAlpha * 238.0f)));
         }
 
-        float coreFade = appear * (1.0f - smooth(Mth.clamp(t / 0.58f, 0.0f, 1.0f)));
+        float coreFade = appear * (1.0f - smooth(Math.clamp(t / 0.58f, 0.0f, 1.0f)));
         if (coreFade > 0.002f) {
             float coreSize = radius * coreScale * (0.20f + t * 0.42f);
             int core = lerpColor(effect.material().secondaryColor(), 0xFFFFFFFF, 0.30f);
@@ -314,7 +314,7 @@ public final class TransientAttackKernels {
         float arc = effect.parameters().p1();
         float tilt = effect.parameters().p2();
         float intensity = effect.parameters().p3();
-        int count = Mth.clamp(Math.round(effect.parameters().p4()), 8, 48);
+        int count = Math.clamp(Math.round(effect.parameters().p4()), 8, 48);
         Quaternionf camera = RenderState.cameraRotation;
         double base = unit(effect.seed(), 1) * TAU - arc * 0.5;
         double cosTilt = Math.cos(tilt);
@@ -329,7 +329,7 @@ public final class TransientAttackKernels {
             y *= cosTilt;
             Vec3 p = effect.position().add(x, y, z);
             float center = 1.0f - Math.abs(u * 2.0f - 1.0f);
-            float reveal = Mth.clamp((t * 1.35f - u) * 4.0f, 0.0f, 1.0f);
+            float reveal = Math.clamp((t * 1.35f - u) * 4.0f, 0.0f, 1.0f);
             float alpha = fade * reveal * (0.35f + center * 0.65f);
             float size = radius * 0.045f * (0.7f + intensity * 0.25f) * (0.7f + center * 0.5f);
             int color = lerpColor(effect.material().primaryColor(), effect.material().secondaryColor(), center);
@@ -363,16 +363,16 @@ public final class TransientAttackKernels {
     }
 
     private static float smooth(float value) {
-        float t = Mth.clamp(value, 0.0f, 1.0f);
+        float t = Math.clamp(value, 0.0f, 1.0f);
         return t * t * (3.0f - 2.0f * t);
     }
 
     private static int withAlpha(int argb, int alpha) {
-        return (Mth.clamp(alpha, 0, 255) << 24) | (argb & 0x00FFFFFF);
+        return (Math.clamp(alpha, 0, 255) << 24) | (argb & 0x00FFFFFF);
     }
 
     private static int lerpColor(int a, int b, float t) {
-        t = Mth.clamp(t, 0.0f, 1.0f);
+        t = Math.clamp(t, 0.0f, 1.0f);
         int ar = (a >>> 16) & 255, ag = (a >>> 8) & 255, ab = a & 255;
         int br = (b >>> 16) & 255, bg = (b >>> 8) & 255, bb = b & 255;
         int r = Math.round(ar + (br - ar) * t);

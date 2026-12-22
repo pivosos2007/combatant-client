@@ -71,7 +71,7 @@ final class VisorChatViewState {
     }
 
     float reveal(ChatLine message, BetterChat settings) {
-        float t = Mth.clamp((nowMs - message.timestampMs()) / (1000f * settings.revealSeconds()), 0f, 1f);
+        float t = Math.clamp((nowMs - message.timestampMs()) / (1000f * settings.revealSeconds()), 0f, 1f);
         float inv = 1f - t;
         return 1f - inv * inv * inv;
     }
@@ -85,7 +85,7 @@ final class VisorChatViewState {
         float age = Math.max(0f, (nowMs - message.timestampMs()) / 1000f);
         float life = settings.fadeSeconds();
         float duration = Math.min(2f, Math.max(0.35f, life * 0.18f));
-        float remaining = 1f - Mth.clamp((age - Math.max(0f, life - duration)) / duration, 0f, 1f);
+        float remaining = 1f - Math.clamp((age - Math.max(0f, life - duration)) / duration, 0f, 1f);
         float fade = remaining * remaining * remaining;
         return settings.textOpacity() * reveal(message, settings) * (fade + (1f - fade) * openness());
     }

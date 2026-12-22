@@ -72,7 +72,7 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
         MountJumpChargeEvent event = Events.BUS.post(new MountJumpChargeEvent(
                 (LocalPlayer) (Object) this, cir.getReturnValue()));
         float charge = event.getCharge();
-        if (Float.isFinite(charge)) cir.setReturnValue(Mth.clamp(charge, 0.0f, 1.0f));
+        if (Float.isFinite(charge)) cir.setReturnValue(Math.clamp(charge, 0.0f, 1.0f));
     }
 
     @ModifyArgs(method = "rideTick", at = @At(value = "INVOKE",
@@ -608,10 +608,10 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
         }
 
         EventSync event = combatant$activeSyncEvent;
-        if (event != null && event.hasRotationOverride()) return Mth.clamp(event.getPitch(), -90.0f, 90.0f);
+        if (event != null && event.hasRotationOverride()) return Math.clamp(event.getPitch(), -90.0f, 90.0f);
 
         Rotation rotation = RotationManager.INSTANCE.getCurrentRotation();
-        return rotation != null ? Mth.clamp(rotation.pitch(), -90.0f, 90.0f) : original;
+        return rotation != null ? Math.clamp(rotation.pitch(), -90.0f, 90.0f) : original;
     }
 
     @Inject(

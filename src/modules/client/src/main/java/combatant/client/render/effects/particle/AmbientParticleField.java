@@ -134,7 +134,7 @@ public final class AmbientParticleField {
         double headingBlend = 1 - Math.exp(-9 * TICK_SECONDS);
         Vec3 blended = flow.scale(1 - headingBlend).add(heading.scale(headingBlend));
         flow = blended.lengthSqr() < 1e-8 ? heading : blended.normalize();
-        float wanted = (float) Math.max(settings.motionOnly ? 0 : 0.3, Mth.clamp((speed - 1.1) / 4.5, 0, 1));
+        float wanted = (float) Math.max(settings.motionOnly ? 0 : 0.3, Math.clamp((speed - 1.1) / 4.5, 0, 1));
         intensity += (wanted - intensity) * (float) (1 - Math.exp(-5 * TICK_SECONDS));
         double limit = settings.radius * 1.45 + 4;
         for (Dash dash : dashes) dash.step();
@@ -161,7 +161,7 @@ public final class AmbientParticleField {
                     .add(vertical.scale((random.nextDouble() * 2 - 1) * tilt * 0.75)).normalize();
             double travelSpeed = (7 + speed * 2.4) * settings.speed;
             double length = 1.7 * settings.length * random.nextDouble(0.5, 1.6) * (0.65 + intensity * 0.55);
-            double life = Mth.clamp((ahead + settings.radius * 1.45 + length) / Math.max(1, travelSpeed), 0.35, 3);
+            double life = Math.clamp((ahead + settings.radius * 1.45 + length) / Math.max(1, travelSpeed), 0.35, 3);
             dashes.add(new Dash(p, direction, travelSpeed * random.nextDouble(0.82, 1.24), length,
                     0.022 * settings.width * random.nextDouble(0.55, 1.5), random.nextFloat(0.55f, 1),
                     random.nextFloat(0.16f, 0.36f), life, random.nextInt(360)));
@@ -279,7 +279,7 @@ public final class AmbientParticleField {
     }
 
     private static int withAlpha(int argb, float alpha) {
-        return argb & 0x00FFFFFF | Mth.clamp(Math.round((argb >>> 24) * alpha), 0, 255) << 24;
+        return argb & 0x00FFFFFF | Math.clamp(Math.round((argb >>> 24) * alpha), 0, 255) << 24;
     }
 
     private boolean occupied(ClientLevel level, Vec3 p) {
@@ -321,7 +321,7 @@ public final class AmbientParticleField {
             previous = pos;
             if (stuck) return;
             velocity = velocity.add(acceleration);
-            velocity = new Vec3(Mth.clamp(velocity.x, -0.5, 0.5), Mth.clamp(velocity.y, -0.5, 0.5), Mth.clamp(velocity.z, -0.5, 0.5));
+            velocity = new Vec3(Math.clamp(velocity.x, -0.5, 0.5), Math.clamp(velocity.y, -0.5, 0.5), Math.clamp(velocity.z, -0.5, 0.5));
             if (collision == Collision.IGNORE) { pos = pos.add(velocity); return; }
             double x = velocity.x, y = velocity.y, z = velocity.z;
             int steps = Math.max(1, (int) Math.ceil(Math.max(Math.abs(x), Math.max(Math.abs(y), Math.abs(z))) / 0.1));

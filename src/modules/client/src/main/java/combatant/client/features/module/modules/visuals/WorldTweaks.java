@@ -221,7 +221,7 @@ public class WorldTweaks extends Module {
         if (syncSystemTime.get()) {
             return getSystemTimeTicks();
         }
-        return getHourTicks(Mth.clamp(timeHours.get(), 0, 23));
+        return getHourTicks(Math.clamp(timeHours.get(), 0, 23));
     }
 
     public long getRenderClockTicks() {

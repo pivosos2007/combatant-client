@@ -40,7 +40,7 @@ public final class UiSurfaceEffectEncoder {
                                  float flowY,
                                  float intensity) {
         if (w <= 0.0 || h <= 0.0) return;
-        float fill = Mth.clamp(fillRatio, 0.0f, 1.0f);
+        float fill = Math.clamp(fillRatio, 0.0f, 1.0f);
         if (fill <= 0.0001f) return;
 
         boolean auto = context.beginAutoBatch();
@@ -71,8 +71,8 @@ public final class UiSurfaceEffectEncoder {
 
         float fromRightFlag = fromRight ? 1.0f : 0.0f;
         float safeScale = Math.max(0.1f, smokeScale);
-        float safeMix = Mth.clamp(smokeMix, 0.0f, 1.0f);
-        float safeOctaves = Mth.clamp(octaves, 1, 8);
+        float safeMix = Math.clamp(smokeMix, 0.0f, 1.0f);
+        float safeOctaves = Math.clamp(octaves, 1, 8);
         float safeIntensity = Math.max(0.0f, intensity);
 
         int i1 = mesh.vec2(x, y).local2(x, y).color(r0, g0, b0, a0)
@@ -148,7 +148,7 @@ public final class UiSurfaceEffectEncoder {
                                       int highlightArgb,
                                       float intensity) {
         if (w <= 0.0 || h <= 0.0) return;
-        float safeReveal = Mth.clamp(reveal, 0.0f, 1.0f);
+        float safeReveal = Math.clamp(reveal, 0.0f, 1.0f);
         float safeIntensity = Math.max(0.0f, intensity);
         if (safeReveal <= 0.0001f || safeIntensity <= 0.0001f) return;
 
@@ -176,8 +176,8 @@ public final class UiSurfaceEffectEncoder {
         float b2 = (highlightArgb & 0xFF) / 255.0f;
         float a2 = ((highlightArgb >>> 24) & 0xFF) / 255.0f;
 
-        float mx = w > 0.0 ? Mth.clamp((float) ((mouseX - x) / w), 0.0f, 1.0f) : 0.5f;
-        float my = h > 0.0 ? Mth.clamp((float) ((mouseY - y) / h), 0.0f, 1.0f) : 0.5f;
+        float mx = w > 0.0 ? Math.clamp((float) ((mouseX - x) / w), 0.0f, 1.0f) : 0.5f;
+        float my = h > 0.0 ? Math.clamp((float) ((mouseY - y) / h), 0.0f, 1.0f) : 0.5f;
         float mode = Math.max(0, effectMode);
 
         int i1 = mesh.vec2(x, y).local2(x, y).color(r0, g0, b0, a0)
@@ -246,17 +246,17 @@ public final class UiSurfaceEffectEncoder {
         float ag = ((accentArgb >>> 8) & 0xFF) / 255.0f;
         float ab = (accentArgb & 0xFF) / 255.0f;
         float aa = ((accentArgb >>> 24) & 0xFF) / 255.0f;
-        float mx = w > 0.0 ? Mth.clamp((float) ((mouseX - x) / w), 0.0f, 1.0f) : 0.5f;
-        float my = h > 0.0 ? Mth.clamp((float) ((mouseY - y) / h), 0.0f, 1.0f) : 0.5f;
-        float safeHover = Mth.clamp(hover, 0.0f, 1.0f);
-        float safeValue = Mth.clamp(value, 0.0f, 1.0f);
-        float safeAlpha = Mth.clamp(globalAlpha, 0.0f, 1.0f);
+        float mx = w > 0.0 ? Math.clamp((float) ((mouseX - x) / w), 0.0f, 1.0f) : 0.5f;
+        float my = h > 0.0 ? Math.clamp((float) ((mouseY - y) / h), 0.0f, 1.0f) : 0.5f;
+        float safeHover = Math.clamp(hover, 0.0f, 1.0f);
+        float safeValue = Math.clamp(value, 0.0f, 1.0f);
+        float safeAlpha = Math.clamp(globalAlpha, 0.0f, 1.0f);
         float safeAngle = ((gradientAngleDeg % 360.0f) + 360.0f) % 360.0f;
         float angleRad = (float) Math.toRadians(safeAngle);
         float gradientDirX = (float) Math.cos(angleRad);
         float gradientDirY = (float) Math.sin(angleRad);
-        float safeGradientIntensity = Mth.clamp(gradientIntensity, 0.0f, 1.0f);
-        float safeFieldStrength = Mth.clamp(fieldStrength, 0.0f, 1.0f);
+        float safeGradientIntensity = Math.clamp(gradientIntensity, 0.0f, 1.0f);
+        float safeFieldStrength = Math.clamp(fieldStrength, 0.0f, 1.0f);
 
         int i1 = appendWidgetSurfaceVertex(mesh, x, y, pr, pg, pb, pa, x, y, w, h, radius, kind, safeHover, enabled, sr, sg, sb, sa, ar, ag, ab, aa, time, mx, my, focused, safeValue, dragging, softness, safeAlpha, gradientDirX, gradientDirY, safeGradientIntensity, safeFieldStrength);
         int i2 = appendWidgetSurfaceVertex(mesh, x, y + h, pr, pg, pb, pa, x, y, w, h, radius, kind, safeHover, enabled, sr, sg, sb, sa, ar, ag, ab, aa, time, mx, my, focused, safeValue, dragging, softness, safeAlpha, gradientDirX, gradientDirY, safeGradientIntensity, safeFieldStrength);

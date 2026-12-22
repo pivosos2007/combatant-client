@@ -34,13 +34,16 @@ public final class ClickGuiScreen extends Screen {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor context) {
+        int mouseX = context.mouseX();
+        int mouseY = context.mouseY();
+        float delta = context.deltaTracker().getGameTimeDeltaTicks();
         ClickGuiRenderer.onMouseMoveScaled(mouseX, mouseY);
         ClickGuiRenderer.renderScreen(context, delta);
     }
 
     @Override
-    public void extractBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+    public void extractBackground(GuiGraphicsExtractor context) {
         // No vanilla blur/darkening behind ClickGUI.
     }
 

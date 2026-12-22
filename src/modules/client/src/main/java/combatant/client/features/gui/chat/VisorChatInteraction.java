@@ -159,7 +159,7 @@ final class VisorChatInteraction {
     boolean onScroll(double delta) {
         if (!BetterChat.isActive() || !(ClientScreen.current() instanceof ChatScreen)) return false;
         Minecraft mc = Minecraft.getInstance();
-        VisorChatMouse mouse = VisorChatMouse.resolve(projection, mc.mouseHandler.xpos(), mc.mouseHandler.ypos());
+        VisorChatMouse mouse = VisorChatMouse.resolve(projection, combatant.client.input.MousePosition.xpos(mc), combatant.client.input.MousePosition.ypos(mc));
         if (suggestions.onScroll(mouse.fx(), mouse.fy(), delta)) return true;
         scroll.wheel(delta);
         return false;
@@ -331,8 +331,8 @@ final class VisorChatInteraction {
         if (!selection.hasRange()) return "";
         if (lastMessages == null || lastMessages.isEmpty()) return "";
 
-        int startMsg = Mth.clamp(selection.startContext(), 0, lastMessages.size() - 1);
-        int endMsg = Mth.clamp(selection.endContext(), 0, lastMessages.size() - 1);
+        int startMsg = Math.clamp(selection.startContext(), 0, lastMessages.size() - 1);
+        int endMsg = Math.clamp(selection.endContext(), 0, lastMessages.size() - 1);
         if (endMsg < startMsg) return "";
 
         StringBuilder out = new StringBuilder();
@@ -345,9 +345,9 @@ final class VisorChatInteraction {
             int start = selection.startForLine(msgIdx);
             int end = selection.endForLine(msgIdx);
 
-            int from = start == Integer.MIN_VALUE ? 0 : Mth.clamp(start, 0, len);
-            int toInclusive = end == Integer.MAX_VALUE ? Math.max(0, len - 1) : Mth.clamp(end, 0, Math.max(0, len - 1));
-            int to = Mth.clamp(toInclusive + 1, 0, len);
+            int from = start == Integer.MIN_VALUE ? 0 : Math.clamp(start, 0, len);
+            int toInclusive = end == Integer.MAX_VALUE ? Math.max(0, len - 1) : Math.clamp(end, 0, Math.max(0, len - 1));
+            int to = Math.clamp(toInclusive + 1, 0, len);
 
             if (to > from) {
                 if (!out.isEmpty()) out.append(' ');

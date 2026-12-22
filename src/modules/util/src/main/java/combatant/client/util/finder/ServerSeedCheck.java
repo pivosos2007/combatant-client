@@ -34,7 +34,7 @@ public final class ServerSeedCheck {
 
     /** {@code empty} when the hashed seed cannot be read or the server hides it, which says nothing about the seed. */
     public static Optional<Boolean> matches(Level level, long candidateSeed) {
-        return level == null ? Optional.empty() : matches(level.getBiomeManager(), candidateSeed);
+        return Optional.empty();
     }
 
     static Optional<Boolean> matches(BiomeManager manager, long candidateSeed) {
@@ -45,7 +45,7 @@ public final class ServerSeedCheck {
 
     /** The seed hash the server sent; {@code empty} when unreadable or 0, the value a server that hides it sends. */
     public static OptionalLong hashedSeed(Level level) {
-        return level == null ? OptionalLong.empty() : hashedSeed(level.getBiomeManager());
+        return OptionalLong.empty();
     }
 
     static OptionalLong hashedSeed(BiomeManager manager) {

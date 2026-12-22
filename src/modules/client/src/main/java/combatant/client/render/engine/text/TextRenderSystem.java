@@ -7,7 +7,7 @@
 
 package combatant.client.render.engine.text;
 
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.render.engine.Texture;
 import combatant.client.render.engine.rhi.resource.GlyphAtlasPage;
@@ -26,7 +26,7 @@ import combatant.client.render.engine.uniform.impl.UiClipUniforms;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureHandle;
 
 /**
  * Owns glyph backend routing and RHI submission for resolved text geometry.
@@ -172,9 +172,9 @@ public enum TextRenderSystem {
             }
         }
 
-        AbstractTexture texture = resolvedGlyphTexture(font);
+        TextureHandle texture = resolvedGlyphTexture(font);
         if (texture == null || target == null || target.isClosed() || target.texture().isClosed()
-                || target.texture() == texture.getTextureView().texture()) return;
+                || target.texture() == texture.textureView().texture()) return;
 
         GpuMeshHandle handle = null;
         try {
@@ -185,7 +185,7 @@ public enum TextRenderSystem {
                     .pipeline(resolvedPipeline)
                     .colorAttachment(target)
                     .mesh(handle)
-                    .sampler("u_Texture", texture.getTextureView(), texture.getSampler());
+                    .sampler("u_Texture", texture.textureView(), texture.sampler());
 
             if (clip.usesAnalyticPipeline()) {
                 UiClipUniforms.bind(command, clip);
@@ -220,8 +220,8 @@ public enum TextRenderSystem {
         GlyphAtlasPage page = font.atlasPage();
         if (page != null && (!page.belongsTo(glyphAtlases()) || page.texture() != texture)) return null;
         if (!font.isReady() && (page == null || !page.isPinned())) return null;
-        if (texture.getTextureView() == null || texture.getSampler() == null
-                || texture.getTextureView().isClosed() || texture.getTextureView().texture().isClosed()) return null;
+        if (texture.textureView() == null || texture.sampler() == null
+                || texture.textureView().isClosed() || texture.textureView().texture().isClosed()) return null;
         return texture;
     }
 

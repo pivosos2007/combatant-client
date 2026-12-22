@@ -7,7 +7,7 @@
 
 package combatant.client.render.engine.renderer.ui;
 
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.render.engine.pipeline.CombatantRenderPipelines;
 import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
@@ -102,8 +102,8 @@ final class UiPreparedGlyphs implements FeatureGlyphSink, AutoCloseable {
             if (batch.isEmpty()) continue;
             var atlas = TextRenderSystem.resolvedGlyphTexture(batch.font);
             if (!batch.hasCurrentAtlasLease() || atlas == null
-                    || !UiSceneResources.canSample(color, atlas.getTextureView())
-                    || (replay != null && !UiSceneResources.canSample(replay, atlas.getTextureView())))
+                    || !UiSceneResources.canSample(color, atlas.textureView())
+                    || (replay != null && !UiSceneResources.canSample(replay, atlas.textureView())))
                 throw new IllegalStateException("Prepared glyph atlas or destination is no longer compatible");
         }
         sealed = true;

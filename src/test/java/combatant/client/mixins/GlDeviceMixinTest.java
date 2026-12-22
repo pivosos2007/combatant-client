@@ -9,6 +9,7 @@ package combatant.client.mixins;
 import com.mojang.renderpearl.api.device.DeviceInfo;
 import com.mojang.renderpearl.backend.opengl.DirectStateAccess;
 import com.mojang.renderpearl.backend.opengl.FrameBufferCache;
+import com.mojang.renderpearl.backend.opengl.GlStateManager;
 import org.junit.jupiter.api.Test;
 
 import java.util.Set;
@@ -55,6 +56,11 @@ class GlDeviceMixinTest {
             @Override
             public FrameBufferCache combatant$frameBufferCache() {
                 throw new AssertionError("Framebuffer access is not required for capability resolution");
+            }
+
+            @Override
+            public GlStateManager combatant$stateManager() {
+                throw new AssertionError("State manager access is not required for capability resolution");
             }
         };
     }

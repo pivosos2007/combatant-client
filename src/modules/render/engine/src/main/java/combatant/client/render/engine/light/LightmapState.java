@@ -15,8 +15,8 @@ public enum LightmapState {
     private static volatile float ambient = 0.0f;
 
     public static void setAmbient(float baseValue, float value) {
-        baseAmbient = Mth.clamp(baseValue, 0.0f, 1.0f);
-        ambient = Mth.clamp(value, 0.0f, 1.0f);
+        baseAmbient = Math.clamp(baseValue, 0.0f, 1.0f);
+        ambient = Math.clamp(value, 0.0f, 1.0f);
     }
 
     public static float getAmbient() {

@@ -23,9 +23,11 @@ import combatant.client.mixins.accessors.SliderWidgetAccessor;
 @Mixin(AbstractSliderButton.class)
 public abstract class AbstractSliderButtonMixin {
 
-    @Inject(method = "extractWidgetRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIF)V", at = @At("HEAD"), cancellable = true)
-    private void combatant$renderWidget(GuiGraphicsExtractor ctx, int mouseX, int mouseY, float delta, CallbackInfo ci) {
+    @Inject(method = "extractWidgetRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V", at = @At("HEAD"), cancellable = true)
+    private void combatant$renderWidget(GuiGraphicsExtractor ctx, CallbackInfo ci) {
         BetterButtons buttons = BetterButtons.get();
+        int mouseX = ctx.mouseX();
+        int mouseY = ctx.mouseY();
         if (buttons == null || !buttons.useUiButtons()) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc != null && ClientScreen.current() instanceof MerchantScreen) return;

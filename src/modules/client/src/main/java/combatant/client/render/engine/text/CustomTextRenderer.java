@@ -13,7 +13,7 @@
 
 package combatant.client.render.engine.text;
 
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import combatant.client.render.engine.color.RenderColor;
 import com.mojang.blaze3d.systems.RenderSystem;
 import combatant.client.render.engine.core.ViewportContext;

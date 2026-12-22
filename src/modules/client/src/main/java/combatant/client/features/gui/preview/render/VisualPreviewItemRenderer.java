@@ -11,7 +11,6 @@ import com.mojang.blaze3d.ProjectionType;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.systems.ScissorState;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import combatant.client.features.gui.preview.VisualPreviewRuntime;
@@ -176,7 +175,7 @@ public final class VisualPreviewItemRenderer {
         float centerY = context.subjectY() + context.subjectHeight() * 0.5f + context.screen().panY();
         float ndcX = centerX / Math.max(1.0f, context.width()) * 2.0f - 1.0f;
         float ndcY = 1.0f - centerY / Math.max(1.0f, context.height()) * 2.0f;
-        float distance = Mth.clamp(
+        float distance = Math.clamp(
                 CAMERA_DISTANCE - context.screen().cameraDolly() + context.screen().cameraZ(),
                 0.45f,
                 12.0f
@@ -250,7 +249,6 @@ public final class VisualPreviewItemRenderer {
             Matrix4f modelView,
             GpuBufferSlice shaderLights,
             GpuBufferSlice shaderFog,
-            ScissorState scissor,
             boolean rendering3D
     ) {
         static PreviewRenderState capture() {
@@ -260,7 +258,6 @@ public final class VisualPreviewItemRenderer {
                     RenderSystem.getModelViewMatrixCopy(),
                     RenderSystem.getShaderLights(),
                     RenderSystem.getShaderFog(),
-                    new ScissorState(RenderSystem.getScissorStateForRenderTypeDraws()),
                     RenderState.rendering3D
             );
         }
@@ -272,7 +269,6 @@ public final class VisualPreviewItemRenderer {
             }
             RenderSystem.setShaderLights(shaderLights);
             RenderSystem.setShaderFog(shaderFog);
-            RenderSystem.getScissorStateForRenderTypeDraws().setFrom(scissor);
             RenderState.rendering3D = rendering3D;
         }
     }

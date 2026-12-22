@@ -184,9 +184,9 @@ public final class TazikHat extends Module implements WorldRenderContributions.T
 
     private static int multiplyRgb(int argb, float factor) {
         int a = alpha(argb);
-        int r = Mth.clamp(Math.round(red(argb) * factor), 0, 255);
-        int g = Mth.clamp(Math.round(green(argb) * factor), 0, 255);
-        int b = Mth.clamp(Math.round(blue(argb) * factor), 0, 255);
+        int r = Math.clamp(Math.round(red(argb) * factor), 0, 255);
+        int g = Math.clamp(Math.round(green(argb) * factor), 0, 255);
+        int b = Math.clamp(Math.round(blue(argb) * factor), 0, 255);
         return (a << 24) | (r << 16) | (g << 8) | b;
     }
 
@@ -195,7 +195,7 @@ public final class TazikHat extends Module implements WorldRenderContributions.T
     }
 
     private static int withAlpha(int argb, int alpha) {
-        int a = Mth.clamp(alpha, 0, 255);
+        int a = Math.clamp(alpha, 0, 255);
         return (a << 24) | (argb & 0x00FFFFFF);
     }
 
@@ -217,7 +217,7 @@ public final class TazikHat extends Module implements WorldRenderContributions.T
 
     private static int alphaOr(int argb, int fallback) {
         int alpha = alpha(argb);
-        return alpha <= 0 ? Mth.clamp(fallback, 0, 255) : alpha;
+        return alpha <= 0 ? Math.clamp(fallback, 0, 255) : alpha;
     }
 
     @Override

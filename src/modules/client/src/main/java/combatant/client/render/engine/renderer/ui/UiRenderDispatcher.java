@@ -8,7 +8,7 @@
 package combatant.client.render.engine.renderer.ui;
 
 import combatant.client.render.engine.renderer.ui.context.UiFlushReason;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import combatant.client.render.engine.command.UiCommandKind;
 import combatant.client.render.engine.command.UiStatsSnapshot;
 import combatant.client.render.engine.core.CombatantRenderSystem;

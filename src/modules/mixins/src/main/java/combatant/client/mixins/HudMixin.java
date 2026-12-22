@@ -160,11 +160,11 @@ public abstract class HudMixin {
     }
 
     @Inject(
-            method = "extractEffects(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/DeltaTracker;)V",
+            method = "extractEffects(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V",
             at = @At("HEAD"),
             cancellable = true
     )
-    private void combatant$hideVanillaPotions(GuiGraphicsExtractor context, DeltaTracker tickCounter, CallbackInfo ci) {
+    private void combatant$hideVanillaPotions(GuiGraphicsExtractor context, CallbackInfo ci) {
         if (RuntimeGate.isPanic()) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.player == null) return;
@@ -174,11 +174,11 @@ public abstract class HudMixin {
     }
 
     @Inject(
-            method = "extractCrosshair(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/DeltaTracker;)V",
+            method = "extractCrosshair(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V",
             at = @At("HEAD"),
             cancellable = true
     )
-    private void combatant$replaceCrosshair(GuiGraphicsExtractor context, DeltaTracker tickCounter, CallbackInfo ci) {
+    private void combatant$replaceCrosshair(GuiGraphicsExtractor context, CallbackInfo ci) {
         if (RuntimeGate.isPanic()) return;
         Crosshair crosshair = Modules.get(Crosshair.class);
         if (crosshair != null && crosshair.shouldHideVanilla()) {
@@ -197,10 +197,10 @@ public abstract class HudMixin {
         ci.cancel();
     }
 
-    @Inject(method = "extractSlot(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IILnet/minecraft/client/DeltaTracker;Lnet/minecraft/world/entity/player/Player;Lnet/minecraft/world/item/ItemStack;I)V",
+    @Inject(method = "extractSlot(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IILnet/minecraft/world/entity/player/Player;Lnet/minecraft/world/item/ItemStack;I)V",
             at = @At("HEAD"))
     private void combatant$vanillaHotbarHighlight(GuiGraphicsExtractor graphics, int x, int y,
-                                                 DeltaTracker delta, Player player,
+                                                 Player player,
                                                  net.minecraft.world.item.ItemStack stack, int seed, CallbackInfo ci) {
         int color = ItemHighlight.color(stack, ItemHighlight.Surface.HOTBAR);
         if (color != 0) graphics.fill(x, y, x + 16, y + 16, color);
@@ -208,7 +208,7 @@ public abstract class HudMixin {
 
     // Render the lock in the actual offhand location, never based on an item seed.
     @Inject(method = "extractItemHotbar", at = @At("TAIL"))
-    private void combatant$offhandSlotLockOverlay(GuiGraphicsExtractor ctx, DeltaTracker delta, CallbackInfo ci) {
+    private void combatant$offhandSlotLockOverlay(GuiGraphicsExtractor ctx, CallbackInfo ci) {
         Player player = minecraft.player;
         if (player == null || player.getOffhandItem().isEmpty()
                 || !InventorySlotLocks.isLocked(InventorySlotLocks.OFFHAND)) return;
@@ -220,7 +220,7 @@ public abstract class HudMixin {
     }
 
     @Inject(method = "extractItemHotbar", at = @At("TAIL"))
-    private void combatant$hotbarSlotLockOverlay(GuiGraphicsExtractor ctx, DeltaTracker delta, CallbackInfo ci) {
+    private void combatant$hotbarSlotLockOverlay(GuiGraphicsExtractor ctx, CallbackInfo ci) {
         if (minecraft.player == null || !InventorySlotLocks.hasLockedPlayerSlot()) return;
         int left = ctx.guiWidth() / 2 - 90 + 2;
         int y = ctx.guiHeight() - 19;
@@ -232,12 +232,13 @@ public abstract class HudMixin {
     }
 
     @Inject(
-            method = "extractItemHotbar(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/DeltaTracker;)V",
+            method = "extractItemHotbar(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V",
             at = @At("HEAD"),
             cancellable = true
     )
-    private void combatant$customHotbar(GuiGraphicsExtractor ctx, DeltaTracker tickCounter, CallbackInfo ci) {
+    private void combatant$customHotbar(GuiGraphicsExtractor ctx, CallbackInfo ci) {
         if (RuntimeGate.isPanic()) return;
+        DeltaTracker tickCounter = ctx.deltaTracker();
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.player == null) return;
 
@@ -290,11 +291,12 @@ public abstract class HudMixin {
     }
 
     @Inject(
-            method = "extractItemHotbar(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/DeltaTracker;)V",
+            method = "extractItemHotbar(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V",
             at = @At("TAIL")
     )
-    private void combatant$customBarAfterVanillaHotbar(GuiGraphicsExtractor ctx, DeltaTracker tickCounter, CallbackInfo ci) {
+    private void combatant$customBarAfterVanillaHotbar(GuiGraphicsExtractor ctx, CallbackInfo ci) {
         if (RuntimeGate.isPanic()) return;
+        DeltaTracker tickCounter = ctx.deltaTracker();
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.player == null) return;
 
@@ -318,11 +320,11 @@ public abstract class HudMixin {
     }
 
     @Inject(
-            method = "extractSleepOverlay(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/DeltaTracker;)V",
+            method = "extractSleepOverlay(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V",
             at = @At("HEAD"),
             cancellable = true
     )
-    private void combatant$disableVanillaSleepOverlay(GuiGraphicsExtractor context, DeltaTracker tickCounter, CallbackInfo ci) {
+    private void combatant$disableVanillaSleepOverlay(GuiGraphicsExtractor context, CallbackInfo ci) {
         if (RuntimeGate.isPanic()) return;
         ci.cancel();
     }

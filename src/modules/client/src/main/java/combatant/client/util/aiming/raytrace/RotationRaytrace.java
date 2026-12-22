@@ -112,9 +112,9 @@ public enum RotationRaytrace {
     }
 
     private static Vec3 getNearestPoint(AABB box, Vec3 eyes) {
-        double x = Mth.clamp(eyes.x, box.minX, box.maxX);
-        double y = Mth.clamp(eyes.y, box.minY, box.maxY);
-        double z = Mth.clamp(eyes.z, box.minZ, box.maxZ);
+        double x = Math.clamp(eyes.x, box.minX, box.maxX);
+        double y = Math.clamp(eyes.y, box.minY, box.maxY);
+        double z = Math.clamp(eyes.z, box.minZ, box.maxZ);
         return new Vec3(x, y, z);
     }
 

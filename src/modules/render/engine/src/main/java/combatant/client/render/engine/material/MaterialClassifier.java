@@ -78,20 +78,20 @@ public final class MaterialClassifier {
     public static MaterialClassification classifyFluid(FluidState state) {
         if (state == null || state.isEmpty()) return MaterialClassification.UNKNOWN;
         Fluid fluid = state.getType();
-        if (fluid.is(TAG_WATER) || fluid.is(FluidTags.WATER)) {
+        if (fluid.builtInRegistryHolder().is(TAG_WATER) || fluid.builtInRegistryHolder().is(FluidTags.WATER)) {
             return new MaterialClassification(
                     MaterialDomain.WATER,
                     MaterialTrait.mask(MaterialTrait.FLUID, MaterialTrait.TRANSMISSIVE, MaterialTrait.REFRACTIVE),
                     MaterialSubmissionRoute.FORWARD_SPECIAL,
-                    fluid.is(TAG_WATER) ? MaterialResolutionSource.TAG : MaterialResolutionSource.VANILLA_FALLBACK
+                    fluid.builtInRegistryHolder().is(TAG_WATER) ? MaterialResolutionSource.TAG : MaterialResolutionSource.VANILLA_FALLBACK
             );
         }
-        if (fluid.is(TAG_LAVA) || fluid.is(FluidTags.LAVA)) {
+        if (fluid.builtInRegistryHolder().is(TAG_LAVA) || fluid.builtInRegistryHolder().is(FluidTags.LAVA)) {
             return new MaterialClassification(
                     MaterialDomain.LAVA,
                     MaterialTrait.mask(MaterialTrait.FLUID, MaterialTrait.EMISSIVE),
                     MaterialSubmissionRoute.FORWARD_SPECIAL,
-                    fluid.is(TAG_LAVA) ? MaterialResolutionSource.TAG : MaterialResolutionSource.VANILLA_FALLBACK
+                    fluid.builtInRegistryHolder().is(TAG_LAVA) ? MaterialResolutionSource.TAG : MaterialResolutionSource.VANILLA_FALLBACK
             );
         }
         return new MaterialClassification(

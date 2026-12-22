@@ -28,8 +28,7 @@ public final class HazardAvoidance {
     public static Kind classify(Level world, BlockPos pos, BlockState state) {
         if (state.is(Blocks.FIRE) || state.is(Blocks.SOUL_FIRE)) return Kind.FIRE;
         if (state.is(Blocks.LAVA) || !state.getFluidState().isEmpty()
-                && (state.getFluidState().getType() == net.minecraft.world.level.material.Fluids.LAVA
-                    || state.getFluidState().getType() == net.minecraft.world.level.material.Fluids.FLOWING_LAVA)) return Kind.LAVA;
+                && state.getFluidState().getType() == net.minecraft.world.level.material.Fluids.LAVA) return Kind.LAVA;
         if (state.is(Blocks.COBWEB)) return Kind.COBWEB;
         if (state.is(Blocks.CACTUS)) return Kind.CACTUS;
         if (state.is(Blocks.SWEET_BERRY_BUSH)) return Kind.BERRY_BUSH;

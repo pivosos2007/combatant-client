@@ -244,7 +244,7 @@ public final class ScaffoldFacePositionFactory {
         float yawDiff = Mth.wrapDegrees(endYaw - startYaw);
         float targetYawDiff = Mth.wrapDegrees(targetYaw - startYaw);
         double t = Math.abs(yawDiff) > 1.0E-4f ? targetYawDiff / yawDiff : 0.0;
-        t = Mth.clamp(t, 0.0, 1.0);
+        t = Math.clamp(t, 0.0, 1.0);
         return new Vec3(
                 lerp(segment.start.x, segment.end.x, t),
                 lerp(segment.start.y, segment.end.y, t),
@@ -476,7 +476,7 @@ public final class ScaffoldFacePositionFactory {
         }
 
         private Vec3 random(double randomNumber) {
-            double t = (Mth.clamp(randomNumber, -1.0, 1.0) + 1.0) * 0.5;
+            double t = (Math.clamp(randomNumber, -1.0, 1.0) + 1.0) * 0.5;
             double inv = 1.0 - t;
             return new Vec3(
                     minX * inv + maxX * t,

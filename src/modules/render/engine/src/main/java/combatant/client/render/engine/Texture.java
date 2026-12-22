@@ -18,13 +18,20 @@ import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.AddressMode;
 import com.mojang.renderpearl.api.textures.FilterMode;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import com.mojang.renderpearl.api.textures.GpuSampler;
+import com.mojang.renderpearl.api.textures.GpuTexture;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import net.minecraft.client.renderer.texture.TextureHandle;
 import org.jetbrains.annotations.NotNull;
 import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
 
-public class Texture extends AbstractTexture {
+public class Texture implements TextureHandle {
+    protected GpuTexture texture;
+    protected GpuTextureView textureView;
+    protected GpuSampler sampler;
+
     public Texture(int width, int height, GpuFormat format, FilterMode min, FilterMode mag) {
         this(width, height, format, min, mag, AddressMode.REPEAT, AddressMode.REPEAT);
     }
@@ -46,11 +53,11 @@ public class Texture extends AbstractTexture {
     }
 
     public int getWidth() {
-        return getTexture().getWidth(0);
+        return texture.getWidth(0);
     }
 
     public int getHeight() {
-        return getTexture().getHeight(0);
+        return texture.getHeight(0);
     }
 
     public void upload(byte[] bytes) {
@@ -75,9 +82,29 @@ public class Texture extends AbstractTexture {
         }
         MemoryUtil.memCopy(MemoryUtil.memAddress(buffer), image.getPointer(), buffer.remaining());
 
-        RenderSystem.getDevice().createCommandEncoder().writeToTexture(texture, image);
+        image.writeToGpuTexture(RenderSystem.getDevice().createCommandEncoder(), texture);
 
         image.close();
+    }
+
+    @Override
+    public GpuTextureView textureView() {
+        return textureView;
+    }
+
+    @Override
+    public GpuSampler sampler() {
+        return sampler;
+    }
+
+    public void close() {
+        GpuTextureView view = textureView;
+        GpuTexture image = texture;
+        textureView = null;
+        texture = null;
+        sampler = null;
+        if (view != null) view.close();
+        if (image != null) image.close();
     }
 
     /**

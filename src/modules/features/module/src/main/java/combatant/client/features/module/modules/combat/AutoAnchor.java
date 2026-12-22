@@ -686,9 +686,9 @@ public class AutoAnchor extends Module implements WorldRenderContributions.PostE
     }
 
     private float getSlideProgress(float tickDelta) {
-        float clampedTickDelta = Mth.clamp(tickDelta, 0.0f, 1.0f);
+        float clampedTickDelta = Math.clamp(tickDelta, 0.0f, 1.0f);
         float durationTicks = Math.max(1.0f, slideDelay.get() / 50.0f);
-        return Mth.clamp((renderTick - renderStartTick + clampedTickDelta) / durationTicks, 0.0f, 1.0f);
+        return Math.clamp((renderTick - renderStartTick + clampedTickDelta) / durationTicks, 0.0f, 1.0f);
     }
 
     private void renderFade(Renderer3D renderer) {

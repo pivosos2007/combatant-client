@@ -107,9 +107,9 @@ public class NoRender extends Module {
     }
 
     private static double combatant$squaredDistanceToBox(Vec3 point, AABB box) {
-        double nearestX = Mth.clamp(point.x, box.minX, box.maxX);
-        double nearestY = Mth.clamp(point.y, box.minY, box.maxY);
-        double nearestZ = Mth.clamp(point.z, box.minZ, box.maxZ);
+        double nearestX = Math.clamp(point.x, box.minX, box.maxX);
+        double nearestY = Math.clamp(point.y, box.minY, box.maxY);
+        double nearestZ = Math.clamp(point.z, box.minZ, box.maxZ);
         double dx = point.x - nearestX;
         double dy = point.y - nearestY;
         double dz = point.z - nearestZ;
@@ -257,13 +257,13 @@ public class NoRender extends Module {
         if (obstructionDistance >= VIEW_OBSTRUCTION_FADE_DISTANCE) {
             return 1.0f;
         }
-        float t = Mth.clamp((float) (obstructionDistance / VIEW_OBSTRUCTION_FADE_DISTANCE), 0.0f, 1.0f);
+        float t = Math.clamp((float) (obstructionDistance / VIEW_OBSTRUCTION_FADE_DISTANCE), 0.0f, 1.0f);
         t = t * t * (3.0f - 2.0f * t);
         return Mth.lerp(t, getViewObstructionMinAlpha(), 1.0f);
     }
 
     private float getViewObstructionMinAlpha() {
-        float strength = Mth.clamp(viewObstructionFadeStrength.get(), 0, 100) / 100.0f;
+        float strength = Math.clamp(viewObstructionFadeStrength.get(), 0, 100) / 100.0f;
         return Mth.lerp(strength, VIEW_OBSTRUCTION_MIN_ALPHA_WEAK, VIEW_OBSTRUCTION_MIN_ALPHA_STRONG);
     }
 }

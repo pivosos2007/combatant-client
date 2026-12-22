@@ -24,11 +24,8 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import combatant.client.util.block.BlockOutlineShapeResolver;
 import combatant.client.render.sky.SkyRenderPolicy;
-import combatant.client.mixins.accessors.GameRendererAccessor;
 import combatant.client.mixins.accessors.LevelExtractorAccessor;
 import combatant.client.mixins.accessors.LevelRendererAccessor;
-import com.mojang.blaze3d.pipeline.RenderTarget;
-import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.SkyRenderer;
 import org.spongepowered.asm.mixin.Final;
@@ -61,12 +58,8 @@ public abstract class LevelExtractorMixin {
             shouldResetSkyRenderer = false;
         }
         if (!SkyRenderPolicy.shouldProvideSkyRenderer(current != null)) return;
-        GameRenderer gameRenderer = renderer.combatant$getGameRenderer();
-        if (gameRenderer == null) return;
-        RenderTarget target = ((GameRendererAccessor) gameRenderer).combatant$getMainRenderTargetRaw();
-        if (target == null) return;
         renderer.combatant$setSkyRendering(new SkyRenderer(
-                renderer.combatant$getTextureManager(), renderer.combatant$getAtlasManager(), target));
+                renderer.combatant$getTextureManager(), renderer.combatant$getAtlasManager()));
     }
 
     @WrapOperation(

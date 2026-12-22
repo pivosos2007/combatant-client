@@ -261,9 +261,14 @@ public final class PlayerModels {
 
     private static Identifier upload(List<PlayerModelTexture.Level> levels, PlayerModelTexture.Quality quality) {
         Identifier id = Identifier.fromNamespaceAndPath("combatant", "player_models/body_" + UUID.randomUUID());
-        var texture = new PlayerModelTexture(id.toString(), levels, quality);
-        try { Minecraft.getInstance().getTextureManager().register(id, texture); }
-        catch (RuntimeException failure) { texture.close(); throw failure; }
+        var textures = Minecraft.getInstance().getTextureManager();
+        try {
+            textures.registerProvider(id, new PlayerModelTextureProvider(id.toString(), levels, quality));
+            textures.getTexture(id);
+        } catch (RuntimeException failure) {
+            textures.release(id);
+            throw failure;
+        }
         return id;
     }
 

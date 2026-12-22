@@ -85,7 +85,7 @@ public final class PointTracker {
         double ny = Math.abs(point.y - center.y) / halfY;
         double nz = Math.abs(point.z - center.z) / halfZ;
         double edgeFactor = Math.max(Math.max(nx, nz), ny * 0.65);
-        double centerPenalty = (1.0 - Mth.clamp(edgeFactor, 0.0, 1.0))
+        double centerPenalty = (1.0 - Math.clamp(edgeFactor, 0.0, 1.0))
                 * (movementStrength > 0.035 ? 6.0 : 4.0);
 
         double rayDistance = distanceToRay(eyes, aimDir, point);
@@ -146,9 +146,9 @@ public final class PointTracker {
         double halfZ = Math.max(1.0E-4, box.getZsize() * 0.5);
         double dirX = movement.x / movementStrength;
         double dirZ = movement.z / movementStrength;
-        double offX = Mth.clamp((point.x - center.x) / halfX, -1.0, 1.0);
-        double offZ = Mth.clamp((point.z - center.z) / halfZ, -1.0, 1.0);
-        double lead = Mth.clamp(offX * dirX + offZ * dirZ, -1.0, 1.0);
+        double offX = Math.clamp((point.x - center.x) / halfX, -1.0, 1.0);
+        double offZ = Math.clamp((point.z - center.z) / halfZ, -1.0, 1.0);
+        double lead = Math.clamp(offX * dirX + offZ * dirZ, -1.0, 1.0);
         double sideStrength = Math.min(1.0, Math.hypot(offX, offZ));
 
         return Math.max(0.0, lead) * 4.0 + sideStrength * 1.4;
@@ -219,9 +219,9 @@ public final class PointTracker {
 
     private static Vec3 clampToBox(Vec3 point, AABB box) {
         return new Vec3(
-                Mth.clamp(point.x, box.minX, box.maxX),
-                Mth.clamp(point.y, box.minY, box.maxY),
-                Mth.clamp(point.z, box.minZ, box.maxZ)
+                Math.clamp(point.x, box.minX, box.maxX),
+                Math.clamp(point.y, box.minY, box.maxY),
+                Math.clamp(point.z, box.minZ, box.maxZ)
         );
     }
 
@@ -241,9 +241,9 @@ public final class PointTracker {
 
     private static Vec3 getNearestPoint(AABB box, Vec3 eyes) {
         return new Vec3(
-                Mth.clamp(eyes.x, box.minX, box.maxX),
-                Mth.clamp(eyes.y, box.minY, box.maxY),
-                Mth.clamp(eyes.z, box.minZ, box.maxZ)
+                Math.clamp(eyes.x, box.minX, box.maxX),
+                Math.clamp(eyes.y, box.minY, box.maxY),
+                Math.clamp(eyes.z, box.minZ, box.maxZ)
         );
     }
 
@@ -336,8 +336,8 @@ public final class PointTracker {
      */
     public void setTrackingBehavior(double pointRetention, double motionInstabilityScale,
                                     boolean requireValidCandidate) {
-        this.pointRetention = Mth.clamp(pointRetention, 0.0, 1.0);
-        this.motionInstabilityScale = Mth.clamp(motionInstabilityScale, 0.0, 1.0);
+        this.pointRetention = Math.clamp(pointRetention, 0.0, 1.0);
+        this.motionInstabilityScale = Math.clamp(motionInstabilityScale, 0.0, 1.0);
         this.requireValidCandidate = requireValidCandidate;
     }
 
@@ -596,7 +596,7 @@ public final class PointTracker {
             return point;
         }
         double angleChange = lastAimDirection != null
-                ? Math.toDegrees(Math.acos(Mth.clamp(lastAimDirection.dot(aimDirection), -1.0, 1.0)))
+                ? Math.toDegrees(Math.acos(Math.clamp(lastAimDirection.dot(aimDirection), -1.0, 1.0)))
                 : 0.0;
         double playerMove = lastEyes != null ? eyes.distanceTo(lastEyes) : 0.0;
         Vec3 entityVelocity = entity != null ? entity.getDeltaMovement() : Vec3.ZERO;
@@ -605,7 +605,7 @@ public final class PointTracker {
         lastEyes = eyes;
         lastAimDirection = aimDirection;
 
-        double intensity = Mth.clamp(angleChange / 14.0 + playerMove / 0.14 + entityMove / 0.11, 0.0, 1.0);
+        double intensity = Math.clamp(angleChange / 14.0 + playerMove / 0.14 + entityMove / 0.11, 0.0, 1.0);
         if (intensity < 0.12) {
             instabilityOffset = instabilityOffset.scale(0.72);
             targetInstabilityOffset = targetInstabilityOffset.scale(0.72);

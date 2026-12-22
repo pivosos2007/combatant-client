@@ -268,7 +268,7 @@ final class VisorChatMessagePainter {
 
     private static int mulAlpha(int argb, float factor) {
         int alpha = (int) ((argb >>> 24) * factor);
-        return (argb & 0xFFFFFF) | (Mth.clamp(alpha, 0, 255) << 24);
+        return (argb & 0xFFFFFF) | (Math.clamp(alpha, 0, 255) << 24);
     }
 
     private static void applyColor(int argb) {

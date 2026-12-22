@@ -8,7 +8,6 @@ package combatant.client.util.player.inventory;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ContainerInput;
@@ -125,7 +124,7 @@ public final class InventorySlotLocks {
 
     /** Render only for an identified slot, never by comparing ItemStack identities. */
     public static void renderLockOverlay(GuiGraphicsExtractor graphics, int x, int y) {
-        graphics.fill(RenderPipelines.GUI, x, y, x + 16, y + 16, 0x714D2BB1);
-        graphics.fill(RenderPipelines.GUI, x, y, x + 16, y + 1, 0xCABB8CFF);
+        graphics.fill(x, y, x + 16, y + 16, 0x714D2BB1);
+        graphics.fill(x, y, x + 16, y + 1, 0xCABB8CFF);
     }
 }

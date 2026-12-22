@@ -436,60 +436,60 @@ public final class HudRenderContributions {
     public static void install() {
         HudElementRegistry.addFirst(
                 Identifier.fromNamespaceAndPath("combatant", "hud_first"),
-                (ctx, tc) -> renderAtAnchor(HudAnchor.FIRST, ctx, tc)
+                ctx -> renderAtAnchor(HudAnchor.FIRST, ctx, ctx.deltaTracker())
         );
 
         HudElementRegistry.addLast(
                 Identifier.fromNamespaceAndPath("combatant", "hud_last"),
-                (ctx, tc) -> renderAtAnchor(HudAnchor.LAST, ctx, tc)
+                ctx -> renderAtAnchor(HudAnchor.LAST, ctx, ctx.deltaTracker())
         );
 
         HudElementRegistry.attachElementBefore(
                 VanillaHudElements.MISC_OVERLAYS,
                 Identifier.fromNamespaceAndPath("combatant", "hud_before_misc"),
-                (ctx, tc) -> renderAtAnchor(HudAnchor.BEFORE_MISC_OVERLAYS, ctx, tc)
+                ctx -> renderAtAnchor(HudAnchor.BEFORE_MISC_OVERLAYS, ctx, ctx.deltaTracker())
         );
 
         HudElementRegistry.attachElementAfter(
                 VanillaHudElements.MISC_OVERLAYS,
                 Identifier.fromNamespaceAndPath("combatant", "hud_after_misc"),
-                (ctx, tc) -> renderAtAnchor(HudAnchor.AFTER_MISC_OVERLAYS, ctx, tc)
+                ctx -> renderAtAnchor(HudAnchor.AFTER_MISC_OVERLAYS, ctx, ctx.deltaTracker())
         );
 
         HudElementRegistry.attachElementBefore(
                 VanillaHudElements.HOTBAR,
                 Identifier.fromNamespaceAndPath("combatant", "hud_before_hotbar"),
-                (ctx, tc) -> renderAtAnchor(HudAnchor.BEFORE_HOTBAR, ctx, tc)
+                ctx -> renderAtAnchor(HudAnchor.BEFORE_HOTBAR, ctx, ctx.deltaTracker())
         );
 
         HudElementRegistry.attachElementAfter(
                 VanillaHudElements.SLEEP,
                 Identifier.fromNamespaceAndPath("combatant", "hud_after_boss"),
-                (ctx, tc) -> renderAtAnchor(HudAnchor.AFTER_BOSS_BAR, ctx, tc)
+                ctx -> renderAtAnchor(HudAnchor.AFTER_BOSS_BAR, ctx, ctx.deltaTracker())
         );
 
         HudElementRegistry.attachElementBefore(
                 VanillaHudElements.DEMO_TIMER,
                 Identifier.fromNamespaceAndPath("combatant", "hud_before_demo"),
-                (ctx, tc) -> renderAtAnchor(HudAnchor.BEFORE_DEMO_TIMER, ctx, tc)
+                ctx -> renderAtAnchor(HudAnchor.BEFORE_DEMO_TIMER, ctx, ctx.deltaTracker())
         );
 
         HudElementRegistry.attachElementBefore(
                 VanillaHudElements.CHAT,
                 Identifier.fromNamespaceAndPath("combatant", "hud_before_chat"),
-                (ctx, tc) -> renderAtAnchor(HudAnchor.BEFORE_CHAT, ctx, tc)
+                ctx -> renderAtAnchor(HudAnchor.BEFORE_CHAT, ctx, ctx.deltaTracker())
         );
 
         HudElementRegistry.attachElementAfter(
                 VanillaHudElements.SUBTITLES,
                 Identifier.fromNamespaceAndPath("combatant", "hud_after_subtitles"),
-                (ctx, tc) -> renderAtAnchor(HudAnchor.AFTER_SUBTITLES, ctx, tc)
+                ctx -> renderAtAnchor(HudAnchor.AFTER_SUBTITLES, ctx, ctx.deltaTracker())
         );
 
         HudElementRegistry.attachElementAfter(
                 VanillaHudElements.HOTBAR,
                 Identifier.fromNamespaceAndPath("combatant", "hud_after_hotbar"),
-                (ctx, tc) -> renderHudAfterHotbar(ctx, tc)
+                ctx -> renderHudAfterHotbar(ctx, ctx.deltaTracker())
         );
     }
 

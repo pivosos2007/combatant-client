@@ -184,7 +184,7 @@ public final class LevitCtrl extends Module {
         if (effect == null) return vanilla;
         double naturalLimit = 0.05 * (effect.getAmplifier() + 1);
         double lower = Math.max(0.0, Math.min(naturalLimit * 0.25, vanilla.y));
-        double y = Mth.clamp(vanilla.y + adjustment, lower, naturalLimit * 1.05);
+        double y = Math.clamp(vanilla.y + adjustment, lower, naturalLimit * 1.05);
         return new Vec3(vanilla.x, y, vanilla.z);
     }
 

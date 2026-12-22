@@ -7,7 +7,7 @@
 
 package combatant.client.render.engine.rhi.backend;
 
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import combatant.client.render.engine.rhi.RhiDrawSupport;
 import combatant.client.render.engine.rhi.pipeline.PipelineMetadata;
 import org.jetbrains.annotations.Nullable;

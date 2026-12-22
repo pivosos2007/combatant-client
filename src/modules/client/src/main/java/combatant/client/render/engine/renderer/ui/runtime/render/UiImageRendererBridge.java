@@ -246,12 +246,12 @@ public final class UiImageRendererBridge {
             var mc = Minecraft.getInstance();
             if (mc != null) {
                 var texture = mc.getTextureManager().getTexture(id);
-                if (texture != null && texture.getTextureView() != null) {
+                if (texture != null && texture.textureView() != null) {
                     context.commands().submit(UiRoundedTextureComponent.roundedTexRect(
                             bounds.x(), bounds.y(), bounds.width(), bounds.height(),
                             context.renderLength(style.radius()), 0.0f,
                             0.0, 0.0, 1.0, 1.0, tint,
-                            texture.getTextureView(),
+                            texture.textureView(),
                             RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR)));
                     return;
                 }

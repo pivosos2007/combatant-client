@@ -6,7 +6,7 @@
  */
 package combatant.client.render.engine.renderer.ui;
 
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.render.engine.rhi.RhiDrawCommand;
 import combatant.client.render.engine.rhi.scissor.GlobalScissorState;
@@ -42,7 +42,7 @@ record UiDirectTarget(GpuTextureView primary, @Nullable GpuTextureView replay,
             throw new IllegalArgumentException("Isolated glyphs require screen placement and stable scissor");
         UiSurfaceCompositor.requireSourceOver(batch.pipeline);
         var atlas = TextRenderSystem.resolvedGlyphTexture(batch.font);
-        if (atlas != null) UiSurfaceCompositor.requireIndependentSample(atlas.getTextureView());
+        if (atlas != null) UiSurfaceCompositor.requireIndependentSample(atlas.textureView());
     }
 
     void requireOrdinary(List<RhiDrawCommand> draws, int from) {

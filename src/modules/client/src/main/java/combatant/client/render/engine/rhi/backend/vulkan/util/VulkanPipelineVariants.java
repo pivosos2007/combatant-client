@@ -6,9 +6,10 @@
  */
 package combatant.client.render.engine.rhi.backend.vulkan.util;
 
+import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
 import com.mojang.renderpearl.api.pipeline.ShaderType;
+import com.mojang.renderpearl.api.pipeline.SpvModule;
 import com.mojang.renderpearl.backend.api.BackendRenderPipeline;
-import com.mojang.renderpearl.backend.api.SpvModule;
 import com.mojang.renderpearl.backend.vulkan.VulkanRenderPipeline;
 import combatant.client.util.logging.DebugLog;
 
@@ -45,14 +46,14 @@ public final class VulkanPipelineVariants {
      * backend bridge is inactive are snapshotted too: a later multisampled pass still needs their
      * CreateInfo, and the snapshot is released with the owning pipeline.
      */
-    public static synchronized void registerBase(VulkanRenderPipeline base, BackendRenderPipeline.CreateInfo info) {
+    public static synchronized void registerBase(VulkanRenderPipeline base, CompiledRenderPipeline.CreateInfo info) {
         if (base == null || info == null || compilingVariant()) return;
         List<SavedShader> shaders = new ArrayList<>(info.shaders().size());
-        for (BackendRenderPipeline.CreateInfo.Shader shader : info.shaders()) {
-            ByteBuffer bytes = shader.module().spv().duplicate();
+        for (SpvModule shader : info.shaders()) {
+            ByteBuffer bytes = shader.spv().duplicate();
             byte[] copy = new byte[bytes.remaining()];
             bytes.get(copy);
-            shaders.add(new SavedShader(shader.name(), shader.entryPoint(), shader.module().type(), copy));
+            shaders.add(new SavedShader(shader.name(), shader.entryPoint(), shader.type(), copy));
         }
         ENTRIES.put(base, new Entry(info, List.copyOf(shaders)));
     }
@@ -81,13 +82,14 @@ public final class VulkanPipelineVariants {
         // Vulkan requires rasterizationSamples and attachment count/formats to be compatible.
         VARIANT_COMPILATION.set(true);
         try {
-            List<BackendRenderPipeline.CreateInfo.Shader> shaders = new ArrayList<>(entry.shaders.size());
+            List<SpvModule> shaders = new ArrayList<>(entry.shaders.size());
             for (SavedShader saved : entry.shaders) shaders.add(saved.restore());
-            BackendRenderPipeline.CreateInfo source = entry.createInfo;
-            BackendRenderPipeline.CreateInfo variantInfo = new BackendRenderPipeline.CreateInfo(
+            CompiledRenderPipeline.CreateInfo source = entry.createInfo;
+            CompiledRenderPipeline.CreateInfo variantInfo = new CompiledRenderPipeline.CreateInfo(
                     source.name(), shaders, source.vertexBuffers(), source.attribBindings(),
                     source.uniforms(), source.pushConstantsSize(), source.depthStencilState(),
-                    source.polygonMode(), source.cull(), source.colorTargetStates(), source.primitiveTopology());
+                    source.polygonMode(), source.cull(), source.colorTargetStates(), source.primitiveTopology(),
+                    source.subpass());
             VulkanRenderPipeline variant = VulkanRenderPipeline.compile(base.device(), variantInfo);
             entry.variants.put(samples, variant);
             return variant;
@@ -110,26 +112,27 @@ public final class VulkanPipelineVariants {
     }
 
     private record SavedShader(String name, String entryPoint, ShaderType type, byte[] binary) {
-        BackendRenderPipeline.CreateInfo.Shader restore() {
+        SpvModule restore() {
             ByteBuffer copy = ByteBuffer.allocateDirect(binary.length).order(ByteOrder.nativeOrder());
             copy.put(binary).flip();
-            SpvModule module = new SpvModule() {
+            return new SpvModule() {
                 @Override public void close() { }
+                @Override public String name() { return name; }
                 @Override public ByteBuffer spv() { return copy.duplicate(); }
                 @Override public ShaderType type() { return type; }
+                @Override public String entryPoint() { return entryPoint; }
                 @Override public Reflection reflect() { throw new UnsupportedOperationException("Vulkan variants use already-reflected shader interfaces"); }
                 @Override public Reflection getReflectionInfoIfAvailable() { return null; }
             };
-            return new BackendRenderPipeline.CreateInfo.Shader(name, entryPoint, module);
         }
     }
 
     private static final class Entry {
-        final BackendRenderPipeline.CreateInfo createInfo;
+        final CompiledRenderPipeline.CreateInfo createInfo;
         final List<SavedShader> shaders;
         final Map<Integer, VulkanRenderPipeline> variants = new HashMap<>();
 
-        Entry(BackendRenderPipeline.CreateInfo createInfo, List<SavedShader> shaders) {
+        Entry(CompiledRenderPipeline.CreateInfo createInfo, List<SavedShader> shaders) {
             this.createInfo = createInfo;
             this.shaders = shaders;
         }

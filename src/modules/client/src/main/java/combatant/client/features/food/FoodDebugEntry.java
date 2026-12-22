@@ -10,9 +10,12 @@
 package combatant.client.features.food;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.core.registries.ClientRegistries;
+import net.minecraft.client.gui.components.debug.DebugGroup;
 import net.minecraft.client.gui.components.debug.DebugScreenDisplayer;
 import net.minecraft.client.gui.components.debug.DebugScreenEntry;
 import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.food.FoodData;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -24,7 +27,8 @@ import java.util.Locale;
 
 public final class FoodDebugEntry implements DebugScreenEntry {
     public static final Identifier ID = Identifier.fromNamespaceAndPath("combatant", "food_stats");
-    public static final Identifier SECTION_ID = Identifier.fromNamespaceAndPath("combatant", "food_debug");
+    public static final ResourceKey<DebugScreenEntry> KEY = ResourceKey.create(ClientRegistries.DEBUG_SCREEN_ENTRY, ID);
+    private static final DebugGroup GROUP = DebugGroup.Builder.titleless().build();
     private static final DecimalFormat SATURATION_FORMAT =
             new DecimalFormat("#.##", DecimalFormatSymbols.getInstance(Locale.ROOT));
     private static final DecimalFormat EXHAUSTION_VALUE_FORMAT =
@@ -48,6 +52,6 @@ public final class FoodDebugEntry implements DebugScreenEntry {
         FoodData stats = mc.player.getFoodData();
         if (stats == null) return;
         float exhaustion = FoodExhaustion.get(mc.player);
-        lines.addToGroup(SECTION_ID, formatLine(stats.getFoodLevel(), stats.getSaturationLevel(), exhaustion));
+        lines.addToGroup(GROUP, formatLine(stats.getFoodLevel(), stats.getSaturationLevel(), exhaustion));
     }
 }

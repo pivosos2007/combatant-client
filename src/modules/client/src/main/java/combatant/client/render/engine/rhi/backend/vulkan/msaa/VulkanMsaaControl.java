@@ -8,11 +8,12 @@
 package combatant.client.render.engine.rhi.backend.vulkan.msaa;
 
 import com.mojang.renderpearl.api.GpuFormat;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
+import com.mojang.renderpearl.api.pipeline.RenderPassLayout;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.mixininterface.IMsaaTexture;
@@ -108,11 +109,14 @@ public final class VulkanMsaaControl implements MsaaControl {
             VulkanMsaaResolveBridge.beginTransientColorSnapshot(
                     src.getColorTextureView(), dst.getColorTextureView()
             );
-            RenderPassDescriptor.Builder descriptor = RenderPassDescriptor.builder(() -> "Combatant transient MSAA color resolve")
-                    .withColorAttachment(src.getColorTextureView())
-                    .withRenderArea(new RenderPass.RenderArea(0, 0, src.width, src.height));
-            try (RenderPass ignored = RenderSystem.getDevice().createCommandEncoder().createRenderPass(descriptor.build())) {
-                // Dynamic-rendering resolve; source storeOp is DONT_CARE.
+            String label = "Combatant transient MSAA color resolve";
+            GpuTextureView srcView = src.getColorTextureView();
+            RenderPassDescriptor.Builder descriptor = RenderPassDescriptor.builder(() -> label,
+                    RenderPassLayout.simple(label, srcView.texture().getFormat()));
+            descriptor.withAttachment(srcView);
+            try (RenderPass ignored = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
+                    descriptor.build(new RenderPass.RenderArea(srcView)))) {
+                // Ending an otherwise empty render-pass scope performs the color resolve.
             }
             boolean resolved = VulkanMsaaResolveBridge.completeColorSnapshot(
                     src.getColorTextureView(), dst.getColorTextureView()
@@ -150,11 +154,13 @@ public final class VulkanMsaaControl implements MsaaControl {
 
         try {
             VulkanMsaaResolveBridge.beginDepthSnapshot(src, dst);
-            RenderPassDescriptor.Builder descriptor = RenderPassDescriptor.builder(() -> "Combatant MSAA depth snapshot resolve")
-                    .withDepthAttachment(src)
-                    .withRenderArea(new RenderPass.RenderArea(0, 0, src.getWidth(0), src.getHeight(0)));
-            try (RenderPass ignored = RenderSystem.getDevice().createCommandEncoder().createRenderPass(descriptor.build())) {
-                // Ending an otherwise empty dynamic-rendering scope performs the depth resolve.
+            String label = "Combatant MSAA depth snapshot resolve";
+            RenderPassDescriptor.Builder descriptor = RenderPassDescriptor.builder(() -> label,
+                    RenderPassLayout.simple(label, src.texture().getFormat()));
+            descriptor.withAttachment(src);
+            try (RenderPass ignored = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
+                    descriptor.build(new RenderPass.RenderArea(src)))) {
+                // Ending an otherwise empty render-pass scope performs the depth resolve.
             }
             return VulkanMsaaResolveBridge.completeDepthSnapshot(src, dst);
         } catch (Throwable t) {
@@ -174,11 +180,13 @@ public final class VulkanMsaaControl implements MsaaControl {
         if (!validSnapshotPair(src, dst)) return false;
         try {
             VulkanMsaaResolveBridge.beginColorSnapshot(src, dst);
-            RenderPassDescriptor.Builder descriptor = RenderPassDescriptor.builder(() -> "Combatant MSAA color snapshot resolve")
-                    .withColorAttachment(src)
-                    .withRenderArea(new RenderPass.RenderArea(0, 0, src.getWidth(0), src.getHeight(0)));
-            try (RenderPass ignored = RenderSystem.getDevice().createCommandEncoder().createRenderPass(descriptor.build())) {
-                // Ending an otherwise empty dynamic-rendering scope performs the color resolve.
+            String label = "Combatant MSAA color snapshot resolve";
+            RenderPassDescriptor.Builder descriptor = RenderPassDescriptor.builder(() -> label,
+                    RenderPassLayout.simple(label, src.texture().getFormat()));
+            descriptor.withAttachment(src);
+            try (RenderPass ignored = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
+                    descriptor.build(new RenderPass.RenderArea(src)))) {
+                // Ending an otherwise empty render-pass scope performs the color resolve.
             }
             return VulkanMsaaResolveBridge.completeColorSnapshot(src, dst);
         } catch (Throwable t) {

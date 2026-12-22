@@ -403,8 +403,8 @@ public enum SvgMeshBackend {
                 traceOnce("svg-texture-draw:" + doc.cacheKey + ':' + texture.widthPx + 'x' + texture.heightPx + ':' + texture.scale,
                         "[Combatant][SVG] GPU texture path active: doc=%s tex=%dx%d logical=%.2fx%.2f scale=%d",
                         doc.cacheKey, texture.widthPx, texture.heightPx, Math.abs(width), Math.abs(height), texture.scale);
-                context.submit(UiTexturedQuadComponent.quad(texture.texture.getTextureView(),
-                        texture.texture.getSampler(), x, y, width, height, textureTint(options)));
+                context.submit(UiTexturedQuadComponent.quad(texture.texture.textureView(),
+                        texture.texture.sampler(), x, y, width, height, textureTint(options)));
                 return;
             }
 

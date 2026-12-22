@@ -10,6 +10,7 @@ package combatant.client.mixins;
 import com.mojang.renderpearl.api.device.DeviceInfo;
 import com.mojang.renderpearl.backend.opengl.DirectStateAccess;
 import com.mojang.renderpearl.backend.opengl.FrameBufferCache;
+import com.mojang.renderpearl.backend.opengl.GlStateManager;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import org.lwjgl.opengl.GLCapabilities;
@@ -39,6 +40,10 @@ public abstract class GlDeviceMixin implements IGlBackendInfo {
     @Override
     @Invoker("frameBufferCache")
     public abstract FrameBufferCache combatant$frameBufferCache();
+
+    @Override
+    @Invoker("stateManager")
+    public abstract GlStateManager combatant$stateManager();
 
     @Override
     public boolean combatant$nativeDirectStateAccess() {
@@ -149,7 +154,7 @@ public abstract class GlDeviceMixin implements IGlBackendInfo {
     // Wrap both allocation sites (2D and cubemap) before the native allocation, preserving
     // texture identity, format, binding state, level count and Mojang's error handling.
     @WrapOperation(method = "createTexture(Ljava/lang/String;ILcom/mojang/renderpearl/api/GpuFormat;IIII)Lcom/mojang/renderpearl/api/textures/GpuTexture;",
-            at = @At(value = "INVOKE", target = "Lcom/mojang/renderpearl/backend/opengl/GlStateManager;_texImage2D(IIIIIIIILjava/nio/ByteBuffer;)V"),
+            at = @At(value = "INVOKE", target = "Lorg/lwjgl/opengl/GL33C;glTexImage2D(IIIIIIIILjava/nio/ByteBuffer;)V"),
             require = 2, allow = 2)
     private void combatant$fixRectangularMipAllocation(int target, int level, int internalFormat,
                                                         int width, int height, int border, int format,

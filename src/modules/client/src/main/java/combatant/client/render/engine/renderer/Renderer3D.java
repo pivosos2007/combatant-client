@@ -9,12 +9,12 @@ package combatant.client.render.engine.renderer;
 
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.pipeline.RenderTarget;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureHandle;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.AABB;
@@ -113,10 +113,10 @@ public final class Renderer3D {
     }
 
     public MeshBuilder batchTextured(RenderPipeline pipeline,
-                                     AbstractTexture texture,
+                                     TextureHandle texture,
                                      DepthMode depthMode) {
         if (texture == null) return null;
-        return batchTextured(pipeline, texture.getTextureView(), texture.getSampler(), depthMode);
+        return batchTextured(pipeline, texture.textureView(), texture.sampler(), depthMode);
     }
 
     // Convenience API
@@ -522,10 +522,10 @@ public final class Renderer3D {
         private void apply(RhiDrawCommand.Builder builder, Minecraft mc) {
             if (textureId != null) {
                 if (mc == null) return;
-                AbstractTexture texture = mc.getTextureManager().getTexture(textureId);
+                TextureHandle texture = mc.getTextureManager().getTexture(textureId);
                 if (texture == null) return;
-                GpuTextureView textureView = texture.getTextureView();
-                GpuSampler textureSampler = texture.getSampler();
+                GpuTextureView textureView = texture.textureView();
+                GpuSampler textureSampler = texture.sampler();
                 if (textureView == null || textureSampler == null) return;
                 builder.sampler(name, textureView, textureSampler);
                 return;

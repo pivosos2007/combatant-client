@@ -94,15 +94,15 @@ final class SchematicUi {
     }
 
     static int withAlpha(int argb, int alpha) {
-        return (argb & 0x00FFFFFF) | (Mth.clamp(alpha, 0, 255) << 24);
+        return (argb & 0x00FFFFFF) | (Math.clamp(alpha, 0, 255) << 24);
     }
 
     static int scaleAlpha(int argb, float factor) {
-        return withAlpha(argb, Math.round(((argb >>> 24) & 0xFF) * Mth.clamp(factor, 0f, 1f)));
+        return withAlpha(argb, Math.round(((argb >>> 24) & 0xFF) * Math.clamp(factor, 0f, 1f)));
     }
 
     static int mix(int a, int b, float t) {
-        return HudRenderUtil.mixColor(a, b, Mth.clamp(t, 0f, 1f));
+        return HudRenderUtil.mixColor(a, b, Math.clamp(t, 0f, 1f));
     }
 
     void text(String text, float x, float y, float size, int argb, boolean strong) {

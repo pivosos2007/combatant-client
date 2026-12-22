@@ -13,7 +13,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipPositioner;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -132,7 +131,7 @@ public abstract class GuiGraphicsMixin implements IGuiGraphics {
     }
 
     @Inject(
-            method = "setTooltipForNextFrameInternal(Lnet/minecraft/client/gui/Font;Ljava/util/List;IILnet/minecraft/client/gui/screens/inventory/tooltip/ClientTooltipPositioner;Lnet/minecraft/resources/Identifier;ZZ)V",
+            method = "setTooltipForNextFrameInternal(Lnet/minecraft/client/gui/Font;Ljava/util/List;IILnet/minecraft/client/gui/screens/inventory/tooltip/ClientTooltipPositioner;Lnet/minecraft/resources/Identifier;Z)V",
             at = @At("HEAD"),
             cancellable = true
     )
@@ -142,7 +141,6 @@ public abstract class GuiGraphicsMixin implements IGuiGraphics {
                                                   ClientTooltipPositioner positioner,
                                                   net.minecraft.resources.Identifier style,
                                                   boolean replaceExisting,
-                                                  boolean vanillaTooltipPositionFlag,
                                                   CallbackInfo ci) {
         ItemStack stack = combatant$tooltipStackContext;
         if (stack == null || stack.isEmpty()) {
@@ -175,7 +173,7 @@ public abstract class GuiGraphicsMixin implements IGuiGraphics {
             if (secondsLeft == null || secondsLeft <= 0f) return;
             Float maxSeconds = PvpState.getMaxSeconds();
             float total = (maxSeconds == null || maxSeconds <= 0f) ? secondsLeft : maxSeconds;
-            float progress = Mth.clamp(secondsLeft / total, 0f, 1f);
+            float progress = Math.clamp(secondsLeft / total, 0f, 1f);
 
             Minecraft mc = Minecraft.getInstance();
             GuiGraphicsExtractor ctx = (GuiGraphicsExtractor) (Object) this;
@@ -189,7 +187,7 @@ public abstract class GuiGraphicsMixin implements IGuiGraphics {
             int bottom = top + Mth.ceil(16.0F * progress);
 
             int color = 0x80FF5656;
-            ctx.fill(RenderPipelines.GUI, x, top, x + 16, bottom, color);
+            ctx.fill(net.minecraft.client.gui.GuiPipeline.DEFAULT, x, top, x + 16, bottom, color);
 
             CooldownRender.renderTime(
                     ctx, progress, x, y, displaySeconds
@@ -225,7 +223,7 @@ public abstract class GuiGraphicsMixin implements IGuiGraphics {
                 ? (CooldownsState.MANAGER.isInPvp() ? 0x80FFA500 : 0x8000A0FF)
                 : 0x706D9DFF;
 
-        ctx.fill(RenderPipelines.GUI, x, top, x + 16, bottom, color);
+        ctx.fill(net.minecraft.client.gui.GuiPipeline.DEFAULT, x, top, x + 16, bottom, color);
 
         if (snapshot.cooling()) {
             CooldownRender.renderTime(ctx, progress, x, y, displaySeconds);

@@ -9,7 +9,7 @@ package combatant.client.features.module.modules.visuals.lootview;
 
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import combatant.client.render.engine.hdr.HdrPipelineVariants;
 import combatant.client.render.engine.pipeline.BlendFunctions;
 import combatant.client.render.engine.pipeline.CombatantRenderPipelines;

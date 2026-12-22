@@ -89,9 +89,9 @@ final class VisorChatMessageActions {
                 candidate = resolveCachedItem(item.stack());
             } else if (node instanceof TextNode text) {
                 final ItemStack[] fromText = {ItemStack.EMPTY};
-                text.component().visit((style, value) -> {
+                text.component().visitWithoutResult((style, value) -> {
                     if (fromText[0].isEmpty()) fromText[0] = resolveItemFromStyle(style);
-                    return Optional.empty();
+                    return java.util.Optional.empty();
                 }, Style.EMPTY);
                 candidate = fromText[0];
             }
@@ -257,9 +257,9 @@ final class VisorChatMessageActions {
         if (message == null || out == null) return;
         for (var node : message.nodes()) {
             if (!(node instanceof TextNode text)) continue;
-            text.component().visit((style, value) -> {
+            text.component().visitWithoutResult((style, value) -> {
                 addContextClickEvent(out, style == null ? null : style.getClickEvent());
-                return Optional.empty();
+                return java.util.Optional.empty();
             }, Style.EMPTY);
         }
     }
@@ -284,7 +284,7 @@ final class VisorChatMessageActions {
         boolean[] ambiguous = {false};
         for (var node : message.nodes()) {
             if (!(node instanceof TextNode text)) continue;
-            text.component().visit((style, value) -> {
+            text.component().visitWithoutResult((style, value) -> {
                 String uuid = entityUuidFromStyle(style);
                 if (uuid != null) {
                     if (found[0] == null) {
@@ -293,7 +293,7 @@ final class VisorChatMessageActions {
                         ambiguous[0] = true;
                     }
                 }
-                return Optional.empty();
+                return java.util.Optional.empty();
             }, Style.EMPTY);
             if (ambiguous[0]) return null;
         }

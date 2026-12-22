@@ -9,12 +9,14 @@ package combatant.client.render.engine.rhi.backend.gl;
 
 import com.mojang.renderpearl.api.pipeline.IndexType;
 import com.mojang.renderpearl.backend.opengl.FrameBufferAttachment;
-import com.mojang.renderpearl.backend.opengl.GlBuffer;
 import com.mojang.renderpearl.backend.opengl.GlStateManager;
-import com.mojang.renderpearl.backend.opengl.GlSampler;
 import com.mojang.renderpearl.backend.opengl.GlConst;
 import com.mojang.renderpearl.backend.opengl.GlTextureView;
+import com.mojang.renderpearl.api.textures.GpuSampler;
+import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import combatant.client.mixininterface.IGlBufferAccess;
+import combatant.client.mixininterface.IGlSamplerAccess;
 import combatant.client.mixininterface.IMsaaTexture;
 import combatant.client.mixininterface.IGlBackendInfo;
 import combatant.client.render.engine.rhi.GpuMeshHandle;
@@ -355,7 +357,7 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
         SampledVolumeState sampledVolumeState = captureSampledVolumeState(command.sampledVolumes());
         List<ImageUnitState> imageUnitState = captureImageUnitState(command.storageImages(), command.storageVolumes());
         try {
-            GlStateManager._glUseProgram(pipeline.program);
+            GL20C.glUseProgram(pipeline.program);
             int bound = bindStorage(command.storageBindings());
             bindSampledTextures(command.sampledTextures());
             bindSampledVolumes(command.sampledVolumes());
@@ -429,11 +431,12 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
                 : command.scissor().intersectTarget(color0.getWidth(0), color0.getHeight(0));
         for (int i = 0; i < colors.size(); i++) {
             GlTextureView color = colors.get(i);
-            if (color.texture().getFormat() != pipeline.descriptor.colorFormats().get(i)) {
+            GpuTexture colorTexture = textureOf(color);
+            if (colorTexture.getFormat() != pipeline.descriptor.colorFormats().get(i)) {
                 throw new IllegalArgumentException("Patch color format mismatch at attachment " + i + ": expected="
-                        + pipeline.descriptor.colorFormats().get(i) + " actual=" + color.texture().getFormat());
+                        + pipeline.descriptor.colorFormats().get(i) + " actual=" + colorTexture.getFormat());
             }
-            int colorSamples = color.texture() instanceof IMsaaTexture msaa ? Math.max(1, msaa.combatant$getSamples()) : 1;
+            int colorSamples = colorTexture instanceof IMsaaTexture msaa ? Math.max(1, msaa.combatant$getSamples()) : 1;
             if (colorSamples != pipeline.descriptor.samples()) {
                 throw new IllegalArgumentException("Patch color sample mismatch at attachment " + i + ": expected="
                         + pipeline.descriptor.samples() + " actual=" + colorSamples);
@@ -451,11 +454,12 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
         }
         if (pipeline.descriptor.depthMode() != AdvancedDepthMode.DISABLED) {
             if (depth == null) throw new IllegalArgumentException("Patch pipeline requires a depth attachment");
-            if (depth.texture().getFormat() != pipeline.descriptor.depthFormat()) {
+            GpuTexture depthTexture = textureOf(depth);
+            if (depthTexture.getFormat() != pipeline.descriptor.depthFormat()) {
                 throw new IllegalArgumentException("Patch depth format mismatch: expected="
-                        + pipeline.descriptor.depthFormat() + " actual=" + depth.texture().getFormat());
+                        + pipeline.descriptor.depthFormat() + " actual=" + depthTexture.getFormat());
             }
-            int depthSamples = depth.texture() instanceof IMsaaTexture msaa ? Math.max(1, msaa.combatant$getSamples()) : 1;
+            int depthSamples = depthTexture instanceof IMsaaTexture msaa ? Math.max(1, msaa.combatant$getSamples()) : 1;
             if (depthSamples != pipeline.descriptor.samples()) {
                 throw new IllegalArgumentException("Patch depth sample mismatch: expected="
                         + pipeline.descriptor.samples() + " actual=" + depthSamples);
@@ -472,7 +476,7 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
         validateUniformRanges(command.uniformBindings());
         if (ordered) {
             for (SampledTextureBinding binding : sampled) {
-                if (binding.texture().texture() == color0.texture())
+                if (binding.texture().texture() == textureOf(color0))
                     throw new IllegalArgumentException("Native draw samples its color attachment");
             }
         }
@@ -484,7 +488,8 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
 
         GpuMeshHandle mesh = command.mesh();
         mesh.validateForDraw(command.label());
-        if (!(mesh.vertexBuffer() instanceof GlBuffer vertex) || !(mesh.indexBuffer() instanceof GlBuffer index)) {
+        if (!(mesh.vertexBuffer() instanceof IGlBufferAccess vertex)
+                || !(mesh.indexBuffer() instanceof IGlBufferAccess index)) {
             throw new IllegalArgumentException("Patch mesh is not backed by Mojang GlBuffer objects");
         }
         var format = pipeline.descriptor.vertexLayout().nativeFormat();
@@ -506,20 +511,21 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
         SampledVolumeState sampledVolumeState = captureSampledVolumeState(command.sampledVolumes());
         List<ImageUnitState> imageUnitState = captureImageUnitState(command.storageImages(), List.of());
 
-        int previousReadFbo = GlStateManager.getFrameBuffer(GlConst.GL_READ_FRAMEBUFFER);
-        int previousDrawFbo = GlStateManager.getFrameBuffer(GlConst.GL_DRAW_FRAMEBUFFER);
+        GlStateManager state = stateManager();
+        int previousReadFbo = state.getFrameBuffer(GlConst.GL_READ_FRAMEBUFFER);
+        int previousDrawFbo = state.getFrameBuffer(GlConst.GL_DRAW_FRAMEBUFFER);
         int previousCullFace = pipeline.descriptor.cullMode() != AdvancedCullMode.NONE
                 ? GL11C.glGetInteger(GL11C.GL_CULL_FACE_MODE)
                 : 0;
         boolean scissorWasEnabled = GL11C.glIsEnabled(GL11C.GL_SCISSOR_TEST);
         try (GlNativeDrawState drawState = GlNativeDrawState.capture(scissor, ordered);
              GlUniformState uniformState = captureUniformState(command.uniformBindings())) {
-            GlStateManager._glBindFramebuffer(GL30C.GL_FRAMEBUFFER, fbo);
-            GlStateManager._viewport(0, 0, color0.getWidth(0), color0.getHeight(0));
+            state._glBindFramebuffer(GL30C.GL_FRAMEBUFFER, fbo);
+            GL11C.glViewport(0, 0, color0.getWidth(0), color0.getHeight(0));
             GlNativeStateTracker.markNativeGraphicsMutation();
             drawState.apply(scissor, color0.getHeight(0));
             applyRasterState(pipeline.descriptor);
-            GlStateManager._glUseProgram(pipeline.program);
+            GL20C.glUseProgram(pipeline.program);
             bindStorage(storage);
             bindUniforms(command.uniformBindings());
             bindSampledTextures(sampled);
@@ -532,8 +538,8 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
             int previousArrayBuffer = GL11C.glGetInteger(GL15C.GL_ARRAY_BUFFER_BINDING);
             try {
                 GL30C.glBindVertexArray(pipeline.vao);
-                GL15C.glBindBuffer(GL15C.GL_ARRAY_BUFFER, vertex.handle());
-                GL15C.glBindBuffer(GL15C.GL_ELEMENT_ARRAY_BUFFER, index.handle());
+                GL15C.glBindBuffer(GL15C.GL_ARRAY_BUFFER, vertex.combatant$glBufferHandle());
+                GL15C.glBindBuffer(GL15C.GL_ELEMENT_ARRAY_BUFFER, index.combatant$glBufferHandle());
                 for (var element : format.getElements()) {
                     int location = GL20C.glGetAttribLocation(pipeline.program, element.name());
                     if (location < 0) continue; // Compiler removed an unused attribute.
@@ -596,10 +602,20 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
             restoreSampledTextureState(sampledTextureState);
             restoreImageUnitState(imageUnitState);
             if (previousCullFace != 0) GL11C.glCullFace(previousCullFace);
-            if (scissorWasEnabled) GlStateManager._enableScissorTest();
+            if (scissorWasEnabled) state._enableScissorTest();
             GlNativeStateTracker.restoreBlaze3dProgram();
-            restoreFramebufferBindings(previousReadFbo, previousDrawFbo, GlStateManager::_glBindFramebuffer);
+            restoreFramebufferBindings(previousReadFbo, previousDrawFbo, state::_glBindFramebuffer);
         }
+    }
+
+    private static GpuTexture textureOf(GlTextureView view) {
+        return (GpuTexture) view.texture();
+    }
+
+    private static GlStateManager stateManager() {
+        IGlBackendInfo backend = GlBackendAccess.current();
+        if (backend == null) throw new IllegalStateException("Mojang OpenGL backend is unavailable");
+        return backend.combatant$stateManager();
     }
 
     @FunctionalInterface
@@ -717,17 +733,18 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
         }
 
         void apply(NativeDrawScissor scissor, int targetHeight) {
+            GlStateManager state = stateManager();
             if (scissor == null) {
-                GlStateManager._disableScissorTest();
+                state._disableScissorTest();
             } else {
                 GL11C.glScissor(scissor.x(), scissor.glY(targetHeight), scissor.width(), scissor.height());
-                GlStateManager._enableScissorTest();
+                state._enableScissorTest();
             }
             if (ordered) {
                 // Foreign renderers may have left stencil testing enabled. This draw owns no stencil attachment.
                 if (stencilEnabled) GL11C.glDisable(GL11C.GL_STENCIL_TEST);
                 GlNativeStateTracker.sampleAlphaToCoverage(false);
-                GlStateManager._colorMask(0, 15);
+                state._colorMask(0, 15);
                 blendEquation(GL14C.GL_FUNC_ADD, GL14C.GL_FUNC_ADD);
             }
         }
@@ -739,12 +756,13 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
 
         @Override public void close() {
             try {
+                GlStateManager state = stateManager();
                 if (scissorBox != null)
                     GL11C.glScissor(scissorBox.get(0), scissorBox.get(1), scissorBox.get(2), scissorBox.get(3));
-                if (scissorEnabled) GlStateManager._enableScissorTest();
-                else GlStateManager._disableScissorTest();
+                if (scissorEnabled) state._enableScissorTest();
+                else state._disableScissorTest();
                 if (ordered) {
-                    GlStateManager._colorMask(0, colorMask);
+                    state._colorMask(0, colorMask);
                     blendEquation(blendRgb, blendAlpha);
                     if (stencilEnabled) GL11C.glEnable(GL11C.GL_STENCIL_TEST);
                     GlNativeStateTracker.sampleAlphaToCoverage(alphaToCoverage);
@@ -764,7 +782,7 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
         }
         for (NativeUniformBinding binding : uniforms) {
             binding.validateRange(uniformAlignment, maxUniformRange);
-            if (!(binding.slice().buffer() instanceof GlBuffer) || binding.binding() >= maxUniformBindings)
+            if (!(binding.slice().buffer() instanceof IGlBufferAccess) || binding.binding() >= maxUniformBindings)
                 throw new IllegalArgumentException("Invalid OpenGL uniform binding " + binding.binding());
         }
     }
@@ -773,7 +791,7 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
         for (NativeUniformBinding binding : uniforms) {
             var slice = binding.slice();
             GL30C.glBindBufferRange(GL31C.GL_UNIFORM_BUFFER, binding.binding(),
-                    ((GlBuffer) slice.buffer()).handle(), slice.offset(), slice.length());
+                    ((IGlBufferAccess) slice.buffer()).combatant$glBufferHandle(), slice.offset(), slice.length());
         }
     }
 
@@ -848,10 +866,11 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
                         + " texture=" + className(suppliedTexture)
                         + " closed=" + (binding.texture() != null && binding.texture().isClosed()));
             }
-            if (!(binding.sampler() instanceof GlSampler sampler) || sampler.isClosed()) {
+            GpuSampler rawSampler = binding.sampler();
+            if (!(rawSampler instanceof IGlSamplerAccess sampler) || rawSampler.isClosed()) {
                 throw new RhiResourceOwnershipException("Sampler does not belong to the active OpenGL backend: "
                         + "binding=" + binding.binding()
-                        + " sampler=" + className(binding.sampler()));
+                        + " sampler=" + className(rawSampler));
             }
             GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + binding.binding());
             if (isMultisampled(binding)) {
@@ -859,7 +878,7 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
             } else {
                 GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, texture.glId());
             }
-            GL33C.glBindSampler(binding.binding(), sampler.getId());
+            GL33C.glBindSampler(binding.binding(), sampler.combatant$glSamplerId());
         }
     }
 
@@ -869,13 +888,14 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
                 throw new RhiResourceOwnershipException("Sampled volume does not belong to the active OpenGL backend: binding="
                         + binding.binding());
             }
-            if (!(binding.sampler() instanceof GlSampler sampler) || sampler.isClosed()) {
+            GpuSampler rawSampler = binding.sampler();
+            if (!(rawSampler instanceof IGlSamplerAccess sampler) || rawSampler.isClosed()) {
                 throw new RhiResourceOwnershipException("Sampler does not belong to the active OpenGL backend: binding="
-                        + binding.binding() + " sampler=" + className(binding.sampler()));
+                        + binding.binding() + " sampler=" + className(rawSampler));
             }
             GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + binding.binding());
             GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, volume.sampledTextureId(binding.view()));
-            GL33C.glBindSampler(binding.binding(), sampler.getId());
+            GL33C.glBindSampler(binding.binding(), sampler.combatant$glSamplerId());
         }
     }
 
@@ -1164,64 +1184,65 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
     }
 
     private static void applyRasterState(NativeGraphicsDescriptor descriptor) {
+        GlStateManager state = stateManager();
         switch (descriptor.depthMode()) {
             case DISABLED -> {
-                GlStateManager._disableDepthTest();
-                GlStateManager._depthMask(false);
+                state._disableDepthTest();
+                state._depthMask(false);
             }
             case READ_ONLY_LEQUAL -> {
-                GlStateManager._enableDepthTest();
-                GlStateManager._depthMask(false);
-                GlStateManager._depthFunc(GL11C.GL_LEQUAL);
+                state._enableDepthTest();
+                state._depthMask(false);
+                state._depthFunc(GL11C.GL_LEQUAL);
             }
             case READ_WRITE_LEQUAL -> {
-                GlStateManager._enableDepthTest();
-                GlStateManager._depthMask(true);
-                GlStateManager._depthFunc(GL11C.GL_LEQUAL);
+                state._enableDepthTest();
+                state._depthMask(true);
+                state._depthFunc(GL11C.GL_LEQUAL);
             }
             case READ_ONLY_GREATER_EQUAL -> {
-                GlStateManager._enableDepthTest();
-                GlStateManager._depthMask(false);
-                GlStateManager._depthFunc(GL11C.GL_GEQUAL);
+                state._enableDepthTest();
+                state._depthMask(false);
+                state._depthFunc(GL11C.GL_GEQUAL);
             }
             case READ_WRITE_GREATER_EQUAL -> {
-                GlStateManager._enableDepthTest();
-                GlStateManager._depthMask(true);
-                GlStateManager._depthFunc(GL11C.GL_GEQUAL);
+                state._enableDepthTest();
+                state._depthMask(true);
+                state._depthFunc(GL11C.GL_GEQUAL);
             }
         }
 
         switch (descriptor.blendMode()) {
-            case OPAQUE -> GlStateManager._disableBlend(0);
+            case OPAQUE -> state._disableBlend(0);
             case ALPHA -> {
-                GlStateManager._enableBlend(0);
-                GlStateManager._blendFuncSeparate(GL11C.GL_SRC_ALPHA, GL11C.GL_ONE_MINUS_SRC_ALPHA,
+                state._enableBlend(0);
+                state._blendFuncSeparate(GL11C.GL_SRC_ALPHA, GL11C.GL_ONE_MINUS_SRC_ALPHA,
                         GL11C.GL_ONE, GL11C.GL_ONE_MINUS_SRC_ALPHA);
             }
             case PREMULTIPLIED_ALPHA -> {
-                GlStateManager._enableBlend(0);
-                GlStateManager._blendFuncSeparate(GL11C.GL_ONE, GL11C.GL_ONE_MINUS_SRC_ALPHA,
+                state._enableBlend(0);
+                state._blendFuncSeparate(GL11C.GL_ONE, GL11C.GL_ONE_MINUS_SRC_ALPHA,
                         GL11C.GL_ONE, GL11C.GL_ONE_MINUS_SRC_ALPHA);
             }
             case ADDITIVE -> {
-                GlStateManager._enableBlend(0);
-                GlStateManager._blendFuncSeparate(GL11C.GL_ONE, GL11C.GL_ONE, GL11C.GL_ONE, GL11C.GL_ONE);
+                state._enableBlend(0);
+                state._blendFuncSeparate(GL11C.GL_ONE, GL11C.GL_ONE, GL11C.GL_ONE, GL11C.GL_ONE);
             }
             case ALPHA_ADDITIVE -> {
-                GlStateManager._enableBlend(0);
-                GlStateManager._blendFuncSeparate(GL11C.GL_SRC_ALPHA, GL11C.GL_ONE,
+                state._enableBlend(0);
+                state._blendFuncSeparate(GL11C.GL_SRC_ALPHA, GL11C.GL_ONE,
                         GL11C.GL_SRC_ALPHA, GL11C.GL_ONE);
             }
         }
 
         switch (descriptor.cullMode()) {
-            case NONE -> GlStateManager._disableCull();
+            case NONE -> state._disableCull();
             case BACK -> {
-                GlStateManager._enableCull();
+                state._enableCull();
                 GL11C.glCullFace(GL11C.GL_BACK);
             }
             case FRONT -> {
-                GlStateManager._enableCull();
+                state._enableCull();
                 GL11C.glCullFace(GL11C.GL_FRONT);
             }
         }

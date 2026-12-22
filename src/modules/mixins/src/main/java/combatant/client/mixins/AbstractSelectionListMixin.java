@@ -25,10 +25,10 @@ public abstract class AbstractSelectionListMixin {
     }
 
     @Inject(
-            method = "extractWidgetRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIF)V",
+            method = "extractWidgetRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;disableScissor()V")
     )
-    private void combatant$popScissor(GuiGraphicsExtractor context, int mouseX, int mouseY, float deltaTicks, CallbackInfo ci) {
+    private void combatant$popScissor(GuiGraphicsExtractor context, CallbackInfo ci) {
         BetterButtons.popScissorContext();
     }
 }

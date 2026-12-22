@@ -8,12 +8,14 @@ package combatant.client.render.engine.hdr;
 
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
-import com.mojang.renderpearl.api.vertex.VertexFormat;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.mixininterface.IRenderPipeline;
+import combatant.client.render.engine.pipeline.PipelineColorFormats;
 import combatant.client.render.engine.rhi.pipeline.RenderPipelineRegistry;
 
+import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
 
@@ -48,11 +50,12 @@ public final class HdrFullscreenPipelines {
     static RenderPipeline variantFor(RenderPipeline pipeline) {
         if (pipeline instanceof Variant || pipeline.getColorTargetStates().size() != 1) return pipeline;
         ColorTargetState original = pipeline.getColorTargetStates().getFirst();
-        if (original == null || original.format() != GpuFormat.RGBA8_UNORM
-                && original.format() != SceneColor.FORMAT) return pipeline;
+        if (original == null) return pipeline;
+        GpuFormat declared = PipelineColorFormats.first(pipeline);
+        if (declared != GpuFormat.RGBA8_UNORM && declared != SceneColor.FORMAT) return pipeline;
         boolean managed = pipeline.getShaderDefines().flags().contains(HdrPipelineVariants.MANAGED_COLOR)
                 && !pipeline.getShaderDefines().flags().contains(HdrPipelineVariants.LINEAR_COLOR);
-        if (original.format() == SceneColor.FORMAT && !managed) return pipeline;
+        if (declared == SceneColor.FORMAT && !managed) return pipeline;
         synchronized (HDR_VARIANTS) {
             return HDR_VARIANTS.computeIfAbsent(pipeline, HdrFullscreenPipelines::createHdrVariant);
         }
@@ -68,11 +71,11 @@ public final class HdrFullscreenPipelines {
                     pipeline.getShaders(), HdrPipelineVariants.variantDefines(pipeline, false,
                             pipeline.getShaderDefines().flags().contains(HdrPipelineVariants.MANAGED_COLOR)),
                     pipeline.getBindGroupLayouts(),
-                    new ColorTargetState[]{new ColorTargetState(pipeline.getColorTargetStates().getFirst().blendFunction(),
-                            SceneColor.FORMAT, pipeline.getColorTargetStates().getFirst().writeMask())},
+                    pipeline.getColorTargetStates().toArray(ColorTargetState[]::new),
                     pipeline.getDepthStencilState(), pipeline.getPolygonMode(), pipeline.isCull(),
                     pipeline.getVertexFormatBindings().toArray(VertexFormat[]::new),
-                    pipeline.getPrimitiveTopology(), pipeline.pushConstantSize(), pipeline.getSortKey());
+                    pipeline.getPrimitiveTopology(), pipeline.pushConstantSize());
+            PipelineColorFormats.register(this, List.of(SceneColor.FORMAT));
             if (pipeline instanceof IRenderPipeline source && (Object) this instanceof IRenderPipeline destination) {
                 destination.combatant$setMetadata(source.combatant$getMetadata());
                 destination.combatant$setContract(source.combatant$getContract());

@@ -10,7 +10,7 @@ import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanGroupValue;
 import combatant.client.config.CommonSetting;
 
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
@@ -229,19 +229,19 @@ public class JumpCircles extends Module implements WorldRenderContributions.Post
             float radius;
             float envelope;
             if (age < expand) {
-                float p = Mth.clamp(age / (float) Math.max(1L, expand), 0.0f, 1.0f);
+                float p = Math.clamp(age / (float) Math.max(1L, expand), 0.0f, 1.0f);
                 float eased = 1.0f - (float) Math.pow(1.0f - p, 3.0);
                 radius = shockRadius.get() * eased;
                 envelope = eased;
             } else {
-                float p = Mth.clamp((age - expand) / (float) Math.max(1L, fade), 0.0f, 1.0f);
+                float p = Math.clamp((age - expand) / (float) Math.max(1L, fade), 0.0f, 1.0f);
                 radius = shockRadius.get() * (1.0f + p * 0.18f);
                 float remaining = 1.0f - p;
                 envelope = remaining * remaining;
             }
 
             if (radius <= 0.001f || envelope <= 0.001f) continue;
-            float progress = Mth.clamp(age / (float) total, 0.0f, 1.0f);
+            float progress = Math.clamp(age / (float) total, 0.0f, 1.0f);
             float thickness = shockWidth.get() * (1.0f - 0.5f * progress);
             int color = ColorMath.scaleAlpha(getColorArgb(submitted * 41), envelope);
             WorldJumpShockwaves.submit(
@@ -326,19 +326,19 @@ public class JumpCircles extends Module implements WorldRenderContributions.Post
         float intensity = textureIntensity.get();
         if (intensity <= 0.001f) return;
         // Strength is linear in the premultiplied mask and decoded in the compositor.
-        float strength = Mth.clamp(intensity * 0.70f, 0.0f, 1.0f);
+        float strength = Math.clamp(intensity * 0.70f, 0.0f, 1.0f);
         Identifier texture = resolveTexture();
 
         for (int i = circles.size() - 1; i >= 0; i--) {
             Circle circle = circles.get(i);
             long age = circle.timer.getPassedTimeMs();
             float half = pulse ? pulseHalfSize(age) : legacyHalfSize(age);
-            float opacity = pulse ? pulseAlpha(Mth.clamp(age / (float) pulseLifetime.get(), 0f, 1f))
+            float opacity = pulse ? pulseAlpha(Math.clamp(age / (float) pulseLifetime.get(), 0f, 1f))
                     : 1.0f - age / 6000.0f;
             if (half <= 0.001f || opacity <= 0.003f || !circleVisible(circle.pos, half)) continue;
             float angle = pulse ? 0.0f : legacyAngle(half);
             submitRefractionQuad(texture, circle.pos, half, angle, strength,
-                    Mth.clamp(opacity, 0.0f, 1.0f), useDepth);
+                    Math.clamp(opacity, 0.0f, 1.0f), useDepth);
         }
     }
 
@@ -402,7 +402,7 @@ public class JumpCircles extends Module implements WorldRenderContributions.Post
             long age = circle.timer.getPassedTimeMs();
             float half = pulse ? pulseHalfSize(age) : legacyHalfSize(age);
             if (half <= 0.001f || !circleVisible(circle.pos, half)) continue;
-            float opacity = pulse ? pulseAlpha(Mth.clamp(age / (float) pulseLifetime.get(), 0f, 1f))
+            float opacity = pulse ? pulseAlpha(Math.clamp(age / (float) pulseLifetime.get(), 0f, 1f))
                     : 1f - age / 6000.0f;
             if (opacity <= 0.003f) continue;
             float angle = pulse ? 0.0f : legacyAngle(half);

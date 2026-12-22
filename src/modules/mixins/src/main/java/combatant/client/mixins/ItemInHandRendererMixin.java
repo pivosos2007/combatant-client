@@ -50,12 +50,13 @@ public abstract class ItemInHandRendererMixin {
     }
 
     @Shadow
-    private void renderPlayerArm(
+    private void submitPlayerArm(
             PoseStack matrices,
             SubmitNodeCollector queue,
             int light,
             float equipProgress,
             float swingProgress,
+            InteractionHand hand,
             HumanoidArm arm,
             PlayerRenderState playerRenderState
     ) {
@@ -135,7 +136,7 @@ public abstract class ItemInHandRendererMixin {
                     if (renderEmptyHand) {
                         matrices.pushPose();
                         try {
-                            renderPlayerArm(matrices, queue, light, 0.0f, 0.0f, arm, playerRenderState);
+                            submitPlayerArm(matrices, queue, light, 0.0f, 0.0f, hand, arm, playerRenderState);
                         } finally {
                             matrices.popPose();
                         }
@@ -144,7 +145,7 @@ public abstract class ItemInHandRendererMixin {
                     if (renderHoldingHand) {
                         matrices.pushPose();
                         try {
-                            renderPlayerArm(matrices, queue, light, 0.0f, 0.0f, arm, playerRenderState);
+                            submitPlayerArm(matrices, queue, light, 0.0f, 0.0f, hand, arm, playerRenderState);
                         } finally {
                             matrices.popPose();
                         }
@@ -186,7 +187,7 @@ public abstract class ItemInHandRendererMixin {
                 viewModel.swingZ.get() + (isInLiquid(player) ? viewModel.liquidOffsetZ.get() : 0.0f));
     }
 
-    @Inject(method = "renderPlayerHand", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "submitPlayerHand", at = @At("HEAD"), cancellable = true)
     private void combatant$selectedFirstPersonModelHand(PoseStack matrices, SubmitNodeCollector queue,
                                                         int light, HumanoidArm arm,
                                                         PlayerRenderState state, CallbackInfo ci) {
@@ -195,13 +196,14 @@ public abstract class ItemInHandRendererMixin {
         }
     }
 
-    @Inject(method = "renderPlayerArm", at = @At("HEAD"))
+    @Inject(method = "submitPlayerArm", at = @At("HEAD"))
     private void combatant$applyHmiHandRelative(
             PoseStack matrices,
             SubmitNodeCollector queue,
             int light,
             float equipProgress,
             float swingProgress,
+            InteractionHand hand,
             HumanoidArm arm,
             PlayerRenderState playerRenderState,
             CallbackInfo ci
@@ -271,7 +273,7 @@ public abstract class ItemInHandRendererMixin {
     }
 
     @Inject(
-            method = "swingArm",
+            method = "swingArmWithItem",
             at = @At("HEAD"),
             cancellable = true
     )

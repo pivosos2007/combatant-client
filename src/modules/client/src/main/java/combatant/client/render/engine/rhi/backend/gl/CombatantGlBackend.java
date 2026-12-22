@@ -73,7 +73,7 @@ public final class CombatantGlBackend implements CombatantRhi {
     private final RenderPipelineRegistry pipelines = RenderPipelineRegistry.global();
     private final Matrix4f projectionScratch = new Matrix4f();
     private final Matrix4f modelViewScratch = new Matrix4f();
-    private final IdentityHashMap<com.mojang.renderpearl.api.pipeline.RenderPipeline, Boolean> dynamicTransformsUse = new IdentityHashMap<>();
+    private final IdentityHashMap<com.mojang.blaze3d.pipeline.RenderPipeline, Boolean> dynamicTransformsUse = new IdentityHashMap<>();
 
     private Matrix4f meshModelView(RhiDrawCommand command) {
         // This mesh was submitted from LevelRenderer's opaque boundary, outside the
@@ -218,7 +218,7 @@ public final class CombatantGlBackend implements CombatantRhi {
             RenderSystem.bindDefaultUniforms(pass);
 
             RhiPassBindingCache bindings = new RhiPassBindingCache();
-            com.mojang.renderpearl.api.pipeline.RenderPipeline activePipeline = null;
+            com.mojang.blaze3d.pipeline.RenderPipeline activePipeline = null;
             boolean multiDrawAvailable = !multiDrawRuntimeDisabled && capabilities().multiDrawDirectSeparate();
 
             int cursor = start;
@@ -387,7 +387,7 @@ public final class CombatantGlBackend implements CombatantRhi {
 
         // Pipeline spec was resolved before uniform setup above.
         if (bindPipeline) {
-            pass.setPipeline(RenderSystem.getCompiledPipeline(command.pipeline));
+            pass.setPipeline(RenderSystem.getCompiledPipeline(command.pipeline, pass.activeSubpass()));
         }
 
         int uniformBinds = 0;
@@ -442,15 +442,14 @@ public final class CombatantGlBackend implements CombatantRhi {
             RhiPassAttachmentPlan attachmentPlan = RhiPassAttachmentPlan.validate(command.label,
                     List.of(new RhiColorAttachment(command.colorAttachment, command.clearColor)),
                     command.depthAttachment, command.clearDepth);
-            RenderPassDescriptor.Builder descriptor = RenderPassDescriptor.builder(() -> command.label);
-            attachmentPlan.apply(descriptor);
+            RenderPassDescriptor descriptor = attachmentPlan.build(() -> command.label);
             stats.renderPass(command.colorAttachment, command.depthAttachment);
-            try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(descriptor.build())) {
+            try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(descriptor)) {
                 RenderSystem.bindDefaultUniforms(pass);
                 if (command.pipelineSpec == null) pipelines.require(command.pipeline);
                 stats.pipelineUse(command.pipeline, command.pipelineSpec,
                         command.uniforms.size() + 1, command.samplers.size(), true);
-                pass.setPipeline(RenderSystem.getCompiledPipeline(command.pipeline));
+                pass.setPipeline(RenderSystem.getCompiledPipeline(command.pipeline, pass.activeSubpass()));
                 pass.setUniform("MeshData", meshData);
                 for (RhiUniformBinding uniform : command.uniforms) {
                     pass.setUniform(uniform.name(), uniform.slice());
@@ -474,9 +473,7 @@ public final class CombatantGlBackend implements CombatantRhi {
                                   com.mojang.renderpearl.api.textures.GpuTextureView depth,
                                   OptionalDouble clearDepth) {
         RhiPassAttachmentPlan plan = RhiPassAttachmentPlan.validate(label, colors, depth, clearDepth);
-        RenderPassDescriptor.Builder descriptor = RenderPassDescriptor.builder(() -> label);
-        plan.apply(descriptor);
-        return encoder.createRenderPass(descriptor.build());
+        return encoder.createRenderPass(plan.build(() -> label));
     }
 
     @Override

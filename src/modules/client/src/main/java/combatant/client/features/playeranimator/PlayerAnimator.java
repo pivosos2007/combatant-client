@@ -47,12 +47,12 @@ public enum PlayerAnimator {
             throw new IllegalArgumentException("Animated player and AvatarRenderState must not be null");
         }
 
-        float frameSeconds = Float.isFinite(deltaSeconds) ? Mth.clamp(deltaSeconds, 0f, 0.1f) : 0f;
+        float frameSeconds = Float.isFinite(deltaSeconds) ? Math.clamp(deltaSeconds, 0f, 0.1f) : 0f;
         // Vanilla 26.3 exposes interpolated swing progress via ArmedEntityRenderState.
         float attack = state.swingAnimation;
         MotionState motion = MOTION.computeIfAbsent(player, ignored -> new MotionState());
         float continuousSeconds = state.ageInTicks / 20.0f;
-        float attackCooldownSeconds = Mth.clamp(player.getCurrentItemAttackStrengthDelay() / 20.0f, 0.05f, 4.0f);
+        float attackCooldownSeconds = Math.clamp(player.getCurrentItemAttackStrengthDelay() / 20.0f, 0.05f, 4.0f);
         motion.updateAttack(attack, continuousSeconds, attackCooldownSeconds);
 
         PlayerRigInstance instance = INSTANCES.computeIfAbsent(player, ignored -> new InstancePool())
@@ -131,7 +131,7 @@ public enum PlayerAnimator {
                 attackStartSeconds = continuousSeconds;
                 attackTimeSeconds = 0f;
                 attackDurationSeconds = Float.isFinite(requestedDurationSeconds)
-                        ? Mth.clamp(requestedDurationSeconds, 0.05f, 4.0f)
+                        ? Math.clamp(requestedDurationSeconds, 0.05f, 4.0f)
                         : DEFAULT_ATTACK_WINDOW_SECONDS;
                 attackActive = true;
             } else if (attackActive) {
@@ -140,7 +140,7 @@ public enum PlayerAnimator {
                     attackStartSeconds = continuousSeconds;
                     elapsed = 0f;
                 }
-                attackTimeSeconds = Mth.clamp(elapsed, 0f, attackDurationSeconds);
+                attackTimeSeconds = Math.clamp(elapsed, 0f, attackDurationSeconds);
                 if (elapsed >= attackDurationSeconds) {
                     attackActive = false;
                 }

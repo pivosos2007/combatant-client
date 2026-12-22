@@ -6,7 +6,6 @@
  */
 package combatant.client.compat.sodium.gui;
 
-import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.config.subsystem.VisualConfig;
@@ -36,7 +35,7 @@ import combatant.client.render.helpers.SystemCursor;
 import combatant.client.runtime.RuntimeGate;
 import combatant.client.util.logging.DebugLog;
 import combatant.client.util.text.LegacyTextUtil;
-import java.io.InputStream;
+import combatant.client.util.resources.ImageTextureProvider;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -77,8 +76,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.client.renderer.texture.AbstractTexture;
-import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.client.renderer.texture.TextureHandle;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
 import net.minecraft.network.chat.Style;
@@ -1238,7 +1236,7 @@ public final class SodiumGraphicsGuiRenderer {
                 y += 8f;
                 continue;
             }
-            List<String> lines = LayoutRender2D.wrapText(fontRegular(), text.getString(), 17f, maxW, 9);
+            List<String> lines = LayoutRender2D.wrapText(fontRegular(), text.getString(net.minecraft.network.chat.FormattedText.DEFAULT_MAX_ITERATION), 17f, maxW, 9);
             for (String line : lines) {
                 drawText(fontRegular(), line, modal.x + 34f, y, 17f, withAlpha(s.textPrimary, 232));
                 y += 29f;
@@ -1779,10 +1777,10 @@ public final class SodiumGraphicsGuiRenderer {
         if (id == null) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc == null) return;
-        AbstractTexture texture = mc.getTextureManager().getTexture(id);
+        TextureHandle texture = mc.getTextureManager().getTexture(id);
         if (texture == null) return;
-        GpuTextureView view = texture.getTextureView();
-        GpuSampler sampler = texture.getSampler();
+        GpuTextureView view = texture.textureView();
+        GpuSampler sampler = texture.sampler();
         if (view == null || sampler == null) return;
         int tint = withAlpha(0xFFFFFFFF, Math.round(255f * clamp01(alpha)));
         CombatantRenderSystem.ui().drawContext().submit(UiTexturedQuadComponent.quad(view, sampler, x, y, size, size, tint));
@@ -1835,11 +1833,8 @@ public final class SodiumGraphicsGuiRenderer {
                 return sodiumIcon;
             }
 
-            NativeImage image;
-            try (InputStream stream = Files.newInputStream(path)) {
-                image = NativeImage.read(stream);
-            }
-            if (image == null) {
+            byte[] iconBytes = Files.readAllBytes(path);
+            if (iconBytes.length == 0) {
                 COLOR_MOD_ICON_MISSES.add(key);
                 return sodiumIcon;
             }
@@ -1848,10 +1843,11 @@ public final class SodiumGraphicsGuiRenderer {
             Identifier dynamicId = Identifier.fromNamespaceAndPath("combatant", "sodium_mod_icons/" + safeKey);
             Minecraft mc = Minecraft.getInstance();
             if (mc == null) {
-                image.close();
                 return sodiumIcon;
             }
-            mc.getTextureManager().register(dynamicId, new DynamicTexture(() -> "combatant_sodium_mod_icon_" + safeKey, image));
+            mc.getTextureManager().registerProvider(dynamicId,
+                    new ImageTextureProvider(
+                            "combatant_sodium_mod_icon_" + safeKey, iconBytes));
             COLOR_MOD_ICONS.put(key, dynamicId);
             return dynamicId;
         } catch (Throwable t) {
@@ -1894,7 +1890,7 @@ public final class SodiumGraphicsGuiRenderer {
         boolean clipped = ScissorFunction.pushRaw(x, y - 3f, maxWidth, size + 12f);
         final float[] cursor = {x};
         try {
-            converted.visit((style, text) -> {
+            converted.visitWithoutResult((style, text) -> {
                 if (text == null || text.isEmpty()) return java.util.Optional.empty();
                 TextRenderer font = style != null && style.isBold() ? fontBold() : baseFont;
                 int color = styledColor(style, fallbackColor);
@@ -1923,7 +1919,7 @@ public final class SodiumGraphicsGuiRenderer {
         if (component == null || maxWidth <= 0f || maxLines <= 0) return List.of();
         Component converted = LegacyTextUtil.convertLegacyCodesRobust(component);
         ArrayList<StyledRun> source = new ArrayList<>();
-        converted.visit((style, text) -> {
+        converted.visitWithoutResult((style, text) -> {
             if (text != null && !text.isEmpty()) {
                 source.add(new StyledRun(text, style == null ? Style.EMPTY : style, fallbackColor));
             }
@@ -2160,8 +2156,8 @@ public final class SodiumGraphicsGuiRenderer {
             float logicalWidth = HudScale.virtualWidth(framebufferWidth, framebufferHeight);
             float logicalHeight = HudScale.virtualHeight(framebufferWidth, framebufferHeight);
             float uiScale = HudScale.scale(framebufferWidth, framebufferHeight);
-            float mouseX = uiScale > 0f ? (float) mc.mouseHandler.xpos() / uiScale : (float) mc.mouseHandler.xpos();
-            float mouseY = uiScale > 0f ? (float) mc.mouseHandler.ypos() / uiScale : (float) mc.mouseHandler.ypos();
+            float mouseX = uiScale > 0f ? (float) combatant.client.input.MousePosition.xpos(mc) / uiScale : (float) combatant.client.input.MousePosition.xpos(mc);
+            float mouseY = uiScale > 0f ? (float) combatant.client.input.MousePosition.ypos(mc) / uiScale : (float) combatant.client.input.MousePosition.ypos(mc);
             float originX = (logicalWidth - CANVAS_W) * 0.5f;
             float originY = (logicalHeight - CANVAS_H) * 0.5f;
             return new FixedCanvas(logicalWidth, logicalHeight, originX, originY, mouseX, mouseY);

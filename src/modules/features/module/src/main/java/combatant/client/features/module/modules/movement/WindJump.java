@@ -485,7 +485,7 @@ public class WindJump extends Module {
         }
 
         Vec3 eyePos = player.getEyePosition();
-        double leadTicks = Mth.clamp(
+        double leadTicks = Math.clamp(
                 initialLeadTicks(player, preferJumpPrediction, jumpStartThrow),
                 jumpStartThrow ? 0.02 : 0.15,
                 MAX_THROW_PREDICTION_TICKS
@@ -499,7 +499,7 @@ public class WindJump extends Module {
                 break;
             }
 
-            double flightTicks = Mth.clamp(
+            double flightTicks = Math.clamp(
                     eyePos.distanceTo(impactPoint) / effectiveWindChargeSpeed(),
                     jumpStartThrow ? 0.02 : 0.15,
                     MAX_THROW_PREDICTION_TICKS
@@ -522,7 +522,7 @@ public class WindJump extends Module {
 
         Rotation rotation = Rotation.lookingAt(impactPoint, eyePos);
         float yaw = horizontalSq < 0.01 ? resolveMotionYaw(player, rotation.yaw()) : rotation.yaw();
-        float pitch = Mth.clamp(Math.max(rotation.pitch(), MIN_DOWN_PITCH), MIN_DOWN_PITCH, THROW_PITCH);
+        float pitch = Math.clamp(Math.max(rotation.pitch(), MIN_DOWN_PITCH), MIN_DOWN_PITCH, THROW_PITCH);
         return new Rotation(yaw, pitch, false).normalize();
     }
 
@@ -541,7 +541,7 @@ public class WindJump extends Module {
         } else if (preferJumpPrediction && isRecentJump(player)) {
             totalTicks += 0.18;
         }
-        totalTicks = Mth.clamp(totalTicks, 0.0, MAX_THROW_PREDICTION_TICKS);
+        totalTicks = Math.clamp(totalTicks, 0.0, MAX_THROW_PREDICTION_TICKS);
 
         Vec3 position = player.position();
         Vec3 velocity = resolvePredictionVelocity(player, jumpStartThrow);
@@ -569,7 +569,7 @@ public class WindJump extends Module {
         if (player == null || predictedSelf == null || player.level() == null) return null;
 
         double verticalRoom = Math.max(0.0, predictedSelf.y - player.getY());
-        double rayDistance = Mth.clamp(
+        double rayDistance = Math.clamp(
                 2.2 + verticalRoom + Math.max(0.0, player.getDeltaMovement().y) * 5.0,
                 MAX_BLOCK_DISTANCE,
                 MAX_FALL_RAYCAST
@@ -611,7 +611,7 @@ public class WindJump extends Module {
             if (preferJumpPrediction && isRecentJump(player)) {
                 lead += 0.01;
             }
-            return Mth.clamp(lead, JUMP_START_MIN_LEAD_TICKS, JUMP_START_MAX_LEAD_TICKS);
+            return Math.clamp(lead, JUMP_START_MIN_LEAD_TICKS, JUMP_START_MAX_LEAD_TICKS);
         }
 
         double lead = 0.35

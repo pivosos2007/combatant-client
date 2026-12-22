@@ -151,9 +151,9 @@ public enum LethalStrikeCalculator {
         }
 
         float f = 2.0f + toughness / 4.0f;
-        float g = Mth.clamp(armor - damage / f, armor * 0.2f, 20.0f);
+        float g = Math.clamp(armor - damage / f, armor * 0.2f, 20.0f);
         float armorEffectiveness = getArmorEffectiveness(attacker, weapon, g / 25.0f);
-        armorEffectiveness = Mth.clamp(armorEffectiveness, 0.0f, 1.0f);
+        armorEffectiveness = Math.clamp(armorEffectiveness, 0.0f, 1.0f);
         return damage * (1.0f - armorEffectiveness);
     }
 

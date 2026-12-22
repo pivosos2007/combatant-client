@@ -82,11 +82,11 @@ public class Timer extends Module {
     private long lastSetbackTime = 0L;
 
     public static float getEnergy01() {
-        return Mth.clamp(energy, 0f, 1f);
+        return Math.clamp(energy, 0f, 1f);
     }
 
     public static float sanitizeTimerSpeed(float speed) {
-        return Float.isFinite(speed) ? Mth.clamp(speed, 0.1f, 20.0f) : 1.0f;
+        return Float.isFinite(speed) ? Math.clamp(speed, 0.1f, 20.0f) : 1.0f;
     }
 
     public static float getTickTimer() {
@@ -104,7 +104,7 @@ public class Timer extends Module {
             return;
         }
         TimerController.requestTimerSpeed(
-                Mth.clamp(timer, 0.1f, 10.0f),
+                Math.clamp(timer, 0.1f, 10.0f),
                 TimerController.IMPORTANT_FOR_USAGE_1,
                 Timer.class
         );
@@ -262,7 +262,7 @@ public class Timer extends Module {
 
                 float drain = timerEnergyCost(Mode.MATRIX);
                 if (energy > 0f && energy >= drain) {
-                    energy = Mth.clamp(energy - drain, 0f, 1f);
+                    energy = Math.clamp(energy - drain, 0f, 1f);
                 } else {
                     setEnabled(false);
                 }
@@ -276,7 +276,7 @@ public class Timer extends Module {
 
                 flushHeldPongs();
                 tickTimer = sanitizeTimerSpeed(Math.max(speed.get().floatValue(), 1f));
-                energy = Mth.clamp(energy - drain, 0f, 1f);
+                energy = Math.clamp(energy - drain, 0f, 1f);
             }
             case SHIFT -> tickTimer = 1f;
             case VULCAN -> {
@@ -300,7 +300,7 @@ public class Timer extends Module {
 
                 // Energy: 1.0 = window clean (fastCount=0), 0.0 = budget used (fastCount=kMax)
                 energy = (kMax > 0)
-                        ? Mth.clamp(1f - (float) vulcanFastCount / kMax, 0f, 1f)
+                        ? Math.clamp(1f - (float) vulcanFastCount / kMax, 0f, 1f)
                         : 0f;
             }
         }
@@ -318,7 +318,7 @@ public class Timer extends Module {
                 }
 
                 if (!MovementUtil.isMoving()) {
-                    energy = Mth.clamp(energy + 0.005f, 0f, 1f);
+                    energy = Math.clamp(energy + 0.005f, 0f, 1f);
                 }
 
                 synchronized (heldPongs) {
@@ -388,7 +388,7 @@ public class Timer extends Module {
     public void onSync(EventSync e) {
         if (mode.get() == Mode.MATRIX) {
             float delta = notMoving() ? 0.025f : (old.get() ? -0.005f : 0f);
-            energy = Mth.clamp(energy + delta, 0f, 1f);
+            energy = Math.clamp(energy + delta, 0f, 1f);
         }
 
         Minecraft mc = Minecraft.getInstance();

@@ -399,7 +399,7 @@ public enum BetterChatStoreManager {
     private static boolean captureHovers(Component text, BetterChatHoverCache cache) {
         if (text == null || cache == null) return false;
         final boolean[] changed = {false};
-        text.visit((style, string) -> {
+        text.visitWithoutResult((style, string) -> {
             if (style != null) {
                 HoverEvent hover = style.getHoverEvent();
                 if (hover instanceof HoverEvent.ShowItem(net.minecraft.world.item.ItemStackTemplate itemTemplate)) {
@@ -415,7 +415,7 @@ public enum BetterChatStoreManager {
                     }
                 }
             }
-            return Optional.empty();
+            return java.util.Optional.empty();
         }, Style.EMPTY);
         return changed[0];
     }

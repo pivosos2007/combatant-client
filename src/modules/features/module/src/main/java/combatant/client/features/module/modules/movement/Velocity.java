@@ -60,7 +60,7 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.mixins.accessors.ClientboundExplodePacketAccessor;
+import combatant.client.mixins.accessors.ClientboundAddEntityMotionPacketAccessor;
 import combatant.client.mixins.accessors.ClientboundSetEntityMotionPacketAccessor;
 import combatant.client.util.aiming.RotationManager;
 import combatant.client.util.aiming.data.Rotation;
@@ -376,15 +376,16 @@ public final class Velocity extends Module {
             return;
         }
 
-        if (packet instanceof ClientboundExplodePacket explosion && explosion.playerKnockback().isPresent()) {
+        if (packet instanceof ClientboundAddEntityMotionPacket motion && motion.id() == player().getId()) {
             if (!shouldModifyVelocity()) return;
 
-            Vec3 knockback = explosion.playerKnockback().get();
-            ((ClientboundExplodePacketAccessor) (Object) explosion).combatant$setPlayerKnockback(Optional.of(new Vec3(
-                    knockback.x * modifyHorizontal.get(),
-                    knockback.y * modifyVertical.get(),
-                    knockback.z * modifyHorizontal.get()
-            )));
+            Vec3 impulse = motion.impulse();
+            if (impulse == null) return;
+            ((ClientboundAddEntityMotionPacketAccessor) (Object) motion).combatant$setImpulse(new Vec3(
+                    impulse.x * modifyHorizontal.get(),
+                    impulse.y * modifyVertical.get(),
+                    impulse.z * modifyHorizontal.get()
+            ));
             transactionBuffer += modifyTransactionBuffer.get();
             return;
         }
@@ -708,7 +709,7 @@ public final class Velocity extends Module {
             return;
         }
 
-        if (packet instanceof ClientboundExplodePacket explosion && explosion.playerKnockback().isPresent()) {
+        if (packet instanceof ClientboundAddEntityMotionPacket motion && motion.id() == player.getId()) {
             if (vulcan297WindBurstPendingTicks > 0) {
                 vulcan297WindBurstPendingTicks = 0;
                 vulcan297WindBurstProtectTicks = VULCAN_297_WIND_BURST_PROTECT_TICKS;
@@ -926,7 +927,7 @@ public final class Velocity extends Module {
         if (packet instanceof ClientboundSetEntityMotionPacket velocity) {
             return velocity.id() == player.getId();
         }
-        return packet instanceof ClientboundExplodePacket explosion && explosion.playerKnockback().isPresent();
+        return packet instanceof ClientboundAddEntityMotionPacket motion && motion.id() == player.getId();
     }
 
     private boolean isLocalPlayerDamage(Packet<?> packet) {

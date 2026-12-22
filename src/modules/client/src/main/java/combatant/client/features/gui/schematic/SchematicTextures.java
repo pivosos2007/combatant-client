@@ -19,7 +19,7 @@ import net.minecraft.client.color.block.BlockTintSource;
 import net.minecraft.client.renderer.block.BlockStateModelSet;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureHandle;
 import net.minecraft.client.renderer.texture.SpriteContents;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
@@ -90,7 +90,7 @@ final class SchematicTextures {
     private static final List<BlockStateModelPart> PARTS = new ArrayList<>();
     private static final List<BakedQuad> SIDE = new ArrayList<>();
     private static Object modelSetOwner;
-    private static AbstractTexture atlasOwner;
+    private static TextureHandle atlasOwner;
     private static int generation;
     /** Sprite of the top face base layer of the entry being resolved; feeds its average colour. */
     private static TextureAtlasSprite topSprite;
@@ -108,17 +108,17 @@ final class SchematicTextures {
 
     /** The block atlas view to draw with, or null while it is not loaded. */
     static GpuTextureView view() {
-        return atlasOwner == null ? null : atlasOwner.getTextureView();
+        return atlasOwner == null ? null : atlasOwner.textureView();
     }
 
     static GpuSampler sampler() {
-        return atlasOwner == null ? null : atlasOwner.getSampler();
+        return atlasOwner == null ? null : atlasOwner.sampler();
     }
 
     private static void validate() {
         Minecraft mc = Minecraft.getInstance();
         Object models = mc == null || mc.getModelManager() == null ? null : mc.getModelManager().getBlockStateModelSet();
-        AbstractTexture atlas = mc == null || mc.getTextureManager() == null ? null
+        TextureHandle atlas = mc == null || mc.getTextureManager() == null ? null
                 : mc.getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS);
         if (models == modelSetOwner && atlas == atlasOwner) return;
         modelSetOwner = models;
@@ -173,7 +173,7 @@ final class SchematicTextures {
                     TextureAtlasSprite sprite = atlas.getSprite(storage);
                     if (sprite != null && sprite != atlas.missingSprite()) {
                         int tint = state.getBlock() instanceof ShulkerBoxBlock shulker && shulker.getColor() != null
-                                ? 0xFF000000 | shulker.getColor().getTextureDiffuseColor() : WHITE;
+                                ? 0xFF000000 | combatant.client.util.color.DyeColorRgb.rgb(shulker.getColor()) : WHITE;
                         for (int d = 0; d < FACES; d++) set(entry, d, 0, sprite, tint);
                         particle = sprite;
                     }

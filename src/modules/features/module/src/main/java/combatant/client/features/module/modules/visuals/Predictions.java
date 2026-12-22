@@ -13,7 +13,7 @@ import combatant.client.render.engine.hud.HudRenderContributions;
 import combatant.client.render.engine.hud.HudPlacement;
 import combatant.client.render.engine.hud.HudAnchor;
 import combatant.client.render.engine.world.WorldRenderContributions;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.RGBColorValue;
@@ -335,7 +335,7 @@ public class Predictions extends Module implements WorldRenderContributions.Cont
         if (from == null || hitPos == null || segmentLengthSq <= 1.0E-6) {
             return 1.0;
         }
-        return Mth.clamp(from.distanceTo(hitPos) / Math.sqrt(segmentLengthSq), 0.0, 1.0);
+        return Math.clamp(from.distanceTo(hitPos) / Math.sqrt(segmentLengthSq), 0.0, 1.0);
     }
 
     private static Vec3 resolveEntityImpactNormal(AABB box, Vec3 hitPos, Vec3 fallbackVelocity) {
@@ -930,13 +930,13 @@ public class Predictions extends Module implements WorldRenderContributions.Cont
             double t = count <= 1 ? 0.0 : i / (double) (count - 1);
             Vec3 previous = samplePathByIndex(smoothedAimPoints, t);
             Vec3 current = rawPoints.get(i);
-            double pointAlpha = Mth.clamp(alpha * (0.92 + 0.18 * t), 0.0, 1.0);
+            double pointAlpha = Math.clamp(alpha * (0.92 + 0.18 * t), 0.0, 1.0);
             nextPoints.add(previous.lerp(current, pointAlpha));
         }
 
         Vec3 nextHit = smoothedAimHitPos == null
                 ? raw.hitPos()
-                : smoothedAimHitPos.lerp(raw.hitPos(), Mth.clamp(alpha * 1.08, 0.0, 1.0));
+                : smoothedAimHitPos.lerp(raw.hitPos(), Math.clamp(alpha * 1.08, 0.0, 1.0));
         Vec3 nextNormal = smoothNormal(smoothedAimNormal, raw.hitNormal(), alpha);
         if (!nextPoints.isEmpty()) {
             nextPoints.set(nextPoints.size() - 1, nextHit);
@@ -968,7 +968,7 @@ public class Predictions extends Module implements WorldRenderContributions.Cont
         if (points == null || points.isEmpty()) return Vec3.ZERO;
         if (points.size() == 1) return points.getFirst();
 
-        double scaled = Mth.clamp(t, 0.0, 1.0) * (points.size() - 1);
+        double scaled = Math.clamp(t, 0.0, 1.0) * (points.size() - 1);
         int index = Math.min(points.size() - 2, Math.max(0, (int) Math.floor(scaled)));
         double local = scaled - index;
         return points.get(index).lerp(points.get(index + 1), local);
@@ -978,7 +978,7 @@ public class Predictions extends Module implements WorldRenderContributions.Cont
         if (current == null || current.lengthSqr() < 1.0E-6) return previous;
         Vec3 normalizedCurrent = current.normalize();
         if (previous == null || previous.lengthSqr() < 1.0E-6) return normalizedCurrent;
-        Vec3 mixed = previous.normalize().lerp(normalizedCurrent, Mth.clamp(alpha, 0.0, 1.0));
+        Vec3 mixed = previous.normalize().lerp(normalizedCurrent, Math.clamp(alpha, 0.0, 1.0));
         return mixed.lengthSqr() < 1.0E-6 ? normalizedCurrent : mixed.normalize();
     }
 
@@ -1331,9 +1331,9 @@ public class Predictions extends Module implements WorldRenderContributions.Cont
     }
 
     private static float aimTrajectoryAlpha(float progress) {
-        float t = Mth.clamp(progress, 0.0f, 1.0f);
-        float headFade = Easing.SMOOTHSTEP.applyClampedIeee(Mth.clamp(t / 0.14f, 0.0f, 1.0f));
-        float tailFade = Easing.SMOOTHSTEP.applyClampedIeee(Mth.clamp((1.0f - t) / 0.12f, 0.0f, 1.0f));
+        float t = Math.clamp(progress, 0.0f, 1.0f);
+        float headFade = Easing.SMOOTHSTEP.applyClampedIeee(Math.clamp(t / 0.14f, 0.0f, 1.0f));
+        float tailFade = Easing.SMOOTHSTEP.applyClampedIeee(Math.clamp((1.0f - t) / 0.12f, 0.0f, 1.0f));
         float body = Mth.lerp(Easing.OUT_CUBIC.applyClampedIeee(t), AIM_TRAJECTORY_ALPHA_MIN, AIM_TRAJECTORY_ALPHA_MAX);
         return body * headFade * tailFade;
     }

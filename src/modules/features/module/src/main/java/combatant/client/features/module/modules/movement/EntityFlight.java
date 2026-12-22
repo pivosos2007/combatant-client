@@ -121,7 +121,7 @@ public final class EntityFlight extends Module {
     }
 
     private GaugeRegistry.Sample bufferSample(double used, double limit, boolean visible) {
-        float available = (float) (1.0D - Mth.clamp(used / limit, 0.0D, 1.0D));
+        float available = (float) (1.0D - Math.clamp(used / limit, 0.0D, 1.0D));
         float threshold = GaugeRegistry.consumptionThreshold(limit, limit, BUFFER_RESERVE);
         return new GaugeRegistry.Sample(available, canSpendFlightBuffer(used, limit),
                 visible, GaugeRegistry.Flow.DRAIN, "", threshold);
@@ -235,7 +235,7 @@ public final class EntityFlight extends Module {
         boolean newTick = lastTick != vehicle.tickCount;
         if (newTick) {
             measuredVertical = Double.isFinite(lastVehicleHeight)
-                    ? Mth.clamp(vehicle.getY() - lastVehicleHeight, -1.2D, 1.2D)
+                    ? Math.clamp(vehicle.getY() - lastVehicleHeight, -1.2D, 1.2D)
                     : original.y;
             lastVehicleHeight = vehicle.getY();
             lastTick = vehicle.tickCount;
@@ -380,7 +380,7 @@ public final class EntityFlight extends Module {
         }
         double error = holdAltitude - vehicle.getY();
         double velocity = Double.isFinite(measuredVertical) ? measuredVertical : originalY;
-        double desired = Mth.clamp(error * 0.24D - velocity * 0.55D,
+        double desired = Math.clamp(error * 0.24D - velocity * 0.55D,
                 -0.27D, boat ? 0.27D : 0.23D);
         if (!upward && !downward && Math.abs(error) < 0.025D
                 && Math.abs(velocity) < 0.025D) desired = 0.0D;
@@ -412,15 +412,15 @@ public final class EntityFlight extends Module {
             desired = Math.min(desired, 0.0D);
         }
         if (!(airborne && boat) && Double.isFinite(lastVertical) && Math.abs(lastVertical) <= 0.5D)
-            desired = Mth.clamp(desired, lastVertical - 0.085D, lastVertical + 0.085D);
-        return Mth.clamp(desired, -0.27D, boat && airborne ? 0.9D : 0.65D);
+            desired = Math.clamp(desired, lastVertical - 0.085D, lastVertical + 0.085D);
+        return Math.clamp(desired, -0.27D, boat && airborne ? 0.9D : 0.65D);
     }
 
     private double sustainedMountMotion(Entity vehicle, double requestedY, boolean upward, boolean downward) {
         if (downward) {
             lastMountPulseTick = vehicle.tickCount;
             double falling = Double.isFinite(measuredVertical) ? measuredVertical - 0.08D : -0.14D;
-            return Math.min(requestedY, Mth.clamp(falling, -1.2D, -0.14D));
+            return Math.min(requestedY, Math.clamp(falling, -1.2D, -0.14D));
         }
         if (upward && Double.isFinite(holdAltitude))
             holdAltitude = Math.min(holdAltitude, vehicle.getY() + 0.75D);
@@ -430,7 +430,7 @@ public final class EntityFlight extends Module {
                 && ascentBuffer < 2.0D && hoverBuffer < 2.0D;
         if (canPulse && (error > 0.12D || upward && error > -0.16D)) {
             lastMountPulseTick = vehicle.tickCount;
-            return Mth.clamp(0.37D + error * 0.28D, 0.37D, 0.68D);
+            return Math.clamp(0.37D + error * 0.28D, 0.37D, 0.68D);
         }
         return (unsupportedTicks & 1) == 0 ? -0.065D : -0.145D;
     }
@@ -438,11 +438,11 @@ public final class EntityFlight extends Module {
     private double surfaceMotion(double originalY, double distance, boolean boat) {
         double error = distance - (boat ? 0.07D : -0.02D);
         double velocity = Double.isFinite(measuredVertical) ? measuredVertical : originalY;
-        double target = Mth.clamp(error * (boat ? 0.24D : 0.30D) - velocity * 0.55D,
+        double target = Math.clamp(error * (boat ? 0.24D : 0.30D) - velocity * 0.55D,
                 -0.12D, boat ? 0.12D : 0.16D);
         if (Math.abs(error) < 0.02D && Math.abs(velocity) < 0.02D) target = 0.0D;
         if (Double.isFinite(lastVertical) && Math.abs(lastVertical) < 0.5D)
-            target = Mth.clamp(target, lastVertical - 0.065D, lastVertical + 0.065D);
+            target = Math.clamp(target, lastVertical - 0.065D, lastVertical + 0.065D);
         return target;
     }
 

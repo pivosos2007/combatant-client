@@ -25,7 +25,7 @@ import combatant.client.features.module.modules.visuals.WorldTweaks;
 public class FogRendererMixin {
 
     @ModifyVariable(
-            method = "setupFog(Lnet/minecraft/client/Camera;ILnet/minecraft/client/DeltaTracker;FLnet/minecraft/client/multiplayer/ClientLevel;)Lnet/minecraft/client/renderer/fog/FogData;",
+            method = "setupFog(Lnet/minecraft/client/Camera;ILnet/minecraft/client/DeltaTracker;FLnet/minecraft/client/multiplayer/ClientLevel;Z)Lnet/minecraft/client/renderer/fog/FogData;",
             at = @At("HEAD"),
             argsOnly = true,
             index = 2)
@@ -70,7 +70,7 @@ public class FogRendererMixin {
         WorldTweaks module = Modules.get(WorldTweaks.class);
         if (module == null) return;
         net.minecraft.world.level.material.FogType fluid = camera != null
-                ? camera.getFluidInCamera() : net.minecraft.world.level.material.FogType.NONE;
+                ? camera.getFogType() : net.minecraft.world.level.material.FogType.NONE;
         if (!combatant.client.render.fog.FogControlPolicy.shouldApplyCustomFogColor(
                 fluid, module.isFogControlEnabled(), module.isFogModifyEnabled())) return;
 

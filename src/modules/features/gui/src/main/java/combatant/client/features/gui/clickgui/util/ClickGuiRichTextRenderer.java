@@ -76,11 +76,11 @@ public final class ClickGuiRichTextRenderer {
     private static List<Segment> flatten(Component text) {
         List<Segment> segments = new ArrayList<>();
         if (text == null) return segments;
-        text.visit((style, string) -> {
+        text.visitWithoutResult((style, string) -> {
             if (string != null && !string.isEmpty()) {
                 segments.add(new Segment(string, style == null ? Style.EMPTY : style));
             }
-            return Optional.empty();
+            return java.util.Optional.empty();
         }, Style.EMPTY);
         return segments;
     }

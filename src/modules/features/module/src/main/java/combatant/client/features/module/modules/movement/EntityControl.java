@@ -243,7 +243,7 @@ public final class EntityControl extends Module {
     }
 
     private GaugeRegistry.Sample bufferSample(double used, boolean visible, boolean fullBurstCost) {
-        float available = (float) (1.0D - Mth.clamp(used / VULCAN_BOAT_BUFFER_LIMIT, 0.0D, 1.0D));
+        float available = (float) (1.0D - Math.clamp(used / VULCAN_BOAT_BUFFER_LIMIT, 0.0D, 1.0D));
         double cost = fullBurstCost ? 1.0D : 0.0D;
         float threshold = GaugeRegistry.consumptionThreshold(
                 VULCAN_BOAT_BUFFER_LIMIT, VULCAN_BOAT_BURST_BUDGET, cost);
@@ -658,7 +658,7 @@ public final class EntityControl extends Module {
         if (mount instanceof LivingEntity living) {
             AttributeInstance attribute = living.getAttribute(Attributes.MOVEMENT_SPEED);
             if (attribute != null) {
-                return Mth.clamp(attribute.getValue() * 2.25D + 0.1D,
+                return Math.clamp(attribute.getValue() * 2.25D + 0.1D,
                         VULCAN_MOUNT_FALLBACK, 1.4D);
             }
         }
@@ -673,9 +673,9 @@ public final class EntityControl extends Module {
         if (distance < -0.13D || distance > (lifting ? 1.0D : 0.38D)) return Double.NaN;
         double strength = animalWater.get() == AnimalWater.SURFACE ? 0.30D : 0.18D;
         double verticalCap = lifting ? (vulcan ? 0.09D : 0.15D) : (vulcan ? 0.045D : 0.075D);
-        double target = Mth.clamp(distance * strength - (lifting ? 0.0D : 0.008D),
+        double target = Math.clamp(distance * strength - (lifting ? 0.0D : 0.008D),
                 -0.055D, verticalCap);
-        return Mth.clamp(velocityY * 0.3D + target * 0.7D,
+        return Math.clamp(velocityY * 0.3D + target * 0.7D,
                 -0.07D, verticalCap);
     }
 

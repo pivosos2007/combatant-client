@@ -138,7 +138,7 @@ public final class AntiAFK extends Module {
         float range = lookDegrees.get();
         ThreadLocalRandom random = ThreadLocalRandom.current();
         player.setYRot(player.getYRot() + (float) random.nextDouble(-range, range));
-        player.setXRot(Mth.clamp(player.getXRot() + (float) random.nextDouble(-range / 3.0f, range / 3.0f), -90.0f, 90.0f));
+        player.setXRot(Math.clamp(player.getXRot() + (float) random.nextDouble(-range / 3.0f, range / 3.0f), -90.0f, 90.0f));
     }
 
     private boolean playerIsActive() {

@@ -101,9 +101,9 @@ final class UiBackdropRuntime {
                         : Math.max(1f, mc.getWindow().getScreenWidth());
                 float viewportH = viewport != null ? Math.max(1f, viewport.height())
                         : Math.max(1f, mc.getWindow().getScreenHeight());
-                float pointerX = (float) mc.mouseHandler.xpos()
+                float pointerX = (float) combatant.client.input.MousePosition.xpos(mc)
                         / Math.max(1, mc.getWindow().getScreenWidth()) * viewportW;
-                float pointerY = (float) mc.mouseHandler.ypos()
+                float pointerY = (float) combatant.client.input.MousePosition.ypos(mc)
                         / Math.max(1, mc.getWindow().getScreenHeight()) * viewportH;
                 boolean pressed = combatant.client.input.CombatantInput.state().isPressed(
                         combatant.client.input.InputDevice.MOUSE, combatant.client.input.InputKeys.MOUSE_LEFT);

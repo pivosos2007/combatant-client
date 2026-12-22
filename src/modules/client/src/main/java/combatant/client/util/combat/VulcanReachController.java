@@ -522,7 +522,7 @@ public final class VulcanReachController {
         lastSentPosition = current;
 
         if (lastSentHorizontalDelta > 1.0E-4 || lastSentVerticalDelta > 1.0E-4) {
-            movementStateTicks = Mth.clamp(movementStateTicks + 1, 0, 20);
+            movementStateTicks = Math.clamp(movementStateTicks + 1, 0, 20);
         } else {
             movementStateTicks = 0;
         }

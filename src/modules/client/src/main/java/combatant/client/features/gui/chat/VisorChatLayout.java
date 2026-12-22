@@ -91,11 +91,11 @@ final class VisorChatLayout {
             float avgLinesPerMsg = Math.max(1f, (float) lineCount / (float) observedMessages);
             int estimatedTotalLines = observedMessages >= totalMessages ? lineCount : Math.max(lineCount, (int) Math.ceil(avgLinesPerMsg * totalMessages));
             scroll.maxScrollLines = Math.max(0, estimatedTotalLines - visibleLimit);
-            scroll.scrollOffsetLines = Mth.clamp(scroll.scrollOffsetLines, 0, scroll.maxScrollLines);
+            scroll.scrollOffsetLines = Math.clamp(scroll.scrollOffsetLines, 0, scroll.maxScrollLines);
             if (autoFollow) {
                 scroll.smoothScrollOffsetLines = 0f;
             } else {
-                scroll.smoothScrollOffsetLines = Mth.clamp(scroll.smoothScrollOffsetLines, 0f, scroll.maxScrollLines);
+                scroll.smoothScrollOffsetLines = Math.clamp(scroll.smoothScrollOffsetLines, 0f, scroll.maxScrollLines);
                 scroll.smoothScrollOffsetLines = VIEW.approach(scroll.smoothScrollOffsetLines, scroll.scrollOffsetLines,
                         scroll.draggingScrollbar ? 48f : 16f);
                 scroll.smoothScrollOffsetLines = ScalarInterpolation.snapWithinIeee(
@@ -116,7 +116,7 @@ final class VisorChatLayout {
             int globalStart = Math.max(0, (int) Math.floor(globalStartFloat) - (autoFollow ? 4 : 1));
             int viewportStart = autoFollow
                     ? Math.max(0, lineCount - targetVisibleForBox)
-                    : Mth.clamp((int) Math.floor(globalStartFloat), 0, Math.max(0, lineCount - 1));
+                    : Math.clamp((int) Math.floor(globalStartFloat), 0, Math.max(0, lineCount - 1));
             int viewportEnd = Math.min(lineCount, viewportStart + targetVisibleForBox);
             int groupsForBox = countMessageGroups(allLines.subList(viewportStart, viewportEnd), targetVisibleForBox);
 
@@ -173,9 +173,9 @@ final class VisorChatLayout {
     }
 
     static float computeWidth(int screenW, float ratio) {
-        float clamped = Mth.clamp(ratio, 0.2f, 1.2f);
+        float clamped = Math.clamp(ratio, 0.2f, 1.2f);
         float w = screenW * clamped;
-        return Mth.clamp(w, 320f, Math.max(320f, screenW - 32f));
+        return Math.clamp(w, 320f, Math.max(320f, screenW - 32f));
     }
 
     static float stableHeight(BetterChat settings, float fontSize) {

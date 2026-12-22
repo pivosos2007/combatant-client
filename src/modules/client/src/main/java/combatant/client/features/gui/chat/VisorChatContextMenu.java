@@ -46,8 +46,8 @@ final class VisorChatContextMenu {
         Minecraft mc = Minecraft.getInstance();
         float sw = HudScale.virtualWidth(mc.getWindow().getWidth(), mc.getWindow().getHeight());
         float sh = HudScale.virtualHeight(mc.getWindow().getWidth(), mc.getWindow().getHeight());
-        x = Mth.clamp((float) mx, 4f, Math.max(4f, sw - width(fs) - 4f));
-        y = Mth.clamp((float) my, 4f, Math.max(4f, sh - height(fs) - 10f));
+        x = Math.clamp((float) mx, 4f, Math.max(4f, sw - width(fs) - 4f));
+        y = Math.clamp((float) my, 4f, Math.max(4f, sh - height(fs) - 10f));
         open = true;
     }
 

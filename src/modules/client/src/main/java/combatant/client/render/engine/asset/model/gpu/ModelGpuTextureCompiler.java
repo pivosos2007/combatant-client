@@ -58,7 +58,8 @@ public final class ModelGpuTextureCompiler {
                 NativeImage level = copy(image);
                 try {
                     for (int mip = 0; mip < mipLevels; mip++) {
-                        RenderSystem.getDevice().createCommandEncoder().writeToTexture(texture, level, mip, 0, 0, 0);
+                        level.writeToGpuTexture(RenderSystem.getDevice().createCommandEncoder(), texture,
+                                mip, 0, 0, 0);
                         if (mip + 1 < mipLevels) {
                             NativeImage next = downsample(level, usage);
                             level.close();
@@ -99,7 +100,7 @@ public final class ModelGpuTextureCompiler {
             );
             boolean success = false;
             try {
-                RenderSystem.getDevice().createCommandEncoder().writeToTexture(texture, image, 0, 0, 0, 0);
+                image.writeToGpuTexture(RenderSystem.getDevice().createCommandEncoder(), texture, 0, 0, 0, 0);
                 GpuSampler sampler = rhi.resources().samplers().get(
                         AddressMode.REPEAT, AddressMode.REPEAT,
                         FilterMode.LINEAR, FilterMode.LINEAR, false

@@ -18,6 +18,7 @@ import net.minecraft.world.level.biome.Biome;
 import net.minecraft.client.renderer.WeatherEffectRenderer;
 import net.minecraft.client.renderer.state.level.WeatherRenderState;
 import com.mojang.renderpearl.api.commands.RenderPass;
+import net.minecraft.client.renderer.oit.OitStage;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -41,8 +42,8 @@ public abstract class WeatherEffectRendererMixin {
                 ? Biome.Precipitation.NONE : precipitation;
     }
 
-    @Inject(method = "render(Lnet/minecraft/client/renderer/state/level/WeatherRenderState;Lcom/mojang/renderpearl/api/commands/RenderPass;)V", at = @At("HEAD"), cancellable = true)
-    private void combatant$noRenderWeather(WeatherRenderState state, RenderPass renderPass, CallbackInfo ci) {
+    @Inject(method = "render(Lnet/minecraft/client/renderer/state/level/WeatherRenderState;Lcom/mojang/renderpearl/api/commands/RenderPass;Lnet/minecraft/client/renderer/oit/OitStage;)V", at = @At("HEAD"), cancellable = true)
+    private void combatant$noRenderWeather(WeatherRenderState state, RenderPass renderPass, OitStage oitStage, CallbackInfo ci) {
         NoRender noRender = Modules.get(NoRender.class);
         if (noRender != null && noRender.offWorld(NoRender.OPTION_WEATHER)) {
             ci.cancel();

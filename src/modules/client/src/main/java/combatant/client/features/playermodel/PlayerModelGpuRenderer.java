@@ -9,7 +9,7 @@ import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import combatant.client.features.gui.preview.VisualPreviewRuntime;
 import combatant.client.features.module.Modules;
@@ -31,7 +31,7 @@ import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.fog.FogRenderer;
 import net.minecraft.client.renderer.rendertype.RenderType;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureHandle;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import org.joml.Matrix4f;
 
@@ -165,7 +165,7 @@ public final class PlayerModelGpuRenderer {
                 if (pipeline == null) return reject("unsupported-world-color-format:" + worldFormat);
                 var targets = pipeline.getColorTargetStates();
                 if (targets.size() != 1 || targets.get(0) == null
-                        || targets.get(0).format() != worldFormat) {
+                        || combatant.client.render.engine.pipeline.PipelineColorFormats.first(pipeline) != worldFormat) {
                     return reject("gpu-color-target-contract");
                 }
             }
@@ -399,9 +399,9 @@ public final class PlayerModelGpuRenderer {
             if (pipeline == null) throw new IllegalStateException("Unsupported player color format: " + targetFormat);
             for (Submission draw : draws) {
                 PlayerModels.Snapshot snapshot = draw.snapshot();
-                AbstractTexture texture = Minecraft.getInstance().getTextureManager()
+                TextureHandle texture = Minecraft.getInstance().getTextureManager()
                         .getTexture(snapshot.asset().texture());
-                if (texture == null || texture.getTextureView() == null || texture.getSampler() == null)
+                if (texture == null || texture.textureView() == null || texture.sampler() == null)
                     throw new IllegalStateException("Player model texture lost GPU residency");
                 GpuBufferSlice bones = null;
                 GpuBufferSlice lighting = null;
@@ -430,7 +430,7 @@ public final class PlayerModelGpuRenderer {
                             .uniform(RigBonesUniforms.BLOCK_NAME, bones)
                             .uniform(PlayerRigLightingUniforms.BLOCK_NAME, lighting)
                             .uniform("Lighting", shaderLights)
-                            .sampler("u_Texture", texture.getTextureView(), texture.getSampler())
+                            .sampler("u_Texture", texture.textureView(), texture.sampler())
                             .sampler("u_Lightmap", lightmap, lightSampler);
                     if (fog != null) command.uniform("Fog", fog);
                     commands.add(command.build());
@@ -459,9 +459,9 @@ public final class PlayerModelGpuRenderer {
             var pipeline = RigRenderPipelines.PLAYER_RIG_SHADER_ESP_MASK;
             var commands = new ArrayList<RhiDrawCommand>();
             for (Submission draw : draws) {
-                AbstractTexture texture = Minecraft.getInstance().getTextureManager()
+                TextureHandle texture = Minecraft.getInstance().getTextureManager()
                         .getTexture(draw.snapshot().asset().texture());
-                if (texture == null || texture.getTextureView() == null || texture.getSampler() == null)
+                if (texture == null || texture.textureView() == null || texture.sampler() == null)
                     throw new IllegalStateException("Player model texture lost GPU residency");
                 GpuBufferSlice bones = draw.bones();
                 GpuBufferSlice maskColor = PlayerRigLightingUniforms.upload(draw.light(), 1.0f, 0.0f, draw.tint);
@@ -476,7 +476,7 @@ public final class PlayerModelGpuRenderer {
                             .transform(modelView)
                             .uniform(RigBonesUniforms.BLOCK_NAME, bones)
                             .uniform(PlayerRigLightingUniforms.BLOCK_NAME, maskColor)
-                            .sampler("u_Texture", texture.getTextureView(), texture.getSampler())
+                            .sampler("u_Texture", texture.textureView(), texture.sampler())
                             .build());
                 }
             }

@@ -143,7 +143,7 @@ public enum CustomSkyboxRenderer {
                         .attachment(framebuffer)
                         .pipeline(hdrWorld ? EnvironmentPipelines.BLACK_HOLE_HDR : EnvironmentPipelines.BLACK_HOLE_SDR)
                         .uniform("SkyboxShader", SkyboxShaderUniforms.get())
-                        .sampler("u_BlackHoleTransfer", transfer.getTextureView(),
+                        .sampler("u_BlackHoleTransfer", transfer.textureView(),
                                 RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST))
                         .end();
             } else {

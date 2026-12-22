@@ -79,10 +79,10 @@ final class VisorChatSuggestionPresenter {
         float trackSpan = suggestTrackH - suggestThumbH;
         if (trackSpan <= 0f) return;
         float rel = (float) (my - suggestTrackY - suggestThumbH * 0.5f);
-        float t = Mth.clamp(rel / trackSpan, 0f, 1f);
+        float t = Math.clamp(rel / trackSpan, 0f, 1f);
         int scrollable = Math.max(0, suggestTotal - suggestVisible);
         int targetStart = Math.round(t * scrollable);
-        suggestCurrentStart = Mth.clamp(targetStart, 0, scrollable);
+        suggestCurrentStart = Math.clamp(targetStart, 0, scrollable);
         applySuggestionWindowState(suggestCurrentStart, suggestCurrentSelection);
     }
     void applySuggestionWindowState(int start, int selection) {
@@ -91,7 +91,7 @@ final class VisorChatSuggestionPresenter {
         int count = acc.getCombatant$suggestions().size();
         if (count == 0) return;
         int nativeVisible = Math.max(1, acc.getCombatant$area().getHeight() / 12);
-        acc.setCombatant$inWindowIndex(Mth.clamp(start, 0, Math.max(0, count - nativeVisible)));
+        acc.setCombatant$inWindowIndex(Math.clamp(start, 0, Math.max(0, count - nativeVisible)));
         if (selection >= 0 && selection < count) acc.setCombatant$selection(selection);
     }
     void applySuggestion(int idx) {
@@ -234,18 +234,18 @@ final class VisorChatSuggestionPresenter {
         int scrollable = Math.max(0, total - visible);
 
         if (snapshotChanged) {
-            suggestCurrentStart = Mth.clamp(snap.startIndex(), 0, scrollable);
-            suggestCurrentSelection = Mth.clamp(snap.selection(), 0, Math.max(0, total - 1));
+            suggestCurrentStart = Math.clamp(snap.startIndex(), 0, scrollable);
+            suggestCurrentSelection = Math.clamp(snap.selection(), 0, Math.max(0, total - 1));
         }
         if (suggestCurrentStart < 0) {
-            suggestCurrentStart = Mth.clamp(snap.startIndex(), 0, scrollable);
+            suggestCurrentStart = Math.clamp(snap.startIndex(), 0, scrollable);
         } else {
-            suggestCurrentStart = Mth.clamp(suggestCurrentStart, 0, scrollable);
+            suggestCurrentStart = Math.clamp(suggestCurrentStart, 0, scrollable);
         }
         if (suggestCurrentSelection < 0) {
-            suggestCurrentSelection = Mth.clamp(snap.selection(), 0, Math.max(0, total - 1));
+            suggestCurrentSelection = Math.clamp(snap.selection(), 0, Math.max(0, total - 1));
         } else {
-            suggestCurrentSelection = Mth.clamp(suggestCurrentSelection, 0, Math.max(0, total - 1));
+            suggestCurrentSelection = Math.clamp(suggestCurrentSelection, 0, Math.max(0, total - 1));
         }
         suggestWindow = prefix == '/' ? CommandSuggestorBridge.lastWindow() : null;
 
@@ -397,7 +397,7 @@ final class VisorChatSuggestionPresenter {
     boolean onScroll(double x, double y, double delta) {
         if (!isInsideSuggestWindow(x, y)) return false;
         int step = delta > 0 ? -1 : 1;
-        suggestCurrentStart = Mth.clamp(suggestCurrentStart + step, 0, Math.max(0, suggestTotal - suggestVisible));
+        suggestCurrentStart = Math.clamp(suggestCurrentStart + step, 0, Math.max(0, suggestTotal - suggestVisible));
         applySuggestionWindowState(suggestCurrentStart, suggestCurrentSelection);
         return true;
     }

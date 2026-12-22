@@ -38,7 +38,7 @@ public class LightmapModifyEvent extends Event {
     public void raiseMinimumLight(float minLight) {
         if (state == null) return;
 
-        float strength = Mth.clamp(minLight, 0.0f, 1.0f);
+        float strength = Math.clamp(minLight, 0.0f, 1.0f);
         if (strength <= EPSILON) return;
 
         state.needsUpdate = true;
@@ -67,7 +67,7 @@ public class LightmapModifyEvent extends Event {
     }
 
     private static Vector3fc raiseColorFloor(Vector3fc color, float floor) {
-        float min = Mth.clamp(floor, 0.0f, 1.0f);
+        float min = Math.clamp(floor, 0.0f, 1.0f);
         if (color == null) {
             return new Vector3f(min, min, min);
         }

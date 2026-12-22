@@ -7,21 +7,13 @@
 
 package combatant.client.mixins.accessors;
 
+import net.minecraft.client.gui.components.ScaledWidgetSprites;
 import net.minecraft.client.gui.components.SpriteIconButton;
-import net.minecraft.client.gui.components.WidgetSprites;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 
 @Mixin(SpriteIconButton.class)
 public interface TextIconButtonWidgetAccessor {
-    @Accessor("spriteWidth")
-    int combatant$getTextureWidth();
-
-    @Accessor("spriteHeight")
-    int combatant$getTextureHeight();
-
     @Accessor("sprite")
-    WidgetSprites combatant$getTexture();
+    ScaledWidgetSprites combatant$getSprite();
 }
-
-

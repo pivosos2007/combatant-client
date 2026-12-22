@@ -24,7 +24,7 @@ final class VisorChatSupport {
 
     static int mulAlpha(int argb, float a) {
         int alpha = (int) (((argb >>> 24) & 0xFF) * a);
-        return (argb & 0x00FFFFFF) | (Mth.clamp(alpha, 0, 255) << 24);
+        return (argb & 0x00FFFFFF) | (Math.clamp(alpha, 0, 255) << 24);
     }
     static String fitText(TextRenderer font, String text, float size, float maxWidth) {
         text = NameProtect.applyDisplay(text);
@@ -54,29 +54,29 @@ final class VisorChatSupport {
 
     static int selectionStart(EditBox field, int fallback) {
         if (field == null) return fallback;
-        return Mth.clamp(field.getCursorPosition(), 0, field.getValue().length());
+        return Math.clamp(field.getCursorPosition(), 0, field.getValue().length());
     }
 
     static int selectionEnd(EditBox field, int fallback) {
         if (field == null) return fallback;
         try {
-            return Mth.clamp(((TextFieldWidgetAccessor) field).combatant$getSelectionEnd(), 0, field.getValue().length());
+            return Math.clamp(((TextFieldWidgetAccessor) field).combatant$getSelectionEnd(), 0, field.getValue().length());
         } catch (Throwable ignored) {
             String selected = field.getHighlighted();
             int cursor = selectionStart(field, fallback);
             if (selected == null || selected.isEmpty()) return cursor;
-            return Mth.clamp(cursor + selected.length(), 0, field.getValue().length());
+            return Math.clamp(cursor + selected.length(), 0, field.getValue().length());
         }
     }
 
     static void setCursorSafe(EditBox field, int pos) {
         if (field == null) return;
-        field.moveCursorTo(Mth.clamp(pos, 0, field.getValue().length()), false);
+        field.moveCursorTo(Math.clamp(pos, 0, field.getValue().length()), false);
     }
 
     static String wordAt(String text, int charIndex) {
         if (text == null || text.isEmpty()) return "";
-        int idx = Mth.clamp(charIndex, 0, Math.max(0, text.length() - 1));
+        int idx = Math.clamp(charIndex, 0, Math.max(0, text.length() - 1));
         int start = idx;
         while (start > 0 && !Character.isWhitespace(text.charAt(start - 1))) start--;
         int end = idx;

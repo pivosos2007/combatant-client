@@ -324,7 +324,7 @@ public class ElytraFly extends Module {
     }
 
     private void queueSilentRotation(float yaw, float pitch, int priority, int resetTicks) {
-        Rotation rotation = new Rotation(yaw, Mth.clamp(pitch, -90.0f, 90.0f), false);
+        Rotation rotation = new Rotation(yaw, Math.clamp(pitch, -90.0f, 90.0f), false);
         RotationTarget plan = new RotationTarget(
                 rotation,
                 null,
@@ -368,7 +368,7 @@ public class ElytraFly extends Module {
     private GaugeRegistry.Sample vulcanGauge(double used, double max) {
         boolean active = isEnabled() && mode.get() == Mode.VULCAN_297
                 && mc.player != null && vulcanMotionActive(mc.player);
-        float fill = (float) (1.0 - Mth.clamp(used / max, 0.0, 1.0));
+        float fill = (float) (1.0 - Math.clamp(used / max, 0.0, 1.0));
         return new GaugeRegistry.Sample(fill, true,
                 active, GaugeRegistry.Flow.DRAIN, "");
     }
@@ -524,7 +524,7 @@ public class ElytraFly extends Module {
         float up = controlClimbPitch.get();
         float down = controlDivePitch.get();
         // Climbing trades speed for height: fade the climb out near stall speed so we never hang below flying speed.
-        float climbGuard = (float) Mth.clamp((speed - 0.5 * minSpeed) / (0.5 * minSpeed), 0.25, 1.0);
+        float climbGuard = (float) Math.clamp((speed - 0.5 * minSpeed) / (0.5 * minSpeed), 0.25, 1.0);
         float maxUp = up * climbGuard;
 
         float desiredPitch;
@@ -542,10 +542,10 @@ public class ElytraFly extends Module {
             }
             double altitudeError = controlHoldY - player.getY();
             belowHoldAltitude = altitudeError > 1.0;
-            desiredPitch = Mth.clamp((float) (velocity.y * 25.0 - altitudeError * 4.0), -maxUp, down);
+            desiredPitch = Math.clamp((float) (velocity.y * 25.0 - altitudeError * 4.0), -maxUp, down);
         } else {
             controlHolding = false;
-            desiredPitch = Mth.clamp((float) ((targetSpeed - speed) / targetSpeed * 60.0), -maxUp, down);
+            desiredPitch = Math.clamp((float) ((targetSpeed - speed) / targetSpeed * 60.0), -maxUp, down);
         }
 
         ThreadLocalRandom random = ThreadLocalRandom.current();
@@ -553,8 +553,8 @@ public class ElytraFly extends Module {
         float step = controlTurnSpeed.get() * (0.85f + 0.3f * random.nextFloat());
         float yawDiff = RotationUtil.angleDifference(controlHeading, base.yaw());
         float pitchDiff = desiredPitch - base.pitch();
-        float yawStep = Mth.clamp(yawDiff, -step, step);
-        float pitchStep = Mth.clamp(pitchDiff, -step, step);
+        float yawStep = Math.clamp(yawDiff, -step, step);
+        float pitchStep = Math.clamp(pitchDiff, -step, step);
         float yawRemaining = yawDiff - yawStep;
         float pitchRemaining = pitchDiff - pitchStep;
 
@@ -565,7 +565,7 @@ public class ElytraFly extends Module {
             newYaw += (random.nextFloat() - 0.5f) * 0.5f;
             newPitch += (random.nextFloat() - 0.5f) * 0.4f;
         }
-        newPitch = Mth.clamp(newPitch, -90.0f, 90.0f);
+        newPitch = Math.clamp(newPitch, -90.0f, 90.0f);
 
         queueSilentRotation(newYaw, newPitch, FIREWORK_ROTATION_PRIORITY, 2);
 

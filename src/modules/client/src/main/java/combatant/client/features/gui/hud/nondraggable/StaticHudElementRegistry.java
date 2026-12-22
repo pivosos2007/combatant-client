@@ -130,8 +130,8 @@ public enum StaticHudElementRegistry {
         int fbh = mc.getWindow().getHeight();
         float logicalScale = HudScale.scale(fbw, fbh);
         float scaledFactor = (float) mc.getWindow().getGuiScale();
-        float rawX = (float) mc.mouseHandler.xpos();
-        float rawY = (float) mc.mouseHandler.ypos();
+        float rawX = (float) combatant.client.input.MousePosition.xpos(mc);
+        float rawY = (float) combatant.client.input.MousePosition.ypos(mc);
 
         for (AbstractHudElement element : interactive) {
             float mx = switch (element.getRenderSpace()) {

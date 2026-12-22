@@ -144,7 +144,7 @@ public final class VanillaBeforeTranslucentPass {
             RenderState.cameraRotation.set(mc.gameRenderer.mainCamera().rotation());
             RenderState.cameraYaw = mc.gameRenderer.mainCamera().yRot();
             RenderState.cameraPitch = mc.gameRenderer.mainCamera().xRot();
-            RenderState.cameraSubmersion = mc.gameRenderer.mainCamera().getFluidInCamera();
+            RenderState.cameraSubmersion = mc.gameRenderer.mainCamera().getFogType();
             RenderState.worldTranslucent = RenderState.cameraSubmersion == net.minecraft.world.level.material.FogType.WATER
                     || RenderState.cameraSubmersion == net.minecraft.world.level.material.FogType.LAVA
                     || RenderState.cameraSubmersion == net.minecraft.world.level.material.FogType.POWDER_SNOW;

@@ -83,7 +83,7 @@ public final class TimerController {
         if (Float.isNaN(timerSpeed) || Float.isInfinite(timerSpeed)) {
             return 1.0f;
         }
-        return Mth.clamp(timerSpeed, 0.1f, 20.0f);
+        return Math.clamp(timerSpeed, 0.1f, 20.0f);
     }
 
     private static boolean isProviderActive(Object provider) {

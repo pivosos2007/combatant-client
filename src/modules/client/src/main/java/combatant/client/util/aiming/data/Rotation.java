@@ -55,7 +55,7 @@ public record Rotation(float yaw, float pitch, boolean isNormalized) {
         if (!Float.isFinite(yaw) || !Float.isFinite(pitch)) {
             return Rotation.ZERO;
         }
-        return new Rotation(yaw, Mth.clamp(pitch, -90.0f, 90.0f), false);
+        return new Rotation(yaw, Math.clamp(pitch, -90.0f, 90.0f), false);
     }
 
     private static float clamp(float v, float low, float high) {
@@ -103,12 +103,12 @@ public record Rotation(float yaw, float pitch, boolean isNormalized) {
             }
         }
         float baseYaw = Float.isFinite(base.yaw) ? base.yaw : 0.0f;
-        float basePitch = Float.isFinite(base.pitch) ? Mth.clamp(base.pitch, -90.0f, 90.0f) : 0.0f;
+        float basePitch = Float.isFinite(base.pitch) ? Math.clamp(base.pitch, -90.0f, 90.0f) : 0.0f;
         Rotation safeBase = (baseYaw == base.yaw && basePitch == base.pitch)
                 ? base : new Rotation(baseYaw, basePitch, true);
 
         float targetYaw = Float.isFinite(yaw) ? yaw : baseYaw;
-        float targetPitch = Float.isFinite(pitch) ? Mth.clamp(pitch, -90.0f, 90.0f) : basePitch;
+        float targetPitch = Float.isFinite(pitch) ? Math.clamp(pitch, -90.0f, 90.0f) : basePitch;
 
         double gcd = RotationUtil.gcd();
         if (gcd <= 0.0 || !Double.isFinite(gcd)) {
@@ -128,7 +128,7 @@ public record Rotation(float yaw, float pitch, boolean isNormalized) {
         }
         float ny = Float.isFinite(safeBase.yaw + g1) ? safeBase.yaw + g1 : targetYaw;
         float rawPitch = safeBase.pitch + g2;
-        float np = Float.isFinite(rawPitch) ? Mth.clamp(rawPitch, -90.0f, 90.0f) : targetPitch;
+        float np = Float.isFinite(rawPitch) ? Math.clamp(rawPitch, -90.0f, 90.0f) : targetPitch;
         return new Rotation(ny, np, true);
     }
 

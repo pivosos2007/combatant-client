@@ -92,8 +92,6 @@ public final class WorldBlockQueries {
         if (sectionVisitBudget < 0) throw new IllegalArgumentException("Negative capture budget");
         var stamp = view.stamp();
         var sections = new HashMap<Long, WorldBlockSnapshot.Section>();
-        if (level.isDebug()) return new WorldBlockSnapshot(stamp, bounds, null,
-                WorldBlockSnapshot.Coverage.UNSUPPORTED_DEBUG_WORLD, 0, sections);
         var inHeight = bounds.intersectHeight(level.getMinY(), level.getMaxY() - 1);
         if (inHeight == null) return new WorldBlockSnapshot(stamp, bounds, null,
                 WorldBlockSnapshot.Coverage.PARTIAL_UNAVAILABLE, 0, sections);
@@ -139,7 +137,7 @@ public final class WorldBlockQueries {
     public boolean snapshotCurrent(WorldBlockSnapshot snapshot) {
         view.requireActive();
         return snapshot != null && snapshot.coverage() == WorldBlockSnapshot.Coverage.COMPLETE
-                && !level.isDebug() && dependenciesCurrent(snapshot.dependencies());
+                && dependenciesCurrent(snapshot.dependencies());
     }
 
     /** Owner-thread dependency collection for one query sequence. First-read versions are retained. */
@@ -278,14 +276,10 @@ public final class WorldBlockQueries {
 
     private boolean visit(LevelChunkSection section, Predicate<BlockState> candidate, BlockVisitor visitor,
                           int x0, int y0, int z0, int x1, int y1, int z1) {
-        // Debug worlds synthesize block states outside the palette.
-        boolean debug = level.isDebug();
-        boolean air = !debug && section.hasOnlyAir();
-        if (!debug && !(air ? candidate.test(Blocks.AIR.defaultBlockState()) : section.maybeHas(candidate))) return true;
-        BlockPos.MutableBlockPos pos = debug ? new BlockPos.MutableBlockPos() : null;
+        boolean air = section.hasOnlyAir();
+        if (!(air ? candidate.test(Blocks.AIR.defaultBlockState()) : section.maybeHas(candidate))) return true;
         for (int y = y0; y <= y1; y++) for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) {
-            BlockState state = debug ? level.getBlockState(pos.set(x, y, z))
-                    : air ? Blocks.AIR.defaultBlockState() : section.getBlockState(x & 15, y & 15, z & 15);
+            BlockState state = air ? Blocks.AIR.defaultBlockState() : section.getBlockState(x & 15, y & 15, z & 15);
             if (candidate.test(state) && !visitor.visit(x, y, z, state)) return false;
         }
         return true;
@@ -340,7 +334,6 @@ public final class WorldBlockQueries {
 
     /** Conservative air proof over inclusive block bounds. False includes occupied cells and unavailable sections. */
     boolean knownAir(int x0, int y0, int z0, int x1, int y1, int z1) {
-        if (level.isDebug()) return false;
         y0 = Math.max(y0, level.getMinY());
         y1 = Math.min(y1, level.getMaxY() - 1);
         if (y0 > y1) return true;
@@ -364,7 +357,6 @@ public final class WorldBlockQueries {
 
     /** Negative proof from vanilla section fluid counts. Unavailable sections are not dry. */
     boolean knownDry(int x0, int y0, int z0, int x1, int y1, int z1) {
-        if (level.isDebug()) return false;
         y0 = Math.max(y0, level.getMinY());
         y1 = Math.min(y1, level.getMaxY() - 1);
         if (y0 > y1) return true;
@@ -383,7 +375,6 @@ public final class WorldBlockQueries {
     /** True only for a loaded in-height section with no fluid cells. */
     public boolean isDrySection(int sx, int sy, int sz) {
         view.requireActive();
-        if (level.isDebug()) return false;
         var section = section(sx, sy, sz);
         return section != null && !section.hasFluid();
     }
@@ -391,7 +382,6 @@ public final class WorldBlockQueries {
     /** True only for a loaded section proven air by the vanilla section counter. */
     public boolean isAirSection(int sx, int sy, int sz) {
         view.requireActive();
-        if (level.isDebug()) return false;
         var section = section(sx, sy, sz);
         return section != null && section.hasOnlyAir() && !section.hasFluid();
     }
@@ -399,7 +389,6 @@ public final class WorldBlockQueries {
     /** Negative proof for the state-cache geometry mode, including nonstandard air states. */
     boolean isCachedShapeEmptySection(int sx, int sy, int sz) {
         view.requireActive();
-        if (level.isDebug()) return false;
         var section = section(sx, sy, sz);
         return section != null && section.hasOnlyAir() && !section.hasFluid()
                 && !section.maybeHas(state -> state.getBlock().hasDynamicShape()

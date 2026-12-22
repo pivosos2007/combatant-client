@@ -7,7 +7,7 @@
 
 package combatant.client.mixins;
 
-import com.mojang.renderpearl.backend.opengl.GlTexture;
+import combatant.client.mixininterface.IGlTextureAccess;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -18,8 +18,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import combatant.client.mixininterface.IMsaaTexture;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 
-@Mixin(GlTexture.class)
-public abstract class GlTextureMixin implements IMsaaTexture {
+@Mixin(targets = "com.mojang.renderpearl.backend.opengl.GlTexture")
+public abstract class GlTextureMixin implements IMsaaTexture, IGlTextureAccess {
     @Final
     @Shadow
     protected int id;
@@ -44,6 +44,11 @@ public abstract class GlTextureMixin implements IMsaaTexture {
 
     @Override
     public int combatant$getGlId() {
+        return id;
+    }
+
+    @Override
+    public int combatant$glTextureId() {
         return id;
     }
 

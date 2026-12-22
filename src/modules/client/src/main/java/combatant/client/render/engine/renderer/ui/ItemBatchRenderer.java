@@ -9,10 +9,10 @@ package combatant.client.render.engine.renderer.ui;
 
 import com.mojang.blaze3d.ProjectionType;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.systems.ScissorState;
+import com.mojang.renderpearl.util.ScissorState;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
@@ -237,7 +237,6 @@ public final class ItemBatchRenderer {
         private final Matrix4f modelView;
         private final GpuBufferSlice shaderLights;
         private final GpuBufferSlice shaderFog;
-        private final ScissorState scissor;
         private final boolean rendering3D;
 
         private GuiAtlasRenderState(GpuBufferSlice projection,
@@ -245,14 +244,12 @@ public final class ItemBatchRenderer {
                                     Matrix4f modelView,
                                     GpuBufferSlice shaderLights,
                                     GpuBufferSlice shaderFog,
-                                    ScissorState scissor,
                                     boolean rendering3D) {
             this.projection = projection;
             this.projectionType = projectionType;
             this.modelView = modelView;
             this.shaderLights = shaderLights;
             this.shaderFog = shaderFog;
-            this.scissor = scissor;
             this.rendering3D = rendering3D;
         }
 
@@ -263,7 +260,6 @@ public final class ItemBatchRenderer {
                     RenderSystem.getModelViewMatrixCopy(),
                     RenderSystem.getShaderLights(),
                     RenderSystem.getShaderFog(),
-                    new ScissorState(RenderSystem.getScissorStateForRenderTypeDraws()),
                     RenderState.rendering3D
             );
         }
@@ -295,7 +291,6 @@ public final class ItemBatchRenderer {
             }
             RenderSystem.setShaderLights(shaderLights);
             RenderSystem.setShaderFog(shaderFog);
-            RenderSystem.getScissorStateForRenderTypeDraws().setFrom(scissor);
             RenderState.rendering3D = rendering3D;
         }
     }
@@ -318,7 +313,7 @@ public final class ItemBatchRenderer {
     }
 
     static float clampRoundedRadius(float radius, double w, double h) {
-        return (float) Mth.clamp(radius, 0.0f, (float) Math.min(w, h) * 0.5f);
+        return (float) Math.clamp(radius, 0.0f, (float) Math.min(w, h) * 0.5f);
     }
 
     /**
@@ -947,7 +942,7 @@ public final class ItemBatchRenderer {
         if (stack == null || stack.isEmpty() || !stack.isDamageableItem() || !stack.isBarVisible()) {
             return false;
         }
-        int threshold = Mth.clamp(command.durabilityThresholdPercent, 0, 100);
+        int threshold = Math.clamp(command.durabilityThresholdPercent, 0, 100);
         return durabilityPercentInt(stack) <= threshold;
     }
 
@@ -973,7 +968,7 @@ public final class ItemBatchRenderer {
         float barH = Math.max(1.35f * scale, 1.0f);
         float radius = Math.max(0.85f * scale, barH * 0.5f);
         float pct = durabilityPercent(stack);
-        float fillW = Mth.clamp(barW * pct, 0.0f, barW);
+        float fillW = Math.clamp(barW * pct, 0.0f, barW);
         if (fillW <= 0.01f) {
             return;
         }
@@ -981,7 +976,7 @@ public final class ItemBatchRenderer {
         int base = ARGB.opaque(stack.getBarColor());
         int bright = adjustRgb(base, 1.18f);
         int deep = adjustRgb(base, 0.74f);
-        int glow = multiplyAlpha(withAlpha(base, Mth.clamp(96 + Math.round((1.0f - pct) * 48.0f), 96, 144)), command.alpha);
+        int glow = multiplyAlpha(withAlpha(base, Math.clamp(96 + Math.round((1.0f - pct) * 48.0f), 96, 144)), command.alpha);
         int innerGlow = multiplyAlpha(withAlpha(adjustRgb(base, 1.35f), 118), command.alpha);
         int trackTop = multiplyAlpha(ITEM_DURABILITY_TRACK_HIGHLIGHT, command.alpha);
         int trackBottom = multiplyAlpha(ITEM_DURABILITY_TRACK_COLOR, command.alpha);
@@ -1043,7 +1038,7 @@ public final class ItemBatchRenderer {
 
     private static int getItemDurabilityTextColor(ItemDrawCommand command) {
         int pct = durabilityPercentInt(command.stack);
-        int threshold = Mth.clamp(command.durabilityTextColorThresholdPercent, 0, 100);
+        int threshold = Math.clamp(command.durabilityTextColorThresholdPercent, 0, 100);
         if (pct <= threshold) {
             return ARGB.opaque(command.stack.getBarColor());
         }
@@ -1095,7 +1090,7 @@ public final class ItemBatchRenderer {
             y3 = command.y;
         }
 
-        int alpha = Mth.clamp(Math.round(command.alpha * 255.0f), 0, 255);
+        int alpha = Math.clamp(Math.round(command.alpha * 255.0f), 0, 255);
         int i1 = mesh.vec2(x0, y0).raw2(slot.u0(), slot.v0()).color(alpha, alpha, alpha, alpha).next();
         int i2 = mesh.vec2(x1, y1).raw2(slot.u0(), slot.v1()).color(alpha, alpha, alpha, alpha).next();
         int i3 = mesh.vec2(x2, y2).raw2(slot.u1(), slot.v1()).color(alpha, alpha, alpha, alpha).next();
@@ -1249,7 +1244,7 @@ public final class ItemBatchRenderer {
         if (max <= 0) {
             return 1.0f;
         }
-        return Mth.clamp((max - stack.getDamageValue()) / (float) max, 0.0f, 1.0f);
+        return Math.clamp((max - stack.getDamageValue()) / (float) max, 0.0f, 1.0f);
     }
 
     private static int durabilityPercentInt(ItemStack stack) {
@@ -1257,19 +1252,19 @@ public final class ItemBatchRenderer {
     }
 
     private static int withAlpha(int argb, int alpha) {
-        return (Mth.clamp(alpha, 0, 255) << 24) | (argb & 0x00FFFFFF);
+        return (Math.clamp(alpha, 0, 255) << 24) | (argb & 0x00FFFFFF);
     }
 
     private static int multiplyAlpha(int argb, float alphaFactor) {
         int alpha = (argb >>> 24) & 0xFF;
-        return withAlpha(argb, Math.round(alpha * Mth.clamp(alphaFactor, 0.0f, 1.0f)));
+        return withAlpha(argb, Math.round(alpha * Math.clamp(alphaFactor, 0.0f, 1.0f)));
     }
 
     private static int adjustRgb(int argb, float factor) {
         int a = (argb >>> 24) & 0xFF;
-        int r = Mth.clamp(Math.round(((argb >>> 16) & 0xFF) * factor), 0, 255);
-        int g = Mth.clamp(Math.round(((argb >>> 8) & 0xFF) * factor), 0, 255);
-        int b = Mth.clamp(Math.round((argb & 0xFF) * factor), 0, 255);
+        int r = Math.clamp(Math.round(((argb >>> 16) & 0xFF) * factor), 0, 255);
+        int g = Math.clamp(Math.round(((argb >>> 8) & 0xFF) * factor), 0, 255);
+        int b = Math.clamp(Math.round((argb & 0xFF) * factor), 0, 255);
         return (a << 24) | (r << 16) | (g << 8) | b;
     }
 

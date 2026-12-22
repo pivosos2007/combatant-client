@@ -86,7 +86,9 @@ public final class ItemScroller extends Module {
                 || !(ClientScreen.current() instanceof AbstractContainerScreen<?> screen)) return;
         AbstractContainerMenu menu = screen.getMenu();
         if (!menu.getCarried().isEmpty()) return;
-        Slot hovered = ((AbstractContainerScreenAccessor) screen).combatant$getHoveredSlot();
+        net.minecraft.client.gui.components.inventory.SlotWidget hoveredWidget =
+                ((AbstractContainerScreenAccessor) screen).combatant$getHoveredSlotWidget();
+        Slot hovered = hoveredWidget == null ? null : hoveredWidget.slot();
         if (hovered == null || event.vertical() == 0.0) return;
         // Swallow the wheel over a slot even when throttled, so the screen does not scroll underneath.
         event.cancel();
@@ -118,7 +120,9 @@ public final class ItemScroller extends Module {
             dragContainerId = containerId;
         }
 
-        Slot slot = ((AbstractContainerScreenAccessor) screen).combatant$getHoveredSlot();
+        net.minecraft.client.gui.components.inventory.SlotWidget hoveredWidget =
+                ((AbstractContainerScreenAccessor) screen).combatant$getHoveredSlotWidget();
+        Slot slot = hoveredWidget == null ? null : hoveredWidget.slot();
         // Slots crossed during the delay are queued, not skipped, so a fast drag still moves them all.
         if (slot != null && slot.hasItem() && pending.size() < MAX_QUEUED && movedThisDrag.add(slot.index)) {
             pending.addLast(new Op(containerId, slot.index, -1));

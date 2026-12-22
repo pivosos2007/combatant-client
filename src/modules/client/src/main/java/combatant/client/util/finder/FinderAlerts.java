@@ -37,7 +37,7 @@ public final class FinderAlerts {
             CommandOutput.send(finder + ": " + what + " " + coords + suffix);
         }
         if (sound) {
-            mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.PLAYER_LEVELUP, 1.0f, 0.6f));
+            mc.getSoundManager().play(SimpleSoundInstance.forUI(net.minecraft.core.registries.BuiltInRegistries.SOUND_EVENT.wrapAsHolder(SoundEvents.PLAYER_LEVELUP), 1.0f, 0.6f));
         }
     }
 }

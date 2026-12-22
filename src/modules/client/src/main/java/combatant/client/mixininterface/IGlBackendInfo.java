@@ -9,11 +9,14 @@ package combatant.client.mixininterface;
 
 import com.mojang.renderpearl.backend.opengl.DirectStateAccess;
 import com.mojang.renderpearl.backend.opengl.FrameBufferCache;
+import com.mojang.renderpearl.backend.opengl.GlStateManager;
 
 public interface IGlBackendInfo {
     DirectStateAccess combatant$directStateAccess();
 
     FrameBufferCache combatant$frameBufferCache();
+
+    GlStateManager combatant$stateManager();
 
     /** Native DSA selected by Mojang after capability and driver checks. */
     boolean combatant$nativeDirectStateAccess();

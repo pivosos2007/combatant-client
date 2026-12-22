@@ -219,7 +219,7 @@ public class Crosshair extends Module implements HudRenderContributions.Contribu
                 cooldown = 1.0f - charge;
             } else {
                 float progress = getAttackCooldownProgress();
-                progress = Mth.clamp(progress + COOLDOWN_LEAD, 0.0f, 1.0f);
+                progress = Math.clamp(progress + COOLDOWN_LEAD, 0.0f, 1.0f);
                 cooldown = 1.0f - progress;
             }
         }
@@ -320,15 +320,15 @@ public class Crosshair extends Module implements HudRenderContributions.Contribu
         Item item = stack.getItem();
 
         if (item instanceof BowItem) {
-            return Mth.clamp(BowItem.getPowerForTime(useTicks), 0.0f, 1.0f);
+            return Math.clamp(BowItem.getPowerForTime(useTicks), 0.0f, 1.0f);
         }
         if (item instanceof CrossbowItem) {
             int pullTime = CrossbowItem.getChargeDuration(stack, player);
             if (pullTime <= 0) return 1.0f;
-            return Mth.clamp(useTicks / (float) pullTime, 0.0f, 1.0f);
+            return Math.clamp(useTicks / (float) pullTime, 0.0f, 1.0f);
         }
         if (stack.is(Items.TRIDENT)) {
-            return Mth.clamp(useTicks / 10.0f, 0.0f, 1.0f);
+            return Math.clamp(useTicks / 10.0f, 0.0f, 1.0f);
         }
 
         return -1.0f;
@@ -337,7 +337,7 @@ public class Crosshair extends Module implements HudRenderContributions.Contribu
     private void renderOrbiz(UiDrawContext renderer, float centerX, float centerY, float scale) {
         boolean danger = shouldShowRiptideBlocked(mc.player) || shouldShowCooldownCross(mc.player);
         float progress = danger ? 1.0f : resolveOrbizProgress();
-        float targetProgress = Mth.clamp(progress * orbizCooldownMultiplier.get().floatValue(), 0.0f, 1.0f);
+        float targetProgress = Math.clamp(progress * orbizCooldownMultiplier.get().floatValue(), 0.0f, 1.0f);
         if (!orbizProgressInitialized) {
             animatedOrbizProgress = targetProgress;
             orbizProgressInitialized = true;
@@ -444,9 +444,9 @@ public class Crosshair extends Module implements HudRenderContributions.Contribu
     private float resolveOrbizProgress() {
         float charge = getChargeProgress(mc.player);
         if (charge >= 0.0f) {
-            return Mth.clamp(charge, 0.0f, 1.0f);
+            return Math.clamp(charge, 0.0f, 1.0f);
         }
-        return Mth.clamp(getAttackCooldownProgress() + COOLDOWN_LEAD, 0.0f, 1.0f);
+        return Math.clamp(getAttackCooldownProgress() + COOLDOWN_LEAD, 0.0f, 1.0f);
     }
 
     private void updateOrbizMotion() {
@@ -473,8 +473,8 @@ public class Crosshair extends Module implements HudRenderContributions.Contribu
             targetX = Mth.wrapDegrees(lastOrbizYaw - yaw) * look + mc.player.xxa * move;
             targetY = (lastOrbizPitch - pitch) * look + mc.player.zza * move;
             float limit = orbizMotionLimit.get().floatValue();
-            targetX = Mth.clamp(targetX, -limit, limit);
-            targetY = Mth.clamp(targetY, -limit, limit);
+            targetX = Math.clamp(targetX, -limit, limit);
+            targetY = Math.clamp(targetY, -limit, limit);
         }
 
         float t = ScalarInterpolation.clampUnitIeee(FastFps.frameTiming().frameDeltaSeconds() * orbizMotionSmoothing.get().floatValue());

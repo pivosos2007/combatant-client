@@ -90,7 +90,7 @@ public final class CanopyFireflies {
             if (dx * RenderState.cameraLook.x + dy * RenderState.cameraLook.y + dz * RenderState.cameraLook.z < -1.0) continue;
             float distance = (float) Math.sqrt(dx*dx + dy*dy + dz*dz);
             float fade = Math.min(1f, Math.min(f.age / 1.6f, (f.life - f.age) / 2.2f));
-            fade *= 1f - Mth.clamp((distance - radius*.7f) / (radius*.3f + 6f), 0f, 1f);
+            fade *= 1f - Math.clamp((distance - radius*.7f) / (radius*.3f + 6f), 0f, 1f);
             double pulse = clock * f.blinkSpeed + f.blinkPhase;
             float phase = (float) (pulse - Math.floor(pulse));
             float blink;
@@ -156,7 +156,7 @@ public final class CanopyFireflies {
         return 0xFF000000 | r<<16 | g<<8 | bl;
     }
     private static int withAlpha(int color, float alpha) {
-        return Math.round(Mth.clamp(alpha, 0f, 1f) * 255f) << 24 | color & 0xFFFFFF;
+        return Math.round(Math.clamp(alpha, 0f, 1f) * 255f) << 24 | color & 0xFFFFFF;
     }
 
     private static final class Fly {

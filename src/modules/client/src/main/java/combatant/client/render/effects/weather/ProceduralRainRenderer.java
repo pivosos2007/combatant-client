@@ -218,17 +218,17 @@ public final class ProceduralRainRenderer implements PostProcessPass, PostProces
                 resetSmoothing();
                 lastDrawFrame = Long.MIN_VALUE;
             }
-            float target = Mth.clamp(mc.level.getRainLevel(ctx.tickDelta()), 0.0f, 1.0f);
+            float target = Math.clamp(mc.level.getRainLevel(ctx.tickDelta()), 0.0f, 1.0f);
             if (!initializedRain) {
                 smoothedRain = target;
                 initializedRain = true;
             }
-            float dt = Mth.clamp(mc.getDeltaTracker().getRealtimeDeltaTicks(), 0.0f, 2.0f);
+            float dt = Math.clamp(mc.getDeltaTracker().getRealtimeDeltaTicks(), 0.0f, 2.0f);
             smoothedRain += (target - smoothedRain) * (1.0f - (float) Math.exp(-RESPONSE * dt));
             if (smoothedRain <= 0.003f) return false;
             updateExposure(mc.level, camera);
 
-            float thunder = Mth.clamp(mc.level.getThunderLevel(ctx.tickDelta()), 0.0f, 1.0f);
+            float thunder = Math.clamp(mc.level.getThunderLevel(ctx.tickDelta()), 0.0f, 1.0f);
             double now = (mc.level.getGameTime() + (double) ctx.tickDelta()) * 0.05;
             float windX = (float) ((Math.sin(now * 0.1065) + Math.sin(now * 0.0345 + 2.0) * 0.4)
                     * (0.6 + thunder * 1.3));
@@ -257,7 +257,7 @@ public final class ProceduralRainRenderer implements PostProcessPass, PostProces
             advanced.dispatch(new ComputeDispatchCommand("Rain GPU visibility and compaction", compactPipeline,
                     (candidates + COMPUTE_GROUP_SIZE - 1) / COMPUTE_GROUP_SIZE, 1, 1,
                     List.of(frame, visibleWrite, counter),
-                    List.of(new SampledTextureBinding(0, exposureTexture.getTextureView(), exposureTexture.getSampler())),
+                    List.of(new SampledTextureBinding(0, exposureTexture.textureView(), exposureTexture.sampler())),
                     List.of()));
             advanced.barrier(new RhiResourceBarrier(RhiResourceBarrier.Stage.COMPUTE,
                     RhiResourceBarrier.Access.WRITE, RhiResourceBarrier.Stage.GRAPHICS,
@@ -429,7 +429,7 @@ public final class ProceduralRainRenderer implements PostProcessPass, PostProces
         boolean raining = level.getPrecipitationAt(new BlockPos(worldX, maxY, worldZ))
                 == Biome.Precipitation.RAIN;
         impactHeights[index] = (short) maxY;
-        int encoded = Mth.clamp(maxY + 64, 0, 65535);
+        int encoded = Math.clamp(maxY + 64, 0, 65535);
         exposurePixels[pixel] = (byte) (encoded & 255);
         exposurePixels[pixel + 1] = (byte) ((encoded >>> 8) & 255);
         exposurePixels[pixel + 2] = raining ? (byte) 255 : 0;

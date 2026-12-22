@@ -38,7 +38,7 @@ public enum ColorMath {
      * @return packed RGB with the high byte set to zero
      */
     public static int mixRgb(int rgbA, int rgbB, float t) {
-        float clamped = Mth.clamp(t, 0f, 1f);
+        float clamped = Math.clamp(t, 0f, 1f);
         int ar = (rgbA >>> 16) & 0xFF;
         int ag = (rgbA >>> 8) & 0xFF;
         int ab = rgbA & 0xFF;
@@ -62,7 +62,7 @@ public enum ColorMath {
      */
     public static int scaleAlpha(int argb, float alpha) {
         int a = (argb >>> 24) & 0xFF;
-        int na = Math.round(a * Mth.clamp(alpha, 0f, 1f));
+        int na = Math.round(a * Math.clamp(alpha, 0f, 1f));
         return (argb & 0x00FFFFFF) | ((na & 0xFF) << 24);
     }
 

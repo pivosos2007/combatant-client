@@ -7,7 +7,7 @@
 
 package combatant.client.render.engine.pipeline.ui;
 
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Field;

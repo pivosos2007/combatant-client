@@ -395,7 +395,7 @@ final class VisorChatInputPresenter {
         if (lines == null || lines.isEmpty()) return 0;
 
         float lineHeight = Math.max(1f, inputLineHeight);
-        int lineIndex = Mth.clamp((int) Math.floor((mouseY - inputTextY) / lineHeight), 0, lines.size() - 1);
+        int lineIndex = Math.clamp((int) Math.floor((mouseY - inputTextY) / lineHeight), 0, lines.size() - 1);
         InputLine line = lines.get(lineIndex);
 
         float localX = (float) (mouseX - inputTextX);

@@ -337,7 +337,7 @@ public final class ModelCollapse {
     private static double lerp(double a,double b,float t){return a+(b-a)*t;}
     private static int[] textureSize(Identifier texture){
         var tex=Minecraft.getInstance().getTextureManager().getTexture(texture);
-        var view=tex==null?null:tex.getTextureView();
+        var view=tex==null?null:tex.textureView();
         return view==null?new int[]{0,0}:new int[]{view.getWidth(0),view.getHeight(0)};
     }
     private static float texel(float v,int size){return size<=0?v:(Math.max(0,Math.min(size-1,(int)Math.floor(v*size)))+0.5f)/size;}

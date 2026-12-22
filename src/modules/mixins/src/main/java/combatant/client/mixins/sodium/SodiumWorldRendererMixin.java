@@ -9,7 +9,6 @@ package combatant.client.mixins.sodium;
 
 import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.renderpearl.api.commands.RenderPass;
-import com.mojang.renderpearl.api.textures.GpuSampler;
 import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.visuals.Freecam;
 import combatant.client.render.engine.core.CombatantRenderSystem;
@@ -81,7 +80,7 @@ public abstract class SodiumWorldRendererMixin implements SodiumWorldVisibilityV
      * exact effective projection already published to the vanilla path. Culling stays stable.
      */
     @ModifyVariable(
-            method = "renderLayer(Lnet/caffeinemc/mods/sodium/client/render/chunk/ChunkRenderMatrices;Lnet/caffeinemc/mods/sodium/client/render/chunk/terrain/TerrainRenderPass;DDDLnet/caffeinemc/mods/sodium/client/util/FogParameters;Lcom/mojang/renderpearl/api/textures/GpuSampler;Lcom/mojang/renderpearl/api/commands/RenderPass;Lnet/minecraft/client/renderer/oit/OitStage;)V",
+            method = "renderLayer(Lnet/caffeinemc/mods/sodium/client/render/chunk/ChunkRenderMatrices;Lnet/caffeinemc/mods/sodium/client/render/chunk/terrain/TerrainRenderPass;DDDLnet/caffeinemc/mods/sodium/client/util/FogParameters;Lcom/mojang/renderpearl/api/commands/RenderPass;Lnet/minecraft/client/renderer/oit/OitStage;Z)V",
             at = @At("HEAD"),
             argsOnly = true,
             ordinal = 0,
@@ -99,33 +98,33 @@ public abstract class SodiumWorldRendererMixin implements SodiumWorldVisibilityV
         return new ChunkRenderMatrices(projection, matrices.modelView());
     }
 
-    @Inject(method = "renderLayer(Lnet/caffeinemc/mods/sodium/client/render/chunk/ChunkRenderMatrices;Lnet/caffeinemc/mods/sodium/client/render/chunk/terrain/TerrainRenderPass;DDDLnet/caffeinemc/mods/sodium/client/util/FogParameters;Lcom/mojang/renderpearl/api/textures/GpuSampler;Lcom/mojang/renderpearl/api/commands/RenderPass;Lnet/minecraft/client/renderer/oit/OitStage;)V", at = @At("HEAD"), remap = false)
+    @Inject(method = "renderLayer(Lnet/caffeinemc/mods/sodium/client/render/chunk/ChunkRenderMatrices;Lnet/caffeinemc/mods/sodium/client/render/chunk/terrain/TerrainRenderPass;DDDLnet/caffeinemc/mods/sodium/client/util/FogParameters;Lcom/mojang/renderpearl/api/commands/RenderPass;Lnet/minecraft/client/renderer/oit/OitStage;Z)V", at = @At("HEAD"), remap = false)
     private void combatant$beforeTerrainLayer(ChunkRenderMatrices matrices,
                                               TerrainRenderPass pass,
                                               double cameraX,
                                               double cameraY,
                                               double cameraZ,
                                               FogParameters fog,
-                                              GpuSampler sampler,
                                               RenderPass renderPass,
                                               OitStage oitStage,
+                                              boolean flag,
                                               CallbackInfo ci) {
         CombatantRenderSystem.sodium().terrainInterop().beforeTerrainDraw(
-                matrices, pass, cameraX, cameraY, cameraZ, fog, sampler);
+                matrices, pass, cameraX, cameraY, cameraZ, fog);
     }
 
-    @Inject(method = "renderLayer(Lnet/caffeinemc/mods/sodium/client/render/chunk/ChunkRenderMatrices;Lnet/caffeinemc/mods/sodium/client/render/chunk/terrain/TerrainRenderPass;DDDLnet/caffeinemc/mods/sodium/client/util/FogParameters;Lcom/mojang/renderpearl/api/textures/GpuSampler;Lcom/mojang/renderpearl/api/commands/RenderPass;Lnet/minecraft/client/renderer/oit/OitStage;)V", at = @At("RETURN"), remap = false)
+    @Inject(method = "renderLayer(Lnet/caffeinemc/mods/sodium/client/render/chunk/ChunkRenderMatrices;Lnet/caffeinemc/mods/sodium/client/render/chunk/terrain/TerrainRenderPass;DDDLnet/caffeinemc/mods/sodium/client/util/FogParameters;Lcom/mojang/renderpearl/api/commands/RenderPass;Lnet/minecraft/client/renderer/oit/OitStage;Z)V", at = @At("RETURN"), remap = false)
     private void combatant$afterTerrainLayer(ChunkRenderMatrices matrices,
                                              TerrainRenderPass pass,
                                              double cameraX,
                                              double cameraY,
                                              double cameraZ,
                                              FogParameters fog,
-                                             GpuSampler sampler,
                                              RenderPass renderPass,
                                              OitStage oitStage,
+                                             boolean flag,
                                              CallbackInfo ci) {
         CombatantRenderSystem.sodium().terrainInterop().afterTerrainDraw(
-                matrices, pass, cameraX, cameraY, cameraZ, fog, sampler);
+                matrices, pass, cameraX, cameraY, cameraZ, fog);
     }
 }

@@ -377,7 +377,7 @@ public enum AnimationUtility {
     }
 
     public static float fast(float end, float start, float multiple, Mode mode) {
-        float clampedDelta = Mth.clamp(deltaTime(mode) * multiple, 0f, 1f);
+        float clampedDelta = Math.clamp(deltaTime(mode) * multiple, 0f, 1f);
         return approach(end, start, clampedDelta);
     }
 }

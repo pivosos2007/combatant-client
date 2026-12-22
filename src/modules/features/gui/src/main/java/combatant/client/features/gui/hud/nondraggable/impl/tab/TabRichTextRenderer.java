@@ -101,11 +101,11 @@ final class TabRichTextRenderer {
         if (cached != null) return cached;
 
         List<Segment> segments = new ArrayList<>();
-        text.visit((style, string) -> {
+        text.visitWithoutResult((style, string) -> {
             if (string != null && !string.isEmpty()) {
                 segments.add(new Segment(string, style == null ? Style.EMPTY : style));
             }
-            return Optional.empty();
+            return java.util.Optional.empty();
         }, Style.EMPTY);
         List<Segment> immutable = List.copyOf(segments);
         if (SEGMENT_CACHE.size() > CACHE_LIMIT) {

@@ -85,7 +85,7 @@ public enum LegacyTextUtil {
         final MutableComponent out = Component.empty();
         final boolean[] changed = {false};
 
-        in.visit((style, string) -> {
+        in.visitWithoutResult((style, string) -> {
             if (string == null || string.isEmpty()) return Optional.empty();
 
             // Convert legacy formatting within each segment without losing hover or click styles.

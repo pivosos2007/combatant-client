@@ -109,8 +109,8 @@ public final class SmashTrajectory {
                                               boolean requireReportedContact,
                                               boolean avoidFluidFloor, boolean avoidLavaIgnition) {
         if (velocity.y > -minimumDownSpeed || feet.y <= target.maxY) return new ContactForecast(Prediction.UNREACHABLE, -1);
-        double dx = Mth.clamp(feet.x, target.minX, target.maxX) - feet.x;
-        double dz = Mth.clamp(feet.z, target.minZ, target.maxZ) - feet.z;
+        double dx = Math.clamp(feet.x, target.minX, target.maxX) - feet.x;
+        double dz = Math.clamp(feet.z, target.minZ, target.maxZ) - feet.z;
         double gap = Math.sqrt(dx * dx + dz * dz);
         boolean overlapping = feet.x + halfWidth >= target.minX && feet.x - halfWidth <= target.maxX
                 && feet.z + halfWidth >= target.minZ && feet.z - halfWidth <= target.maxZ;
@@ -139,7 +139,7 @@ public final class SmashTrajectory {
             double drop = Math.max(0, -velocity.y);
             double contactFraction = Double.NaN;
             if (fall + drop >= minimumFall && velocity.y < targetVelocity.y) {
-                double from = drop > 0 ? Mth.clamp((minimumFall - fall) / drop, 0, 1) : 0;
+                double from = drop > 0 ? Math.clamp((minimumFall - fall) / drop, 0, 1) : 0;
                 Vec3 relativeStart = eye.subtract(targetVelocity.scale(tick));
                 Vec3 relativeStep = velocity.subtract(targetVelocity);
                 double low = from;
@@ -213,16 +213,16 @@ public final class SmashTrajectory {
     }
 
     private static boolean withinContact(AABB box, Vec3 point, double horizontalGap, double reach) {
-        double x = point.x - Mth.clamp(point.x, box.minX, box.maxX);
-        double z = point.z - Mth.clamp(point.z, box.minZ, box.maxZ);
+        double x = point.x - Math.clamp(point.x, box.minX, box.maxX);
+        double z = point.z - Math.clamp(point.z, box.minZ, box.maxZ);
         return x * x + z * z <= horizontalGap * horizontalGap
                 && distanceSquared(box, point) <= reach * reach;
     }
 
     public static boolean hasClearAttackLine(LocalPlayer player, Vec3 eye, AABB target, double reach) {
-        Vec3 nearest = new Vec3(Mth.clamp(eye.x, target.minX, target.maxX),
-                Mth.clamp(eye.y, target.minY, target.maxY),
-                Mth.clamp(eye.z, target.minZ, target.maxZ));
+        Vec3 nearest = new Vec3(Math.clamp(eye.x, target.minX, target.maxX),
+                Math.clamp(eye.y, target.minY, target.maxY),
+                Math.clamp(eye.z, target.minZ, target.maxZ));
         Vec3 center = target.getCenter();
         Vec3 upper = new Vec3(center.x, target.maxY - 0.12, center.z);
         // The closest point may be hidden by a branch while the upper edge
@@ -277,7 +277,7 @@ public final class SmashTrajectory {
     }
 
     private static double distanceSquared(AABB box, Vec3 point) {
-        return point.distanceToSqr(Mth.clamp(point.x, box.minX, box.maxX),
-                Mth.clamp(point.y, box.minY, box.maxY), Mth.clamp(point.z, box.minZ, box.maxZ));
+        return point.distanceToSqr(Math.clamp(point.x, box.minX, box.maxX),
+                Math.clamp(point.y, box.minY, box.maxY), Math.clamp(point.z, box.minZ, box.maxZ));
     }
 }

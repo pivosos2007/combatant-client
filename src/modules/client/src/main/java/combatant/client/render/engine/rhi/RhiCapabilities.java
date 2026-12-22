@@ -174,7 +174,7 @@ public final class RhiCapabilities {
     }
 
     public int maxColorAttachments() {
-        return limits().maxColorAttachments();
+        return com.mojang.renderpearl.api.pipeline.RenderPassLayout.MAX_COLOR_ATTACHMENTS;
     }
 
     public int minUniformOffsetAlignment() {

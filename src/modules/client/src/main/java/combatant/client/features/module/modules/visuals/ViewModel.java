@@ -401,7 +401,7 @@ public class ViewModel extends Module {
     static void applySwingPose(String mode, float swingProg, float power, boolean applySpin,
                                String spinAxisName, float spinDegrees, PoseStack ms, HumanoidArm arm) {
         float dir = arm == HumanoidArm.RIGHT ? 1.0f : -1.0f;
-        float progress = Mth.clamp(swingProg, 0.0f, 1.0f);
+        float progress = Math.clamp(swingProg, 0.0f, 1.0f);
         float anim = Mth.sin(progress * (float) Math.PI);
         float sin1 = Mth.sin(progress * progress * (float) Math.PI);
         float sin2 = Mth.sin(Mth.sqrt(progress) * (float) Math.PI);

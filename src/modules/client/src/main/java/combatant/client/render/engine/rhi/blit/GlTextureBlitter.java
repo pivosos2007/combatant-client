@@ -7,7 +7,7 @@
 
 package combatant.client.render.engine.rhi.blit;
 
-import com.mojang.renderpearl.backend.opengl.GlTexture;
+import combatant.client.mixininterface.IGlTextureAccess;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import combatant.client.render.engine.rhi.RhiCapabilities;
 import combatant.client.render.engine.rhi.RhiStats;
@@ -47,7 +47,7 @@ public final class GlTextureBlitter implements TextureBlitter {
 
         GpuTexture source = request.source().texture();
         GpuTexture destination = request.destination().texture();
-        if (!(source instanceof GlTexture sourceGl) || !(destination instanceof GlTexture destinationGl)) {
+        if (!(source instanceof IGlTextureAccess sourceGl) || !(destination instanceof IGlTextureAccess destinationGl)) {
             return baseline.copy(request);
         }
         if ((source.usage() & GpuTexture.USAGE_COPY_SRC) == 0
@@ -61,11 +61,11 @@ public final class GlTextureBlitter implements TextureBlitter {
         int sourceTarget = request.sourceSamples() > 1 ? GL32C.GL_TEXTURE_2D_MULTISAMPLE : GL11C.GL_TEXTURE_2D;
         int destinationTarget = request.destinationSamples() > 1 ? GL32C.GL_TEXTURE_2D_MULTISAMPLE : GL11C.GL_TEXTURE_2D;
         GL43C.glCopyImageSubData(
-                sourceGl.glId(), sourceTarget, request.source().baseMipLevel(), src.x(), src.y(), 0,
-                destinationGl.glId(), destinationTarget, request.destination().baseMipLevel(), dst.x(), dst.y(), 0,
+                sourceGl.combatant$glTextureId(), sourceTarget, request.source().baseMipLevel(), src.x(), src.y(), 0,
+                destinationGl.combatant$glTextureId(), destinationTarget, request.destination().baseMipLevel(), dst.x(), dst.y(), 0,
                 src.width(), src.height(), 1
         );
-        if (GlValidation.errorsEnabled() && GlStateManager._getError() != 0) return false;
+        if (GlValidation.errorsEnabled() && GL11C.glGetError() != 0) return false;
         stats.textureFastCopy();
         stats.textureGlCopyImage();
         return true;

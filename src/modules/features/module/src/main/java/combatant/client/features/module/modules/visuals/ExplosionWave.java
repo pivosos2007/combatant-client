@@ -23,6 +23,7 @@ import combatant.client.render.effects.shockwave.WorldExplosionWaves;
 import combatant.client.render.engine.animation.AnimatedRenderColors;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.protocol.game.ClientboundExplodePacket;
 import net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket;
@@ -78,7 +79,7 @@ public final class ExplosionWave extends Module implements WorldRenderContributi
         if (!isEnabled() || !syncLevel()) return;
         long now = now();
         if (event.getPacket() instanceof ClientboundExplodePacket packet) {
-            var particle = packet.explosionParticle();
+            ParticleOptions particle = packet.explosionParticle().orElse(null);
             var type = particle == null ? null : particle.getType();
             if (type == ParticleTypes.GUST || type == ParticleTypes.SMALL_GUST
                     || type == ParticleTypes.GUST_EMITTER_SMALL || type == ParticleTypes.GUST_EMITTER_LARGE) return;

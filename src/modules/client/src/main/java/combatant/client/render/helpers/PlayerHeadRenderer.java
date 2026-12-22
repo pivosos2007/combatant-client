@@ -25,7 +25,7 @@ import java.util.UUID;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.player.AbstractClientPlayer;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureHandle;
 import net.minecraft.resources.Identifier;
 
 public enum PlayerHeadRenderer {
@@ -195,10 +195,10 @@ public enum PlayerHeadRenderer {
 
         Minecraft mc = Minecraft.getInstance();
         if (mc == null) return;
-        AbstractTexture texture = mc.getTextureManager().getTexture(skin);
+        TextureHandle texture = mc.getTextureManager().getTexture(skin);
         if (texture == null) return;
-        GpuTextureView view = texture.getTextureView();
-        GpuSampler sampler = texture.getSampler();
+        GpuTextureView view = texture.textureView();
+        GpuSampler sampler = texture.sampler();
         if (view == null || sampler == null) return;
 
         int argb = color.argb();

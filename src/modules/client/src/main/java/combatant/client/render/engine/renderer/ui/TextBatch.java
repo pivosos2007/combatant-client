@@ -7,7 +7,7 @@
 
 package combatant.client.render.engine.renderer.ui;
 
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import combatant.client.render.engine.text.GlyphFont;
 import combatant.client.render.engine.text.TextRenderSystem;
 import combatant.client.render.engine.rhi.resource.GlyphAtlasPage;

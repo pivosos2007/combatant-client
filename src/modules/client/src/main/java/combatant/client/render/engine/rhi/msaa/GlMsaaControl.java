@@ -11,7 +11,7 @@ import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.device.GpuOutOfMemoryException;
 import com.mojang.renderpearl.backend.opengl.GlConst;
 import com.mojang.renderpearl.backend.opengl.GlStateManager;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.GpuTexture;
@@ -23,9 +23,9 @@ import org.lwjgl.opengl.GL45C;
 import org.lwjgl.system.MemoryStack;
 import combatant.client.mixininterface.IGlBackendInfo;
 import combatant.client.mixininterface.IMsaaTexture;
-import combatant.client.mixins.accessors.GlTextureInvoker;
 import combatant.client.render.engine.msaa.MsaaTextureRegistry;
 import combatant.client.render.engine.rhi.backend.gl.GlBackendAccess;
+import combatant.client.render.engine.rhi.backend.gl.GlTextureFactory;
 import combatant.client.render.engine.rhi.backend.gl.GlValidation;
 import combatant.client.render.engine.rhi.backend.gl.GlNativeStateTracker;
 import combatant.client.render.engine.rhi.RhiCapabilities;
@@ -98,8 +98,13 @@ public final class GlMsaaControl implements MsaaControl {
                     + "x for " + format + " (" + label + ")");
         }
 
+        IGlBackendInfo backend = GlBackendAccess.current();
+        if (backend == null) {
+            throw new IllegalStateException("Mojang OpenGL backend is unavailable while creating MSAA texture: " + label);
+        }
+        GlStateManager state = backend.combatant$stateManager();
         GlStateManager.clearGlErrors();
-        int glId = GlStateManager._genTexture();
+        int glId = state._genTexture();
         if (label == null) label = String.valueOf(glId);
 
         int previousMultisampleTexture = GL11.glGetInteger(GL32.GL_TEXTURE_BINDING_2D_MULTISAMPLE);
@@ -115,7 +120,7 @@ public final class GlMsaaControl implements MsaaControl {
                     height,
                     true
             );
-            err = GlStateManager._getError();
+            err = GL11.glGetError();
             actualSamples = err == 0
                     ? GL11.glGetTexLevelParameteri(GL32.GL_TEXTURE_2D_MULTISAMPLE, 0, GL32.GL_TEXTURE_SAMPLES)
                     : 0;
@@ -123,27 +128,22 @@ public final class GlMsaaControl implements MsaaControl {
             GL32.glBindTexture(GL32.GL_TEXTURE_2D_MULTISAMPLE, previousMultisampleTexture);
         }
         if (err == 1285) {
-            GlStateManager._deleteTexture(glId);
+            state._deleteTexture(glId);
             throw new GpuOutOfMemoryException("Could not allocate MSAA texture of " + width + "x" + height + " for " + label);
         }
         if (err != 0) {
-            GlStateManager._deleteTexture(glId);
+            state._deleteTexture(glId);
             throw new IllegalStateException("OpenGL error " + err);
         }
 
         if (actualSamples < 2) {
-            GlStateManager._deleteTexture(glId);
+            state._deleteTexture(glId);
             throw new GpuOutOfMemoryException("Driver allocated non-MSAA texture for " + label
                     + " requested=" + samples + " actual=" + actualSamples);
         }
 
-        IGlBackendInfo backend = GlBackendAccess.current();
-        if (backend == null) {
-            GlStateManager._deleteTexture(glId);
-            throw new IllegalStateException("GL backend disappeared while creating MSAA texture: " + label);
-        }
-
-        var texture = GlTextureInvoker.combatant$create(usage, label, format, width, height, 1, 1, glId, backend.combatant$frameBufferCache());
+        var texture = GlTextureFactory.create(GlBackendAccess.currentBackend(), usage, label, format, width, height, 1, 1,
+                glId, backend.combatant$frameBufferCache());
         registerTexture(glId, actualSamples);
         if (texture instanceof IMsaaTexture msaa) {
             msaa.combatant$setSamples(actualSamples);
@@ -206,14 +206,17 @@ public final class GlMsaaControl implements MsaaControl {
         }
 
         int target = bindTarget == 0 ? GL30.GL_DRAW_FRAMEBUFFER : bindTarget;
-        int prev = GlStateManager.getFrameBuffer(target);
-        GlStateManager._glBindFramebuffer(target, framebuffer);
+        IGlBackendInfo backend = GlBackendAccess.current();
+        if (backend == null) return false;
+        GlStateManager state = backend.combatant$stateManager();
+        int prev = state.getFrameBuffer(target);
+        state._glBindFramebuffer(target, framebuffer);
 
         int colorTarget = colorMsaa ? GL32.GL_TEXTURE_2D_MULTISAMPLE : GL11.GL_TEXTURE_2D;
         int depthTarget = depthMsaa ? GL32.GL_TEXTURE_2D_MULTISAMPLE : GL11.GL_TEXTURE_2D;
 
-        GlStateManager._glFramebufferTexture2D(target, GL30.GL_COLOR_ATTACHMENT0, colorTarget, colorAttachment, colorMsaa ? 0 : mipLevel);
-        GlStateManager._glFramebufferTexture2D(target, GL30.GL_DEPTH_ATTACHMENT, depthTarget, depthAttachment, depthMsaa ? 0 : mipLevel);
+        GL30.glFramebufferTexture2D(target, GL30.GL_COLOR_ATTACHMENT0, colorTarget, colorAttachment, colorMsaa ? 0 : mipLevel);
+        GL30.glFramebufferTexture2D(target, GL30.GL_DEPTH_ATTACHMENT, depthTarget, depthAttachment, depthMsaa ? 0 : mipLevel);
 
         int status = GL30.glCheckFramebufferStatus(target);
         if (status != GL30.GL_FRAMEBUFFER_COMPLETE) {
@@ -223,7 +226,7 @@ public final class GlMsaaControl implements MsaaControl {
         }
 
         if (bindTarget == 0) {
-            GlStateManager._glBindFramebuffer(target, prev);
+            state._glBindFramebuffer(target, prev);
         }
         return status == GL30.GL_FRAMEBUFFER_COMPLETE;
     }
@@ -276,7 +279,7 @@ public final class GlMsaaControl implements MsaaControl {
                 mask, GL30.GL_NEAREST
         );
         if (GlValidation.errorsEnabled()) {
-            int error = GlStateManager._getError();
+            int error = GL11.glGetError();
             if (error != 0) {
                 DebugLog.warnOnChange("msaa.resolve.gl_error", error + "|" + color + "|" + depth,
                         "[MSAA/GL] resolve blit failed. error=0x%s color=%s depth=%s src=%dx%d dst=%dx%d",
@@ -294,6 +297,8 @@ public final class GlMsaaControl implements MsaaControl {
 
         int framebuffer = resolveFramebuffer(src, color, depth, "discard");
         if (framebuffer == 0) return true;
+        IGlBackendInfo backend = GlBackendAccess.current();
+        GlStateManager state = backend != null ? backend.combatant$stateManager() : null;
         try (MemoryStack stack = MemoryStack.stackPush()) {
             java.nio.IntBuffer attachments = stack.mallocInt((color ? 1 : 0) + (depth ? 1 : 0));
             if (color) attachments.put(GL30.GL_COLOR_ATTACHMENT0);
@@ -301,11 +306,11 @@ public final class GlMsaaControl implements MsaaControl {
             attachments.flip();
             if (RhiCapabilities.current().nativeDirectStateAccess()) {
                 GL45C.glInvalidateNamedFramebufferData(framebuffer, attachments);
-            } else {
-                int previous = GlStateManager.getFrameBuffer(GL30.GL_READ_FRAMEBUFFER);
-                GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, framebuffer);
+            } else if (state != null) {
+                int previous = state.getFrameBuffer(GL30.GL_READ_FRAMEBUFFER);
+                state._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, framebuffer);
                 GL43C.glInvalidateFramebuffer(GL30.GL_READ_FRAMEBUFFER, attachments);
-                GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, previous);
+                state._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, previous);
             }
         }
         return true;
@@ -330,9 +335,10 @@ public final class GlMsaaControl implements MsaaControl {
     private int createResolveFramebuffer(RenderTarget framebuffer, boolean color, boolean depth, String role) {
         IGlBackendInfo backend = GlBackendAccess.current();
         if (backend == null) return 0;
+        GlStateManager state = backend.combatant$stateManager();
 
-        int previousReadFramebuffer = GlStateManager.getFrameBuffer(GL30.GL_READ_FRAMEBUFFER);
-        int previousDrawFramebuffer = GlStateManager.getFrameBuffer(GL30.GL_DRAW_FRAMEBUFFER);
+        int previousReadFramebuffer = state.getFrameBuffer(GL30.GL_READ_FRAMEBUFFER);
+        int previousDrawFramebuffer = state.getFrameBuffer(GL30.GL_DRAW_FRAMEBUFFER);
         int fbo = backend.combatant$directStateAccess().createFrameBufferObject();
         if (fbo == 0) return 0;
 
@@ -340,7 +346,7 @@ public final class GlMsaaControl implements MsaaControl {
             // DirectStateAccess does not expose arbitrary multisample attachment target
             // selection on its emulated path (it assumes GL_TEXTURE_2D), so attachment setup remains
             // Combatant-owned here. Binding goes through GlStateManager to keep Mojang's FBO cache in sync.
-            GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, fbo);
+            state._glBindFramebuffer(GL30.GL_FRAMEBUFFER, fbo);
 
             if (color) {
                 int colorId = textureId(framebuffer.getColorTexture());
@@ -348,7 +354,7 @@ public final class GlMsaaControl implements MsaaControl {
                     deleteResolveFramebuffer(fbo);
                     return 0;
                 }
-                GlStateManager._glFramebufferTexture2D(
+                GL30.glFramebufferTexture2D(
                         GL30.GL_FRAMEBUFFER,
                         GL30.GL_COLOR_ATTACHMENT0,
                         framebufferTextureTarget(colorId),
@@ -358,7 +364,7 @@ public final class GlMsaaControl implements MsaaControl {
                 GL11.glReadBuffer(GL30.GL_COLOR_ATTACHMENT0);
                 GL11.glDrawBuffer(GL30.GL_COLOR_ATTACHMENT0);
             } else {
-                GlStateManager._glFramebufferTexture2D(
+                GL30.glFramebufferTexture2D(
                         GL30.GL_FRAMEBUFFER,
                         GL30.GL_COLOR_ATTACHMENT0,
                         GL11.GL_TEXTURE_2D,
@@ -375,7 +381,7 @@ public final class GlMsaaControl implements MsaaControl {
                     deleteResolveFramebuffer(fbo);
                     return 0;
                 }
-                GlStateManager._glFramebufferTexture2D(
+                GL30.glFramebufferTexture2D(
                         GL30.GL_FRAMEBUFFER,
                         GL30.GL_DEPTH_ATTACHMENT,
                         framebufferTextureTarget(depthId),
@@ -401,17 +407,19 @@ public final class GlMsaaControl implements MsaaControl {
             return fbo;
         } finally {
             if (previousReadFramebuffer == previousDrawFramebuffer) {
-                GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, previousReadFramebuffer);
+                state._glBindFramebuffer(GL30.GL_FRAMEBUFFER, previousReadFramebuffer);
             } else {
-                GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, previousReadFramebuffer);
-                GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, previousDrawFramebuffer);
+                state._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, previousReadFramebuffer);
+                state._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, previousDrawFramebuffer);
             }
         }
     }
 
     private static void deleteResolveFramebuffer(Integer framebuffer) {
         if (framebuffer != null && framebuffer != 0) {
-            GlStateManager._glDeleteFramebuffers(framebuffer);
+            IGlBackendInfo backend = GlBackendAccess.current();
+            if (backend != null) backend.combatant$stateManager()._glDeleteFramebuffers(framebuffer);
+            else GL30.glDeleteFramebuffers(framebuffer);
         }
     }
 

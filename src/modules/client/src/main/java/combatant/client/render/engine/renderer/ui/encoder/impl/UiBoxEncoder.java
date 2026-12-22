@@ -313,7 +313,7 @@ public final class UiBoxEncoder {
                                             int startArgb, int endArgb,
                                             float angleDeg, float offsetPx) {
         if (w <= 0.0 || h <= 0.0) return;
-        float p = Mth.clamp(progress, 0.0f, 1.0f);
+        float p = Math.clamp(progress, 0.0f, 1.0f);
         if (p <= 0.0001f) return;
         if (p >= 0.9999f) {
             roundedRectGradient(x, y, w, h, radius, softness, startArgb, endArgb, angleDeg, offsetPx);

@@ -81,7 +81,7 @@ public final class FreeLook extends Module {
     public void turnCamera(double dx, double dy) {
         if (!isCameraActive()) return;
         cameraYaw += (float) dx * sensitivity.get();
-        cameraPitch = Mth.clamp(cameraPitch + (float) dy * sensitivity.get(), -90.0F, 90.0F);
+        cameraPitch = Math.clamp(cameraPitch + (float) dy * sensitivity.get(), -90.0F, 90.0F);
     }
 
     private void activateCamera(LocalPlayer player) {

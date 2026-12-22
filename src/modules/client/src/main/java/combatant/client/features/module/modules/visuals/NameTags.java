@@ -420,7 +420,7 @@ public class NameTags extends Module implements WorldRenderContributions.Billboa
     }
 
     private static int mixColor(int start, int end, float t) {
-        t = Mth.clamp(t, 0.0f, 1.0f);
+        t = Math.clamp(t, 0.0f, 1.0f);
         int sa = (start >>> 24) & 0xFF;
         int sr = (start >>> 16) & 0xFF;
         int sg = (start >>> 8) & 0xFF;

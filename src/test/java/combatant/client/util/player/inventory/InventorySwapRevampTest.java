@@ -315,7 +315,7 @@ class InventorySwapRevampTest {
             super(null, containerId);
             SimpleContainer container = new SimpleContainer(slotCount);
             for (int i = 0; i < slotCount; i++) {
-                addSlot(new Slot(container, i, 0, 0));
+                addSlot(new Slot(container, i, 0, 0, Slot.Section.CONTAINER));
             }
         }
 

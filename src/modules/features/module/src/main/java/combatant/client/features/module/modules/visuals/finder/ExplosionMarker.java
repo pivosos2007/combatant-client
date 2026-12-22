@@ -131,9 +131,9 @@ public final class ExplosionMarker extends Module implements WorldRenderContribu
         long rememberMs = rememberSeconds.get() * 1000L;
         for (Blast blast : blasts) {
             if (blast.count < minExplosions.get()) continue;
-            float age = Mth.clamp((now - blast.createdMs) / (float) APPEAR_MS, 0.0f, 1.0f);
+            float age = Math.clamp((now - blast.createdMs) / (float) APPEAR_MS, 0.0f, 1.0f);
             float appear = age * age * (3.0f - 2.0f * age);
-            float remain = Mth.clamp((blast.lastSeenMs + rememberMs - now) / (float) Math.min(2200L, rememberMs), 0.0f, 1.0f);
+            float remain = Math.clamp((blast.lastSeenMs + rememberMs - now) / (float) Math.min(2200L, rememberMs), 0.0f, 1.0f);
             float fade = remain * remain * (3.0f - 2.0f * remain);
             float opacity = appear * fade;
             if (opacity <= 0.001f) continue;
@@ -156,7 +156,7 @@ public final class ExplosionMarker extends Module implements WorldRenderContribu
     }
 
     private static int alpha(int argb, float scale) {
-        int a = Mth.clamp(Math.round((argb >>> 24) * scale), 0, 255);
+        int a = Math.clamp(Math.round((argb >>> 24) * scale), 0, 255);
         return (argb & 0x00FFFFFF) | (a << 24);
     }
 

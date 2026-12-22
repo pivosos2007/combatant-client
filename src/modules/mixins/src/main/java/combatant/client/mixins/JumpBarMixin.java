@@ -7,7 +7,6 @@
 
 package combatant.client.mixins;
 
-import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.contextualbar.JumpableVehicleBar;
@@ -22,7 +21,7 @@ import combatant.client.runtime.RuntimeGate;
 public abstract class JumpBarMixin {
 
     @Inject(method = "extractBackground", at = @At("HEAD"), cancellable = true)
-    private void combatant$renderJumpBar(GuiGraphicsExtractor context, DeltaTracker tickCounter, CallbackInfo ci) {
+    private void combatant$renderJumpBar(GuiGraphicsExtractor context, CallbackInfo ci) {
         if (!RuntimeGate.canRunHud()) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.player == null) return;
@@ -35,7 +34,7 @@ public abstract class JumpBarMixin {
     }
 
     @Inject(method = "extractRenderState", at = @At("HEAD"), cancellable = true)
-    private void combatant$renderJumpAddons(GuiGraphicsExtractor context, DeltaTracker tickCounter, CallbackInfo ci) {
+    private void combatant$renderJumpAddons(GuiGraphicsExtractor context, CallbackInfo ci) {
         if (!RuntimeGate.canRunHud()) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.player == null) return;

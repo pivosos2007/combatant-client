@@ -36,11 +36,11 @@ public class SeeInvisibles extends Module {
     }
 
     public int getInvisiblePlayerTintArgb() {
-        int alphaByte = Mth.clamp(alpha.get(), 0, 255);
+        int alphaByte = Math.clamp(alpha.get(), 0, 255);
         return (alphaByte << 24) | 0x00FFFFFF;
     }
 
     public float getInvisiblePlayerAlpha01() {
-        return Mth.clamp(alpha.get(), 0, 255) / 255.0f;
+        return Math.clamp(alpha.get(), 0, 255) / 255.0f;
     }
 }

@@ -681,7 +681,7 @@ public final class UiPassCompiler {
         }
     }
 
-    private static com.mojang.renderpearl.api.pipeline.RenderPipeline pipelineFor(DrawBatch batch,
+    private static com.mojang.blaze3d.pipeline.RenderPipeline pipelineFor(DrawBatch batch,
                                                                                    UiClipDecision.Decision decision) {
         boolean analytic = decision.exactAnalytic();
         if (analytic && !batch.type.supportsAnalyticClip()) {

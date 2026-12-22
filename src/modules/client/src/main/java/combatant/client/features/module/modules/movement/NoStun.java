@@ -110,7 +110,7 @@ public class NoStun extends Module {
     private double vulcan297LastSlownessRatio;
 
     private static double blend(double ratio, double vanilla, double normalized) {
-        return Mth.lerp(Mth.clamp(ratio, 0.0, 1.0), vanilla, normalized);
+        return Mth.lerp(Math.clamp(ratio, 0.0, 1.0), vanilla, normalized);
     }
 
     public static BooleanGroupValue.Member fnUseSpeed() {
@@ -288,7 +288,7 @@ public class NoStun extends Module {
     }
 
     public float getEatSpeed01() {
-        return (float) Mth.clamp(eatSpeed.get(), 0.0, 1.0);
+        return (float) Math.clamp(eatSpeed.get(), 0.0, 1.0);
     }
 
     public boolean shouldIgnoreBlindness(Player player) {

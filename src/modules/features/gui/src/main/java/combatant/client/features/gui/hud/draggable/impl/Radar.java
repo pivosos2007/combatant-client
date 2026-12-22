@@ -211,8 +211,8 @@ public final class Radar extends DraggableHudElement {
             float rotY = (float) (-(dz * cos - dx * sin)) * 2.0f;
             float rotX = (float) (-(dx * cos + dz * sin)) * 2.0f;
 
-            rotX = Mth.clamp(rotX, -half, half);
-            rotY = Mth.clamp(rotY, -half, half);
+            rotX = Math.clamp(rotX, -half, half);
+            rotY = Math.clamp(rotY, -half, half);
 
             int color = CategoryService.getColor(player);
             renderer.submit(UiBoxComponent.roundedRect(cx + rotX - blip * 0.5f, cy + rotY - blip * 0.5f,

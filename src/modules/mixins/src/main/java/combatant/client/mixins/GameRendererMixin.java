@@ -300,7 +300,7 @@ public abstract class GameRendererMixin {
         if (viewModel != null && viewModel.smoothRunLoweringEnabled()) {
             if (minecraft != null && minecraft.getCameraEntity() instanceof AbstractClientPlayer player) {
                 float movement = player.avatarState().getInterpolatedBob(tickDelta);
-                float yOffset = -Mth.clamp(movement, 0.0f, 1.0f) * viewModel.getSmoothRunLoweringAmount();
+                float yOffset = -Math.clamp(movement, 0.0f, 1.0f) * viewModel.getSmoothRunLoweringAmount();
                 if (Math.abs(yOffset) > 0.0001f) {
                     matrices.translate(0.0f, yOffset, 0.0f);
                 }
@@ -392,7 +392,7 @@ public abstract class GameRendererMixin {
             RenderState.cameraYaw = mainCamera.yRot();
             RenderState.cameraPitch = mainCamera.xRot();
             RenderState.cameraLook = Vec3.directionFromRotation(RenderState.cameraPitch, RenderState.cameraYaw).normalize();
-            RenderState.cameraSubmersion = mainCamera.getFluidInCamera();
+            RenderState.cameraSubmersion = mainCamera.getFogType();
             RenderState.worldTranslucent = isWorldTranslucent(RenderState.cameraSubmersion);
             RenderState.frustum = mainCamera != null
                     ? mainCamera.getCapturedFrustum()
@@ -593,7 +593,7 @@ public abstract class GameRendererMixin {
             method = "renderLevel",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/client/renderer/LevelRenderer;render(Lcom/mojang/blaze3d/resource/GraphicsResourceAllocator;ZLnet/minecraft/client/renderer/state/level/CameraRenderState;Lcom/mojang/renderpearl/api/buffers/GpuBufferSlice;Lorg/joml/Vector4f;ZZ)V"
+                    target = "Lnet/minecraft/client/renderer/LevelRenderer;render(Lcom/mojang/blaze3d/resource/GraphicsResourceAllocator;ZLnet/minecraft/client/renderer/state/level/CameraRenderState;Lcom/mojang/renderpearl/api/buffers/GpuBufferSlice;Z)V"
             )
     )
     private void combatant$skipWorldForVisualPreview(LevelRenderer renderer,
@@ -601,11 +601,9 @@ public abstract class GameRendererMixin {
                                                       boolean renderBlockOutline,
                                                       CameraRenderState camera,
                                                       GpuBufferSlice fog,
-                                                      Vector4f clearColor,
-                                                      boolean renderSky,
-                                                      boolean renderTerrain) {
+                                                      boolean hasPostEffects) {
         if (ClickGuiRenderer.suppressesBackgroundRendering() || VisualPreviewRuntime.isActive()) return;
-        renderer.render(resources, renderBlockOutline, camera, fog, clearColor, renderSky, renderTerrain);
+        renderer.render(resources, renderBlockOutline, camera, fog, hasPostEffects);
         // This is the completed world, before the hand stage can clear its depth.
         // Preserve the framegraph snapshot; only supply a missing main-world capture.
         if (combatant$needsResolvedMainDepth()) {

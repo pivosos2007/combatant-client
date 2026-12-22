@@ -14,7 +14,6 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.components.debug.DebugScreenEntries;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.server.level.ServerPlayer;
@@ -99,6 +98,5 @@ public final class FoodSyncRuntime {
         });
         ServerTickEvents.END_SERVER_TICK.register(FoodSyncServer::onServerTick);
 
-        DebugScreenEntries.register(FoodDebugEntry.ID, new FoodDebugEntry());
     }
 }

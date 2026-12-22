@@ -8,7 +8,7 @@
 package combatant.client.mixins;
 
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
-import com.mojang.renderpearl.api.device.GpuDevice;
+import com.mojang.blaze3d.pipeline.PipelineBuilder;
 import com.mojang.renderpearl.api.pipeline.ShaderType;
 import net.minecraft.client.renderer.PostChainConfig;
 import net.minecraft.client.renderer.ShaderManager;
@@ -139,14 +139,14 @@ public abstract class ShaderLoaderMixin {
     }
 
     @Inject(method = "apply", at = @At("HEAD"))
-    private void combatant$beforeShaderReload(GpuDevice device,
+    private void combatant$beforeShaderReload(PipelineBuilder builder,
                                               @Coerce Object pendingResults,
                                               CallbackInfo ci) {
         RenderResourceReadiness.markReloading("shader reload");
     }
 
     @Inject(method = "apply", at = @At("TAIL"))
-    private void combatant$afterShaderReload(GpuDevice device,
+    private void combatant$afterShaderReload(PipelineBuilder builder,
                                              @Coerce Object pendingResults,
                                              CallbackInfo ci) {
         Minecraft minecraft = Minecraft.getInstance();

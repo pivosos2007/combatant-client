@@ -53,9 +53,8 @@ public class ChatScreenMixin {
         combatant$vanillaInputOffset = 0;
     }
 
-    @WrapMethod(method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIF)V")
-    private void combatant$vanillaInputExtract(GuiGraphicsExtractor context, int mouseX, int mouseY,
-                                              float delta, Operation<Void> original) {
+    @WrapMethod(method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V")
+    private void combatant$vanillaInputExtract(GuiGraphicsExtractor context, Operation<Void> original) {
         BetterMinecraft module = Modules.get(BetterMinecraft.class);
         boolean animate = RuntimeGate.canRunHud() && !BetterChat.isActive()
                 && module != null && module.isChatAnimationEnabled();
@@ -68,7 +67,7 @@ public class ChatScreenMixin {
             input.setY(combatant$vanillaInputBaseY + offset);
             combatant$vanillaInputOffset = offset;
         }
-        original.call(context, mouseX, mouseY, delta);
+        original.call(context);
     }
 
     @Inject(method = "removed", at = @At("HEAD"))
@@ -78,7 +77,7 @@ public class ChatScreenMixin {
         combatant$vanillaInputOpened = -1L;
     }
 
-    @ModifyArgs(method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIF)V",
+    @ModifyArgs(method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;fill(IIIII)V"))
     private void combatant$vanillaInputBackground(Args args) {
         if (combatant$vanillaInputOffset == 0) return;
@@ -87,14 +86,15 @@ public class ChatScreenMixin {
     }
 
 
-    @Inject(method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIF)V", at = @At("HEAD"), cancellable = true)
-    private void combatant$betterChat$render(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta, CallbackInfo ci) {
+    @Inject(method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V", at = @At("HEAD"), cancellable = true)
+    private void combatant$betterChat$render(GuiGraphicsExtractor context, CallbackInfo ci) {
         if (!RuntimeGate.canRunHud()) return;
         if (BetterChat.isActive()) {
             BetterChat cfg = BetterChat.get();
             if (cfg != null && cfg.hideVanilla()) {
                 // Stash suggestion context; BetterChatRenderer will draw it in correct Z-order.
-                BetterChatRenderer.setSuggestionContext((ChatScreen) (Object) this, context, mouseX, mouseY);
+                BetterChatRenderer.setSuggestionContext((ChatScreen) (Object) this, context,
+                        context.mouseX(), context.mouseY());
                 ci.cancel();
             }
         }

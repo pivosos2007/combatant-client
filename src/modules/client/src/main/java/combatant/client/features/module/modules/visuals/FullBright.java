@@ -33,7 +33,7 @@ public class FullBright extends Module {
     }
 
     public float getMinLightStrength() {
-        return isEnabled() ? Mth.clamp(minLight.get(), 1, 15) / 15.0f : 0.0f;
+        return isEnabled() ? Math.clamp(minLight.get(), 1, 15) / 15.0f : 0.0f;
     }
 
     @EventHandler

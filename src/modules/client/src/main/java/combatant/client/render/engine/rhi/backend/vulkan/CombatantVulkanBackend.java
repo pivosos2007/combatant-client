@@ -74,7 +74,7 @@ public final class CombatantVulkanBackend implements CombatantRhi {
     private final VulkanAdvancedShaderBackend advancedShaders = new VulkanAdvancedShaderBackend(stats);
     private final Matrix4f projectionScratch = new Matrix4f();
     private final Matrix4f modelViewScratch = new Matrix4f();
-    private final IdentityHashMap<com.mojang.renderpearl.api.pipeline.RenderPipeline, Boolean> dynamicTransformsUse = new IdentityHashMap<>();
+    private final IdentityHashMap<com.mojang.blaze3d.pipeline.RenderPipeline, Boolean> dynamicTransformsUse = new IdentityHashMap<>();
 
     public CombatantVulkanBackend() {
         VulkanRenderStateBridge.setVulkanBackendActive(true);
@@ -214,7 +214,7 @@ public final class CombatantVulkanBackend implements CombatantRhi {
         try (RenderPass pass = createPass(encoder, first.label, first.colorAttachments, first.depthAttachment, first.clearDepth)) {
             RenderSystem.bindDefaultUniforms(pass);
             RhiPassBindingCache bindings = new RhiPassBindingCache();
-            com.mojang.renderpearl.api.pipeline.RenderPipeline activePipeline = null;
+            com.mojang.blaze3d.pipeline.RenderPipeline activePipeline = null;
             for (int i = start; i < end; i++) {
                 RhiDrawCommand command = (RhiDrawCommand) commands.get(i);
                 boolean bindPipeline = command.pipeline != activePipeline;
@@ -271,7 +271,7 @@ public final class CombatantVulkanBackend implements CombatantRhi {
                         : null;
 
                 // Pipeline spec was resolved before uniform setup above.
-                if (bindPipeline) pass.setPipeline(RenderSystem.getCompiledPipeline(command.pipeline));
+                if (bindPipeline) pass.setPipeline(RenderSystem.getCompiledPipeline(command.pipeline, pass.activeSubpass()));
                 int uniformBinds = 0;
                 int samplerBinds = 0;
                 if (meshData != null && bindings.bindUniform(pass, "MeshData", meshData)) uniformBinds++;
@@ -330,15 +330,14 @@ public final class CombatantVulkanBackend implements CombatantRhi {
             RhiPassAttachmentPlan attachmentPlan = RhiPassAttachmentPlan.validate(command.label,
                     List.of(new RhiColorAttachment(command.colorAttachment, command.clearColor)),
                     command.depthAttachment, command.clearDepth);
-            RenderPassDescriptor.Builder descriptor = RenderPassDescriptor.builder(() -> command.label);
-            attachmentPlan.apply(descriptor);
+            RenderPassDescriptor descriptor = attachmentPlan.build(() -> command.label);
             stats.renderPass(command.colorAttachment, command.depthAttachment);
-            try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(descriptor.build())) {
+            try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(descriptor)) {
                 RenderSystem.bindDefaultUniforms(pass);
                 if (command.pipelineSpec == null) pipelines.require(command.pipeline);
                 stats.pipelineUse(command.pipeline, command.pipelineSpec,
                         command.uniforms.size() + 1, command.samplers.size(), true);
-                pass.setPipeline(RenderSystem.getCompiledPipeline(command.pipeline));
+                pass.setPipeline(RenderSystem.getCompiledPipeline(command.pipeline, pass.activeSubpass()));
                 pass.setUniform("MeshData", meshData);
                 for (RhiUniformBinding uniform : command.uniforms) {
                     pass.setUniform(uniform.name(), uniform.slice());
@@ -362,9 +361,7 @@ public final class CombatantVulkanBackend implements CombatantRhi {
                                   com.mojang.renderpearl.api.textures.GpuTextureView depth,
                                   OptionalDouble clearDepth) {
         RhiPassAttachmentPlan plan = RhiPassAttachmentPlan.validate(label, colors, depth, clearDepth);
-        RenderPassDescriptor.Builder descriptor = RenderPassDescriptor.builder(() -> label);
-        plan.apply(descriptor);
-        return encoder.createRenderPass(descriptor.build());
+        return encoder.createRenderPass(plan.build(() -> label));
     }
 
     @Override

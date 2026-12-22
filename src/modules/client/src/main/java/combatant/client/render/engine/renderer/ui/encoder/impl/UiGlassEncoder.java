@@ -1085,6 +1085,6 @@ public final class UiGlassEncoder {
 
     public static float legacyKawaseOffset(float legacyQuality) {
         if (!Float.isFinite(legacyQuality)) return UiBackdropState.DEFAULT_KAWASE_OFFSET_PX;
-        return Mth.clamp(legacyQuality / 18.0f, 0.85f, 3.25f);
+        return Math.clamp(legacyQuality / 18.0f, 0.85f, 3.25f);
     }
 }

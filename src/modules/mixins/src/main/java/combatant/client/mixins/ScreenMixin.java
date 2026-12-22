@@ -69,8 +69,8 @@ public abstract class ScreenMixin {
         cir.setReturnValue(false);
     }
 
-    @Inject(method = "extractBackground(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIF)V", at = @At("HEAD"), cancellable = true)
-    private void combatant$noRender$cancelDarkening(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta, CallbackInfo ci) {
+    @Inject(method = "extractBackground(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V", at = @At("HEAD"), cancellable = true)
+    private void combatant$noRender$cancelDarkening(GuiGraphicsExtractor context, CallbackInfo ci) {
         if (!RuntimeGate.canRunHud()) return;
         NoRender module = Modules.get(NoRender.class);
         Minecraft mc = Minecraft.getInstance();
@@ -89,24 +89,23 @@ public abstract class ScreenMixin {
         }
     }
 
-    @Inject(method = "extractRenderStateWithTooltipAndSubtitles(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIF)V", at = @At("HEAD"))
-    private void combatant$beginButtonQueue(GuiGraphicsExtractor ctx, int mouseX, int mouseY, float delta, CallbackInfo ci) {
+    @Inject(method = "extractRenderStateWithTooltipAndSubtitles(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V", at = @At("HEAD"))
+    private void combatant$beginButtonQueue(GuiGraphicsExtractor ctx, CallbackInfo ci) {
         if (!RuntimeGate.canRunHud()) return;
         BetterTooltips.beginTooltipFrame();
         BetterTooltips.setDrawContext(ctx);
         BetterButtons.beginFrame(ctx);
     }
 
-    @WrapMethod(method = "extractRenderStateWithTooltipAndSubtitles(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIF)V")
-    private void combatant$wrapScreenPhase(GuiGraphicsExtractor ctx, int mouseX, int mouseY, float delta,
-                                           Operation<Void> original) {
+    @WrapMethod(method = "extractRenderStateWithTooltipAndSubtitles(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V")
+    private void combatant$wrapScreenPhase(GuiGraphicsExtractor ctx, Operation<Void> original) {
         if (!RuntimeGate.canRunHud()) {
-            original.call(ctx, mouseX, mouseY, delta);
+            original.call(ctx);
             return;
         }
         CombatantRenderSystem.ensureFrameContext();
         try (RenderPhaseScope ignored = CombatantRenderSystem.phase(RenderPhase.SCREEN)) {
-            original.call(ctx, mouseX, mouseY, delta);
+            original.call(ctx);
         }
     }
 
@@ -123,10 +122,12 @@ public abstract class ScreenMixin {
     @Unique
     private float combatant$proxyPress;
 
-    @Inject(method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIF)V", at = @At("RETURN"))
-    private void combatant$renderProxyEntry(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta, CallbackInfo ci) {
+    @Inject(method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V", at = @At("RETURN"))
+    private void combatant$renderProxyEntry(GuiGraphicsExtractor context, CallbackInfo ci) {
         Screen self = (Screen) (Object) this;
         if (!(self instanceof JoinMultiplayerScreen) || !RuntimeGate.canRunHud()) return;
+        int mouseX = context.mouseX();
+        int mouseY = context.mouseY();
         float dt = FastFps.frameTiming().frameDeltaSeconds();
         boolean hovered = combatant$inside(mouseX, mouseY, COMBATANT_PROXY_BUTTON_X, COMBATANT_PROXY_BUTTON_Y,
                 COMBATANT_PROXY_BUTTON_W, COMBATANT_PROXY_BUTTON_H);
@@ -190,7 +191,7 @@ public abstract class ScreenMixin {
 
     @Unique
     private static int combatant$withAlpha(int rgb, int alpha) {
-        return (rgb & 0x00FFFFFF) | (Mth.clamp(alpha, 0, 255) << 24);
+        return (rgb & 0x00FFFFFF) | (Math.clamp(alpha, 0, 255) << 24);
     }
     @Inject(method = "isAllowedInPortal", at = @At("HEAD"), cancellable = true)
     private void combatant$portalScreens$allowInPortal(CallbackInfoReturnable<Boolean> cir) {

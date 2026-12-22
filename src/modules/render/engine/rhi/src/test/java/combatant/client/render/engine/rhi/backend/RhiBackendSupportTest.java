@@ -13,7 +13,9 @@ import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
 import com.mojang.renderpearl.api.pipeline.IndexType;
+import com.mojang.renderpearl.api.pipeline.RenderPassLayout;
 import com.mojang.renderpearl.api.textures.GpuSampler;
+import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.render.engine.rhi.GpuMeshHandle;
 import combatant.client.render.engine.rhi.MeshOwnership;
@@ -41,9 +43,9 @@ import static org.junit.jupiter.api.Assertions.*;
 final class RhiBackendSupportTest {
     @Test
     void passAttachmentPlanValidatesExtentsAndBuildsSharedDescriptor() {
-        var first = view(320, 180);
-        var second = view(320, 180);
-        var depth = view(320, 180);
+        var first = view(320, 180, GpuFormat.RGBA8_UNORM);
+        var second = view(320, 180, GpuFormat.RGBA8_UNORM);
+        var depth = view(320, 180, GpuFormat.D32_FLOAT);
         var plan = RhiPassAttachmentPlan.validate("test",
                 List.of(new RhiColorAttachment(first, OptionalInt.of(0x80FF8000)),
                         RhiColorAttachment.unused(),
@@ -52,12 +54,14 @@ final class RhiBackendSupportTest {
         assertEquals(320, plan.width());
         assertEquals(180, plan.height());
 
-        RenderPassDescriptor descriptor = plan.apply(RenderPassDescriptor.builder(() -> "test")).build();
-        assertEquals(3, descriptor.colorAttachments().size());
-        assertNull(descriptor.colorAttachments().get(1));
+        RenderPassDescriptor descriptor = plan.build(() -> "test");
+        RenderPassLayout.Subpass subpass = descriptor.layout().subpass(0);
+        assertEquals(3, subpass.colorAttachments().size());
+        assertEquals(RenderPassLayout.ATTACHMENT_UNUSED, subpass.colorAttachments().getByte(1));
+        assertEquals(3, descriptor.attachments().size());
+        assertSame(depth, descriptor.attachments().get(subpass.depthStencilAttachment()).textureView());
         assertEquals(320, descriptor.renderArea().width());
         assertEquals(180, descriptor.renderArea().height());
-        assertTrue(descriptor.depthAttachment().textureView() == depth);
 
         Optional<Vector4fc> clear = RhiPassAttachmentPlan.clearColor(OptionalInt.of(0x80FF8000));
         assertTrue(clear.isPresent());
@@ -68,10 +72,10 @@ final class RhiBackendSupportTest {
         assertEquals(Optional.empty(), RhiPassAttachmentPlan.clearColor(OptionalInt.empty()));
 
         assertThrows(IllegalArgumentException.class, () -> RhiPassAttachmentPlan.validate("size",
-                List.of(RhiColorAttachment.load(first), RhiColorAttachment.load(view(160, 180))),
+                List.of(RhiColorAttachment.load(first), RhiColorAttachment.load(view(160, 180, GpuFormat.RGBA8_UNORM))),
                 null, OptionalDouble.empty()));
         assertThrows(IllegalArgumentException.class, () -> RhiPassAttachmentPlan.validate("depth",
-                List.of(RhiColorAttachment.load(first)), view(320, 90), OptionalDouble.empty()));
+                List.of(RhiColorAttachment.load(first)), view(320, 90, GpuFormat.D32_FLOAT), OptionalDouble.empty()));
         assertThrows(IllegalArgumentException.class, () -> RhiPassAttachmentPlan.validate("empty",
                 List.of(RhiColorAttachment.unused()), null, OptionalDouble.empty()));
         assertThrows(IllegalArgumentException.class, () -> RhiPassAttachmentPlan.validate("null",
@@ -91,7 +95,7 @@ final class RhiBackendSupportTest {
         assertFalse(cache.bindUniform(pass, "MeshData", new GpuBufferSlice(buffer, 0, 16)));
         assertTrue(cache.bindUniform(pass, "MeshData", new GpuBufferSlice(buffer, 0, 32)));
 
-        var view = view(16, 16);
+        var view = view(16, 16, GpuFormat.RGBA8_UNORM);
         var sampler = sampler();
         var binding = new RhiSamplerBinding("Texture", view, sampler);
         assertTrue(cache.bindSampler(pass, binding));
@@ -147,7 +151,7 @@ final class RhiBackendSupportTest {
         assertFalse(RhiDrawBatchPlanner.drawable(emptyMesh));
         var drawableMesh = new GpuMeshHandle(buffer(128), buffer(128), 0L, 16, 4, 0,
                 0, 1, 4, IndexType.INT, MeshOwnership.PERSISTENT);
-        var colorView = view(16, 16);
+        var colorView = view(16, 16, GpuFormat.RGBA8_UNORM);
         var firstColors = List.of(RhiColorAttachment.load(colorView));
         var nextColors = List.of(RhiColorAttachment.load(colorView));
         assertTrue(RhiDrawBatchPlanner.sharesRenderPass(firstColors, null, drawableMesh,
@@ -179,7 +183,15 @@ final class RhiBackendSupportTest {
                 new RhiDrawBindingPlan(false, false, false)));
     }
 
-    private static GpuTextureView view(int width, int height) {
+    private static GpuTextureView view(int width, int height, GpuFormat format) {
+        GpuTexture texture = (GpuTexture) Proxy.newProxyInstance(GpuTexture.class.getClassLoader(),
+                new Class<?>[]{GpuTexture.class}, (proxy, method, args) -> switch (method.getName()) {
+                    case "getWidth" -> width;
+                    case "getHeight" -> height;
+                    case "getFormat" -> format;
+                    case "isClosed" -> false;
+                    default -> throw new AssertionError(method);
+                });
         return (GpuTextureView) Proxy.newProxyInstance(GpuTextureView.class.getClassLoader(),
                 new Class<?>[]{GpuTextureView.class}, (proxy, method, args) -> switch (method.getName()) {
                     case "getWidth" -> width;
@@ -187,6 +199,7 @@ final class RhiBackendSupportTest {
                     case "isClosed" -> false;
                     case "baseMipLevel" -> 0;
                     case "mipLevels" -> 1;
+                    case "texture" -> texture;
                     default -> throw new AssertionError(method);
                 });
     }

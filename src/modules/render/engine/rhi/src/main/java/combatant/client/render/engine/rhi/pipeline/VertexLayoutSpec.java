@@ -7,7 +7,7 @@
 
 package combatant.client.render.engine.rhi.pipeline;
 
-import com.mojang.renderpearl.api.vertex.VertexFormat;
+import com.mojang.blaze3d.vertex.VertexFormat;
 
 /**
  * Backend-agnostic description of the native vertex layout currently used by a pipeline.

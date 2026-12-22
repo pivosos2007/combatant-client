@@ -145,13 +145,13 @@ public final class CombatantMainMenuScreen extends Screen {
     }
 
     private static float easeOutCubic(float value) {
-        float x = Mth.clamp(value, 0f, 1f);
+        float x = Math.clamp(value, 0f, 1f);
         float inverse = 1f - x;
         return 1f - inverse * inverse * inverse;
     }
 
     private static int withAlpha(int color, int alpha) {
-        return (color & 0x00FFFFFF) | (Mth.clamp(alpha, 0, 255) << 24);
+        return (color & 0x00FFFFFF) | (Math.clamp(alpha, 0, 255) << 24);
     }
 
     private static String tr(String key, Object... args) {
@@ -184,7 +184,10 @@ public final class CombatantMainMenuScreen extends Screen {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor context) {
+        int mouseX = context.mouseX();
+        int mouseY = context.mouseY();
+        float delta = context.deltaTracker().getGameTimeDeltaTicks();
         if (!RuntimeGate.canRunRender()) {
             // Keep the vanilla title screen available during boot, reload and panic.
             // Never replace a failed menu with null (an empty black screen).
@@ -205,7 +208,7 @@ public final class CombatantMainMenuScreen extends Screen {
             lastRenderTime = now;
         }
 
-        float deltaTime = Mth.clamp((now - lastRenderTime) / 1000f, 0f, 0.1f);
+        float deltaTime = Math.clamp((now - lastRenderTime) / 1000f, 0f, 0.1f);
         lastRenderTime = now;
         updateUiMetrics();
         ensureGrid();
@@ -250,7 +253,7 @@ public final class CombatantMainMenuScreen extends Screen {
     }
 
     @Override
-    public void extractBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+    public void extractBackground(GuiGraphicsExtractor context) {
     }
 
     @Override
@@ -360,7 +363,7 @@ public final class CombatantMainMenuScreen extends Screen {
             }
         }
         for (int index = 0; index < BUTTON_ICONS.length; index++) {
-            float delayed = Mth.clamp((opacity - index * 0.035f) / 0.84f, 0f, 1f);
+            float delayed = Math.clamp((opacity - index * 0.035f) / 0.84f, 0f, 1f);
             if (delayed > 0.001f) renderNavigationRow(index, easeOutCubic(delayed) * opacity, font, theme,
                     index == opticalIndex);
         }
@@ -715,7 +718,7 @@ public final class CombatantMainMenuScreen extends Screen {
 
     private float getMenuProgress(long now) {
         if (!initialized) return 0f;
-        return Mth.clamp((now - openTime) / (float) MENU_APPEAR_DURATION_MS, 0f, 1f);
+        return Math.clamp((now - openTime) / (float) MENU_APPEAR_DURATION_MS, 0f, 1f);
     }
 
     private void switchToVanillaTitleScreen(Throwable throwable) {

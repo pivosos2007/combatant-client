@@ -800,8 +800,8 @@ public final class MediaPlayer extends DraggableHudElement {
         int fbw = mc.getWindow().getWidth();
         int fbh = mc.getWindow().getHeight();
         float uiScale = HudScale.scale(fbw, fbh);
-        float mx = HudScale.toVirtual((float) mc.mouseHandler.xpos(), uiScale);
-        float my = HudScale.toVirtual((float) mc.mouseHandler.ypos(), uiScale);
+        float mx = HudScale.toVirtual((float) combatant.client.input.MousePosition.xpos(mc), uiScale);
+        float my = HudScale.toVirtual((float) combatant.client.input.MousePosition.ypos(mc), uiScale);
         shuffleHover = lerp(shuffleHover, showShuffle && hit(mx, my, shuffleX, shuffleY, buttonSize, buttonSize) ? 1f : 0f, 0.25f);
         playHover = lerp(playHover, hit(mx, my, playX, playY, buttonSize, buttonSize) ? 1f : 0f, 0.25f);
         prevHover = lerp(prevHover, hit(mx, my, prevX, prevY, buttonSize, buttonSize) ? 1f : 0f, 0.25f);

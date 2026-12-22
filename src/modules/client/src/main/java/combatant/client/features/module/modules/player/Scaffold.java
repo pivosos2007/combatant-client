@@ -372,11 +372,11 @@ public class Scaffold extends Module implements WorldRenderContributions.Contrib
         int high = 0xFF63F27D;
 
         if (count <= 64) {
-            float t = Mth.clamp(count / 64.0f, 0.0f, 1.0f);
+            float t = Math.clamp(count / 64.0f, 0.0f, 1.0f);
             return lerpColor(low, mid, t);
         }
 
-        float t = Mth.clamp((count - 64) / 64.0f, 0.0f, 1.0f);
+        float t = Math.clamp((count - 64) / 64.0f, 0.0f, 1.0f);
         return lerpColor(mid, high, t);
     }
 
@@ -2165,7 +2165,7 @@ public class Scaffold extends Module implements WorldRenderContributions.Contrib
         double correctionLength = Math.hypot(toLine.x, toLine.z);
         if (correctionLength > 1.0E-7) {
             Vec3 correction = new Vec3(toLine.x / correctionLength, 0.0, toLine.z / correctionLength);
-            double correctionStrength = Mth.clamp(0.35 + correctionLength * 3.0, 0.35, 1.0);
+            double correctionStrength = Math.clamp(0.35 + correctionLength * 3.0, 0.35, 1.0);
             desiredWorld = desiredWorld.add(correction.scale(correctionStrength)).normalize();
         }
 

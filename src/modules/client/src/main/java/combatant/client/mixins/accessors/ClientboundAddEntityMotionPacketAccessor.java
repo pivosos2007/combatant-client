@@ -7,18 +7,16 @@
 
 package combatant.client.mixins.accessors;
 
-import net.minecraft.network.protocol.game.ClientboundExplodePacket;
+import net.minecraft.network.protocol.game.ClientboundAddEntityMotionPacket;
 import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Mutable;
 import org.spongepowered.asm.mixin.gen.Accessor;
 
-import java.util.Optional;
-
-@Mixin(ClientboundExplodePacket.class)
-public interface ClientboundExplodePacketAccessor {
+@Mixin(ClientboundAddEntityMotionPacket.class)
+public interface ClientboundAddEntityMotionPacketAccessor {
 
     @Mutable
-    @Accessor("playerKnockback")
-    void combatant$setPlayerKnockback(Optional<Vec3> playerKnockback);
+    @Accessor("impulse")
+    void combatant$setImpulse(Vec3 impulse);
 }

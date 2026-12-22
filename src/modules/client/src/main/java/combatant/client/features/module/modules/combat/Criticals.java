@@ -757,7 +757,7 @@ public final class Criticals extends Module {
                         player.getY() + yOffset,
                         player.getZ(),
                         yaw,
-                        Mth.clamp(sent.pitch(), -90.0f, 90.0f),
+                        Math.clamp(sent.pitch(), -90.0f, 90.0f),
                         onGround,
                         player.horizontalCollision
                 );

@@ -236,7 +236,7 @@ public final class RotationManager {
             float speed = 0.25f + 0.4f * Math.min(1.0f, diffToPlayer / 30.0f);
             float yawDiff = RotationUtil.angleDifference(playerRotation.yaw(), currentRotation.yaw());
             float newYaw = currentRotation.yaw() + yawDiff * speed;
-            float newPitch = Mth.clamp(Mth.lerp(speed, currentRotation.pitch(), playerRotation.pitch()), -90.0f, 90.0f);
+            float newPitch = Math.clamp(Mth.lerp(speed, currentRotation.pitch(), playerRotation.pitch()), -90.0f, 90.0f);
             setCurrentRotation(new Rotation(newYaw, newPitch, false).normalize(), currentRotationProvider);
             return null;
         }
@@ -435,7 +435,7 @@ public final class RotationManager {
             clear();
             Rotation reset = new Rotation(
                     Float.isFinite(playerYaw) ? playerYaw : 0.0f,
-                    Float.isFinite(playerPitch) ? Mth.clamp(playerPitch, -90.0f, 90.0f) : 0.0f,
+                    Float.isFinite(playerPitch) ? Math.clamp(playerPitch, -90.0f, 90.0f) : 0.0f,
                     true
             );
             actualServerRotation = reset;
@@ -483,7 +483,7 @@ public final class RotationManager {
      */
     public float resolvePacketPitch() {
         Rotation rotation = currentRotation;
-        return rotation != null ? Mth.clamp(rotation.pitch(), -90.0f, 90.0f) : 0.0f;
+        return rotation != null ? Math.clamp(rotation.pitch(), -90.0f, 90.0f) : 0.0f;
     }
 
     public void recordUseItemRotationLock(Object playerIdentity, int tickCount, float yaw, float pitch) {

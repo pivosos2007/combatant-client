@@ -91,17 +91,16 @@ public abstract class SodiumVideoSettingsScreenMixin {
     }
 
     @Inject(method = "extractRenderState", at = @At("HEAD"), cancellable = true, remap = false)
-    private void combatant$renderModernSodiumGui(GuiGraphicsExtractor ctx,
-                                                  int mouseX,
-                                                  int mouseY,
-                                                  float delta,
-                                                  CallbackInfo ci) {
+    private void combatant$renderModernSodiumGui(GuiGraphicsExtractor ctx, CallbackInfo ci) {
         if (!SodiumGraphicsGuiRenderer.shouldUseModernUi()) {
             combatant$restoreNativeDonationState();
             return;
         }
         combatant$suppressDonationUi();
 
+        int mouseX = ctx.mouseX();
+        int mouseY = ctx.mouseY();
+        float delta = ctx.partialTicks();
         // This side effect is part of Sodium's normal extractRenderState path: it owns pending
         // state, action button enablement and tooltip hover selection. Keep it before presentation.
         updateControls(mouseX, mouseY);

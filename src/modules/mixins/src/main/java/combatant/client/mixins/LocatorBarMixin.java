@@ -7,7 +7,6 @@
 
 package combatant.client.mixins;
 
-import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.contextualbar.LocatorBar;
@@ -22,7 +21,7 @@ import combatant.client.runtime.RuntimeGate;
 public abstract class LocatorBarMixin {
 
     @Inject(method = "extractBackground", at = @At("HEAD"), cancellable = true)
-    private void combatant$renderLocatorBar(GuiGraphicsExtractor context, DeltaTracker tickCounter, CallbackInfo ci) {
+    private void combatant$renderLocatorBar(GuiGraphicsExtractor context, CallbackInfo ci) {
         if (!RuntimeGate.canRunHud()) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.player == null) return;
@@ -36,7 +35,7 @@ public abstract class LocatorBarMixin {
     }
 
     @Inject(method = "extractRenderState", at = @At("HEAD"), cancellable = true)
-    private void combatant$renderLocatorAddons(GuiGraphicsExtractor context, DeltaTracker tickCounter, CallbackInfo ci) {
+    private void combatant$renderLocatorAddons(GuiGraphicsExtractor context, CallbackInfo ci) {
         if (!RuntimeGate.canRunHud()) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.player == null) return;

@@ -5,7 +5,7 @@
  */
 package combatant.client.render.engine.asset.model.gpu;
 
-import com.mojang.renderpearl.api.vertex.VertexFormat;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import combatant.client.render.engine.asset.model.data.ModelBounds;
 import combatant.client.render.engine.rhi.GpuMeshHandle;
 import combatant.client.render.engine.rhi.upload.PersistentGpuMesh;

@@ -40,10 +40,25 @@ import combatant.client.input.InputKeys;
 import combatant.client.input.event.MouseInputEvent;
 import combatant.client.input.event.ScrollInputEvent;
 import combatant.client.input.minecraft.MinecraftInputAdapter;
+import combatant.client.mixininterface.IMouseHandlerAccess;
 import combatant.client.util.player.inventory.InventorySwap;
 
 @Mixin(MouseHandler.class)
-public class MouseHandlerMixin {
+public class MouseHandlerMixin implements IMouseHandlerAccess {
+    @org.spongepowered.asm.mixin.Shadow
+    private double xpos;
+    @org.spongepowered.asm.mixin.Shadow
+    private double ypos;
+
+    @Override
+    public double combatant$xpos() {
+        return xpos;
+    }
+
+    @Override
+    public double combatant$ypos() {
+        return ypos;
+    }
 
     @WrapMethod(method = "onScroll")
     private void combatant$clientViewScroll(long window, double xOffset, double yOffset, Operation<Void> original) {
@@ -117,8 +132,8 @@ public class MouseHandlerMixin {
             int button = event.key().physicalKey();
             if (pressed && button == InputKeys.MOUSE_LEFT && ClientScreen.current() instanceof JoinMultiplayerScreen screen) {
                 double scale = Math.max(1.0, mc.getWindow().getGuiScale());
-                float mx = (float) (mc.mouseHandler.xpos() / scale);
-                float my = (float) (mc.mouseHandler.ypos() / scale);
+                float mx = (float) (combatant.client.input.MousePosition.xpos(mc) / scale);
+                float my = (float) (combatant.client.input.MousePosition.ypos(mc) / scale);
                 if (combatant$proxyButtonHit(mx, my)) {
                     ClientScreen.show(mc, new CombatantProxyManagerScreen(screen));
                     ci.cancel();
@@ -126,8 +141,8 @@ public class MouseHandlerMixin {
                 }
             }
             if (ClientScreen.current() instanceof net.minecraft.client.gui.screens.ChatScreen) {
-                double mx = mc.mouseHandler.xpos();
-                double my = mc.mouseHandler.ypos();
+                double mx = combatant.client.input.MousePosition.xpos(mc);
+                double my = combatant.client.input.MousePosition.ypos(mc);
                 if (BetterChatRenderer.onMouseButton(mx, my, button, pressed)) {
                     ci.cancel();
                     return;
@@ -213,7 +228,7 @@ public class MouseHandlerMixin {
 
             fc.camYaw += yawDelta;
             fc.camPitch += pitchDelta;
-            fc.camPitch = Mth.clamp(fc.camPitch, -90.0F, 90.0F);
+            fc.camPitch = Math.clamp(fc.camPitch, -90.0F, 90.0F);
             return;
         }
 

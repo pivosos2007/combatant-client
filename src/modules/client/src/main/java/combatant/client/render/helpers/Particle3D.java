@@ -81,7 +81,7 @@ public class Particle3D {
                 a = Math.min(a, out);
             }
         }
-        return Mth.clamp(a, 0.0f, 1.0f);
+        return Math.clamp(a, 0.0f, 1.0f);
     }
 
     public long ageMs() {
@@ -89,7 +89,7 @@ public class Particle3D {
     }
 
     public float lifeProgress() {
-        return Mth.clamp(timer.getPassedTimeMs() / (float) lifeMs, 0.0f, 1.0f);
+        return Math.clamp(timer.getPassedTimeMs() / (float) lifeMs, 0.0f, 1.0f);
     }
 
     public float size() {

@@ -13,7 +13,7 @@ import combatant.client.render.engine.command.UiCommandKind;
 import combatant.client.render.engine.pipeline.ui.UiTexturePipelines;
 import combatant.client.render.engine.uniform.MeshBuilder;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureHandle;
 import net.minecraft.resources.Identifier;
 
 public final class UiDirectTextureBatch {
@@ -32,10 +32,10 @@ public final class UiDirectTextureBatch {
         try {
             Minecraft mc = Minecraft.getInstance();
             if (mc == null || textureId == null) return;
-            AbstractTexture tex = mc.getTextureManager().getTexture(textureId);
+            TextureHandle tex = mc.getTextureManager().getTexture(textureId);
             if (tex == null) return;
-            GpuTextureView view = tex.getTextureView();
-            GpuSampler sampler = tex.getSampler();
+            GpuTextureView view = tex.textureView();
+            GpuSampler sampler = tex.sampler();
             if (view == null || sampler == null) return;
             submitted = true;
             render("u_Texture", view, sampler);

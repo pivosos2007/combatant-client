@@ -240,7 +240,7 @@ public class DamageTint extends Module implements PostProcessPass, PostProcessMa
             full = tmp;
         }
         float range = Math.max(0.1f, start - full);
-        return Mth.clamp((start - hpGate) / range, 0.0f, 1.0f);
+        return Math.clamp((start - hpGate) / range, 0.0f, 1.0f);
     }
 
     private float smoothLowHealthTowards(float target) {
@@ -251,9 +251,9 @@ public class DamageTint extends Module implements PostProcessPass, PostProcessMa
         float in = Math.max(0.01f, fadeInSeconds.get());
         float out = Math.max(0.01f, fadeOutSeconds.get());
         float rate = target >= smoothLowHealth ? (1.0f / in) : (1.0f / out);
-        float step = Mth.clamp(rate * dt, 0.0f, 1.0f);
+        float step = Math.clamp(rate * dt, 0.0f, 1.0f);
         smoothLowHealth += (target - smoothLowHealth) * step;
-        smoothLowHealth = Mth.clamp(smoothLowHealth, 0.0f, 1.0f);
+        smoothLowHealth = Math.clamp(smoothLowHealth, 0.0f, 1.0f);
         return smoothLowHealth;
     }
 }

@@ -7,7 +7,7 @@
 
 package combatant.client.render.engine.renderer.ui.batch;
 
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
 import java.util.Objects;
 

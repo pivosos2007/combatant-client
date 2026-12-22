@@ -8,12 +8,11 @@
 package combatant.client.mixins;
 
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.PauseScreen;
-import org.jetbrains.annotations.Nullable;
+import net.minecraft.client.gui.screens.reporting.DraftIconButton;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -23,12 +22,8 @@ import combatant.client.features.module.modules.combat.PvpCooldowns;
 
 @Mixin(PauseScreen.class)
 public abstract class PauseScreenMixin {
-    @Shadow
-    @Nullable
-    private Button disconnectButton;
-
     @Unique
-    private Button combatant$lastExitButton;
+    private AbstractWidget combatant$lastExitButton;
     @Unique
     private boolean combatant$disconnectBlocked;
     @Unique
@@ -40,13 +35,19 @@ public abstract class PauseScreenMixin {
     }
 
     @Inject(method = "extractRenderState", at = @At("HEAD"))
-    private void combatant$blockDisconnectOnRender(GuiGraphicsExtractor context, int mouseX, int mouseY, float deltaTicks, CallbackInfo ci) {
+    private void combatant$blockDisconnectOnRender(GuiGraphicsExtractor context, CallbackInfo ci) {
         combatant$syncDisconnectButton();
     }
 
     @Unique
     private void combatant$syncDisconnectButton() {
-        Button button = disconnectButton;
+        AbstractWidget button = null;
+        for (var child : ((PauseScreen) (Object) this).children()) {
+            if (child instanceof DraftIconButton draft) {
+                button = draft;
+                break;
+            }
+        }
         if (button == null) {
             combatant$lastExitButton = null;
             combatant$disconnectBlocked = false;

@@ -7,7 +7,6 @@
 
 package combatant.client.render.sodium;
 
-import com.mojang.renderpearl.api.textures.GpuSampler;
 import combatant.client.render.engine.material.MaterialDomain;
 import combatant.client.render.engine.scene.SceneDrawClass;
 import net.caffeinemc.mods.sodium.client.render.chunk.ChunkRenderMatrices;
@@ -60,10 +59,9 @@ public final class SodiumTerrainInterop {
                                   double cameraX,
                                   double cameraY,
                                   double cameraZ,
-                                  FogParameters fog,
-                                  GpuSampler sampler) {
+                                  FogParameters fog) {
         try {
-            SodiumTerrainSubmission submission = submission(matrices, pass, cameraX, cameraY, cameraZ, fog, sampler);
+            SodiumTerrainSubmission submission = submission(matrices, pass, cameraX, cameraY, cameraZ, fog);
             currentSubmission = submission;
             recordObserved(submission.drawClass());
             for (SodiumTerrainObserver observer : observers) {
@@ -83,11 +81,10 @@ public final class SodiumTerrainInterop {
                                  double cameraX,
                                  double cameraY,
                                  double cameraZ,
-                                 FogParameters fog,
-                                 GpuSampler sampler) {
+                                 FogParameters fog) {
         try {
             if (!observers.isEmpty()) {
-                SodiumTerrainSubmission submission = submission(matrices, pass, cameraX, cameraY, cameraZ, fog, sampler);
+                SodiumTerrainSubmission submission = submission(matrices, pass, cameraX, cameraY, cameraZ, fog);
                 for (SodiumTerrainObserver observer : observers) {
                     try {
                         observer.afterTerrainDraw(submission);
@@ -147,8 +144,7 @@ public final class SodiumTerrainInterop {
                                                       double cameraX,
                                                       double cameraY,
                                                       double cameraZ,
-                                                      FogParameters fog,
-                                                      GpuSampler sampler) {
+                                                      FogParameters fog) {
         SceneDrawClass drawClass = classifyDraw(pass);
         return new SodiumTerrainSubmission(
                 drawClass,
@@ -158,8 +154,7 @@ public final class SodiumTerrainInterop {
                 cameraX,
                 cameraY,
                 cameraZ,
-                fog,
-                sampler
+                fog
         );
     }
 

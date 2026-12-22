@@ -204,7 +204,7 @@ public class TargetESP extends Module implements WorldRenderContributions.PostEf
         float previousY = (float) (base.y + previous * target.getBbHeight());
         float currentY = (float) (base.y + current * target.getBbHeight());
         float majorRadius = Math.max(0.34f, target.getBbWidth() * 0.88f);
-        float minorRadius = Mth.clamp(ringThickness.get(), 0.025f, 0.14f);
+        float minorRadius = Math.clamp(ringThickness.get(), 0.025f, 0.14f);
         float intensity = Math.max(0.1f, ringIntensity.get());
         float scanSpeed = Math.max(0.05f, ringSpeed.get());
         float time = (target.tickCount - 1 + tickDelta) / 20.0f;
@@ -242,7 +242,7 @@ public class TargetESP extends Module implements WorldRenderContributions.PostEf
                                           float layerAlpha) {
         float middleY = (previousY + currentY) * 0.5f;
         float halfHeight = Math.abs(currentY - previousY) * 0.5f + minorRadius;
-        float alphaDirection = Mth.clamp((currentY - previousY) / Math.max(0.12f, halfHeight * 1.5f), -1.0f, 1.0f);
+        float alphaDirection = Math.clamp((currentY - previousY) / Math.max(0.12f, halfHeight * 1.5f), -1.0f, 1.0f);
         float maximumAlpha = 170.0f / 255.0f * layerAlpha;
         for (int i = 0; i < majorSegments; i++) {
             float u0 = i / (float) majorSegments;
@@ -379,14 +379,14 @@ public class TargetESP extends Module implements WorldRenderContributions.PostEf
         float height = Math.max(0.9f, target.getBbHeight());
         float radius = Math.max(0.34f, target.getBbWidth() * 0.82f);
         float time = (target.tickCount - 1 + tickDelta) / 20.0f;
-        float intensity = Mth.clamp(0.78f + amplitude * 0.055f, 0.72f, 1.28f);
+        float intensity = Math.clamp(0.78f + amplitude * 0.055f, 0.72f, 1.28f);
 
         Renderer3D.DepthMode depthMode = Renderer3D.DepthMode.ENTITY_ONLY;
         MeshBuilder mesh = renderer.batch(WorldRenderPipelines.WORLD_TARGET_GHOST_DEPTH, depthMode);
         if (mesh == null) return;
 
-        int blades = Mth.clamp(3 + factor / 4, 4, 7);
-        int segments = Mth.clamp(16 + length * 2, 28, 72);
+        int blades = Math.clamp(3 + factor / 4, 4, 7);
+        int segments = Math.clamp(16 + length * 2, 28, 72);
         for (int blade = 0; blade < blades; blade++) {
             float phase = blade / (float) blades * Mth.TWO_PI;
             Vector3f[] points = new Vector3f[segments + 1];
@@ -504,7 +504,7 @@ public class TargetESP extends Module implements WorldRenderContributions.PostEf
                 : 0.0f;
         float size = 0.75f * (capturePulse.get() ? 0.985f + pulse * 0.030f : 1.0f);
         float haloLift = captureHalo.get()
-                ? Mth.clamp(captureHaloIntensity.get() * (0.055f + pulse * 0.018f), 0.0f, 0.16f)
+                ? Math.clamp(captureHaloIntensity.get() * (0.055f + pulse * 0.018f), 0.0f, 0.16f)
                 : 0.0f;
         float alphaGain = capturePulse.get() ? 0.90f + pulse * 0.10f : 1.0f;
 
@@ -592,18 +592,18 @@ public class TargetESP extends Module implements WorldRenderContributions.PostEf
     }
 
     private static int shadeArgb(int argb, float rgbScale, float alphaScale) {
-        float s = Mth.clamp(rgbScale, 0.0f, 1.0f);
-        int a = Mth.clamp(Math.round(((argb >>> 24) & 0xFF) * Mth.clamp(alphaScale, 0.0f, 1.0f)), 0, 255);
-        int r = Mth.clamp(Math.round(((argb >>> 16) & 0xFF) * s), 0, 255);
-        int g = Mth.clamp(Math.round(((argb >>> 8) & 0xFF) * s), 0, 255);
-        int b = Mth.clamp(Math.round((argb & 0xFF) * s), 0, 255);
+        float s = Math.clamp(rgbScale, 0.0f, 1.0f);
+        int a = Math.clamp(Math.round(((argb >>> 24) & 0xFF) * Math.clamp(alphaScale, 0.0f, 1.0f)), 0, 255);
+        int r = Math.clamp(Math.round(((argb >>> 16) & 0xFF) * s), 0, 255);
+        int g = Math.clamp(Math.round(((argb >>> 8) & 0xFF) * s), 0, 255);
+        int b = Math.clamp(Math.round((argb & 0xFF) * s), 0, 255);
         return (a << 24) | (r << 16) | (g << 8) | b;
     }
 
     private static int applyOpacity(int argb, float opacity) {
         opacity = Math.min(1f, Math.max(0f, opacity));
         int baseA = (argb >>> 24) & 0xFF;
-        int a = Mth.clamp((int) (baseA * opacity), 0, 255);
+        int a = Math.clamp((int) (baseA * opacity), 0, 255);
         return (a << 24) | (argb & 0x00FFFFFF);
     }
 
@@ -694,7 +694,7 @@ public class TargetESP extends Module implements WorldRenderContributions.PostEf
                 center,
                 horizon,
                 horizon * 2.85f,
-                Mth.clamp(targetAlpha * (1.08f + orbitSpeed.get() * 0.05f), 0.0f, 1.25f),
+                Math.clamp(targetAlpha * (1.08f + orbitSpeed.get() * 0.05f), 0.0f, 1.25f),
                 time * Math.max(0.15f, orbitSpeed.get()),
                 tint,
                 false
@@ -803,7 +803,7 @@ public class TargetESP extends Module implements WorldRenderContributions.PostEf
                                     IntFunction<Integer> palette) {
         if (renderer == null || target == null || palette == null) return;
 
-        int segments = Mth.clamp(88 + orbitDensity.get() / 2, 104, 192);
+        int segments = Math.clamp(88 + orbitDensity.get() / 2, 104, 192);
         float time = (target.tickCount - 1 + tickDelta) / 20.0f;
         float speed = Math.max(0.05f, orbitSpeed.get());
         float scale = Math.max(0.55f, orbitScale.get());
@@ -943,7 +943,7 @@ public class TargetESP extends Module implements WorldRenderContributions.PostEf
         crystalRotationAngle = ((target.tickCount - 1 + tickDelta) * 2.5f) % 360.0f;
         float orbitYawRad = (float) Math.toRadians(crystalRotationAngle);
         float red = crystalHitRed.get()
-                ? Mth.clamp((target.hurtTime - tickDelta) / 20.0f, 0.0f, 1.0f)
+                ? Math.clamp((target.hurtTime - tickDelta) / 20.0f, 0.0f, 1.0f)
                 : 0.0f;
         float time = (target.tickCount - 1 + tickDelta) / 20.0f;
 

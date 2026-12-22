@@ -1377,8 +1377,8 @@ public final class DynamicIsland extends AbstractHudElement {
         int fbw = mc.getWindow().getWidth();
         int fbh = mc.getWindow().getHeight();
         float uiScale = HudScale.scale(fbw, fbh);
-        float mx = HudScale.toVirtual((float) mc.mouseHandler.xpos(), uiScale);
-        float my = HudScale.toVirtual((float) mc.mouseHandler.ypos(), uiScale);
+        float mx = HudScale.toVirtual((float) combatant.client.input.MousePosition.xpos(mc), uiScale);
+        float my = HudScale.toVirtual((float) combatant.client.input.MousePosition.ypos(mc), uiScale);
         boolean music = currentMode == IslandMode.MUSIC;
         boolean expandedInteractive = music && expandAnim > 0.01f && controlSize > 0f;
         boolean showShuffle = currentSnapshot != null && currentSnapshot.supportsShuffle();
