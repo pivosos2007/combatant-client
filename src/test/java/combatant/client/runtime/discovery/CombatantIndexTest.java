@@ -131,27 +131,35 @@ final class CombatantIndexTest {
     }
 
     @Test
-    void preservesBuiltinEntryCountAndTypedRegistrationOrder() {
-        int total = 0;
+    void preservesBuiltinComponentsAndTypedRegistrationOrder() {
+        // verifyComponentDeclarations matches module names to the compiled @ModuleInfo declarations.
+        int nonModuleEntries = 0;
         for (CombatantIndex.Kind kind : CombatantIndex.Kind.values()) {
-            total += CombatantIndex.entries(kind).size();
+            if (kind != CombatantIndex.Kind.MODULE) {
+                nonModuleEntries += CombatantIndex.entries(kind).size();
+            }
         }
-        assertEquals(617, total);
+        assertEquals(428, nonModuleEntries);
 
         List<String> services = GeneratedClientIndex.services().stream()
                 .map(entry -> entry.type().getName())
                 .toList();
         assertEquals(List.of(
+                "combatant.client.compat.xaero.XaeroWaypointHudAdapter",
                 "combatant.client.features.account.SkinManager",
+                "combatant.client.features.gui.clickgui.prewarm.ClickGuiRenderPrewarmAdapter",
                 "combatant.client.features.gui.hud.HudProfileSource",
                 "combatant.client.features.gui.hud.draggable.impl.HudNotifier$Inbox",
+                "combatant.client.features.gui.hud.prewarm.HudRenderPrewarmAdapter",
                 "combatant.client.features.maplink.runtime.MapLinkRuntimeService",
                 "combatant.client.features.module.ModuleNotifications",
+                "combatant.client.features.module.ModuleRenderPrewarmAdapter",
                 "combatant.client.notification.NotificationChannels",
                 "combatant.client.render.engine.prewarm.RenderPrewarmContributors",
                 "combatant.client.render.engine.renderer.ui.runtime.script.UiScriptSources",
                 "combatant.client.render.engine.renderer.ui.runtime.script.UiWorldSource",
                 "combatant.client.render.engine.text.FontPaths",
+                "combatant.client.render.map.PlayerLocationHudAdapter",
                 "combatant.client.util.session.microsoft.MicrosoftAuthService"), services);
         assertEquals(List.of("combatant.client.notification.ClientNotificationChannel"),
                 GeneratedClientIndex.notificationChannels().stream()

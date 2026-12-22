@@ -1487,7 +1487,7 @@ tasks.register("verifyBundledGeckoLib") {
 
 def verifyComponentDeclarations = tasks.register("verifyComponentDeclarations") {
     group = "verification"
-    description = "Rejects duplicate component module and command IDs and aliases across client projects."
+    description = "Verifies module index membership and rejects duplicate module and command IDs and aliases."
     def modules = configurations.clientModules
     inputs.files(modules)
     inputs.files(sourceSets.main.output.classesDirs)
@@ -1531,6 +1531,15 @@ def verifyComponentDeclarations = tasks.register("verifyComponentDeclarations") 
                 failures.add("Duplicate ${label}; declared by ${previous} (${origins[previous]}) and ${owner} (${origin})")
             }
         }
+        def indexedModules = new TreeSet<String>()
+        def scanIndex = { InputStream stream, String origin ->
+            stream.eachLine('UTF-8') { line ->
+                if (line.startsWith('MODULE\t')) {
+                    String name = line.substring('MODULE\t'.length()).trim()
+                    if (!indexedModules.add(name)) failures.add("Duplicate module index entry $name in $origin")
+                }
+            }
+        }
         def scanClass = { byte[] bytes, String origin ->
             ClassNode node = new ClassNode()
             new ClassReader(bytes).accept(node, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES)
@@ -1567,25 +1576,32 @@ def verifyComponentDeclarations = tasks.register("verifyComponentDeclarations") 
         modules.files.each { File artifact ->
             new java.util.zip.ZipFile(artifact).withCloseable { moduleJar ->
                 moduleJar.entries().each { entry ->
-                    if (entry.directory || !entry.name.endsWith('.class')) return
+                    if (entry.directory) return
+                    if (entry.name.startsWith('META-INF/combatant/index/') && entry.name.endsWith('.idx')) {
+                        moduleJar.getInputStream(entry).withCloseable { scanIndex(it, artifact.name) }
+                    }
+                    if (!entry.name.endsWith('.class')) return
                     moduleJar.getInputStream(entry).withCloseable { stream ->
                         scanClass(stream.bytes, artifact.name)
                     }
                 }
             }
         }
-        sourceSets.main.output.classesDirs.files.each { dir ->
+        def scanOutput = { File dir, String origin ->
             fileTree(dir) { include '**/*.class' }.files.each { classFile ->
-                scanClass(classFile.bytes, 'root main')
+                scanClass(classFile.bytes, origin)
+            }
+            fileTree(dir) { include 'META-INF/combatant/index/*.idx' }.files.each { index ->
+                index.withInputStream { scanIndex(it, origin) }
             }
         }
+        sourceSets.main.output.classesDirs.files.each { scanOutput(it, 'root main') }
         if (combatantDevEnabled.get()) {
-            sourceSets.dev.output.classesDirs.files.each { dir ->
-                fileTree(dir) { include '**/*.class' }.files.each { classFile ->
-                    scanClass(classFile.bytes, 'root dev')
-                }
-            }
+            sourceSets.dev.output.classesDirs.files.each { scanOutput(it, 'root dev') }
         }
+        def declaredModules = new TreeSet<String>(moduleIds.values())
+        (declaredModules - indexedModules).each { failures.add("Missing module index entry for $it") }
+        (indexedModules - declaredModules).each { failures.add("Module index entry without @ModuleInfo for $it") }
         if (!failures.isEmpty()) {
             failures.sort().each { logger.error("[Component declarations] ${it}") }
             throw new GradleException("Component declaration validation failed with ${failures.size()} error(s)")
