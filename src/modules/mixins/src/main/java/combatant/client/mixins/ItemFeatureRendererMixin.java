@@ -65,9 +65,14 @@ public abstract class ItemFeatureRendererMixin {
         // corrupt the following world translucent composite, so item layers keep their own type.
         return original;
     }
+
+    // The first pose() call in prepareMainSubmit computes the foil offset before the quad loop.
     @ModifyExpressionValue(
             method = "prepareMainSubmit",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/feature/ItemFeatureRenderer$Submit;pose()Lcom/mojang/blaze3d/vertex/PoseStack$Pose;")
+            at = {
+                    @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/feature/ItemFeatureRenderer$Submit;pose()Lcom/mojang/blaze3d/vertex/PoseStack$Pose;", ordinal = 1),
+                    @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/feature/ItemFeatureRenderer$Submit;pose()Lcom/mojang/blaze3d/vertex/PoseStack$Pose;", ordinal = 2)
+            }
     )
     private PoseStack.Pose combatant$applyHmiModelPoseMain(PoseStack.Pose original,
                                                             @Local(argsOnly = true) ItemFeatureRenderer.Submit submit,

@@ -43,7 +43,6 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.features.module.Modules;
@@ -542,7 +541,16 @@ public abstract class LevelRendererMixin {
             return original.call(encoder, label, layout, colorAttachment, Optional.empty(),
                     depthAttachment, clearDepth);
         }
-        return original.call(encoder, label, layout, colorAttachment, clearColor, depthAttachment, clearDepth);
+        Optional<Vector4fc> resolvedClear = clearColor;
+        // fogData.color is authored sRGB and seeds the pass clear; only Combatant-owned HDR
+        // scene attachments consume linear clear values.
+        if (HdrScene.active() && HdrScene.ownsColorAttachment(colorAttachment)
+                && resolvedClear != null && resolvedClear.isPresent()) {
+            Vector4fc color = resolvedClear.get();
+            resolvedClear = Optional.of(new Vector4f(SceneColor.srgbToLinear(color.x()),
+                    SceneColor.srgbToLinear(color.y()), SceneColor.srgbToLinear(color.z()), color.w()));
+        }
+        return original.call(encoder, label, layout, colorAttachment, resolvedClear, depthAttachment, clearDepth);
     }
 
     @WrapOperation(
@@ -575,10 +583,4 @@ public abstract class LevelRendererMixin {
         }
     }
 
-    /** The clear value is separate from the legacy sRGB fog uniform consumed by shader variants. */
-    @ModifyVariable(method = "render", at = @At("HEAD"), argsOnly = true)
-    private Vector4f combatant$linearClear(Vector4f color) {
-        return HdrScene.active() ? new Vector4f(SceneColor.srgbToLinear(color.x),
-                SceneColor.srgbToLinear(color.y), SceneColor.srgbToLinear(color.z), color.w) : color;
-    }
 }

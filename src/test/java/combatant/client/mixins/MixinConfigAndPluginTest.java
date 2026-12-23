@@ -62,7 +62,7 @@ final class MixinConfigAndPluginTest {
 
     @Test
     void mixinConfigsHaveExistingClassesAndZeroDuplicatesAndClientOnlySplit() throws IOException {
-        MixinConfigEntries mainCfg = readConfig(Path.of("src/main/resources/combatant.mixins.json"));
+        MixinConfigEntries mainCfg = readConfig(Path.of("src/modules/mixins/src/main/resources/combatant.mixins.json"));
         MixinConfigEntries devCfg = readConfig(Path.of("src/dev/resources/combatant-dev.mixins.json"));
         ClassLoader cl = MixinConfigAndPluginTest.class.getClassLoader();
 
@@ -92,7 +92,7 @@ final class MixinConfigAndPluginTest {
         CombatantMixinPlugin plugin = new CombatantMixinPlugin();
         assertTrue(plugin.getMixins().isEmpty(), "getMixins() must not duplicate SoundEngineLifecycleMixin");
 
-        MixinConfigEntries mainCfg = readConfig(Path.of("src/main/resources/combatant.mixins.json"));
+        MixinConfigEntries mainCfg = readConfig(Path.of("src/modules/mixins/src/main/resources/combatant.mixins.json"));
         for (String fqcn : mainCfg.allFullNames()) {
             String rel = fqcn.substring(mainCfg.pkg().length() + 1);
             if (rel.startsWith("sodium.")) {

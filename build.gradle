@@ -477,7 +477,7 @@ def validateMixinStructure = tasks.register("validateMixinStructure") {
     group = "verification"
     description = "Validates Mixin config membership, target ownership and static handlers."
     def roots = [
-            [source: project(":mixins").file("src/main/java"), config: file("src/main/resources/combatant.mixins.json")],
+            [source: project(":mixins").file("src/main/java"), config: project(":mixins").file("src/main/resources/combatant.mixins.json")],
             [source: file("src/dev/java"), config: file("src/dev/resources/combatant-dev.mixins.json")]
     ]
     inputs.files(roots.collect { it.config })
@@ -654,12 +654,12 @@ def validateMixinSignatures = tasks.register("validateMixinSignatures") {
     dependsOn tasks.named("compileJava"), tasks.named("compileDevJava")
     inputs.files(sourceSets.main.output.classesDirs, sourceSets.dev.output.classesDirs)
     inputs.files(sourceSets.dev.compileClasspath)
-    inputs.files(file("src/main/resources/combatant.mixins.json"), file("src/dev/resources/combatant-dev.mixins.json"))
+    inputs.files(project(":mixins").file("src/main/resources/combatant.mixins.json"), file("src/dev/resources/combatant-dev.mixins.json"))
 
     doLast {
         def failures = []
         def configured = []
-        [file("src/main/resources/combatant.mixins.json"), file("src/dev/resources/combatant-dev.mixins.json")].each { config ->
+        [project(":mixins").file("src/main/resources/combatant.mixins.json"), file("src/dev/resources/combatant-dev.mixins.json")].each { config ->
             def parsed = new JsonSlurper().parse(config)
             def prefix = parsed.package + "."
             [parsed.mixins, parsed.client, parsed.server].findAll { it instanceof Collection }.each { entries ->
@@ -781,6 +781,37 @@ def validateMixinSignatures = tasks.register("validateMixinSignatures") {
                                 if (!exists) {
                                     failures.add("${mixinClass}.${handler.name}${handler.desc}: injector target ${targetClass}.${selector} does not exist")
                                     return
+                                }
+
+                                if (injector.desc == "Lorg/spongepowered/asm/mixin/injection/ModifyVariable;") {
+                                    def modifyAt = annotationValue(injector, "at")
+                                    def modifyAtNodes = modifyAt instanceof Collection ? modifyAt
+                                            : modifyAt instanceof AnnotationNode ? [modifyAt] : []
+                                    if (modifyAtNodes.any { annotationValue(it, "value") == "HEAD" }) {
+                                        Type[] variableArgs = Type.getArgumentTypes(handler.desc)
+                                        Type modifiedType = variableArgs.length > 0 ? variableArgs[0] : null
+                                        Integer explicitIndex = annotationValue(injector, "index") instanceof Integer
+                                                ? annotationValue(injector, "index") as Integer : null
+                                        boolean matchesVariable = target.methods.any { method ->
+                                            if (!(method.name ==~ namePattern)
+                                                    || (explicitDescriptor != null && method.desc != explicitDescriptor)) {
+                                                return false
+                                            }
+                                            Type[] arguments = Type.getArgumentTypes(method.desc)
+                                            if (explicitIndex != null && explicitIndex >= 0) {
+                                                int slot = (method.access & Opcodes.ACC_STATIC) != 0 ? 0 : 1
+                                                for (Type argument : arguments) {
+                                                    if (slot == explicitIndex) return modifiedType != null && argument == modifiedType
+                                                    slot += argument.size
+                                                }
+                                                return false
+                                            }
+                                            return modifiedType != null && arguments.any { it == modifiedType }
+                                        }
+                                        if (!matchesVariable) {
+                                            failures.add("${mixinClass}.${handler.name}${handler.desc}: @ModifyVariable type ${modifiedType?.className} does not match ${targetClass}.${selector}")
+                                        }
+                                    }
                                 }
 
                                 def atValue = annotationValue(injector, "at")
