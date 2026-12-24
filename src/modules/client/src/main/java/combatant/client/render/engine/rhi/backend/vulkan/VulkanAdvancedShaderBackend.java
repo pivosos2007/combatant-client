@@ -863,6 +863,8 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
         VkSubpassDescription.Buffer subpass = VkSubpassDescription.calloc(1, stack);
         subpass.get(0)
                 .pipelineBindPoint(VK_PIPELINE_BIND_POINT_GRAPHICS)
+                // LWJGL cannot infer this count because the pointer is padded to 8-byte alignment.
+                .colorAttachmentCount(colorCount)
                 .pColorAttachments(colorReferences);
         if (depthReference != null) subpass.get(0).pDepthStencilAttachment(depthReference);
         VkSubpassDependency.Buffer dependency = VkSubpassDependency.calloc(1, stack);

@@ -50,6 +50,20 @@ public final class HdrPipelineVariants {
         });
     }
 
+    /**
+     * Associates a synchronous cache compilation with its logical pipeline once the pending
+     * result is finalized by {@code PipelineCache}.
+     */
+    public static CompiledRenderPipeline.Pending trackSynchronousCompilation(RenderPipeline pipeline,
+            CompiledRenderPipeline.Pending pending) {
+        if (pending == null || pending == CompiledRenderPipeline.Pending.NULL) return pending;
+        return () -> {
+            CompiledRenderPipeline compiled = pending.finishCompile();
+            if (compiled != null) SOURCES.put(compiled, pipeline);
+            return compiled;
+        };
+    }
+
     /** Returns the exact logical pipeline used to compile this object, or null for untracked results. */
     public static RenderPipeline sourceOf(CompiledRenderPipeline compiled) {
         return SOURCES.get(compiled);

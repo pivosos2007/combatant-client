@@ -221,6 +221,18 @@ final class HdrPipelineVariantsTest {
     }
 
     @Test
+    void synchronousCacheCompilationRecordsItsLogicalPipeline() {
+        var base = item(ItemRenderPipelineVariant.CUTOUT);
+        var compiled = compiled(base);
+        var tracked = HdrPipelineVariants.trackSynchronousCompilation(base, () -> compiled);
+        assertSame(compiled, tracked.finishCompile());
+        assertSame(base, HdrPipelineVariants.sourceOf(compiled));
+        assertNull(HdrPipelineVariants.trackSynchronousCompilation(base, () -> null).finishCompile());
+        assertSame(CompiledRenderPipeline.Pending.NULL,
+                HdrPipelineVariants.trackSynchronousCompilation(base, CompiledRenderPipeline.Pending.NULL));
+    }
+
+    @Test
     void failedCompilationsPreserveFailureSemantics() {
         var base = item(ItemRenderPipelineVariant.CUTOUT);
         assertNull(HdrPipelineVariants.trackCompilation(base,

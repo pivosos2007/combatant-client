@@ -27,12 +27,26 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(value = PipelineBuilder.class, remap = false)
 public abstract class PipelineBuilderMixin {
-    @ModifyReturnValue(method = "compilePipeline", at = @At("RETURN"), remap = false)
+    @ModifyReturnValue(
+            method = "compilePipeline(Lcom/mojang/blaze3d/pipeline/RenderPipeline;Lcom/mojang/renderpearl/api/pipeline/RenderPassLayout$Subpass;Lcom/mojang/blaze3d/pipeline/ShaderSource;Ljava/util/concurrent/Executor;)Ljava/util/concurrent/CompletableFuture;",
+            at = @At("RETURN"),
+            remap = false
+    )
     private CompletableFuture<CompiledRenderPipeline.Pending> combatant$rememberPipeline(
             CompletableFuture<CompiledRenderPipeline.Pending> pending, RenderPipeline pipeline,
             com.mojang.renderpearl.api.pipeline.RenderPassLayout.Subpass subpass,
             ShaderSource source, Executor executor) {
         return HdrPipelineVariants.trackCompilation(pipeline, pending);
+    }
+
+    @ModifyReturnValue(
+            method = "compilePipeline(Lcom/mojang/blaze3d/pipeline/RenderPipeline;Lcom/mojang/renderpearl/api/pipeline/RenderPassLayout$Subpass;Lcom/mojang/blaze3d/pipeline/ShaderSource;)Lcom/mojang/renderpearl/api/pipeline/CompiledRenderPipeline$Pending;",
+            at = @At("RETURN"),
+            remap = false
+    )
+    private CompiledRenderPipeline.Pending combatant$rememberSynchronousPipeline(
+            CompiledRenderPipeline.Pending pending, RenderPipeline pipeline) {
+        return HdrPipelineVariants.trackSynchronousCompilation(pipeline, pending);
     }
 
     @com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation(
