@@ -23,14 +23,6 @@ public final class FoodDisplay {
         return state == ClientRuntimeState.ACTIVE;
     }
 
-    public static boolean showVanillaHud() {
-        return isEnabled() && FoodConfig.get().vanillaHud();
-    }
-
-    public static boolean showDebugInfo() {
-        return isEnabled() && FoodConfig.get().debugInfo();
-    }
-
     /** A forecast of the absolute health target and normalized flash opacity for the held food. */
     public record HealthPreview(float targetHealth, float alpha) {
         public static final HealthPreview NONE = new HealthPreview(0f, 0f);

@@ -84,13 +84,7 @@ public final class FoodTooltipOverlay implements ClientTooltipComponent, Tooltip
                 && stack.getOrDefault(DataComponents.TOOLTIP_DISPLAY, TooltipDisplay.DEFAULT).hideTooltip()) {
             return;
         }
-        FoodConfig config = FoodConfig.get();
-        boolean show = shouldShowTooltipValues(
-                config.showFoodValuesInTooltip(),
-                config.showFoodValuesInTooltipAlways(),
-                FoodKeys.isShiftKeyDown()
-        );
-        if (!show || !FoodHelper.isFood(stack)) return;
+        if (!FoodConfig.get().showFoodValuesInTooltip() || !FoodHelper.isFood(stack)) return;
         FoodHelper.QueriedFoodResult result = FoodHelper.query(stack, player);
         if (result == null) return;
         FoodTooltipOverlay overlay = new FoodTooltipOverlay(result.itemStack(),
@@ -100,10 +94,6 @@ public final class FoodTooltipOverlay implements ClientTooltipComponent, Tooltip
             tooltip.add(new FoodTooltipOverlay.TextComponent(overlay));
         } catch (UnsupportedOperationException ignored) {
         }
-    }
-
-    static boolean shouldShowTooltipValues(boolean showTooltipValues, boolean always, boolean shiftDown) {
-        return showTooltipValues && (always || shiftDown);
     }
 
     public boolean shouldRenderHungerBars() {

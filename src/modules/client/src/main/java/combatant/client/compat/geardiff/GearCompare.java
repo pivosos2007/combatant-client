@@ -165,7 +165,7 @@ public final class GearCompare {
             }
         }
 
-        if (config.showDefenseProfile() && ARMOR_SLOTS.contains(slot)) {
+        if (ARMOR_SLOTS.contains(slot)) {
             double[] armor = values(player, Attributes.ARMOR, oldMods, newMods);
             double[] toughness = values(player, Attributes.ARMOR_TOUGHNESS, oldMods, newMods);
             int[] before = new int[3];
@@ -179,34 +179,30 @@ public final class GearCompare {
             body.addAll(defenseProfileLines(armor, toughness, before, after, config));
         }
 
-        if ((config.showDamagePerSecond() || config.showAttackCooldown()) && slot == EquipmentSlot.MAINHAND) {
+        if (slot == EquipmentSlot.MAINHAND) {
             double[] speed = values(player, Attributes.ATTACK_SPEED, oldMods, newMods);
-            double[] damage = config.showDamagePerSecond()
-                    ? values(player, Attributes.ATTACK_DAMAGE, oldMods, newMods) : new double[]{0.0, 0.0};
+            double[] damage = values(player, Attributes.ATTACK_DAMAGE, oldMods, newMods);
             body.addAll(weaponProfileLines(speed, damage, config));
         }
 
-        body.addAll(durabilityLines(hovered, equipped, config));
+        body.addAll(durabilityLines(hovered, equipped));
 
         if (slot == EquipmentSlot.MAINHAND) {
             body.addAll(miningProfileLines(hovered, equipped, config));
         }
 
-        body.addAll(enchantmentProfileLines(hovered.getEnchantments(), equipped.getEnchantments(), config));
+        body.addAll(enchantmentProfileLines(hovered.getEnchantments(), equipped.getEnchantments()));
 
         return assembleSection(body, config, equipped);
     }
 
-    static List<Component> durabilityLines(ItemStack hovered, ItemStack equipped, GearDiffOptions config) {
-        if (!config.showDurability()) return List.of();
+    static List<Component> durabilityLines(ItemStack hovered, ItemStack equipped) {
         if (!hovered.isDamageableItem() && !equipped.isDamageableItem()) return List.of();
         Component line = durabilityLine(hovered, equipped);
         return line == null ? List.of() : List.of(line);
     }
 
-    static List<Component> enchantmentProfileLines(ItemEnchantments hovered, ItemEnchantments equipped,
-                                                   GearDiffOptions config) {
-        if (!config.showEnchantments()) return List.of();
+    static List<Component> enchantmentProfileLines(ItemEnchantments hovered, ItemEnchantments equipped) {
         List<Component> lines = new ArrayList<>();
         enchantmentLines(hovered, equipped, lines);
         return lines;
@@ -214,7 +210,6 @@ public final class GearCompare {
 
     static List<Component> defenseProfileLines(double[] armor, double[] toughness, int[] before, int[] after,
                                                GearDiffOptions config) {
-        if (!config.showDefenseProfile()) return List.of();
         List<Component> lines = new ArrayList<>();
         String[] scenarios = new String[]{"melee", "arrow", "fall"};
         for (int i = 0; i < scenarios.length; i++) {
@@ -236,15 +231,13 @@ public final class GearCompare {
 
     static List<Component> weaponProfileLines(double[] speed, double[] damage, GearDiffOptions config) {
         List<Component> lines = new ArrayList<>();
-        if (config.showDamagePerSecond()) {
-            double oldDps = damage[0] * speed[0];
-            double newDps = damage[1] * speed[1];
-            if (Math.abs(newDps - oldDps) > 0.005) {
-                lines.add(changeLine(Component.translatable("geardiff.tooltip.dps"),
-                        oldDps, newDps, newDps > oldDps, false, config.showTotals()));
-            }
+        double oldDps = damage[0] * speed[0];
+        double newDps = damage[1] * speed[1];
+        if (Math.abs(newDps - oldDps) > 0.005) {
+            lines.add(changeLine(Component.translatable("geardiff.tooltip.dps"),
+                    oldDps, newDps, newDps > oldDps, false, config.showTotals()));
         }
-        if (config.showAttackCooldown() && speed[0] > EPSILON && speed[1] > EPSILON) {
+        if (speed[0] > EPSILON && speed[1] > EPSILON) {
             double before = 1.0 / speed[0];
             double after = 1.0 / speed[1];
             if (Math.abs(after - before) > 0.005) {
@@ -256,8 +249,7 @@ public final class GearCompare {
     }
 
     static List<Component> miningProfileLines(ItemStack hovered, ItemStack equipped, GearDiffOptions config) {
-        if (!config.showMiningProfile()
-                || !(hovered.has(DataComponents.TOOL) || equipped.has(DataComponents.TOOL))) {
+        if (!(hovered.has(DataComponents.TOOL) || equipped.has(DataComponents.TOOL))) {
             return List.of();
         }
         List<Component> lines = new ArrayList<>();

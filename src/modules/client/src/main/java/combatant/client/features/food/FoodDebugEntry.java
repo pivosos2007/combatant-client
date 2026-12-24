@@ -46,7 +46,7 @@ public final class FoodDebugEntry implements DebugScreenEntry {
     @Override
     public void display(DebugScreenDisplayer lines, @Nullable Level world,
                         @Nullable LevelChunk clientChunk, @Nullable LevelChunk chunk) {
-        if (world == null || !FoodDisplay.showDebugInfo()) return;
+        if (world == null || !FoodDisplay.isEnabled()) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.player == null) return;
         FoodData stats = mc.player.getFoodData();

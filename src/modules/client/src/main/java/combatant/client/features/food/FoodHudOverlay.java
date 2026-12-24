@@ -28,6 +28,7 @@ import java.util.Random;
 
 public final class FoodHudOverlay {
     public static final FoodHudOverlay INSTANCE = new FoodHudOverlay();
+    private static final float MAX_FLASH_ALPHA = 0.65f;
 
     private float unclampedFlashAlpha;
     private float flashAlpha;
@@ -44,7 +45,6 @@ public final class FoodHudOverlay {
     }
 
     public void onClientTick() {
-        FoodConfig config = FoodConfig.get();
         if (!FoodDisplay.permitsDisplay(combatant.client.runtime.ClientRuntime.state())) {
             resetFlash();
             return;
@@ -55,7 +55,7 @@ public final class FoodHudOverlay {
         } else if (unclampedFlashAlpha <= -0.5f) {
             alphaDir = 1;
         }
-        flashAlpha = scaledFlashAlpha(unclampedFlashAlpha, config.maxHudOverlayFlashAlpha());
+        flashAlpha = scaledFlashAlpha(unclampedFlashAlpha, MAX_FLASH_ALPHA);
     }
 
     public void resetFlash() {
@@ -70,7 +70,7 @@ public final class FoodHudOverlay {
 
     public void onPreRenderFood(GuiGraphicsExtractor context, Player player, int top, int right) {
         if (player == null || context == null) return;
-        if (!FoodDisplay.showVanillaHud()) return;
+        if (!FoodDisplay.isEnabled()) return;
         FoodConfig config = FoodConfig.get();
         if (!config.showFoodExhaustionHudUnderlay()) return;
         float exhaustion = FoodExhaustion.get(player);
@@ -80,7 +80,7 @@ public final class FoodHudOverlay {
 
     public void onPostRenderFood(GuiGraphicsExtractor context, Player player, int top, int right) {
         if (player == null || context == null) return;
-        if (!FoodDisplay.showVanillaHud()) return;
+        if (!FoodDisplay.isEnabled()) return;
         FoodConfig config = FoodConfig.get();
         if (!shouldRenderAnyOverlays(config)) return;
         Minecraft mc = Minecraft.getInstance();
@@ -118,7 +118,7 @@ public final class FoodHudOverlay {
                                    int regeneratingHeartIndex, float maxHealth, int lastHealth, int health,
                                    int absorption, boolean blinking) {
         if (player == null || context == null) return;
-        if (!FoodDisplay.showVanillaHud()) return;
+        if (!FoodDisplay.isEnabled()) return;
         FoodConfig config = FoodConfig.get();
         if (!shouldRenderAnyOverlays(config)) return;
         Minecraft mc = Minecraft.getInstance();
@@ -140,7 +140,7 @@ public final class FoodHudOverlay {
     }
 
     public FoodDisplay.HealthPreview healthPreview(@Nullable Player player) {
-        if (player == null || !FoodDisplay.showVanillaHud()) {
+        if (player == null || !FoodDisplay.isEnabled()) {
             return FoodDisplay.HealthPreview.NONE;
         }
         FoodConfig config = FoodConfig.get();
@@ -192,16 +192,16 @@ public final class FoodHudOverlay {
                 && !regeneration;
     }
 
-    static boolean shouldUseOffhand(FoodConfig config, boolean mainCanConsume) {
-        return config.showFoodValuesHudOverlayWhenOffhand() && !mainCanConsume;
+    static boolean shouldUseOffhand(boolean mainCanConsume) {
+        return !mainCanConsume;
     }
 
-    static boolean shouldAnimateHealth(boolean enabled, float health) {
-        return enabled && Math.ceil(health) <= 4.0;
+    static boolean shouldAnimateHealth(float health) {
+        return Math.ceil(health) <= 4.0;
     }
 
-    static boolean shouldAnimateFood(boolean enabled, float saturationLevel, int foodLevel, int guiTicks) {
-        return enabled && saturationLevel <= 0.0f && guiTicks % (foodLevel * 3 + 1) == 0;
+    static boolean shouldAnimateFood(float saturationLevel, int foodLevel, int guiTicks) {
+        return saturationLevel <= 0.0f && guiTicks % (foodLevel * 3 + 1) == 0;
     }
 
     static float scaledFlashAlpha(float unclampedFlashAlpha, float maxAlpha) {
@@ -327,11 +327,11 @@ public final class FoodHudOverlay {
             lastGuiTick = 0;
         }
 
-        private void query(Player player, FoodConfig config) {
+        private void query(Player player) {
             ItemStack heldItem = player.getMainHandItem();
             FoodHelper.QueriedFoodResult heldFood = FoodHelper.query(heldItem, player);
             boolean canConsume = heldFood != null && FoodHelper.canConsume(player, heldFood.modifiedFoodComponent());
-            if (shouldUseOffhand(config, canConsume)) {
+            if (shouldUseOffhand(canConsume)) {
                 heldItem = player.getOffhandItem();
                 heldFood = FoodHelper.query(heldItem, player);
                 canConsume = heldFood != null && FoodHelper.canConsume(player, heldFood.modifiedFoodComponent());
@@ -342,7 +342,7 @@ public final class FoodHudOverlay {
 
         FoodHelper.QueriedFoodResult result(int guiTick, Player player) {
             if (guiTick != lastGuiTick) {
-                query(player, FoodConfig.get());
+                query(player);
                 lastGuiTick = guiTick;
             }
             return result;
@@ -368,11 +368,10 @@ public final class FoodHudOverlay {
             if (healthBars < 0 || healthBars > 1000) healthBars = 0;
             int healthRows = (int) Math.ceil(healthBars / 10.0f);
             int healthRowHeight = Math.max(10 - (healthRows - 2), 3);
-            boolean animationsEnabled = FoodConfig.get().showVanillaAnimationsOverlay();
             FoodData hungerManager = player.getFoodData();
-            boolean shouldAnimatedFood = shouldAnimateFood(animationsEnabled,
+            boolean shouldAnimatedFood = shouldAnimateFood(
                     hungerManager.getSaturationLevel(), hungerManager.getFoodLevel(), guiTicks);
-            boolean shouldAnimatedHealth = shouldAnimateHealth(animationsEnabled, player.getHealth());
+            boolean shouldAnimatedHealth = shouldAnimateHealth(player.getHealth());
             random.setSeed(guiTicks * 312871);
             resize(healthBarOffsets, healthBars);
             resize(foodBarOffsets, 10);

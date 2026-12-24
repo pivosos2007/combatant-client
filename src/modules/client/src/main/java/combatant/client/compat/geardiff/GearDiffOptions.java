@@ -13,14 +13,8 @@ public record GearDiffOptions(
         boolean requireShift,
         boolean compareWithEmptySlot,
         boolean showTotals,
-        boolean showDamagePerSecond,
-        boolean showAttackCooldown,
-        boolean showMiningProfile,
-        boolean showDefenseProfile,
-        boolean showDurability,
-        boolean showEnchantments,
         boolean hideUnchanged
 ) {
     public static final GearDiffOptions DISABLED = new GearDiffOptions(
-            false, false, true, true, true, true, true, true, true, true, false);
+            false, false, true, true, false);
 }

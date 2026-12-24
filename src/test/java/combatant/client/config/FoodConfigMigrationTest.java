@@ -63,54 +63,43 @@ final class FoodConfigMigrationTest {
                 ConfigSerializer.load(config);
 
                 assertFalse(config.enabled());
-                assertFalse(config.vanillaHud());
-                assertFalse(config.debugInfo());
                 assertFalse(config.showFoodValuesInTooltip());
-                assertFalse(config.showFoodValuesInTooltipAlways());
                 assertFalse(config.showSaturationHudOverlay());
                 assertFalse(config.showFoodValuesHudOverlay());
-                assertFalse(config.showFoodValuesHudOverlayWhenOffhand());
                 assertFalse(config.showFoodExhaustionHudUnderlay());
                 assertFalse(config.showFoodHealthHudOverlay());
-                assertFalse(config.showVanillaAnimationsOverlay());
-                assertEquals(0.25f, config.maxHudOverlayFlashAlpha(), 1.0e-6f);
                 assertTrue(Files.isRegularFile(current), "legacy load must write the new food config");
                 assertEquals(legacyText, Files.readString(legacy), "legacy user file must remain untouched");
                 JsonObject migrated = JsonParser.parseString(Files.readString(current)).getAsJsonObject();
                 assertFalse(migrated.get("enabled").getAsBoolean());
-                assertEquals(0.25f, migrated.get("maxHudOverlayFlashAlpha").getAsFloat(), 1.0e-6f);
 
                 JsonObject newFile = migrated.deepCopy();
                 newFile.addProperty("enabled", true);
-                newFile.addProperty("vanilla_hud", true);
+                newFile.addProperty("showFoodValuesInTooltip", true);
                 newFile.addProperty("debug_info", true);
-                newFile.addProperty("maxHudOverlayFlashAlpha", 0.9f);
                 String newText = newFile.toString();
                 Files.writeString(current, newText);
                 ConfigSerializer.load(config);
                 assertTrue(config.enabled());
-                assertTrue(config.vanillaHud());
-                assertTrue(config.debugInfo());
-                assertEquals(0.9f, config.maxHudOverlayFlashAlpha(), 1.0e-6f);
+                assertTrue(config.showFoodValuesInTooltip());
 
                 String changedLegacy = legacyText
                         .replace("\"enabled\": false", "\"enabled\": true")
                         .replace("\"debug_info\": false", "\"debug_info\": true")
-                        .replace("0.25", "0.35");
+                        .replace("\"showFoodHealthHudOverlay\": false", "\"showFoodHealthHudOverlay\": true");
                 Files.writeString(legacy, changedLegacy);
                 ConfigSerializer.load(config);
                 assertTrue(config.enabled(), "new food file takes priority over legacy");
-                assertTrue(config.debugInfo(), "new food file takes priority over legacy");
-                assertEquals(0.9f, config.maxHudOverlayFlashAlpha(), 1.0e-6f);
+                assertTrue(config.showFoodValuesInTooltip(), "new food file takes priority over legacy");
+                assertFalse(config.showFoodHealthHudOverlay(), "legacy values must not overwrite current file");
                 assertEquals(changedLegacy, Files.readString(legacy), "legacy file is never rewritten");
 
                 Files.deleteIfExists(current);
                 Files.deleteIfExists(AtomicFileStore.backupOf(current));
                 ConfigSerializer.load(config);
                 assertTrue(config.enabled());
-                assertTrue(config.debugInfo());
-                assertEquals(0.35f, config.maxHudOverlayFlashAlpha(), 1.0e-6f,
-                        "legacy file is read again only after the current food file is gone");
+                assertTrue(config.showFoodHealthHudOverlay());
+                assertFalse(config.showFoodValuesInTooltip());
                 assertTrue(Files.isRegularFile(current), "fallback migrates into the current food file");
                 assertEquals(changedLegacy, Files.readString(legacy));
             } finally {
@@ -133,7 +122,6 @@ final class FoodConfigMigrationTest {
                 Files.writeString(current, "{broken");
                 ConfigSerializer.load(config);
                 assertTrue(config.enabled(), "existing current file blocks legacy fallback");
-                assertTrue(config.debugInfo(), "legacy values must not load over an existing current file");
                 assertTrue(Files.readString(legacy).contains("\"enabled\": false"));
             } finally {
                 restore(defs, original);
@@ -151,6 +139,7 @@ final class FoodConfigMigrationTest {
 
     @SuppressWarnings({"unchecked", "rawtypes"})
     private static void restore(List<SettingDef> defs, Map<String, Object> originals) {
+        if (defs == null || originals == null) return;
         for (SettingDef def : defs) {
             if (def.value() == null || !originals.containsKey(def.id())) continue;
             ConfigValue value = def.value();

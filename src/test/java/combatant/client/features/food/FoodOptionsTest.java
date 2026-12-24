@@ -28,74 +28,27 @@ final class FoodOptionsTest {
     Path directory;
 
     @Test
-    void tooltipOptionAndAlwaysAndShiftCombineWithMasterSwitch() {
-        for (boolean master : new boolean[]{false, true}) {
-            for (boolean always : new boolean[]{false, true}) {
-                for (boolean shift : new boolean[]{false, true}) {
-                    boolean expected = master && (always || shift);
-                    assertEquals(expected,
-                            FoodTooltipOverlay.shouldShowTooltipValues(master, always, shift),
-                            "master=" + master + ", always=" + always + ", shift=" + shift);
-                }
-            }
-        }
-        assertFalse(FoodTooltipOverlay.shouldShowTooltipValues(false, true, true),
-                "Always must not bypass a disabled tooltip master switch");
-        assertTrue(FoodTooltipOverlay.shouldShowTooltipValues(true, false, true));
-        assertTrue(FoodTooltipOverlay.shouldShowTooltipValues(true, true, false));
-    }
-
-    @Test
-    void unavailableChildOptionsAreHiddenByActiveParents() throws Exception {
+    void onlyWorkingCoreFoodOptionsAreExposed() throws Exception {
         try (ConfigTestSupport ignored = ConfigTestSupport.useRoot(directory.resolve("combatant"))) {
             FoodConfig config = FoodConfig.get();
             List<SettingDef> defs = config.getSettingDefs();
+            assertEquals(List.of("enabled", "showSaturationHudOverlay", "showFoodValuesHudOverlay",
+                            "showFoodExhaustionHudUnderlay", "showFoodHealthHudOverlay",
+                            "showFoodValuesInTooltip"),
+                    defs.stream().map(SettingDef::id).toList());
             Map<String, Object> original = snapshot(defs);
             try {
-                set(defs, "enabled", false);
-                assertTrue(visible(defs, "enabled"));
-                for (String id : List.of("vanilla_hud", "debug_info", "showFoodValuesInTooltip",
-                        "showFoodValuesInTooltipAlways", "showSaturationHudOverlay",
-                        "showFoodValuesHudOverlay", "showFoodValuesHudOverlayWhenOffhand",
-                        "showFoodExhaustionHudUnderlay", "showFoodHealthHudOverlay",
-                        "showVanillaAnimationsOverlay", "maxHudOverlayFlashAlpha")) {
-                    assertFalse(visible(defs, id), "child visible while disabled: " + id);
-                }
-
-                set(defs, "enabled", true);
-                set(defs, "vanilla_hud", false);
-                assertTrue(visible(defs, "showFoodValuesInTooltip"));
-                assertTrue(visible(defs, "debug_info"));
-                for (String id : List.of("showSaturationHudOverlay", "showFoodValuesHudOverlay",
-                        "showFoodValuesHudOverlayWhenOffhand", "showFoodExhaustionHudUnderlay",
-                        "showFoodHealthHudOverlay", "showVanillaAnimationsOverlay",
-                        "maxHudOverlayFlashAlpha")) {
-                    assertFalse(visible(defs, id), "HUD child visible while vanilla_hud is off: " + id);
-                }
-
-                set(defs, "vanilla_hud", true);
+                assertTrue(defs.stream().allMatch(def -> def.value().isVisible()));
                 set(defs, "showFoodValuesInTooltip", false);
-                assertFalse(visible(defs, "showFoodValuesInTooltipAlways"));
-                assertTrue(visible(defs, "showFoodValuesInTooltip"));
-                set(defs, "showFoodValuesInTooltip", true);
-                assertTrue(visible(defs, "showFoodValuesInTooltipAlways"));
-
+                assertFalse(config.showFoodValuesInTooltip());
                 set(defs, "showSaturationHudOverlay", false);
+                assertFalse(config.showSaturationHudOverlay());
                 set(defs, "showFoodValuesHudOverlay", false);
+                assertFalse(config.showFoodValuesHudOverlay());
+                set(defs, "showFoodExhaustionHudUnderlay", false);
+                assertFalse(config.showFoodExhaustionHudUnderlay());
                 set(defs, "showFoodHealthHudOverlay", false);
-                assertFalse(visible(defs, "showFoodValuesHudOverlayWhenOffhand"));
-                assertFalse(visible(defs, "showVanillaAnimationsOverlay"));
-                assertFalse(visible(defs, "maxHudOverlayFlashAlpha"));
-                assertTrue(visible(defs, "showFoodExhaustionHudUnderlay"));
-
-                set(defs, "showSaturationHudOverlay", true);
-                assertTrue(visible(defs, "showVanillaAnimationsOverlay"));
-                assertFalse(visible(defs, "maxHudOverlayFlashAlpha"));
-                assertFalse(visible(defs, "showFoodValuesHudOverlayWhenOffhand"));
-
-                set(defs, "showFoodHealthHudOverlay", true);
-                assertTrue(visible(defs, "maxHudOverlayFlashAlpha"));
-                assertTrue(visible(defs, "showFoodValuesHudOverlayWhenOffhand"));
+                assertFalse(config.showFoodHealthHudOverlay());
             } finally {
                 restore(defs, original);
             }
@@ -103,7 +56,29 @@ final class FoodOptionsTest {
     }
 
     @Test
-    void hudOverlayOptionsControlDrawDecisionsAndCalculatedValues() throws Exception {
+    void unavailableChildOptionsAreHiddenByMasterSwitch() throws Exception {
+        try (ConfigTestSupport ignored = ConfigTestSupport.useRoot(directory.resolve("combatant"))) {
+            FoodConfig config = FoodConfig.get();
+            List<SettingDef> defs = config.getSettingDefs();
+            Map<String, Object> original = snapshot(defs);
+            try {
+                set(defs, "enabled", false);
+                assertTrue(visible(defs, "enabled"));
+                for (String id : List.of("showSaturationHudOverlay", "showFoodValuesHudOverlay",
+                        "showFoodExhaustionHudUnderlay", "showFoodHealthHudOverlay",
+                        "showFoodValuesInTooltip")) {
+                    assertFalse(visible(defs, id), "child visible while disabled: " + id);
+                }
+                set(defs, "enabled", true);
+                assertTrue(defs.stream().allMatch(def -> def.value().isVisible()));
+            } finally {
+                restore(defs, original);
+            }
+        }
+    }
+
+    @Test
+    void hudOverlayOptionsControlDrawDecisionsAndFixedDefaults() throws Exception {
         try (ConfigTestSupport ignored = ConfigTestSupport.useRoot(directory.resolve("combatant"))) {
             FoodConfig config = FoodConfig.get();
             List<SettingDef> defs = config.getSettingDefs();
@@ -145,44 +120,20 @@ final class FoodOptionsTest {
                 assertFalse(FoodHudOverlay.shouldShowEstimatedHealth(
                         config, true, false, 10, false, false, false));
 
-                set(defs, "showFoodHealthHudOverlay", true);
-                set(defs, "showFoodValuesHudOverlayWhenOffhand", false);
-                assertFalse(FoodHudOverlay.shouldUseOffhand(config, false));
-                assertFalse(FoodHudOverlay.shouldUseOffhand(config, true));
-                set(defs, "showFoodValuesHudOverlayWhenOffhand", true);
-                assertFalse(FoodHudOverlay.shouldUseOffhand(config, true));
-                assertTrue(FoodHudOverlay.shouldUseOffhand(config, false));
+                assertTrue(FoodHudOverlay.shouldUseOffhand(false));
+                assertFalse(FoodHudOverlay.shouldUseOffhand(true));
 
-                set(defs, "showVanillaAnimationsOverlay", false);
-                assertFalse(FoodHudOverlay.shouldAnimateFood(
-                        config.showVanillaAnimationsOverlay(), 0.0f, 10, 0));
-                assertFalse(FoodHudOverlay.shouldAnimateHealth(
-                        config.showVanillaAnimationsOverlay(), 4.0f));
-                set(defs, "showVanillaAnimationsOverlay", true);
-                assertTrue(FoodHudOverlay.shouldAnimateFood(
-                        config.showVanillaAnimationsOverlay(), 0.0f, 10, 0));
-                assertFalse(FoodHudOverlay.shouldAnimateFood(
-                        config.showVanillaAnimationsOverlay(), 0.0f, 10, 1));
-                assertFalse(FoodHudOverlay.shouldAnimateFood(
-                        config.showVanillaAnimationsOverlay(), 1.0f, 10, 0));
-                assertTrue(FoodHudOverlay.shouldAnimateHealth(
-                        config.showVanillaAnimationsOverlay(), 4.0f));
-                assertFalse(FoodHudOverlay.shouldAnimateHealth(
-                        config.showVanillaAnimationsOverlay(), 5.0f));
+                assertTrue(FoodHudOverlay.shouldAnimateFood(0.0f, 10, 0));
+                assertFalse(FoodHudOverlay.shouldAnimateFood(0.0f, 10, 1));
+                assertFalse(FoodHudOverlay.shouldAnimateFood(1.0f, 10, 0));
+                assertTrue(FoodHudOverlay.shouldAnimateHealth(4.0f));
+                assertFalse(FoodHudOverlay.shouldAnimateHealth(5.0f));
 
                 assertEquals(0.0f, FoodHudOverlay.scaledFlashAlpha(0.5f, 0.0f), 1.0e-6f);
-                assertEquals(0.325f, FoodHudOverlay.scaledFlashAlpha(
-                        0.5f, config.maxHudOverlayFlashAlpha()), 1.0e-6f);
-                set(defs, "maxHudOverlayFlashAlpha", 1.0f);
-                assertEquals(0.5f, FoodHudOverlay.scaledFlashAlpha(
-                        0.5f, config.maxHudOverlayFlashAlpha()), 1.0e-6f);
-                assertEquals(1.0f, FoodHudOverlay.scaledFlashAlpha(
-                        2.0f, config.maxHudOverlayFlashAlpha()), 1.0e-6f);
-                assertEquals(0.0f, FoodHudOverlay.scaledFlashAlpha(
-                        -1.0f, config.maxHudOverlayFlashAlpha()), 1.0e-6f);
-                set(defs, "maxHudOverlayFlashAlpha", 0.0f);
-                assertEquals(0.0f, FoodHudOverlay.scaledFlashAlpha(
-                        0.5f, config.maxHudOverlayFlashAlpha()), 1.0e-6f);
+                assertEquals(0.325f, FoodHudOverlay.scaledFlashAlpha(0.5f, 0.65f), 1.0e-6f);
+                assertEquals(0.5f, FoodHudOverlay.scaledFlashAlpha(0.5f, 1.0f), 1.0e-6f);
+                assertEquals(1.0f, FoodHudOverlay.scaledFlashAlpha(2.0f, 1.0f), 1.0e-6f);
+                assertEquals(0.0f, FoodHudOverlay.scaledFlashAlpha(-1.0f, 1.0f), 1.0e-6f);
             } finally {
                 restore(defs, original);
             }
@@ -213,6 +164,7 @@ final class FoodOptionsTest {
 
     @SuppressWarnings({"unchecked", "rawtypes"})
     private static void restore(List<SettingDef> defs, Map<String, Object> originals) {
+        if (defs == null || originals == null) return;
         for (SettingDef def : defs) {
             if (def.value() == null || !originals.containsKey(def.id())) continue;
             ConfigValue value = def.value();

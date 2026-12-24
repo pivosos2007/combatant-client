@@ -78,14 +78,11 @@ final class GearOptionsTest {
                         new OptionCase("requireShift", false, GearDiffOptions::requireShift),
                         new OptionCase("compareWithEmptySlot", true, GearDiffOptions::compareWithEmptySlot),
                         new OptionCase("showTotals", true, GearDiffOptions::showTotals),
-                        new OptionCase("showDamagePerSecond", true, GearDiffOptions::showDamagePerSecond),
-                        new OptionCase("showAttackCooldown", true, GearDiffOptions::showAttackCooldown),
-                        new OptionCase("showMiningProfile", true, GearDiffOptions::showMiningProfile),
-                        new OptionCase("showDefenseProfile", true, GearDiffOptions::showDefenseProfile),
-                        new OptionCase("showDurability", true, GearDiffOptions::showDurability),
-                        new OptionCase("showEnchantments", true, GearDiffOptions::showEnchantments),
                         new OptionCase("hideUnchanged", false, GearDiffOptions::hideUnchanged)
                 );
+                assertEquals(List.of("enabled", "requireShift", "compareWithEmptySlot", "showTotals",
+                                "hideUnchanged"),
+                        defs.stream().map(SettingDef::id).toList());
                 for (OptionCase option : cases) {
                     assertEquals(option.defaultValue, option.getter.apply(settings.options()), option.id);
                     set(defs, option.id, !option.defaultValue);
@@ -185,22 +182,17 @@ final class GearOptionsTest {
         assertTrue(text(both.get(1)).contains("+0.21"));
         assertEquals(TextColor.RED.getValue(), both.get(1).getStyle().getColor().getValue());
 
-        List<Component> noDps = GearCompare.weaponProfileLines(
-                new double[]{1.6, 1.2}, new double[]{7.0, 10.0}, toggle(defaults, "showDamagePerSecond"));
-        assertEquals(1, noDps.size());
-        assertTrue(text(noDps.get(0)).contains("geardiff.tooltip.cooldown"));
-        List<Component> noCooldown = GearCompare.weaponProfileLines(
-                new double[]{1.6, 1.2}, new double[]{7.0, 10.0}, toggle(defaults, "showAttackCooldown"));
-        assertEquals(1, noCooldown.size());
-        assertTrue(text(noCooldown.get(0)).contains("geardiff.tooltip.dps"));
         assertTrue(GearCompare.weaponProfileLines(new double[]{1.6, 1.6}, new double[]{7.0, 7.0},
                 defaults).isEmpty());
         assertTrue(GearCompare.weaponProfileLines(new double[]{0.0, 0.0}, new double[]{0.0, 0.0},
                 defaults).isEmpty());
+        assertTrue(GearCompare.weaponProfileLines(new double[]{0.0, 1.0}, new double[]{1.0, 1.0},
+                defaults).stream().noneMatch(line -> text(line).contains("geardiff.tooltip.cooldown")),
+                "zero attack speed must not produce a cooldown line");
     }
 
     @Test
-    void defenseOptionEmitsAllScenariosAndHonorsSwitch() {
+    void defenseProfileEmitsAllScenariosAndHonorsTotals() {
         GearDiffOptions defaults = defaults();
         double[] armor = {10.0, 14.0};
         double[] toughness = {0.0, 0.0};
@@ -214,8 +206,6 @@ final class GearOptionsTest {
         assertTrue(lines.stream().allMatch(line -> line.getStyle().getColor().getValue()
                 == TextColor.GREEN.getValue()));
         assertTrue(lines.stream().allMatch(line -> text(line).contains("→")));
-        assertTrue(GearCompare.defenseProfileLines(armor, toughness, before, after,
-                toggle(defaults, "showDefenseProfile")).isEmpty());
         assertTrue(GearCompare.defenseProfileLines(new double[]{10.0, 10.0}, toughness, before, before,
                 defaults).isEmpty());
         GearDiffOptions noTotals = toggle(defaults, "showTotals");
@@ -224,7 +214,7 @@ final class GearOptionsTest {
     }
 
     @Test
-    void miningOptionEmitsSpeedAndHarvestLinesAndHonorsSwitch() {
+    void miningProfileEmitsSpeedAndHarvestLinesAndHonorsTotals() {
         GearDiffOptions defaults = defaults();
         HolderSet<Block> obsidian = HolderSet.direct(Blocks.OBSIDIAN.builtInRegistryHolder());
         ItemStack diamondPickaxe = stack(Items.DIAMOND_PICKAXE,
@@ -240,8 +230,6 @@ final class GearOptionsTest {
         assertFalse(lines.isEmpty());
         assertTrue(lines.stream().anyMatch(line -> text(line).contains("geardiff.tooltip.mining_speed")));
         assertTrue(lines.stream().anyMatch(line -> text(line).contains("geardiff.tooltip.harvest_gain")));
-        assertTrue(GearCompare.miningProfileLines(diamondPickaxe, woodenPickaxe,
-                toggle(defaults, "showMiningProfile")).isEmpty());
         assertTrue(GearCompare.miningProfileLines(
                 stack(Items.APPLE, DataComponentMap.EMPTY),
                 stack(Items.BREAD, DataComponentMap.EMPTY),
@@ -251,8 +239,7 @@ final class GearOptionsTest {
     }
 
     @Test
-    void durabilityOptionComparesRemainingDurabilityAndHonorsSwitch() {
-        GearDiffOptions defaults = defaults();
+    void durabilityComparesRemainingDurability() {
         ItemStack hovered = stack(Items.DIAMOND_SWORD, DataComponentMap.builder()
                 .set(DataComponents.MAX_DAMAGE, 100)
                 .set(DataComponents.DAMAGE, 10)
@@ -261,27 +248,23 @@ final class GearOptionsTest {
                 .set(DataComponents.MAX_DAMAGE, 100)
                 .set(DataComponents.DAMAGE, 30)
                 .build());
-        List<Component> lines = GearCompare.durabilityLines(hovered, equipped, defaults);
+        List<Component> lines = GearCompare.durabilityLines(hovered, equipped);
         assertEquals(1, lines.size());
         assertTrue(text(lines.get(0)).contains("geardiff.tooltip.durability"));
         assertTrue(text(lines.get(0)).contains("70 → 90"));
         assertEquals(TextColor.GREEN.getValue(), lines.get(0).getStyle().getColor().getValue());
-        assertTrue(GearCompare.durabilityLines(hovered, equipped,
-                toggle(defaults, "showDurability")).isEmpty());
         ItemStack sameDamage = stack(Items.DIAMOND_SWORD, DataComponentMap.builder()
                 .set(DataComponents.MAX_DAMAGE, 100)
                 .set(DataComponents.DAMAGE, 10)
                 .build());
-        assertTrue(GearCompare.durabilityLines(hovered, sameDamage, defaults).isEmpty());
+        assertTrue(GearCompare.durabilityLines(hovered, sameDamage).isEmpty());
         assertTrue(GearCompare.durabilityLines(
                 stack(Items.APPLE, DataComponentMap.EMPTY),
-                stack(Items.BREAD, DataComponentMap.EMPTY),
-                defaults).isEmpty());
+                stack(Items.BREAD, DataComponentMap.EMPTY)).isEmpty());
     }
 
     @Test
-    void enchantmentOptionEmitsGainLossAndLevelChangeLines() {
-        GearDiffOptions defaults = defaults();
+    void enchantmentProfileEmitsGainLossAndLevelChangeLines() {
         Holder<Enchantment> shared = directEnchantment("Shared");
         Holder<Enchantment> gained = directEnchantment("Gained");
         Holder<Enchantment> lost = directEnchantment("Lost");
@@ -292,7 +275,7 @@ final class GearOptionsTest {
         equipped.set(shared, 1);
         equipped.set(lost, 2);
         List<Component> lines = GearCompare.enchantmentProfileLines(
-                hovered.toImmutable(), equipped.toImmutable(), defaults);
+                hovered.toImmutable(), equipped.toImmutable());
         assertEquals(3, lines.size());
         assertTrue(lines.stream().anyMatch(line -> text(line).contains("Shared")));
         assertTrue(lines.stream().anyMatch(line -> text(line).contains(" + Gained")));
@@ -302,10 +285,7 @@ final class GearOptionsTest {
                 == TextColor.GREEN.getValue()));
         assertTrue(lines.stream().anyMatch(line -> line.getStyle().getColor().getValue()
                 == TextColor.RED.getValue()));
-        assertTrue(GearCompare.enchantmentProfileLines(hovered.toImmutable(), equipped.toImmutable(),
-                toggle(defaults, "showEnchantments")).isEmpty());
-        assertTrue(GearCompare.enchantmentProfileLines(ItemEnchantments.EMPTY, ItemEnchantments.EMPTY,
-                defaults).isEmpty());
+        assertTrue(GearCompare.enchantmentProfileLines(ItemEnchantments.EMPTY, ItemEnchantments.EMPTY).isEmpty());
     }
 
     @Test
@@ -341,7 +321,7 @@ final class GearOptionsTest {
     }
 
     private static GearDiffOptions defaults() {
-        return new GearDiffOptions(true, false, true, true, true, true, true, true, true, true, false);
+        return new GearDiffOptions(true, false, true, true, false);
     }
 
     private static ItemStack stack(Item item, DataComponentMap components) {
@@ -351,38 +331,15 @@ final class GearOptionsTest {
     private static GearDiffOptions toggle(GearDiffOptions o, String field) {
         return switch (field) {
             case "enabled" -> new GearDiffOptions(!o.enabled(), o.requireShift(), o.compareWithEmptySlot(),
-                    o.showTotals(), o.showDamagePerSecond(), o.showAttackCooldown(), o.showMiningProfile(),
-                    o.showDefenseProfile(), o.showDurability(), o.showEnchantments(), o.hideUnchanged());
+                    o.showTotals(), o.hideUnchanged());
             case "requireShift" -> new GearDiffOptions(o.enabled(), !o.requireShift(), o.compareWithEmptySlot(),
-                    o.showTotals(), o.showDamagePerSecond(), o.showAttackCooldown(), o.showMiningProfile(),
-                    o.showDefenseProfile(), o.showDurability(), o.showEnchantments(), o.hideUnchanged());
+                    o.showTotals(), o.hideUnchanged());
             case "compareWithEmptySlot" -> new GearDiffOptions(o.enabled(), o.requireShift(), !o.compareWithEmptySlot(),
-                    o.showTotals(), o.showDamagePerSecond(), o.showAttackCooldown(), o.showMiningProfile(),
-                    o.showDefenseProfile(), o.showDurability(), o.showEnchantments(), o.hideUnchanged());
+                    o.showTotals(), o.hideUnchanged());
             case "showTotals" -> new GearDiffOptions(o.enabled(), o.requireShift(), o.compareWithEmptySlot(),
-                    !o.showTotals(), o.showDamagePerSecond(), o.showAttackCooldown(), o.showMiningProfile(),
-                    o.showDefenseProfile(), o.showDurability(), o.showEnchantments(), o.hideUnchanged());
-            case "showDamagePerSecond" -> new GearDiffOptions(o.enabled(), o.requireShift(), o.compareWithEmptySlot(),
-                    o.showTotals(), !o.showDamagePerSecond(), o.showAttackCooldown(), o.showMiningProfile(),
-                    o.showDefenseProfile(), o.showDurability(), o.showEnchantments(), o.hideUnchanged());
-            case "showAttackCooldown" -> new GearDiffOptions(o.enabled(), o.requireShift(), o.compareWithEmptySlot(),
-                    o.showTotals(), o.showDamagePerSecond(), !o.showAttackCooldown(), o.showMiningProfile(),
-                    o.showDefenseProfile(), o.showDurability(), o.showEnchantments(), o.hideUnchanged());
-            case "showMiningProfile" -> new GearDiffOptions(o.enabled(), o.requireShift(), o.compareWithEmptySlot(),
-                    o.showTotals(), o.showDamagePerSecond(), o.showAttackCooldown(), !o.showMiningProfile(),
-                    o.showDefenseProfile(), o.showDurability(), o.showEnchantments(), o.hideUnchanged());
-            case "showDefenseProfile" -> new GearDiffOptions(o.enabled(), o.requireShift(), o.compareWithEmptySlot(),
-                    o.showTotals(), o.showDamagePerSecond(), o.showAttackCooldown(), o.showMiningProfile(),
-                    !o.showDefenseProfile(), o.showDurability(), o.showEnchantments(), o.hideUnchanged());
-            case "showDurability" -> new GearDiffOptions(o.enabled(), o.requireShift(), o.compareWithEmptySlot(),
-                    o.showTotals(), o.showDamagePerSecond(), o.showAttackCooldown(), o.showMiningProfile(),
-                    o.showDefenseProfile(), !o.showDurability(), o.showEnchantments(), o.hideUnchanged());
-            case "showEnchantments" -> new GearDiffOptions(o.enabled(), o.requireShift(), o.compareWithEmptySlot(),
-                    o.showTotals(), o.showDamagePerSecond(), o.showAttackCooldown(), o.showMiningProfile(),
-                    o.showDefenseProfile(), o.showDurability(), !o.showEnchantments(), o.hideUnchanged());
+                    !o.showTotals(), o.hideUnchanged());
             case "hideUnchanged" -> new GearDiffOptions(o.enabled(), o.requireShift(), o.compareWithEmptySlot(),
-                    o.showTotals(), o.showDamagePerSecond(), o.showAttackCooldown(), o.showMiningProfile(),
-                    o.showDefenseProfile(), o.showDurability(), o.showEnchantments(), !o.hideUnchanged());
+                    o.showTotals(), !o.hideUnchanged());
             default -> throw new IllegalArgumentException(field);
         };
     }

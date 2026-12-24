@@ -52,8 +52,6 @@ class FoodDisplayTest {
         ClientRuntimeTestSupport.resetToBootingWithNoOpServices();
         try {
             assertFalse(FoodDisplay.isEnabled());
-            assertFalse(FoodDisplay.showVanillaHud());
-            assertFalse(FoodDisplay.showDebugInfo());
             assertEquals(FoodDisplay.HealthPreview.NONE,
                     FoodDisplay.healthPreview(null));
         } finally {

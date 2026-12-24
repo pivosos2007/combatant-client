@@ -22,12 +22,6 @@ public final class GearDiffSettings extends SubsystemConfig {
     private final BooleanValue requireShift = bool("requireShift", false);
     private final BooleanValue compareWithEmptySlot = bool("compareWithEmptySlot", true);
     private final BooleanValue showTotals = bool("showTotals", true);
-    private final BooleanValue showDamagePerSecond = bool("showDamagePerSecond", true);
-    private final BooleanValue showAttackCooldown = bool("showAttackCooldown", true);
-    private final BooleanValue showMiningProfile = bool("showMiningProfile", true);
-    private final BooleanValue showDefenseProfile = bool("showDefenseProfile", true);
-    private final BooleanValue showDurability = bool("showDurability", true);
-    private final BooleanValue showEnchantments = bool("showEnchantments", true);
     private final BooleanValue hideUnchanged = bool("hideUnchanged", false);
 
     private final List<SettingDef> definitions = createSettingDefs();
@@ -43,12 +37,6 @@ public final class GearDiffSettings extends SubsystemConfig {
                 requireShift.get(),
                 compareWithEmptySlot.get(),
                 showTotals.get(),
-                showDamagePerSecond.get(),
-                showAttackCooldown.get(),
-                showMiningProfile.get(),
-                showDefenseProfile.get(),
-                showDurability.get(),
-                showEnchantments.get(),
                 hideUnchanged.get()
         );
     }
@@ -63,12 +51,6 @@ public final class GearDiffSettings extends SubsystemConfig {
                 SettingDef.bool(requireShift).visibleWhen(enabled::get),
                 SettingDef.bool(compareWithEmptySlot).visibleWhen(enabled::get),
                 SettingDef.bool(showTotals).visibleWhen(enabled::get),
-                SettingDef.bool(showDamagePerSecond).visibleWhen(enabled::get),
-                SettingDef.bool(showAttackCooldown).visibleWhen(enabled::get),
-                SettingDef.bool(showMiningProfile).visibleWhen(enabled::get),
-                SettingDef.bool(showDefenseProfile).visibleWhen(enabled::get),
-                SettingDef.bool(showDurability).visibleWhen(enabled::get),
-                SettingDef.bool(showEnchantments).visibleWhen(enabled::get),
                 SettingDef.bool(hideUnchanged).visibleWhen(enabled::get));
     }
 }

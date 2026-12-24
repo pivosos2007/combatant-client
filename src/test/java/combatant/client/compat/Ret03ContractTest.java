@@ -53,40 +53,27 @@ final class Ret03ContractTest {
             Map<String, Object> original = snapshot(defs);
             try {
                 assertTrue(FoodDisplay.isEnabled());
-                assertTrue(FoodDisplay.showVanillaHud());
-                assertTrue(FoodDisplay.showDebugInfo());
                 assertTrue(config.showFoodValuesInTooltip());
-                assertTrue(config.showFoodValuesInTooltipAlways());
                 assertTrue(config.showSaturationHudOverlay());
                 assertTrue(config.showFoodValuesHudOverlay());
-                assertTrue(config.showFoodValuesHudOverlayWhenOffhand());
                 assertTrue(config.showFoodExhaustionHudUnderlay());
                 assertTrue(config.showFoodHealthHudOverlay());
-                assertTrue(config.showVanillaAnimationsOverlay());
-                assertEquals(0.65f, config.maxHudOverlayFlashAlpha(), 1e-6f);
+                assertEquals(List.of("enabled", "showSaturationHudOverlay", "showFoodValuesHudOverlay",
+                                "showFoodExhaustionHudUnderlay", "showFoodHealthHudOverlay",
+                                "showFoodValuesInTooltip"),
+                        defs.stream().map(SettingDef::id).toList());
 
                 setValue(defs, "enabled", false);
                 assertFalse(FoodDisplay.isEnabled());
-                assertFalse(FoodDisplay.showVanillaHud());
-                assertFalse(FoodDisplay.showDebugInfo());
                 setValue(defs, "enabled", true);
-                setValue(defs, "vanilla_hud", false);
                 assertTrue(FoodDisplay.isEnabled());
-                assertFalse(FoodDisplay.showVanillaHud());
-                setValue(defs, "debug_info", false);
-                assertFalse(FoodDisplay.showDebugInfo());
-
                 setValue(defs, "showFoodValuesInTooltip", false);
                 setValue(defs, "showSaturationHudOverlay", false);
-                setValue(defs, "maxHudOverlayFlashAlpha", 0.25f);
                 assertFalse(config.showFoodValuesInTooltip());
                 assertFalse(config.showSaturationHudOverlay());
-                assertEquals(0.25f, config.maxHudOverlayFlashAlpha(), 1e-6f);
 
                 ClientRuntimeTestSupport.resetToBootingWithNoOpServices();
                 assertFalse(FoodDisplay.isEnabled());
-                assertFalse(FoodDisplay.showVanillaHud());
-                assertFalse(FoodDisplay.showDebugInfo());
             } finally {
                 restore(defs, original);
                 ClientRuntimeTestSupport.resetToBootingWithNoOpServices();
@@ -110,16 +97,9 @@ final class Ret03ContractTest {
                 assertFalse(defaults.requireShift());
                 assertTrue(defaults.compareWithEmptySlot());
                 assertTrue(defaults.showTotals());
-                assertTrue(defaults.showDamagePerSecond());
-                assertTrue(defaults.showAttackCooldown());
-                assertTrue(defaults.showMiningProfile());
-                assertTrue(defaults.showDefenseProfile());
-                assertTrue(defaults.showDurability());
-                assertTrue(defaults.showEnchantments());
                 assertFalse(defaults.hideUnchanged());
                 assertEquals(List.of("enabled", "requireShift", "compareWithEmptySlot", "showTotals",
-                                "showDamagePerSecond", "showAttackCooldown", "showMiningProfile",
-                                "showDefenseProfile", "showDurability", "showEnchantments", "hideUnchanged"),
+                                "hideUnchanged"),
                         defs.stream().map(SettingDef::id).toList());
 
                 setValue(defs, "requireShift", true);
