@@ -517,7 +517,7 @@ def validateMixinStructure = tasks.register("validateMixinStructure") {
                     def first = written.tokenize('.')[0]
                     def importMatch = text =~ /(?m)^import\s+([\w.$]+\.${java.util.regex.Pattern.quote(first)})\s*;/
                     target = importMatch.find()
-                            ? importMatch.group(1) + written.substring(first.length())
+                            ? importMatch.group(1) + written.substring(first.length()).replace('.', '$')
                             : written
                 } else {
                     def stringTarget = text =~ /@Mixin\s*\([^)]*targets\s*=\s*"([^"]+)"/
