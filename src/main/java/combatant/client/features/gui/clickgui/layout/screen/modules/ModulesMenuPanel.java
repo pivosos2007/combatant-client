@@ -25,6 +25,7 @@ import java.util.Map;
 final class ModulesMenuPanel {
     final ModulesMenuCategory category;
     final int index;
+    final ModulesMenuResolver.Rows rows;
     UiLiquidGlassMaterial glass;
     final List<ModuleHit> hits = new ArrayList<>();
     final List<SettingHit> settingHits = new ArrayList<>();
@@ -86,6 +87,7 @@ final class ModulesMenuPanel {
 
     ModulesMenuPanel(ModulesMenuCategory category, int index) {
         this.category = category;
+        this.rows = new ModulesMenuResolver.Rows(category);
         this.index = index;
         this.glass = ModulesMenuStyle.glass();
         this.selectedSubcategory = defaultSubcategory();
@@ -247,6 +249,7 @@ final class ModulesMenuPanel {
     float enabledAnim(String id, boolean enabled) {
         Float prev = enabledAnim.get(id);
         float target = enabled ? 1.0f : 0.0f;
+        if (prev != null && prev == target) return target;
         // A fixed per-frame lerp makes the checkmark fade finish too quickly at high FPS.
         // Match the previous 60-FPS curve while keeping the duration time-based.
         float dt = ScalarInterpolation.clampIeee(FastFps.frameTiming().frameDeltaSeconds(), 0.0f, 0.1f);
@@ -257,14 +260,14 @@ final class ModulesMenuPanel {
         return next;
     }
 
-    float enabledAnimValue(String id) {
-        Float value = enabledAnim.get(id);
-        return value != null ? value : 0.0f;
-    }
-
     float hoverAnim(String id, boolean hover) {
         Float prev = hoverAnim.get(id);
+        if (prev == null && !hover) return 0.0f;
         float next = ScalarInterpolation.lerpClampedNativePrecision(prev == null ? 0.0f : prev, hover ? 1.0f : 0.0f, 0.18f);
+        if (!hover && next < 0.001f) {
+            hoverAnim.remove(id);
+            return 0.0f;
+        }
         hoverAnim.put(id, next);
         return next;
     }
@@ -513,7 +516,13 @@ final class ModulesMenuPanel {
     record SubcategoryHit(ModuleSubcategoryDefinition subcategory, float x, float y, float w, float h) {
     }
 
-    record ModuleHit(String id, float x, float y, float w, float h, boolean hasSettings, boolean toggleable) {
+    record ModuleHit(String id, float x, float y, float w, float h, boolean toggleable) {
+        static ModuleHit clipped(String id, float x, float y, float w, float h, float top, float bottom,
+                                 boolean toggleable) {
+            float start = Math.max(top, y);
+            float end = Math.min(bottom, y + h);
+            return end > start ? new ModuleHit(id, x, start, w, end - start, toggleable) : null;
+        }
     }
 
     record SettingHit(Setting setting, float x, float y, float w, float h) {

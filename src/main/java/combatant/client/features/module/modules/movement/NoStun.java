@@ -37,14 +37,11 @@ import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.EventCollision;
-import combatant.client.events.impl.EventSync;
 import combatant.client.events.impl.GameTickEvent;
 import combatant.client.events.impl.ItemUseInputMultiplierEvent;
 import combatant.client.events.impl.MovementInputEvent;
-import combatant.client.events.impl.PacketEvent;
 import combatant.client.events.impl.PlayerJumpEvent;
 import combatant.client.events.impl.RotationUpdateEvent;
-import combatant.client.events.impl.SprintControlEvent;
 import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.features.gui.hud.gauges.GaugeRegistry;
 import combatant.client.features.gui.hud.gauges.GaugeConnect;
@@ -54,28 +51,18 @@ import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.visuals.Freecam;
-import combatant.client.util.aiming.RotationManager;
-import combatant.client.util.aiming.RotationUtil;
-import combatant.client.util.aiming.data.Rotation;
 import combatant.client.util.aiming.features.MovementCorrection;
 import combatant.client.util.block.interaction.BlockAimResolver;
 import combatant.client.util.block.interaction.BlockInteractionPipeline;
 import combatant.client.util.item.FoodUtil;
-import combatant.client.util.player.InteractionUtil;
 import combatant.client.util.player.inventory.InventoryActionKind;
+import combatant.client.util.player.inventory.InventorySwap;
 import combatant.client.util.player.inventory.PacketWindow;
 import combatant.client.util.screen.ClientScreen;
 import net.minecraft.core.component.DataComponents;
-import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
-import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
-import net.minecraft.world.InteractionHand;
-import net.minecraft.world.item.BlockItem;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.ItemUseAnimation;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.Consumable;
-import net.minecraft.world.level.Level;
 
 
 @ModuleInfo(
@@ -105,12 +92,6 @@ public class NoStun extends Module {
     private static final double GRIM_WEB_BOX_DEFLATE = 1.0E-4;
     private static final double GRIM_WEB_BOX_INFLATE = 0.05;
     private static final int GRIM_WEB_ROTATION_PRIORITY = ActionPriority.UTILITY;
-    private static final ClassValue<Boolean> OPPOSITE_HAND_ITEM_USES = new ClassValue<>() {
-        @Override
-        protected Boolean computeValue(Class<?> type) {
-            return overridesMethod(type, Item.class, "use", Level.class, Player.class, InteractionHand.class);
-        }
-    };
     private static final Identifier SLOWNESS_MOVEMENT_SPEED_MODIFIER_ID = Identifier.withDefaultNamespace("effect.slowness");
     private static final String SETTING_MODE = "mode";
     private static final String SETTING_FUNCTIONS = "functions";
@@ -144,7 +125,7 @@ public class NoStun extends Module {
     @SettingId(SETTING_DEBUFFS) private final BooleanGroupValue debuffs =
             new BooleanGroupValue("noStunDebuffs", defaultDebuffs()).visibleWhen(() -> functions.get(FN_DEBUFFS) && allowsClientMovementOverride(mode.get()));
     @SettingId(SETTING_EAT_SPEED) private final NumberValue<Double> eatSpeed =
-            new NumberValue<Double>("noStunEatSpeed", 0.0, 0.0, 1.0).visibleWhen(() -> functions.get(FN_USE_SPEED));
+            new NumberValue<Double>("noStunEatSpeed", 0.0, 0.0, 1.0).visibleWhen(() -> functions.get(FN_USE_SPEED) && !isGrim());
     private double vulcan297WebBudget;
     private int vulcan297LastWebChargeAge = -1;
     private int vulcan297LastWebDecayAge = -1;
@@ -155,9 +136,10 @@ public class NoStun extends Module {
     private int vulcan297LastSlownessDecisionAge = -1;
     private double vulcan297LastSlownessRatio;
     private BlockPos grimWebTarget;
-    private int lastGrimFoodSyncTick = Integer.MIN_VALUE;
-    private int lastExternalUseItemTick = Integer.MIN_VALUE;
-    private boolean sendingGrimFoodPacket;
+    private int lastGrimWebTick = Integer.MIN_VALUE;
+    private int grimNoSlowLastTick = Integer.MIN_VALUE;
+    private boolean grimNoSlowLastBoosted;
+    private Input lastHurtInput;
 
     private static double blend(double ratio, double vanilla, double normalized) {
         return Mth.lerp(Mth.clamp(ratio, 0.0, 1.0), vanilla, normalized);
@@ -220,100 +202,21 @@ public class NoStun extends Module {
 
     @EventHandler
     private void onItemUseInputMultiplier(ItemUseInputMultiplierEvent event) {
-        if (event == null || !isUseSpeedActive(event.getPlayer())) return;
+        if (event == null) return;
         LocalPlayer player = event.getPlayer();
-        if (isGrim() && !canSendGrimFoodUse(player)) return;
-        event.setMultiplier(itemUseMultiplier(event.getMultiplier(), getEatSpeed01(isFoodOrConsumableUse(player))));
+        if (isGrimUseSpeedActive(player)) {
+            if (shouldBoostGrimNoSlowTick(player.tickCount)) {
+                event.setMultiplier(1.0F);
+            }
+            return;
+        }
+        if (!isUseSpeedActive(player)) return;
+        event.setMultiplier(itemUseMultiplier(event.getMultiplier(), getEatSpeed01()));
     }
 
     static float itemUseMultiplier(float vanilla, float speed) {
         if (!Float.isFinite(speed) || speed <= 0.0F || vanilla >= 1.0F) return vanilla;
         return Mth.lerp(Math.min(speed, 1.0F), vanilla, 1.0F);
-    }
-
-    @EventHandler(priority = -5000)
-    private void onSprintControl(SprintControlEvent event) {
-        if (event == null) return;
-        LocalPlayer player = mc != null ? mc.player : null;
-        if (!isActivePlayer(player)) return;
-        if (shouldBlockGrimFoodSprint(
-                isEnabled(),
-                mode.get(),
-                functions.get(FN_USE_SPEED),
-                getEatSpeed01(true),
-                isFoodOrConsumableUse(player),
-                player.isPassenger())) {
-            event.setSprint(false);
-        }
-    }
-
-    @EventHandler(priority = -1000)
-    private void onPacketSend(PacketEvent.Send event) {
-        if (event == null || event.isCancelled() || sendingGrimFoodPacket) {
-            return;
-        }
-        if (event.getPacket() instanceof ServerboundUseItemPacket
-                || event.getPacket() instanceof ServerboundUseItemOnPacket) {
-            LocalPlayer player = mc != null ? mc.player : null;
-            if (player != null) {
-                lastExternalUseItemTick = player.tickCount;
-            }
-        }
-    }
-
-    @EventHandler(priority = -500)
-    private void onSync(EventSync event) {
-        if (event == null || event.isCancelled()) return;
-        LocalPlayer player = mc != null ? mc.player : null;
-        if (!isActivePlayer(player)) return;
-        if (player.tickCount < lastGrimFoodSyncTick) {
-            lastGrimFoodSyncTick = Integer.MIN_VALUE;
-        }
-        if (player.tickCount < lastExternalUseItemTick) {
-            lastExternalUseItemTick = Integer.MIN_VALUE;
-        }
-
-        if (!canSendGrimFoodUse(player)) return;
-        InteractionHand oppositeHand = oppositeHand(player.getUsedItemHand());
-
-        float[] packetRotation = resolveSyncUseItemRotation(event, player);
-        float yaw = packetRotation[0];
-        float pitch = packetRotation[1];
-
-        lastGrimFoodSyncTick = player.tickCount;
-        // RotationManager tracks outgoing uses and LocalPlayer clears the lock after movement.
-        sendingGrimFoodPacket = true;
-        try {
-            InteractionUtil.sendSequencedPacket(id ->
-                    new ServerboundUseItemPacket(oppositeHand, id, yaw, pitch));
-        } finally {
-            sendingGrimFoodPacket = false;
-        }
-    }
-
-    private boolean canSendGrimFoodUse(LocalPlayer player) {
-        if (!isGrim() || !isFoodOrConsumableUse(player) || mc.getConnection() == null) return false;
-        ItemStack activeStack = player.getUseItem();
-        int maxDuration = activeStack.isEmpty() ? 0 : activeStack.getUseDuration(player);
-        int useRemaining = player.getUseItemRemainingTicks();
-        InteractionHand oppositeHand = oppositeHand(player.getUsedItemHand());
-        ItemStack oppositeStack = player.getItemInHand(oppositeHand);
-
-        return shouldSendGrimFoodOppositeUse(
-                isEnabled(),
-                mode.get(),
-                functions.get(FN_USE_SPEED),
-                getEatSpeed01(true),
-                true,
-                player.isPassenger(),
-                player.isSprinting(),
-                useRemaining,
-                maxDuration,
-                isSafeOppositeHandStack(oppositeStack),
-                PacketWindow.INSTANCE.isPostMovement(),
-                PacketWindow.INSTANCE.actionAllowed(InventoryActionKind.USE_ITEM),
-                player.tickCount == lastGrimFoodSyncTick,
-                player.tickCount == lastExternalUseItemTick);
     }
 
     @EventHandler
@@ -338,8 +241,8 @@ public class NoStun extends Module {
         if (!isGrimWebBreakEnabled() || mc.player.isUsingItem()) {
             stopGrimWebMining();
         }
-        if (!isGrim() || !functions.get(FN_USE_SPEED)) {
-            resetGrimFoodNoSlowState();
+        if (!isGrimUseSpeedActive(mc.player)) {
+            resetGrimNoSlowState();
         }
         if (!isVulcan297()) {
             GaugeRegistry.removeOwner("nostun");
@@ -405,7 +308,7 @@ public class NoStun extends Module {
         LocalPlayer player = mc.player;
         ClientLevel level = mc.level;
         double range = Math.max(0.0, player.blockInteractionRange());
-        if (range <= 0.0) {
+        if (!Double.isFinite(range) || range <= 0.0) {
             stopGrimWebMining();
             return;
         }
@@ -432,8 +335,15 @@ public class NoStun extends Module {
                 stopGrimWebMining();
                 return;
             }
+            if (!claimGrimWebTick(player.tickCount)) return;
             BlockInteractionPipeline.INSTANCE.mine(this, grimWebTarget, null, grimWebMiningPlan(range));
         }
+    }
+
+    boolean claimGrimWebTick(int tick) {
+        if (lastGrimWebTick == tick) return false;
+        lastGrimWebTick = tick;
+        return true;
     }
 
     @EventHandler
@@ -451,7 +361,9 @@ public class NoStun extends Module {
         resetVulcan297WebBudget();
         resetVulcan297SlownessSpeedEBuffer();
         stopGrimWebMining();
-        resetGrimFoodNoSlowState();
+        lastGrimWebTick = Integer.MIN_VALUE;
+        resetGrimNoSlowState();
+        lastHurtInput = null;
     }
 
     public boolean isGrim() {
@@ -470,10 +382,6 @@ public class NoStun extends Module {
     public boolean isFunctionEnabled(BooleanGroupValue.Member key) {
         if (FN_NO_HURT_STUN.equals(key)) {
             return functions.get(FN_NO_HURT_STUN);
-        }
-        if (FN_USE_SPEED.equals(key)) {
-            LocalPlayer player = mc != null ? mc.player : null;
-            return isUseSpeedAllowed(isFoodOrConsumableUse(player));
         }
         return allowsClientMovementOverride(mode.get()) && functions.get(key);
     }
@@ -494,17 +402,37 @@ public class NoStun extends Module {
         if (!isEnabled() || !isActivePlayer(player) || !player.isUsingItem() || player.isPassenger()) {
             return false;
         }
-        return isUseSpeedAllowed(isFoodOrConsumableUse(player));
+        return isFunctionEnabled(FN_USE_SPEED);
     }
 
-    private boolean isUseSpeedAllowed(boolean usingFood) {
-        if (!functions.get(FN_USE_SPEED)) {
-            return false;
+    /**
+     * GrimAC 2.3.74 NoSlow bypass for consumables: PredictionEngine branches both 0.2x and 1.0x
+     * (isFlipItem), while NoSlow only flags when bestOffset > 0.001 on two consecutive ticks.
+     * Alternating vanilla (0.2x) on tick 0 / even ticks with full (1.0x) on odd ticks resets
+     * NoSlow.flaggedLastTick every second tick without sending synthetic packets.
+     */
+    public boolean isGrimUseSpeedActive(LocalPlayer player) {
+        return isEnabled()
+                && isGrim()
+                && functions.get(FN_USE_SPEED)
+                && isActivePlayer(player)
+                && isFoodOrConsumableUse(player)
+                && !player.isPassenger();
+    }
+
+    boolean shouldBoostGrimNoSlowTick(int tick) {
+        if (tick == grimNoSlowLastTick) {
+            return grimNoSlowLastBoosted;
         }
-        if (mode.get() == Mode.GRIM) {
-            return usingFood;
-        }
-        return allowsClientMovementOverride(mode.get());
+        boolean consecutive = grimNoSlowLastTick != Integer.MIN_VALUE && tick == grimNoSlowLastTick + 1;
+        grimNoSlowLastBoosted = consecutive && !grimNoSlowLastBoosted;
+        grimNoSlowLastTick = tick;
+        return grimNoSlowLastBoosted;
+    }
+
+    private void resetGrimNoSlowState() {
+        grimNoSlowLastTick = Integer.MIN_VALUE;
+        grimNoSlowLastBoosted = false;
     }
 
     public static boolean isFoodOrConsumable(ItemStack stack) {
@@ -527,120 +455,25 @@ public class NoStun extends Module {
         return player != null && player.isUsingItem() && isFoodOrConsumable(player.getUseItem());
     }
 
-    public static InteractionHand oppositeHand(InteractionHand activeHand) {
-        return activeHand == InteractionHand.MAIN_HAND ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
-    }
-
-    public static boolean isSafeOppositeHandStack(ItemStack stack) {
-        if (stack == null || stack.isEmpty()) {
-            return true;
-        }
-        if (stack.getItem() instanceof BlockItem || stack.is(Items.TOTEM_OF_UNDYING)) {
-            return false;
-        }
-        if (stack.getUseAnimation() != ItemUseAnimation.NONE) {
-            return false;
-        }
-        if (stack.has(DataComponents.CONSUMABLE)
-                || stack.has(DataComponents.FOOD)
-                || stack.has(DataComponents.BLOCKS_ATTACKS)
-                || stack.has(DataComponents.KINETIC_WEAPON)) {
-            return false;
-        }
-        var equippable = stack.get(DataComponents.EQUIPPABLE);
-        if (equippable != null && equippable.swappable()) {
-            return false;
-        }
-        return !OPPOSITE_HAND_ITEM_USES.get(stack.getItem().getClass());
-    }
-
-    public static boolean shouldBlockGrimFoodSprint(boolean enabled, Mode mode, boolean useSpeedEnabled,
-                                                   float eatSpeed01, boolean usingFoodOrConsumable,
-                                                   boolean passenger) {
-        return enabled
-                && mode == Mode.GRIM
-                && useSpeedEnabled
-                && eatSpeed01 > 0.0F
-                && usingFoodOrConsumable
-                && !passenger;
-    }
-
-    public static boolean shouldSendGrimFoodOppositeUse(boolean enabled, Mode mode, boolean useSpeedEnabled,
-                                                       float eatSpeed01, boolean usingFoodOrConsumable,
-                                                       boolean passenger, boolean sprinting,
-                                                       int useRemaining, int maxDuration,
-                                                       boolean safeOppositeHand,
-                                                       boolean postMovement, boolean useItemAllowed,
-                                                       boolean alreadySentThisTick,
-                                                       boolean externalUseThisTick) {
-        return shouldBlockGrimFoodSprint(enabled, mode, useSpeedEnabled, eatSpeed01, usingFoodOrConsumable, passenger)
-                && !sprinting
-                && maxDuration > 0
-                && useRemaining > 0
-                && useRemaining < maxDuration
-                && safeOppositeHand
-                && !postMovement
-                && useItemAllowed
-                && !alreadySentThisTick
-                && !externalUseThisTick;
-    }
-
-    public static float[] resolveSyncUseItemRotation(EventSync event, LocalPlayer player) {
-        RotationManager manager = RotationManager.INSTANCE;
-        if (manager.getCurrentRotation() != null) {
-            float fallbackYaw = event != null ? event.getYaw() : (player != null ? player.getYRot() : 0.0F);
-            return new float[]{
-                    manager.resolvePacketYaw(fallbackYaw),
-                    manager.resolvePacketPitch()
-            };
-        }
-        float baseYaw = event != null && event.hasRotationOverride()
-                ? event.getYaw()
-                : (player != null ? player.getYRot() : (event != null ? event.getYaw() : 0.0F));
-        Rotation serverRotation = manager.getServerRotation();
-        float referenceYaw = (serverRotation != null && serverRotation != Rotation.ZERO)
-                ? serverRotation.yaw()
-                : (player != null ? player.getYRot() : baseYaw);
-        float yaw = RotationUtil.withFixedYaw(baseYaw, referenceYaw);
-        float basePitch = event != null && event.hasRotationOverride()
-                ? event.getPitch()
-                : (player != null ? player.getXRot() : (event != null ? event.getPitch() : 0.0F));
-        float pitch = Mth.clamp(Float.isFinite(basePitch) ? basePitch : 0.0F, -90.0F, 90.0F);
-        if (!Float.isFinite(yaw)) {
-            yaw = 0.0F;
-        }
-        return new float[]{yaw, pitch};
-    }
-
-    private static boolean overridesMethod(Class<?> type, Class<?> base, String name, Class<?>... arguments) {
-        try {
-            base.getDeclaredMethod(name, arguments);
-            for (Class<?> current = type; current != null && current != base; current = current.getSuperclass()) {
-                try {
-                    current.getDeclaredMethod(name, arguments);
-                    return true;
-                } catch (NoSuchMethodException ignored) {
-                }
-            }
-            return !base.isAssignableFrom(type);
-        } catch (ReflectiveOperationException | SecurityException error) {
-            return true;
-        }
-    }
-
-    private void resetGrimFoodNoSlowState() {
-        lastGrimFoodSyncTick = Integer.MIN_VALUE;
-        lastExternalUseItemTick = Integer.MIN_VALUE;
-        sendingGrimFoodPacket = false;
-    }
-
     public float getEatSpeed01() {
-        LocalPlayer player = mc != null ? mc.player : null;
-        return getEatSpeed01(isFoodOrConsumableUse(player));
+        return isFunctionEnabled(FN_USE_SPEED) ? (float) Mth.clamp(eatSpeed.get(), 0.0, 1.0) : 0.0F;
     }
 
-    public float getEatSpeed01(boolean usingFood) {
-        return isUseSpeedAllowed(usingFood) ? (float) Mth.clamp(eatSpeed.get(), 0.0, 1.0) : 0.0F;
+    public void clearHurtInput() {
+        lastHurtInput = null;
+    }
+
+    public Input hurtStunInput(LocalPlayer player, Input held) {
+        if (held == null || !isEnabled() || !isActivePlayer(player) || !functions.get(FN_NO_HURT_STUN)
+                || ClientScreen.current() != null || player.isPassenger()) {
+            lastHurtInput = null;
+            return null;
+        }
+        if (player.hurtTime == 0) {
+            lastHurtInput = held;
+            return null;
+        }
+        return sanitizeHurtStunInput(lastHurtInput, held, player.isUsingItem());
     }
 
     public boolean shouldIgnoreBlindness(Player player) {
@@ -1003,7 +836,11 @@ public class NoStun extends Module {
         if (!isGrimWebBreakEnabled() || !isActivePlayer(player) || mc.gameMode == null || mc.getConnection() == null) {
             return false;
         }
-        if (ClientScreen.current() instanceof AbstractContainerScreen<?>) {
+        InventorySwap inventory = InventorySwap.INSTANCE;
+        if (ClientScreen.current() instanceof AbstractContainerScreen<?> || player.isPassenger()
+                || !grimWebOwnershipAllowed(mc.gameMode.isDestroying(), BlockInteractionPipeline.INSTANCE.miningPos(this) != null,
+                        inventory.isHotbarLeased() && !inventory.isHotbarLeasedBy(this),
+                        inventory.isInventoryLeased() && !inventory.isInventoryLeasedBy(this))) {
             return false;
         }
         Freecam fc = Modules.get(Freecam.class);
@@ -1020,6 +857,11 @@ public class NoStun extends Module {
                         PacketWindow.INSTANCE.actionAllowed(InventoryActionKind.BLOCK_BREAK),
                         PacketWindow.INSTANCE.actionAllowed(InventoryActionKind.SWING))
         );
+    }
+
+    static boolean grimWebOwnershipAllowed(boolean destroying, boolean ownMining,
+                                           boolean foreignHotbar, boolean foreignInventory) {
+        return (!destroying || ownMining) && !foreignHotbar && !foreignInventory;
     }
 
     static boolean grimWebActionsAllowed(boolean postMovement, boolean breakAllowed, boolean swingAllowed) {
@@ -1086,22 +928,17 @@ public class NoStun extends Module {
         return matches;
     }
 
-    public static Input sanitizeHurtStunInput(Input input, boolean usingItem) {
-        if (input == null) {
-            return null;
-        }
-        if (usingItem && input.sprint()) {
-            return new Input(
-                    input.forward(),
-                    input.backward(),
-                    input.left(),
-                    input.right(),
-                    input.jump(),
-                    input.shift(),
-                    false
-            );
-        }
-        return input;
+    public static Input sanitizeHurtStunInput(Input previous, Input held, boolean usingItem) {
+        if (previous == null || held == null) return null;
+        return new Input(
+                previous.forward() && held.forward(),
+                previous.backward() && held.backward(),
+                previous.left() && held.left(),
+                previous.right() && held.right(),
+                held.jump(),
+                held.shift(),
+                previous.sprint() && held.sprint() && !usingItem
+        );
     }
 
     private BlockPos resolveGrimWebTarget(LocalPlayer player, ClientLevel level, BlockPos currentTarget, double range) {

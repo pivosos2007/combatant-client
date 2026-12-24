@@ -37,6 +37,7 @@ public final class AmbientParticleField {
     private static final int ATLAS_COLUMNS = 4;
     private static final int ATLAS_ROWS = 3;
     private static final int ATLAS_CELL = 128;
+    private static final SpriteUv[] SPRITE_UVS = createSpriteUvs();
     private static final int DASH_STATIONS = 7;
     private static final double TICK_SECONDS = 0.05;
     private final ArrayList<Sprite> sprites = new ArrayList<>();
@@ -44,6 +45,8 @@ public final class AmbientParticleField {
     private final Map<Long, List<AABB>> collisionShapes = new HashMap<>();
     private static final List<AABB> UNLOADED = List.of(new AABB(0, 0, 0, 1, 1, 1));
     private final int[] stripIndices = new int[DASH_STATIONS * 4];
+    private final Vector3f cameraRight = new Vector3f();
+    private final Vector3f cameraUp = new Vector3f();
     private final Vector3f right = new Vector3f();
     private final Vector3f up = new Vector3f();
     private Vec3 lastPosition;
@@ -178,6 +181,9 @@ public final class AmbientParticleField {
                 depth ? Renderer3D.DepthMode.PRE_DEPTH : Renderer3D.DepthMode.NONE);
         if (mesh == null) return;
         mesh.ensureCapacity(sprites.size() * 4, sprites.size() * 6);
+        cameraRight.set(1, 0, 0).rotate(RenderState.cameraRotation);
+        cameraUp.set(0, 1, 0).rotate(RenderState.cameraRotation);
+        AmbientParticleMath.SpriteGradient weights = gradient ? AmbientParticleMath.spriteGradient(gradientAngle) : null;
         long now = System.nanoTime();
         for (Sprite sprite : sprites) {
             float alpha = AmbientParticleMath.spriteAlpha((now - sprite.born) / (double) sprite.fadeNanos);
@@ -187,36 +193,51 @@ public final class AmbientParticleField {
             if (!visible(p, half * 1.42)) continue;
             int color = colors.applyAsInt(sprite.phase);
             int end = gradient ? secondaryColors.applyAsInt(sprite.phase) : color;
-            drawSprite(mesh, sprite, p, half, alpha, color, end, gradientAngle);
+            drawSprite(mesh, sprite, p, half, alpha, color, end, weights);
         }
     }
 
     private void drawSprite(MeshBuilder mesh, Sprite sprite, Vec3 p, float half, float alpha,
-                            int color, int end, float angle) {
-        float c = (float) Math.cos(sprite.angle), s = (float) Math.sin(sprite.angle);
-        right.set(c, s, 0).rotate(RenderState.cameraRotation).mul(half);
-        up.set(-s, c, 0).rotate(RenderState.cameraRotation).mul(half);
-        int column = sprite.texture % ATLAS_COLUMNS, row = sprite.texture / ATLAS_COLUMNS;
-        double u0 = (column * ATLAS_CELL + 0.5) / (ATLAS_COLUMNS * ATLAS_CELL);
-        double u1 = ((column + 1) * ATLAS_CELL - 0.5) / (ATLAS_COLUMNS * ATLAS_CELL);
-        double v0 = (row * ATLAS_CELL + 0.5) / (ATLAS_ROWS * ATLAS_CELL);
-        double v1 = ((row + 1) * ATLAS_CELL - 0.5) / (ATLAS_ROWS * ATLAS_CELL);
-        double gx = Math.cos(Math.toRadians(angle)), gy = Math.sin(Math.toRadians(angle));
-        double denom = Math.abs(gx) + Math.abs(gy);
-        int a = spriteVertex(mesh, p, -1, -1, u0, v1, color, end, alpha, gx, gy, denom);
-        int b = spriteVertex(mesh, p, 1, -1, u1, v1, color, end, alpha, gx, gy, denom);
-        int cIndex = spriteVertex(mesh, p, 1, 1, u1, v0, color, end, alpha, gx, gy, denom);
-        int d = spriteVertex(mesh, p, -1, 1, u0, v0, color, end, alpha, gx, gy, denom);
-        mesh.quad(a, b, cIndex, d);
+                            int color, int end, AmbientParticleMath.SpriteGradient weights) {
+        AmbientParticleMath.spriteBasis(cameraRight, cameraUp, sprite.cosine, sprite.sine, half, right, up);
+        SpriteUv uv = sprite.uv;
+        int bottomLeft = withAlpha(color, alpha);
+        int bottomRight = bottomLeft;
+        int topRight = bottomLeft;
+        int topLeft = bottomLeft;
+        if (weights != null && color != end) {
+            bottomLeft = withAlpha(AnimatedRenderColors.mixArgb(color, end, weights.bottomLeft()), alpha);
+            bottomRight = withAlpha(AnimatedRenderColors.mixArgb(color, end, weights.bottomRight()), alpha);
+            topRight = withAlpha(AnimatedRenderColors.mixArgb(color, end, weights.topRight()), alpha);
+            topLeft = withAlpha(AnimatedRenderColors.mixArgb(color, end, weights.topLeft()), alpha);
+        }
+        int a = spriteVertex(mesh, p, -1, -1, uv.u0(), uv.v1(), bottomLeft);
+        int b = spriteVertex(mesh, p, 1, -1, uv.u1(), uv.v1(), bottomRight);
+        int c = spriteVertex(mesh, p, 1, 1, uv.u1(), uv.v0(), topRight);
+        int d = spriteVertex(mesh, p, -1, 1, uv.u0(), uv.v0(), topLeft);
+        mesh.quad(a, b, c, d);
     }
 
-    private int spriteVertex(MeshBuilder mesh, Vec3 p, int x, int y, double u, double v, int color,
-                             int end, float alpha, double gx, double gy, double denom) {
-        float t = (float) (0.5 + 0.5 * (x * gx + y * gy) / denom);
+    private int spriteVertex(MeshBuilder mesh, Vec3 p, int x, int y, double u, double v, int argb) {
         return mesh.vec3(p.x + x * right.x + y * up.x, p.y + x * right.y + y * up.y,
-                        p.z + x * right.z + y * up.z).vec2(u, v)
-                .colorArgb(withAlpha(AnimatedRenderColors.mixArgb(color, end, t), alpha)).next();
+                        p.z + x * right.z + y * up.z).vec2(u, v).colorArgb(argb).next();
     }
+
+    private static SpriteUv[] createSpriteUvs() {
+        SpriteUv[] entries = new SpriteUv[ATLAS_COLUMNS * ATLAS_ROWS];
+        for (int i = 0; i < entries.length; i++) {
+            int column = i % ATLAS_COLUMNS;
+            int row = i / ATLAS_COLUMNS;
+            entries[i] = new SpriteUv(
+                    (column * ATLAS_CELL + 0.5) / (ATLAS_COLUMNS * ATLAS_CELL),
+                    ((column + 1) * ATLAS_CELL - 0.5) / (ATLAS_COLUMNS * ATLAS_CELL),
+                    (row * ATLAS_CELL + 0.5) / (ATLAS_ROWS * ATLAS_CELL),
+                    ((row + 1) * ATLAS_CELL - 0.5) / (ATLAS_ROWS * ATLAS_CELL));
+        }
+        return entries;
+    }
+
+    private record SpriteUv(double u0, double u1, double v0, double v1) {}
 
     public void renderDashes(Renderer3D renderer, boolean depth, float partial, float opacity,
                              float glow, IntUnaryOperator colors, int spread) {
@@ -252,7 +273,10 @@ public final class AmbientParticleField {
         int columns = glow ? 3 : 4;
         for (int station = 0; station < DASH_STATIONS; station++) {
             float t = station / (float) (DASH_STATIONS - 1);
-            Vec3 p = head.subtract(dash.direction.scale(dash.length * t));
+            double distance = dash.length * t;
+            double x = head.x - dash.direction.x * distance;
+            double y = head.y - dash.direction.y * distance;
+            double z = head.z - dash.direction.z * distance;
             double width = dash.width * AmbientParticleMath.dashWidth(t, dash.belly) * (glow ? 2.1 : 1);
             float alpha = fade * (1 - t) * (1 - 0.7f * t);
             if (glow) alpha *= AmbientParticleMath.headGlow(t);
@@ -261,8 +285,8 @@ public final class AmbientParticleField {
                 double offset = column == 0 ? -width : column == columns - 1 ? width
                         : glow ? 0 : (column == 1 ? -0.34 : 0.34) * width;
                 int argb = withAlpha(c, column == 0 || column == columns - 1 ? 0 : alpha);
-                stripIndices[station * columns + column] = mesh.vec3(p.x + side.x * offset,
-                        p.y + side.y * offset, p.z + side.z * offset).colorArgb(argb).next();
+                stripIndices[station * columns + column] = mesh.vec3(x + side.x * offset,
+                        y + side.y * offset, z + side.z * offset).colorArgb(argb).next();
             }
         }
         for (int station = 0; station < DASH_STATIONS - 1; station++) {
@@ -303,8 +327,9 @@ public final class AmbientParticleField {
     private static final class Sprite {
         private Vec3 previous, pos, velocity;
         private final long born, fadeNanos;
-        private final int texture, phase;
-        private final float angle;
+        private final SpriteUv uv;
+        private final int phase;
+        private final float cosine, sine;
         private boolean dead, stuck;
 
         private Sprite(Vec3 position, Vec3 velocity, long born, long fadeNanos, int texture, float angle, int phase) {
@@ -312,8 +337,9 @@ public final class AmbientParticleField {
             this.velocity = velocity;
             this.born = born;
             this.fadeNanos = fadeNanos;
-            this.texture = texture;
-            this.angle = angle;
+            this.uv = SPRITE_UVS[texture];
+            this.cosine = (float) Math.cos(angle);
+            this.sine = (float) Math.sin(angle);
             this.phase = phase;
         }
 

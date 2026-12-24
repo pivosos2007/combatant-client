@@ -102,7 +102,7 @@ public final class ElytraRecastUtil {
                 || client.getCameraEntity() != player || ClientScreen.current(client) != null
                 || requireJumpHeld && !client.options.keyJump.isDown()) return false;
         if (!player.isAlive() || player.isRemoved() || player.isSpectator() || player.isSleeping()
-                || player.isFallFlying() || player.onGround() || player.getDeltaMovement().y >= 0.0
+                || player.isFallFlying() || player.onGround() || !isDescending(player.getDeltaMovement().y)
                 || !allowsFlightAbilities(player.getAbilities()) || player.isPassenger()
                 || player.onClimbable() || player.isAutoSpinAttack() || player.isInWater() || player.isInLava()
                 || player.hasEffect(MobEffects.LEVITATION)
@@ -112,6 +112,10 @@ public final class ElytraRecastUtil {
         AABB glidingBox = player.getLocalBoundsForPose(Pose.FALL_FLYING)
                 .move(player.position()).deflate(1.0E-7);
         return player.level().noCollision(player, glidingBox);
+    }
+
+    static boolean isDescending(double velocityY) {
+        return Double.isFinite(velocityY) && velocityY < 0.0;
     }
 
     static boolean allowsFlightAbilities(net.minecraft.world.entity.player.Abilities abilities) {
@@ -140,7 +144,9 @@ public final class ElytraRecastUtil {
         }
 
         public boolean apply(MovementInputEvent event, int tick) {
-            if (pressTick >= 0) return false;
+            if (event == null || tick < 0) return false;
+            // Repeated polls in the press tick must see the same input.
+            if (pressTick >= 0 && tick != pressTick) return false;
             if (autoWalk && !event.isBackward()) event.setForward(true);
             if (releaseTicks > 0 || lastReleaseTick == tick) {
                 event.setJump(false);

@@ -72,6 +72,8 @@ public final class FailureRegistry {
         return new Report(failure, true);
     }
 
+    public boolean hasActiveFailures() { return hasActiveFailures; }
+
     public Failure snapshot(Object key) {
         if (!hasActiveFailures) return null;
         synchronized (this) {

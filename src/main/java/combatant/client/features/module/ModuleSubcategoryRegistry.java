@@ -22,6 +22,7 @@ public enum ModuleSubcategoryRegistry {
     private static final EnumMap<ModuleCategory, List<ModuleSubcategoryDefinition>> BUILT_INS =
             new EnumMap<>(ModuleCategory.class);
     private static final LinkedHashMap<String, RegisteredSubcategory> ADDON_DEFINITIONS = new LinkedHashMap<>();
+    private static volatile long revision;
     private static final Map<Module, String> MODULE_ASSIGNMENTS = new IdentityHashMap<>();
 
     static {
@@ -55,6 +56,7 @@ public enum ModuleSubcategoryRegistry {
                 owner,
                 new ModuleSubcategoryDefinition(key, category, localId, label)
         ));
+        revision++;
         return true;
     }
 
@@ -68,12 +70,15 @@ public enum ModuleSubcategoryRegistry {
         RegisteredSubcategory registered = ADDON_DEFINITIONS.get(key);
         if (registered == null || registered.definition().category() != module.getCategory()) return false;
 
-        MODULE_ASSIGNMENTS.put(module, key);
+        if (!key.equals(MODULE_ASSIGNMENTS.put(module, key))) revision++;
         return true;
     }
 
+    public static long revision() { return revision; }
+
     public static synchronized List<ModuleSubcategoryDefinition> forCategory(ModuleCategory category) {
         if (category == null) return List.of();
+        if (ADDON_DEFINITIONS.isEmpty()) return BUILT_INS.get(category);
         List<ModuleSubcategoryDefinition> out = new ArrayList<>(BUILT_INS.getOrDefault(category, List.of()));
         for (RegisteredSubcategory registered : ADDON_DEFINITIONS.values()) {
             if (registered.definition().category() == category) out.add(registered.definition());

@@ -26,6 +26,8 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.*;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundContainerClosePacket;
+import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket;
+import net.minecraft.network.protocol.game.ClientboundMountScreenOpenPacket;
 import net.minecraft.network.protocol.game.ServerboundContainerClickPacket;
 import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
 import net.minecraft.world.entity.player.Input;
@@ -87,7 +89,7 @@ public class InventoryMove extends Module {
     private Minecraft mc = Minecraft.getInstance();
     @SettingId("mode") private final EnumValue<Mode> mode = new EnumValue<>("mode", Mode.GRIM, Mode.values());
     @SettingId private final BooleanValue cancelServerClose =
-            new BooleanValue("cancel_server_close", true).visibleWhen(() -> mode.get() == Mode.GRIM);
+            new BooleanValue("cancel_server_close", false).visibleWhen(() -> mode.get() == Mode.GRIM);
     @SettingId private final BooleanValue textFieldDisablesMovement = new BooleanValue("text_fields_disable", true);
     @SettingId private final BooleanGroupValue movementToggles = new BooleanGroupValue("movement_toggles", defaultMovementToggles());
     // A false section entry disables movement; Map and Schematics default to false.
@@ -285,15 +287,21 @@ public class InventoryMove extends Module {
 
     @EventHandler
     public void onPacketReceive(PacketEvent.Receive event) {
-        if (!bufferedMode() || !cancelServerClose.get()) return;
+        if (event.isCancelled()) return;
         Packet<?> packet = event.getPacket();
-        if (packet instanceof ClientboundContainerClosePacket close && close.getContainerId() == 0) {
-            event.cancel();
-            // The server ended this session. Held clicks can never be replayed successfully, and
-            // dropping them leaves the already-applied client changes as ghost items, so send them
-            // now and stop buffering until the screen is opened again.
-            suppressedServerClose = true;
-            flushHeldPackets();
+        if (packet instanceof ClientboundOpenScreenPacket || packet instanceof ClientboundMountScreenOpenPacket
+                || packet instanceof ClientboundContainerClosePacket) {
+            boolean hadPendingClicks = !heldPackets.isEmpty();
+            // A server menu transition ends the previous session, even if its ID is reused.
+            // Do not flush old clicks or let a delayed local close affect the new menu.
+            heldPackets.clear();
+            resetGrimState();
+            if (packet instanceof ClientboundContainerClosePacket close && close.getContainerId() == 0
+                    && !hadPendingClicks && bufferedMode() && cancelServerClose.get()
+                    && ClientScreen.current(mc) instanceof InventoryScreen) {
+                event.cancel();
+                suppressedServerClose = true;
+            }
         }
     }
 
@@ -341,8 +349,6 @@ public class InventoryMove extends Module {
                 grimPhase = GrimPhase.ACTIVE;
             }
             if (grimPhase == GrimPhase.ACTIVE) {
-                if (!heldPackets.isEmpty() && !hasGrimInventoryMovementRisk()
-                        && PacketWindow.INSTANCE.stationaryForClick()) flushHeldPackets();
                 movementBlocked = false;
                 syncMovementKeysFromPhysical();
                 if (!heldPackets.isEmpty() && !hasGrimInventoryMovementRisk()
@@ -426,7 +432,9 @@ public class InventoryMove extends Module {
         flushingPackets = true;
         try {
             for (ServerboundContainerClickPacket packet : heldPackets) {
-                mc.getConnection().send(packet);
+                if (mc.player != null && mc.player.containerMenu.containerId == packet.containerId()) {
+                    mc.getConnection().send(packet);
+                }
             }
         } finally {
             heldPackets.clear();
@@ -436,8 +444,9 @@ public class InventoryMove extends Module {
 
     private void closeInventoryNow() {
         if (mc.player == null || mc.getConnection() == null) return;
+        if (pendingCloseSyncId < 0 || mc.player.containerMenu.containerId != pendingCloseSyncId) return;
         // XCarry keeps the crafting grid and cursor: the server must never see a close, so none is sent.
-        if (pendingCloseSyncId >= 0 && !(Modules.enabled(XCarry.class) && mc.player.containerMenu instanceof InventoryMenu)) {
+        if (!(Modules.enabled(XCarry.class) && mc.player.containerMenu instanceof InventoryMenu)) {
             allowClosePacket = true;
             try {
                 mc.getConnection().send(new ServerboundContainerClosePacket(pendingCloseSyncId));

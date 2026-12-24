@@ -11,7 +11,7 @@ import combatant.client.config.MainConfig;
 import combatant.client.features.gui.clickgui.settings.ModuleSettings;
 import combatant.client.features.gui.clickgui.ClickGuiRenderer;
 import combatant.client.features.gui.clickgui.ClickGuiSearch;
-import combatant.client.features.gui.clickgui.layout.screen.settings.implement.module.ModuleComponent;
+import combatant.client.runtime.error.ErrorHandler;
 import combatant.client.features.gui.clickgui.settings.Setting;
 import combatant.client.features.gui.clickgui.settings.SettingErrorView;
 import combatant.client.features.gui.clickgui.settings.SettingRenderContext;
@@ -613,10 +613,11 @@ public final class ModulesMenuScreen {
         panel.update();
 
         int text = withAlpha(ModulesMenuStyle.text(), alpha);
-        int muted = withAlpha(ModulesMenuStyle.textMuted(), alpha);
+        int muted = withAlpha(mix(ModulesMenuStyle.themeAccentSoft(), ModulesMenuStyle.text(), 0.42f), alpha);
         int split = withAlpha(ModulesMenuStyle.split(), alpha);
-        int veil = withAlpha(ModulesMenuStyle.panelBgGlassDark(), alpha * 0.30f);
-        LayoutRender2D.roundedQuad(panel.x, panel.y, panel.w, panel.h, PANEL_RADIUS * scale, veil, veil, veil, veil);
+        int veil = withAlpha(ModulesMenuStyle.panelBgGlassDark(), alpha * 0.75f);
+        int header = withAlpha(mix(ModulesMenuStyle.panelBgGlassDark(), ModulesMenuStyle.themeAccent(), 0.10f), alpha * 0.88f);
+        LayoutRender2D.roundedQuad(panel.x, panel.y, panel.w, panel.h, PANEL_RADIUS * scale, header, header, veil, veil);
 
         panel.hits.clear();
         panel.settingHits.clear();
@@ -756,23 +757,9 @@ public final class ModulesMenuScreen {
 
                 UiBoxShape shape = UiBoxShape.rounded(x, rowY, itemW, rowH, radius);
 
-                int themeGlass = mix(buttonGradient.start(), buttonGradient.end(), 0.50f);
-                int glassRgb = mix(ModulesMenuStyle.panelBgGlassDark(), themeGlass,
-                        0.72f + 0.08f * hover);
-                int glassTint = withAlpha(glassRgb, Math.round(alpha * (108.0f + 18.0f * hover)));
-                renderer.submit(UiBoxComponent.box(shape, UiPaint.linear(glassTint, glassTint, gradientAngle, 0.0f)));
-
-                int idleStart = withAlpha(buttonGradient.start(), Math.round(alpha * (7.0f + 5.0f * hover)));
-                int idleEnd = withAlpha(buttonGradient.end(), Math.round(alpha * (5.0f + 5.0f * hover)));
+                int idleStart = withAlpha(buttonGradient.start(), Math.round(alpha * (22.0f + 32.0f * hover)));
+                int idleEnd = withAlpha(buttonGradient.end(), Math.round(alpha * (16.0f + 30.0f * hover)));
                 renderer.submit(UiBoxComponent.box(shape, UiPaint.linear(idleStart, idleEnd, gradientAngle, 0.0f)));
-
-                int strokeStart = withAlpha(buttonGradient.start(), Math.round(alpha * (17.0f + 10.0f * hover)));
-                int strokeEnd = withAlpha(buttonGradient.end(), Math.round(alpha * (14.0f + 9.0f * hover)));
-                renderer.submit(UiBoxComponent.boxStroke(
-                        shape,
-                        UiPaint.linear(strokeStart, strokeEnd, gradientAngle, 0.0f),
-                        UiStroke.of(0.22f * scale)
-                ));
             }
 
             // Faster lead/trail movement. There is still no threshold swap: both lobes converge into
@@ -800,24 +787,11 @@ public final class ModulesMenuScreen {
                     smoothing
             );
 
-            int activeThemeGlass = mix(buttonGradient.start(), buttonGradient.end(), 0.50f);
-            int activeGlassRgb = mix(ModulesMenuStyle.panelBgGlassDark(), activeThemeGlass, 0.86f);
-            int activeGlassTint = withAlpha(activeGlassRgb, Math.round(alpha * 148.0f));
-            if (compoundComponent == null) compoundComponent = commands.component(UiCompoundSdf.class, UiPaint.class);
-            commands.submit(compoundComponent.set(activeShape, UiPaint.linear(activeGlassTint, activeGlassTint, gradientAngle, 0.0f))
-                    .style(UiStroke.NONE, true));
-
-            int activeStart = withAlpha(buttonGradient.start(), Math.round(alpha * 20.0f));
-            int activeEnd = withAlpha(buttonGradient.end(), Math.round(alpha * 15.0f));
+            int activeStart = withAlpha(buttonGradient.start(), Math.round(alpha * 155.0f));
+            int activeEnd = withAlpha(buttonGradient.end(), Math.round(alpha * 125.0f));
             if (compoundComponent == null) compoundComponent = commands.component(UiCompoundSdf.class, UiPaint.class);
             commands.submit(compoundComponent.set(activeShape, UiPaint.linear(activeStart, activeEnd, gradientAngle, 0.0f))
                     .style(UiStroke.NONE, true));
-
-            int activeStrokeStart = withAlpha(buttonGradient.start(), Math.round(alpha * 48.0f));
-            int activeStrokeEnd = withAlpha(buttonGradient.end(), Math.round(alpha * 40.0f));
-            if (compoundComponent == null) compoundComponent = commands.component(UiCompoundSdf.class, UiPaint.class);
-            commands.submit(compoundComponent.set(activeShape, UiPaint.linear(activeStrokeStart, activeStrokeEnd, gradientAngle, 0.0f))
-                    .style(UiStroke.of(0.30f * scale), false));
 
             for (int i = 0; i < subcategories.size(); i++) {
                 ModuleSubcategoryDefinition subcategory = subcategories.get(i);
@@ -913,30 +887,28 @@ public final class ModulesMenuScreen {
             LayoutRender2D.flushRenderer();
             float listW = Math.max(1.0f, panel.w - 7.0f * scale);
 
-            float y = listY - panel.modulesSmoothScroll;
-            float total = 0.0f;
-
             boolean globalSearch = ClickGuiSearch.isActive() || ClickGuiSearch.hasQuery();
-            ModuleSubcategoryDefinition subcategoryFilter = globalSearch ? null : panel.activeSubcategory();
-            List<ModuleComponent.CardEntry> entries = ModulesMenuResolver.buildCards(panel.category, subcategoryFilter);
+            List<Module> entries = panel.rows.resolve(globalSearch ? null : panel.activeSubcategory());
+            float rowH = MODULE_ROW_H * scale;
+            panel.maxModulesScroll = Math.max(0.0f, entries.size() * rowH - clipH);
+            panel.modulesScroll = Math.min(panel.modulesScroll, panel.maxModulesScroll);
+            panel.modulesSmoothScroll = Math.min(panel.modulesSmoothScroll, panel.maxModulesScroll);
+            float origin = listY - panel.modulesSmoothScroll;
+            float bottom = clipY + clipH;
+            int first = Math.max(0, (int) Math.floor((clipY - origin) / rowH));
+            int end = Math.min(entries.size(), (int) Math.ceil((bottom - origin) / rowH));
             boolean panelShapeClip = false;
             try {
-                for (ModuleComponent.CardEntry entry : entries) {
-                    if (!ClickGuiSearch.matches(entry.title(), entry.searchAliases())) continue;
-
-                    if (y + MODULE_ROW_H * scale >= clipY && y <= clipY + clipH) {
-                        float rowH = MODULE_ROW_H * scale;
-                        boolean hover = inside(mouseX, mouseY, pageX, y, listW, rowH);
-                        float hoverAnim = panel.hoverAnim(entry.getId(), hover);
-                        if (hover && panel.selected == null) {
-                            captureHoverDescription(entry.getId(), entry.description(), panel.category);
-                        }
-                        renderModuleRowHover(panel, entry.getId(), pageX, y, listW, rowH,
-                                mouseX, mouseY, alpha, hoverAnim);
+                for (int i = first; i < end; i++) {
+                    Module entry = entries.get(i);
+                    float y = origin + i * rowH;
+                    boolean hover = mouseY >= clipY && mouseY < bottom && inside(mouseX, mouseY, pageX, y, listW, rowH);
+                    float hoverAnim = panel.hoverAnim(entry.name(), hover);
+                    if (hover && panel.selected == null) {
+                        captureHoverDescription(entry.name(), entry.getDescription(), panel.category);
                     }
-
-                    y += MODULE_ROW_H * scale;
-                    total += MODULE_ROW_H * scale;
+                    renderModuleRowHover(panel, entry.name(), pageX, y, listW, rowH, clipY,
+                            mouseX, mouseY, alpha, hoverAnim);
                 }
 
                 LayoutRender2D.flushRenderer();
@@ -948,26 +920,11 @@ public final class ModulesMenuScreen {
                 // one scissor and one shape clip, so batching its foreground text preserves ordering.
                 LayoutRender2D.beginTextBatch();
                 try {
-                    y = listY - panel.modulesSmoothScroll;
-                    for (ModuleComponent.CardEntry entry : entries) {
-                        if (!ClickGuiSearch.matches(entry.title(), entry.searchAliases())) continue;
-                        if (y + MODULE_ROW_H * scale >= clipY && y <= clipY + clipH) {
-                            renderModuleRow(panel, entry, pageX, y, listW, alpha,
-                                    panel.hoverAnimValue(entry.getId()));
-                        }
-                        y += MODULE_ROW_H * scale;
-                    }
-
-                    // Enabled checkmarks do not overlap the row dividers. Emitting them after the
-                    // geometry layer keeps exact visible ordering while preventing every SVG from
-                    // splitting one compatible analytic geometry batch into another render pass.
-                    y = listY - panel.modulesSmoothScroll;
-                    for (ModuleComponent.CardEntry entry : entries) {
-                        if (!ClickGuiSearch.matches(entry.title(), entry.searchAliases())) continue;
-                        if (y + MODULE_ROW_H * scale >= clipY && y <= clipY + clipH) {
-                            renderModuleRowCheck(panel, entry, pageX, y, listW, alpha);
-                        }
-                        y += MODULE_ROW_H * scale;
+                    boolean editList = isModuleListEditHeld();
+                    for (int i = first; i < end; i++) {
+                        Module entry = entries.get(i);
+                        renderModuleRow(panel, entry, pageX, origin + i * rowH, listW, alpha,
+                                panel.hoverAnimValue(entry.name()), clipY, bottom, editList);
                     }
                 } finally {
                     LayoutRender2D.endTextBatch();
@@ -977,7 +934,6 @@ public final class ModulesMenuScreen {
                 if (panelShapeClip) ClipFunction.pop();
             }
 
-            panel.maxModulesScroll = Math.max(0.0f, total - clipH);
             panel.modulesScroll = ScalarInterpolation.clampIeee(panel.modulesScroll, 0.0f, panel.maxModulesScroll);
             panel.modulesSmoothScroll = ScalarInterpolation.lerpClampedNativePrecision(panel.modulesSmoothScroll, panel.modulesScroll, 0.22f);
             panel.modulesSmoothScroll = ScalarInterpolation.snapWithinIeee(panel.modulesSmoothScroll, panel.modulesScroll, 0.05f);
@@ -990,34 +946,32 @@ public final class ModulesMenuScreen {
 
     private void renderModuleRow(
             ModulesMenuPanel panel,
-            ModuleComponent.CardEntry entry,
+            Module entry,
             float x,
             float y,
             float rowW,
             float alpha,
-            float hoverAnim
+            float hoverAnim, float clipTop, float clipBottom, boolean moduleListEdit
     ) {
         float h = MODULE_ROW_H * scale;
 
-        float enabled = panel.enabledAnim(entry.getId(), entry.enabled());
+        float enabled = panel.enabledAnim(entry.name(), entry.isEnabled());
 
-        String label = panel.bindingId != null && panel.bindingId.equals(entry.getId())
+        String label = panel.bindingId != null && panel.bindingId.equals(entry.name())
                 ? bindingLabel(entry)
-                : entry.title();
+                : entry.getDisplayName();
 
-        boolean moduleListEdit = isModuleListEditHeld();
-        String moduleListLabel = entry.shownInModuleList() ? "[ON]" : "[OFF]";
+        String moduleListLabel = entry.isShownInModuleList() ? "[ON]" : "[OFF]";
         float moduleListTextSize = 7.2f * scale;
         float moduleListTextW = moduleListEdit
                 ? LayoutRender2D.textWidth(semibold, moduleListLabel, moduleListTextSize)
                 : 0.0f;
         float moduleListW = moduleListEdit ? moduleListTextW + 3.0f * scale : 0.0f;
-        float checkReserve = (6.0f + 12.0f * enabled) * scale;
+        float checkReserve = 18.0f * scale;
         float moduleListX = x + rowW - checkReserve - moduleListW - 3.0f * scale;
         float moduleListY = y + middle(textHeight(semibold, moduleListTextSize), h) - 0.5f * scale;
 
-        Module faultModule = ModulesMenuResolver.moduleById(entry.getId());
-        boolean failed = entry.failed() || SettingErrorView.hasFailure(faultModule);
+        boolean failed = SettingErrorView.hasFailure(entry);
         int nameColor = failed ? withAlpha(0xFFFF7777,alpha) : mix(withAlpha(ModulesMenuStyle.textMuted(), alpha), withAlpha(ModulesMenuStyle.text(), alpha), 0.25f + 0.75f * enabled + 0.20f * hoverAnim);
 
         float nameX = x + (TEXT_LEFT_PADDING + 2.0f * enabled) * scale;
@@ -1025,29 +979,33 @@ public final class ModulesMenuScreen {
         float nameY = y + middle(textHeight(regular, nameSize), h) - 0.5f * scale;
         float nameMaxW = moduleListEdit
                 ? Math.max(12.0f * scale, moduleListX - nameX - 5.0f * scale)
-                : Math.max(12.0f * scale, rowW - (nameX - x) - 18.0f * scale);
+                : Math.max(12.0f * scale, rowW - (nameX - x) - 21.0f * scale);
 
-        String matchedAlias = panel.bindingId == null || !panel.bindingId.equals(entry.getId())
-                ? ClickGuiSearch.matchingAlias(entry.searchAliases())
+        String matchedAlias = panel.bindingId == null || !panel.bindingId.equals(entry.name())
+                ? ClickGuiSearch.matchingAlias(entry.getAliases())
                 : null;
         String aliasLabel = matchedAlias == null || matchedAlias.isBlank()
                 ? null
                 : "(aka " + matchedAlias + ")";
 
         if (failed) {
-            SettingErrorView.warning(x+rowW-15f*scale,y+5f*scale,9f*scale,alpha);
+            SettingErrorView.warning(x + rowW - 15f * scale, y + 5f * scale, 9f * scale, alpha);
+        } else {
+            renderSwitch(x + rowW - 17f * scale, y + h * 0.5f, enabled, hoverAnim, alpha);
         }
         renderModuleSearchTitle(label, aliasLabel, nameX, nameY, nameMaxW, nameSize, nameColor, alpha, hoverAnim);
 
         if (moduleListEdit) {
-            int listColor = entry.shownInModuleList() ? ModulesMenuStyle.MODULE_LIST_ON : ModulesMenuStyle.MODULE_LIST_OFF;
+            int listColor = entry.isShownInModuleList() ? ModulesMenuStyle.MODULE_LIST_ON : ModulesMenuStyle.MODULE_LIST_OFF;
             LayoutRender2D.drawText(semibold, moduleListLabel, moduleListX, moduleListY, moduleListTextSize, withAlpha(listColor, alpha), false);
         }
 
         int divider = withAlpha(ModulesMenuStyle.text(), alpha * 0.02f);
         LayoutRender2D.rect(x + 3.0f * scale, y + h, Math.max(1f, rowW - 6.0f * scale), 0.5f * scale, divider);
 
-        panel.hits.add(new ModulesMenuPanel.ModuleHit(entry.getId(), x, y, rowW, h, entry.hasSettings(), entry.toggleable()));
+        var hit = ModulesMenuPanel.ModuleHit.clipped(entry.name(), x, y, rowW, h, clipTop, clipBottom,
+                !ErrorHandler.blocked(entry));
+        if (hit != null) panel.hits.add(hit);
     }
 
     private void renderModuleSearchTitle(
@@ -1111,30 +1069,18 @@ public final class ModulesMenuScreen {
         LayoutRender2D.drawText(medium, visibleAlias, x + visibleNameW + gap, aliasY, aliasSize, aliasColor, false);
     }
 
-    private void renderModuleRowCheck(ModulesMenuPanel panel,
-                                      ModuleComponent.CardEntry entry,
-                                      float x,
-                                      float y,
-                                      float rowW,
-                                      float alpha) {
-        float enabled = panel.enabledAnimValue(entry.getId());
-        if (SettingErrorView.hasFailure(ModulesMenuResolver.moduleById(entry.getId()))) return;
-        // Fade all the way to zero: the previous 10% alpha floor made the icon
-        // abruptly disappear when enabled dropped below the rendering threshold.
-        int checkColor = withAlpha(ModulesMenuStyle.text(), alpha * enabled);
-        if ((checkColor >>> 24) == 0) return;
-
-        float check = 6.0f * scale;
-        float checkX = x + rowW - 15.0f * scale - 2.0f * scale * enabled;
-        float checkY = y + 7.0f * scale;
-        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(
-                "check",
-                checkX,
-                checkY,
-                check,
-                check,
-                SvgRenderOptions.overrideColor(checkColor)
-        ));
+    private void renderSwitch(float x, float centerY, float enabled, float hover, float alpha) {
+        float width = 12.0f * scale;
+        float height = 6.5f * scale;
+        float inset = scale;
+        float knob = height - 2 * inset;
+        int idle = withAlpha(ModulesMenuStyle.textMuted(), 0.27f + 0.18f * hover);
+        int left = withAlpha(mix(idle, ModulesMenuStyle.themeAccent(), enabled), alpha);
+        int right = withAlpha(mix(idle, ModulesMenuStyle.themeAccentSoft(), enabled), alpha);
+        LayoutRender2D.roundedQuad(x, centerY - height * 0.5f, width, height, height * 0.5f, left, right, right, left);
+        int thumb = withAlpha(ModulesMenuStyle.text(), alpha * (0.70f + 0.30f * enabled));
+        LayoutRender2D.roundedQuad(x + inset + enabled * (width - height), centerY - knob * 0.5f,
+                knob, knob, knob * 0.5f, thumb, thumb, thumb, thumb);
     }
 
     private void renderModuleRowHover(ModulesMenuPanel panel,
@@ -1143,6 +1089,7 @@ public final class ModulesMenuScreen {
                                       float y,
                                       float w,
                                       float h,
+                                      float clipTop,
                                       float mouseX,
                                       float mouseY,
                                       float alpha,
@@ -1155,7 +1102,6 @@ public final class ModulesMenuScreen {
         float rh = h - 4.0f * scale;
         if (rw <= 0.5f || rh <= 0.5f) return;
 
-        float clipTop = panel.y + (MODULE_HEADER_H + SEPARATOR_H) * scale;
         float clipBottom = panel.y + panel.h - 0.5f * scale;
         if (ry + rh <= clipTop || ry >= clipBottom) return;
 
@@ -1676,11 +1622,11 @@ public final class ModulesMenuScreen {
         if (comfortaa == null) comfortaa = regular;
     }
 
-    private String bindingLabel(ModuleComponent.CardEntry entry) {
+    private String bindingLabel(Module entry) {
         String pending = ClickGuiRenderer.getPendingBindDisplay();
         if (pending != null) return pending;
 
-        String bind = entry.bindLabel();
+        String bind = entry.toggleBind() == null ? "" : entry.toggleBind().serialized();
         return bind == null || bind.isBlank() ? "Binding..." : "Key: " + bind;
     }
 }

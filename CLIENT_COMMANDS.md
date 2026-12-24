@@ -13,6 +13,7 @@ Combatant client commands start with `@` and are handled locally instead of bein
 | `@help` | `@commands`, `@cmds` | `@help [page\|command]` | Shows every available client command with clickable pages. | — |
 | `@hide` | `@modulevisibility`, `@showmodule` | `@hide <module> [on\|off\|toggle]` | Hides or shows a module in ModuleList without disabling it. | — |
 | `@iris` | `@shaderpack` | `@iris` | Shows Iris and shader compatibility diagnostics. | Iris |
+| `@loadout` | `@hotbar` | `@loadout [save\|show\|apply] [1–3]` or `@loadout cancel` | Saves, previews or restores one of three hotbars. | Enable InventoryPresets to apply |
 | `@modules` | `@modulelist`, `@mods` | `@modules [all\|enabled\|combat\|movement\|player\|visuals\|misc] [page]` | Lists modules by state or category. | — |
 | `@ping` | `@latency` | `@ping` | Shows the current server latency. | Multiplayer server |
 | `@runtime` | `@panic`, `@jarreplace` | `@runtime [status\|panic\|resume\|jar\|source]` | Shows or changes the client runtime and panic state. | — |

@@ -89,8 +89,8 @@ public class ElytraFly extends Module {
     private static final double GRIM_OPEN_AIR_CLEARANCE = 8.0;
     private static final double GRIM_NEAR_GROUND_CLEARANCE = 2.5;
     // Build horizontal speed before pulling up, then spend it through the climb.
-    private static final float GRIM_GLIDE_PITCH = 36.0f;
-    private static final double GRIM_PULL_UP_SPEED = 2.0;
+    private static final float GRIM_GLIDE_PITCH = 40.0f;
+    private static final double GRIM_PULL_UP_SPEED = 2.1;
     private static final double GRIM_DIVE_SPEED = 0.30;
     private static final double VULCAN_HORIZONTAL_CAP = 4.13;
     private static final double VULCAN_ASCENT_CAP = 1.435;
@@ -267,6 +267,13 @@ public class ElytraFly extends Module {
             return;
         }
         if (!shouldUseFirework(player)) {
+            pendingFireworkSlotPrep = false;
+            return;
+        }
+
+        if (currentMode == Mode.GRIM && (!controlAutoFirework.get() || !mc.options.keyJump.isDown()
+                || mc.options.keyShift.isDown() || !RotationManager.INSTANCE.ownsActiveRotation(this)
+                || !PacketWindow.INSTANCE.slotChangeAllowed())) {
             pendingFireworkSlotPrep = false;
             return;
         }
@@ -696,10 +703,7 @@ public class ElytraFly extends Module {
         }
     }
 
-    /**
-     * GrimAC 1:1 bypass: combines fireworkless Pitch40 energy oscillation in open air
-     * with shallow bounce-glide near ground, using only MovementCorrection.SILENT rotations.
-     */
+    /** Steer through vanilla glide physics, switching to shallow flight near terrain. */
     private void applyGrimFlight(LocalPlayer player) {
         Rotation base = resolveSilentBaseRotation(player);
         Vec3 velocity = player.getDeltaMovement();
@@ -749,9 +753,7 @@ public class ElytraFly extends Module {
             }
         }
 
-        ThreadLocalRandom random = ThreadLocalRandom.current();
-        float step = Math.max(12.0f, controlTurnSpeed.get()) * (0.85f + 0.3f * random.nextFloat());
-        Rotation next = stepSilentRotation(base, controlHeading, desiredPitch, step, random);
+        Rotation next = stepSilentRotation(base, controlHeading, desiredPitch, controlTurnSpeed.get());
         float yawRemaining = RotationUtil.angleDifference(controlHeading, next.yaw());
         float pitchRemaining = desiredPitch - next.pitch();
 
@@ -772,30 +774,11 @@ public class ElytraFly extends Module {
         ).iterator().hasNext();
     }
 
-    static Rotation stepSilentRotation(Rotation base, float targetYaw, float targetPitch, float step,
-                                        ThreadLocalRandom random) {
-        float yawDiff = RotationUtil.angleDifference(targetYaw, base.yaw());
-        float pitchDiff = Mth.clamp(targetPitch, -90.0f, 90.0f) - base.pitch();
-        float yawStep = Mth.clamp(yawDiff, -step, step);
-        float pitchStep = Mth.clamp(pitchDiff, -step, step);
-        float yawRemaining = yawDiff - yawStep;
-        float pitchRemaining = pitchDiff - pitchStep;
-
-        float newYaw = base.yaw() + yawStep;
-        float newPitch = base.pitch() + pitchStep;
-        if (random != null && Math.abs(yawRemaining) < 1.0f && Math.abs(pitchRemaining) < 1.0f) {
-            float yawJitter = (random.nextFloat() - 0.5f) * 0.5f;
-            float pitchJitter = (random.nextFloat() - 0.5f) * 0.4f;
-            if (Math.abs(yawJitter) < 0.05f) {
-                yawJitter = Math.copySign(0.12f, random.nextBoolean() ? 1.0f : -1.0f);
-            }
-            if (Math.abs(pitchJitter) < 0.04f) {
-                pitchJitter = Math.copySign(0.10f, random.nextBoolean() ? 1.0f : -1.0f);
-            }
-            newYaw += yawJitter;
-            newPitch += pitchJitter;
-        }
-        return new Rotation(newYaw, Mth.clamp(newPitch, -90.0f, 90.0f), false);
+    static Rotation stepSilentRotation(Rotation base, float targetYaw, float targetPitch, float turnSpeed) {
+        // Keep the pitch transition independent of steering speed. RotationManager quantizes once.
+        float yawStep = Mth.clamp(RotationUtil.angleDifference(targetYaw, base.yaw()), -turnSpeed, turnSpeed);
+        float pitchStep = Mth.clamp(Mth.clamp(targetPitch, -90.0f, 90.0f) - base.pitch(), -12.0f, 12.0f);
+        return new Rotation(base.yaw() + yawStep, Mth.clamp(base.pitch() + pitchStep, -90.0f, 90.0f), false);
     }
 
     static float computeGrimTargetPitch(
@@ -922,7 +905,7 @@ public class ElytraFly extends Module {
     private void onSyncFirework(EventSync event) {
         Mode queued = queuedFireworkMode;
         queuedFireworkMode = null;
-        if (queued == null || !isEnabled() || event.isCancelled() || queued != mode.get()) {
+        if (queued == null || !isEnabled() || event == null || event.isCancelled() || queued != mode.get()) {
             restorePreFireworkSlot();
             return;
         }
@@ -935,10 +918,15 @@ public class ElytraFly extends Module {
     }
 
     static boolean canLaunchWithRotation(boolean aimed, Rotation current, EventSync event, boolean owned) {
-        if (!Float.isFinite(event.getYaw()) || !Float.isFinite(event.getPitch())) return false;
+        if (event == null || event.isCancelled() || !Float.isFinite(event.getYaw())
+                || !Float.isFinite(event.getPitch()) || Math.abs(event.getPitch()) > 90.0f) return false;
         if (!aimed) return current == null && !event.hasRotationOverride();
         return owned && current != null && event.isSilentRotation()
                 && current.yaw() == event.getYaw() && current.pitch() == event.getPitch();
+    }
+
+    static boolean fireworkWindowOpen(Mode mode) {
+        return mode == Mode.GRIM ? PacketWindow.INSTANCE.slotChangeAllowed() : !PacketWindow.INSTANCE.isPostMovement();
     }
 
     private void launchFirework(LocalPlayer player, Mode queued, EventSync event) {
@@ -949,7 +937,7 @@ public class ElytraFly extends Module {
         }
         Rotation current = RotationManager.INSTANCE.getCurrentRotation();
         boolean aimed = queued != Mode.FIREWORK || aimFirework.get();
-        if (PacketWindow.INSTANCE.isPostMovement()
+        if (!fireworkWindowOpen(queued)
                 || !canLaunchWithRotation(aimed, current, event,
                         RotationManager.INSTANCE.ownsActiveRotation(this))) {
             restorePreFireworkSlot();
@@ -959,7 +947,12 @@ public class ElytraFly extends Module {
             restorePreFireworkSlot();
             return;
         }
-        float launchYaw = event.getYaw();
+        float launchYaw = queued == Mode.GRIM
+                ? RotationManager.INSTANCE.resolvePacketYaw(event.getYaw()) : event.getYaw();
+        if (!Float.isFinite(launchYaw)) {
+            restorePreFireworkSlot();
+            return;
+        }
         float launchPitch = Mth.clamp(event.getPitch(), -90.0f, 90.0f);
         if (noCrash.get()) {
             Vec3 boost = ElytraFlightPhysics.rocket(player.getDeltaMovement(),
@@ -1078,9 +1071,10 @@ public class ElytraFly extends Module {
             ElytraRecastUtil.INSTANCE.reset(this);
             return;
         }
-        boolean recastHandled = ElytraRecastUtil.INSTANCE.handleMovementInput(this, event);
-        if (recastHandled || mode.get() != Mode.GRIM || ElytraRecastUtil.INSTANCE.isOwnedByOther(this)) return;
-
+        ElytraRecastUtil.INSTANCE.handleMovementInput(this, event);
+        if (mode.get() != Mode.GRIM || ElytraRecastUtil.INSTANCE.isOwnedByOther(this)
+                || isInLiquid(player) || player.onClimbable() || player.isAutoSpinAttack()) return;
+        // While descending, leave the recast jump edge intact and maintain forward sprint.
         applyGrimBounceInput(
                 event,
                 player.isFallFlying(),
@@ -1092,16 +1086,13 @@ public class ElytraFly extends Module {
 
     static void applyGrimBounceInput(MovementInputEvent event, boolean fallFlying, boolean onGround,
                                      double verticalVelocity, boolean sprintBlocked) {
-        boolean moving = event.isForward() || event.isBackward() || event.isLeft() || event.isRight();
-        boolean canForwardSprint = event.isForward() && !event.isBackward()
-                && !event.isSneak() && !sprintBlocked;
-        if (canForwardSprint) {
+        if (event == null) return;
+        if (event.isForward() && !event.isBackward() && !event.isSneak() && !sprintBlocked) {
             event.setSprint(true);
         }
-
         if (!fallFlying) {
             if (onGround) {
-                if (moving) {
+                if (!event.isSneak() && (event.isForward() != event.isBackward() || event.isLeft() != event.isRight())) {
                     event.setJump(true);
                 }
             } else if (verticalVelocity >= 0.0) {

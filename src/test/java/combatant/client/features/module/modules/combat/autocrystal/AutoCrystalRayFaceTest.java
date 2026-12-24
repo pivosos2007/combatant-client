@@ -24,6 +24,7 @@ import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.Bootstrap;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -163,8 +164,19 @@ class AutoCrystalRayFaceTest {
     void baseRankingPreservesSmallSelfDamageSavingsInEitherOrder() {
         var safe = new AutoCrystalBasePlanner.BaseData(BLOCK, null, 9.5f, 2f);
         var peak = new AutoCrystalBasePlanner.BaseData(BLOCK, null, 10f, 2.5f);
-        assertEquals(safe, AutoCrystalSelectionUtil.rank(List.of(safe, peak), data -> true, 0f));
-        assertEquals(safe, AutoCrystalSelectionUtil.rank(List.of(peak, safe), data -> true, 0f));
+        assertEquals(safe, AutoCrystalSelectionUtil.rank(List.of(safe, peak), data -> true, 0f, 20f));
+        assertEquals(safe, AutoCrystalSelectionUtil.rank(List.of(peak, safe), data -> true, 0f, 20f));
+    }
+
+    @Test
+    void nearTieSavingsPreserveDamageThatDepletesTargetHealth() {
+        var peak = new AutoCrystalPlaceData(BLOCK, null, 10f, 5f);
+        var safer = new AutoCrystalPlaceData(BLOCK, null, 9.75f, 3f);
+        var safest = new AutoCrystalPlaceData(BLOCK, null, 9.5f, 1f);
+
+        assertEquals(safer, AutoCrystalSelectionUtil.rank(List.of(peak, safer, safest), data -> true, 1f, 9.75f));
+        assertEquals(safer, AutoCrystalSelectionUtil.rank(List.of(safest, safer, peak), data -> true, 1f, 9.75f));
+        assertEquals(safest, AutoCrystalSelectionUtil.rank(List.of(peak, safer, safest), data -> true, 1f, 11f));
     }
 
     @Test
@@ -326,6 +338,63 @@ class AutoCrystalRayFaceTest {
             module.setEnabled(false);
             detachModule(module);
         }
+    }
+
+    @Test
+    void serverCorrectionPauseAndContainerStateGateAutoCrystalActions() throws Exception {
+        Method pauseUntil = AutoCrystal.class.getDeclaredMethod("correctionPauseUntil", int.class, int.class);
+        pauseUntil.setAccessible(true);
+        Method pauseActive = AutoCrystal.class.getDeclaredMethod("correctionPauseActive", int.class, int.class);
+        pauseActive.setAccessible(true);
+        Method containerBusy = AutoCrystal.class.getDeclaredMethod("containerBusy", boolean.class, boolean.class, boolean.class);
+        containerBusy.setAccessible(true);
+
+        assertEquals(110, (int) pauseUntil.invoke(null, 100, 10));
+        assertEquals(100, (int) pauseUntil.invoke(null, 100, -5));
+        assertTrue((boolean) pauseActive.invoke(null, 100, 110));
+        assertTrue((boolean) pauseActive.invoke(null, 109, 110));
+        assertFalse((boolean) pauseActive.invoke(null, 110, 110));
+        assertFalse((boolean) pauseActive.invoke(null, 0, Integer.MIN_VALUE));
+
+        assertFalse((boolean) containerBusy.invoke(null, false, false, false));
+        assertTrue((boolean) containerBusy.invoke(null, true, false, false));
+        assertTrue((boolean) containerBusy.invoke(null, false, true, false));
+        assertTrue((boolean) containerBusy.invoke(null, false, false, true));
+
+        AutoCrystal module = new AutoCrystal();
+        try {
+            Field pauseField = AutoCrystal.class.getDeclaredField("correctionPauseUntilTick");
+            pauseField.setAccessible(true);
+            Method reset = AutoCrystal.class.getDeclaredMethod("resetCombatContext");
+            reset.setAccessible(true);
+            pauseField.setInt(module, 250);
+            reset.invoke(module);
+            assertEquals(Integer.MIN_VALUE, pauseField.getInt(module));
+            pauseField.setInt(module, 250);
+            module.onDisable();
+            assertEquals(Integer.MIN_VALUE, pauseField.getInt(module));
+        } finally {
+            module.setEnabled(false);
+            detachModule(module);
+        }
+    }
+
+    @Test
+    void obsidianBasePlacementRejectsInteractiveSupports() {
+        assertTrue(AutoCrystalInteractionUtil.inertPlacementSupport(Blocks.OBSIDIAN.defaultBlockState()));
+        assertTrue(AutoCrystalInteractionUtil.inertPlacementSupport(Blocks.STONE.defaultBlockState()));
+        assertFalse(AutoCrystalInteractionUtil.inertPlacementSupport(Blocks.CRAFTING_TABLE.defaultBlockState()));
+        assertFalse(AutoCrystalInteractionUtil.inertPlacementSupport(Blocks.CHEST.defaultBlockState()));
+        assertFalse(AutoCrystalInteractionUtil.inertPlacementSupport(Blocks.NOTE_BLOCK.defaultBlockState()));
+        assertFalse(AutoCrystalInteractionUtil.inertPlacementSupport(Blocks.RESPAWN_ANCHOR.defaultBlockState()));
+        assertFalse(AutoCrystalInteractionUtil.inertPlacementSupport(Blocks.OAK_DOOR.defaultBlockState()));
+        assertFalse(AutoCrystalInteractionUtil.inertPlacementSupport(Blocks.OAK_TRAPDOOR.defaultBlockState()));
+        assertFalse(AutoCrystalInteractionUtil.inertPlacementSupport(Blocks.OAK_FENCE_GATE.defaultBlockState()));
+        assertFalse(AutoCrystalInteractionUtil.inertPlacementSupport(Blocks.STONE_BUTTON.defaultBlockState()));
+        assertFalse(AutoCrystalInteractionUtil.inertPlacementSupport(Blocks.LEVER.defaultBlockState()));
+        assertFalse(AutoCrystalInteractionUtil.inertPlacementSupport(Blocks.OAK_SLAB.defaultBlockState()));
+        assertFalse(AutoCrystalInteractionUtil.inertPlacementSupport(Blocks.AIR.defaultBlockState()));
+        assertFalse(AutoCrystalInteractionUtil.inertPlacementSupport(null));
     }
 
     @SuppressWarnings("unchecked")

@@ -12,7 +12,8 @@ import combatant.client.features.gui.clickgui.settings.ModuleSettings;
 
 import combatant.client.features.gui.clickgui.ClickGuiRenderer;
 import combatant.client.features.gui.clickgui.sound.GuiModuleToggle;
-import combatant.client.features.gui.clickgui.layout.screen.settings.implement.module.ModuleComponent;
+import combatant.client.features.gui.clickgui.ClickGuiSearch;
+import net.minecraft.locale.Language;
 import combatant.client.features.gui.clickgui.settings.Setting;
 import combatant.client.features.gui.clickgui.settings.SettingErrorView;
 import combatant.client.runtime.error.ErrorHandler;
@@ -30,38 +31,47 @@ import java.util.List;
 enum ModulesMenuResolver {
     ;
 
-    static List<ModuleComponent.CardEntry> buildCards(ModulesMenuCategory category) {
-        return buildCards(category, null);
-    }
+    /** Cache membership and ordering only. Enabled, bound and failure states are read live. */
+    static final class Rows {
+        private final ModulesMenuCategory category;
+        private final List<Module> results = new ArrayList<>();
+        private long registration;
+        private long assignments;
+        private Language language;
+        private String query;
+        private ModuleSubcategoryDefinition filter;
 
-    static List<ModuleComponent.CardEntry> buildCards(ModulesMenuCategory category, ModuleSubcategoryDefinition subcategory) {
-        List<ModuleComponent.CardEntry> out = new ArrayList<>();
-        if (category == null) return out;
-
-        for (Module module : ModuleManager.getModules()) {
-            if (module == null) continue;
-            if (!module.isListedInModulesTab()) continue;
-            if (!category.matches(module.getCategory())) continue;
-            ModuleSubcategoryDefinition resolvedSubcategory = ModuleSubcategoryRegistry.resolve(module);
-            if (subcategory != null
-                    && (resolvedSubcategory == null || !resolvedSubcategory.key().equals(subcategory.key()))) continue;
-            String bind = module.toggleBind() != null ? module.toggleBind().serialized() : "";
-            out.add(new ModuleComponent.CardEntry(
-                    module.name(),
-                    module.getDisplayName(),
-                    SettingErrorView.description(module),
-                    bind == null ? "" : bind,
-                    !ModuleSettings.get(module).isEmpty() || VisualPreviewRegistry.supports(module) || SettingErrorView.hasFailure(module),
-                    module.isEnabled(),
-                    !ErrorHandler.blocked(module),
-                    SettingErrorView.hasFailure(module),
-                    module.isShownInModuleList(),
-                    module.getAliases()
-            ));
+        Rows(ModulesMenuCategory category) {
+            this.category = category;
         }
 
-        out.sort(Comparator.comparing(ModuleComponent.CardEntry::title, String.CASE_INSENSITIVE_ORDER));
-        return out;
+        List<Module> resolve(ModuleSubcategoryDefinition filter) {
+            return resolve(ModuleManager.getModules(), ModuleManager.registrationRevision(), filter);
+        }
+
+        List<Module> resolve(List<Module> modules, long registration, ModuleSubcategoryDefinition filter) {
+            long assignments = ModuleSubcategoryRegistry.revision();
+            Language language = Language.getInstance();
+            String query = ClickGuiSearch.getText();
+            if (this.registration == registration && this.assignments == assignments
+                    && this.language == language && this.filter == filter && query.equals(this.query)) {
+                return results;
+            }
+
+            results.clear();
+            for (Module module : modules) {
+                if (!module.isListedInModulesTab() || !category.matches(module.getCategory())) continue;
+                if (filter != null && !filter.equals(ModuleSubcategoryRegistry.resolve(module))) continue;
+                if (ClickGuiSearch.matches(module.getDisplayName(), module.getAliases())) results.add(module);
+            }
+            results.sort(Comparator.comparing(Module::getDisplayName, String.CASE_INSENSITIVE_ORDER));
+            this.registration = registration;
+            this.assignments = assignments;
+            this.language = language;
+            this.filter = filter;
+            this.query = query;
+            return results;
+        }
     }
 
     static void toggleEntry(String id) {

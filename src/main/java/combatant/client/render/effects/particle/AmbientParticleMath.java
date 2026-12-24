@@ -7,12 +7,33 @@
 
 package combatant.client.render.effects.particle;
 
+import org.joml.Vector3f;
+
 public final class AmbientParticleMath {
     private AmbientParticleMath() {}
 
     /** Age is normalized to one fade interval; the full lifetime spans two intervals. */
     public static float spriteAlpha(double age) {
         return (float) Math.max(0, Math.min(age, 2 - age));
+    }
+
+    static SpriteGradient spriteGradient(float angle) {
+        double radians = Math.toRadians(angle);
+        double x = Math.cos(radians);
+        double y = Math.sin(radians);
+        double extent = Math.abs(x) + Math.abs(y);
+        return new SpriteGradient((float) (0.5 + 0.5 * (-x - y) / extent),
+                (float) (0.5 + 0.5 * (x - y) / extent),
+                (float) (0.5 + 0.5 * (x + y) / extent),
+                (float) (0.5 + 0.5 * (-x + y) / extent));
+    }
+
+    record SpriteGradient(float bottomLeft, float bottomRight, float topRight, float topLeft) {}
+
+    static void spriteBasis(Vector3f cameraRight, Vector3f cameraUp, float cosine, float sine,
+                            float half, Vector3f right, Vector3f up) {
+        right.set(cameraRight).mul(cosine).fma(sine, cameraUp).mul(half);
+        up.set(cameraRight).mul(-sine).fma(cosine, cameraUp).mul(half);
     }
 
     /** Age and lifetime are in seconds. */

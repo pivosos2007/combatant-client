@@ -30,6 +30,12 @@ public enum ModuleManager {
     private static final Map<Module, OwnerScope> owners = new IdentityHashMap<>();
     private static Module[] modulesSnapshot = new Module[0];
     private static volatile Module[] tickSubscribers = new Module[0];
+    /** Opt-in only. Normal module ticks and addon hooks require a live player. */
+    public interface MenuTick {
+        void onMenuTick();
+    }
+
+    private static volatile Module[] menuSubscribers = new Module[0];
     private static volatile Module[] frameSubscribers = new Module[0];
     private static List<String> softPanicEnabledModules = Collections.emptyList();
     private static boolean runtimeReleased = false;
@@ -194,13 +200,16 @@ public enum ModuleManager {
         Module[] snapshot = modules.toArray(Module[]::new);
         modulesSnapshot = snapshot;
         List<Module> tick = new ArrayList<>();
+        List<Module> menu = new ArrayList<>();
         List<Module> frame = new ArrayList<>();
         for (Module module : snapshot) {
             CallbackFlags flags = CALLBACK_FLAGS.get(module.getClass());
             boolean extensionHooks = ModuleExtensionManager.hasExtensions(module);
+            if (module instanceof MenuTick) menu.add(module);
             if (flags.tick() || extensionHooks) tick.add(module);
             if (flags.frame() || extensionHooks) frame.add(module);
         }
+        menuSubscribers = menu.toArray(Module[]::new);
         tickSubscribers = tick.toArray(Module[]::new);
         frameSubscribers = frame.toArray(Module[]::new);
     }
@@ -257,7 +266,13 @@ public enum ModuleManager {
     public static void tickAll() {
         FailureIsolation.drain();
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || !RuntimeGate.canRunModules()) return;
+        if (!RuntimeGate.canRunModules()) return;
+        if (mc.player == null) {
+            for (Module module : menuSubscribers) {
+                runModule(module, "menu tick", ((MenuTick) module)::onMenuTick);
+            }
+            return;
+        }
         for (Module m : tickSubscribers) runModule(m, "tick", () -> {
             if (ModuleExtensionManager.beforeTick(m)) {
                 m.onTick();
@@ -445,6 +460,7 @@ public enum ModuleManager {
         byType.clear();
         modulesSnapshot = new Module[0];
         tickSubscribers = new Module[0];
+        menuSubscribers = new Module[0];
         frameSubscribers = new Module[0];
         registrationRevision++;
         context.increment("module_references_released", moduleCount);

@@ -18,10 +18,14 @@ import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.config.values.*;
 import combatant.client.features.module.modules.combat.autocrystal.*;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
+import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
+import net.minecraft.network.protocol.game.ClientboundPlayerRotationPacket;
 import net.minecraft.util.Mth;
 import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponents;
@@ -70,6 +74,7 @@ import combatant.client.util.player.inventory.InventorySwap;
 import combatant.client.util.player.inventory.InventoryActionKind;
 import combatant.client.util.player.inventory.PacketWindow;
 import combatant.client.util.player.simulation.PlayerSimulationCache;
+import combatant.client.util.screen.ClientScreen;
 import combatant.client.util.target.TargetManager;
 import combatant.client.util.target.TargetingUtil;
 import java.util.ArrayList;
@@ -93,6 +98,7 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
     private static final double INTERACT_MARKER_RADIUS = 0.05;
     private static final long DAMAGE_RESET_MS = 1000L;
     private static final int BASE_HOTBAR_RESET_TICKS = 2;
+    private static final int CORRECTION_PAUSE_TICKS = 10;
     private static final float BASE_INITIATIVE_MIN_DAMAGE = 1.5f;
     private static final double TEXT_Y_OFFSET = 0.10;
     private static final double TEXT_WORLD_SCALE = 0.025;
@@ -225,6 +231,8 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
     /** Client ticks seen so far; every packet between two movement packets belongs to one tick. */
     private int interval;
     private int lastActionInterval = -1;
+    /** Tick until which plans stay suspended after a server position or rotation correction. */
+    private int correctionPauseUntilTick = Integer.MIN_VALUE;
     /** Observed entity identities, not reusable numeric entity IDs; drained on the client thread. */
     private final List<EndCrystal> spawnedCrystals = new ArrayList<>();
     private boolean crystalsRemoved;
@@ -307,6 +315,7 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
         crystalsRemoved = false;
         crystalTracker.clear();
         lastActionInterval = -1;
+        correctionPauseUntilTick = Integer.MIN_VALUE;
         RotationManager.INSTANCE.clear(this);
         InventorySwap.INSTANCE.releaseHotbar(this);
         TargetManager.clear(this);
@@ -415,6 +424,7 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
         resetVisualState();
         baseActive = keepBase;
         lastActionInterval = -1;
+        correctionPauseUntilTick = Integer.MIN_VALUE;
         RotationManager.INSTANCE.clear(this);
         TargetManager.clear(this);
         InventorySwap.INSTANCE.releaseHotbar(this);
@@ -434,6 +444,59 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
                 action.run();
             }
         });
+    }
+
+    /**
+     * A position or rotation correction replaces the server's view without any client packet.
+     * Deferred aims, leases and instant-action batches computed from the old view are dropped
+     * and the module stays quiet for a short window while the correction settles.
+     */
+    @EventHandler
+    private void onServerCorrection(PacketEvent.Receive event) {
+        if (event == null || event.getPacket() == null || !isEnabled() || mc == null || mc.player == null) return;
+        if (!(event.getPacket() instanceof ClientboundPlayerPositionPacket)
+                && !(event.getPacket() instanceof ClientboundPlayerRotationPacket)) return;
+        LocalPlayer player = mc.player;
+        if (combatPlayer != null && combatPlayer != player) return;
+        if (combatLevel != null && combatLevel != mc.level) return;
+        correctionPauseUntilTick = correctionPauseUntil(player.tickCount, CORRECTION_PAUSE_TICKS);
+        ++actionRevision;
+        RotationManager.INSTANCE.clear(this);
+        InventorySwap.INSTANCE.releaseHotbar(this);
+        spawnedCrystals.clear();
+        crystalsRemoved = false;
+        bestCandidate = null;
+        bestCrystal = null;
+        secondaryCrystal = null;
+        bestBaseCandidate = null;
+    }
+
+    static int correctionPauseUntil(int playerTick, int pauseTicks) {
+        return playerTick + Math.max(0, pauseTicks);
+    }
+
+    static boolean correctionPauseActive(int playerTick, int pauseUntilTick) {
+        return pauseUntilTick != Integer.MIN_VALUE && playerTick < pauseUntilTick;
+    }
+
+    /** An open container screen, foreign menu or carried stack makes an action a Grim multi-action. */
+    static boolean containerBusy(boolean containerScreenOpen, boolean foreignMenu, boolean cursorCarrying) {
+        return containerScreenOpen || foreignMenu || cursorCarrying;
+    }
+
+    private boolean pausedAfterCorrection() {
+        return combatPlayer != null && correctionPauseActive(combatPlayer.tickCount, correctionPauseUntilTick);
+    }
+
+    private boolean pausedByScreen() {
+        LocalPlayer player = combatPlayer != null ? combatPlayer : mc != null ? mc.player : null;
+        if (player == null) return false;
+        Screen screen = ClientScreen.current(mc);
+        boolean containerScreen = screen instanceof AbstractContainerScreen<?>;
+        boolean foreignMenu = player.containerMenu != null && player.inventoryMenu != null
+                && player.containerMenu != player.inventoryMenu;
+        boolean cursorCarrying = player.containerMenu != null && !player.containerMenu.getCarried().isEmpty();
+        return containerBusy(containerScreen, foreignMenu, cursorCarrying);
     }
 
     @EventHandler
@@ -1134,6 +1197,7 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
         // A deferred lease must survive until the next legal slot window.
         if (slot >= 0 && !swap.leaseHotbar(this, slot, resetTicks)) return false;
         if (hasCombatContext() && revision == actionRevision && hasLiveTarget() && !acted()
+                && !pausedWhileBusy() && !belowPauseHealth() && placeEnabled.get()
                 && actionAllowed(InventoryActionKind.BLOCK_INTERACT) && swap.attackSlotReady()
                 && (slot < 0 || swap.isHotbarLeasedBy(this) && swap.effectiveSelectedSlot() == slot)
                 && combatPlayer.getItemInHand(hand.hand()).is(item)) return true;
@@ -1342,8 +1406,9 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
         return AutoCrystalInteractionUtil.findObsidianHand(player);
     }
 
-    /** Mining or eating can be set to take priority over the crystal loop, matching AutoAnchor and AutoBed. */
+    /** Mining, eating, an open container screen or a fresh server correction pauses the crystal loop. */
     private boolean pausedWhileBusy() {
+        if (pausedAfterCorrection() || pausedByScreen()) return true;
         if (pauseMining.get() && mc.gameMode.isDestroying()) return true;
         return usingItem();
     }

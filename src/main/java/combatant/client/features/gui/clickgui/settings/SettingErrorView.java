@@ -49,7 +49,7 @@ public final class SettingErrorView {
     }
 
     public static Failure failure(Module module) {
-        if (module == null) return null;
+        if (module == null || !ErrorHandler.hasActiveFailures()) return null;
         Failure direct = ErrorHandler.failure(module);
         if (direct != null) return direct;
         Failure model = FailureIsolation.modelSettingFailure(module);

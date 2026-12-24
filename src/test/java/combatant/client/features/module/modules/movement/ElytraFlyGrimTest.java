@@ -53,7 +53,6 @@ import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.concurrent.ThreadLocalRandom;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -190,6 +189,7 @@ final class ElytraFlyGrimTest {
             reset.invoke(PacketWindow.INSTANCE);
             onGameTick.invoke(PacketWindow.INSTANCE, new GameTickEvent());
             assertTrue(PacketWindow.INSTANCE.slotChangeAllowed());
+            assertTrue(ElytraFly.fireworkWindowOpen(ElytraFly.Mode.GRIM));
 
             // Simulate aiStep() sending START_SPRINTING before EventSync.
             onPacketSend.invoke(PacketWindow.INSTANCE, new PacketEvent.Send(
@@ -197,10 +197,14 @@ final class ElytraFlyGrimTest {
             assertFalse(PacketWindow.INSTANCE.slotChangeAllowed(),
                     "State command in tick window must block same-tick slot change (PacketOrderE)");
 
+            assertFalse(ElytraFly.fireworkWindowOpen(ElytraFly.Mode.GRIM));
+            assertTrue(ElytraFly.fireworkWindowOpen(ElytraFly.Mode.CONTROL));
+
             // Movement packet closes the window, and next GameTickEvent opens a clean pre-action window.
             onPacketSend.invoke(PacketWindow.INSTANCE, new PacketEvent.Send(
                     new ServerboundMovePlayerPacket.StatusOnly(false, false)));
             assertFalse(PacketWindow.INSTANCE.slotChangeAllowed());
+            assertFalse(ElytraFly.fireworkWindowOpen(ElytraFly.Mode.GRIM));
             onGameTick.invoke(PacketWindow.INSTANCE, new GameTickEvent());
             assertFalse(PacketWindow.INSTANCE.isPostMovement());
         } finally {
@@ -404,7 +408,7 @@ final class ElytraFlyGrimTest {
                     if (glideState.phase == ElytraFly.GrimGlidePhase.CLIMB) sawClimb[0] = true;
 
                     currentRot = ElytraFly.stepSilentRotation(
-                            currentRot, 0.0f, desiredPitch, 14.0f, ThreadLocalRandom.current());
+                            currentRot, 0.0f, desiredPitch, 12.0f);
                     manager.setRotationTarget(
                             new RotationTarget(currentRot, null, List.of(),
                                     2, 0.5f, false, MovementCorrection.SILENT, null),
@@ -421,7 +425,20 @@ final class ElytraFlyGrimTest {
                     float packetYaw = manager.resolvePacketYaw(syncEvent.getYaw());
                     float packetPitch = manager.resolvePacketPitch();
 
-                    vel = ElytraFlightPhysics.glide(vel, new Rotation(packetYaw, packetPitch, true), 0.08);
+                    // SimulationCheck has no expected position for raw glide packets.
+                    // Independently solve straight flight along +Z from the actual packet pitch.
+                    assertEquals(0.0f, packetYaw, 1.0E-4f);
+                    assertTrue(Math.abs(packetPitch) <= 90.0f);
+                    float radians = packetPitch * net.minecraft.util.Mth.DEG_TO_RAD;
+                    double lift = Math.pow(Math.cos(radians), 2);
+                    double fall = vel.y - 0.08 + 0.06 * lift;
+                    double diveGain = Math.max(0.0, -fall) * 0.1 * lift;
+                    double pull = Math.max(0.0, -net.minecraft.util.Mth.sin(radians)) * 0.04 * vel.z;
+                    Vec3 expected = new Vec3(0.0, (fall + diveGain + 3.2 * pull) * 0.98f,
+                            (vel.z + 0.9 * (diveGain - pull)) * 0.99f);
+                    currentRot = new Rotation(packetYaw, packetPitch, true);
+                    vel = ElytraFlightPhysics.glide(vel, currentRot, 0.08);
+                    assertEquals(0.0, expected.distanceTo(vel), 1.0E-5, "Glide offset at tick " + tick);
                     pos = pos.add(vel);
                     totalHorizontalDist[0] += vel.horizontalDistance();
 
@@ -457,6 +474,9 @@ final class ElytraFlyGrimTest {
         ElytraFly.GrimGlideState glideState = new ElytraFly.GrimGlideState();
         Rotation currentRot = new Rotation(0.0f, 0.0f, true);
 
+        Vec3 sprintPos = pos;
+        Vec3 sprintVel = Vec3.ZERO;
+        boolean sprintGround = true;
         double peakHorizontalSpeed = 0.0;
         double peakGlideGain = 0.0;
         double glideStartSpeed = 0.0;
@@ -467,6 +487,13 @@ final class ElytraFlyGrimTest {
             MovementInputEvent input = new MovementInputEvent(
                     new Input(true, false, false, false, false, false, false));
 
+            var baseline = VanillaPhysicsStepper.predictNext(sprintPos, sprintVel, sprintGround, groundY,
+                    VanillaPhysicsStepper.DEFAULT_SLIPPERINESS, 0, 0.0, 1.0f, 0.0f,
+                    sprintGround, false, true, 0.0f);
+            sprintPos = baseline.position();
+            sprintVel = baseline.velocity();
+            sprintGround = baseline.onGround();
+
             if (fallFlying && onGround) {
                 fallFlying = false;
                 recast = null;
@@ -476,7 +503,12 @@ final class ElytraFlyGrimTest {
                 if (recast == null) {
                     recast = new ElytraRecastUtil.JumpSequence(ElytraRecastUtil.Mode.GRIM, false, false, 0);
                 }
-                if (recast.apply(input, tick) && input.isJump()) {
+                recast.apply(input, tick);
+                boolean recastJump = input.isJump();
+                ElytraFly.applyGrimBounceInput(input, false, false, vel.y, false);
+                assertEquals(recastJump, input.isJump());
+                assertTrue(input.isSprint());
+                if (input.isJump()) {
                     fallFlying = true;
                     glideStarts++;
                     glideStartSpeed = vel.horizontalDistance();
@@ -506,7 +538,7 @@ final class ElytraFlyGrimTest {
                         40.0f
                 );
                 currentRot = ElytraFly.stepSilentRotation(
-                        currentRot, 0.0f, desiredPitch, 14.0f, ThreadLocalRandom.current());
+                        currentRot, 0.0f, desiredPitch, 12.0f);
                 vel = ElytraFlightPhysics.glide(vel, currentRot, 0.08);
                 peakGlideGain = Math.max(peakGlideGain, vel.horizontalDistance() - glideStartSpeed);
                 pos = pos.add(vel);
@@ -541,6 +573,7 @@ final class ElytraFlyGrimTest {
         assertTrue(groundBounces >= 2, "Grim bounce should trigger multiple ground jumps, got=" + groundBounces);
         assertTrue(glideStarts >= 2, "Grim bounce should recast fall-flying after apex, got=" + glideStarts);
         assertTrue(peakGlideGain > 0.0, "Gliding must add horizontal speed between jumps");
+        assertTrue(pos.z > sprintPos.z * 1.05, "Bounce distance=" + pos.z + ", sprint-jump=" + sprintPos.z);
         assertTrue(peakHorizontalSpeed > 0.65,
                 "Grim bounce should accelerate above normal sprint-jump (~0.48 b/t), peak=" + peakHorizontalSpeed);
     }
@@ -584,6 +617,24 @@ final class ElytraFlyGrimTest {
         } finally {
             module.setEnabled(false);
             detachModule(module);
+        }
+    }
+
+    @Test
+    void grimRejectsInvalidLaunchAndConflictingBounceInputs() {
+        assertFalse(ElytraFly.canLaunchWithRotation(false, null, null, false));
+        assertFalse(ElytraFly.canLaunchWithRotation(false, null, new EventSync(0, 91), false));
+        assertFalse(ElytraFly.canLaunchWithRotation(false, null, new EventSync(Float.NaN, 0), false));
+        EventSync cancelled = new EventSync(0, 0);
+        cancelled.cancel();
+        assertFalse(ElytraFly.canLaunchWithRotation(false, null, cancelled, false));
+        ElytraFly.applyGrimBounceInput(null, false, true, 0, false);
+        for (Input keys : List.of(new Input(true, true, false, false, false, false, false),
+                new Input(true, false, false, false, false, true, false))) {
+            MovementInputEvent input = new MovementInputEvent(keys);
+            ElytraFly.applyGrimBounceInput(input, false, true, 0, false);
+            assertFalse(input.isJump());
+            assertFalse(input.isSprint());
         }
     }
 

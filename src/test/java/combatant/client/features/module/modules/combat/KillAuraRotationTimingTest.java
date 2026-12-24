@@ -23,6 +23,7 @@ import combatant.client.util.aiming.RotationManager;
 import combatant.client.util.aiming.RotationTarget;
 import combatant.client.util.aiming.data.Rotation;
 import combatant.client.util.aiming.features.MovementCorrection;
+import combatant.client.util.combat.CombatStrikeController;
 import net.minecraft.SharedConstants;
 import net.minecraft.network.protocol.game.ServerboundClientTickEndPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
@@ -161,6 +162,45 @@ class KillAuraRotationTimingTest {
             criticals.setEnabled(false);
             detachModule(aura);
             detachModule(criticals);
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void grimModeEnforcesReachMultiActionsPacketWindowAndLegitSprintReset() {
+        KillAura aura = new KillAura();
+        try {
+            BooleanValue grimMode = findConfigValue(aura, "killauraGrimMode", BooleanValue.class);
+            assertFalse(grimMode.get());
+            assertFalse(aura.isGrimMode());
+
+            grimMode.set(true);
+            assertTrue(aura.isGrimMode());
+
+            // Grim reach clamp strictly enforces <= 3.0 and rejects non-finite/negative reach
+            assertEquals(3.0, KillAura.clampGrimReach(4.5), 1.0e-6);
+            assertEquals(2.8, KillAura.clampGrimReach(2.8), 1.0e-6);
+            assertEquals(0.0, KillAura.clampGrimReach(-1.0), 1.0e-6);
+            assertEquals(0.0, KillAura.clampGrimReach(Double.NaN), 1.0e-6);
+
+            // Grim packet window & MultiActions gate rejects usingItem, mining, open container, post-move, or blocked actions
+            assertTrue(KillAura.canAttackInGrimWindow(false, false, false, false, true, true));
+            assertFalse(KillAura.canAttackInGrimWindow(true, false, false, false, true, true));
+            assertFalse(KillAura.canAttackInGrimWindow(false, true, false, false, true, true));
+            assertFalse(KillAura.canAttackInGrimWindow(false, false, true, false, true, true));
+            assertFalse(KillAura.canAttackInGrimWindow(false, false, false, true, true, true));
+            assertFalse(KillAura.canAttackInGrimWindow(false, false, false, false, false, true));
+            assertFalse(KillAura.canAttackInGrimWindow(false, false, false, false, true, false));
+
+            // Grim sprint reset downgrades PACKET toggle to LEGIT while preserving LEGIT/DEFAULT/NONE
+            assertEquals(CombatStrikeController.SprintResetMode.LEGIT,
+                    KillAura.resolveGrimSprintResetMode(CombatStrikeController.SprintResetMode.PACKET));
+            assertEquals(CombatStrikeController.SprintResetMode.LEGIT,
+                    KillAura.resolveGrimSprintResetMode(CombatStrikeController.SprintResetMode.LEGIT));
+            assertEquals(CombatStrikeController.SprintResetMode.NONE,
+                    KillAura.resolveGrimSprintResetMode(CombatStrikeController.SprintResetMode.NONE));
+        } finally {
+            detachModule(aura);
         }
     }
 

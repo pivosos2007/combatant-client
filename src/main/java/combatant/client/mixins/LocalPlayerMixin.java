@@ -117,8 +117,6 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
     @Unique
     private boolean combatant$postUpdateLock = false;
     @Unique
-    private Input lastInput;
-    @Unique
     private boolean pendingSpoof = false;
 
     @Unique
@@ -312,7 +310,8 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
         if (fc != null && fc.freezePlayer()) {
             // Let vanilla apply the empty input to clear last tick's movement
             // and jump state without cancelling gravity or server velocity.
-            lastInput = null;
+            NoStun ns = Modules.get(NoStun.class);
+            if (ns != null) ns.clearHurtInput();
             this.input.keyPresses = Freecam.sanitizeCameraInput();
             ((InputAccessor) this.input).setMovementVector(Vec2.ZERO);
             return;
@@ -320,19 +319,11 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
 
         LocalPlayer self = (LocalPlayer) (Object) this;
         NoStun ns = Modules.get(NoStun.class);
-        if (ns != null && ns.isEnabled() && ns.isFunctionEnabled(NoStun.fnNoHurtStun())) {
-            if (ClientScreen.current() != null) {
-                lastInput = null;
-            } else if (self.hurtTime == 0) {
-                lastInput = this.input.keyPresses;
-            } else if (lastInput != null) {
-                Input restored = NoStun.sanitizeHurtStunInput(lastInput, self.isUsingItem());
-                if (restored != null) {
-                    combatant$applyPlayerInput(restored);
-                }
+        if (ns != null) {
+            Input restored = ns.hurtStunInput(self, this.input.keyPresses);
+            if (restored != null && !combatant$sameInput(restored, this.input.keyPresses)) {
+                combatant$applyPlayerInput(restored);
             }
-        } else {
-            lastInput = null;
         }
 
         Input original = this.input.keyPresses;

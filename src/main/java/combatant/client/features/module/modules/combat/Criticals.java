@@ -52,6 +52,7 @@ import combatant.client.util.target.TargetManager;
 import combatant.client.util.aiming.RotationManager;
 import combatant.client.util.aiming.RotationUtil;
 import combatant.client.util.aiming.data.Rotation;
+import combatant.client.util.player.inventory.PacketWindow;
 import net.minecraft.util.Mth;
 
 import java.util.LinkedHashMap;
@@ -66,6 +67,7 @@ public final class Criticals extends Module {
 
     private static final float VANILLA_JUMP_MOTION = 0.42f;
     private static final double GRIM_MICRO_FALL_OFFSET = -1.0E-6;
+    private static final double GRIM_APEX_MAX_ABS_DELTA_Y = 0.08;
     private static final int JUMP_CRIT_LEAD_TICKS = 4;
     private static final int VULCAN_297_JUMP_RECOVERY_TICKS = 8;
     private static final int VULCAN_297_LANDING_RECOVERY_TICKS = 2;
@@ -131,6 +133,7 @@ public final class Criticals extends Module {
     private int catleanWaitTargetId = Integer.MIN_VALUE;
     private int catleanLastWaitTick = Integer.MIN_VALUE;
     private boolean catleanLastWaitReleased;
+    private int lastGrimMicroFallTick = Integer.MIN_VALUE;
 
     @Override
     public void onEnable() {
@@ -140,6 +143,7 @@ public final class Criticals extends Module {
         resetVulcan297State();
         resetCatleanWaitState();
         resetPreparedAttack();
+        lastGrimMicroFallTick = Integer.MIN_VALUE;
         TimerController.clear(Criticals.class);
     }
 
@@ -151,6 +155,7 @@ public final class Criticals extends Module {
         resetVulcan297State();
         resetCatleanWaitState();
         resetPreparedAttack();
+        lastGrimMicroFallTick = Integer.MIN_VALUE;
         TimerController.clear(Criticals.class);
     }
 
@@ -463,7 +468,7 @@ public final class Criticals extends Module {
                 && getSelectionMode() != SelectionMode.IGNORE
                 && canAttemptCriticalAttack(target);
         if (stoppedAttackSprint) {
-            AttackUtil.sendStopSprinting(mc, player);
+            AttackUtil.sendStopSprintingIfNeeded(mc, player);
         }
 
         boolean ignoreSprintInAttack = stoppedAttackSprint
@@ -948,10 +953,22 @@ public final class Criticals extends Module {
         );
     }
 
+    boolean canSendGrimMicroFallNow(boolean postMovement, int tickCount, double deltaY) {
+        return !postMovement
+                && tickCount != lastGrimMicroFallTick
+                && Double.isFinite(deltaY)
+                && deltaY <= 0.0
+                && Math.abs(deltaY) <= GRIM_APEX_MAX_ABS_DELTA_Y;
+    }
+
     private boolean sendGrimAirborneMicroFall(Minecraft mc, LocalPlayer player) {
         if (mc == null || mc.getConnection() == null || !canPerformGrimAirbornePacket(player)) {
             return false;
         }
+        if (!canSendGrimMicroFallNow(PacketWindow.INSTANCE.isPostMovement(), player.tickCount, player.getDeltaMovement().y)) {
+            return false;
+        }
+        lastGrimMicroFallTick = player.tickCount;
         sendCriticalPacket(player, GRIM_MICRO_FALL_OFFSET, false, PacketType.FULL);
         return true;
     }

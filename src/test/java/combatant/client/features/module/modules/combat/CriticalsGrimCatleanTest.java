@@ -236,6 +236,21 @@ final class CriticalsGrimCatleanTest {
         }
     }
 
+    @Test
+    void grimMicroFallGuardsRejectPostMovementDeepFallAndSameTickDuplicates() {
+        Criticals module = new Criticals();
+        try {
+            assertTrue(module.canSendGrimMicroFallNow(false, 20, 0.0));
+            assertTrue(module.canSendGrimMicroFallNow(false, 20, -0.0784));
+            assertFalse(module.canSendGrimMicroFallNow(true, 20, -0.02));
+            assertFalse(module.canSendGrimMicroFallNow(false, 20, 0.05));
+            assertFalse(module.canSendGrimMicroFallNow(false, 20, -0.25));
+            assertFalse(module.canSendGrimMicroFallNow(false, 20, Double.NaN));
+        } finally {
+            detachModule(module);
+        }
+    }
+
     @SuppressWarnings("unchecked")
     private static <T extends ConfigValue<?>> T findConfigValue(Criticals module, String name, Class<T> type) {
         for (ConfigValue<?> value : module.getConfigValues()) {

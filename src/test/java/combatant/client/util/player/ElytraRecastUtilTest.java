@@ -92,6 +92,23 @@ final class ElytraRecastUtilTest {
     }
 
     @Test
+    void grimRequiresFiniteDescentAndOneReleaseTickBeforePress() {
+        for (double y : new double[]{0.0, 0.1, Double.NaN, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY}) {
+            assertFalse(ElytraRecastUtil.isDescending(y));
+        }
+        assertTrue(ElytraRecastUtil.isDescending(-0.01));
+        var sequence = new ElytraRecastUtil.JumpSequence(ElytraRecastUtil.Mode.GRIM, true, false, 0);
+        assertFalse(sequence.apply(null, 9));
+        for (int tick : new int[]{10, 10, 11, 11, 12, 13}) {
+            var input = new MovementInputEvent(IDLE);
+            assertEquals(tick <= 11, sequence.apply(input, tick));
+            assertEquals(tick == 11, input.isJump());
+            assertFalse(sequence.finished(tick));
+        }
+        assertTrue(sequence.finished(14));
+    }
+
+    @Test
     void normalCanPressImmediatelyButGrimWaitsForARelease() {
         var normal = new ElytraRecastUtil.JumpSequence(ElytraRecastUtil.Mode.NORMAL, false, false, 0);
         var grim = new ElytraRecastUtil.JumpSequence(ElytraRecastUtil.Mode.GRIM, false, false, 0);

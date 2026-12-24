@@ -39,6 +39,18 @@ class CommandDiscoveryTest {
     }
 
     @Test
+    void loadoutsAreLocalAndDiscoverableByEitherName() {
+        ClientCommand command = CommandManager.find("loadout");
+        assertNotNull(command);
+        assertSame(command, CommandManager.find("hotbar"));
+        String usage = CommandManager.usage(command);
+        for (String action : List.of("save", "show", "apply", "cancel")) {
+            assertTrue(usage.contains(action), usage);
+        }
+        assertTrue(CommandManager.handle("@loadout apply 4"));
+    }
+
+    @Test
     void commandsRequireCommandInfoMetadata() {
         ClientCommand legacy = new LegacyCommand();
 

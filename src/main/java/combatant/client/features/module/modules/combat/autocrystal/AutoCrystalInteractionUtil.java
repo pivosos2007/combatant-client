@@ -16,16 +16,29 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySelector;
 import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
-import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.ButtonBlock;
+import net.minecraft.world.level.block.CakeBlock;
+import net.minecraft.world.level.block.CandleCakeBlock;
+import net.minecraft.world.level.block.DiodeBlock;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.DragonEggBlock;
+import net.minecraft.world.level.block.FenceGateBlock;
+import net.minecraft.world.level.block.LeverBlock;
+import net.minecraft.world.level.block.TrapDoorBlock;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.List;
+import java.util.function.IntPredicate;
 
 public final class AutoCrystalInteractionUtil {
     private static final Direction[] FACES = {Direction.UP, Direction.NORTH, Direction.SOUTH,
@@ -233,6 +246,39 @@ public final class AutoCrystalInteractionUtil {
                 && level.getWorldBorder().isWithinBounds(pos);
     }
 
+    /**
+     * Whether right-clicking this support with obsidian places the block instead of opening a
+     * menu or toggling the block. Interactive and block-entity supports make a base attempt
+     * consume the click without placing, leaving the module convinced it placed obsidian.
+     */
+    static boolean inertPlacementSupport(BlockState state) {
+        if (state == null || state.isAir() || state.canBeReplaced() || state.hasBlockEntity()) return false;
+        if (state.is(Blocks.RESPAWN_ANCHOR)
+                || state.is(Blocks.CRAFTING_TABLE)
+                || state.is(Blocks.NOTE_BLOCK)
+                || state.is(Blocks.CARTOGRAPHY_TABLE)
+                || state.is(Blocks.SMITHING_TABLE)
+                || state.is(Blocks.LOOM)
+                || state.is(Blocks.STONECUTTER)
+                || state.is(Blocks.GRINDSTONE)
+                || state.is(Blocks.ENCHANTING_TABLE)
+                || state.is(Blocks.ANVIL)
+                || state.is(Blocks.CHIPPED_ANVIL)
+                || state.is(Blocks.DAMAGED_ANVIL)
+                || state.is(Blocks.TNT)
+                || state.is(Blocks.DRAGON_EGG)) {
+            return false;
+        }
+        if (state.getBlock() instanceof DoorBlock || state.getBlock() instanceof TrapDoorBlock
+                || state.getBlock() instanceof FenceGateBlock || state.getBlock() instanceof ButtonBlock
+                || state.getBlock() instanceof LeverBlock || state.getBlock() instanceof DiodeBlock
+                || state.getBlock() instanceof CakeBlock || state.getBlock() instanceof CandleCakeBlock
+                || state.getBlock() instanceof DragonEggBlock) {
+            return false;
+        }
+        return state.isCollisionShapeFullBlock(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
+    }
+
     private static BlockHitResult trace(LocalPlayer player, Vec3 eye, Vec3 end) {
         return player.level().clip(new ClipContext(eye, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
     }
@@ -328,7 +374,7 @@ public final class AutoCrystalInteractionUtil {
                 BlockPos support = pos.relative(direction);
                 if (!usableCell(level, support)) continue;
                 var state = level.getBlockState(support);
-                if (state.isAir() || state.canBeReplaced() || state.getCollisionShape(level, support).isEmpty()) continue;
+                if (!inertPlacementSupport(state)) continue;
                 BlockHitResult hit = faceHit(player, support, direction.getOpposite(), placeRange);
                 if (hit != null) return hit;
             }
@@ -339,7 +385,7 @@ public final class AutoCrystalInteractionUtil {
             BlockPos support = pos.relative(direction);
             if (!usableCell(level, support)) continue;
             var state = level.getBlockState(support);
-            if (state.isAir() || state.canBeReplaced() || state.getCollisionShape(level, support).isEmpty()) continue;
+            if (!inertPlacementSupport(state)) continue;
             BlockHitResult hit = nonStrictUnobstructedFaceHit(player, support, direction.getOpposite(), placeRange);
             if (hit != null) return hit;
         }
@@ -352,7 +398,7 @@ public final class AutoCrystalInteractionUtil {
             BlockPos support = pos.relative(direction);
             if (!usableCell(level, support)) continue;
             var state = level.getBlockState(support);
-            if (state.isAir() || state.canBeReplaced() || state.getCollisionShape(level, support).isEmpty()) continue;
+            if (!inertPlacementSupport(state)) continue;
             Direction face = direction.getOpposite();
             Vec3 center = faceCenter(support, face);
             if (eyes.distanceToSqr(center) <= maxWallRangeSq) {
@@ -424,40 +470,25 @@ public final class AutoCrystalInteractionUtil {
     }
 
     public static AutoCrystalHand findCrystalHand(LocalPlayer player) {
-        if (player == null) {
-            return null;
-        }
-
-        if (player.getOffhandItem().is(Items.END_CRYSTAL)) {
-            return new AutoCrystalHand(InteractionHand.OFF_HAND, -1);
-        }
-
-        for (int slot = 0; slot < 9; slot++) {
-            ItemStack stack = player.getInventory().getItem(slot);
-            if (stack.is(Items.END_CRYSTAL)) {
-                return new AutoCrystalHand(InteractionHand.MAIN_HAND, slot);
-            }
-        }
-
-        return null;
+        return player == null ? null : findHand(player, Items.END_CRYSTAL);
     }
 
     public static AutoCrystalHand findObsidianHand(LocalPlayer player) {
-        if (player == null) {
-            return null;
-        }
+        return player == null ? null : findHand(player, Items.OBSIDIAN);
+    }
 
-        if (player.getOffhandItem().is(Items.OBSIDIAN)) {
-            return new AutoCrystalHand(InteractionHand.OFF_HAND, -1);
-        }
+    private static AutoCrystalHand findHand(LocalPlayer player, Item item) {
+        if (player.getOffhandItem().is(item)) return new AutoCrystalHand(InteractionHand.OFF_HAND, -1);
+        var inventory = player.getInventory();
+        int slot = matchingSlot(inventory.getSelectedSlot(), i -> inventory.getItem(i).is(item));
+        return slot < 0 ? null : new AutoCrystalHand(InteractionHand.MAIN_HAND, slot);
+    }
 
+    static int matchingSlot(int selected, IntPredicate matches) {
+        if (selected >= 0 && selected < 9 && matches.test(selected)) return selected;
         for (int slot = 0; slot < 9; slot++) {
-            ItemStack stack = player.getInventory().getItem(slot);
-            if (stack.is(Items.OBSIDIAN)) {
-                return new AutoCrystalHand(InteractionHand.MAIN_HAND, slot);
-            }
+            if (slot != selected && matches.test(slot)) return slot;
         }
-
-        return null;
+        return -1;
     }
 }

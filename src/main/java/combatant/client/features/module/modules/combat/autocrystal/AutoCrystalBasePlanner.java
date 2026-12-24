@@ -8,6 +8,7 @@
 package combatant.client.features.module.modules.combat.autocrystal;
 
 import combatant.client.util.combat.ExplosionDamageCandidate;
+import combatant.client.util.combat.ExplosionDamageRules;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.BlockHitResult;
@@ -77,7 +78,7 @@ public final class AutoCrystalBasePlanner {
             }
         }
 
-        return AutoCrystalSelectionUtil.rank(candidates, data -> true, 0f);
+        return AutoCrystalSelectionUtil.rank(candidates, data -> true, 0f, ExplosionDamageRules.health(target));
     }
 
     public int lastScanned() {

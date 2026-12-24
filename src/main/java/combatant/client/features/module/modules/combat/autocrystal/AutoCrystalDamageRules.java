@@ -15,7 +15,10 @@ public enum AutoCrystalDamageRules {
     ;
 
     public static boolean shouldOverrideMinDamage(LivingEntity target, float damage, float faceplaceHealth) {
-        float health = ExplosionDamageRules.health(target);
+        return shouldOverrideMinDamage(ExplosionDamageRules.health(target), damage, faceplaceHealth);
+    }
+
+    static boolean shouldOverrideMinDamage(float health, float damage, float faceplaceHealth) {
         return Float.isFinite(health) && health > 0 && Float.isFinite(damage) && damage > 0
                 && Float.isFinite(faceplaceHealth) && (damage >= health || health <= faceplaceHealth);
     }

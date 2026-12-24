@@ -14,6 +14,7 @@ import combatant.client.runtime.ClientRuntimeTestSupport;
 import combatant.client.util.aiming.features.MovementCorrection;
 import combatant.client.util.block.interaction.BlockInteractionPipeline;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.player.Input;
 import net.minecraft.world.phys.AABB;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -24,6 +25,7 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 final class NoStunWebTest {
 
@@ -41,6 +43,23 @@ final class NoStunWebTest {
         assertEquals(1.0F, NoStun.itemUseMultiplier(1.0F, 0.75F));
         assertEquals(1.2F, NoStun.itemUseMultiplier(1.2F, 1.0F));
         assertEquals(0.6F, NoStun.itemUseMultiplier(0.6F, Float.NaN));
+    }
+
+    @Test
+    void hurtStunSnapshotDoesNotReviveReleasedKeys() {
+        Input previous = new Input(true, false, true, false, true, true, true);
+        Input held = new Input(false, false, true, false, false, false, false);
+
+        assertEquals(held, NoStun.sanitizeHurtStunInput(previous, held, false));
+    }
+
+    @Test
+    void hurtStunSnapshotUsesCurrentJumpAndSneak() {
+        Input previous = new Input(true, false, false, false, false, false, true);
+        Input held = new Input(true, false, false, true, true, true, true);
+
+        assertEquals(new Input(true, false, false, false, true, true, false),
+                NoStun.sanitizeHurtStunInput(previous, held, true));
     }
 
     @Test
@@ -89,6 +108,49 @@ final class NoStunWebTest {
         assertFalse(NoStun.shouldBlockWebJump(true, NoStun.Mode.VULCAN_297, false, true, true));
         assertFalse(NoStun.shouldBlockWebJump(true, NoStun.Mode.VULCAN_297, true, false, true));
         assertFalse(NoStun.shouldBlockWebJump(true, NoStun.Mode.VULCAN_297, true, true, false));
+    }
+
+    @Test
+    void grimWebRespectsManualMiningAndForeignLeases() {
+        assertTrue(NoStun.grimWebOwnershipAllowed(false, false, false, false));
+        assertTrue(NoStun.grimWebOwnershipAllowed(true, true, false, false));
+        assertFalse(NoStun.grimWebOwnershipAllowed(true, false, false, false));
+        assertFalse(NoStun.grimWebOwnershipAllowed(false, false, true, false));
+        assertFalse(NoStun.grimWebOwnershipAllowed(true, true, false, true));
+    }
+
+    @Test
+    void grimWebAndHurtStateResetOnWorldChangeAndDisable() throws Exception {
+        ClientRuntimeTestSupport.resetToBootingWithNoOpServices();
+        ClientRuntime.markActive("NoStunWebTest");
+        NoStun module = new NoStun();
+        try {
+            var input = NoStun.class.getDeclaredField("lastHurtInput");
+            var change = NoStun.class.getDeclaredMethod("onWorldChange", WorldChangeEvent.class);
+            input.setAccessible(true);
+            change.setAccessible(true);
+            Input held = new Input(true, false, false, false, false, false, true);
+            input.set(module, held);
+            assertNull(module.hurtStunInput(null, held));
+            assertNull(input.get(module));
+            assertTrue(module.claimGrimWebTick(41));
+            assertFalse(module.claimGrimWebTick(41));
+            assertTrue(module.claimGrimWebTick(42));
+            for (WorldChangeEvent.Reason reason : WorldChangeEvent.Reason.values()) {
+                assertFalse(module.claimGrimWebTick(42));
+                input.set(module, held);
+                change.invoke(module, new WorldChangeEvent(reason, null));
+                assertTrue(module.claimGrimWebTick(42));
+                assertNull(input.get(module));
+            }
+            assertTrue(module.claimGrimWebTick(43));
+            input.set(module, held);
+            module.onDisable();
+            assertTrue(module.claimGrimWebTick(43));
+            assertNull(input.get(module));
+        } finally {
+            module.toggleBind().detach();
+        }
     }
 
     @Test
