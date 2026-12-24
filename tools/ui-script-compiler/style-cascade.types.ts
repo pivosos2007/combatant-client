@@ -6,6 +6,7 @@
  */
 import { ui } from '../../src/main/resources/assets/combatant/ui/api/ui.js';
 import { styleCascade } from '../../src/main/resources/assets/combatant/ui/api/style-cascade.js';
+import { theme, type UiThemeScope } from '../../src/main/resources/assets/combatant/ui/api/theme.js';
 
 const resolve = styleCascade.define([
   { when: {}, style: { padding: 4 } },
@@ -69,3 +70,18 @@ styleCascade.define([{ when: { size: { minWidth: '100px' } }, style: {} }]);
 sized({ size: { width: 100 } });
 // @ts-expect-error current-node size belongs to selection, not preparation
 sized.prepare({ size: { width: 100, height: 100 } });
+
+declare const themeScope: UiThemeScope;
+const themed = styleCascade.define([
+  { when: { classes: ['action'], states: { selected: true } }, style: {
+    padding: theme.ref('spacing', 'md'), backgroundColor: theme.ref('colors', 'accent'),
+    boxShadow: { color: theme.ref('colors', 'border'), blur: theme.ref('spacing', 'sm') },
+  } },
+], { theme: themeScope });
+ui.modify(ui.panel(), themed({ states: { selected: true } }));
+// @ts-expect-error theme option must be a validated theme scope
+styleCascade.define([], { theme: {} });
+// @ts-expect-error unknown cascade option
+styleCascade.define([], { palette: themeScope });
+// @ts-expect-error resolver still requires declared context fields
+themed({ states: { selected: 'yes' } });

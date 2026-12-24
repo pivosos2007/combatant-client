@@ -301,8 +301,8 @@ public final class DevLiquidGlassProbe extends DraggableHudElement {
             ViewportContext viewport = ViewportContext.current();
             float viewW = viewport != null ? Math.max(1f, viewport.width()) : rawW;
             float viewH = viewport != null ? Math.max(1f, viewport.height()) : rawH;
-            float mx = (float) mc.mouseHandler.xpos() / rawW * viewW;
-            float my = (float) mc.mouseHandler.ypos() / rawH * viewH;
+            float mx = (float) combatant.client.input.MousePosition.xpos(mc) / rawW * viewW;
+            float my = (float) combatant.client.input.MousePosition.ypos(mc) / rawH * viewH;
             boolean down = CombatantInput.state().isPressed(InputDevice.MOUSE, InputKeys.MOUSE_LEFT);
             interaction = owner.sample(mx, my, down, x, y, w, h,
                     optics.interactionViscosity(), optics.interactionStrength(), nowNanos, dismissing);

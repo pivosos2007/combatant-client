@@ -62,7 +62,7 @@ final class MixinConfigAndPluginTest {
 
     @Test
     void rendererPackagesRequireTheirOwnModEvenInMixedPacks() {
-        for (String id : java.util.List.of("sodium", "iris", "moreculling")) {
+        for (String id : java.util.List.of("sodium", "moreculling")) {
             String mixin = "combatant.client.mixins." + id + ".gui.OptionalHook";
             assertFalse(CombatantMixinPlugin.shouldApplyMixin(mixin, mod -> !id.equals(mod)));
             assertTrue(CombatantMixinPlugin.shouldApplyMixin(mixin, id::equals));
@@ -71,13 +71,14 @@ final class MixinConfigAndPluginTest {
 
     @Test
     void mixinConfigsHaveExistingClassesAndZeroDuplicatesAndClientOnlySplit() throws IOException {
-        MixinConfigEntries mainCfg = readConfig(Path.of("src/main/resources/combatant.mixins.json"));
+        MixinConfigEntries mainCfg = readConfig(Path.of("src/modules/mixins/src/main/resources/combatant.mixins.json"));
         MixinConfigEntries devCfg = readConfig(Path.of("src/dev/resources/combatant-dev.mixins.json"));
         ClassLoader cl = MixinConfigAndPluginTest.class.getClassLoader();
 
         Set<String> seen = new HashSet<>();
         for (String fqcn : mainCfg.allFullNames()) {
             assertTrue(seen.add(fqcn), "Duplicate mixin in combatant.mixins.json: " + fqcn);
+            assertFalse(fqcn.contains(".iris."), "Retired Iris mixin must not remain: " + fqcn);
             assertNotNull(cl.getResource(fqcn.replace('.', '/') + ".class"),
                     "Missing compiled class for mixin: " + fqcn);
         }
@@ -91,7 +92,6 @@ final class MixinConfigAndPluginTest {
 
         // Common "mixins" array must not contain client-only optional mod mixins.
         for (String entry : mainCfg.common()) {
-            assertFalse(entry.startsWith("seedcracker."), "seedcracker mixin belongs in client[]: " + entry);
             assertFalse(entry.startsWith("xaero."), "xaero mixin belongs in client[]: " + entry);
         }
     }
@@ -101,7 +101,7 @@ final class MixinConfigAndPluginTest {
         CombatantMixinPlugin plugin = new CombatantMixinPlugin();
         assertTrue(plugin.getMixins().isEmpty(), "getMixins() must not duplicate SoundEngineLifecycleMixin");
 
-        MixinConfigEntries mainCfg = readConfig(Path.of("src/main/resources/combatant.mixins.json"));
+        MixinConfigEntries mainCfg = readConfig(Path.of("src/modules/mixins/src/main/resources/combatant.mixins.json"));
         for (String fqcn : mainCfg.allFullNames()) {
             String rel = fqcn.substring(mainCfg.pkg().length() + 1);
             if (rel.startsWith("sodium.")) {
@@ -109,11 +109,6 @@ final class MixinConfigAndPluginTest {
                         "Sodium mixin must not apply without sodium: " + fqcn);
                 assertTrue(CombatantMixinPlugin.shouldApplyMixin(fqcn, "sodium"::equals),
                         "Sodium mixin should apply when sodium is loaded: " + fqcn);
-            } else if (rel.startsWith("iris.")) {
-                assertFalse(CombatantMixinPlugin.shouldApplyMixin(fqcn, mod -> false),
-                        "Iris mixin must not apply without iris: " + fqcn);
-                assertTrue(CombatantMixinPlugin.shouldApplyMixin(fqcn, "iris"::equals),
-                        "Iris mixin should apply when iris is loaded: " + fqcn);
             } else if (rel.startsWith("xaero.minimap.")) {
                 assertFalse(CombatantMixinPlugin.shouldApplyMixin(fqcn, mod -> false),
                         "Xaero minimap mixin must not apply without xaerominimap: " + fqcn);
@@ -130,10 +125,6 @@ final class MixinConfigAndPluginTest {
                 assertTrue(CombatantMixinPlugin.shouldApplyMixin(fqcn, "xaerolib"::equals));
                 assertTrue(CombatantMixinPlugin.shouldApplyMixin(fqcn, "xaerominimap"::equals));
                 assertTrue(CombatantMixinPlugin.shouldApplyMixin(fqcn, "xaeroworldmap"::equals));
-            } else if (rel.startsWith("seedcracker.")) {
-                assertFalse(CombatantMixinPlugin.shouldApplyMixin(fqcn, mod -> false),
-                        "SeedCracker mixin must not apply without seedcrackerx: " + fqcn);
-                assertTrue(CombatantMixinPlugin.shouldApplyMixin(fqcn, "seedcrackerx"::equals));
             } else if (rel.startsWith("moreculling.")) {
                 assertFalse(CombatantMixinPlugin.shouldApplyMixin(fqcn, mod -> false),
                         "MoreCulling mixin must not apply without moreculling: " + fqcn);
@@ -143,22 +134,14 @@ final class MixinConfigAndPluginTest {
                         "Litematica mixin must not apply without litematica: " + fqcn);
                 assertTrue(CombatantMixinPlugin.shouldApplyMixin(fqcn, "litematica"::equals));
             } else {
-                // Core & bundled compat mixins (appleskin, geardiff, hmi_recode, security, accessors)
+                // Core and built-in compatibility mixins (food overlay, HMI, security, accessors)
                 assertTrue(CombatantMixinPlugin.shouldApplyMixin(fqcn, mod -> false),
                         "Core/bundled mixin must apply when no optional mods loaded: " + fqcn);
             }
         }
 
-        // Iris-disabled Sodium mixins must return false when both sodium and iris are loaded.
-        String disabledWithIris = "combatant.client.mixins.sodium.SodiumShaderChunkRendererMixin";
-        assertTrue(CombatantMixinPlugin.shouldApplyMixin(disabledWithIris, "sodium"::equals));
-        assertFalse(CombatantMixinPlugin.shouldApplyMixin(disabledWithIris,
-                mod -> "sodium".equals(mod) || "iris".equals(mod)));
-        assertFalse(CombatantMixinPlugin.shouldApplyMixin(
-                "combatant.client.mixins.sodium.DevDeferredSodiumShaderChunkRendererMixin",
-                mod -> "sodium".equals(mod) || "iris".equals(mod)));
-        assertFalse(CombatantMixinPlugin.shouldApplyMixin(
-                "combatant.client.mixins.sodium.SodiumFutureMixin", mod -> false));
+        assertTrue(CombatantMixinPlugin.shouldApplyMixin(
+                "combatant.client.mixins.sodium.SodiumFutureMixin", mod -> false) == false);
         assertTrue(CombatantMixinPlugin.shouldApplyMixin(
                 "combatant.client.mixins.sodium.SodiumFutureMixin", "sodium"::equals));
     }

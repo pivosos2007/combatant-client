@@ -103,7 +103,7 @@ final class CommandManagerTest {
         }
     }
 
-    @CommandInfo(id = "itertest_iris", aliases = {"irisalias"}, descriptionKey = "test")
+    @CommandInfo(id = "itertest_icon", aliases = {"iconalias"}, descriptionKey = "test")
     private static final class TurkishLocaleCommand implements ClientCommand {
         boolean executed;
 
@@ -210,17 +210,17 @@ final class CommandManagerTest {
 
     @Test
     void turkishLocaleResolvesAsciiICommandsCleanly() {
-        TurkishLocaleCommand irisCmd = new TurkishLocaleCommand();
-        registerTemp(irisCmd);
+        TurkishLocaleCommand iconCmd = new TurkishLocaleCommand();
+        registerTemp(iconCmd);
 
         Locale previous = Locale.getDefault();
         try {
             Locale.setDefault(Locale.forLanguageTag("tr-TR"));
-            assertTrue(CommandManager.handle("@ITERTEST_IRIS"));
-            assertTrue(irisCmd.executed);
+            assertTrue(CommandManager.handle("@ITERTEST_ICON"));
+            assertTrue(iconCmd.executed);
 
-            List<Suggestion> suggestions = CommandManager.suggest("@ITERTEST_IR", 12);
-            assertTrue(suggestions.stream().anyMatch(s -> s.getText().equals("itertest_iris")));
+            List<Suggestion> suggestions = CommandManager.suggest("@ITERTEST_ICO", 12);
+            assertTrue(suggestions.stream().anyMatch(s -> s.getText().equals("itertest_icon")));
         } finally {
             Locale.setDefault(previous);
         }

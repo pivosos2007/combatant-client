@@ -17,18 +17,6 @@ layout(location = 1) out vec2 v_TexCoord;
 layout(location = 4) out float v_ViewDistance;
 layout(location = 5) flat out uint v_CombatantSurfaceFlags;
 
-#ifdef COMBATANT_DEFERRED_GBUFFER
-layout(location = 6) out vec4 v_CombatantBaseColor;
-layout(location = 7) out vec2 v_CombatantLightCoord;
-layout(location = 8) out vec3 v_CombatantViewPosition;
-layout(location = 9) out float v_CombatantVertexAo;
-layout(location = 10) flat out uint v_CombatantMaterialParams;
-layout(location = 11) flat out uint v_CombatantMaterialId;
-layout(location = 12) flat out uint v_CombatantMaterialMeta;
-layout(location = 13) flat out uint v_CombatantMaterialSurface;
-layout(location = 14) flat out vec4 v_CombatantTangent;
-#endif
-
 layout(location = 2) out vec2 v_FragDistance;
 layout(location = 3) out float fadeFactor;
 
@@ -56,13 +44,6 @@ layout(std140) uniform CombatantVegetationWind {
 };
 
 layout(location = 4) in uint a_CombatantSurfaceFlags;
-#ifdef COMBATANT_DEFERRED_GBUFFER
-layout(location = 5) in uint a_CombatantMaterialData;
-layout(location = 6) in uint a_CombatantMaterialMeta;
-layout(location = 7) in vec4 a_CombatantTangent;
-layout(location = 8) in uint a_CombatantMaterialSurface;
-layout(location = 9) in vec4 a_CombatantBaseColor;
-#endif
 
 
 #ifdef COMBATANT_DIRECTIONAL_SHADOW_DISTORTION
@@ -155,18 +136,4 @@ void main() {
     v_TexCoord = (_vert_tex_diffuse_coord_bias * u_TexCoordShrink) + _vert_tex_diffuse_coord;
     v_ViewDistance = length(viewPosition.xyz);
     v_CombatantSurfaceFlags = a_CombatantSurfaceFlags;
-
-#ifdef COMBATANT_DEFERRED_GBUFFER
-    v_CombatantBaseColor = a_CombatantBaseColor;
-    v_CombatantLightCoord = _vert_tex_light_coord;
-    v_CombatantViewPosition = viewPosition.xyz;
-    // AO is per-vertex data. Keep it smooth; packing it inside the flat material meta makes each
-    // triangle inherit only its provoking vertex and creates the visible diagonal faceting.
-    v_CombatantVertexAo = float(a_CombatantMaterialMeta & 255u) / 255.0;
-    v_CombatantMaterialParams = _material_params;
-    v_CombatantMaterialId = a_CombatantMaterialData;
-    v_CombatantMaterialMeta = a_CombatantMaterialMeta;
-    v_CombatantMaterialSurface = a_CombatantMaterialSurface;
-    v_CombatantTangent = vec4(normalize(mat3(u_ModelViewMatrix) * a_CombatantTangent.xyz), a_CombatantTangent.w);
-#endif
 }

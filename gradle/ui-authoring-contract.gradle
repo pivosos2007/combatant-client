@@ -29,7 +29,7 @@ final File mountedDeclarationsFile = resolveSource(sourceSets.main.resources.src
         'assets/combatant/ui/api/mounted.d.ts', 'resources/assets/combatant/ui/api/mounted.d.ts')
 final String mountedBegin = '// BEGIN GENERATED MOUNTED SCALAR CONTRACT'
 final String mountedEnd = '// END GENERATED MOUNTED SCALAR CONTRACT'
-final File nodeTypeFile = resolveSource(sourceSets.main.java.srcDirs,
+final File nodeTypeFile = resolveSource([project(':render:engine:renderer:ui').file('src/main/java')],
         'combatant/client/render/engine/renderer/ui/runtime/core/UiNodeType.java',
         'java/combatant/client/render/engine/renderer/ui/runtime/core/UiNodeType.java')
 

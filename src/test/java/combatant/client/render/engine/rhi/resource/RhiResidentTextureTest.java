@@ -49,6 +49,54 @@ class RhiResidentTextureTest {
         assertEquals(List.of("view", "texture"), closes);
     }
 
+    @Test void destroyAttemptsEveryHandleAndAggregatesFailures() {
+        var closes = new ArrayList<String>();
+        var viewFailure = new IllegalStateException("view close failed");
+        var textureFailure = new IllegalArgumentException("texture close failed");
+        var texture = closeOnly(GpuTexture.class, () -> {
+            closes.add("texture");
+            throw textureFailure;
+        });
+        var view = closeOnly(GpuTextureView.class, () -> {
+            closes.add("view");
+            throw viewFailure;
+        });
+        assertSame(viewFailure, assertThrows(IllegalStateException.class,
+                () -> RhiResidentTexture.destroy(texture, view, null)));
+        assertEquals(List.of("view", "texture"), closes);
+        assertEquals(List.of(textureFailure), List.of(viewFailure.getSuppressed()));
+
+        var fatal = new AssertionError("texture close fatal");
+        var fatalTexture = closeOnly(GpuTexture.class, () -> { throw fatal; });
+        var fatalView = closeOnly(GpuTextureView.class, viewFailure::hashCode);
+        var error = assertThrows(AssertionError.class,
+                () -> RhiResidentTexture.destroy(fatalTexture, fatalView, null));
+        assertSame(fatal, error);
+        assertEquals(0, error.getSuppressed().length);
+    }
+
+    @Test void sharedImageReleasePreservesViewFailureWhileStillClosingTexture() {
+        var closes = new ArrayList<String>();
+        var viewFailure = new IllegalStateException("view close failed");
+        var textureFailure = new IllegalArgumentException("texture close failed");
+        var texture = closeOnly(GpuTexture.class, () -> {
+            closes.add("texture");
+            throw textureFailure;
+        });
+        var view = closeOnly(GpuTextureView.class, () -> {
+            closes.add("view");
+            throw viewFailure;
+        });
+        var image = new RhiResidentTexture.SharedImage(null, texture, view, SamplerCache.MipChain.COMPLETE);
+        image.retain();
+        image.release();
+        var thrown = assertThrows(IllegalStateException.class, image::release);
+        assertSame(viewFailure, thrown);
+        assertEquals(List.of("view", "texture"), closes);
+        assertEquals(List.of(textureFailure), List.of(viewFailure.getSuppressed()));
+        assertThrows(IllegalStateException.class, image::release);
+    }
+
     private static RhiResidentTexture.SharedImage image(List<String> closes, boolean failView) {
         var texture = closeOnly(GpuTexture.class, () -> closes.add("texture"));
         var view = closeOnly(GpuTextureView.class, () -> {

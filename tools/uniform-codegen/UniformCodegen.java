@@ -73,7 +73,7 @@ public final class UniformCodegen {
             discover(Path.of(args[1]), Path.of(args[2]), args.length >= 5
                     ? new ShaderLayoutCache(Path.of(args[3]), Path.of(args[4])) : null, changedFiles(args));
         } else if ((args.length == 3 || args.length >= 5) && args[0].equals("verify")) {
-            verifyBindings(Path.of(args[1]), Path.of(args[2]), args.length >= 5
+            verifyBindings(Path.of(args[1]), args[2], args.length >= 5
                     ? new VerificationCache(Path.of(args[3]), Path.of(args[4]), changedFiles(args)) : null);
         } else if ((args.length == 4 || args.length == 5) && args[0].equals("generate")) {
             generate(Path.of(args[1]), Path.of(args[2]), Path.of(args[3]),
@@ -595,9 +595,8 @@ public final class UniformCodegen {
     private record ScannedJava(List<Reference> references) { }
 
     /** Fails the build if a Java uniform reference no longer matches a GLSL block contract. */
-    private static void verifyBindings(Path metadataFile, Path sourceRoot, VerificationCache cache) throws IOException {
+    private static void verifyBindings(Path metadataFile, String sourceRoots, VerificationCache cache) throws IOException {
         if (!Files.isRegularFile(metadataFile)) throw new IllegalArgumentException("Missing generated metadata " + metadataFile);
-        if (!Files.isDirectory(sourceRoot)) throw new IllegalArgumentException("Missing Java source root " + sourceRoot);
         Map<String, Map<String, String>> contracts = new LinkedHashMap<>();
         String block = null;
         List<String> metadataLines = Files.readAllLines(metadataFile, StandardCharsets.UTF_8);
@@ -625,35 +624,39 @@ public final class UniformCodegen {
         boolean reuseVerified = cache != null && metadataHash.equals(cache.previousMetadataHash);
         int checked = 0;
         int skipped = 0;
-        try (Stream<Path> paths = Files.walk(sourceRoot)) {
-            for (Path java : paths.filter(Files::isRegularFile).filter(f -> f.toString().endsWith(".java")).sorted().toList()) {
-                String relative = sourceRoot.relativize(java).toString().replace('\\', '/');
-                ScannedJava scan = cache == null ? scanJava(java) : cache.readOrScan(java, relative);
-                if (cache != null && reuseVerified && cache.wasHit(relative)) {
-                    checked += scan.references.size();
-                    skipped += scan.references.size();
-                    continue;
-                }
-                for (Reference reference : scan.references) {
-                    Map<String, String> members = contracts.get(reference.block);
-                    if (reference.kind == 0) {
-                        if (members == null)
-                            throw new IllegalArgumentException(java + ": unknown shader block " + reference.block);
-                    } else if (reference.kind == 1) {
-                        if (members == null || !members.containsKey(reference.field))
-                            throw new IllegalArgumentException(java + ": " + reference.block + "." + reference.field + " is missing");
-                    } else {
-                        String actual = members == null ? null : members.get(reference.field);
-                        boolean compatible = actual != null && switch (reference.operation) {
-                            case "floats" -> actual.matches("float|vec[234]|mat[234](x[234])?");
-                            case "ints" -> actual.matches("int|uint|bool|[iub]vec[234]");
-                            default -> reference.operation.equals(actual);
-                        };
-                        if (!compatible)
-                            throw new IllegalArgumentException(java + ": " + reference.block + "." + reference.field
-                                    + " is " + (actual == null ? "missing" : actual) + ", but written as " + reference.operation);
+        for (String root : sourceRoots.split(java.io.File.pathSeparator)) {
+            Path sourceRoot = Path.of(root);
+            if (!Files.isDirectory(sourceRoot)) throw new IllegalArgumentException("Missing Java source root " + sourceRoot);
+            try (Stream<Path> paths = Files.walk(sourceRoot)) {
+                for (Path java : paths.filter(Files::isRegularFile).filter(f -> f.toString().endsWith(".java")).sorted().toList()) {
+                    String relative = sourceRoot.relativize(java).toString().replace('\\', '/');
+                    ScannedJava scan = cache == null ? scanJava(java) : cache.readOrScan(java, relative);
+                    if (cache != null && reuseVerified && cache.wasHit(relative)) {
+                        checked += scan.references.size();
+                        skipped += scan.references.size();
+                        continue;
                     }
-                    checked++;
+                    for (Reference reference : scan.references) {
+                        Map<String, String> members = contracts.get(reference.block);
+                        if (reference.kind == 0) {
+                            if (members == null)
+                                throw new IllegalArgumentException(java + ": unknown shader block " + reference.block);
+                        } else if (reference.kind == 1) {
+                            if (members == null || !members.containsKey(reference.field))
+                                throw new IllegalArgumentException(java + ": " + reference.block + "." + reference.field + " is missing");
+                        } else {
+                            String actual = members == null ? null : members.get(reference.field);
+                            boolean compatible = actual != null && switch (reference.operation) {
+                                case "floats" -> actual.matches("float|vec[234]|mat[234](x[234])?");
+                                case "ints" -> actual.matches("int|uint|bool|[iub]vec[234]");
+                                default -> reference.operation.equals(actual);
+                            };
+                            if (!compatible)
+                                throw new IllegalArgumentException(java + ": " + reference.block + "." + reference.field
+                                        + " is " + (actual == null ? "missing" : actual) + ", but written as " + reference.operation);
+                        }
+                        checked++;
+                    }
                 }
             }
         }

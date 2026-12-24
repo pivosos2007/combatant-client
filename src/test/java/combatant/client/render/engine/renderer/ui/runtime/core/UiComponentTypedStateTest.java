@@ -116,6 +116,70 @@ class UiComponentTypedStateTest {
         } finally { runtime.releaseDocument(); }
     }
 
+    @Test void typedColorAndVectorCellsPreserveBitsSubscriptionsAndOwnerLifetime() {
+        var colorKey = UiComponentIdentity.colorState(0x80112233);
+        var v2Key = UiComponentIdentity.vector2State(1.0f, -0.0f);
+        var v3Key = UiComponentIdentity.vector3State(0.25f, 0.5f, 0.75f);
+        var v4Key = UiComponentIdentity.vector4State(1.0f, 2.0f, 3.0f, 4.0f);
+        var runtime = new UiRuntime();
+        try {
+            runtime.setTree(UiNodeSpec.fromDetachedSnapshot(KEY, UiNodeType.SHAPE,
+                    UiProps.fromDetachedSnapshot(Map.of("intrinsicWidth", 1f, "opacity", 0f)),
+                    UiStyle.DEFAULT, "", null, Map.of(), Map.of(), List.of()));
+            var component = runtime.root().componentIdentities().getFirst();
+            var color = component.state(colorKey);
+            var v2 = component.state(v2Key);
+            var v3 = component.state(v3Key);
+            var v4 = component.state(v4Key);
+            assertEquals(0x80112233, color.get());
+            assertEquals(1.0f, v2.x());
+            assertEquals(Float.floatToRawIntBits(-0.0f), Float.floatToRawIntBits(v2.y()));
+            assertEquals(0.75f, v3.z());
+            assertEquals(4.0f, v4.w());
+            assertFalse(color.set(0x80112233));
+            assertTrue(color.set(0xFF112233));
+            assertTrue(color.set(0x7F112233));
+            assertEquals(0x7F112233, color.get());
+            assertFalse(v2.set(1.0f, -0.0f));
+            assertTrue(v2.set(-0.0f, 0.5f));
+            assertEquals(Float.floatToRawIntBits(-0.0f), Float.floatToRawIntBits(v2.x()));
+            assertThrows(IllegalArgumentException.class, () -> v2.set(Float.NaN, 0f));
+            assertThrows(IllegalArgumentException.class, () -> v3.set(0f, Float.POSITIVE_INFINITY, 0f));
+            assertThrows(IllegalArgumentException.class, () -> v4.set(0f, 0f, 0f, Float.NaN));
+            assertThrows(IllegalArgumentException.class,
+                    () -> component.state(UiComponentIdentity.vector2State(Float.NaN, 0f)));
+
+            var colorReceipt = color.subscribe(component.owner());
+            var vectorReceipt = v3.subscribe(component.owner());
+            assertTrue(colorReceipt.hasChanges());
+            assertTrue(vectorReceipt.hasChanges());
+            long colorRevision = colorReceipt.revision();
+            assertTrue(colorReceipt.acknowledge(colorRevision));
+            assertFalse(colorReceipt.hasChanges());
+            assertTrue(color.set(0x80112234));
+            assertFalse(colorReceipt.acknowledge(colorRevision));
+            assertTrue(colorReceipt.hasChanges());
+            assertTrue(v3.set(0.5f, 0.5f, 0.5f));
+            long vectorRevision = vectorReceipt.revision();
+            assertFalse(v3.set(0.5f, 0.5f, 0.5f));
+            assertTrue(vectorReceipt.acknowledge(vectorRevision));
+            assertFalse(vectorReceipt.hasChanges());
+
+            runtime.setTree(UiNodeSpec.fromDetachedSnapshot("@component:5:Other:1:b:", UiNodeType.SHAPE,
+                    UiProps.fromDetachedSnapshot(Map.of("intrinsicWidth", 1f, "opacity", 0f)),
+                    UiStyle.DEFAULT, "", null, Map.of(), Map.of(), List.of()));
+            assertFalse(colorReceipt.isActive());
+            assertFalse(vectorReceipt.isActive());
+            assertThrows(IllegalStateException.class, color::get);
+            assertThrows(IllegalStateException.class, v3::z);
+            var fresh = runtime.root().componentIdentities().getFirst();
+            assertEquals(0x80112233, fresh.state(colorKey).get());
+            assertEquals(0.5f, fresh.state(v3Key).y());
+        } finally {
+            runtime.releaseDocument();
+        }
+    }
+
     @Test void exactLongProjectionDoesNotRoundBeforeMapping() {
         var input = UiComponentIdentity.longState(Long.MAX_VALUE);
         var runtime = runtime();

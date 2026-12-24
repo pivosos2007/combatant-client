@@ -60,7 +60,7 @@ final class MontserratFontCoverageTest {
             }
         }
 
-        Path fontDir = Path.of("src/main/resources/assets/combatant/font");
+        Path fontDir = Path.of("src/modules/client/src/main/resources/assets/combatant/font");
         try (Stream<Path> walk = Files.walk(fontDir)) {
             List<Path> files = walk.filter(Files::isRegularFile).sorted().toList();
             assertFalse(files.isEmpty());

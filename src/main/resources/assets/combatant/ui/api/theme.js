@@ -336,10 +336,93 @@ function modifier(scope, factory) {
   return ui.styleModifier(factory(scope));
 }
 
+const MAX_RESOLVE_DEPTH = 64;
+
+function tokenValue(scope, reference) {
+  if (reference.group === 'metrics') return scope.metrics[reference.key];
+  if (reference.group === 'typography') {
+    return scope.typography[reference.key][reference.metric];
+  }
+  return scope[reference.group][reference.key];
+}
+
+function resolveEntry(scope, value, depth, ancestors, label) {
+  if (depth > MAX_RESOLVE_DEPTH) throw new RangeError('Theme value nesting limit exceeded.');
+  if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return value;
+  if (typeof value === 'function') throw new TypeError(`${label} must not contain functions.`);
+  const reference = REFERENCES.get(value);
+  if (reference !== undefined) return tokenValue(scope, reference);
+  if (ancestors.has(value)) throw new TypeError(`${label} must not contain cycles.`);
+  ancestors.add(value);
+  try {
+    if (Array.isArray(value)) {
+      const length = Object.getOwnPropertyDescriptor(value, 'length')?.value;
+      if (!Number.isSafeInteger(length) || Reflect.ownKeys(value).length !== length + 1) {
+        throw new TypeError(`${label} arrays require dense indexed data entries.`);
+      }
+      const out = new Array(length);
+      for (let i = 0; i < length; i++) {
+        const descriptor = Object.getOwnPropertyDescriptor(value, String(i));
+        if (!descriptor?.enumerable || !Object.hasOwn(descriptor, 'value')) {
+          throw new TypeError(`${label} arrays require dense indexed data entries.`);
+        }
+        const observed = value[i];
+        if ((descriptor.value === null || typeof descriptor.value !== 'object') &&
+            !Object.is(observed, descriptor.value)) {
+          throw new TypeError(`${label} contains an inconsistent array entry at ${i}.`);
+        }
+        out[i] = resolveEntry(scope, observed, depth + 1, ancestors, label);
+      }
+      return Object.freeze(out);
+    }
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) {
+      throw new TypeError(`${label} requires plain records or token references.`);
+    }
+    const keys = Reflect.ownKeys(value);
+    const out = {};
+    for (const key of keys) {
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      if (typeof key !== 'string' || !descriptor?.enumerable || !Object.hasOwn(descriptor, 'value')) {
+        throw new TypeError(`${label} requires own enumerable string data fields.`);
+      }
+      const observed = value[key];
+      if ((descriptor.value === null || typeof descriptor.value !== 'object') &&
+          !Object.is(observed, descriptor.value)) {
+        throw new TypeError(`${label} contains an inconsistent field: ${key}.`);
+      }
+      const resolved = resolveEntry(scope, observed, depth + 1, ancestors, label);
+      if (key === '__proto__') {
+        Object.defineProperty(out, key, { value: resolved, enumerable: true, writable: false, configurable: false });
+      } else {
+        out[key] = resolved;
+      }
+    }
+    return Object.freeze(out);
+  } finally {
+    ancestors.delete(value);
+  }
+}
+
+/**
+ * Resolves built-in token references recursively inside a style or descriptor value.
+ * Only plain records and dense arrays are cloned; accessors, custom prototypes, cycles
+ * and nesting beyond the fixed bound are rejected. Inputs are never mutated.
+ * @param {object} scope Validated effective scope from this module.
+ * @param {*} value Value which may contain references created by theme.ref.
+ * @returns {*} Frozen resolved value using the same shape as the input.
+ * @throws {TypeError} For an unknown scope, foreign object or malformed/cyclic value.
+ * @throws {RangeError} If nesting exceeds the declared limit.
+ */
+function resolve(scope, value) {
+  requireScope(scope);
+  return resolveEntry(scope, value, 0, new Set(), 'Theme value');
+}
+
 /**
  * Immutable explicit authoring scopes for token resolution and retained style compilation.
  * No implicit scope discovery, native registration, model mutation or animation clock is provided.
  * Motion tokens may be passed directly to interaction.motionProfile/source or control definitions;
  * reduced-motion selection remains the responsibility of those contracts and their host inputs.
  */
-export const theme = Object.freeze({ define, derive, ref, recipe, modifier });
+export const theme = Object.freeze({ define, derive, ref, resolve, recipe, modifier });

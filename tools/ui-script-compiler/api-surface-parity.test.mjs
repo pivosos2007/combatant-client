@@ -148,3 +148,68 @@ test('generated runtime contract agrees with the public declaration section', as
     assert.ok(styles.has(canonical), `style alias ${alias} targets a declared style key`);
   }
 });
+
+test('API resources are self-contained relative modules with canonical generation inputs', () => {
+  const repo = path.resolve(HERE, '../..');
+  const apiRoot = path.resolve(API);
+  const required = [
+    path.join(HERE, 'ui.schema.json'),
+    path.join(HERE, 'typecheck.mjs'),
+    path.join(repo, 'gradle/ui-authoring-contract.gradle'),
+    path.join(repo, 'src/test/java/combatant/client/render/engine/renderer/ui/runtime/script'),
+    path.join(apiRoot, 'ui.contract.json'),
+    path.join(apiRoot, 'ui.d.ts'),
+    path.join(apiRoot, 'mounted.js'),
+    path.join(apiRoot, 'materials.js'),
+  ];
+  for (const file of required) assert.ok(fs.existsSync(file), `missing API boundary artifact: ${file}`);
+  const contract = JSON.parse(fs.readFileSync(path.join(apiRoot, 'ui.contract.json'), 'utf8'));
+  assert.ok(Array.isArray(contract.nodeTypes) && contract.nodeTypes.length > 0);
+  assert.ok(Array.isArray(contract.styleKeys) && contract.styleKeys.length > 0);
+  for (const name of ['ui.d.ts', 'mounted.js', 'materials.js']) {
+    const text = fs.readFileSync(path.join(apiRoot, name), 'utf8');
+    assert.ok(text.includes('Generated from tools/ui-script-compiler/ui.schema.json'), name);
+  }
+  const files = [];
+  const walk = dir => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const file = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(file);
+      else if (entry.name.endsWith('.js') || entry.name.endsWith('.d.ts')) files.push(file);
+    }
+  };
+  walk(apiRoot);
+  assert.ok(files.length > 150, 'expected the complete API resource tree');
+  const referenced = new Set();
+  const checkSpecifier = (file, specifier) => {
+    assert.equal(typeof specifier, 'string', file);
+    assert.ok(specifier.startsWith('.'), `${file} must use a relative API import, got ${specifier}`);
+    assert.ok(!specifier.includes('\\'), `${file} must use portable module separators`);
+    let target = path.resolve(path.dirname(file), specifier);
+    assert.ok(target.startsWith(apiRoot + path.sep), `${file} escapes the API resource root: ${specifier}`);
+    if (!fs.existsSync(target)) {
+      const resolved = [target + '.js', target + '.d.ts', target + '.ts', target + '.tsx',
+        path.join(target, 'index.js'), path.join(target, 'index.d.ts')].find(candidate => fs.existsSync(candidate));
+      if (resolved) target = resolved;
+    }
+    assert.ok(fs.existsSync(target), `${file} imports a missing resource: ${specifier}`);
+    referenced.add(target);
+  };
+  const visit = (file, node, source) => {
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+      if (node.moduleSpecifier) checkSpecifier(file, node.moduleSpecifier.text);
+    } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+      assert.fail(`${file} contains dynamic import syntax`);
+    } else if (ts.isImportEqualsDeclaration(node) || ts.isImportTypeNode(node)) {
+      assert.fail(`${file} contains a non-ESM import boundary`);
+    }
+    ts.forEachChild(node, child => visit(file, child, source));
+  };
+  for (const file of files) visit(file, parse(file), file);
+  // Relative references resolve inside the resource tree; generated top-level modules
+  // keep a matching declaration next to their implementation.
+  for (const name of fs.readdirSync(apiRoot).filter(name => name.endsWith('.js'))) {
+    assert.ok(fs.existsSync(path.join(apiRoot, name.replace(/\.js$/, '.d.ts'))), `missing declaration for ${name}`);
+    assert.ok(referenced.size > 0, 'expected relative API references');
+  }
+});

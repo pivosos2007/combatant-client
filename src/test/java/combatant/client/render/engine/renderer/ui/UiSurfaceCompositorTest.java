@@ -369,6 +369,11 @@ final class UiSurfaceCompositorTest {
                 child.bindEmission(childEnergy);
                 assertTrue(stack.isCurrentEmission(childEnergy));
                 assertFalse(stack.isCurrentEmission(rootEnergy));
+                assertThrows(IllegalArgumentException.class, () -> stack.requireDestinationPair(pair));
+                child.enterOutput();
+                assertDoesNotThrow(() -> stack.requireDestinationPair(pair));
+                assertThrows(IllegalArgumentException.class, () -> stack.requireDestinationPair(
+                        new Destination(rootColor, AlphaEncoding.PREMULTIPLIED, childEnergy)));
                 stack.noteEmissionWrite(rootEnergy);
             }
             assertSame(rootEnergy, root.writtenEmission());
@@ -398,6 +403,93 @@ final class UiSurfaceCompositorTest {
         assertEquals(a.compatibilityKey(), b.compatibilityKey());
         assertNotEquals(a.logicalKey(), b.logicalKey());
         assertNotEquals(a.logicalKey(), UiBloomPass.descriptor(320, 180, 0).logicalKey());
+    }
+
+    @Test
+    void nestedCompositionRejectsAncestorSourcesAndReservedDestinationPairs() {
+        var stack = new UiIsolatedSourceStack();
+        var source = view(texture(GpuFormat.RGBA8_UNORM), 0, 320, 180, false);
+        var childSource = view(texture(GpuFormat.RGBA8_UNORM), 0, 320, 180, false);
+        var parent = view(texture(GpuFormat.RGBA8_UNORM), 0, 320, 180, false);
+        var parentEnergy = view(texture(GpuFormat.RGBA16_FLOAT), 0, 320, 180, false);
+        var replay = view(texture(GpuFormat.RGBA8_UNORM), 0, 320, 180, false);
+        var replayEnergy = view(texture(GpuFormat.RGBA16_FLOAT), 0, 320, 180, false);
+        var sourcePair = new Destination(source, AlphaEncoding.PREMULTIPLIED);
+        var parentPair = new Destination(parent, AlphaEncoding.PREMULTIPLIED, parentEnergy);
+        var replayPair = new Destination(replay, AlphaEncoding.PREMULTIPLIED, replayEnergy);
+        try (var root = stack.enter()) {
+            root.bind(source, parent, replay);
+            root.protectDestinations(parentPair, replayPair);
+            assertDoesNotThrow(() -> stack.requireDestinationPair(sourcePair));
+            assertThrows(IllegalArgumentException.class,
+                    () -> stack.requireDestinationPair(new Destination(source, AlphaEncoding.OPAQUE)));
+            assertThrows(IllegalArgumentException.class,
+                    () -> stack.requireDestinationPair(parentPair));
+            try (var child = stack.enter()) {
+                child.bind(childSource, source, null);
+                child.protectDestinations(sourcePair, null);
+                assertDoesNotThrow(() -> stack.requireDestinationPair(
+                        new Destination(childSource, AlphaEncoding.PREMULTIPLIED)));
+                assertThrows(IllegalArgumentException.class,
+                        () -> stack.requireDestinationPair(sourcePair));
+                assertThrows(IllegalArgumentException.class,
+                        () -> stack.requireDestinationPair(parentPair));
+                assertThrows(IllegalArgumentException.class,
+                        () -> stack.requireDestinationPair(replayPair));
+                child.enterOutput();
+                assertDoesNotThrow(() -> stack.requireDestinationPair(sourcePair));
+                assertThrows(IllegalArgumentException.class, () -> stack.requireDestinationPair(parentPair));
+                assertThrows(IllegalArgumentException.class, () -> stack.requireDestinationPair(replayPair));
+            }
+            root.enterOutput();
+            assertDoesNotThrow(() -> stack.requireDestinationPair(parentPair));
+            assertDoesNotThrow(() -> stack.requireDestinationPair(replayPair));
+            assertThrows(IllegalArgumentException.class,
+                    () -> stack.requireDestinationPair(new Destination(parent, AlphaEncoding.PREMULTIPLIED)));
+            assertThrows(IllegalArgumentException.class,
+                    () -> stack.requireDestinationPair(new Destination(parent, AlphaEncoding.OPAQUE, parentEnergy)));
+            assertThrows(IllegalArgumentException.class,
+                    () -> stack.requireDestinationPair(new Destination(parent, AlphaEncoding.PREMULTIPLIED, replayEnergy)));
+        }
+    }
+
+    @Test
+    void preparedCompositeRejectsAnOccupiedIsolatedSourceBeforeAnyWork() {
+        var target = view(texture(GpuFormat.RGBA8_UNORM), 0, 320, 180, false);
+        var activeSource = view(texture(GpuFormat.RGBA8_UNORM), 0, 320, 180, false);
+        var primary = new Destination(target, AlphaEncoding.OPAQUE);
+        var spec = new UiCompositeSpec(new UiCompositeSpec.Blend(UiBackdropBlendMode.NORMAL, 1f), 1f);
+        var stack = UiSurfaceCompositor.activeSourceStack();
+        try (var lease = stack.enter()) {
+            lease.bind(activeSource, null, null);
+            assertTrue(stack.protects(activeSource));
+            assertThrows(IllegalArgumentException.class, () -> UiSurfaceCompositor.compositePrepared(
+                    activeSource, AlphaEncoding.PREMULTIPLIED, primary, null, spec));
+        }
+        assertFalse(stack.protects(activeSource));
+        assertDoesNotThrow(() -> UiSurfaceCompositor.discardTransientState());
+    }
+
+    @Test
+    void frameDiscardAbortsActiveLeasesAndReleasesTheirPairs() {
+        var stack = UiSurfaceCompositor.activeSourceStack();
+        var source = view(texture(GpuFormat.RGBA8_UNORM), 0, 320, 180, false);
+        var energy = view(texture(GpuFormat.RGBA16_FLOAT), 0, 320, 180, false);
+        var destination = new Destination(source, AlphaEncoding.PREMULTIPLIED, energy);
+        try (var lease = stack.enter()) {
+            lease.bind(source, null, null);
+            lease.bindEmission(energy);
+            assertTrue(stack.protects(source));
+            assertTrue(stack.protects(energy));
+            assertDoesNotThrow(() -> stack.requireDestinationPair(destination));
+            UiBlurResources.onFrameDiscarded();
+            assertFalse(stack.protects(source));
+            assertFalse(stack.protects(energy));
+            assertFalse(stack.isCurrent(source));
+        }
+        assertFalse(stack.protects(source));
+        assertFalse(stack.isCurrent(source));
+        assertDoesNotThrow(() -> UiBlurResources.onFrameDiscarded());
     }
 
     private static GpuTexture texture(GpuFormat format) {

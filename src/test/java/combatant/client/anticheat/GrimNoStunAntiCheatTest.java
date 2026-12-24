@@ -153,7 +153,7 @@ final class GrimNoStunAntiCheatTest {
     @Test
     void noSingleplayerServerHardGateExistsInNoStun() throws Exception {
         String source = Files.readString(Path.of(
-                "src/main/java/combatant/client/features/module/modules/movement/NoStun.java"));
+                "src/modules/client/src/main/java/combatant/client/features/module/modules/movement/NoStun.java"));
         assertFalse(source.contains("hasSingleplayerServer"),
                 "NoStun must operate identically in singleplayer and multiplayer");
     }

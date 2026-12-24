@@ -1,0 +1,5 @@
+plugins {
+    id 'combatant.java-conventions'
+}
+
+apply from: rootProject.file('gradle/client-library.gradle')

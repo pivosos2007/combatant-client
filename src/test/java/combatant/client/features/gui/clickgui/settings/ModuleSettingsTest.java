@@ -209,19 +209,23 @@ final class ModuleSettingsTest {
     @Test
     void coreModuleManagerConfigAndProfileBodiesHaveNoPresentationReferences() throws IOException {
         List<Path> sources = new ArrayList<>();
-        Path moduleRoot = Path.of("src/main/java/combatant/client/features/module");
-        try (Stream<Path> files = Files.list(moduleRoot)) {
-            files.filter(path -> path.toString().endsWith(".java")).forEach(sources::add);
+        for (String module : List.of("client", "util")) {
+            Path root = Path.of("src/modules", module, "src/main/java/combatant/client");
+            for (String name : List.of("features/module", "config", "events", "util/combat")) {
+                Path dir = root.resolve(name);
+                if (!Files.isDirectory(dir)) continue;
+                try (var files = Files.walk(dir, name.equals("features/module") ? 1 : Integer.MAX_VALUE)) {
+                    files.filter(path -> path.toString().endsWith(".java")).forEach(sources::add);
+                }
+            }
         }
-        Path configRoot = Path.of("src/main/java/combatant/client/config");
-        try (Stream<Path> files = Files.walk(configRoot)) {
-            files.filter(path -> path.toString().endsWith(".java")).forEach(sources::add);
-        }
-        sources.add(Path.of("src/main/java/combatant/client/runtime/error/FailureIsolation.java"));
+        sources.add(Path.of("src/modules/client/src/main/java/combatant/client/runtime/error/FailureIsolation.java"));
 
         assertTrue(sources.stream().anyMatch(path -> path.getFileName().toString().equals("ModuleManager.java")));
         assertTrue(sources.stream().anyMatch(path -> path.getFileName().toString().equals("ConfigProfileApplier.java")));
         assertTrue(sources.stream().anyMatch(path -> path.getFileName().toString().equals("ConfigSerializer.java")));
+        assertTrue(sources.stream().anyMatch(path -> path.getFileName().toString().equals("WorldChangeEvent.java")));
+        assertTrue(sources.stream().anyMatch(path -> path.getFileName().toString().equals("AttackUtil.java")));
         for (Path source : sources) {
             String code = stripJavaComments(Files.readString(source, StandardCharsets.UTF_8));
             assertFalse(code.contains("combatant.client.features.gui") || code.contains("features.gui")

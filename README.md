@@ -34,7 +34,7 @@ Combatant includes:
 - visual information, world customization, and post-processing effects;
 - a custom ClickGUI, HUD editor, theme system, and shareable `.cbcfg` configuration profiles;
 - custom rendering and scripting infrastructure;
-- built-in food and saturation information through AppleSkin, and equipment comparisons through GearDiff;
+- built-in food, saturation and exhaustion information adapted from AppleSkin, and equipment comparisons adapted from GearDiff;
 - an addon API for extending the client;
 - optional integration with supported third-party mods.
 
@@ -56,13 +56,13 @@ Addon/API projects should target the same Minecraft, Fabric Loader, Fabric API, 
 
 ## Bundled integrations
 
-The client jar includes these dependencies; separate installation is not required:
+The client jar includes this dependency; separate installation is not required:
 
-- **AppleSkin 3.0.10**: food, saturation, exhaustion, and healing previews, configured through Combatant's food settings.
-- **GearDiff 1.3.0**: equipment comparison tooltips with configurable comparison details. Its attribute math also supports Combatant's equipment selection.
 - **GeckoLib 5.5.7**: model and animation support.
 
-AppleSkin and GearDiff settings are available in **ClickGUI → Settings → Main Settings**, in their respective sections.
+Food, saturation, exhaustion and healing previews are implemented inside Combatant and adapted from **AppleSkin 3.0.10** by squeek502 (Unlicense). Equipment comparison tooltips and attribute projections are implemented inside Combatant and adapted from **GearDiff 1.3.0** by FNT_1 (MIT License). Neither original mod jar is bundled or required; attribution and license texts are recorded in `CREDITS.md`, `THIRD_PARTY_NOTICES.md` and `THIRD_PARTY_LICENSES/`.
+
+The food and gear comparison settings remain available in **ClickGUI → Settings → Main Settings**, in their respective sections.
 
 ## Optional mod compatibility
 

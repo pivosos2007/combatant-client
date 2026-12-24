@@ -993,3 +993,107 @@ test('timeline target manifest retains exact authored order outside the wire def
     assert.equal(table.length,2);
     assert.equal(table[1].kind,9);
 });
+
+test('cold timeline builders emit the same native definition table as raw records',()=>{
+    const rawRoot = {kind:'sequence',children:[
+        {kind:'parallel',children:[
+            {kind:'track',name:'fade',target:'opacity'},
+            {kind:'sequence',children:[
+                {kind:'wait',durationMs:25},{kind:'marker',id:7},
+                {kind:'at',offsetMs:5,child:{kind:'rate',numerator:2,denominator:1,
+                    child:{kind:'track',name:'fade',target:'offset',mode:'additive'}}},
+            ]},
+        ]},
+        {kind:'stagger',intervalMs:10,children:[
+            {kind:'track',name:'fade',target:'opacity',mode:'weighted',weight:.5,priority:2},
+            {kind:'track',name:'fade'},
+        ]},
+    ]};
+    const targets=['opacity','offset'];
+    const root = motion.sequence([
+        motion.parallel([
+            motion.track('fade',{target:'opacity'}),
+            motion.sequence([
+                motion.wait(25),motion.marker(7),
+                motion.at(5,motion.rate(2,1,motion.track('fade',{target:'offset',mode:'additive'}))),
+            ]),
+        ]),
+        motion.stagger(10,[
+            motion.track('fade',{target:'opacity',mode:'weighted',weight:.5,priority:2}),
+            motion.track('fade'),
+        ]),
+    ]);
+    const timing={delayMs:5,iterations:2,direction:'alternate',fill:'forwards'};
+    const builtTimeline=motion.timeline(targets,root,timing);
+    assert.deepEqual(builtTimeline,{kind:'timeline',targets,root,...timing});
+    assert(Object.isFrozen(builtTimeline)); assert(Object.isFrozen(builtTimeline.targets));
+    assert(Object.isFrozen(builtTimeline.root)); assert(Object.isFrozen(builtTimeline.root.children));
+    targets.reverse(); timing.delayMs=999;
+    assert.deepEqual(builtTimeline.targets,['opacity','offset']);
+    assert.equal(builtTimeline.delayMs,5);
+    for (const node of [root,root.children[0],root.children[1],root.children[0].children[1],
+        root.children[0].children[1].children[2],motion.wait(0),motion.marker(0),
+        motion.track('fade')]) assert(Object.isFrozen(node));
+    const rawTimeline={kind:'timeline',targets:['opacity','offset'],...timing,delayMs:5,
+        root:{kind:'sequence',children:[rawRoot.children[0],rawRoot.children[1]]}};
+    rawTimeline.targets=['opacity','offset']; rawTimeline.delayMs=5;
+    const built=motion.define({fade:tween,combo:builtTimeline});
+    const raw=motion.define({fade:tween,combo:rawTimeline});
+    assert.deepEqual(motion.timelineTargets(built,'combo'),['opacity','offset']);
+    assert.deepEqual(motion.timelineTargets(raw,'combo'),['opacity','offset']);
+    const a=packet(),b=packet();
+    motion.exchange(built,()=>{})(a); motion.exchange(raw,()=>{})(b);
+    assert.deepEqual(new Uint8Array(a),new Uint8Array(b));
+
+    // Builder-local diagnostics fail before a catalog or native exchange is created.
+    assert.throws(()=>motion.track(''),TypeError);
+    assert.throws(()=>motion.track('fade',{target:'opacity',mode:'replace',weight:.5}),RangeError);
+    assert.throws(()=>motion.track('fade',{target:'opacity',mode:'replace',weight:2}),RangeError);
+    assert.throws(()=>motion.track('fade',{target:'opacity',weight:0}),RangeError);
+    assert.throws(()=>motion.track('fade',{mode:'replace'}),TypeError);
+    assert.throws(()=>motion.track('fade',{target:''}),TypeError);
+    assert.throws(()=>motion.track('fade',{target:'opacity',mode:'bad'}),RangeError);
+    assert.throws(()=>motion.track('fade',{target:'opacity',priority:2147483648}),RangeError);
+    assert.throws(()=>motion.track('fade',{unknown:true}),TypeError);
+    for (const value of [-1,NaN,Infinity,'1']) {
+        assert.throws(()=>motion.wait(value),RangeError);
+        assert.throws(()=>motion.at(value,motion.marker(1)),RangeError);
+        assert.throws(()=>motion.stagger(value,[motion.marker(1)]),RangeError);
+    }
+    for (const value of [-1,2147483648,1.5,NaN]) assert.throws(()=>motion.marker(value),RangeError);
+    for (const value of [null,{},'children',clonedArrayWithExtra([motion.marker(1)])]) {
+        assert.throws(()=>motion.sequence(value),TypeError);
+    }
+    const sparse = new Array(1);
+    assert.throws(()=>motion.sequence(sparse),TypeError);
+    let touched = 0;
+    assert.throws(()=>motion.sequence([{get kind(){touched++;return 'wait';}}]),TypeError);
+    assert.equal(touched,0);
+    assert.throws(()=>motion.at(1,null),TypeError);
+    assert.throws(()=>motion.rate(0,1,motion.marker(1)),RangeError);
+    assert.throws(()=>motion.rate(1,0,motion.marker(1)),RangeError);
+    assert.throws(()=>motion.rate(1.5,1,motion.marker(1)),RangeError);
+    assert.throws(()=>motion.timeline([],motion.marker(1)),RangeError);
+    assert.throws(()=>motion.timeline(['a','a'],motion.marker(1)),TypeError);
+    assert.throws(()=>motion.timeline(['a'],null),TypeError);
+    assert.throws(()=>motion.timeline(['a'],motion.marker(1),{durationMs:10}),TypeError);
+    assert.throws(()=>motion.timeline(['a'],motion.marker(1),{iterations:0}),RangeError);
+    assert.throws(()=>motion.timeline(['a'],motion.marker(1),{iterations:1.5}),RangeError);
+    assert.throws(()=>motion.timeline(['a'],motion.marker(1),{direction:'sideways'}),RangeError);
+    assert.throws(()=>motion.timeline(['a'],motion.marker(1),{fill:'partial'}),RangeError);
+    assert.throws(()=>motion.timeline(['a'],motion.marker(1),{delayMs:NaN}),RangeError);
+    assert.throws(()=>motion.timeline(['a'],motion.marker(1),{extra:true}),TypeError);
+    let optionGetter = false;
+    assert.throws(()=>motion.timeline(['a'],motion.marker(1),{get delayMs(){optionGetter=true;return 1;}}),TypeError);
+    assert.equal(optionGetter,false);
+    const list = ['a'];
+    const opts = {delayMs:1};
+    const copied = motion.timeline(list,motion.marker(1),opts);
+    list[0]='b'; opts.delayMs=2;
+    assert.deepEqual(copied.targets,['a']); assert.equal(copied.delayMs,1);
+});
+function clonedArrayWithExtra(value) {
+    const result = value.slice();
+    result.extra = true;
+    return result;
+}

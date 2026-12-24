@@ -1287,6 +1287,10 @@ function composeComponent(definition, props) {
       Object.freeze(slots);
     }
   }
+  // Expose the same normalized, immutable content in props as in scope so a
+  // component forwarding its props cannot reintroduce raw iterables or keys.
+  if (Object.prototype.hasOwnProperty.call(props, "children")) props.children = children;
+  if (Object.prototype.hasOwnProperty.call(props, "slots")) props.slots = slots;
   let node = definition.render(props, { key, localKey, children, slots });
   assertComponentRoot(node);
   validateComponentSiblingKeys(node.children, node);

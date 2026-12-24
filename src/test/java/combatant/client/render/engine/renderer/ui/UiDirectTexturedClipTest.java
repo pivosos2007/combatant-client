@@ -6,7 +6,7 @@
  */
 package combatant.client.render.engine.renderer.ui;
 
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.ShaderType;
 import combatant.client.render.engine.pipeline.ui.MapTilePipelines;
 import combatant.client.render.engine.pipeline.ui.UiTexturePipelines;

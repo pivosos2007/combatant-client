@@ -254,3 +254,56 @@ assert.equal(pad(preparedParent), 1);
 const sizeTracked = renderTracked(ctx => sizeRules(ctx.props.cascade)(node), { props: { cascade: { size: size(100) } } });
 for (const field of ['width', 'height'])
   assert.ok(sizeTracked.dependencies.some(([kind, segments]) => kind === 'value' && segments.join('.') === 'props.cascade.size.' + field));
+
+// Theme-scoped rules resolve built-in references once at compilation while
+// preserving the same specificity, prepared selection and canonical lowering.
+const { theme } = await import(new URL('theme.js', api));
+const roles = keys => Object.fromEntries(keys.split(' ').map(key => [key, '#ff102030']));
+const density = height => ({ controlHeight: height, rowHeight: height, controlPaddingX: 4, controlGap: 3 });
+const themeInput = {
+  colors: roles('background surface raised field border muted text accent accentHover accentPress onAccent danger disabled control controlMuted disabledSurface selected focus'),
+  spacing: { xs: 2, sm: 4, md: 8, lg: 12, xl: 16 }, radii: { sm: 2, md: 4, lg: 8, xl: 12 },
+  typography: Object.fromEntries('display heading body action label identity numeric technical'.split(' ').map(role => [role, { fontSize: 12, lineHeight: 16 }])),
+  densities: { compact: density(20), regular: density(28), comfortable: density(36) },
+  interaction: { hoverAlpha: .2, pressAlpha: .3, disabledOpacity: .5, focusRingWidth: 1 },
+};
+const themeRoot = theme.define(themeInput);
+const themeChild = theme.derive(themeRoot, { colors: { accent: '#ff445566' }, spacing: { md: 10, sm: 5 } });
+const paddingRef = theme.ref('spacing', 'md'), accentRef = theme.ref('colors', 'accent');
+const borderRef = theme.ref('colors', 'border'), gapRef = theme.ref('spacing', 'sm');
+const themedRule = {
+  when: { classes: ['action'], states: { selected: true } },
+  style: { padding: paddingRef, backgroundColor: accentRef,
+    boxShadow: { color: borderRef, blur: gapRef }, borderWidth: 1 },
+};
+const themed = styleCascade.define([
+  { when: {}, style: { padding: 2, backgroundColor: theme.ref('colors', 'background') } },
+  themedRule,
+], { theme: themeChild });
+const themedActive = themed({ classes: ['action'], states: { selected: true } })(node);
+assert.equal(themedActive.style.paddingLeft, 10);
+assert.equal(themedActive.style.backgroundColor, '#FF445566');
+assert.equal(themedActive.style.boxShadow.blur, 5);
+assert.equal(themedActive.style.boxShadow.color, '#FF102030');
+assert.equal(themedActive.style.borderWidth, 1);
+const themedBase = themed({ classes: ['action'], states: { selected: false } })(node);
+assert.equal(themedBase.style.paddingLeft, 2);
+assert.equal(themedBase.style.backgroundColor, '#FF102030');
+const themedPrepared = themed.prepare({ classes: ['action'] });
+assert.equal(themedPrepared({ selected: true })(node).style.paddingLeft, 10);
+assert.equal(themedPrepared({ selected: false })(node).style.paddingLeft, 2);
+const themedRoot = styleCascade.define([themedRule], { theme: themeRoot })({ classes: ['action'], states: { selected: true } })(node);
+assert.equal(themedRoot.style.paddingLeft, 8);
+assert.equal(themedRoot.style.boxShadow.blur, 4);
+assert.equal(themedRule.style.padding, paddingRef);
+assert.equal(themedRule.style.backgroundColor, accentRef);
+assert.equal(themedRule.style.boxShadow.color, borderRef);
+assert.equal(themedRule.style.boxShadow.blur, gapRef);
+assert.throws(() => styleCascade.define([themedRule], { theme: {} }), TypeError);
+assert.throws(() => styleCascade.define([themedRule], { theme: themeChild, extra: true }), TypeError);
+assert.throws(() => styleCascade.define([themedRule], null), TypeError);
+assert.throws(() => styleCascade.define([{ when: {}, style: themeChild }], { theme: themeChild }), TypeError);
+let themedGetters = 0;
+assert.throws(() => styleCascade.define([{ when: {}, style: { get padding() { themedGetters++; return 1; } } }], { theme: themeChild }), TypeError);
+assert.equal(themedGetters, 0);
+console.log('style cascade theme fixtures');

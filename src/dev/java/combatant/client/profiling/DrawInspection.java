@@ -11,6 +11,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.jtracy.TracyClient;
 import com.mojang.renderpearl.frontend.FrontendRenderPipeline;
 import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
+import com.mojang.renderpearl.api.pipeline.RenderPassLayout;
 import combatant.client.render.engine.rhi.shader.ComputeDispatchCommand;
 import combatant.client.render.engine.rhi.shader.PatchDrawCommand;
 import combatant.client.render.engine.rhi.shader.VolumeCopyCommand;
@@ -75,8 +76,16 @@ final class DrawInspection implements AutoCloseable {
         try { if (info.label() != null) label = info.label().get(); }
         catch (RuntimeException | LinkageError failure) { metadataDropped++; }
         var area = info.renderArea();
+        int colorAttachments = 0;
+        boolean depth = false;
+        var layout = info.layout();
+        if (layout != null && !layout.subpasses().isEmpty()) {
+            var subpass = layout.subpass(0);
+            colorAttachments = subpass.colorAttachments().size();
+            depth = subpass.depthStencilAttachment() != RenderPassLayout.ATTACHMENT_UNUSED;
+        }
         passes.put(pass, new PassInfo(++identity, label == null ? "" : label,
-                area.width(), area.height(), info.colorAttachments().size(), info.depthAttachment() != null));
+                area.width(), area.height(), colorAttachments, depth));
     }
 
     synchronized void commandBuffer(Object value) {

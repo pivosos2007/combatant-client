@@ -58,6 +58,18 @@ export type MotionTimelineNode = Readonly<
 export type MotionTimeline = Readonly<Omit<MotionTiming,'durationMs'> & {
     kind:'timeline'; targets:readonly string[]; root:MotionTimelineNode;
 }>;
+export type MotionTimelineFor<T extends readonly string[]> = Readonly<Omit<MotionTiming,'durationMs'> & {
+    kind:'timeline'; targets:T; root:MotionTimelineNode;
+}>;
+/** Immutable timeline options accepted by the timeline builder; duration derives from the root. */
+export type MotionTimelineTiming = Readonly<Omit<MotionTiming,'durationMs'>>;
+/** Sparse blend options for one timeline track referencing a finite tween/keyframe definition. */
+export type MotionTrackOptions = Readonly<{
+    target?: string;
+    priority?: number;
+    mode?: 'replace' | 'additive' | 'weighted';
+    weight?: number;
+}>;
 /** Scalar tracks and scalar timelines. Decay asymptotes (from + velocity / rate)
  * must fit finite binary32; initial spring coefficients must remain finite binary64.
  * Retarget initial conditions and the actual value domain are validated by the native owner. */
@@ -187,4 +199,16 @@ export declare const motion: Readonly<{
      * A rejected/replaced table yields ready:false; no automatic retry. The native owner
      * remains responsible for admitting targets and their lifecycle. */
     exchange<Name extends string>(catalog:MotionCatalog<Name>, handler:(context:MotionContext<NoInfer<Name>>)=>void):(buffer:ArrayBuffer)=>void;
+    /** Cold timeline-node constructors; definitions remain subject to motion.define validation. */
+    track(name: string, options?: MotionTrackOptions): MotionTimelineNode;
+    wait(durationMs: number): MotionTimelineNode;
+    marker(id: number): MotionTimelineNode;
+    sequence(children: readonly MotionTimelineNode[]): MotionTimelineNode;
+    parallel(children: readonly MotionTimelineNode[]): MotionTimelineNode;
+    stagger(intervalMs: number, children: readonly MotionTimelineNode[]): MotionTimelineNode;
+    at(offsetMs: number, child: MotionTimelineNode): MotionTimelineNode;
+    rate(numerator: number, denominator: number, child: MotionTimelineNode): MotionTimelineNode;
+    /** Build a named timeline definition with a validated target list and root node. */
+    timeline<const T extends readonly string[]>(targets: T, root: MotionTimelineNode,
+        options?: MotionTimelineTiming): MotionTimelineFor<T>;
 }>;

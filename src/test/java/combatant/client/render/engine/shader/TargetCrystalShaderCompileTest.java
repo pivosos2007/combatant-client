@@ -79,11 +79,11 @@ final class TargetCrystalShaderCompileTest {
         String halo = Files.readString(SHADERS.resolve("world/effects/world_target_crystal_halo.frag"));
         String vertex = Files.readString(SHADERS.resolve("world/effects/world_target_crystal.vert"));
         String pipelines = Files.readString(Path.of(
-                "src/main/java/combatant/client/render/engine/pipeline/world/WorldRenderPipelines.java"));
+                "src/modules/client/src/main/java/combatant/client/render/engine/pipeline/world/WorldRenderPipelines.java"));
         String targetEsp = Files.readString(Path.of(
-                "src/main/java/combatant/client/features/module/modules/visuals/TargetESP.java"));
+                "src/modules/features/module/src/main/java/combatant/client/features/module/modules/visuals/TargetESP.java"));
         String geometry = Files.readString(Path.of(
-                "src/main/java/combatant/client/features/module/modules/visuals/TargetCrystalGeometry.java"));
+                "src/modules/features/module/src/main/java/combatant/client/features/module/modules/visuals/TargetCrystalGeometry.java"));
         String en = Files.readString(Path.of("src/main/resources/assets/combatant/lang/en_us.json"));
         String ru = Files.readString(Path.of("src/main/resources/assets/combatant/lang/ru_ru.json"));
 

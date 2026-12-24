@@ -64,6 +64,12 @@ export type UiThemeVariable<T extends UiThemeValue = UiThemeValue> = T | UiTheme
 export type UiThemeVariables = Readonly<Record<string, UiThemeVariable>>;
 export type UiResolvedThemeVariable<T> = T extends UiThemeReference<infer R> ? R
   : T extends UiThemeColor ? UiThemeColor : T extends number ? number : T extends boolean ? boolean : never;
+/** Result shape after recursively replacing built-in theme references. */
+export type UiResolvedThemeValue<T> =
+  T extends UiThemeReference<infer R> ? R
+  : T extends readonly (infer U)[] ? readonly UiResolvedThemeValue<U>[]
+  : T extends object ? { readonly [K in keyof T]: UiResolvedThemeValue<T[K]> }
+  : T;
 /** Named duration/easing declarations for retained interaction state, not timeline definitions. */
 export type UiThemeMotions = Readonly<Record<string, UiMotionDeclaration>>;
 /** Complete authored theme. Optional custom variable and motion maps establish the names a child may override. */
@@ -139,6 +145,10 @@ export declare const theme: Readonly<{
    * Motion overrides are whole pairs; equal normalized pairs share their previous identity. */
   derive<const V extends UiThemeVariables, const M extends UiThemeMotions = {}>(scope: UiThemeScope<V, M>,
     overrides?: UiThemeOverrides<NoInfer<V>, NoInfer<M>>, density?: UiDensityName): UiThemeScope<V, M>;
+  /** Recursively resolves built-in token references inside a plain style/descriptor value,
+   * returning a frozen copy without mutating the input. Foreign objects, accessors, cycles
+   * and excessive nesting are rejected. */
+  resolve<S extends UiThemeScope, T>(scope: S, value: T): UiResolvedThemeValue<T>;
   /** Evaluates the factory once per call and compiles via ui.styleRecipe. Recompile on scope changes; no automatic cache or subscription. */
   recipe<const V extends UiStyleVariants = {}, S extends UiThemeScope = UiThemeScope>(scope: S,
     factory: (scope: S) => UiStyleRecipeDefinition<V>): UiStyleRecipe<V>;

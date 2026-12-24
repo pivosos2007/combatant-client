@@ -129,6 +129,51 @@ final class Blaze3dMeshArenaUploadFailureTest {
         arena.close();
     }
 
+    @Test
+    void failedFinalFenceReleaseRetriesCleanupWithoutPollingZeroReferenceWrapper() {
+        var vertexBuffer = new FakeBuffer(256);
+        var indexBuffer = new FakeBuffer(256);
+        try (var arena = new Blaze3dMeshArena("retry-fence-test", 256, 256, false, false,
+                new RhiStats(), vertexBuffer, indexBuffer)) {
+            arena.allocate(16, 12, 4);
+            var gpu = new TestFence();
+            gpu.completed = true;
+            gpu.failFirstClose = true;
+            gpu.failure = new IllegalStateException("injected fence close failure");
+            Blaze3dFrameFence fence = gpu.wrap();
+            arena.retire(fence);
+            assertSame(gpu.failure, assertThrows(IllegalStateException.class, arena::reclaimIfComplete));
+            assertEquals(1, gpu.polls);
+            assertEquals(1, gpu.closes);
+            assertTrue(arena.reclaimIfComplete());
+            assertEquals(1, gpu.polls, "retry must not poll a zero-reference fence wrapper");
+            assertEquals(2, gpu.closes);
+            assertDoesNotThrow(() -> arena.allocate(16, 12, 4));
+        }
+    }
+
+    @Test
+    void closeKeepsFailedFenceForRetryAndStillClosesBuffers() {
+        var vertexBuffer = new FakeBuffer(256);
+        var indexBuffer = new FakeBuffer(256);
+        var arena = new Blaze3dMeshArena("close-fence-test", 256, 256, false, false,
+                new RhiStats(), vertexBuffer, indexBuffer);
+        arena.allocate(16, 12, 4);
+        var gpu = new TestFence();
+        gpu.completed = true;
+        gpu.failFirstClose = true;
+        gpu.failure = new IllegalStateException("injected fence close failure");
+        arena.retire(gpu.wrap());
+        arena.close();
+        assertTrue(vertexBuffer.isClosed());
+        assertTrue(indexBuffer.isClosed());
+        assertEquals(1, gpu.closes);
+        arena.close();
+        assertEquals(2, gpu.closes);
+        assertEquals(1, vertexBuffer.closes);
+        assertEquals(1, indexBuffer.closes);
+    }
+
     private static CommandEncoder encoder(java.util.function.Consumer<GpuBufferSlice> write) {
         return (CommandEncoder) Proxy.newProxyInstance(CommandEncoder.class.getClassLoader(),
                 new Class<?>[]{CommandEncoder.class}, (ignored, method, args) -> {
@@ -156,6 +201,7 @@ final class Blaze3dMeshArenaUploadFailureTest {
     private static final class FakeBuffer implements GpuBuffer {
         private final long size;
         private boolean closed;
+        private int closes;
 
         FakeBuffer(long size) {
             this.size = size;
@@ -172,6 +218,7 @@ final class Blaze3dMeshArenaUploadFailureTest {
 
         @Override
         public void close() {
+            closes++;
             closed = true;
         }
     }
@@ -179,13 +226,20 @@ final class Blaze3dMeshArenaUploadFailureTest {
     private static final class TestFence {
         boolean completed;
         int closes;
+        int polls;
+        boolean failFirstClose;
+        IllegalStateException failure;
 
         Blaze3dFrameFence wrap() {
             GpuFence proxy = (GpuFence) Proxy.newProxyInstance(GpuFence.class.getClassLoader(),
                     new Class<?>[]{GpuFence.class}, (ignored, method, args) -> switch (method.getName()) {
-                        case "awaitCompletion" -> completed;
+                        case "awaitCompletion" -> {
+                            polls++;
+                            yield completed;
+                        }
                         case "close" -> {
                             closes++;
+                            if (failFirstClose && closes == 1) throw failure;
                             yield null;
                         }
                         default -> throw new AssertionError(method);

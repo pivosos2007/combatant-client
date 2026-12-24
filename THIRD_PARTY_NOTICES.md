@@ -11,22 +11,40 @@ Combatant includes unmodified release libraries from Discord Inc. under
 
 ## GearDiff 1.3.0 for Minecraft 26.3
 
-Combatant embeds the unmodified Fabric GearDiff mod by FNT_1 under the MIT license.
-Its AttributeMath API is used for equipment attribute projections. Combatant's
-configuration mixin supplies live settings and suppresses native config-file I/O.
-Source artifact: https://www.curseforge.com/minecraft/mc-mods/geardiff/files/9864751
+Combatant adapts the equipment attribute math, gear comparison logic, tooltip
+layout and localized tooltip strings from Fabric GearDiff 1.3.0 by FNT_1 under
+the MIT License. The adapted comparison code lives in `combatant.client.compat.geardiff`,
+shared attribute projection utilities live in `combatant.client.util.item`,
+and both are rewritten for Combatant's tooltip, settings and runtime lifecycle; the
+original mod metadata, entrypoint, config loader and nested JAR are not
+distributed. Combatant's existing `geardiff` subsystem settings remain the
+configuration source. Source artifact:
+https://www.curseforge.com/minecraft/mc-mods/geardiff/files/9864751
 SHA-256: `9042ff37a165c18cc07b2171997bcbea0f519c215d7a55098cab06a37b2b4a40`.
-The complete license is retained as `LICENSE_GearDiff` in the embedded jar.
+License: `THIRD_PARTY_LICENSES/GearDiff-MIT.txt` (Copyright (c) 2026 FNT_1).
 
 ## AppleSkin 3.0.10 for Minecraft 26.3
 
-Combatant embeds AppleSkin by squeek502 under the Unlicense, retaining its API,
-HUD, tooltips, networking and upstream license. The bundled derivative removes
-the GUI integration classes and Mod Menu / Configured provider metadata.
-Combatant mixins replace native configuration persistence and AutoConfig registration.
+Combatant adapts AppleSkin 3.0.10 by squeek502 under the Unlicense. Adapted
+parts include the food/saturation/exhaustion/health-increment calculations, the
+food tooltip and HUD overlay layout, the food debug statistics, and the
+client/server synchronization flow including the compatible
+`appleskin:saturation`, `appleskin:exhaustion` and
+`appleskin:natural_regeneration` payload identifiers and codecs. The rewritten
+implementation lives in `combatant.client.features.food` and Combatant-owned
+mixins; the original mod metadata, entrypoints, config loader, GUI classes and
+nested JAR are not distributed. Combatant's `food` subsystem config reads the
+previous `subsystems/appleskin.json` values when its own file is absent. Two unmodified textures from the
+AppleSkin artifact are copied into `assets/combatant/textures/`:
+`icons.png` (256×256, SHA-256
+`6301a0b572f0e4bf84b5ac82ee83352e2e6f953397f8ab487c6a5268fac9bd3d`) and
+`gui/sprites/tooltip_hunger_outline.png` (9×9, SHA-256
+`e1cc688809f21242d873a130fc4e204d765ca15aae89f116635d3ad6efd722c3`); both are
+copied unchanged under the same Unlicense terms as the source artifact.
 Source: https://github.com/squeek502/AppleSkin
 Artifact: https://cdn.modrinth.com/data/EsAfCjCV/versions/PHjDtQay/appleskin-fabric-mc26.3-3.0.10.jar
 Upstream SHA-1: `3d19e40c5f97186857db98e622c01c2cd0030497`.
+License: `THIRD_PARTY_LICENSES/AppleSkin-Unlicense.txt`.
 
 ## Lucide icons
 
