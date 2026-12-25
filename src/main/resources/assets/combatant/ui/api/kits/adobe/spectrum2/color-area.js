@@ -4,10 +4,10 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
-// TODO: Style UiColorArea with common HSV/color binding, pointer capture and handle geometry; remove external drag orchestration.
+import { AbstractFieldComponent } from '../../common/abstract.js';
 import { SpectrumFoundation } from './foundation.js';
 import { clampColor, hsvHex, colorHandle } from './color-utils.js';
-export class SpectrumColorArea {
+export class SpectrumColorArea extends AbstractFieldComponent {
   static render(props={}) {
     const key=ui.str(props.key,'s2:color-area'),p=SpectrumFoundation.colors(props.colors);
     const size=Math.max(120,ui.num(props.size,248));
@@ -24,7 +24,7 @@ export class SpectrumColorArea {
       SpectrumFoundation.rect(`${key}:border`,0,0,size,size,radius,'#00000000',p.border,1),
       ...colorHandle(key,size*s/100,size*(100-v)/100,hsvHex(h,s,v),p)];
     if(disabled)children.push(SpectrumFoundation.rect(`${key}:disabled`,0,0,size,size,radius,'#A0282828'));
-    return ui.button({key,class:ui.abs(0,0,size,size,SpectrumFoundation.cursor(disabled,'cursor-crosshair')),
-      stateValues:{disabled},...(disabled?{}:{onClick:props.onChange||'lab:adobe:color:noop'}),children});
+    return ui.button({key,style:ui.absolute(0,0,size,size,{cursor:SpectrumFoundation.cursor(disabled,'crosshair')}),
+      stateValues:{disabled},...(disabled||typeof props.onChange!=='string'||!props.onChange.trim()?{}:{onClick:props.onChange}),children});
   }
 }

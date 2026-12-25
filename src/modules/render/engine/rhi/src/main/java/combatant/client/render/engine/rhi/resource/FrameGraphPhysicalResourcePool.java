@@ -88,6 +88,11 @@ public final class FrameGraphPhysicalResourcePool implements AutoCloseable {
         if (previous != null && previous.owner != backend) {
             throw new IllegalStateException("Frame-graph scope belongs to another backend");
         }
+        // The compiled plan is immutable. Reinstalling the identical plan keeps every binding,
+        // descriptor and recorded validity flag unchanged, so there is nothing to stage or retire.
+        if (previous != null && previous.plan == plan) {
+            return;
+        }
         Scope next = new Scope();
         next.owner = backend;
         next.plan = plan;

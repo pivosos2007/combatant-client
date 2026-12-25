@@ -12,7 +12,6 @@ import com.mojang.renderpearl.api.GpuFormat;
 import combatant.client.features.gui.clickgui.ClickGuiRenderer;
 import combatant.client.features.gui.clickgui.ClickGuiScreen;
 import combatant.client.features.gui.clickgui.ClickGuiPickerScreen;
-import combatant.client.mixininterface.IMsaaTexture;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.RenderPhase;
 import combatant.client.render.engine.core.RenderPhaseScope;
@@ -59,16 +58,11 @@ public final class ThemeShockwaveRenderer {
 
         try (RenderPhaseScope ignored = CombatantRenderSystem.phase(RenderPhase.NONE)) {
             var snapshot = CombatantRenderSystem.resources().frameTransient(new TransientTargetDescriptor(
-                    "theme-shockwave-source", width, height, false, format, 1,
-                    TransientTargetDescriptor.Lifetime.FRAME, "ThemeShockwave"));
+                    "theme-shockwave-source", width, height, false, format, TransientTargetDescriptor.Lifetime.FRAME, "ThemeShockwave"));
             if (snapshot == null || snapshot.getColorTextureView() == null) return;
             var source = snapshot.getColorTextureView();
             if (source.texture() == destination.texture()) return;
-            if (destination.texture() instanceof IMsaaTexture msaa && msaa.combatant$isMsaa()) {
-                if (!CombatantRenderSystem.rhi().msaa().resolve(target, snapshot, true, false)) return;
-            } else {
-                PostProcessManager.copy(destination, source);
-            }
+            PostProcessManager.copy(destination, source);
             FullScreenRenderer.begin("Combatant Theme Shockwave")
                     .attachment(destination)
                     .pipeline(format == GpuFormat.RGBA16_FLOAT

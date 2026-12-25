@@ -143,7 +143,7 @@ final class UiNativeTablePaint {
                 : material.fragmentVariant(clipMode, combined ? materialStorage : storage, combined ? (storage ? 1 : 0) : -1);
         return new MeshPipelineDescriptor(material == null ? "UI gradient " + variant : "UI shader material " + variant,
                 base.vertexShader(), fragment, base.vertexLayout(), new ShaderResourceLayout(slots), base.blendMode(),
-                base.depthMode(), base.cullMode(), base.colorFormats(), base.depthFormat(), base.samples());
+                base.depthMode(), base.cullMode(), base.colorFormats(), base.depthFormat());
     }
 
     static void appendRequired(CombatantRhi rhi, DrawBatch batch, GpuTextureView color, GpuTextureView replay,

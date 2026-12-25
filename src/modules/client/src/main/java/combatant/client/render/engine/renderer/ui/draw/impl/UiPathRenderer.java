@@ -19,7 +19,7 @@ import combatant.client.render.engine.uniform.MeshBuilder;
  * <p>The compiler keeps the semantic curve continuous: cubic Beziers and Catmull-Rom splines are
  * adaptively flattened in screen/logical space, then one stroke mesh is produced with explicit
  * joins/caps. The path shader only resolves the narrow edge fringe, so ordinary path interiors do
- * not depend on polygon MSAA.</p>
+ * not depend on hardware multisampling.</p>
  */
 public final class UiPathRenderer {
     private static final int MAX_POINTS = 2048;

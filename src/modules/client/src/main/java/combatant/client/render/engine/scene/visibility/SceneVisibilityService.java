@@ -16,8 +16,11 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
  * View-aware traversal over the shared spatial registry.
  *
  * <p>Section visibility rejects occupied cells (or the bounds of large records) using the
- * supplied view's provider; stable frustum rejection tests individual record bounds. Either
- * layer can be disabled. These are conservative candidate tests, not proof of GPU visibility.
+ * supplied view's provider; stable frustum rejection tests individual record bounds. In
+ * section-based modes an occupied cell outside the stable frustum is rejected before the
+ * provider or its records are visited, while large records remain individually tested.
+ * Either layer can be disabled. These are conservative candidate tests, not proof of GPU
+ * visibility.
  *
  * <p>The service borrows the render-thread-owned registry and uses mutable traversal scratch.
  * Calls must be serialized on that thread; visitors must not reenter traversal or mutate the
@@ -31,6 +34,7 @@ public final class SceneVisibilityService {
     private long frameId = Long.MIN_VALUE;
     private long sectionsTested;
     private long sectionsRejected;
+    private long sectionsFrustumRejected;
     private long recordsConsidered;
     private long duplicateSectionRecordsSuppressed;
     private long largeRecordsConsidered;
@@ -59,6 +63,7 @@ public final class SceneVisibilityService {
         this.frameId = frameId;
         sectionsTested = 0L;
         sectionsRejected = 0L;
+        sectionsFrustumRejected = 0L;
         recordsConsidered = 0L;
         duplicateSectionRecordsSuppressed = 0L;
         largeRecordsConsidered = 0L;
@@ -94,9 +99,14 @@ public final class SceneVisibilityService {
         boolean useSectionProvider = view.sectionVisibilityEnabled()
                 && sectionProvider != null
                 && sectionProvider != VisibilityProvider.ALWAYS_VISIBLE;
+        boolean useSectionFrustum = effectiveMode.frustum();
 
         boolean completed = registry.visitSections(section -> {
             sectionsTested++;
+            if (useSectionFrustum && !view.isInStableFrustum(section.bounds())) {
+                sectionsFrustumRejected++;
+                return true;
+            }
             if (useSectionProvider && !sectionProvider.isBoxVisible(section.bounds())) {
                 sectionsRejected++;
                 return true;
@@ -169,6 +179,7 @@ public final class SceneVisibilityService {
         return new SceneVisibilityStatsSnapshot(
                 sectionsTested,
                 sectionsRejected,
+                sectionsFrustumRejected,
                 recordsConsidered,
                 duplicateSectionRecordsSuppressed,
                 largeRecordsConsidered,

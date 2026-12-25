@@ -15,7 +15,7 @@ import com.mojang.renderpearl.backend.opengl.FrameBufferCache;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 
-/** Constructs RenderPearl 26.4's package-private GL texture wrapper for caller-allocated MSAA names. */
+/** Constructs RenderPearl 26.4's package-private GL texture wrapper. */
 public final class GlTextureFactory {
     private static final Constructor<?> CONSTRUCTOR = resolveConstructor();
 

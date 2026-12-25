@@ -13,9 +13,12 @@ import combatant.client.render.engine.core.CombatantWorldMatrices;
 import combatant.client.render.engine.pipeline.postprocess.ScreenEffectPipelines;
 import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
 import combatant.client.render.engine.postprocess.PostProcessManager;
-import combatant.client.render.engine.postprocess.PostProcessPass;
+import combatant.client.render.engine.postprocess.PostProcessRegionedPass;
+import combatant.client.render.engine.postprocess.PostProcessRenderResult;
 import combatant.client.render.engine.postprocess.PostProcessRegister;
+import combatant.client.render.engine.postprocess.WorldPostProcessRegion;
 import combatant.client.render.engine.rhi.FullscreenDrawCommand;
+import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
 import combatant.client.render.engine.uniform.ShaderUniformBindings;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
@@ -24,7 +27,7 @@ import org.joml.Vector4f;
 import java.util.List;
 
 @PostProcessRegister
-public final class WorldHitBubbles implements PostProcessPass {
+public final class WorldHitBubbles implements PostProcessRegionedPass {
     private final Matrix4f viewProjection = new Matrix4f();
     public static final int MAX_BUBBLES = 16;
     private static final ShaderUniformBindings.Block BLOCK = ShaderUniformBindings.block("HitBubbles");
@@ -58,21 +61,26 @@ public final class WorldHitBubbles implements PostProcessPass {
     @Override public boolean isActive() { return pending != null && frame == frameId(); }
     @Override public int getPriority() { return 3; }
 
-    @Override public boolean render(PostProcessExecutionContext execution) {
-        if (!isActive()) return false;
+    @Override
+    public PostProcessRenderResult renderRegioned(PostProcessExecutionContext execution, boolean allowLocalRegion) {
+        if (!isActive()) return PostProcessRenderResult.NONE;
         Batch batch = pending;
         clearPending();
         if (execution == null || execution.context() == null || execution.source() == null
-                || execution.destination() == null) return false;
+                || execution.destination() == null) return PostProcessRenderResult.NONE;
         int width = execution.context().width(), height = execution.context().height();
-        if (width <= 0 || height <= 0) return false;
+        if (width <= 0 || height <= 0) return PostProcessRenderResult.NONE;
         float aspect = width / (float) height;
         float thickness = Math.max(0.06f, Math.min(0.22f, batch.size * 0.4f));
         var matrices = execution.context().worldMatrices();
         Vec3 camera = matrices != null ? matrices.cameraPosition() : null;
-        if (camera == null || !matrices.copyViewProjection(CombatantWorldMatrices.Projection.RENDER, viewProjection)) return false;
+        if (camera == null || !matrices.copyViewProjection(CombatantWorldMatrices.Projection.RENDER, viewProjection)) {
+            return PostProcessRenderResult.NONE;
+        }
         Vector4f projected = new Vector4f();
         int count = 0;
+        NativeDrawScissor region = null;
+        boolean regionValid = allowLocalRegion;
         for (Ripple ripple : batch.ripples) {
             Vec3 relative = ripple.center.subtract(camera);
             viewProjection.transform(projected.set((float) relative.x, (float) relative.y, (float) relative.z, 1));
@@ -83,9 +91,41 @@ public final class WorldHitBubbles implements PostProcessPass {
             float reach = progress * batch.size * 1.02f + thickness * 1.5f;
             if (!Float.isFinite(x) || !Float.isFinite(y) || x < -reach / aspect || x > 1 + reach / aspect
                     || y < -reach || y > 1 + reach) continue;
+            if (regionValid) {
+                if (!Float.isFinite(reach) || reach < 0.0f) {
+                    regionValid = false;
+                    region = null;
+                } else {
+                    double rx = (double) reach / aspect * width;
+                    double ry = (double) reach * height;
+                    double centerX = (double) x * width;
+                    double centerY = (double) (1.0 - y) * height;
+                    if (!Double.isFinite(rx) || !Double.isFinite(ry) || !Double.isFinite(centerX)
+                            || !Double.isFinite(centerY)) {
+                        regionValid = false;
+                        region = null;
+                    } else {
+                        int left = (int) Math.clamp(Math.floor(centerX - rx - 2.0), 0.0, width);
+                        int right = (int) Math.clamp(Math.ceil(centerX + rx + 2.0), 0.0, width);
+                        int top = (int) Math.clamp(Math.floor(centerY - ry - 2.0), 0.0, height);
+                        int bottom = (int) Math.clamp(Math.ceil(centerY + ry + 2.0), 0.0, height);
+                        NativeDrawScissor piece = right > left && bottom > top
+                                ? new NativeDrawScissor(left, top, right - left, bottom - top)
+                                : new NativeDrawScissor(0, 0, 0, 0);
+                        region = region == null ? piece : WorldPostProcessRegion.union(region, piece);
+                        if (region == null) regionValid = false;
+                    }
+                }
+            }
             WRITER.vec4("u_Ripples", count++, x, y, progress, 0);
         }
-        if (count == 0) return false;
+        if (count == 0) return PostProcessRenderResult.NONE;
+        if (regionValid && region != null) {
+            if (region.empty()) return PostProcessRenderResult.NONE;
+            if (WorldPostProcessRegion.coversTarget(region, width, height)) region = null;
+        } else {
+            region = null;
+        }
         for (int i = count; i < MAX_BUBBLES; i++) WRITER.vec4("u_Ripples", i, 0, 0, 0, 0);
         WRITER.vec4("u_Frame", count, aspect, Math.floorMod(batch.time, 100_000L) / 1000.0f, batch.size)
                 .vec4("u_Material", batch.strength * 0.018f, batch.warp * 0.01f, 1 + batch.saturation, batch.tint);
@@ -100,7 +140,8 @@ public final class WorldHitBubbles implements PostProcessPass {
                         ? ScreenEffectPipelines.POSTPROCESS_HIT_BUBBLES_HDR : ScreenEffectPipelines.POSTPROCESS_HIT_BUBBLES)
                 .uniform("HitBubbles", WRITER.upload(1))
                 .sampler("u_Texture", execution.source(), PostProcessManager.getSampler())
+                .scissor(region)
                 .build());
-        return true;
+        return region != null ? PostProcessRenderResult.region(region) : PostProcessRenderResult.FULL;
     }
 }

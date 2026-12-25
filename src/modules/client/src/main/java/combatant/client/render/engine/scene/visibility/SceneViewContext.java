@@ -11,9 +11,9 @@ import combatant.client.render.engine.core.policy.VisibilityProvider;
 import combatant.client.render.engine.rhi.RhiCapabilities;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
-import org.joml.Vector4f;
 
 /**
  * View-specific inputs for scene visibility and projected-size estimation. Matrices are
@@ -36,26 +36,32 @@ public final class SceneViewContext {
     private final VisibilityProvider sectionVisibilityProvider;
     private final boolean sectionVisibilityEnabled;
     private final SceneFrustum frustum;
+    private final @Nullable CombatantWorldMatrices.Snapshot sourceMatrices;
 
+    /**
+     * Takes ownership of the supplied matrices instead of copying them again. Callers must
+     * pass fresh matrices from external inputs or the immutable matrices of another context.
+     */
     private SceneViewContext(long frameId,
                              SceneViewType type,
                              Vec3 cameraPosition,
-                             Matrix4fc viewMatrix,
-                             Matrix4fc projectionMatrix,
-                             Matrix4fc frustumProjectionMatrix,
+                             Matrix4f viewMatrix,
+                             Matrix4f projectionMatrix,
+                             Matrix4f frustumProjectionMatrix,
                              int viewportWidth,
                              int viewportHeight,
                              boolean zeroToOneDepth,
                              boolean stableProjectionAvailable,
                              VisibilityProvider sectionVisibilityProvider,
                              boolean sectionVisibilityEnabled,
-                             SceneFrustum preparedFrustum) {
+                             SceneFrustum preparedFrustum,
+                             @Nullable CombatantWorldMatrices.Snapshot sourceMatrices) {
         this.frameId = frameId;
         this.type = type == null ? SceneViewType.DEBUG : type;
         this.cameraPosition = cameraPosition == null ? Vec3.ZERO : cameraPosition;
-        this.viewMatrix = new Matrix4f(viewMatrix);
-        this.projectionMatrix = new Matrix4f(projectionMatrix);
-        this.frustumProjectionMatrix = new Matrix4f(frustumProjectionMatrix);
+        this.viewMatrix = viewMatrix;
+        this.projectionMatrix = projectionMatrix;
+        this.frustumProjectionMatrix = frustumProjectionMatrix;
         this.viewportWidth = Math.max(1, viewportWidth);
         this.viewportHeight = Math.max(1, viewportHeight);
         this.zeroToOneDepth = zeroToOneDepth;
@@ -65,6 +71,7 @@ public final class SceneViewContext {
         this.sectionVisibilityEnabled = sectionVisibilityEnabled;
         this.frustum = preparedFrustum != null ? preparedFrustum
                 : new SceneFrustum(this.viewMatrix, this.frustumProjectionMatrix, this.cameraPosition, zeroToOneDepth);
+        this.sourceMatrices = sourceMatrices;
     }
 
     /**
@@ -110,8 +117,34 @@ public final class SceneViewContext {
                 frame.frameId(), SceneViewType.PRIMARY, camera,
                 view, stableProjection, frustumProjection,
                 width, height, zeroToOne, stableAvailable,
-                frame.visibilityProvider(), true, prepared
+                frame.visibilityProvider(), true, prepared, stableAvailable ? matrices : null
         );
+    }
+
+    /**
+     * Checks whether this stable PRIMARY context represents exactly the same view inputs
+     * as the supplied frame. Fallback views and other view types are never reused.
+     *
+     * @param frame frame context to compare
+     * @param zeroToOneDepth clip-depth convention for the requested frame
+     * @return true when invoking {@link #primary(RenderFrameContext, RhiCapabilities)}
+     *         would produce an equivalent context
+     */
+    public boolean matchesPrimaryInputs(RenderFrameContext frame, boolean zeroToOneDepth) {
+        if (frame == null || type != SceneViewType.PRIMARY || frameId != frame.frameId()
+                || !stableProjectionAvailable || sourceMatrices == null
+                || sourceMatrices != frame.worldMatrices()) {
+            return false;
+        }
+        var viewport = frame.viewport();
+        int width = viewport != null ? Math.max(1, viewport.framebufferWidth()) : 1;
+        int height = viewport != null ? Math.max(1, viewport.framebufferHeight()) : 1;
+        if (width != viewportWidth || height != viewportHeight || this.zeroToOneDepth != zeroToOneDepth) {
+            return false;
+        }
+        VisibilityProvider provider = frame.visibilityProvider() == null
+                ? VisibilityProvider.ALWAYS_VISIBLE : frame.visibilityProvider();
+        return sectionVisibilityProvider == provider;
     }
 
     /**
@@ -141,11 +174,13 @@ public final class SceneViewContext {
         if (type == SceneViewType.PRIMARY) {
             throw new IllegalArgumentException("Use primary(...) for the primary camera view");
         }
+        Matrix4f copyView = new Matrix4f(viewMatrix);
+        Matrix4f copyProjection = new Matrix4f(projectionMatrix);
         return new SceneViewContext(
                 frameId, type, cameraPosition,
-                viewMatrix, projectionMatrix, projectionMatrix,
+                copyView, copyProjection, copyProjection,
                 viewportWidth, viewportHeight, zeroToOneDepth, true,
-                VisibilityProvider.ALWAYS_VISIBLE, false, null
+                VisibilityProvider.ALWAYS_VISIBLE, false, null, null
         );
     }
 
@@ -160,7 +195,7 @@ public final class SceneViewContext {
         return new SceneViewContext(
                 frameId, type, cameraPosition, viewMatrix, projectionMatrix, frustumProjectionMatrix,
                 viewportWidth, viewportHeight, zeroToOneDepth, stableProjectionAvailable,
-                provider, provider != null && provider != VisibilityProvider.ALWAYS_VISIBLE, frustum
+                provider, provider != null && provider != VisibilityProvider.ALWAYS_VISIBLE, frustum, sourceMatrices
         );
     }
 
@@ -245,15 +280,26 @@ public final class SceneViewContext {
      */
     public float projectedSphereRadiusPixels(double worldX, double worldY, double worldZ, double radius) {
         if (!stableProjectionAvailable) return Float.POSITIVE_INFINITY;
-        Vector4f viewPosition = new Vector4f(
-                (float) (worldX - cameraPosition.x),
-                (float) (worldY - cameraPosition.y),
-                (float) (worldZ - cameraPosition.z),
-                1.0f
-        );
-        viewMatrix.transform(viewPosition);
-        projectionMatrix.transform(viewPosition);
-        float w = Math.abs(viewPosition.w);
+        float localX = (float) (worldX - cameraPosition.x);
+        float localY = (float) (worldY - cameraPosition.y);
+        float localZ = (float) (worldZ - cameraPosition.z);
+        float viewX = org.joml.Math.fma(viewMatrix.m00(), localX,
+                org.joml.Math.fma(viewMatrix.m10(), localY,
+                        org.joml.Math.fma(viewMatrix.m20(), localZ, viewMatrix.m30())));
+        float viewY = org.joml.Math.fma(viewMatrix.m01(), localX,
+                org.joml.Math.fma(viewMatrix.m11(), localY,
+                        org.joml.Math.fma(viewMatrix.m21(), localZ, viewMatrix.m31())));
+        float viewZ = org.joml.Math.fma(viewMatrix.m02(), localX,
+                org.joml.Math.fma(viewMatrix.m12(), localY,
+                        org.joml.Math.fma(viewMatrix.m22(), localZ, viewMatrix.m32())));
+        float viewW = org.joml.Math.fma(viewMatrix.m03(), localX,
+                org.joml.Math.fma(viewMatrix.m13(), localY,
+                        org.joml.Math.fma(viewMatrix.m23(), localZ, viewMatrix.m33())));
+        float clipW = org.joml.Math.fma(projectionMatrix.m03(), viewX,
+                org.joml.Math.fma(projectionMatrix.m13(), viewY,
+                        org.joml.Math.fma(projectionMatrix.m23(), viewZ,
+                                projectionMatrix.m33() * viewW)));
+        float w = Math.abs(clipW);
         if (!(w > 1.0e-6f) || !Float.isFinite(w)) return Float.POSITIVE_INFINITY;
 
         float pixelsPerUnitX = Math.abs(projectionMatrix.m00()) * viewportWidth * 0.5f / w;

@@ -60,7 +60,6 @@ import combatant.client.render.engine.depth.PreTranslucentDepth;
 import combatant.client.render.engine.depth.WorldSceneDepth;
 import combatant.client.render.engine.hdr.HdrScene;
 import combatant.client.render.engine.hdr.SceneColor;
-import combatant.client.render.engine.msaa.MsaaWorldTarget;
 import combatant.client.render.engine.world.VanillaBeforeTranslucentPass;
 import combatant.client.render.sky.CustomSkyboxRenderer;
 import combatant.client.render.sky.SkyRenderPolicy;
@@ -342,33 +341,6 @@ public abstract class LevelRendererMixin {
         PreTranslucentDepth.captureFrom(mainFramebuffer);
         combatant$renderDreamClouds(mainFramebuffer);
         VanillaBeforeTranslucentPass.render(mainFramebuffer);
-    }
-
-    /**
-     * Minecraft 26.3's OIT targets are single-sampled, but executeOit and its
-     * depth-bounds cull take mainRenderTarget().getDepthTextureView() directly.
-     * When main is the MSAA world target that view is multisampled: binding it
-     * alongside an OIT color attachment creates a mixed-sample render pass and
-     * binding it as the OIT depth sampler is invalid as well.
-     *
-     * The opaque pass has already finished when executeOit starts, and our
-     * pre-translucent snapshot therefore contains exactly the depth OIT needs.
-     * Leave the actual multisampled main attachment untouched for later draws.
-     */
-    @WrapOperation(
-            method = "executeOit",
-            at = @At(value = "INVOKE", target =
-                    "Lcom/mojang/blaze3d/pipeline/RenderTarget;getDepthTextureView()Lcom/mojang/renderpearl/api/textures/GpuTextureView;")
-    )
-    private GpuTextureView combatant$useResolvedOitDepth(RenderTarget framebuffer,
-                                                          Operation<GpuTextureView> original) {
-        if (MsaaWorldTarget.isActive() && framebuffer == MsaaWorldTarget.getMsaaFramebuffer()) {
-            GpuTextureView resolved = PreTranslucentDepth.getCapturedDepthView();
-            if (resolved != null) {
-                return resolved;
-            }
-        }
-        return original.call(framebuffer);
     }
 
     @Inject(method = "executeOit", at = @At("RETURN"))

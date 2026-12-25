@@ -4,9 +4,9 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
-// TODO: Compose common text field, date selection and anchored popover; retain validation, locale and formatting behavior.
+import { AbstractFieldComponent } from '../../common/abstract.js';
 import { SpectrumFoundation } from './foundation.js';
-export class SpectrumDatePicker {
+export class SpectrumDatePicker extends AbstractFieldComponent {
   static render(props={}) {
     const key=ui.str(props.key,'s2:date-picker'),p=SpectrumFoundation.colors(props.colors);
     const width=Math.max(190,ui.num(props.width,310)),disabled=!!props.disabled,invalid=!!props.invalid;
@@ -14,8 +14,7 @@ export class SpectrumDatePicker {
     const value=ui.str(props.value,''),label=ui.str(props.label,'Date');
     const message=invalid?ui.str(props.errorMessage,'Choose a valid date.'):
       ui.str(props.description,'');
-    return ui.button({key,class:ui.abs(0,0,width,message?105:77,
-      disabled?SpectrumFoundation.CURSOR_UNSUPPORTED:props.readOnly?'':'cursor-pointer'),stateValues:{disabled,selected:active},
+    return ui.button({key,style:ui.absolute(0,0,width,message?105:77,{cursor:disabled?SpectrumFoundation.CURSOR_UNSUPPORTED:props.readOnly?'':'pointer'}),interactive:true,stateValues:{disabled,selected:active},
       ...(disabled||props.readOnly?{}:{onClick:props.onOpen}),children:[
       SpectrumFoundation.text(`${key}:label`,label+(props.required?' *':''),0,0,width,26,
         {size:16,strong:true,color:disabled?p.disabled:p.text}),

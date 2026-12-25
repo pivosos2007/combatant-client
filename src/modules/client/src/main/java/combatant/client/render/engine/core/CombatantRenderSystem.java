@@ -345,7 +345,11 @@ public enum CombatantRenderSystem {
                 sodiumFrame,
                 CombatantWorldMatrices.snapshot()
         );
-        currentSceneView = SceneViewContext.primary(ctx, activeRhi.capabilities());
+        RhiCapabilities capabilities = activeRhi.capabilities();
+        currentSceneView = currentSceneView != null
+                && currentSceneView.matchesPrimaryInputs(ctx, capabilities != null && capabilities.zeroToOneDepth())
+                ? currentSceneView
+                : SceneViewContext.primary(ctx, capabilities);
         currentContext = ctx;
         RenderState.applyContext(ctx);
         return ctx;
@@ -373,7 +377,7 @@ public enum CombatantRenderSystem {
         RenderFrameContext before = currentContext;
         RenderFrameContext base = ensureFrameContext();
         RenderPhase next = phase == null ? RenderPhase.NONE : phase;
-        currentContext = base.withWorldMatrices(CombatantWorldMatrices.snapshot()).withPhase(next);
+        currentContext = base.withPhaseAndWorldMatrices(next, CombatantWorldMatrices.snapshot());
         RenderState.applyContext(currentContext);
         return new RenderPhaseScope(next, before);
     }

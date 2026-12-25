@@ -12,8 +12,7 @@ import { SpectrumSemanticButton } from './button.js';
 export function messageText(key, text, { size, color, height, strong = false,
   align = 'left', lines = 2, style } = {}) {
   return ui.text({ key, text: String(text ?? ''), interactive: false, verticalAlign: 'top',
-    class: strong ? 'font-SourceSans3-semibold' : 'font-SourceSans3',
-    style: ui.style({ width: 'fill', height, fontSize: size, lineHeight: size + 6,
+    style: ui.style({ fontFamily: 'SourceSans3', fontWeight: strong ? 600 : 400, width: 'fill', height, fontSize: size, lineHeight: size + 6,
       color, textAlign: align, whiteSpace: 'normal', overflowWrap: 'break-word', maxLines: lines }, style) });
 }
 

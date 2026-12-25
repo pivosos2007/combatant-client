@@ -15,7 +15,6 @@ import combatant.client.render.engine.rhi.shader.StorageAccess;
 /** Exact allocation contract for a graph-owned 2D texture. */
 public record FrameGraphTextureDescriptor(int width,
                                           int height,
-                                          int samples,
                                           int mipLevels,
                                           GpuFormat format,
                                           int usage,
@@ -29,7 +28,6 @@ public record FrameGraphTextureDescriptor(int width,
 
     public FrameGraphTextureDescriptor {
         if (width <= 0 || height <= 0) throw new IllegalArgumentException("Texture dimensions must be positive");
-        if (samples <= 0) throw new IllegalArgumentException("Texture sample count must be positive");
         if (format == null) throw new IllegalArgumentException("format");
         if (usage == 0) throw new IllegalArgumentException("Texture usage must be explicit");
         int unsupportedUsage = usage & ~ALLOWED_USAGE;
@@ -41,13 +39,7 @@ public record FrameGraphTextureDescriptor(int width,
         if (mipLevels < 1 || mipLevels > maxMips) {
             throw new IllegalArgumentException("Invalid mip count " + mipLevels + " for " + width + "x" + height);
         }
-        if (samples > 1 && mipLevels != 1) {
-            throw new IllegalArgumentException("Multisampled graph textures cannot have mip chains");
-        }
         boolean storage = (usage & RhiTextureUsage.STORAGE_IMAGE) != 0;
-        if (storage && samples > 1) {
-            throw new IllegalArgumentException("Storage graph textures cannot be multisampled");
-        }
         if (storage && !format.hasColorAspect()) {
             throw new IllegalArgumentException("Storage graph textures require a color format: " + format);
         }
@@ -92,7 +84,7 @@ public record FrameGraphTextureDescriptor(int width,
     @Override
     public boolean aliasCompatible(FrameGraphPhysicalResourceDescriptor other) {
         if (!(other instanceof FrameGraphTextureDescriptor value)) return false;
-        return width == value.width && height == value.height && samples == value.samples
+        return width == value.width && height == value.height
                 && mipLevels == value.mipLevels && format == value.format && usage == value.usage
                 && storageAccess == value.storageAccess;
     }
@@ -104,7 +96,6 @@ public record FrameGraphTextureDescriptor(int width,
             long w = Math.max(1, width >> mip);
             long h = Math.max(1, height >> mip);
             long level = saturatedMultiply(saturatedMultiply(w, h), format.blockSize());
-            level = saturatedMultiply(level, samples);
             if (Long.MAX_VALUE - bytes < level) return Long.MAX_VALUE;
             bytes += level;
         }
@@ -113,7 +104,7 @@ public record FrameGraphTextureDescriptor(int width,
 
     @Override
     public String debugDescription() {
-        return width + "x" + height + " samples=" + samples + " mips=" + mipLevels
+        return width + "x" + height + " mips=" + mipLevels
                 + " format=" + format + " usage=0x" + Integer.toHexString(usage)
                 + " storageAccess=" + storageAccess;
     }

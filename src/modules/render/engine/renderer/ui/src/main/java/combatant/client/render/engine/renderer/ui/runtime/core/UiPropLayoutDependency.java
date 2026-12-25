@@ -30,6 +30,7 @@ public final class UiPropLayoutDependency {
             return changed("text", before, patch) || changed("textBackend", before, patch)
                     || changed("backend", before, patch);
         }
+        if (type == UiNodeType.STACK && depthStackProperty(before, patch)) return true;
         return intrinsic(type) && (changed("intrinsicWidth", before, patch)
                 || changed("intrinsicHeight", before, patch));
     }
@@ -38,6 +39,7 @@ public final class UiPropLayoutDependency {
     public static boolean affectsLayout(UiNodeType type, String property) {
         if (type == UiNodeType.TEXT) return "text".equals(property) || "textBackend".equals(property)
                 || "backend".equals(property);
+        if (type == UiNodeType.STACK && isDepthLayoutProperty(property)) return true;
         return intrinsic(type) && ("intrinsicWidth".equals(property) || "intrinsicHeight".equals(property));
     }
 
@@ -53,8 +55,35 @@ public final class UiPropLayoutDependency {
                     || !sameLayoutValue(before.get("textBackend"), after.get("textBackend"))
                     || !sameLayoutValue(before.get("backend"), after.get("backend"));
         }
+        if (type == UiNodeType.STACK && before.bool("depthStack", false) != after.bool("depthStack", false))
+            return true;
+        if (type == UiNodeType.STACK && (before.bool("depthStack", false) || after.bool("depthStack", false))) {
+            for (String key : DEPTH_LAYOUT_PROPERTIES) {
+                if (!sameLayoutValue(before.get(key), after.get(key))) return true;
+            }
+        }
         return intrinsic(type) && (!sameLayoutValue(before.get("intrinsicWidth"), after.get("intrinsicWidth"))
                 || !sameLayoutValue(before.get("intrinsicHeight"), after.get("intrinsicHeight")));
+    }
+
+    private static final String[] DEPTH_LAYOUT_PROPERTIES = {
+            "depthStack", "depthGap", "depthPeek", "depthDurationMs", "depthEasing", "stateValues"
+    };
+
+    private static boolean isDepthLayoutProperty(String property) {
+        if (property == null) return false;
+        for (String key : DEPTH_LAYOUT_PROPERTIES) if (key.equals(property)) return true;
+        return false;
+    }
+
+    private static boolean depthStackProperty(UiProps before, Map<String, ?> patch) {
+        if (patch.containsKey("depthStack") || before.bool("depthStack", false)
+                || Boolean.TRUE.equals(patch.get("depthStack"))) {
+            for (String key : DEPTH_LAYOUT_PROPERTIES) {
+                if (changed(key, before, patch)) return true;
+            }
+        }
+        return false;
     }
 
     /**

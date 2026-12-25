@@ -7,6 +7,7 @@
 
 import { ui } from '../../../ui.js';
 import { presentation } from '../../../presentation.js';
+import { textStyle } from '../../common/base.js';
 
 const Label = presentation.defineLabel('spectrum2:label', {
   styles: {
@@ -18,9 +19,8 @@ const Label = presentation.defineLabel('spectrum2:label', {
 
 export function labelText(key, text, { size, color, strong = false, align = 'left', height, fill = false }) {
   return ui.text({ key, text, verticalAlign: 'center', interactive: false,
-    class: strong ? 'font-SourceSans3-semibold' : 'font-SourceSans3',
-    style: { fontSize: size, lineHeight: size + 6, color, textAlign: align,
-      whiteSpace: 'nowrap', textOverflow: 'clip', height, ...(fill ? { width: 'fill' } : {}) } });
+    style: { ...textStyle({ size, strong, color, align, height, ellipsis: false }), textOverflow: 'clip',
+      height, ...(fill ? { width: 'fill' } : {}) } });
 }
 
 /** Preserve the public kit placement root; the inner label owns its flow and paint.

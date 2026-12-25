@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+import { AbstractSelectionComponent } from '../../common/abstract.js';
 import { ui } from '../../../ui.js';
 import { SpectrumFoundation } from './foundation.js';
 import { SpectrumCheckbox } from './checkbox.js';
@@ -18,7 +19,7 @@ function field(props) {
   return { entries, frame, help, height: 51 + frame.height + (help ? 35 : 0) };
 }
 
-export class SpectrumCheckboxGroup {
+export class SpectrumCheckboxGroup extends AbstractSelectionComponent {
   static height(props={}) { return field(props).height; }
   static render(props={}) {
     const key = ui.str(props.key, 's2:checkbox-group'), p = SpectrumFoundation.colors(props.colors);

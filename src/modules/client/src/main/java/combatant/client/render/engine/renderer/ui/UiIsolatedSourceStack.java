@@ -155,8 +155,7 @@ final class UiIsolatedSourceStack {
         TransientTargetDescriptor emissionDescriptor(int width, int height) {
             requireTop();
             return new TransientTargetDescriptor("ui-isolated-emission-" + depth, width, height, false,
-                    com.mojang.renderpearl.api.GpuFormat.RGBA16_FLOAT, 1,
-                    TransientTargetDescriptor.Lifetime.FRAME, "UiIsolatedSourceStack");
+                    com.mojang.renderpearl.api.GpuFormat.RGBA16_FLOAT, TransientTargetDescriptor.Lifetime.FRAME, "UiIsolatedSourceStack");
         }
 
         void protectDestinations(UiSurfaceCompositor.Destination primary,

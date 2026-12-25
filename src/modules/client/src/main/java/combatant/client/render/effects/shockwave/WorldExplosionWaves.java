@@ -15,17 +15,21 @@ import combatant.client.render.engine.core.CombatantWorldMatrices;
 import combatant.client.render.engine.pipeline.postprocess.ScreenEffectPipelines;
 import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
 import combatant.client.render.engine.postprocess.PostProcessManager;
-import combatant.client.render.engine.postprocess.PostProcessPass;
+import combatant.client.render.engine.postprocess.PostProcessRegionedPass;
+import combatant.client.render.engine.postprocess.PostProcessRenderResult;
 import combatant.client.render.engine.postprocess.PostProcessRegister;
+import combatant.client.render.engine.postprocess.WorldPostProcessRegion;
 import combatant.client.render.engine.rhi.FullscreenDrawCommand;
+import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
 import combatant.client.render.engine.uniform.ShaderUniformBindings;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
 import java.util.List;
 
 @PostProcessRegister
-public final class WorldExplosionWaves implements PostProcessPass {
+public final class WorldExplosionWaves implements PostProcessRegionedPass {
     private final Matrix4f viewProjection = new Matrix4f();
     private final Matrix4f inverse = new Matrix4f();
     public static final int MAX_WAVES = 8;
@@ -61,24 +65,60 @@ public final class WorldExplosionWaves implements PostProcessPass {
     @Override public boolean isActive() { return !shells.isEmpty() && frame == frameId(); }
     @Override public int getPriority() { return 2; }
 
-    @Override public boolean render(PostProcessExecutionContext execution) {
-        if (!isActive()) return false;
+    @Override
+    public PostProcessRenderResult renderRegioned(PostProcessExecutionContext execution, boolean allowLocalRegion) {
+        if (!isActive()) return PostProcessRenderResult.NONE;
         List<Shell> batch = shells;
         clearPending();
         if (execution == null || execution.context() == null || execution.source() == null
-                || execution.destination() == null) return false;
+                || execution.destination() == null) return PostProcessRenderResult.NONE;
         int width = execution.context().width(), height = execution.context().height();
-        if (width <= 0 || height <= 0) return false;
+        if (width <= 0 || height <= 0) return PostProcessRenderResult.NONE;
         GpuTextureView depth = execution.context().mainDepth();
         if (!WorldJumpShockwaves.depthSampleable(depth, width, height)) depth = execution.context().preTranslucentDepth();
-        if (depthTest && !WorldJumpShockwaves.depthSampleable(depth, width, height)) return false;
+        if (depthTest && !WorldJumpShockwaves.depthSampleable(depth, width, height)) return PostProcessRenderResult.NONE;
         boolean reverseZ = execution.rhi().capabilities().zeroToOneDepth();
         var matrices = execution.context().worldMatrices();
         Vec3 camera = matrices != null ? matrices.cameraPosition() : null;
-        if (camera == null || !matrices.copyViewProjection(CombatantWorldMatrices.Projection.RENDER, viewProjection)) return false;
-        if (!matrices.copyInverseViewProjection(CombatantWorldMatrices.Projection.RENDER, inverse)) return false;
+        if (camera == null || !matrices.copyViewProjection(CombatantWorldMatrices.Projection.RENDER, viewProjection)) {
+            return PostProcessRenderResult.NONE;
+        }
+        if (!matrices.copyInverseViewProjection(CombatantWorldMatrices.Projection.RENDER, inverse)) {
+            return PostProcessRenderResult.NONE;
+        }
         float globalFlash = 0;
-        for (Shell shell : batch) globalFlash = Math.max(globalFlash, shell.flash);
+        for (Shell shell : batch) globalFlash = Math.max(globalFlash, shell.flash());
+        NativeDrawScissor region = null;
+        if (allowLocalRegion && globalFlash <= 0.0001f) {
+            boolean bounded = true;
+            NativeDrawScissor union = null;
+            for (Shell shell : batch) {
+                double extent = (double) shell.radius() + shell.thickness();
+                if (!Double.isFinite(extent) || extent < 0.0) {
+                    bounded = false;
+                    break;
+                }
+                AABB bounds = new AABB(
+                        shell.center().x - extent, shell.center().y - extent, shell.center().z - extent,
+                        shell.center().x + extent, shell.center().y + extent, shell.center().z + extent
+                );
+                NativeDrawScissor piece = WorldPostProcessRegion.project(
+                        viewProjection, camera, bounds, width, height, 2.0);
+                if (piece == null) {
+                    bounded = false;
+                    break;
+                }
+                union = union == null ? piece : WorldPostProcessRegion.union(union, piece);
+                if (union == null) {
+                    bounded = false;
+                    break;
+                }
+            }
+            if (bounded && union != null) {
+                if (union.empty()) return PostProcessRenderResult.NONE;
+                if (!WorldPostProcessRegion.coversTarget(union, width, height)) region = union;
+            }
+        }
         WRITER.mat4("u_InvViewProj", 0, inverse)
                 .vec4("u_Frame", batch.size(), chromatic, depthTest ? 1 : 0, globalFlash)
                 .vec4("u_DepthTransform", reverseZ ? 1 : 2, reverseZ ? 0 : -1, reverseZ ? 0.5f : 0, 0)
@@ -104,8 +144,9 @@ public final class WorldExplosionWaves implements PostProcessPass {
                 .uniform("ExplosionWaves", WRITER.upload(1))
                 .sampler("u_Texture", execution.source(), PostProcessManager.getSampler())
                 .sampler("u_Depth", depthTest ? depth : execution.source(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST))
+                .scissor(region)
                 .build());
-        return true;
+        return region != null ? PostProcessRenderResult.region(region) : PostProcessRenderResult.FULL;
     }
 
 }

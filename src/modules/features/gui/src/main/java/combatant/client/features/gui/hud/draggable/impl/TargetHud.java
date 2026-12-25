@@ -9,11 +9,6 @@ package combatant.client.features.gui.hud.draggable.impl;
 import combatant.client.config.CommonSetting;
 
 import combatant.client.render.engine.text.TextRole;
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.renderpearl.api.textures.AddressMode;
-import com.mojang.renderpearl.api.textures.FilterMode;
-import com.mojang.renderpearl.api.textures.GpuSampler;
-import combatant.client.compat.xaero.XaeroMinimapIntegration;
 import combatant.client.config.SettingDef;
 import combatant.client.config.values.*;
 import combatant.client.events.impl.RenderPrewarmCollectEvent;
@@ -44,6 +39,7 @@ import combatant.client.render.engine.ui.material.UiGlassOpticsSpec;
 import combatant.client.render.engine.ui.material.UiGlassVisual;
 import combatant.client.render.engine.ui.material.UiIceMaterialSpec;
 import combatant.client.render.helpers.ScissorFunction;
+import combatant.client.util.entity.EntityIcons;
 import combatant.client.util.player.PlayerHealthResolver;
 import combatant.client.util.player.PlayerSkinResolver;
 import combatant.client.util.player.effect.StatusEffectTracker;
@@ -59,7 +55,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
-import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.ChatScreen;
@@ -103,7 +98,6 @@ public final class TargetHud extends DraggableHudElement {
     private static final float FACE_X = 9.0f;
     private static final float FACE_Y = 8.0f;
     private static final float FACE_RADIUS = 4.0f;
-    private static final double XAERO_FACE_UV_CROP = 0.25;
     private static final float CONTENT_GAP = 6.0f;
     private static final float CONTENT_X_OFFSET = -2.0f;
     private static final float CONTENT_Y_OFFSET = -1.0f;
@@ -776,7 +770,7 @@ public final class TargetHud extends DraggableHudElement {
 
         if (target instanceof Player player) {
             drawPlayerFace(player, faceX, faceY, faceSize, faceRadius, tint);
-        } else if (!drawXaeroEntityFace(target, faceX, faceY, faceSize, faceRadius, tint)) {
+        } else if (!drawMobFace(target, faceX, faceY, faceSize, faceRadius, tint)) {
             drawPlaceholderFace(renderer, textRenderer, target, faceX, faceY, faceSize, faceRadius, alphaFactor, hurtPercent);
         }
 
@@ -893,41 +887,22 @@ public final class TargetHud extends DraggableHudElement {
         ));
     }
 
-    private boolean drawXaeroEntityFace(LivingEntity target,
-                                        float x,
-                                        float y,
-                                        float size,
-                                        float radius,
-                                        int tint) {
-        if (target == null || !FabricLoader.getInstance().isModLoaded("xaerominimap")) {
-            return false;
-        }
-        try {
-            XaeroMinimapIntegration.RadarIconTexture icon = XaeroMinimapIntegration.radarIcon(target, 1.0f);
-            if (icon == null) return false;
-            double uSpan = icon.u1() - icon.u0();
-            double vSpan = icon.v1() - icon.v0();
-            double uInset = uSpan * XAERO_FACE_UV_CROP;
-            double vInset = vSpan * XAERO_FACE_UV_CROP;
-            CombatantRenderSystem.ui().drawContext().submit(UiRoundedTextureComponent.roundedTexRect(
-                    x, y, size, size,
-                    radius, 1.0f,
-                    icon.u0() + uInset, icon.v0() + vInset,
-                    icon.u1() - uInset, icon.v1() - vInset,
-                    tint,
-                    icon.textureView(), xaeroRadarIconSampler()
-            ));
-            return true;
-        } catch (LinkageError ignored) {
-            return false;
-        }
-    }
-
-    private static GpuSampler xaeroRadarIconSampler() {
-        return RenderSystem.getSamplerCache().getSampler(
-                AddressMode.CLAMP_TO_EDGE, AddressMode.CLAMP_TO_EDGE,
-                FilterMode.NEAREST, FilterMode.NEAREST, false
-        );
+    private boolean drawMobFace(LivingEntity target,
+                                float x,
+                                float y,
+                                float size,
+                                float radius,
+                                int tint) {
+        EntityIcons.Uv icon = EntityIcons.find(target.getType());
+        if (icon == null) return false;
+        CombatantRenderSystem.ui().drawContext().submit(UiRoundedTextureComponent.roundedTexRect(
+                x, y, size, size,
+                radius, 1.0f,
+                icon.u0(), icon.v0(), icon.u1(), icon.v1(),
+                tint,
+                EntityIcons.ATLAS
+        ));
+        return true;
     }
 
     private void drawPlaceholderFace(UiDrawContext renderer,

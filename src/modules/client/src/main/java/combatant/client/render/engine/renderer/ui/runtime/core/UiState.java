@@ -24,6 +24,7 @@ public final class UiState {
     private Map<String, UiMotionScope.Binding> motionSignals;
     private UiMotionScope motionScope;
     private boolean motionRetired;
+    private boolean layoutMotionActive;
     private final UiMaterialInteractionState materialInteraction = new UiMaterialInteractionState();
     public UiMaterialInteractionState materialInteraction() { return materialInteraction; }
 
@@ -165,6 +166,32 @@ public final class UiState {
     public float motion(UiMotionSlot slot, float target, long durationMs, EasingCurve curve, long nowNanos) {
         return sampleMotion(java.util.Objects.requireNonNull(slot), null, target, durationMs,
                 java.util.Objects.requireNonNull(curve), nowNanos);
+    }
+
+    /**
+     * Named retained value read by a native layout strategy. While the sampled value is
+     * in flight the document root requests another incremental layout on the next frame;
+     * settled values hold their target without keeping layout dirty.
+     */
+    public float layoutMotion(String name, float target, long durationMs, EasingCurve curve, long nowNanos) {
+        float value = sampleMotion(null, name, target, durationMs,
+                java.util.Objects.requireNonNull(curve), nowNanos);
+        if (Math.abs(value - target) > 1e-4f) markLayoutMotionActive();
+        return value;
+    }
+
+    /** Layout strategy declares that a retained signal or motion still drives geometry. */
+    public void markLayoutMotionActive() {
+        UiNode root = layoutOwner;
+        while (root != null && root.parent() != null) root = root.parent();
+        (root == null ? this : root.state()).layoutMotionActive = true;
+    }
+
+    /** Consumed once before the frame's layout decision. */
+    public boolean takeLayoutMotionActive() {
+        boolean active = layoutMotionActive;
+        layoutMotionActive = false;
+        return active;
     }
 
     private float sampleMotion(UiMotionSlot slot, String name, float target, long durationMs,

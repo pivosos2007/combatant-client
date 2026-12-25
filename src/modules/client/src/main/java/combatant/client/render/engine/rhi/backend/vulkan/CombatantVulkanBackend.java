@@ -20,15 +20,12 @@ import combatant.client.render.engine.rhi.backend.RhiDrawBatchPlanner;
 import combatant.client.render.engine.rhi.backend.RhiDrawBindingPlan;
 import combatant.client.render.engine.rhi.backend.RhiPassAttachmentPlan;
 import combatant.client.render.engine.rhi.backend.RhiPassBindingCache;
-import combatant.client.render.engine.rhi.backend.vulkan.msaa.VulkanMsaaControl;
 import combatant.client.render.engine.rhi.backend.vulkan.state.VulkanPipelineStateBackend;
-import combatant.client.render.engine.rhi.backend.vulkan.util.VulkanPipelineVariants;
 import combatant.client.render.engine.rhi.backend.vulkan.util.VulkanRenderStateBridge;
 import combatant.client.render.engine.rhi.blit.Blaze3dTextureBlitter;
 import combatant.client.render.engine.rhi.blit.TextureBlitter;
 import combatant.client.render.engine.rhi.fullscreen.Blaze3dFullscreenBackend;
 import combatant.client.render.engine.rhi.fullscreen.FullscreenBackend;
-import combatant.client.render.engine.rhi.msaa.MsaaControl;
 import combatant.client.render.engine.rhi.pipeline.RenderPipelineRegistry;
 import combatant.client.render.engine.rhi.pipeline.RenderPipelineSpec;
 import combatant.client.render.engine.rhi.resource.RenderResourceManager;
@@ -68,8 +65,7 @@ public final class CombatantVulkanBackend implements CombatantRhi {
     private final Blaze3dPersistentMeshBackend persistentMeshes = new Blaze3dPersistentMeshBackend(stats);
     private final Blaze3dFullscreenBackend fullscreen = new Blaze3dFullscreenBackend();
     private final Blaze3dTextureBlitter blitter = new Blaze3dTextureBlitter(stats);
-    private final VulkanMsaaControl msaa = new VulkanMsaaControl();
-    private final VulkanPipelineStateBackend pipelineState = new VulkanPipelineStateBackend(msaa);
+    private final VulkanPipelineStateBackend pipelineState = new VulkanPipelineStateBackend();
     private final RenderPipelineRegistry pipelines = RenderPipelineRegistry.global();
     private final VulkanAdvancedShaderBackend advancedShaders = new VulkanAdvancedShaderBackend(stats);
     private final Matrix4f projectionScratch = new Matrix4f();
@@ -115,11 +111,6 @@ public final class CombatantVulkanBackend implements CombatantRhi {
     @Override
     public TextureBlitter textureBlitter() {
         return blitter;
-    }
-
-    @Override
-    public MsaaControl msaa() {
-        return msaa;
     }
 
     @Override
@@ -218,18 +209,8 @@ public final class CombatantVulkanBackend implements CombatantRhi {
             for (int i = start; i < end; i++) {
                 RhiDrawCommand command = (RhiDrawCommand) commands.get(i);
                 boolean bindPipeline = command.pipeline != activePipeline;
-                try {
-                    drawInPass(pass, command, bindPipeline, bindings);
-                    activePipeline = command.pipeline;
-                } catch (VulkanPipelineVariants.VariantUnavailableException unavailable) {
-                    // A pipeline without a base snapshot cannot be bound in a multisampled pass. Skip only
-                    // this draw: letting the exception escape drops every remaining command in the batch,
-                    // which blanks whole HUD layers for the frame.
-                    DebugLog.errorOnChange("vulkan.pipeline.variant.unavailable",
-                            unavailable.getMessage(),
-                            "[Vulkan/RHI] skipped draw without multisampled pipeline variant: {}",
-                            unavailable.getMessage());
-                }
+                drawInPass(pass, command, bindPipeline, bindings);
+                activePipeline = command.pipeline;
             }
         }
     }
@@ -316,6 +297,10 @@ public final class CombatantVulkanBackend implements CombatantRhi {
     @Override
     public void drawFullscreen(FullscreenDrawCommand command) {
         {
+            RhiScissorPlan scissor = new RhiScissorPlan(command.scissor,
+                    command.colorAttachment.getWidth(0), command.colorAttachment.getHeight(0));
+            NativeDrawScissor clip = scissor.effective();
+            if (clip != null && clip.empty()) return;
             fullscreen.ensureInitialized();
             // Fullscreen vertices are in clip space. Bind identity projection and model-view transforms,
             // including when the shader declares MeshData, rather than inheriting world transforms.
@@ -348,7 +333,12 @@ public final class CombatantVulkanBackend implements CombatantRhi {
                 GpuMeshHandle quad = fullscreen.quad();
                 pass.setVertexBuffer(0, quad.vertexBuffer().slice());
                 pass.setIndexBuffer(quad.indexBuffer(), quad.indexType());
-                quad.drawIndexed(pass, command.label + " fullscreen quad");
+                if (clip != null) scissor.apply(pass, clip);
+                try {
+                    quad.drawIndexed(pass, command.label + " fullscreen quad");
+                } finally {
+                    if (clip != null) scissor.restore(pass);
+                }
                 stats.drawCall();
                 stats.fullscreenPass();
             }

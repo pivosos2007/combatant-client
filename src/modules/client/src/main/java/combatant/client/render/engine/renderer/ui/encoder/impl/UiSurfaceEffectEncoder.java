@@ -112,6 +112,57 @@ public final class UiSurfaceEffectEncoder {
         context.endAutoBatch(auto);
     }
 
+    public void haloGlow(double x, double y, double w, double h, float radius,
+                         int variant, float phase, float progress, boolean translucent, boolean emphasized,
+                         int rim, boolean reducedMotion, int color) {
+        if (w <= 0.0 || h <= 0.0) return;
+        boolean auto = context.beginAutoBatch();
+        DrawBatch batch = context.batches().getOrCreate(UiBatchDescriptors.HALO_GLOW, null, null);
+        if (batch == null) {
+            context.endAutoBatch(auto);
+            return;
+        }
+        MeshBuilder mesh = batch.mesh;
+        mesh.alpha = drawOpacity();
+        mesh.ensureQuadCapacity();
+        float safeRadius = Math.max(0.0f, radius);
+        // Phase stays continuous: the shader derives 6/5/4/5.5/1.15 s layer loops from it,
+        // so wrapping every primary cycle would introduce a seam in the longer layers.
+        float safePhase = Float.isFinite(phase) ? phase : 0.0f;
+        float safeProgress = Float.isFinite(progress) ? Math.max(0.0f, Math.min(1.0f, progress)) : 0.0f;
+        float safeVariant = Math.max(0, Math.min(11, variant));
+        float translucentFlag = translucent ? 1.0f : 0.0f;
+        float emphasizedFlag = emphasized ? 1.0f : 0.0f;
+        float rimFlag = Math.max(0, Math.min(2, rim));
+        float reducedFlag = reducedMotion ? 1.0f : 0.0f;
+        int i1 = haloGlowVertex(mesh, x, y, x, y, w, h, safeRadius, safePhase, safeVariant, safeProgress,
+                translucentFlag, emphasizedFlag, rimFlag, reducedFlag, color);
+        int i2 = haloGlowVertex(mesh, x, y + h, x, y, w, h, safeRadius, safePhase, safeVariant, safeProgress,
+                translucentFlag, emphasizedFlag, rimFlag, reducedFlag, color);
+        int i3 = haloGlowVertex(mesh, x + w, y + h, x, y, w, h, safeRadius, safePhase, safeVariant, safeProgress,
+                translucentFlag, emphasizedFlag, rimFlag, reducedFlag, color);
+        int i4 = haloGlowVertex(mesh, x + w, y, x, y, w, h, safeRadius, safePhase, safeVariant, safeProgress,
+                translucentFlag, emphasizedFlag, rimFlag, reducedFlag, color);
+        mesh.quad(i1, i2, i3, i4);
+        context.endAutoBatch(auto);
+    }
+
+    private static int haloGlowVertex(MeshBuilder mesh, double px, double py,
+                                      double x, double y, double w, double h,
+                                      float radius, float phase, float variant, float progress,
+                                      float translucent, float emphasized, float rim,
+                                      float reducedMotion, int color) {
+        return mesh.vec2(px, py).local2(px, py)
+                .color((color >> 16) & 0xFF, (color >> 8) & 0xFF, color & 0xFF, (color >>> 24) & 0xFF)
+                .vec4((float) x, (float) y, (float) w, (float) h)
+                .vec4(radius, phase, variant, progress)
+                .vec4(translucent, emphasized, rim, reducedMotion)
+                .vec4(0.0f, 0.0f, 0.0f, 0.0f)
+                .vec4(0.0f, 0.0f, 0.0f, 0.0f)
+                .vec4(0.0f, 0.0f, 0.0f, 0.0f)
+                .next();
+    }
+
     public void roundedSmokeFill(double x, double y, double w, double h,
                                  float radius,
                                  float fillRatio,

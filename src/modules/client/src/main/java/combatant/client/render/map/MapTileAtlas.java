@@ -198,8 +198,6 @@ public final class MapTileAtlas implements AutoCloseable {
                 target,
                 new RhiCopyRequest.Region(sourceX, sourceY, width, height),
                 new RhiCopyRequest.Region(targetX, targetY, width, height),
-                1,
-                1,
                 RhiCopyRequest.Filter.NEAREST,
                 false
         );

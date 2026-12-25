@@ -9,7 +9,6 @@ import combatant.client.render.engine.renderer.ui.UiBatchStats;
 import combatant.client.config.MainConfig;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.debug.RenderThread2DDebugRenderer;
-import combatant.client.render.engine.msaa.MsaaWorldTarget;
 import combatant.client.render.engine.text.FontDebugStats;
 import combatant.client.util.logging.DebugMode;
 import combatant.client.util.sound.SoundDebugStats;
@@ -23,30 +22,8 @@ final class EngineDebugHudProducer {
         DebugMode debugMode = MainConfig.get().getDebugMode();
         if (debugMode != DebugMode.ALL && debugMode != DebugMode.RENDER_THREAD) return;
 
-        int samples = MainConfig.get().getMsaa3dSamples();
-        boolean supported = CombatantRenderSystem.rhi().msaa().supported();
-        MsaaWorldTarget.DebugStatus msaaStatus = MsaaWorldTarget.debugStatus();
-        String msaa;
-        if (samples <= 1) {
-            msaa = "msaa: off";
-        } else if (supported) {
-            msaa = String.format("msaa: cfg=%dx target=%dx %s %dx%d alloc=%s active=%s resolve=%s",
-                    samples,
-                    msaaStatus.targetSamples(),
-                    msaaStatus.state(),
-                    msaaStatus.width(),
-                    msaaStatus.height(),
-                    msaaStatus.allocated() ? "yes" : "no",
-                    msaaStatus.active() ? "yes" : "no",
-                    msaaStatus.lastResolveOk() ? "ok" : "no"
-            );
-        } else {
-            msaa = "msaa: unavailable";
-        }
-
         lines.add("§cCombatant Engine");
         lines.add("status:§aok");
-        lines.add(msaa);
 
         RenderThread2DDebugRenderer.Snapshot debug2d = RenderThread2DDebugRenderer.snapshot();
         lines.add(String.format("2d rt gui: frame=%d gui=%dx%d rects=%d err=%s",

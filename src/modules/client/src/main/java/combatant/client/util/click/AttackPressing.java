@@ -12,12 +12,16 @@ import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
 import net.minecraft.network.protocol.game.ServerboundPunchPacket;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.MaceItem;
 import combatant.client.util.combat.LethalStrikeCalculator;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.PacketEvent;
 import combatant.client.util.player.inventory.InventorySwap;
+
+import java.lang.ref.WeakReference;
 
 /**
  * Shared modern attack gate logic.
@@ -28,6 +32,7 @@ public final class AttackPressing {
     public static final AttackPressing INSTANCE = new AttackPressing();
     private static final float READY_COOLDOWN_PROGRESS = 0.9F;
     private static final float SMASH_COOLDOWN_PROGRESS = 0.9F;
+    private static final int HURT_WINDOW_LOOKAHEAD_TICKS = 1;
 
     public enum StrikeReadiness {
         WAIT, FULL, SMASH, FINISHER;
@@ -38,6 +43,8 @@ public final class AttackPressing {
     }
     private long lastClickTime = System.currentTimeMillis();
     private int clickCount = 0;
+    private WeakReference<Player> observedPlayer = new WeakReference<>(null);
+    private Item observedMainHandItem;
 
     private AttackPressing() {
     }
@@ -80,7 +87,9 @@ public final class AttackPressing {
     }
 
     public static boolean isChargedAt(Player player, int ticksUntilAttack) {
-        return player != null && isCharged(player.getAttackStrengthScale(cooldownSample(ticksUntilAttack)));
+        if (player == null) return false;
+        INSTANCE.observeMainHand(player);
+        return isCharged(player.getAttackStrengthScale(cooldownSample(ticksUntilAttack)));
     }
 
     /**
@@ -90,10 +99,18 @@ public final class AttackPressing {
      */
     public StrikeReadiness getStrikeReadiness(LocalPlayer player, LivingEntity target, int lookaheadTicks) {
         if (player == null || !canHitTarget(target)) return StrikeReadiness.WAIT;
+        observeMainHand(player);
 
         int safeTicks = Math.max(0, lookaheadTicks);
         float strength = player.getAttackStrengthScale(cooldownSample(safeTicks));
-        if (isCharged(strength)) return StrikeReadiness.FULL;
+        // The strike reaches the server on a later combat tick, so one remaining hurt tick clears in time.
+        boolean hurtWindowOpen = target != null
+                && target.hurtTime - HURT_WINDOW_LOOKAHEAD_TICKS > safeTicks;
+        // Equal follow-up damage is discarded while the target's hurt window is open.
+        // Fast items recharge inside that window, so hold the swing until it closes.
+        if (isCharged(strength) && !hurtWindowOpen) {
+            return StrikeReadiness.FULL;
+        }
 
         if (player.getMainHandItem().is(Items.MACE)
                 && MaceItem.canSmashAttack(player)
@@ -102,13 +119,27 @@ public final class AttackPressing {
             return StrikeReadiness.SMASH;
         }
 
-        // Hurt animation cannot gate full hits: vanilla can accept stronger damage during immunity.
         // Without server lastHurt, a finisher must not assume its entire damage will be applied.
-        if (target != null && target.hurtTime <= safeTicks
+        if (!hurtWindowOpen && target != null
                 && LethalStrikeCalculator.canKillNow(player, target, safeTicks, false)) {
             return StrikeReadiness.FINISHER;
         }
         return StrikeReadiness.WAIT;
+    }
+
+    // Combat hooks run before Player.tick notices a main-hand item change; mirror that reset before gating.
+    private void observeMainHand(Player player) {
+        ItemStack mainHand = player.getMainHandItem();
+        Item currentItem = mainHand == null || mainHand.isEmpty() ? Items.AIR : mainHand.getItem();
+        Player previous = observedPlayer.get();
+        if (previous == player) {
+            if (observedMainHandItem != null && observedMainHandItem != currentItem) {
+                player.resetAttackStrengthTicker();
+            }
+        } else {
+            observedPlayer = new WeakReference<>(player);
+        }
+        observedMainHandItem = currentItem;
     }
 
     public StrikeReadiness getStrikeReadinessAtAttack(LocalPlayer player, LivingEntity target, int ticksUntilAttack) {

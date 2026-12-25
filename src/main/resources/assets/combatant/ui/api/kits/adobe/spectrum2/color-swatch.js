@@ -4,10 +4,10 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
-// TODO: Compose shared swatch/selection behavior and Spectrum preview presentation, including transparency and disabled state.
+import { AbstractSurfaceComponent } from '../../common/abstract.js';
 import { SpectrumFoundation } from './foundation.js';
 
-export class SpectrumColorSwatch {
+export class SpectrumColorSwatch extends AbstractSurfaceComponent {
   static dimensions(props={}) {
     const sizes={XS:24,S:32,M:40,L:48};
     const side=sizes[ui.str(props.size,'M').toUpperCase()]||40;
@@ -25,22 +25,21 @@ export class SpectrumColorSwatch {
     const children=[
       // Semantic vector geometry: no scissor, no cut-out or rectangle masking.
       ui.shape({key:`${key}:fill`,shape:'box',style:ui.absolute(1,1,width-2,height-2),
-        corners,fill:color,interactive:false}),
+        corners,fill:color,interactive:false,pointerEvents:'none'}),
       ui.shape({key:`${key}:outline`,shape:'box',style:ui.absolute(.5,.5,width-1,height-1),
         corners,fill:'#00000000',stroke:selected?p.focus:p.border,
-        strokeWidth:selected?2:1,interactive:false})
+        strokeWidth:selected?2:1,interactive:false,pointerEvents:'none'})
     ];
     if(selected)children.push(ui.svg({key:`${key}:selected`,asset:'check',tint:'#FFFFFFFF',
-      class:ui.abs((width-18)/2,(height-18)/2,18,18),interactive:false}));
+      style:ui.absolute((width-18)/2,(height-18)/2,18,18),interactive:false,pointerEvents:'none'}));
     if(disabled)children.push(
       ui.shape({key:`${key}:unavailable`,shape:'box',style:ui.absolute(1,1,width-2,height-2),
-        corners,fill:'#88000000',interactive:false}),
+        corners,fill:'#88000000',interactive:false,pointerEvents:'none'}),
       ui.svg({key:`${key}:disabled-icon`,asset:'x',tint:'#FFFFFFFF',
-        class:ui.abs((width-16)/2,(height-16)/2,16,16),interactive:false})
+        style:ui.absolute((width-16)/2,(height-16)/2,16,16),interactive:false,pointerEvents:'none'})
     );
     const action=ui.str(props.onClick,'');
-    return action?ui.button({key,class:ui.abs(0,0,width,height,
-      SpectrumFoundation.cursor(disabled)),stateValues:{selected,disabled},
+    return action?ui.button({key,style:{width,height,cursor:SpectrumFoundation.cursor(disabled)},interactive:true,stateValues:{selected,disabled},
       ...(disabled?{}:{onClick:action}),children})
       :SpectrumFoundation.surface(key,width,height,children);
   }

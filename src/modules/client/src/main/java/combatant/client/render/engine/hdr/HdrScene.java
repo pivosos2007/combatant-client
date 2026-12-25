@@ -11,7 +11,6 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.render.engine.core.CombatantRenderSystem;
-import combatant.client.render.engine.msaa.MsaaWorldTarget;
 import combatant.client.render.engine.pipeline.postprocess.CopyPipelines;
 import combatant.client.render.engine.renderer.FullScreenRenderer;
 import java.util.LinkedHashMap;
@@ -56,11 +55,7 @@ public final class HdrScene {
     public static boolean ownsColorAttachment(GpuTextureView attachment) {
         if (scene == null || attachment == null) return false;
         GpuTextureView sceneColor = scene.getColorTextureView();
-        if (sceneColor != null && sceneColor.texture() == attachment.texture()) return true;
-        if (!MsaaWorldTarget.isActive()) return false;
-        RenderTarget msaa = MsaaWorldTarget.getMsaaFramebuffer();
-        GpuTextureView msaaColor = msaa != null ? msaa.getColorTextureView() : null;
-        return msaaColor != null && msaaColor.texture() == attachment.texture();
+        return sceneColor != null && sceneColor.texture() == attachment.texture();
     }
 
     public static void present() {

@@ -53,12 +53,12 @@ final class FramebufferMemoryLedgerTest {
     }
 
     @Test
-    void estimatesColorDepthAndActualSampleMultiplicity() {
-        assertEquals(32, FramebufferMemoryLedger.estimateBytes(4, 2, 1, GpuFormat.RGBA8_UNORM, false));
-        assertEquals(64, FramebufferMemoryLedger.estimateBytes(4, 2, 1, GpuFormat.RGBA8_UNORM, true));
-        assertEquals(384, FramebufferMemoryLedger.estimateBytes(4, 2, 4, GpuFormat.RGBA16_FLOAT, true));
+    void estimatesColorAndOptionalDepthPayload() {
+        assertEquals(32, FramebufferMemoryLedger.estimateBytes(4, 2, GpuFormat.RGBA8_UNORM, false));
+        assertEquals(64, FramebufferMemoryLedger.estimateBytes(4, 2, GpuFormat.RGBA8_UNORM, true));
+        assertEquals(96, FramebufferMemoryLedger.estimateBytes(4, 2, GpuFormat.RGBA16_FLOAT, true));
         assertThrows(IllegalArgumentException.class,
-                () -> FramebufferMemoryLedger.estimateBytes(0, 2, 4, GpuFormat.RGBA8_UNORM, false));
+                () -> FramebufferMemoryLedger.estimateBytes(0, 2, GpuFormat.RGBA8_UNORM, false));
     }
 
     @Test

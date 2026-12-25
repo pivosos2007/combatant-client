@@ -4,8 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
-// TODO: Use native virtualTree windows for large sources; the Java owner still
-// handles selection, expansion, keyboard routing and actual input admission.
+import { AbstractNavigationComponent } from '../../common/abstract.js';
 import { ui } from '../../../ui.js';
 import { control } from '../../../control.js';
 import { collectionView } from '../../../collection-view.js';
@@ -25,7 +24,7 @@ function actionProvider(prefix, field) {
   };
 }
 
-export class SpectrumTreeView {
+export class SpectrumTreeView extends AbstractNavigationComponent {
   // Preserve the gallery helper's existing return shape and optional accumulation.
   static visibleRows(items,expanded=[],level=0,rows=[]) {
     const entries=requireViewKeys(collectionView.tree(items===undefined?[]:items,{expandedKeys:expandedArray(expanded)}));

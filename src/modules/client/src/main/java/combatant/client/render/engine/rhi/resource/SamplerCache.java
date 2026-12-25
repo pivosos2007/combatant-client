@@ -13,7 +13,6 @@ import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import combatant.client.mixininterface.IMsaaTexture;
 import combatant.client.util.logging.DebugLog;
 
 import java.util.Objects;
@@ -121,7 +120,7 @@ public final class SamplerCache {
     }
 
     /**
-     * Checks logical view/texture liveness, sampled usage, single-sample status and mip range.
+     * Checks logical view/texture liveness, sampled usage and mip range.
      * Does not prove native device affinity or initialization.
      * @param view non-null sampled view
      * @return underlying borrowed texture
@@ -133,8 +132,6 @@ public final class SamplerCache {
         if (view.isClosed() || texture.isClosed()) throw new IllegalArgumentException("Closed sampled view");
         if ((texture.usage() & GpuTexture.USAGE_TEXTURE_BINDING) == 0)
             throw new IllegalArgumentException("Texture lacks sampled usage");
-        if (texture instanceof IMsaaTexture msaa && msaa.combatant$getSamples() != 1)
-            throw new IllegalArgumentException("Multisampled texture requires a multisample fetch, not a sampler filter");
         requireMipRange(view.baseMipLevel(), view.mipLevels(), texture.getMipLevels());
         return texture;
     }

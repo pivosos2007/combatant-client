@@ -4,12 +4,13 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+import { AbstractSelectionComponent } from '../../common/abstract.js';
 import { ui } from '../../../ui.js';
 import { SpectrumFoundation } from './foundation.js';
 import { SpectrumRadio } from './radio.js';
 import { choices, choiceTracks, choiceGrid, fieldSurface } from './selection-group-presentation.js';
 
-export class SpectrumRadioGroup {
+export class SpectrumRadioGroup extends AbstractSelectionComponent {
   static render(props={}) {
     const key = ui.str(props.key, 's2:radio-group'), p = SpectrumFoundation.colors(props.colors);
     const width = Math.max(145, ui.num(props.width, 380));

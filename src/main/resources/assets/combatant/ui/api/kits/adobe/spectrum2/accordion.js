@@ -4,15 +4,16 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
-// TODO: Retire the existing dev-host bounds patch after native layout-aware
-// Animation admission. Retained panels are deliberately paint-only here.
+import { AbstractNavigationComponent } from '../../common/abstract.js';
+/* Retained panels stay mounted at zero height so the host's sampled disclosure
+ * animation can patch bounds without a JS clock; the existing key contract is stable. */
 import { ui } from '../../../ui.js';
 import { control } from '../../../control.js';
 import { navigation } from '../../../navigation.js';
 import { SpectrumFoundation } from './foundation.js';
 import { expansionHeader, flatQuad, navigationShell } from './navigation-presentation.js';
 
-export class SpectrumAccordion {
+export class SpectrumAccordion extends AbstractNavigationComponent {
   static render(props={}) {
     const key=ui.str(props.key,'s2:accordion'),p=SpectrumFoundation.colors(props.colors);
     const width=Math.max(180,ui.num(props.width,420));

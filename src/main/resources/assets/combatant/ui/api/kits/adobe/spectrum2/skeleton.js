@@ -4,11 +4,12 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+import { AbstractSurfaceComponent } from '../../common/abstract.js';
 import { ui } from '../../../ui.js';
 import { progress } from '../../../progress.js';
 import { SpectrumFoundation } from './foundation.js';
 
-export class SpectrumSkeleton {
+export class SpectrumSkeleton extends AbstractSurfaceComponent {
   static render(props={}) {
     const key=ui.str(props.key,'s2:skeleton'),p=SpectrumFoundation.colors(props.colors);
     const width=Math.max(20,ui.num(props.width,300));

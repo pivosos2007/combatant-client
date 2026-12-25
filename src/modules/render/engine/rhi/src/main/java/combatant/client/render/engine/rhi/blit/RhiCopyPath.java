@@ -20,8 +20,6 @@ public enum RhiCopyPath {
     GL_COPY_IMAGE,
     /** Scaling or filtering requires a framebuffer blit. */
     FRAMEBUFFER_BLIT,
-    /** Multisample source to single-sample destination requires a resolve. */
-    FRAMEBUFFER_RESOLVE,
-    /** Format, material or sample-count conversion outside the exact-copy path. */
+    /** Format or material conversion outside the exact-copy path. */
     SHADER_CONVERSION
 }

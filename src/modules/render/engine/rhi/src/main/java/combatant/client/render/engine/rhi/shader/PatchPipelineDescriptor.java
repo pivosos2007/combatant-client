@@ -32,7 +32,6 @@ import java.util.List;
  * @param cullMode culling policy; null selects none
  * @param colorFormats nonempty ordered attachment formats, copied on construction
  * @param depthFormat depth attachment format; required when depth is enabled
- * @param samples requested sample count: 1, 2, 4, 8 or 16
  */
 public record PatchPipelineDescriptor(String label,
                                       Identifier vertexShader,
@@ -47,15 +46,14 @@ public record PatchPipelineDescriptor(String label,
                                       AdvancedDepthMode depthMode,
                                       AdvancedCullMode cullMode,
                                       List<GpuFormat> colorFormats,
-                                      @Nullable GpuFormat depthFormat,
-                                      int samples) implements NativeGraphicsDescriptor {
+                                      @Nullable GpuFormat depthFormat) implements NativeGraphicsDescriptor {
     /**
      * Copies the ordered color formats and normalizes optional state. Does not validate
      * format aspects, hardware sample support or shader compatibility.
      *
      * @throws IllegalArgumentException if a required shader or native vertex layout is
      *         missing, control points are outside [1, 32], color formats are absent or
-     *         contain null, the sample count is not allowed, or depth is enabled without a format
+     *         contain null, or depth is enabled without a format
      */
     public PatchPipelineDescriptor {
         if (vertexShader == null || tessControlShader == null || tessEvaluationShader == null || fragmentShader == null) {
@@ -71,9 +69,6 @@ public record PatchPipelineDescriptor(String label,
             throw new IllegalArgumentException("patch pipeline requires at least one color format");
         }
         colorFormats = List.copyOf(colorFormats);
-        if (samples != 1 && samples != 2 && samples != 4 && samples != 8 && samples != 16) {
-            throw new IllegalArgumentException("unsupported patch sample count: " + samples);
-        }
         label = label == null || label.isBlank() ? vertexShader.toString() : label;
         resources = resources == null ? ShaderResourceLayout.EMPTY : resources;
         blendMode = blendMode == null ? AdvancedBlendMode.PREMULTIPLIED_ALPHA : blendMode;
@@ -102,7 +97,6 @@ public record PatchPipelineDescriptor(String label,
      * @param cullMode requested culling policy
      * @param colorFormat non-null format of the sole color attachment
      * @param depthFormat optional depth format
-     * @param samples requested rasterization sample count
      * @throws NullPointerException if colorFormat is null
      * @throws IllegalArgumentException if another canonical constructor constraint is violated
      */
@@ -119,11 +113,10 @@ public record PatchPipelineDescriptor(String label,
                                    AdvancedDepthMode depthMode,
                                    AdvancedCullMode cullMode,
                                    GpuFormat colorFormat,
-                                   @Nullable GpuFormat depthFormat,
-                                   int samples) {
+                                   @Nullable GpuFormat depthFormat) {
         this(label, vertexShader, tessControlShader, tessEvaluationShader, geometryShader, fragmentShader,
                 vertexLayout, controlPoints, resources, blendMode, depthMode, cullMode,
-                List.of(colorFormat), depthFormat, samples);
+                List.of(colorFormat), depthFormat);
     }
 
     /**

@@ -256,14 +256,14 @@ public final class BetterButtons extends AbstractHudElement {
     }
 
     public static void enqueueTextIconButton(SpriteIconButton widget,
-                                             boolean iconOnly,
+                                             SpriteIconButton.DisplayState displayState,
                                              float hover,
                                              boolean enabled,
                                              boolean focused) {
-        enqueue(new TextIconCall(widget, iconOnly, hover, enabled, focused, currentScissor()));
+        enqueue(new TextIconCall(widget, displayState, hover, enabled, focused, currentScissor()));
     }
 
-    public static void enqueueCyclingButton(CycleButton<?> widget,
+    public static void enqueueCyclingButton(AbstractWidget widget,
                                             Identifier icon,
                                             boolean showLabel,
                                             float hover,
@@ -560,12 +560,17 @@ public final class BetterButtons extends AbstractHudElement {
 
     public static void renderTextIconButton(GuiGraphicsExtractor ctx,
                                             SpriteIconButton widget,
-                                            boolean iconOnly,
+                                            SpriteIconButton.DisplayState displayState,
                                             float hover,
                                             boolean enabled,
                                             boolean focused) {
         if (ctx == null || widget == null) return;
+        if (displayState == SpriteIconButton.DisplayState.TEXT_ONLY) {
+            renderButton(ctx, widget, widget.getMessage(), hover, enabled, focused);
+            return;
+        }
         renderButton(ctx, widget, null, hover, enabled, focused);
+        boolean iconOnly = displayState == SpriteIconButton.DisplayState.ICON_ONLY;
 
         ScaledWidgetSprites sprite = ((TextIconButtonWidgetAccessor) widget).combatant$getSprite();
         int texW = sprite.width();
@@ -591,7 +596,7 @@ public final class BetterButtons extends AbstractHudElement {
     }
 
     public static void renderCyclingButton(GuiGraphicsExtractor ctx,
-                                           CycleButton<?> widget,
+                                           AbstractWidget widget,
                                            Identifier icon,
                                            boolean showLabel,
                                            float hover,
@@ -934,18 +939,18 @@ public final class BetterButtons extends AbstractHudElement {
     }
 
     private record TextIconCall(SpriteIconButton widget,
-                                boolean iconOnly,
+                                SpriteIconButton.DisplayState displayState,
                                 float hover,
                                 boolean enabled,
                                 boolean focused,
                                 ScissorRect scissor) implements RenderCall {
         @Override
         public void render(GuiGraphicsExtractor ctx) {
-            BetterButtons.renderTextIconButton(ctx, widget, iconOnly, hover, enabled, focused);
+            BetterButtons.renderTextIconButton(ctx, widget, displayState, hover, enabled, focused);
         }
     }
 
-    private record CyclingCall(CycleButton<?> widget,
+    private record CyclingCall(AbstractWidget widget,
                                Identifier icon,
                                boolean showLabel,
                                float hover,

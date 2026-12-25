@@ -63,11 +63,8 @@ public final class VisualConfig extends SubsystemConfig implements SettingTextMe
     private final RGBColorValue menuGlowColor = value(new RGBColorValue("menuGlowColor", "#F2D65B"));
     private final RGBColorValue menuFluidColor = value(new RGBColorValue("menuFluidColor", "#BB61B0"));
 
-    /** Canonical world anti-aliasing owner. MSAA and TAA are mutually exclusive. */
-    private final ModeValue antialiasing3d = mode("antialiasing3d", "off", "off", "msaa", "taa");
-    // Legacy source key is retained only to migrate old mainconfig values once.
-    private final ModeValue legacyMsaa3d = mode("msaa3d", "off", "off", "2x", "4x");
-    private final ModeValue msaa3dSamples = mode("msaa3dSamples", "4x", "2x", "4x");
+    /** Canonical world anti-aliasing owner. */
+    private final ModeValue antialiasing3d = mode("antialiasing3d", "off", "off", "taa");
     private final BooleanValue taaFxaa = bool("taaFxaa", true);
     private final BooleanValue taaSharpen = bool("taaSharpen", true);
     private final NumberValue<Double> taaSharpeningIntensity =
@@ -198,27 +195,12 @@ public final class VisualConfig extends SubsystemConfig implements SettingTextMe
         return value == null ? "off" : value;
     }
 
-    public boolean isMsaa3dSelected() {
-        return "msaa".equalsIgnoreCase(getAntialiasing3dMode());
-    }
-
     public boolean isTaaSelected() {
         return "taa".equalsIgnoreCase(getAntialiasing3dMode());
     }
 
     public boolean isTaaRuntimeActive() {
         return isTaaSelected();
-    }
-
-    public int getMsaa3dSamples() {
-        return isMsaa3dSelected() ? getConfiguredMsaa3dSamples() : 0;
-    }
-
-    public int getConfiguredMsaa3dSamples() {
-        String value = msaa3dSamples.get();
-        if (value == null) return 4;
-        if (value.equalsIgnoreCase("2x")) return 2;
-        return 4;
     }
 
     public boolean isTaaFxaaEnabled() {
@@ -256,21 +238,16 @@ public final class VisualConfig extends SubsystemConfig implements SettingTextMe
     }
 
     @Override
-    protected void afterLoad() {
-        String legacy = legacyMsaa3d.get();
-        if ("off".equalsIgnoreCase(getAntialiasing3dMode()) && legacy != null && !"off".equalsIgnoreCase(legacy)) {
-            antialiasing3d.set("msaa");
-            msaa3dSamples.set("2x".equalsIgnoreCase(legacy) ? "2x" : "4x");
-        }
-        // Old key remains serialized as OFF only for backward-compatible config parsing.
-        legacyMsaa3d.set("off");
-    }
-
-    @Override
     public SettingTextMetadata textMetadata(ConfigValue<?> value) {
         if (value == primaryTextFamily) return SettingTextMetadata.untranslatedOptions();
+        if (value == primaryTextPath) return SettingTextMetadata.common("textPath_primary");
         for (ModeValue family : roleFamilies.values()) {
             if (value == family) return SettingTextMetadata.untranslatedOptions();
+        }
+        for (TextRole role : TextRole.values()) {
+            if (value == rolePaths.get(role)) {
+                return SettingTextMetadata.common("textPath_" + role.name().toLowerCase(Locale.ROOT));
+            }
         }
         return null;
     }
@@ -279,7 +256,6 @@ public final class VisualConfig extends SubsystemConfig implements SettingTextMe
     public List<SettingDef> getSettingDefs() {
         List<SettingDef> definitions = new ArrayList<>(settings(
                 SettingDef.mode(antialiasing3d),
-                SettingDef.mode(msaa3dSamples).visibleWhen(this::isMsaa3dSelected),
                 SettingDef.bool(taaFxaa).visibleWhen(this::isTaaSelected),
                 SettingDef.bool(taaSharpen).visibleWhen(this::isTaaSelected),
                 SettingDef.number(taaSharpeningIntensity)

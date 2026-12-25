@@ -57,6 +57,19 @@ The added `apple.svg` is from Lucide 0.468.0:
 https://github.com/lucide-icons/lucide/blob/0.468.0/icons/apple.svg
 Its release notice is retained in `THIRD_PARTY_LICENSES/Lucide-ISC.txt`.
 
+## Entity-Icons mob icon sheet
+
+Combatant bundles the 16×16 mob face sprite sheet from Entity-Icons,
+commit `37fa10f1ed7b106dd52800fcb434d97b0d9745e3` (Simplexity-Development),
+under CC0 1.0 Universal. The unmodified sheet is stored as
+`assets/combatant/textures/hud/entities/mob_icons.png` (208×240, SHA-256
+`8652252c53bbfac55849dbde0dcb6a37bddf0a1cb9a76179c4c6923536c76d18`)
+and exposed through `EntityIcons` as a shared entity-portrait source for
+Combatant UI; TargetHUD is one consumer and no longer depends on Xaero's
+atlas for mob faces.
+Source: https://github.com/Simplexity-Development/Entity-Icons
+License: `THIRD_PARTY_LICENSES/Entity-Icons-CC0-1.0.txt`.
+
 ## ambientCG UI material textures
 
 Combatant bundles packed derivatives of ambientCG Metal027, Plastic012B, Metal032,

@@ -669,7 +669,7 @@ public final class ItemBatchRenderer {
             if (slot == null || command.alpha <= 0.001f) continue;
             GpuTextureView view = slot.textureView();
             if (itemResourceOwner != CombatantRenderSystem.resources() || !uiItemFrameOpen
-                    || !command.atlasPreparationRegistered || !UiNativeClip.singleSample(view)
+                    || !command.atlasPreparationRegistered || !UiSceneResources.isLive(view)
                     || !UiSceneResources.canSample(color, view)
                     || (replay != null && !UiSceneResources.canSample(replay, view)))
                 throw new IllegalStateException("Prepared item atlas slot is not valid for this batch");
@@ -1152,7 +1152,7 @@ public final class ItemBatchRenderer {
     }
 
     private static void requireEffectTarget(GpuTextureView target, int width, int height) {
-        if (!UiNativeClip.singleSample(target) || target.texture().getFormat() != GpuFormat.RGBA8_UNORM
+        if (!UiSceneResources.isLive(target) || target.texture().getFormat() != GpuFormat.RGBA8_UNORM
                 || width <= 0 || height <= 0 || target.getWidth(0) != width || target.getHeight(0) != height)
             throw new IllegalStateException("Item surface response requires a full-size single-sample RGBA8 target");
     }

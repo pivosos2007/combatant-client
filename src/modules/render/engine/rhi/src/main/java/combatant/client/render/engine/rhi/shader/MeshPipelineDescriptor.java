@@ -28,28 +28,24 @@ import java.util.List;
  * @param cullMode culling policy; null selects none
  * @param colorFormats nonempty ordered attachment formats, copied on construction
  * @param depthFormat depth attachment format; required when depth is enabled
- * @param samples requested sample count: 1, 2, 4, 8 or 16
  */
 public record MeshPipelineDescriptor(String label, Identifier vertexShader, Identifier fragmentShader,
                                      VertexLayoutSpec vertexLayout, ShaderResourceLayout resources,
                                      AdvancedBlendMode blendMode, AdvancedDepthMode depthMode,
                                      AdvancedCullMode cullMode, List<GpuFormat> colorFormats,
-                                     @Nullable GpuFormat depthFormat, int samples) implements NativeGraphicsDescriptor {
+                                     @Nullable GpuFormat depthFormat) implements NativeGraphicsDescriptor {
     /**
-     * Snapshots color formats and normalizes optional state. Does not check format aspects,
-     * supported sample counts on a specific device or shader compatibility.
+     * Snapshots color formats and normalizes optional state. Does not check format aspects
+     * or shader compatibility.
      *
      * @throws IllegalArgumentException if a required shader or native layout is missing,
-     *         color formats are absent or contain null, the sample count is not allowed,
-     *         or depth is enabled without a depth format
+     *         color formats are absent or contain null, or depth is enabled without a depth format
      */
     public MeshPipelineDescriptor {
         if (vertexShader == null || fragmentShader == null || vertexLayout == null || vertexLayout.nativeFormat() == null)
             throw new IllegalArgumentException("Native mesh pipeline requires vertex/fragment and vertex layout");
         if (colorFormats == null || colorFormats.isEmpty() || colorFormats.stream().anyMatch(java.util.Objects::isNull))
             throw new IllegalArgumentException("Native mesh pipeline requires color formats");
-        if (samples != 1 && samples != 2 && samples != 4 && samples != 8 && samples != 16)
-            throw new IllegalArgumentException("Unsupported MSAA sample count");
         if (depthMode != null && depthMode != AdvancedDepthMode.DISABLED && depthFormat == null)
             throw new IllegalArgumentException("Depth format is required for depth testing");
         label = label == null || label.isBlank() ? vertexShader.toString() : label;

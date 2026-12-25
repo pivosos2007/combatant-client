@@ -24,7 +24,7 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 
-/** Canonical production TAA pass. MSAA/TAA exclusivity is owned by VisualConfig.
+/** Canonical production TAA pass; selection is owned by VisualConfig.
  *  Native-resolution reprojection reconstructs the current jittered screen sample
  *  through the stable projection: the raster jitter is not cancelled before
  *  history lookup, so a static output pixel accumulates different sub-pixel samples over time.

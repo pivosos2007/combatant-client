@@ -44,7 +44,6 @@ import combatant.client.render.engine.depth.PreTranslucentDepth;
 import combatant.client.render.engine.depth.SeeInvisiblesVisualDepth;
 import combatant.client.render.engine.depth.WorldSceneDepth;
 import combatant.client.render.engine.hdr.HdrScene;
-import combatant.client.render.engine.msaa.MsaaWorldTarget;
 import combatant.client.render.engine.pipeline.world.WorldRenderPipelines;
 import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.postprocess.PostProcessPass;
@@ -257,15 +256,9 @@ public abstract class GameRendererMixin {
 
     @Unique
     private static boolean combatant$needsResolvedMainDepth() {
-        // World MSAA's main color gets resolved before post/late 3D rendering.
-        // The matching depth must be resolved too, or all later world-depth tests
-        // see the previous frame (or a cleared depth image) on the main target.
-        if (MainConfig.get().getMsaa3dSamples() > 1) return true;
         if (MotionBlur.isActiveStatic() || MainConfig.get().isTaaRuntimeActive()) return true;
         ReimaginedVisual module = Modules.get(ReimaginedVisual.class);
-        if (module == null) return false;
-        if (module.needsResolvedMainDepthCapture()) return true;
-        return MainConfig.get().getMsaa3dSamples() > 1 && module.isActive();
+        return module != null && module.needsResolvedMainDepthCapture();
     }
 
     @Inject(method = "tick", at = @At("HEAD"), cancellable = true)
@@ -372,10 +365,7 @@ public abstract class GameRendererMixin {
 
     @Inject(method = "mainRenderTarget", at = @At("HEAD"), cancellable = true)
     private void combatant$overrideWorldFramebuffer(CallbackInfoReturnable<com.mojang.blaze3d.pipeline.RenderTarget> cir) {
-        com.mojang.blaze3d.pipeline.RenderTarget msaa = MsaaWorldTarget.getFramebufferOverride();
-        if (msaa != null) {
-            cir.setReturnValue(msaa);
-        } else if (combatant.client.render.engine.hdr.HdrScene.active()) {
+        if (combatant.client.render.engine.hdr.HdrScene.active()) {
             cir.setReturnValue(combatant.client.render.engine.hdr.HdrScene.target());
         }
     }
@@ -569,7 +559,7 @@ public abstract class GameRendererMixin {
     }
 
     @Inject(method = "renderLevel", at = @At("HEAD"))
-    private void combatant$beginWorldMsaa(CallbackInfo ci) {
+    private void combatant$beginWorldFrame(CallbackInfo ci) {
         PreTranslucentDepth.reset();
         WorldSceneDepth.reset();
         SeeInvisiblesVisualDepth.reset();
@@ -578,16 +568,6 @@ public abstract class GameRendererMixin {
         CombatantWorldMatrices.reset();
         boolean worldSuppressed = ClickGuiRenderer.suppressesBackgroundRendering() || VisualPreviewRuntime.isActive();
         PlayerPoseCapture.beginWorldFrame(worldSuppressed ? null : minecraft.level);
-        if (worldSuppressed) {
-            // The preview renders to the main scene color. Do not keep the last
-            // world's MSAA override alive when world rendering is suppressed.
-            MsaaWorldTarget.shutdown(minecraft);
-            return;
-        }
-        int samples = MainConfig.get().getMsaa3dSamples();
-        // Subsequent 3D/world overlays and depth-based post effects must see
-        // the depth that was rendered into MSAA, even without a capture module.
-        MsaaWorldTarget.begin(minecraft, samples, true);
     }
 
     @Inject(method = "renderLevel", at = @At("RETURN"))
@@ -703,11 +683,6 @@ public abstract class GameRendererMixin {
     @Unique
     private void combatant$renderPreHandPostProcess(DeltaTracker tickCounter) {
         {
-            if (minecraft != null) {
-                // World depth was captured before entering the hand stage. Resolving
-                // color/depth here must not overwrite that snapshot.
-                MsaaWorldTarget.resolveToMain(minecraft);
-            }
             try (RenderPhaseScope combatant$postPreHandPhase = CombatantRenderSystem.phase(RenderPhase.WORLD_POST_PRE_HAND)) {
                 float postTickDelta = tickCounter.getGameTimeDeltaPartialTick(true);
                 if (combatant$prepareWorldPostMaskState()) {
@@ -750,19 +725,8 @@ public abstract class GameRendererMixin {
             return;
         }
 
-        {
-            int samples = MainConfig.get().getMsaa3dSamples();
-            if (WorldRenderContributions.requiresEntityOnlyDepthCapture() || combatant.client.render.engine.depth.SeeInvisiblesVisualDepth.needsSingleSampleTarget()) {
-                samples = 1;
-            }
-            MsaaWorldTarget.begin(minecraft, samples, false, true);
-            try {
-                combatant$renderWorldEngine(tickCounter);
-                combatant$renderPostProcessWorld(tickCounter);
-            } finally {
-                MsaaWorldTarget.resolveToMain(minecraft);
-            }
-        }
+        combatant$renderWorldEngine(tickCounter);
+        combatant$renderPostProcessWorld(tickCounter);
     }
 
     @Inject(
@@ -776,9 +740,6 @@ public abstract class GameRendererMixin {
     private void combatant$postProcessAfterHand(CallbackInfo ci) {
         if (ClickGuiRenderer.suppressesBackgroundRendering() || VisualPreviewRuntime.isActive()) return;
         DeltaTracker tickCounter = minecraft.getDeltaTracker();
-        if (minecraft != null) {
-            MsaaWorldTarget.resolveToMain(minecraft);
-        }
         try (RenderPhaseScope combatant$postHandPhase = CombatantRenderSystem.phase(RenderPhase.WORLD_POST_HAND)) {
             PostProcessManager.renderAll(PostProcessPass.Phase.POST_HAND,
                     tickCounter.getGameTimeDeltaPartialTick(true));
@@ -1083,7 +1044,6 @@ public abstract class GameRendererMixin {
             original.call();
             completed = true;
         } finally {
-            MsaaWorldTarget.resolveToMain(minecraft);
             if (completed) HdrScene.present();
             else HdrScene.reset();
         }

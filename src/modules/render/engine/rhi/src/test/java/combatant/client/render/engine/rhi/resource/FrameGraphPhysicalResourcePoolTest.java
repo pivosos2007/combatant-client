@@ -224,11 +224,11 @@ final class FrameGraphPhysicalResourcePoolTest {
     @Test
     void incompatibleTextureFormatReallocatesAndRetiresPreviousAllocation() {
         var colorKey = FrameGraphResourceKey.transientTexture("color");
-        var rgba8 = new FrameGraphTextureDescriptor(8, 8, 1, 1, GpuFormat.RGBA8_UNORM,
+        var rgba8 = new FrameGraphTextureDescriptor(8, 8, 1, GpuFormat.RGBA8_UNORM,
                 GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_RENDER_ATTACHMENT, null);
-        var rgba16 = new FrameGraphTextureDescriptor(8, 8, 1, 1, GpuFormat.RGBA16_FLOAT,
+        var rgba16 = new FrameGraphTextureDescriptor(8, 8, 1, GpuFormat.RGBA16_FLOAT,
                 GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_RENDER_ATTACHMENT, null);
-        assertTrue(rgba8.aliasCompatible(new FrameGraphTextureDescriptor(8, 8, 1, 1, GpuFormat.RGBA8_UNORM,
+        assertTrue(rgba8.aliasCompatible(new FrameGraphTextureDescriptor(8, 8, 1, GpuFormat.RGBA8_UNORM,
                 GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_RENDER_ATTACHMENT, null)));
         assertFalse(rgba8.aliasCompatible(rgba16));
 

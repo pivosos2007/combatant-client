@@ -12,7 +12,7 @@ import net.minecraft.world.phys.Vec3;
 
 import java.util.function.BiFunction;
 
-/** Airborne velocity update from Minecraft 26.3 LivingEntity.updateFallFlyingMovement. */
+/** Airborne velocity update from Minecraft 26.4.1 LivingEntity.updateFallFlyingMovement. */
 public final class ElytraFlightPhysics {
     private ElytraFlightPhysics() {
     }

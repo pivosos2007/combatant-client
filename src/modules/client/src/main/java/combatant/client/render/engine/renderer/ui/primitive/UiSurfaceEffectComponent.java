@@ -12,6 +12,13 @@ import combatant.client.render.engine.renderer.ui.primitive.impl.UiSurfaceEffect
 public final class UiSurfaceEffectComponent {
     private UiSurfaceEffectComponent() {}
 
+    public static UiDrawOperation haloGlow(double x, double y, double w, double h, float radius,
+                                           int variant, float phase, float progress, boolean translucent,
+                                           boolean emphasized, int rim, boolean reducedMotion, int color) {
+        return new UiSurfaceEffectOperations.HaloGlow(x, y, w, h, radius, variant, phase, progress,
+                translucent, emphasized, rim, reducedMotion, color);
+    }
+
     public static UiDrawOperation roundedSmokeFill(double x, double y, double w, double h,
                                  float radius, float softness,
                                  float fillRatio,

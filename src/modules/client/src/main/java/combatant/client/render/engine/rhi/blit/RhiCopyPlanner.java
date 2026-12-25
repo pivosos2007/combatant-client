@@ -22,8 +22,7 @@ public final class RhiCopyPlanner {
     /**
      * Classifies the request without submitting GPU work.
      * Missing or identical views, including distinct views of the same texture, take precedence
-     * over conversion. Format or material conversion takes precedence over sample-count handling;
-     * a multisample-to-single-sample transfer is classified as a resolve even if its regions differ.
+     * over conversion. Format or material conversion takes precedence over scaling and filtering.
      *
      * @param request the transfer intent; {@code null} is classified as {@link RhiCopyPath#NO_OP}
      * @param capabilities the capability snapshot used for raw image-copy admission, or {@code null}
@@ -37,12 +36,6 @@ public final class RhiCopyPlanner {
             return RhiCopyPath.NO_OP;
         }
         if (request.materialConversion() || !request.sameFormat()) {
-            return RhiCopyPath.SHADER_CONVERSION;
-        }
-        if (request.sourceSamples() > 1 && request.destinationSamples() == 1) {
-            return RhiCopyPath.FRAMEBUFFER_RESOLVE;
-        }
-        if (request.sourceSamples() != request.destinationSamples()) {
             return RhiCopyPath.SHADER_CONVERSION;
         }
         if (request.scales() || request.filter() == RhiCopyRequest.Filter.LINEAR) {

@@ -1,9 +1,10 @@
-/*
+﻿/*
  * This file is part of the Combatant Client distribution.
  * Copyright (c) 2026 pivosos2007.
  *
  * Licensed under the GNU General Public License v3.0.
  */
+import { AbstractActionComponent } from '../../common/abstract.js';
 
 /* Spectrum 2-inspired implementation; not Adobe source code. */
 // Native owner still admits the rectangular portal and routes the existing raw anchor key.
@@ -11,7 +12,7 @@ import { ui } from '../../../ui.js';
 import { select } from '../../../select.js';
 import { anchorSnapshot, pickerText, anchorButton } from './select-anchor-presentation.js';
 import { SpectrumFoundation } from './foundation.js';
-export class SpectrumPicker {
+export class SpectrumPicker extends AbstractActionComponent {
   static opening(width,height,options) { return select.opening(width,height,options); }
   static render(props={}) {
     const key=ui.str(props.key,'s2:picker'),palette=SpectrumFoundation.colors(props.colors);
@@ -29,7 +30,7 @@ export class SpectrumPicker {
         SpectrumFoundation.text(`${key}:selected`,text,14,top,width-54,fieldH,
           {size:17,color:disabled?palette.disabled:hasValue?palette.text:palette.muted}),
         ui.svg({key:`${key}:chevron`,asset:'chevron-down',tint:disabled?palette.disabled:palette.text,interactive:false,
-          class:ui.abs(width-35,top+(fieldH-18)/2,18,18)})
+          style:ui.absolute(width-35,top+(fieldH-18)/2,18,18)})
       ]});
   }
 }

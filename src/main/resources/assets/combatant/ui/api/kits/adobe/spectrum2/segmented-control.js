@@ -4,11 +4,12 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+import { AbstractSelectionComponent } from '../../common/abstract.js';
 import { ui } from '../../../ui.js';
 import { control } from '../../../control.js';
 import { SpectrumFoundation } from './foundation.js';
 import { choices, choiceTracks, choiceGrid } from './selection-group-presentation.js';
-export class SpectrumSegmentedControl {
+export class SpectrumSegmentedControl extends AbstractSelectionComponent {
   static render(props={}) {
     const key=ui.str(props.key,'s2:segments'),p=SpectrumFoundation.colors(props.colors);
     const sizes={XS:28,S:32,M:40,L:48,XL:56},size=ui.str(props.size,'M');
@@ -40,7 +41,7 @@ export class SpectrumSegmentedControl {
       const border=isSelected&&!itemDisabled?p.border:'#00000000';
       const labelColor=itemDisabled?p.disabled:isSelected?p.text:p.muted;
       return ui.button({key:nodeKey,
-        class:SpectrumFoundation.cursor(itemDisabled),
+        style:{cursor:SpectrumFoundation.cursor(itemDisabled)},
         stateValues:{selected:isSelected,disabled:itemDisabled},
         stateMotions:{hover:{durationMs:110,easing:'out-cubic'},press:{durationMs:85,easing:'out-cubic'},
           focusVisible:{durationMs:100,easing:'out-cubic'}},

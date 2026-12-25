@@ -12,14 +12,16 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Objects;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Compiles an already ordered pass sequence into whole-resource RAW, WAR and WAW dependencies.
- * It does not topologically sort, cull passes, execute callbacks or issue barriers. Dependencies
- * use logical keys, so undeclared native aliases are outside this analysis. Physical planning,
- * when requested, computes intervals from declared accesses, not actual GPU completion.
+ * Passes with no side effect and no observable resource output are eliminated before dependency
+ * and physical allocation planning; surviving passes preserve their relative order.
+ * It does not topologically sort, execute callbacks or issue barriers. Dependencies use logical
+ * keys, so undeclared native aliases are outside this analysis. Physical planning, when requested,
+ * computes intervals from declared accesses, not actual GPU completion.
  */
 public final class FrameGraphContractCompiler {
     private FrameGraphContractCompiler() {
@@ -31,10 +33,11 @@ public final class FrameGraphContractCompiler {
     }
 
     /**
-     * Preserves input order and emits dependencies from the last writer and readers since that
-     * writer. READ_WRITE is processed read-first; it may produce both RAW and WAW edges.
-     * Persistent and external reads need no producer in this sequence. Their contents remain
-     * the caller's responsibility. A non-null declaration map enables strict physical planning.
+     * Validates every input contract, eliminates dead passes, then preserves input order and emits
+     * dependencies from the last writer and readers since that writer. READ_WRITE is processed
+     * read-first; it may produce both RAW and WAW edges. Persistent and external reads need no
+     * producer in this sequence. Their contents remain the caller's responsibility. A non-null
+     * declaration map enables strict physical planning for the surviving passes.
      *
      * @param passes ordered enabled passes; null selects an empty sequence
      * @param declarations physical requirements keyed by resource; null disables allocation planning
@@ -46,33 +49,28 @@ public final class FrameGraphContractCompiler {
      */
     public static CompiledFrameGraph compile(List<FrameGraphPassContract> passes,
                                              Map<FrameGraphResourceKey, FrameGraphResourceDeclaration> declarations) {
-        List<FrameGraphPassContract> ordered = passes == null ? List.of() : List.copyOf(passes);
+        List<FrameGraphPassContract> input = validate(passes);
+        boolean[] live = livePasses(input);
+        ArrayList<FrameGraphPassContract> ordered = new ArrayList<>(input.size());
+        for (int index = 0; index < input.size(); index++) {
+            if (live[index]) ordered.add(input.get(index));
+        }
+
         ArrayList<CompiledFrameGraph.Dependency> dependencies = new ArrayList<>();
         HashMap<FrameGraphResourceKey, Integer> lastWriter = new HashMap<>();
         HashMap<FrameGraphResourceKey, LinkedHashSet<Integer>> readersSinceWrite = new HashMap<>();
-        HashSet<String> labels = new HashSet<>();
-
         for (int index = 0; index < ordered.size(); index++) {
-            FrameGraphPassContract pass = Objects.requireNonNull(ordered.get(index), "passes contains null");
-            if (!labels.add(pass.label())) {
-                throw new IllegalArgumentException("Duplicate frame-graph pass label: " + pass.label());
-            }
-
+            FrameGraphPassContract pass = ordered.get(index);
             for (FrameGraphResourceUse use : pass.resources()) {
                 FrameGraphResourceKey resource = use.resource();
                 Integer writer = lastWriter.get(resource);
-
                 if (use.access().reads()) {
                     if (writer != null) {
                         dependencies.add(new CompiledFrameGraph.Dependency(
                                 writer, index, resource, CompiledFrameGraph.Hazard.READ_AFTER_WRITE));
-                    } else if (resource.lifetime() == FrameGraphResourceLifetime.TRANSIENT) {
-                        throw new IllegalStateException("Transient resource '" + resource.name()
-                                + "' is read before its first write by pass '" + pass.label() + "'");
                     }
                     readersSinceWrite.computeIfAbsent(resource, ignored -> new LinkedHashSet<>()).add(index);
                 }
-
                 if (use.access().writes()) {
                     if (writer != null) {
                         dependencies.add(new CompiledFrameGraph.Dependency(
@@ -97,5 +95,55 @@ public final class FrameGraphContractCompiler {
                 ? FrameGraphPhysicalPlan.EMPTY
                 : FrameGraphPhysicalPlanner.plan(ordered, declarations);
         return new CompiledFrameGraph(ordered, dependencies, physicalPlan);
+    }
+
+    private static List<FrameGraphPassContract> validate(List<FrameGraphPassContract> passes) {
+        List<FrameGraphPassContract> ordered = passes == null ? List.of() : List.copyOf(passes);
+        HashSet<String> labels = new HashSet<>();
+        HashSet<FrameGraphResourceKey> written = new HashSet<>();
+        for (FrameGraphPassContract pass : ordered) {
+            Objects.requireNonNull(pass, "passes contains null");
+            if (!labels.add(pass.label())) {
+                throw new IllegalArgumentException("Duplicate frame-graph pass label: " + pass.label());
+            }
+            for (FrameGraphResourceUse use : pass.resources()) {
+                FrameGraphResourceKey resource = use.resource();
+                if (use.access().reads() && !written.contains(resource)
+                        && resource.lifetime() == FrameGraphResourceLifetime.TRANSIENT) {
+                    throw new IllegalStateException("Transient resource '" + resource.name()
+                            + "' is read before its first write by pass '" + pass.label() + "'");
+                }
+                if (use.access().writes()) written.add(resource);
+            }
+        }
+        return ordered;
+    }
+
+    private static boolean[] livePasses(List<FrameGraphPassContract> ordered) {
+        boolean[] live = new boolean[ordered.size()];
+        HashSet<FrameGraphResourceKey> neededTransient = new HashSet<>();
+        for (int index = ordered.size() - 1; index >= 0; index--) {
+            FrameGraphPassContract pass = ordered.get(index);
+            boolean needed = pass.sideEffect();
+            if (!needed) {
+                for (FrameGraphResourceUse use : pass.resources()) {
+                    if (!use.access().writes()) continue;
+                    FrameGraphResourceKey resource = use.resource();
+                    if (resource.lifetime() != FrameGraphResourceLifetime.TRANSIENT
+                            || neededTransient.contains(resource)) {
+                        needed = true;
+                        break;
+                    }
+                }
+            }
+            live[index] = needed;
+            if (!needed) continue;
+            for (FrameGraphResourceUse use : pass.resources()) {
+                if (use.access().reads() && use.resource().lifetime() == FrameGraphResourceLifetime.TRANSIENT) {
+                    neededTransient.add(use.resource());
+                }
+            }
+        }
+        return live;
     }
 }

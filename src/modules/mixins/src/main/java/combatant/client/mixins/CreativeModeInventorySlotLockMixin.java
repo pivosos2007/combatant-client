@@ -28,10 +28,11 @@ public abstract class CreativeModeInventorySlotLockMixin {
     @Inject(method = "slotClicked", at = @At("HEAD"), cancellable = true)
     private void combatant$protectCreativeInventory(SlotWidget slotWidget, int slotId, int button,
                                                     ContainerInput input, CallbackInfo ci) {
-        Slot slot = slotWidget.slot();
-        Player player = Minecraft.getInstance().player;
+        Slot slot = slotWidget == null ? null : slotWidget.slot();
+        Minecraft minecraft = Minecraft.getInstance();
+        Player player = minecraft == null ? null : minecraft.player;
         if (player == null) return;
-        int realIndex = InventoryComponentMap.playerInventoryIndex(slot, player);
+        int realIndex = slot == null ? -1 : InventoryComponentMap.playerInventoryIndex(slot, player);
         if (realIndex >= 0 && InventorySlotLocks.blocks(realIndex, null)) {
             ci.cancel();
             return;
@@ -43,7 +44,7 @@ public abstract class CreativeModeInventorySlotLockMixin {
             return;
         }
         // Creative's destroy slot + shift-click clears the entire player inventory.
-        if (slot == destroyItemSlot && input == ContainerInput.QUICK_MOVE
+        if (slot != null && slot == destroyItemSlot && input == ContainerInput.QUICK_MOVE
                 && InventorySlotLocks.hasLockedPlayerSlot()) {
             ci.cancel();
         }

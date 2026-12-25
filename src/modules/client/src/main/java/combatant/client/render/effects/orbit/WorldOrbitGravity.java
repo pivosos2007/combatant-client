@@ -11,7 +11,6 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import combatant.client.mixininterface.IMsaaTexture;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.CombatantWorldMatrices;
 import combatant.client.render.engine.core.RenderFrameContext;
@@ -19,10 +18,13 @@ import combatant.client.render.engine.depth.EntityDepthLayer;
 import combatant.client.render.engine.pipeline.postprocess.ScreenEffectPipelines;
 import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
 import combatant.client.render.engine.postprocess.PostProcessManager;
-import combatant.client.render.engine.postprocess.PostProcessPass;
+import combatant.client.render.engine.postprocess.PostProcessRegionedPass;
+import combatant.client.render.engine.postprocess.PostProcessRenderResult;
 import combatant.client.render.engine.postprocess.PostProcessRegister;
+import combatant.client.render.engine.postprocess.WorldPostProcessRegion;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.render.engine.rhi.FullscreenDrawCommand;
+import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
 import combatant.client.render.engine.uniform.impl.JumpShockwaveUniforms;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.AABB;
@@ -31,8 +33,9 @@ import org.joml.Matrix4f;
 
 /** Dedicated black-hole composite for TargetESP Orbit. */
 @PostProcessRegister
-public final class WorldOrbitGravity implements PostProcessPass {
+public final class WorldOrbitGravity implements PostProcessRegionedPass {
     private final Matrix4f inverseViewProjection = new Matrix4f();
+    private final Matrix4f viewProjection = new Matrix4f();
     private Request pending;
     private long pendingFrameId = Long.MIN_VALUE;
 
@@ -94,22 +97,38 @@ public final class WorldOrbitGravity implements PostProcessPass {
     }
 
     @Override
-    public boolean render(PostProcessExecutionContext execution) {
+    public PostProcessRenderResult renderRegioned(PostProcessExecutionContext execution, boolean allowLocalRegion) {
         Request request = drain();
         if (request == null || execution == null || execution.context() == null
-                || execution.source() == null || execution.destination() == null) return false;
+                || execution.source() == null || execution.destination() == null) return PostProcessRenderResult.NONE;
+        int width = execution.context().width();
+        int height = execution.context().height();
+        if (width <= 0 || height <= 0) return PostProcessRenderResult.NONE;
 
         GpuTextureView depth = request.depthTest()
                 ? execution.context().preTranslucentDepth()
                 : EntityDepthLayer.depthView();
-        if (request.depthTest() && !depthSampleable(depth, execution.context().width(), execution.context().height())) {
+        if (request.depthTest() && !depthSampleable(depth, width, height)) {
             depth = execution.context().mainDepth();
         }
-        if (!depthSampleable(depth, execution.context().width(), execution.context().height())) return false;
+        if (!depthSampleable(depth, width, height)) return PostProcessRenderResult.NONE;
 
         var matrices = execution.context().worldMatrices();
         Vec3 camera = matrices != null ? matrices.cameraPosition() : null;
-        if (camera == null || !matrices.copyInverseViewProjection(CombatantWorldMatrices.Projection.RENDER, inverseViewProjection)) return false;
+        if (camera == null || !matrices.copyInverseViewProjection(CombatantWorldMatrices.Projection.RENDER, inverseViewProjection)) {
+            return PostProcessRenderResult.NONE;
+        }
+        NativeDrawScissor region = null;
+        if (allowLocalRegion && matrices.copyViewProjection(CombatantWorldMatrices.Projection.RENDER, viewProjection)) {
+            double extent = request.lensRadius() * 1.02 + 0.05;
+            AABB bounds = new AABB(
+                    request.center().x - extent, request.center().y - extent, request.center().z - extent,
+                    request.center().x + extent, request.center().y + extent, request.center().z + extent
+            );
+            region = WorldPostProcessRegion.project(viewProjection, camera, bounds, width, height, 2.0);
+            if (region != null && region.empty()) return PostProcessRenderResult.NONE;
+            if (WorldPostProcessRegion.coversTarget(region, width, height)) region = null;
+        }
         boolean zeroToOneDepth = execution.rhi().capabilities().zeroToOneDepth();
 
         int tint = request.tintArgb();
@@ -135,9 +154,10 @@ public final class WorldOrbitGravity implements PostProcessPass {
                         .uniform("JumpShockwave", JumpShockwaveUniforms.get())
                         .sampler("u_Texture", execution.source(), linear)
                         .sampler("u_Depth", depth, nearest)
+                        .scissor(region)
                         .build()
         );
-        return true;
+        return region != null ? PostProcessRenderResult.region(region) : PostProcessRenderResult.FULL;
     }
 
     private synchronized Request drain() {
@@ -172,8 +192,6 @@ public final class WorldOrbitGravity implements PostProcessPass {
     }
 
     private static boolean depthSampleable(GpuTextureView depth, int width, int height) {
-        return depth != null && depth.getWidth(0) == width && depth.getHeight(0) == height
-                && !(depth.texture() instanceof IMsaaTexture msaa
-                    && msaa.combatant$isMsaa() && msaa.combatant$getSamples() > 1);
+        return depth != null && depth.getWidth(0) == width && depth.getHeight(0) == height;
     }
 }

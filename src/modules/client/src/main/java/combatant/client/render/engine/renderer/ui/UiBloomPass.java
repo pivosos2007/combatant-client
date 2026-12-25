@@ -35,13 +35,13 @@ final class UiBloomPass {
     static TransientTargetDescriptor descriptor(int width, int height, int slot) {
         if (slot < 0 || slot > 1) throw new IllegalArgumentException("Invalid bloom scratch slot");
         return new TransientTargetDescriptor("ui-bloom-" + slot, width, height, false,
-                GpuFormat.RGBA16_FLOAT, 1, TransientTargetDescriptor.Lifetime.FRAME, "UiBloomPass");
+                GpuFormat.RGBA16_FLOAT, TransientTargetDescriptor.Lifetime.FRAME, "UiBloomPass");
     }
 
     /** All live inputs must remain independent of both ping-pong targets. */
     static void validate(GpuTextureView source, GpuTextureView color, @Nullable GpuTextureView emission,
                          GpuTextureView first, GpuTextureView second) {
-        if (!UiNativeClip.singleSample(source) || source.baseMipLevel() != 0
+        if (!UiSceneResources.isLive(source) || source.baseMipLevel() != 0
                 || source.texture().getFormat() != GpuFormat.RGBA8_UNORM
                 || !RhiColorReplay.compatible(source, color) || color.baseMipLevel() != 0)
             throw new IllegalArgumentException("Bloom requires compatible full-size UI color storage");

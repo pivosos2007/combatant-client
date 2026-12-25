@@ -23,8 +23,6 @@ import org.spongepowered.asm.mixin.injection.At;
 public abstract class ItemFeatureRendererMixin {
     @Unique
     private static final int COMBATANT_VIEW_FADE_DITHER_MARK = 0x00010001;
-    @Unique
-    private static final int COMBATANT_VIEW_FADE_A2C_MARK = 0x00010100;
 
     @Unique
     private static boolean combatant$isViewFadeMarked(int argb) {
@@ -32,8 +30,7 @@ public abstract class ItemFeatureRendererMixin {
         if (alpha >= 255) {
             return false;
         }
-        int rgbMarker = argb & 0x00010101;
-        return rgbMarker == COMBATANT_VIEW_FADE_DITHER_MARK || rgbMarker == COMBATANT_VIEW_FADE_A2C_MARK;
+        return (argb & 0x00010101) == COMBATANT_VIEW_FADE_DITHER_MARK;
     }
 
     @Unique

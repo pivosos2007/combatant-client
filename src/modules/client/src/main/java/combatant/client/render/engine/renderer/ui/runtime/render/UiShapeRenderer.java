@@ -568,6 +568,39 @@ public final class UiShapeRenderer {
                 }
                 return true;
             }
+            case "halo-glow", "halo_glow" -> {
+                float radius = context.renderLength(props.number("radius", style.radius()));
+                String variantName = props.string("variant", "button").trim().toLowerCase(Locale.ROOT);
+                int variant = switch (variantName) {
+                    case "card" -> 1;
+                    case "input" -> 2;
+                    case "shell" -> 3;
+                    case "switch" -> 4;
+                    case "segmented", "toggle-group" -> 5;
+                    case "progress" -> 6;
+                    case "progress-indeterminate" -> 7;
+                    case "badge" -> 8;
+                    case "badge-live" -> 9;
+                    case "spinner" -> 10;
+                    case "blob" -> 11;
+                    default -> 0;
+                };
+                String rimName = props.string("rim", "default").trim().toLowerCase(Locale.ROOT);
+                int rim = switch (rimName) {
+                    case "success" -> 1;
+                    case "destructive" -> 2;
+                    default -> 0;
+                };
+                int color = haloGlowColor(props, fill, alpha);
+                float phase = props.number("phase", 0.32f);
+                boolean translucent = props.bool("translucent", true);
+                boolean emphasized = props.bool("emphasized", false);
+                float progress = props.number("progress", emphasized ? 1.0f : 0.0f);
+                boolean reducedMotion = props.bool("reducedMotion", false);
+                renderer.submit(UiSurfaceEffectComponent.haloGlow(x, y, w, h, radius,
+                        variant, phase, progress, translucent, emphasized, rim, reducedMotion, color));
+                return true;
+            }
             case "rounded-gradient-quad", "rounded_gradient_quad", "rounded-quad-gradient", "rounded_quad_gradient" -> {
                 float radius = context.renderLength(props.number("radius", style.radius()));
                 float softness = context.renderLength(props.number("softness", 0.0f));
@@ -1052,6 +1085,15 @@ public final class UiShapeRenderer {
             );
         }
         return UiPaint.solid(stroke);
+    }
+
+    static int haloGlowColor(UiProps props, int fill, float alpha) {
+        if (props.get("color") != null || props.get("fill") != null) {
+            return resolveColor(props.get("color"), fill, alpha);
+        }
+        // Halo glow shaders author their colors procedurally; an omitted paint only
+        // carries the inherited lifecycle alpha, not a transparent black tint.
+        return UiRenderColors.applyAlpha(0xFFFFFFFF, alpha);
     }
 
     private static int resolveColor(Object value, int fallback, float alpha) {

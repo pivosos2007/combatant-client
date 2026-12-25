@@ -40,7 +40,6 @@ Photon `v1.3b` patches currently cover:
 - underwater fog;
 - shaderpack motion blur suppression;
 - Combatant-owned TAA at the manifest-declared HDR temporal pass, including native temporal bypass and raster jitter;
-- Combatant-owned world MSAA with resolve before single-sample shaderpack stages;
 - non-destructive AA, Motion Blur, and DoF option ownership metadata.
 
 Runtime integration is shaderpack-agnostic. Java code reads pass names, render-target mappings,

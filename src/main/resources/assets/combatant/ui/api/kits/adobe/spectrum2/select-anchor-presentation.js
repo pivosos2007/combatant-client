@@ -1,4 +1,4 @@
-/*
+﻿/*
  * This file is part of the Combatant Client distribution.
  * Copyright (c) 2026 pivosos2007.
  *
@@ -48,5 +48,5 @@ export function anchorButton({ key, width, height, snapshot, children, textCurso
   const node = navigationButton({ key, style: { width, height }, expanded: true,
     entry: { selected: snapshot.open, open: snapshot.open, blocked: snapshot.blocked, action: snapshot.action },
     reducedMotion: snapshot.reducedMotion, children });
-  return textCursor ? ui.modify(node, n => ({ ...n, class: SpectrumFoundation.cursor(snapshot.blocked, 'cursor-text') })) : node;
+  return textCursor ? ui.modify(node, n => ({ ...n, style: ui.style(n.style, { cursor: snapshot.blocked ? 'default' : 'text' }) })) : node;
 }

@@ -18,9 +18,12 @@ import combatant.client.render.engine.core.CombatantWorldMatrices;
 import combatant.client.render.engine.pipeline.postprocess.ScreenEffectPipelines;
 import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
 import combatant.client.render.engine.postprocess.PostProcessManager;
-import combatant.client.render.engine.postprocess.PostProcessPass;
+import combatant.client.render.engine.postprocess.PostProcessRegionedPass;
+import combatant.client.render.engine.postprocess.PostProcessRenderResult;
 import combatant.client.render.engine.postprocess.PostProcessRegister;
+import combatant.client.render.engine.postprocess.WorldPostProcessRegion;
 import combatant.client.render.engine.rhi.FullscreenDrawCommand;
+import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
 import combatant.client.render.engine.uniform.ShaderUniformBindings;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
@@ -29,7 +32,7 @@ import org.joml.Vector4f;
 import java.util.List;
 
 @PostProcessRegister
-public final class WorldGlassVapor implements PostProcessPass {
+public final class WorldGlassVapor implements PostProcessRegionedPass {
     public static final int MAX_DROPS = VaporTiles.CAPACITY;
     private static final ShaderUniformBindings.Block BLOCK = ShaderUniformBindings.block("GlassVapor");
     private static final ShaderUniformBindings.Writer WRITER = BLOCK.writer();
@@ -46,6 +49,8 @@ public final class WorldGlassVapor implements PostProcessPass {
     private List<Blob> blobs = List.of();
     private Material material;
     private long frame = Long.MIN_VALUE;
+    private boolean localRegionValid;
+    private NativeDrawScissor localRegion;
 
     public record Blob(Vec3 center, float horizontal, float vertical, float envelope, int argb, float phase) {}
     public record Material(boolean depthTest, float distortion, float ripple, float rim, float chroma,
@@ -74,32 +79,48 @@ public final class WorldGlassVapor implements PostProcessPass {
     @Override public boolean isActive() { return !blobs.isEmpty() && material != null && frame == frameId(); }
     @Override public int getPriority() { return 3; }
 
-    @Override public boolean render(PostProcessExecutionContext execution) {
-        if (!isActive()) return false;
-        return renderBatch(execution);
+    @Override
+    public PostProcessRenderResult renderRegioned(PostProcessExecutionContext execution, boolean allowLocalRegion) {
+        if (!isActive()) return PostProcessRenderResult.NONE;
+        return renderBatch(execution, allowLocalRegion);
     }
 
-    private boolean renderBatch(PostProcessExecutionContext execution) {
+    private PostProcessRenderResult renderBatch(PostProcessExecutionContext execution, boolean allowLocalRegion) {
         List<Blob> batch = blobs;
         Material optics = material;
         clearPending();
         if (execution == null || execution.context() == null || execution.source() == null
-                || execution.destination() == null) return false;
+                || execution.destination() == null) return PostProcessRenderResult.NONE;
         int width = execution.context().width(), height = execution.context().height();
-        if (width <= 0 || height <= 0) return false;
+        if (width <= 0 || height <= 0) return PostProcessRenderResult.NONE;
         GpuTextureView depth = execution.context().mainDepth();
         if (!WorldJumpShockwaves.depthSampleable(depth, width, height)) depth = execution.context().preTranslucentDepth();
-        if (optics.depthTest && !WorldJumpShockwaves.depthSampleable(depth, width, height)) return false;
+        if (optics.depthTest && !WorldJumpShockwaves.depthSampleable(depth, width, height)) {
+            return PostProcessRenderResult.NONE;
+        }
         boolean reverseZ = execution.rhi().capabilities().zeroToOneDepth();
         var matrices = execution.context().worldMatrices();
         Vec3 camera = matrices != null ? matrices.cameraPosition() : null;
-        if (camera == null || !matrices.copyViewProjection(CombatantWorldMatrices.Projection.RENDER, viewProjection)) return false;
-        if (!matrices.copyInverseViewProjection(CombatantWorldMatrices.Projection.RENDER, inverse)) return false;
+        if (camera == null || !matrices.copyViewProjection(CombatantWorldMatrices.Projection.RENDER, viewProjection)) {
+            return PostProcessRenderResult.NONE;
+        }
+        if (!matrices.copyInverseViewProjection(CombatantWorldMatrices.Projection.RENDER, inverse)) {
+            return PostProcessRenderResult.NONE;
+        }
+        localRegionValid = allowLocalRegion;
+        localRegion = null;
         float aspect = width / (float) height;
         tiles.clear();
         int count = 0;
         for (Blob blob : batch) if (pack(blob, count, aspect, width, height, camera)) count++;
-        if (count == 0) return false;
+        if (count == 0) return PostProcessRenderResult.NONE;
+        NativeDrawScissor region = null;
+        if (localRegionValid && localRegion != null) {
+            if (localRegion.empty()) return PostProcessRenderResult.NONE;
+            if (!WorldPostProcessRegion.coversTarget(localRegion, width, height)) region = localRegion;
+        }
+        localRegionValid = false;
+        localRegion = null;
         WRITER.mat4("u_InvViewProj", 0, inverse)
                 .vec4("u_Frame", count, aspect, (System.nanoTime() % 100_000_000_000L) * 1e-9f, optics.depthTest ? 1 : 0)
                 .vec4("u_DepthTransform", reverseZ ? 1 : 2, reverseZ ? 0 : -1, 0, 0)
@@ -120,8 +141,9 @@ public final class WorldGlassVapor implements PostProcessPass {
                 .uniform("GlassVapor", WRITER.upload(1))
                 .sampler("u_Texture", execution.source(), PostProcessManager.getSampler())
                 .sampler("u_Depth", optics.depthTest ? depth : execution.source(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST))
+                .scissor(region)
                 .build());
-        return true;
+        return region != null ? PostProcessRenderResult.region(region) : PostProcessRenderResult.FULL;
     }
 
     private boolean pack(Blob blob, int index, float aspect, int width, int height, Vec3 camera) {
@@ -159,6 +181,29 @@ public final class WorldGlassVapor implements PostProcessPass {
         envelope *= VaporMotion.screenProjectionFade(extentU, extentV)
                 * VaporMotion.smooth((Math.min(extentU * width, extentV * height) - 0.5f) / 1.5f);
         if (envelope <= 0.01f || !tiles.add(index, u, v, extentU * 1.11f + 1.0f / width, extentV * 1.11f + 1.0f / height)) return false;
+        if (localRegionValid) {
+            double halfU = (double) extentU * 1.11;
+            double halfV = (double) extentV * 1.11;
+            double centerX = (double) u * width;
+            double centerY = (double) (1.0 - v) * height;
+            double pixelHalfX = halfU * width;
+            double pixelHalfY = halfV * height;
+            if (!Double.isFinite(centerX) || !Double.isFinite(centerY)
+                    || !Double.isFinite(pixelHalfX) || !Double.isFinite(pixelHalfY)) {
+                localRegionValid = false;
+                localRegion = null;
+            } else {
+                int left = (int) Math.clamp(Math.floor(centerX - pixelHalfX - 2.0), 0.0, width);
+                int right = (int) Math.clamp(Math.ceil(centerX + pixelHalfX + 2.0), 0.0, width);
+                int top = (int) Math.clamp(Math.floor(centerY - pixelHalfY - 2.0), 0.0, height);
+                int bottom = (int) Math.clamp(Math.ceil(centerY + pixelHalfY + 2.0), 0.0, height);
+                NativeDrawScissor piece = right > left && bottom > top
+                        ? new NativeDrawScissor(left, top, right - left, bottom - top)
+                        : new NativeDrawScissor(0, 0, 0, 0);
+                localRegion = localRegion == null ? piece : WorldPostProcessRegion.union(localRegion, piece);
+                if (localRegion == null) localRegionValid = false;
+            }
+        }
         int argb = blob.argb;
         WRITER.vec4("u_Blobs", index * 4, u, v, distance, envelope);
         WRITER.vec4("u_Blobs", index * 4 + 1, 1 / l00, 0, -l10 / (l00 * l11), 1 / l11);

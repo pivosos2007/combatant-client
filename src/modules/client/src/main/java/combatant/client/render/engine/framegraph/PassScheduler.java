@@ -21,11 +21,13 @@ import java.util.Map;
  */
 public final class PassScheduler {
     private final EnumMap<RenderPhase, List<RenderPassNode>> nodes = new EnumMap<>(RenderPhase.class);
+    private long version;
 
     /** Appends a node in its phase; null is ignored and labels are checked during compilation. */
     public void add(RenderPassNode node) {
         if (node == null) return;
         nodes.computeIfAbsent(node.phase(), ignored -> new ArrayList<>()).add(node);
+        version++;
     }
 
     /** Returns an immutable registration-order snapshot; null selects NONE. */
@@ -43,25 +45,40 @@ public final class PassScheduler {
             List<RenderPassNode> phaseNodes = nodes.get(phase);
             if (phaseNodes != null) result.addAll(phaseNodes);
         }
-        return List.copyOf(result);
+        return result.isEmpty() ? List.of() : List.copyOf(result);
     }
 
     /** Samples each registered node once per call; preserves order and propagates predicate failures. */
     public List<RenderPassNode> enabledFrameNodes() {
-        List<RenderPassNode> all = allNodes();
-        if (all.isEmpty()) return List.of();
-        ArrayList<RenderPassNode> enabled = new ArrayList<>(all.size());
-        for (RenderPassNode node : all) if (node.enabled()) enabled.add(node);
-        return List.copyOf(enabled);
+        ArrayList<RenderPassNode> enabled = null;
+        for (RenderPhase phase : RenderPhase.values()) {
+            List<RenderPassNode> phaseNodes = nodes.get(phase);
+            if (phaseNodes == null) continue;
+            for (RenderPassNode node : phaseNodes) {
+                if (!node.enabled()) continue;
+                if (enabled == null) enabled = new ArrayList<>();
+                enabled.add(node);
+            }
+        }
+        return enabled == null ? List.of() : List.copyOf(enabled);
     }
 
     /** Samples the requested phase once per call; reuse this snapshot to keep compilation and execution aligned. */
     public List<RenderPassNode> enabledNodes(RenderPhase phase) {
-        List<RenderPassNode> all = nodes(phase);
-        if (all.isEmpty()) return List.of();
-        ArrayList<RenderPassNode> enabled = new ArrayList<>(all.size());
-        for (RenderPassNode node : all) if (node.enabled()) enabled.add(node);
-        return List.copyOf(enabled);
+        List<RenderPassNode> list = nodes.get(phase == null ? RenderPhase.NONE : phase);
+        if (list == null || list.isEmpty()) return List.of();
+        ArrayList<RenderPassNode> enabled = null;
+        for (RenderPassNode node : list) {
+            if (!node.enabled()) continue;
+            if (enabled == null) enabled = new ArrayList<>(list.size());
+            enabled.add(node);
+        }
+        return enabled == null ? List.of() : List.copyOf(enabled);
+    }
+
+    /** Monotonic revision advanced by every registration mutation. */
+    public long version() {
+        return version;
     }
 
     /** Compiles a fresh enabled snapshot for one phase, without physical planning. */
@@ -83,5 +100,6 @@ public final class PassScheduler {
     /** Removes registrations; does not execute callbacks or release their resources. */
     public void clear() {
         nodes.clear();
+        version++;
     }
 }

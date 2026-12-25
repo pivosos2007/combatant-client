@@ -103,7 +103,7 @@ public abstract class CommandEncoderMixin {
         }
         try {
             // Blaze3D has just executed/closed a pass and may have changed native GL state behind
-            // Combatant's native MSAA/line-state tracker. Never carry that shadow into the next pass.
+            // Combatant's native line/state tracker. Never carry that shadow into the next pass.
             CombatantRenderSystem.rhi().pipelineState().invalidateForeignState();
         } catch (Throwable t) {
             DebugLog.error("[RHI/GL] post-render-pass native-state invalidation failed", t);

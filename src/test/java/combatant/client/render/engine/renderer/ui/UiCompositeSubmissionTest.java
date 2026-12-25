@@ -316,7 +316,6 @@ final class UiCompositeSubmissionTest {
             assertEquals(GpuFormat.RGBA16_FLOAT, energy.colorFormat());
             assertEquals(color.width(), energy.width());
             assertEquals(color.height(), energy.height());
-            assertEquals(1, energy.samples());
             assertFalse(energy.depth());
         }
     }

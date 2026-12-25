@@ -162,6 +162,7 @@ vec3 applyFxaa(ivec2 texel, vec2 uv, vec2 pixelSize) {
 vec3 applyAdaptiveSharpen(ivec2 texel, float strength) {
     ivec2 size = textureSize(u_ResolvedColor, 0);
     ivec2 p = clamp(texel, ivec2(0), size - ivec2(1));
+    float amount = clamp(strength, 0.0, 1.0);
 
     // FidelityFX CAS filter shape used by Photon. Keep the signal in Combatant's
     // current post-process color space.
@@ -175,22 +176,25 @@ vec3 applyAdaptiveSharpen(ivec2 texel, float strength) {
     vec3 h = resolvedTexel(p + ivec2( 0,  1));
     vec3 i = resolvedTexel(p + ivec2( 1,  1));
 
-    vec3 crossMin = min(d, min(e, min(f, min(b, h))));
-    vec3 crossMax = max(d, max(e, max(f, max(b, h))));
+    vec3 crossMin = min(e, min(b, min(d, min(f, h))));
+    vec3 crossMax = max(e, max(b, max(d, max(f, h))));
     vec3 localMin = min(crossMin, min(a, min(c, min(g, i))));
     vec3 localMax = max(crossMax, max(a, max(c, max(g, i))));
     vec3 minColor = crossMin + localMin;
     vec3 maxColor = crossMax + localMax;
 
     vec3 safeMax = max(maxColor, vec3(1e-4));
-    vec3 w = clamp(min(minColor, vec3(2.0) - maxColor) / safeMax, vec3(0.0), vec3(1.0));
-    w = vec3(1.0) - (vec3(1.0) - w) * (vec3(1.0) - w);
-    w *= -1.0 / mix(8.0, 5.0, clamp(strength, 0.0, 1.0));
-
+    // Percent amplitudes keep the same contrast-adaptive shape in linear HDR data,
+    // where no 0..1 display ceiling is available before tonemapping.
+    vec3 w = clamp(minColor / safeMax, vec3(0.0), vec3(1.0));
+    w = sqrt(w) * -0.2;
     vec3 weightSum = vec3(1.0) + 4.0 * w;
     vec3 sharpened = ((b + d + f + h) * w + e) / max(weightSum, vec3(0.2));
-    // Negative CAS lobes must not create a new darker-than-neighborhood ring.
-    return clamp(sharpened, localMin, localMax);
+    vec3 headroom = 0.125 * max(localMax - localMin, vec3(0.0));
+    vec3 target = clamp(sharpened, localMin, localMax + headroom);
+    // Dark ring guard: no value below the 3x3 minimum. Positive headroom keeps the
+    // full-strength target visible; blending by strength makes 0..1 strictly monotonic.
+    return mix(e, target, amount);
 }
 
 void main() {
@@ -204,7 +208,7 @@ void main() {
     vec3 color;
     if (mode == 1) {
         color = applyFxaa(pixel, uv, pixelSize);
-    } else if (mode == 2) {
+    } else if (mode == 2 && u_Taa.presentationPolicy.y > 0.5) {
         color = applyAdaptiveSharpen(pixel, u_Taa.presentationPolicy.z);
     } else {
         color = resolvedAt(uv);

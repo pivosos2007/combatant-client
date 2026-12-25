@@ -4,11 +4,12 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+import { AbstractSurfaceComponent } from '../../common/abstract.js';
 import { SpectrumFoundation } from './foundation.js';
 import { ui } from '../../../ui.js';
 import { labelSurface, labelText } from './label-presentation.js';
 
-export class SpectrumLabeledValue {
+export class SpectrumLabeledValue extends AbstractSurfaceComponent {
   static render(props={}) {
     const key=ui.str(props.key,'s2:labeled-value'),p=SpectrumFoundation.colors(props.colors);
     const width=Math.max(110,ui.num(props.width,290));

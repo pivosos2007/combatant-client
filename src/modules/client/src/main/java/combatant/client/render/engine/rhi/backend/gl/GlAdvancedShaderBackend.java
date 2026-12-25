@@ -17,7 +17,6 @@ import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.mixininterface.IGlBufferAccess;
 import combatant.client.mixininterface.IGlSamplerAccess;
-import combatant.client.mixininterface.IMsaaTexture;
 import combatant.client.mixininterface.IGlBackendInfo;
 import combatant.client.render.engine.rhi.GpuMeshHandle;
 import combatant.client.render.engine.rhi.RhiCapabilities;
@@ -436,11 +435,6 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
                 throw new IllegalArgumentException("Patch color format mismatch at attachment " + i + ": expected="
                         + pipeline.descriptor.colorFormats().get(i) + " actual=" + colorTexture.getFormat());
             }
-            int colorSamples = colorTexture instanceof IMsaaTexture msaa ? Math.max(1, msaa.combatant$getSamples()) : 1;
-            if (colorSamples != pipeline.descriptor.samples()) {
-                throw new IllegalArgumentException("Patch color sample mismatch at attachment " + i + ": expected="
-                        + pipeline.descriptor.samples() + " actual=" + colorSamples);
-            }
             if (color.getWidth(0) != color0.getWidth(0) || color.getHeight(0) != color0.getHeight(0)) {
                 throw new IllegalArgumentException("Patch color attachments must have identical dimensions");
             }
@@ -458,11 +452,6 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
             if (depthTexture.getFormat() != pipeline.descriptor.depthFormat()) {
                 throw new IllegalArgumentException("Patch depth format mismatch: expected="
                         + pipeline.descriptor.depthFormat() + " actual=" + depthTexture.getFormat());
-            }
-            int depthSamples = depthTexture instanceof IMsaaTexture msaa ? Math.max(1, msaa.combatant$getSamples()) : 1;
-            if (depthSamples != pipeline.descriptor.samples()) {
-                throw new IllegalArgumentException("Patch depth sample mismatch: expected="
-                        + pipeline.descriptor.samples() + " actual=" + depthSamples);
             }
             if (depth.getWidth(0) != color0.getWidth(0) || depth.getHeight(0) != color0.getHeight(0)) {
                 throw new IllegalArgumentException("Patch color/depth dimensions differ");
@@ -873,11 +862,7 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
                         + " sampler=" + className(rawSampler));
             }
             GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + binding.binding());
-            if (isMultisampled(binding)) {
-                GL32C.glBindTexture(GL32C.GL_TEXTURE_2D_MULTISAMPLE, texture.glId());
-            } else {
-                GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, texture.glId());
-            }
+            GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, texture.glId());
             GL33C.glBindSampler(binding.binding(), sampler.combatant$glSamplerId());
         }
     }
@@ -957,12 +942,9 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
         try {
             for (SampledTextureBinding binding : bindings) {
                 GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + binding.binding());
-                boolean multisampled = isMultisampled(binding);
-                int texture = GL11C.glGetInteger(multisampled
-                        ? GL32C.GL_TEXTURE_BINDING_2D_MULTISAMPLE
-                        : GL11C.GL_TEXTURE_BINDING_2D);
+                int texture = GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D);
                 int sampler = GL30C.glGetIntegeri(GL33C.GL_SAMPLER_BINDING, binding.binding());
-                units.add(new SampledTextureUnitState(binding.binding(), multisampled, texture, sampler));
+                units.add(new SampledTextureUnitState(binding.binding(), texture, sampler));
             }
         } finally {
             GL13C.glActiveTexture(previousActiveTexture);
@@ -974,11 +956,7 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
         try {
             for (SampledTextureUnitState unit : state.units) {
                 GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + unit.unit);
-                if (unit.multisampled) {
-                    GL32C.glBindTexture(GL32C.GL_TEXTURE_2D_MULTISAMPLE, unit.texture);
-                } else {
-                    GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, unit.texture);
-                }
+                GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, unit.texture);
                 GL33C.glBindSampler(unit.unit, unit.sampler);
             }
         } finally {
@@ -987,11 +965,7 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
     }
 
     private record SampledTextureState(int activeTexture, List<SampledTextureUnitState> units) {}
-    private record SampledTextureUnitState(int unit, boolean multisampled, int texture, int sampler) {}
-
-    private static boolean isMultisampled(SampledTextureBinding binding) {
-        return binding.texture().texture() instanceof IMsaaTexture msaa && msaa.combatant$getSamples() > 1;
-    }
+    private record SampledTextureUnitState(int unit, int texture, int sampler) {}
 
     private static void bindStorageImages(List<StorageImageBinding> bindings) {
         for (StorageImageBinding binding : bindings) {

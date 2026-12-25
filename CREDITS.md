@@ -54,6 +54,8 @@ The dev source set contains Khronos **BoxVertexColors.glb** as a tiny importer s
 - **Noto / Noto CJK** by the Noto Project Authors and contributors: bundled OFL-1.1 Unicode fallback fonts for multilingual UI text. GPU glyph pages are populated only for characters encountered at runtime.
 - **Montserrat** by the Montserrat Project Authors: bundled static TrueType faces under OFL-1.1. Upstream: https://github.com/JulietaUla/Montserrat. Unsupported glyphs use the existing Unicode fallback.
 
+- **Entity-Icons** by Simplexity-Development: the 16×16 mob face sprite sheet was copied unmodified from commit `37fa10f1ed7b106dd52800fcb434d97b0d9745e3` under CC0 1.0 Universal and is bundled as `assets/combatant/textures/hud/entities/mob_icons.png`, exposed through the shared `EntityIcons` source for Combatant UI (including TargetHUD). Upstream: https://github.com/Simplexity-Development/Entity-Icons. License: `THIRD_PARTY_LICENSES/Entity-Icons-CC0-1.0.txt`.
+
 ## Authorship assessment for this snapshot
 
 A conservative static inventory of this source snapshot found:

@@ -15,6 +15,7 @@ import org.jetbrains.annotations.Nullable;
 import combatant.client.render.engine.rhi.pipeline.RenderPipelineRegistry;
 import combatant.client.render.engine.hdr.HdrFullscreenPipelines;
 import combatant.client.render.engine.rhi.pipeline.RenderPipelineSpec;
+import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -51,6 +52,8 @@ public final class FullscreenDrawCommand {
     public final List<RhiUniformBinding> uniforms;
     /** Immutable named sampler bindings applied in list order. */
     public final List<RhiSamplerBinding> samplers;
+    /** Optional target-local top-left scissor; null draws the complete target. */
+    public final @Nullable NativeDrawScissor scissor;
 
     private FullscreenDrawCommand(Builder b) {
         this.label = b.label;
@@ -62,6 +65,7 @@ public final class FullscreenDrawCommand {
         this.clearDepth = b.clearDepth;
         this.uniforms = b.uniforms == null ? List.of() : List.copyOf(b.uniforms);
         this.samplers = b.samplers == null ? List.of() : List.copyOf(b.samplers);
+        this.scissor = b.scissor;
     }
 
     public static Builder builder(String label) {
@@ -78,6 +82,7 @@ public final class FullscreenDrawCommand {
         private @Nullable GpuTextureView depthAttachment;
         private OptionalInt clearColor = OptionalInt.empty();
         private OptionalDouble clearDepth = OptionalDouble.empty();
+        private @Nullable NativeDrawScissor scissor;
 
         private Builder(String label) {
             this.label = label;
@@ -127,6 +132,12 @@ public final class FullscreenDrawCommand {
                 if (samplers == null) samplers = new ArrayList<>(2);
                 samplers.add(new RhiSamplerBinding(name, view, sampler));
             }
+            return this;
+        }
+
+        /** Restricts the draw to a clipped target-local rectangle; empty regions skip the draw. */
+        public Builder scissor(@Nullable NativeDrawScissor scissor) {
+            this.scissor = scissor;
             return this;
         }
 

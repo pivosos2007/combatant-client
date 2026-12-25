@@ -4,12 +4,13 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+import { AbstractActionComponent } from '../../common/abstract.js';
 import { ui } from '../../../ui.js';
 import { SpectrumFoundation } from './foundation.js';
 import { SpectrumActionButton } from './action-button.js';
 import { renderGroup } from './group-presentation.js';
 
-export class SpectrumActionGroup {
+export class SpectrumActionGroup extends AbstractActionComponent {
   static render(props={}) {
     const key=ui.str(props.key,'s2:action-group'),p=SpectrumFoundation.colors(props.colors);
     const width=Math.max(64,ui.num(props.width,380));

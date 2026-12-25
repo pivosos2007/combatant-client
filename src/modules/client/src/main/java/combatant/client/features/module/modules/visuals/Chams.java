@@ -6,10 +6,9 @@
  */
 
 package combatant.client.features.module.modules.visuals;
+
 import combatant.client.config.SettingId;
 import combatant.client.config.CommonSetting;
-import java.util.List;
-
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -45,7 +44,6 @@ import java.util.Map;
 import combatant.client.render.engine.renderer.FullScreenRenderer;
 import combatant.client.render.engine.rhi.CombatantRhi;
 import combatant.client.render.engine.rhi.resource.TransientTargetDescriptor;
-import combatant.client.mixininterface.IMsaaTexture;
 import combatant.client.render.engine.uniform.impl.HandGhostingUniforms;
 import combatant.client.render.engine.uniform.impl.HandGlassUniforms;
 import combatant.client.render.engine.uniform.impl.HandMetallicUniforms;
@@ -63,6 +61,7 @@ import net.minecraft.client.renderer.feature.submit.SubmitNode;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.util.Util;
 import org.joml.Matrix4fc;
+import java.util.List;
 
 @ModuleInfo(id = "chams", displayName = "Chams", category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.COSMETIC,
         description = "module.chams.description")
@@ -798,12 +797,8 @@ public class Chams extends Module implements PostProcessManager.Owner {
         var resources = CombatantRenderSystem.resources();
         try {
             var snapshot = resources.frameTransient(new TransientTargetDescriptor("chams-clear-glass-scene",
-                    main.width, main.height, false, format, 1, TransientTargetDescriptor.Lifetime.FRAME, "Chams"));
-            if (source.texture() instanceof IMsaaTexture msaa && msaa.combatant$isMsaa()) {
-                if (!CombatantRenderSystem.rhi().msaa().resolve(main, snapshot, true, false)) return;
-            } else {
-                PostProcessManager.copy(source, snapshot.getColorTextureView());
-            }
+                    main.width, main.height, false, format, TransientTargetDescriptor.Lifetime.FRAME, "Chams"));
+            PostProcessManager.copy(source, snapshot.getColorTextureView());
             clearGlassScene = snapshot.getColorTextureView();
             clearGlassSceneFrame = resources.frameId();
         } catch (RuntimeException | LinkageError failure) {

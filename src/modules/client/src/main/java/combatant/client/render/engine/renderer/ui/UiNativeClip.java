@@ -13,7 +13,6 @@ import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import combatant.client.mixininterface.IMsaaTexture;
 import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.ViewportContext;
@@ -229,7 +228,7 @@ final class UiNativeClip {
                 BASE.vertexLayout(), new ShaderResourceLayout(List.of(
                         slot(BATCH_SLOT, ShaderResourceKind.UNIFORM_BUFFER),
                         slot(RANGE_SLOT, ShaderResourceKind.UNIFORM_BUFFER))),
-                BASE.blendMode(), BASE.depthMode(), BASE.cullMode(), BASE.colorFormats(), BASE.depthFormat(), BASE.samples());
+                BASE.blendMode(), BASE.depthMode(), BASE.cullMode(), BASE.colorFormats(), BASE.depthFormat());
 
         static boolean accepts(UiClipSnapshot clip) {
             return clip.usesAnalyticPipeline() && clip.primitives().size() == 1
@@ -388,8 +387,7 @@ final class UiNativeClip {
     private static boolean validGlassRead(GpuTextureView target, GpuTextureView source,
                                           GpuSampler sampler, GpuFormat format) {
         return sampler != null && UiSceneResources.canSample(target, source)
-                && source.texture().getFormat() == format
-                && (!(source.texture() instanceof IMsaaTexture msaa) || msaa.combatant$getSamples() == 1);
+                && source.texture().getFormat() == format;
     }
 
     /** Records a primary lens and its optional glass-only accumulation as one admitted pair.
@@ -421,7 +419,6 @@ final class UiNativeClip {
         else return false;
         if (!UiSceneResources.canSample(output, blurred)
                 || blurred.texture().getFormat() != GpuFormat.RGBA8_UNORM
-                || (blurred.texture() instanceof IMsaaTexture msaa && msaa.combatant$getSamples() != 1)
                 || sampler == null) return false;
         return append(family, rhi, batch.mesh, output, null, blurred, null, sampler,
                 batch.clipSnapshot, appliedScissor, null, null, null, primary, replays, null, null);
@@ -605,13 +602,8 @@ final class UiNativeClip {
                 ? viewport : null;
     }
 
-    static boolean singleSample(GpuTextureView view) {
-        return UiSceneResources.isLive(view)
-                && (!(view.texture() instanceof IMsaaTexture msaa) || msaa.combatant$getSamples() == 1);
-    }
-
     static boolean compatibleTarget(GpuTextureView target, ViewportContext viewport, GpuTextureView image) {
-        return singleSample(target) && (image == null || UiSceneResources.canSample(target, image))
+        return UiSceneResources.isLive(target) && (image == null || UiSceneResources.canSample(target, image))
                 && target.texture().getFormat() == GpuFormat.RGBA8_UNORM
                 && target.getWidth(0) == viewport.framebufferWidth()
                 && target.getHeight(0) == viewport.framebufferHeight();
@@ -739,10 +731,10 @@ final class UiNativeClip {
                               List<NativeUniformBinding> uniforms, List<ReadOnlyTableBinding> tables,
                               GlobalScissorState.Snapshot appliedScissor, String label, String replaySuffix,
                               List<RhiGraphicsCommand> primary, List<RhiGraphicsCommand> replays) {
-        if (!singleSample(color) || (replay != null && !RhiColorReplay.compatible(color, replay))) return false;
+        if (!UiSceneResources.isLive(color) || (replay != null && !RhiColorReplay.compatible(color, replay))) return false;
         if (UiSceneResources.sharesTexture(color, replay)) replay = null;
         for (var binding : textures) {
-            if (!singleSample(binding.texture()) || !UiSceneResources.canSample(color, binding.texture())
+            if (!UiSceneResources.isLive(binding.texture()) || !UiSceneResources.canSample(color, binding.texture())
                     || (replay != null && !UiSceneResources.canSample(replay, binding.texture()))) return false;
         }
         // Sampled table ranges are read bindings too, even though they are not in textures.
@@ -751,7 +743,7 @@ final class UiNativeClip {
             slice.requireBackend(rhi.advancedShaders());
             if (slice.transport() == ReadOnlyTableArena.Transport.SAMPLED_TEXTURE) {
                 var view = slice.sampledBinding(binding.binding()).texture();
-                if (!singleSample(view) || !UiSceneResources.canSample(color, view)
+                if (!UiSceneResources.isLive(view) || !UiSceneResources.canSample(color, view)
                         || (replay != null && !UiSceneResources.canSample(replay, view))) return false;
             }
         }
@@ -839,7 +831,7 @@ final class UiNativeClip {
         return new MeshPipelineDescriptor("UI " + name + " " + transport + " clip",
                 shader("clip_" + vertex + ".vert"), shader("clip_" + name + "_" + transport + ".frag"),
                 layout, new ShaderResourceLayout(slots), blend, AdvancedDepthMode.DISABLED, cull,
-                List.of(GpuFormat.RGBA8_UNORM), null, 1);
+                List.of(GpuFormat.RGBA8_UNORM), null);
     }
 
     private static ShaderResourceSlot slot(int binding, ShaderResourceKind kind) {

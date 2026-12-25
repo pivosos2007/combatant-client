@@ -8,7 +8,6 @@ package combatant.client.render.engine.rhi;
 
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import combatant.client.mixininterface.IMsaaTexture;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -53,24 +52,20 @@ public final class RhiColorReplay {
     /**
      * @param primary original target view
      * @param replay candidate replay view
-     * @return true if both are live and have equal positive base-view dimensions, sample count
-     *         and format; identity equality is permitted
+     * @return true if both are live and have equal positive base-view dimensions and format;
+     *         identity equality is permitted
      */
     public static boolean compatible(@Nullable GpuTextureView primary, @Nullable GpuTextureView replay) {
         if (!isLive(primary) || !isLive(replay)) return false;
-        return sameLayout(primary.getWidth(0), primary.getHeight(0), samples(primary), primary.texture().getFormat(),
-                replay.getWidth(0), replay.getHeight(0), samples(replay), replay.texture().getFormat());
+        return sameLayout(primary.getWidth(0), primary.getHeight(0), primary.texture().getFormat(),
+                replay.getWidth(0), replay.getHeight(0), replay.texture().getFormat());
     }
 
-    /** Compares attachment metadata only; dimensions and sample counts are pixel extents and multiplicities. */
-    static boolean sameLayout(int width, int height, int samples, GpuFormat format,
-                              int replayWidth, int replayHeight, int replaySamples, GpuFormat replayFormat) {
-        return width > 0 && height > 0 && samples > 0 && format != null
-                && width == replayWidth && height == replayHeight && samples == replaySamples && format == replayFormat;
-    }
-
-    private static int samples(GpuTextureView view) {
-        return view.texture() instanceof IMsaaTexture msaa ? msaa.combatant$getSamples() : 1;
+    /** Compares attachment metadata only; dimensions are pixel extents. */
+    static boolean sameLayout(int width, int height, GpuFormat format,
+                              int replayWidth, int replayHeight, GpuFormat replayFormat) {
+        return width > 0 && height > 0 && format != null
+                && width == replayWidth && height == replayHeight && format == replayFormat;
     }
 
     /**

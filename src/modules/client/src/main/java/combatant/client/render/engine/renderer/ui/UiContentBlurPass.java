@@ -61,7 +61,7 @@ final class UiContentBlurPass {
         if (slot < 0 || slot >= 5) throw new IllegalArgumentException("Invalid content blur slot");
         boolean emission = emissionFormat(format);
         return new TransientTargetDescriptor("ui-content-blur-" + (emission ? "emission-" : "") + slot,
-                width, height, false, format, 1, TransientTargetDescriptor.Lifetime.FRAME, "UiContentBlurPass");
+                width, height, false, format, TransientTargetDescriptor.Lifetime.FRAME, "UiContentBlurPass");
     }
 
     /** Returns the plane selector, rejecting storage that has no matching filter pipeline. */
@@ -101,7 +101,7 @@ final class UiContentBlurPass {
     static GpuTextureView render(GpuTextureView source, List<GpuTextureView> scratch,
                                  UiContentBlur blur, UiContentBlur.Resolved resolved, boolean clampEdges) {
         if (!blur.active()) return source;
-        if (!UiNativeClip.singleSample(source) || source.baseMipLevel() != 0)
+        if (!UiSceneResources.isLive(source) || source.baseMipLevel() != 0)
             throw new IllegalArgumentException("Content blur requires a live single-sample base-mip plane");
         if (emissionFormat(source.texture().getFormat()) && clampEdges)
             throw new IllegalArgumentException("Clamped scene edges require RGBA8 color");

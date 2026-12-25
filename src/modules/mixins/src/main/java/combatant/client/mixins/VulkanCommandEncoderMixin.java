@@ -8,8 +8,6 @@
 package combatant.client.mixins;
 
 import com.llamalad7.mixinextras.sugar.Local;
-import com.mojang.renderpearl.backend.api.RenderPassBackend;
-import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
 import com.mojang.renderpearl.backend.vulkan.VulkanRenderPass;
@@ -20,12 +18,7 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 import combatant.client.mixininterface.IVulkanCommandEncoderAccess;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-import combatant.client.render.engine.rhi.backend.vulkan.msaa.VulkanMsaaResolveBridge;
-import combatant.client.render.engine.rhi.backend.vulkan.util.VulkanRenderStateBridge;
 import combatant.client.render.engine.rhi.backend.vulkan.util.VulkanUploadAlignment;
 
 @Mixin(VulkanCommandEncoder.class)
@@ -58,16 +51,4 @@ public abstract class VulkanCommandEncoderMixin implements IVulkanCommandEncoder
     @Override
     @Accessor("completedSubmitIndex")
     public abstract long combatant$completedSubmitIndex();
-
-    @Inject(method = "createRenderPass", at = @At("HEAD"))
-    private void combatant$beginVulkanRenderPassState(RenderPassDescriptor descriptor, CallbackInfoReturnable<RenderPassBackend> cir) {
-        VulkanMsaaResolveBridge.beginRenderPass();
-        VulkanRenderStateBridge.beginRenderPass(descriptor);
-    }
-
-    @Inject(method = "submitRenderPass", at = @At("TAIL"))
-    private void combatant$endVulkanRenderPassState(CallbackInfo ci) {
-        VulkanMsaaResolveBridge.finishRenderPass();
-        VulkanRenderStateBridge.endRenderPass();
-    }
 }

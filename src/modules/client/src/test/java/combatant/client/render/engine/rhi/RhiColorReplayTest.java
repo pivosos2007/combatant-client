@@ -13,31 +13,25 @@ import static org.junit.jupiter.api.Assertions.*;
 
 final class RhiColorReplayTest {
     @Test
-    void matchingLayoutPreservesPixelCoordinatesAndSampleCount() {
-        assertTrue(RhiColorReplay.sameLayout(1920, 1080, 1, GpuFormat.RGBA8_UNORM,
-                1920, 1080, 1, GpuFormat.RGBA8_UNORM));
-        assertTrue(RhiColorReplay.sameLayout(1920, 1080, 4, GpuFormat.RGBA8_UNORM,
-                1920, 1080, 4, GpuFormat.RGBA8_UNORM));
-        assertFalse(RhiColorReplay.sameLayout(1920, 1080, 1, GpuFormat.RGBA8_UNORM,
-                960, 1080, 1, GpuFormat.RGBA8_UNORM));
-        assertFalse(RhiColorReplay.sameLayout(1920, 1080, 1, GpuFormat.RGBA8_UNORM,
-                1920, 540, 1, GpuFormat.RGBA8_UNORM));
-        assertFalse(RhiColorReplay.sameLayout(1920, 1080, 1, GpuFormat.RGBA8_UNORM,
-                1920, 1080, 4, GpuFormat.RGBA8_UNORM));
-        assertFalse(RhiColorReplay.sameLayout(1920, 1080, 1, GpuFormat.RGBA8_UNORM,
-                1920, 1080, 1, GpuFormat.RGBA16_FLOAT));
+    void matchingLayoutPreservesPixelCoordinatesAndFormat() {
+        assertTrue(RhiColorReplay.sameLayout(1920, 1080, GpuFormat.RGBA8_UNORM,
+                1920, 1080, GpuFormat.RGBA8_UNORM));
+        assertFalse(RhiColorReplay.sameLayout(1920, 1080, GpuFormat.RGBA8_UNORM,
+                960, 1080, GpuFormat.RGBA8_UNORM));
+        assertFalse(RhiColorReplay.sameLayout(1920, 1080, GpuFormat.RGBA8_UNORM,
+                1920, 540, GpuFormat.RGBA8_UNORM));
+        assertFalse(RhiColorReplay.sameLayout(1920, 1080, GpuFormat.RGBA8_UNORM,
+                1920, 1080, GpuFormat.RGBA16_FLOAT));
     }
 
     @Test
     void invalidLayoutNeverBecomesCompatible() {
-        assertFalse(RhiColorReplay.sameLayout(0, 1080, 1, GpuFormat.RGBA8_UNORM,
-                0, 1080, 1, GpuFormat.RGBA8_UNORM));
-        assertFalse(RhiColorReplay.sameLayout(1920, -1, 1, GpuFormat.RGBA8_UNORM,
-                1920, -1, 1, GpuFormat.RGBA8_UNORM));
-        assertFalse(RhiColorReplay.sameLayout(1920, 1080, 0, GpuFormat.RGBA8_UNORM,
-                1920, 1080, 0, GpuFormat.RGBA8_UNORM));
-        assertFalse(RhiColorReplay.sameLayout(1920, 1080, 1, null,
-                1920, 1080, 1, null));
+        assertFalse(RhiColorReplay.sameLayout(0, 1080, GpuFormat.RGBA8_UNORM,
+                0, 1080, GpuFormat.RGBA8_UNORM));
+        assertFalse(RhiColorReplay.sameLayout(1920, -1, GpuFormat.RGBA8_UNORM,
+                1920, -1, GpuFormat.RGBA8_UNORM));
+        assertFalse(RhiColorReplay.sameLayout(1920, 1080, null,
+                1920, 1080, null));
     }
 
     @Test

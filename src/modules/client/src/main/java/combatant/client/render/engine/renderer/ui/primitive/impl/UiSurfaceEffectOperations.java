@@ -13,6 +13,15 @@ import combatant.client.render.engine.renderer.ui.primitive.UiDrawOperation;
 public final class UiSurfaceEffectOperations {
     private UiSurfaceEffectOperations() {}
 
+    public record HaloGlow(double x, double y, double w, double h, float radius,
+                           int variant, float phase, float progress, boolean translucent, boolean emphasized,
+                           int rim, boolean reducedMotion, int color) implements UiDrawOperation {
+        @Override public void encode(UiDrawContext context) {
+            context.surfaceEffect().haloGlow(x, y, w, h, radius, variant, phase, progress, translucent,
+                    emphasized, rim, reducedMotion, color);
+        }
+    }
+
     public record RoundedSmokeFill(double x, double y, double w, double h,
                                  float radius, float softness,
                                  float fillRatio,

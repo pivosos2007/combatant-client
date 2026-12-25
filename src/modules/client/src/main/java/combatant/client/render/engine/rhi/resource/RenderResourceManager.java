@@ -10,7 +10,6 @@ package combatant.client.render.engine.rhi.resource;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.textures.GpuTexture;
-import combatant.client.render.engine.msaa.MsaaFramebuffer;
 import combatant.client.render.engine.rhi.upload.Blaze3dFrameFence;
 import combatant.client.util.logging.DebugLog;
 import combatant.client.render.engine.rhi.shader.AdvancedShaderBackend;
@@ -34,8 +33,6 @@ public final class RenderResourceManager implements AutoCloseable {
     private final ResourceLeakTracker leakTracker = new ResourceLeakTracker();
     private final FrameResourceRetirementQueue retirementQueue = new FrameResourceRetirementQueue();
     private final FramebufferPool framebufferPool = new FramebufferPool(leakTracker, retirementQueue);
-    private final MsaaFramebufferPool<MsaaFramebuffer> msaaFramebufferPool =
-            new MsaaFramebufferPool<>(leakTracker, retirementQueue, MsaaFramebuffer::new);
     private final TexturePool texturePool = new TexturePool(leakTracker, retirementQueue);
     private final FrameGraphPhysicalResourcePool frameGraphResources = new FrameGraphPhysicalResourcePool(retirementQueue);
     private final SamplerCache samplerCache = new SamplerCache();
@@ -143,11 +140,9 @@ public final class RenderResourceManager implements AutoCloseable {
     /**
      * Borrows an RGBA8 temporary framebuffer. Return it exactly once through
      * {@link #releaseFramebuffer(TextureTarget, String)} after its last ordered use.
-     *
-     * <p>This path delegates to {@link FramebufferPool#borrowTemporary(String, int, int, boolean, String)}
-     * and currently inherits its memory-ledger reuse limitation: after a successful return,
-     * reacquiring the same target can fail in the ledger transition. No in-tree production caller
-     * currently uses this ordinary temporary facade; the frame-transient path is separate.</p>
+     * Successful returns move the target back to the reusable ledger state and compatible
+     * re-borrows reuse it without allocating; foreign, repeated and post-close returns are ignored.
+     * The frame-transient path remains separate.
      *
      * @param name logical target name
      * @param width requested width in pixels, clamped to at least one
@@ -155,7 +150,6 @@ public final class RenderResourceManager implements AutoCloseable {
      * @param depth whether to allocate a depth attachment
      * @param owner logical owner namespace
      * @return pool-owned temporary target; previous contents are unspecified
-     * @throws IllegalStateException if a reused target remains ACTIVE in the memory ledger
      */
     public TextureTarget borrowFramebuffer(String name, int width, int height, boolean depth, String owner) {
         return framebufferPool.borrowTemporary(name, width, height, depth, owner);
@@ -165,11 +159,6 @@ public final class RenderResourceManager implements AutoCloseable {
      * Borrows a temporary target in an explicit format. The ordinary borrow pool does not
      * fence each return; the caller must order all uses before returning the target.
      *
-     * <p>Inherits the reuse and ownership limitations documented on
-     * {@link FramebufferPool#borrowTemporary(FramebufferDescriptor)} and
-     * {@link FramebufferPool#releaseTemporary(TextureTarget, String)}. No in-tree production
-     * caller currently uses this facade.</p>
-     *
      * @param name logical target name
      * @param width requested width in pixels, clamped to at least one
      * @param height requested height in pixels, clamped to at least one
@@ -177,8 +166,8 @@ public final class RenderResourceManager implements AutoCloseable {
      * @param format RGBA8_UNORM or RGBA16_FLOAT; null selects RGBA8_UNORM
      * @param owner logical owner namespace
      * @return borrowed target, to be returned exactly once
-     * @throws IllegalArgumentException for an unsupported color format
-     * @throws IllegalStateException if a reused target remains ACTIVE in the memory ledger
+     * @throws IllegalArgumentException for an unsupported color format or null descriptor
+     * @throws IllegalStateException if allocation or ledger activation fails
      */
     public TextureTarget borrowFramebuffer(String name, int width, int height, boolean depth,
                                            GpuFormat format, String owner) {
@@ -188,12 +177,10 @@ public final class RenderResourceManager implements AutoCloseable {
 
     /**
      * Ends an ordinary temporary borrow after its last ordered use. Do not retain or record
-     * further uses after returning it. The call delegates to
-     * {@link FramebufferPool#releaseTemporary(TextureTarget, String)}: null is ignored, an
-     * unknown non-null target is accepted under a fallback key rather than rejected, and the
-     * memory-ledger borrow is not released.
+     * further uses after returning it. Successfully returned owned targets become reusable and
+     * later compatible borrows may reuse them; foreign, repeated and post-close returns are ignored.
      *
-     * @param framebuffer borrowed target; null is ignored
+     * @param framebuffer borrowed target; null and foreign identities are ignored
      * @param owner diagnostic owner label, not checked against the original owner
      */
     public void releaseFramebuffer(TextureTarget framebuffer, String owner) {
@@ -207,14 +194,10 @@ public final class RenderResourceManager implements AutoCloseable {
      *
      * @param descriptor non-null FRAME descriptor with one sample
      * @return borrowed target for current-frame recording
-     * @throws IllegalArgumentException if the descriptor is null, multisampled or not FRAME-scoped
+     * @throws IllegalArgumentException if the descriptor is null or not FRAME-scoped
      * @throws IllegalStateException if the logical key already has an incompatible live target
      */
     public TextureTarget frameTransient(TransientTargetDescriptor descriptor) {
-        if (descriptor != null && descriptor.samples() > 1) {
-            throw new IllegalArgumentException("Use frameTransientMsaa() for multisampled targets: "
-                    + descriptor.logicalName());
-        }
         return framebufferPool.acquireFrameTransient(descriptor);
     }
 
@@ -232,7 +215,7 @@ public final class RenderResourceManager implements AutoCloseable {
     public TextureTarget frameTransientHdr(String name, int width, int height,
                                            boolean depth, String owner) {
         return frameTransient(new TransientTargetDescriptor(name, width, height, depth,
-                GpuFormat.RGBA16_FLOAT, 1, TransientTargetDescriptor.Lifetime.FRAME, owner));
+                GpuFormat.RGBA16_FLOAT, TransientTargetDescriptor.Lifetime.FRAME, owner));
     }
 
     /**
@@ -262,20 +245,7 @@ public final class RenderResourceManager implements AutoCloseable {
             }
         }
         return frameTransient(new TransientTargetDescriptor(name, width, height, depth,
-                GpuFormat.RGBA8_UNORM, 1, TransientTargetDescriptor.Lifetime.FRAME, owner));
-    }
-
-    /**
-     * Acquires a multisampled frame target. Reuse is managed by the MSAA pool and is
-     * fence-gated across frames; no explicit return is required.
-     *
-     * @param descriptor non-null FRAME descriptor requesting more than one sample
-     * @return borrowed MSAA target; inspect its actual sample count for pipeline compatibility
-     * @throws IllegalArgumentException for null, invalid lifetime, sample request or unsupported format
-     * @throws IllegalStateException if a live logical key has incompatible requirements
-     */
-    public MsaaFramebuffer frameTransientMsaa(TransientTargetDescriptor descriptor) {
-        return msaaFramebufferPool.acquireFrameTransient(descriptor);
+                GpuFormat.RGBA8_UNORM, TransientTargetDescriptor.Lifetime.FRAME, owner));
     }
 
     /**
@@ -285,7 +255,6 @@ public final class RenderResourceManager implements AutoCloseable {
      */
     public void beginFrame() {
         framebufferPool.beginFrame();
-        msaaFramebufferPool.beginFrame();
         frameGraphResources.beginFrame();
     }
 
@@ -298,7 +267,6 @@ public final class RenderResourceManager implements AutoCloseable {
     public void onFramePresented() {
         frameId++;
         framebufferPool.reclaimFrameTransients();
-        msaaFramebufferPool.reclaimFrameTransients();
         // Budgeted cleanup: do not turn flipFrame into a blocking resource purge.
         retirementQueue.drain(16);
         glyphAtlasManager.drainRetirements(16);
@@ -310,13 +278,6 @@ public final class RenderResourceManager implements AutoCloseable {
      */
     public FramebufferPool framebuffers() {
         return framebufferPool;
-    }
-
-    /**
-     * @return borrowed multisample pool sharing the frame retirement lifecycle
-     */
-    public MsaaFramebufferPool<MsaaFramebuffer> msaaFramebuffers() {
-        return msaaFramebufferPool;
     }
 
     /**
@@ -384,7 +345,7 @@ public final class RenderResourceManager implements AutoCloseable {
      */
     public boolean hasPendingFrameResources() {
         return retirementQueue.hasPendingRetirements()
-                || framebufferPool.hasUnsealedFrameTargets() || msaaFramebufferPool.hasUnsealedFrameTargets()
+                || framebufferPool.hasUnsealedFrameTargets()
                 || glyphAtlasManager.hasPendingRetirements() || readOnlyTables.hasActivePages();
     }
 
@@ -399,7 +360,6 @@ public final class RenderResourceManager implements AutoCloseable {
      */
     public void sealFrameResources(Blaze3dFrameFence fence) {
         framebufferPool.sealFrameTargets(fence);
-        msaaFramebufferPool.sealFrameTargets(fence);
         retirementQueue.seal(fence);
         glyphAtlasManager.sealRetirements(fence);
         readOnlyTables.seal(fence);
@@ -413,13 +373,13 @@ public final class RenderResourceManager implements AutoCloseable {
     }
 
     /**
-     * Invalidates graph allocations and both framebuffer pools. Superseded resources enter
-     * the retirement lifecycle; outstanding ordinary borrows retire on return.
+     * Invalidates graph allocations and the framebuffer pool. Superseded resources enter
+     * the retirement lifecycle; outstanding ordinary borrows are detached immediately and later
+     * returns are ignored rather than re-pooled.
      */
     public void onResize() {
         frameGraphResources.invalidateAll();
         framebufferPool.invalidateSizeDependent();
-        msaaFramebufferPool.invalidate();
     }
 
     /**
@@ -432,7 +392,6 @@ public final class RenderResourceManager implements AutoCloseable {
         hdrFramebufferSupported = true; // Device/resource reload may change format availability.
         frameGraphResources.invalidateAll();
         framebufferPool.invalidateSizeDependent();
-        msaaFramebufferPool.invalidate();
         glyphAtlasManager.resetUploadStats();
     }
 
@@ -443,7 +402,6 @@ public final class RenderResourceManager implements AutoCloseable {
     public void onWorldUnload() {
         frameGraphResources.invalidateAll();
         framebufferPool.invalidateSizeDependent();
-        msaaFramebufferPool.invalidate();
     }
 
     /**
@@ -456,10 +414,10 @@ public final class RenderResourceManager implements AutoCloseable {
         return new RenderResourceStatsSnapshot(
                 frameId,
                 framebufferPool.persistentCount(),
-                framebufferPool.temporaryCount() + msaaFramebufferPool.pooledCount(),
+                framebufferPool.temporaryCount(),
                 framebufferPool.borrows(),
                 framebufferPool.releases(),
-                framebufferPool.creates() + msaaFramebufferPool.creates(),
+                framebufferPool.creates(),
                 framebufferPool.resizes(),
                 framebufferPool.invalidations(),
                 texturePool.retirements(),
@@ -468,16 +426,15 @@ public final class RenderResourceManager implements AutoCloseable {
                 retirementQueue.closed(),
                 retirementQueue.backlog(),
                 leakTracker.liveCount(),
-                framebufferPool.activeFrameTransientCount() + msaaFramebufferPool.activeFrameTransientCount(),
-                framebufferPool.transientAcquires() + msaaFramebufferPool.acquires(),
-                framebufferPool.transientReuses() + msaaFramebufferPool.reuses(),
-                framebufferPool.transientReleases() + msaaFramebufferPool.releases(),
-                framebufferPool.peakFrameTransients() + msaaFramebufferPool.peakFrameLive(),
-                framebufferPool.transientEvictions() + msaaFramebufferPool.evictions(),
-                framebufferPool.idleTransientBytes() + msaaFramebufferPool.idleBytes(),
+                framebufferPool.activeFrameTransientCount(),
+                framebufferPool.transientAcquires(),
+                framebufferPool.transientReuses(),
+                framebufferPool.transientReleases(),
+                framebufferPool.peakFrameTransients(),
+                framebufferPool.transientEvictions(),
+                framebufferPool.idleTransientBytes(),
                 readOnlyTables.memorySnapshot(),
                 framebufferPool.memorySnapshot(),
-                msaaFramebufferPool.memorySnapshot(),
                 retirementQueue.pressureSnapshot()
         );
     }
@@ -498,7 +455,6 @@ public final class RenderResourceManager implements AutoCloseable {
                 combatant.client.render.engine.rhi.RhiDrawSupport.step("frameGraphResources", frameGraphResources::close),
                 combatant.client.render.engine.rhi.RhiDrawSupport.step("nativeMeshPipelines", () -> nativeMeshPipelines.retireAll(retirementQueue)),
                 combatant.client.render.engine.rhi.RhiDrawSupport.step("framebufferPool", framebufferPool::close),
-                combatant.client.render.engine.rhi.RhiDrawSupport.step("msaaFramebufferPool", msaaFramebufferPool::close),
                 combatant.client.render.engine.rhi.RhiDrawSupport.step("retirementQueue", retirementQueue::drainAll),
                 combatant.client.render.engine.rhi.RhiDrawSupport.step("readOnlyTables", readOnlyTables::close),
                 combatant.client.render.engine.rhi.RhiDrawSupport.step("glyphAtlasManager", glyphAtlasManager::clear),

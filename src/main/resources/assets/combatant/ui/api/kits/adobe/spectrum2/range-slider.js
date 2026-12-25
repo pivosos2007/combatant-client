@@ -4,10 +4,14 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
-// TODO: Style UiRangeSlider over shared two-handle range behavior, preserving handle ordering and focus.
+import { AbstractFieldComponent } from '../../common/abstract.js';
+/* Range-endpoint selection presentation; ordering and keyboard/drag ownership
+ * remain in the host through the shared range projection. */
+import { ui } from '../../../ui.js';
 import { SpectrumFoundation } from './foundation.js';
+import { kitMotions } from '../../common/base.js';
 
-export class SpectrumRangeSlider {
+export class SpectrumRangeSlider extends AbstractFieldComponent {
   static render(props={}) {
     const key=ui.str(props.key,'s2:range-slider'),p=SpectrumFoundation.colors(props.colors);
     const width=Math.max(170,ui.num(props.width,420));
@@ -33,9 +37,9 @@ export class SpectrumRangeSlider {
           thumbSize/2,disabled?p.disabled:p.text,disabled?undefined:p.accent,disabled?0:2)
       ]).flat()
     ];
-    return ui.button({key,class:ui.abs(0,0,width,72,SpectrumFoundation.cursor(disabled)),
-      stateValues:{disabled},stateMotions:{hover:{durationMs:120,easing:'out-cubic'},
-        focusVisible:{durationMs:110,easing:'out-cubic'}},
-      ...(disabled?{}:{onClick:props.onClick}),children});
+    return ui.button({key,style:ui.absolute(0,0,width,72,{cursor:SpectrumFoundation.cursor(disabled)}),
+      interactive:true,disabled,stateValues:{disabled},stateMotions:{hover:kitMotions.hover,
+        focus:kitMotions.focus},
+      ...(disabled || typeof props.onClick !== 'string' || !props.onClick.trim() ? {} : {onClick:props.onClick}),children});
   }
 }

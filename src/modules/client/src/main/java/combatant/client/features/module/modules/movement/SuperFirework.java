@@ -83,7 +83,7 @@ public class SuperFirework extends Module {
     }
 
     /**
-     * Vanilla 26.3 attached rocket update: 0.5 * inputVelocity + 0.85 * look.
+     * Vanilla attached rocket update: 0.5 * inputVelocity + 0.85 * look.
      * Used by ElytraTarget only to predict the result of *this module's* settings.
      */
     public Vec3 estimateBoostVelocity(Vec3 currentVelocity, Rotation steering) {

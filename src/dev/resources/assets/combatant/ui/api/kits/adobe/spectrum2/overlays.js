@@ -15,8 +15,9 @@ import { SpectrumCalendar } from './calendar.js';
 import { SpectrumContextualHelp } from './contextual-help.js';
 import { SpectrumPopover } from './popover.js';
 import { SpectrumStandardDialog } from './standard-dialog.js';
+import { placeOverlay } from '../../common/base.js';
 /* Spectrum 2 dev-only picker popover; independent of the Google kit. */
-const s2PopupAt=(node,x,y,w,h)=>({...node,style:ui.absolute(x,y,w,h)});
+const s2PopupAt=(node,x,y,w,h)=>placeOverlay(node,x,y,w,h);
 function renderSpectrumModalOrPopup(data,viewport) {
   if(data.overlay==='adobe-popover') {
     const vw=viewport.vw,vh=viewport.vh,margin=12,w=Math.min(320,vw-2*margin),h=160;
@@ -37,8 +38,8 @@ function renderSpectrumModalOrPopup(data,viewport) {
     const ty=(placement==='top'?ay-h-offset:placement==='bottom'?ay+ah+offset:ay+ah/2-h/2);
     const x=Math.max(margin,Math.min(vw-w-margin,tx));
     const y=Math.max(margin,Math.min(vh-h-margin,ty));
-    return ui.stack({key:'s2:overlay:root',class:ui.abs(0,0,vw,vh),children:[
-      ui.button({key:'s2:popover:outside',class:ui.abs(0,0,vw,vh),
+    return ui.stack({key:'s2:overlay:root',style:ui.absolute(0,0,vw,vh),children:[
+      ui.button({key:'s2:popover:outside',style:ui.absolute(0,0,vw,vh),
         onClick:'lab:adobe:popover:close',children:[]}),
       s2PopupAt(SpectrumPopover.render({key:'s2:popover:popup',width:w,height:h,
         title:'File is too large',description:'Reduce the file size to less than 10 MB and try again.'}),
@@ -50,9 +51,9 @@ function renderSpectrumModalOrPopup(data,viewport) {
     const size=ui.str(data.adobeStandardDialogSize,'M');
     const desired={S:392,M:512,L:720}[size]||512;
     const w=Math.min(desired,vw-margin*2),h=296;
-    return ui.stack({key:'s2:overlay:root',class:ui.abs(0,0,vw,vh),children:[
+    return ui.stack({key:'s2:overlay:root',style:ui.absolute(0,0,vw,vh),children:[
       SpectrumFoundation.rect('s2:standard-dialog:shade',0,0,vw,vh,0,'#9A000000'),
-      ui.button({key:'s2:standard-dialog:block',class:ui.abs(0,0,vw,vh),children:[]}),
+      ui.button({key:'s2:standard-dialog:block',style:ui.absolute(0,0,vw,vh),children:[]}),
       s2PopupAt(SpectrumStandardDialog.render({key:'s2:standard-dialog',width:w,height:h,
         title:'Project settings',description:'Change how this document is stored and shared.',
         contentTitle:'Cloud sync',content:'Settings will apply to all collaborators.',
@@ -70,8 +71,8 @@ function renderSpectrumModalOrPopup(data,viewport) {
     const below=ay+ah+7;
     const y=Math.max(margin,Math.min(vh-height-margin,
       below+height<=vh-margin?below:ay-height-7));
-    return ui.stack({key:'s2:overlay:root',class:ui.abs(0,0,vw,vh),children:[
-      ui.button({key:'s2:help:outside',class:ui.abs(0,0,vw,vh),
+    return ui.stack({key:'s2:overlay:root',style:ui.absolute(0,0,vw,vh),children:[
+      ui.button({key:'s2:help:outside',style:ui.absolute(0,0,vw,vh),
         onClick:'lab:adobe:context-help:close',children:[]}),
       s2PopupAt(SpectrumContextualHelp.popover({key:'s2:help:popover',width,
         title:informative?'Sharing permissions':'Export settings',
@@ -94,7 +95,7 @@ function renderSpectrumModalOrPopup(data,viewport) {
     const below=ay+ah+5;
     const y=Math.max(12,Math.min(vh-h-12,below+h<=vh-12?below:ay-h-5));
     const rows=matches.length?matches.map((id,i)=>ui.button({
-      key:`s2:combo:option:${id}`,class:ui.abs(8,8+i*rowH,w-16,rowH,'cursor-pointer'),
+      key:`s2:combo:option:${id}`,style:ui.absolute(8,8+i*rowH,w-16,rowH,{cursor:'pointer'}),
       onClick:`lab:adobe:combo:choose:${id}`,stateValues:{selected:ui.num(data.overlayIndex,0)===i},
       stateMotions:{hover:{durationMs:110,easing:'out-cubic'},press:{durationMs:90,easing:'out-cubic'}},
       children:[
@@ -111,14 +112,14 @@ function renderSpectrumModalOrPopup(data,viewport) {
     const holeW=Math.max(0,Math.min(vw-holeX,ui.num(data.anchorWidth,340)));
     const holeH=Math.max(0,Math.min(vh-holeY,ah));
     const outside=(part,bx,by,bw,bh)=>ui.button({key:`s2:combo:outside:${part}`,
-      class:ui.abs(bx,by,Math.max(0,bw),Math.max(0,bh)),
+      style:ui.absolute(bx,by,Math.max(0,bw),Math.max(0,bh)),
       onClick:'lab:adobe:combo:close',children:[]});
-    return ui.stack({key:'s2:overlay:root',class:ui.abs(0,0,vw,vh),children:[
+    return ui.stack({key:'s2:overlay:root',style:ui.absolute(0,0,vw,vh),children:[
       outside('top',0,0,vw,holeY),
       outside('left',0,holeY,holeX,holeH),
       outside('right',holeX+holeW,holeY,vw-holeX-holeW,holeH),
       outside('bottom',0,holeY+holeH,vw,vh-holeY-holeH),
-      s2PopupAt(ui.stack({key:'s2:combo:popover',class:ui.abs(0,0,w,h),children:[
+      s2PopupAt(ui.stack({key:'s2:combo:popover',style:ui.absolute(0,0,w,h),children:[
         SpectrumFoundation.rect('s2:combo:popover:bg',0,0,w,h,10,p.raised,p.border,1),
         ...rows
       ]}),x,y,w,h)
@@ -131,10 +132,10 @@ function renderSpectrumModalOrPopup(data,viewport) {
     const x=Math.max(12,Math.min(vw-w-12,ax));
     const below=ay+ah+5;
     const y=Math.max(12,Math.min(vh-h-12,below+h<=vh-12?below:ay-h-5));
-    return ui.stack({key:'s2:overlay:root',class:ui.abs(0,0,vw,vh),children:[
-      ui.button({key:'s2:date:outside',class:ui.abs(0,0,vw,vh),
+    return ui.stack({key:'s2:overlay:root',style:ui.absolute(0,0,vw,vh),children:[
+      ui.button({key:'s2:date:outside',style:ui.absolute(0,0,vw,vh),
         onClick:'lab:adobe:date:close',children:[]}),
-      s2PopupAt(ui.stack({key:'s2:date:popover',class:ui.abs(0,0,w,h),children:[
+      s2PopupAt(ui.stack({key:'s2:date:popover',style:ui.absolute(0,0,w,h),children:[
         SpectrumFoundation.rect('s2:date:popover:bg',0,0,w,h,10,p.raised,p.border,1),
         {...SpectrumCalendar.render({key:'s2:date:calendar',width:w-10,
           year:ui.num(data.adobeCalendarYear,2026),month:ui.num(data.adobeCalendarMonth,10),
@@ -168,7 +169,7 @@ function renderSpectrumModalOrPopup(data,viewport) {
     const y=Math.max(margin,Math.min(vh-margin-popH,below+popH<=vh-margin?below:above));
     const rows=hidden.map((item,i)=>ui.button({key:`s2:breadcrumbs:option:${item.id}`,
       onClick:`lab:adobe:breadcrumbs:choose:${item.id}`,
-      class:ui.abs(8,8+i*rowH,popW-16,rowH,'cursor-pointer'),
+      style:ui.absolute(8,8+i*rowH,popW-16,rowH,{cursor:'pointer'}),
       stateValues:{selected:ui.num(data.overlayIndex,0)===i},
       stateMotions:{hover:{durationMs:110,easing:'out-cubic'},selected:{durationMs:110,easing:'out-cubic'}},
       children:[
@@ -178,10 +179,10 @@ function renderSpectrumModalOrPopup(data,viewport) {
         SpectrumFoundation.text(`s2:breadcrumbs:option:${item.id}:text`,item.label,13,0,popW-42,rowH,
           {size:17,color:palette.text})
       ]}));
-    return ui.stack({key:'s2:overlay:root',class:ui.abs(0,0,vw,vh),children:[
-      ui.button({key:'s2:breadcrumbs:outside',class:ui.abs(0,0,vw,vh),
+    return ui.stack({key:'s2:overlay:root',style:ui.absolute(0,0,vw,vh),children:[
+      ui.button({key:'s2:breadcrumbs:outside',style:ui.absolute(0,0,vw,vh),
         onClick:'lab:adobe:breadcrumbs:close',children:[]}),
-      s2PopupAt(ui.stack({key:'s2:breadcrumbs:popup',class:ui.abs(0,0,popW,popH),children:[
+      s2PopupAt(ui.stack({key:'s2:breadcrumbs:popup',style:ui.absolute(0,0,popW,popH),children:[
         SpectrumFoundation.rect('s2:breadcrumbs:popup:bg',0,0,popW,popH,10,
           palette.raised,palette.border,1),...rows
       ]}),x,y,popW,popH)
@@ -205,8 +206,8 @@ function renderSpectrumModalOrPopup(data,viewport) {
     const proposed=ay+ah+4;
     const y=Math.max(margin,Math.min(vh-height-margin,
       proposed+height<=vh-margin?proposed:ay-height-4));
-    return ui.stack({key:'s2:overlay:root',class:ui.abs(0,0,vw,vh),children:[
-      ui.button({key:'s2:overlay:outside',class:ui.abs(0,0,vw,vh),
+    return ui.stack({key:'s2:overlay:root',style:ui.absolute(0,0,vw,vh),children:[
+      ui.button({key:'s2:overlay:outside',style:ui.absolute(0,0,vw,vh),
         onClick:'lab:adobe:overlay:close',children:[]}),
       s2PopupAt(menu,x,y,width,height)
     ]});
@@ -234,10 +235,10 @@ function renderSpectrumModalOrPopup(data,viewport) {
     const ease=1-Math.pow(1-progress,3);
     const y=(vh-h)/2+Math.round((1-ease)*18);
     const shadeAlpha=Math.round(154*ease).toString(16).padStart(2,'0');
-    return ui.stack({key:'s2:overlay:root',class:ui.abs(0,0,vw,vh),children:[
+    return ui.stack({key:'s2:overlay:root',style:ui.absolute(0,0,vw,vh),children:[
       SpectrumFoundation.rect('s2:dialog:shade',0,0,vw,vh,0,`#${shadeAlpha}000000`),
       // This remains modal while its closing transition is playing.
-      ui.button({key:'s2:dialog:block',class:ui.abs(0,0,vw,vh),children:[]}),
+      ui.button({key:'s2:dialog:block',style:ui.absolute(0,0,vw,vh),children:[]}),
       s2PopupAt(SpectrumDialog.render({key:'s2:dialog',width:w,compact,variant,
         ...dialogData,progress:ease,
         onCancel:'lab:adobe:dialog:cancel',
@@ -263,16 +264,16 @@ function renderSpectrumModalOrPopup(data,viewport) {
   const top=below+height<=vh-margin?below:ay-height-4;
   const y=Math.max(margin,Math.min(vh-margin-height,top));
   const nodes=[
-    ui.button({key:'s2:overlay:outside',class:ui.abs(0,0,vw,vh,'cursor-pointer'),
+    ui.button({key:'s2:overlay:outside',style:ui.absolute(0,0,vw,vh,{cursor:'pointer'}),
       onClick:'lab:adobe:picker:close',children:[]}),
-    s2PopupAt(ui.stack({key:'s2:picker:popover',class:ui.abs(0,0,width,height),children:[
+    s2PopupAt(ui.stack({key:'s2:picker:popover',style:ui.absolute(0,0,width,height),children:[
       SpectrumFoundation.rect('s2:picker:popover:bg',0,0,width,height,12,palette.raised,palette.border,1),
       ...items.flatMap((item,i)=>{
         const selected=data.adobePicker===item.id,focused=ui.num(data.overlayIndex,-1)===i;
         const yy=8+i*rowHeight;
         return [ui.button({key:`s2:picker:option:${item.id}`,
           ...(item.disabled?{}:{onClick:`lab:adobe:picker:choose:${item.id}`}),
-          class:ui.abs(8,yy,width-16,rowHeight,SpectrumFoundation.cursor(!!item.disabled)),
+          style:ui.absolute(8,yy,width-16,rowHeight,{cursor:SpectrumFoundation.cursor(!!item.disabled)}),
           stateValues:{disabled:!!item.disabled,selected},
           stateMotions:{hover:{durationMs:120,easing:'out-cubic'},press:{durationMs:90,easing:'out-cubic'}},
           children:[
@@ -284,12 +285,12 @@ function renderSpectrumModalOrPopup(data,viewport) {
             SpectrumFoundation.text(`s2:picker:option:${item.id}:label`,item.label,14,0,width-80,rowHeight,
               {size:16,color:item.disabled?palette.disabled:palette.text}),
             ...(selected?[ui.svg({key:`s2:picker:option:${item.id}:check`,asset:'check',
-              tint:palette.text,interactive:false,class:ui.abs(width-47,14,17,17)})]:[])
+              tint:palette.text,interactive:false,style:ui.absolute(width-47,14,17,17)})]:[])
           ]})];
       })
     ]}),x,y,width,height)
   ];
-  return ui.stack({key:'s2:overlay:root',class:ui.abs(0,0,vw,vh),children:nodes});
+  return ui.stack({key:'s2:overlay:root',style:ui.absolute(0,0,vw,vh),children:nodes});
 }
 
 // Toasts are nonmodal and never install a viewport-wide pointer target.

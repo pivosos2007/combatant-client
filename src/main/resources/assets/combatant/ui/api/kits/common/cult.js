@@ -1,0 +1,2077 @@
+/*
+ * This file is part of the Combatant Client distribution.
+ * Copyright (c) 2026 pivosos2007.
+ *
+ * Licensed under the GNU General Public License v3.0.
+ */
+
+/*
+ * Native Cult UI Halo components (independent rewrite).
+ * Reference: https://github.com/nolly-studio/cult-ui (MIT, Copyright (c) 2023 Jordan-Gilliam),
+ * commit d71b1428b811c2779d46ea41b7ef8c9f9c9991c2; docs https://www.cult-ui.com/docs/.
+ * No React, Tailwind, shadcn, Base UI or Motion runtime is used.
+ */
+import {
+  AbstractActionComponent, AbstractFieldComponent, AbstractKit, AbstractNavigationComponent,
+  AbstractOverlayComponent, AbstractSelectionComponent, AbstractSurfaceComponent,
+} from './abstract.js';
+import { kitPalette, kitTheme, textStyle, withOpacity } from './base.js';
+import {
+  fieldClearAction, fieldDecoration, fieldFocusAction, fieldTextModel,
+} from './field.js';
+import { ui } from '../../ui.js';
+
+const FONT = 'Inter';
+
+const MOTIONS = Object.freeze({
+  hover: { durationMs: 200, easing: 'ease-out-cubic' },
+  press: { durationMs: 120, easing: 'ease-out-cubic' },
+  focus: { durationMs: 150, easing: 'ease-out-cubic' },
+  focusVisible: { durationMs: 150, easing: 'ease-out-cubic' },
+});
+
+const PADDING = Object.freeze({ none: 2, sm: 18, md: 26, lg: 34 });
+
+function phaseFor(value) {
+  if (value === undefined) return 0.32;
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new TypeError('Cult phase must be a finite number.');
+  }
+  return value;
+}
+
+function reducedMotionFor(value) {
+  if (value === undefined) return false;
+  if (typeof value !== 'boolean') throw new TypeError('Cult reducedMotion must be boolean.');
+  return value;
+}
+
+function motionsFor(reducedMotion) {
+  if (reducedMotion === undefined) return MOTIONS;
+  if (typeof reducedMotion !== 'boolean') throw new TypeError('Cult reducedMotion must be boolean.');
+  return reducedMotion ? Object.fromEntries(Object.entries(MOTIONS).map(([signal, motion]) =>
+    [signal, { ...motion, durationMs: 0 }])) : MOTIONS;
+}
+
+function mixColor(first, second, amount) {
+  const [a, b] = [first, second].map(value => colorParts(value));
+  const t = Math.max(0, Math.min(1, amount));
+  const channel = (x, y) => Math.round(x + (y - x) * t);
+  return `#${[channel(a[0], b[0]), channel(a[1], b[1]), channel(a[2], b[2]), channel(a[3], b[3])]
+    .map(value => value.toString(16).padStart(2, '0')).join('').toUpperCase()}`;
+}
+
+function colorParts(value) {
+  const normalized = value.length === 7 ? `#FF${value.slice(1)}` : value;
+  const argb = Number.parseInt(normalized.toUpperCase().slice(1), 16);
+  return [(argb >>> 24) & 255, (argb >>> 16) & 255, (argb >>> 8) & 255, argb & 255];
+}
+
+function multiplyAlpha(value, factor) {
+  const [a, r, g, b] = colorParts(value);
+  const alpha = Math.max(0, Math.min(255, Math.round(a * factor)));
+  return `#${[alpha, r, g, b].map(channel => channel.toString(16).padStart(2, '0')).join('').toUpperCase()}`;
+}
+
+function surfaceTint(palette, translucent) {
+  if (translucent) {
+    return [withOpacity(palette.surface, 0.82), withOpacity(palette.surface, 0.70)];
+  }
+  return [palette.surface, mixColor(palette.surface, palette.raised, 0.08)];
+}
+
+function haloText(key, value, options = {}) {
+  const size = options.size ?? 14;
+  const lineHeight = options.lineHeight ?? 20;
+  const style = textStyle({
+    fontFamily: FONT, size, lineHeight, weight: options.weight ?? 400,
+    color: options.color, align: options.align ?? 'left',
+    wrap: options.wrap === true, maxLines: options.maxLines,
+    ellipsis: options.ellipsis === true,
+  });
+  return ui.text({
+    key, text: String(value ?? ''), color: options.color,
+    ...(options.textOffsetX ? { textOffsetX: options.textOffsetX } : {}),
+    verticalAlign: options.wrap ? 'top' : 'center', interactive: false, pointerEvents: 'none',
+    style: {
+      ...style,
+      ...(options.style ?? {}),
+      ...(options.wrap ? {} : { flexShrink: 0 }),
+    },
+  });
+}
+
+function layeredGlow(key, shell) {
+  const {
+    variant, radius, phase, translucent, emphasized, palette, innerRadius, border, tint, fillClip,
+  } = shell;
+  const [tintTop, tintBottom] = tint;
+  const inset = (amount) => ui.inset({ left: amount, top: amount, right: amount, bottom: amount });
+  return [
+    ui.shape({
+      key: `${key}:glow`, shape: 'halo-glow', radius: shell.outerRadius ?? radius,
+      variant, phase, translucent, emphasized, reducedMotion: shell.reducedMotion === true,
+      ...(shell.rim !== undefined ? { rim: shell.rim } : {}),
+      interactive: false, pointerEvents: 'none', style: inset(0),
+    }),
+    ui.panel({
+      key: `${key}:frost`, interactive: false, pointerEvents: 'none',
+      style: ui.inset({
+        left: 1, top: 1, right: 1, bottom: 1, borderRadius: innerRadius,
+        blur: true, blurAlpha: fillClip ? 0.9 : 0.75, blurBrightness: 1,
+      }),
+    }),
+    ui.shape({
+      key: `${key}:tint`, shape: 'rounded-gradient', radius: innerRadius,
+      startColor: tintTop, endColor: tintBottom, angle: 90,
+      interactive: false, pointerEvents: 'none', style: inset(1),
+    }),
+    ui.shape({
+      key: `${key}:border`, shape: 'rounded', radius: innerRadius,
+      fill: '#00000000', stroke: border, strokeWidth: 1,
+      interactive: false, pointerEvents: 'none', style: inset(1),
+    }),
+    ui.shape({
+      key: `${key}:focus`, shape: 'rounded', radius: innerRadius,
+      fill: '#00000000', stroke: '#FFFFFFFF', strokeWidth: 2, stateSource: 'parent',
+      strokeReactive: {
+        base: '#FFFFFFFF', alphaBase: 0, alphaTerms: shell.focusTerms ?? { focusVisible: 0.3 },
+      },
+      interactive: false, pointerEvents: 'none', style: inset(2),
+    }),
+  ];
+}
+
+/** Shared Cult UI tokens; the dark scheme matches the Cult UI docs theme. */
+export class CultFoundation extends AbstractKit {
+  static kitLabel = 'Cult UI';
+  static font = FONT;
+  static dark = Object.freeze({
+    background: '#FF0A0A0A', surface: '#FF171717', raised: '#FF1F1F1F', field: '#FF171717',
+    border: '#1AFFFFFF', muted: '#FFA1A1A1', text: '#FFEDEDED',
+    accent: '#FF8A8A8A', onAccent: '#FF171717', danger: '#FFFF6467',
+  });
+  static theme = kitTheme;
+  static colors(overrides = {}) {
+    return kitPalette(CultFoundation.dark, overrides, 'Cult colors');
+  }
+}
+
+function svgIcon(key, asset, tint, size = 16) {
+  if (typeof asset !== 'string' || !asset.trim()) throw new TypeError('Cult icon asset must be nonblank.');
+  return ui.svg({
+    key, asset, tint, interactive: false, pointerEvents: 'none',
+    style: { width: size, height: size, flexShrink: 0 },
+  });
+}
+
+/**
+ * HaloButton — animated gradient rim + frosted fill + loading state.
+ * Layout follows the Cult UI DOM: 1px shell rim, 44px inner control (46px outer),
+ * 24px horizontal padding and a 20px Inter Medium label. The glow rim is rendered by
+ * the native halo-glow shader; `phase` (0..1) and `emphasized` are host-driven samples.
+ */
+export class CultHaloButton extends AbstractActionComponent {
+  static render(props = {}) {
+    const key = ui.str(props.key, 'cult:halo-button');
+    const palette = CultFoundation.colors(props.colors);
+    const translucent = props.translucent !== false;
+    const loading = props.isLoading === true;
+    const disabled = props.disabled === true || loading;
+    const reducedMotion = reducedMotionFor(props.reducedMotion);
+    const motions = motionsFor(reducedMotion);
+    const rim = ui.str(props.rim, 'default').toLowerCase();
+    if (rim !== 'default' && rim !== 'success' && rim !== 'destructive') {
+      throw new RangeError(`Unknown HaloButton rim: ${rim}`);
+    }
+    const phase = phaseFor(props.phase);
+    const emphasized = props.emphasized === true || props.hovered === true || props.focused === true;
+    const label = loading ? ui.str(props.loadingText, 'Working:') : ui.str(props.label, 'Button');
+    const foreground = palette.text;
+    const border = palette.border;
+    const tint = surfaceTint(palette, translucent);
+    const [tintTop, tintBottom] = tint;
+
+    const labelGroup = [];
+    if (props.leadingIcon) {
+      labelGroup.push(svgIcon(`${key}:leading`, props.leadingIcon, withOpacity(foreground, 0.8)));
+    }
+    labelGroup.push(haloText(`${key}:label`, label, {
+      size: 14, lineHeight: 20, weight: 500, color: foreground, align: 'center',
+      style: { maxLines: 1 },
+    }));
+    const contentChildren = [ui.row({
+      key: `${key}:label-row`,
+      interactive: false, pointerEvents: 'none',
+      style: {
+        display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+        gap: 8, flexGrow: 1, flexShrink: 1, minWidth: 0,
+      },
+    }, labelGroup)];
+    if (loading) {
+      contentChildren.push(ui.column({
+        key: `${key}:trailing`,
+        interactive: false, pointerEvents: 'none',
+        style: {
+          display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+          width: 28, height: 28, flexShrink: 0,
+        },
+      }, [ui.shape({
+        key: `${key}:spinner`, shape: 'halo-glow', variant: 'spinner', radius: 7,
+        phase: reducedMotion ? 0 : phase, translucent: true, emphasized: false, reducedMotion,
+        color: palette.muted, fill: palette.muted,
+        interactive: false, pointerEvents: 'none', style: { width: 14, height: 14 },
+      })]));
+    }
+
+    const width = props.width === undefined ? undefined : Math.max(40, ui.num(props.width, 40));
+    const children = [
+      ui.shape({
+        key: `${key}:glow`, shape: 'halo-glow', radius: 999,
+        variant: 'button', phase, translucent, emphasized, reducedMotion, rim,
+        interactive: false, pointerEvents: 'none',
+        style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+      }),
+      ui.panel({
+        key: `${key}:frost`, interactive: false, pointerEvents: 'none',
+        style: ui.inset({
+          left: 1, top: 1, right: 1, bottom: 1, borderRadius: 999,
+          blur: true, blurAlpha: translucent ? 0.9 : 0.75, blurBrightness: 1,
+        }),
+      }),
+      ui.shape({
+        key: `${key}:tint`, shape: 'rounded-gradient', radius: 999,
+        startColor: tintTop, endColor: tintBottom, angle: 90,
+        interactive: false, pointerEvents: 'none',
+        style: ui.inset({ left: 1, top: 1, right: 1, bottom: 1 }),
+      }),
+      ui.shape({
+        key: `${key}:border`, shape: 'rounded', radius: 999,
+        fill: '#00000000', stroke: border, strokeWidth: 1,
+        interactive: false, pointerEvents: 'none',
+        style: ui.inset({ left: 1, top: 1, right: 1, bottom: 1 }),
+      }),
+      ui.shape({
+        key: `${key}:hover`, shape: 'rounded', radius: 999,
+        fill: '#00000000', stroke: '#00000000', strokeWidth: 1, stateSource: 'parent',
+        fillReactive: {
+          base: '#FFFFFFFF', alphaBase: 0,
+          alphaTerms: disabled ? {} : { hover: 0.05, press: 0.08 },
+        },
+        strokeReactive: {
+          base: '#FFFFFFFF', alphaBase: 0,
+          alphaTerms: disabled ? {} : { hover: 0.22, press: 0.3 },
+        },
+        interactive: false, pointerEvents: 'none',
+        style: ui.inset({ left: 1, top: 1, right: 1, bottom: 1 }),
+      }),
+      ui.shape({
+        key: `${key}:focus`, shape: 'rounded', radius: 999,
+        fill: '#00000000', stroke: '#FFFFFFFF', strokeWidth: 2, stateSource: 'parent',
+        strokeReactive: {
+          base: '#FFFFFFFF', alphaBase: 0, alphaTerms: disabled ? {} : { focusVisible: 0.3 },
+        },
+        interactive: false, pointerEvents: 'none',
+        style: ui.inset({ left: 2, top: 2, right: 2, bottom: 2 }),
+      }),
+      ui.row({
+        key: `${key}:content`, interactive: false, pointerEvents: 'none',
+        style: {
+          display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+          gap: 10, minHeight: 46, paddingLeft: 26, paddingRight: 26, paddingTop: 0, paddingBottom: 0,
+          ...(width !== undefined ? { width: 'fill' } : {}),
+        },
+      }, contentChildren),
+    ];
+
+    const clickable = !disabled && typeof props.onClick === 'string' && props.onClick.trim().length > 0;
+    return ui.button({
+      key,
+      style: {
+        display: 'flex', flexDirection: 'column', alignItems: 'stretch', justifyContent: 'center',
+        width: width ?? 'fit', minHeight: 46, borderRadius: 999, position: 'relative',
+        ...(disabled ? { opacity: 0.5 } : {}),
+        ...(withShadowStyles(palette, props)),
+        cursor: disabled ? 'default' : 'pointer',
+      },
+      interactive: true, disabled,
+      stateValues: { disabled, selected: false },
+      stateMotions: motions,
+      ...(clickable ? { onClick: props.onClick } : {}),
+      children,
+    });
+  }
+}
+
+function withShadowStyles(palette, props) {
+  if (props.shadow === false) return {};
+  const shadow = withOpacity('#FF000000', 0.42);
+  return {
+    shadowColor: shadow, shadowBlur: 12, shadowInnerAlpha: 0.12,
+  };
+}
+
+/**
+ * HaloCard — frosted card with header/description/action/content/footer slots, gradient rim
+ * and native halo-glow underlay. `padding` maps to the source p-4/p-6/p-8 spacing.
+ */
+export class CultHaloCard extends AbstractSurfaceComponent {
+  static render(props = {}) {
+    const key = ui.str(props.key, 'cult:halo-card');
+    const palette = CultFoundation.colors(props.colors);
+    const translucent = props.translucent !== false;
+    const paddingKey = ui.str(props.padding, 'md');
+    if (!Object.hasOwn(PADDING, paddingKey)) {
+      throw new RangeError(`Unknown HaloCard padding: ${paddingKey}`);
+    }
+    const pad = PADDING[paddingKey];
+    const phase = phaseFor(props.phase);
+    const reducedMotion = reducedMotionFor(props.reducedMotion);
+    const rim = ui.str(props.rim, 'default').toLowerCase();
+    if (rim !== 'default' && rim !== 'success' && rim !== 'destructive') {
+      throw new RangeError(`Unknown HaloCard rim: ${rim}`);
+    }
+    const emphasized = props.emphasized === true || props.hovered === true;
+    const width = props.width === undefined ? 'fill' : Math.max(120, ui.num(props.width, 280));
+    const border = palette.border;
+    const tint = surfaceTint(palette, translucent);
+    const [tintTop, tintBottom] = tint;
+    const foreground = palette.text;
+    const muted = palette.muted;
+
+    const innerTextWidth = typeof width === 'number' ? Math.max(80, width - pad * 2) : undefined;
+    const headerTextWidth = typeof width === 'number'
+      ? Math.max(80, innerTextWidth - (props.action !== undefined ? 62 : 0)) : undefined;
+    const sections = [];
+    if (props.title !== undefined || props.description !== undefined || props.action !== undefined) {
+      const headerText = [];
+      if (props.title !== undefined) {
+        headerText.push(haloText(`${key}:title`, props.title, {
+          size: 18, lineHeight: 23, weight: 600, color: withOpacity(palette.text, 1),
+          wrap: false, maxLines: 1,
+          ...(headerTextWidth !== undefined ? { style: { width: headerTextWidth } } : {}),
+        }));
+      }
+      if (props.description !== undefined) {
+        headerText.push(haloText(`${key}:description`, props.description, {
+          size: 14, lineHeight: 23, weight: 400, color: muted, wrap: true, maxLines: 4,
+          ...(headerTextWidth !== undefined
+            ? { style: { width: headerTextWidth, maxTextWidth: headerTextWidth } } : {}),
+        }));
+      }
+      const headerChildren = [ui.column({
+        key: `${key}:header-text`, interactive: false, pointerEvents: 'none',
+        style: { display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'stretch', flexGrow: 1, flexShrink: 1, minWidth: 0 },
+      }, headerText)];
+      if (props.action !== undefined) headerChildren.push(props.action);
+      sections.push(ui.row({
+        key: `${key}:header`, interactive: false, pointerEvents: 'none',
+        style: {
+          display: 'flex', flexDirection: 'row', alignItems: 'start', justifyContent: 'between',
+          gap: 16, width: 'fill',
+        },
+      }, headerChildren));
+    }
+    if (props.content !== undefined) {
+      const content = Array.isArray(props.content) && props.content.every(item => item && typeof item === 'object')
+        ? props.content
+        : [typeof props.content === 'string' ? haloText(`${key}:body`, props.content, {
+          size: 14, lineHeight: 23, weight: 400, color: withOpacity(palette.text, 0.9), wrap: true, maxLines: 8,
+          ...(innerTextWidth !== undefined
+            ? { style: { width: innerTextWidth, maxTextWidth: innerTextWidth } } : {}),
+        }) : props.content];
+      sections.push(ui.column({
+        key: `${key}:content`, interactive: false, pointerEvents: 'none',
+        style: { display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'stretch', width: 'fill', minHeight: 0 },
+      }, content));
+    }
+    if (props.footer !== undefined) {
+      const footer = Array.isArray(props.footer) ? props.footer : [props.footer];
+      const footerChildren = footer.map((item, index) => typeof item === 'string'
+        ? haloText(`${key}:footer:${index}`, item, {
+          size: 14, lineHeight: 20, weight: 400, color: muted, wrap: false, maxLines: 1,
+        }) : item);
+      sections.push(ui.row({
+        key: `${key}:footer`, interactive: false, pointerEvents: 'none',
+        style: {
+          display: 'flex', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center',
+          justifyContent: props.footerJustify === 'between' ? 'between' : 'end',
+          gap: 8, width: 'fill',
+        },
+      }, footerChildren));
+    }
+    if (Array.isArray(props.children)) sections.push(...props.children);
+
+    const innerRadius = 15;
+    return ui.panel({
+      key,
+      style: {
+        position: 'relative', width, borderRadius: 16,
+        ...withShadowStyles(palette, props),
+      },
+      interactive: false, pointerEvents: 'none',
+      children: [
+        ...layeredGlow(`${key}:shell`, {
+          variant: 'card', radius: 16, outerRadius: 16, innerRadius, phase, translucent, emphasized,
+          reducedMotion, rim, palette, border, tint: [tintTop, tintBottom], fillClip: true,
+          focusTerms: {},
+        }),
+        ui.column({
+          key: `${key}:surface`, interactive: false, pointerEvents: 'none',
+          style: {
+            display: 'flex', flexDirection: 'column', gap: 24, alignItems: 'stretch',
+            width: 'fill',
+            paddingLeft: pad, paddingRight: pad, paddingTop: pad, paddingBottom: pad,
+          },
+        }, sections),
+      ],
+    });
+  }
+}
+
+/**
+ * HaloInput — single-line text field shell with frosted fill, gradient underglow,
+ * invalid and disabled states, leading/trailing icon slots and host-owned text value.
+ */
+export class CultHaloInput extends AbstractFieldComponent {
+  static render(props = {}) {
+    const key = ui.str(props.key, 'cult:halo-input');
+    const palette = CultFoundation.colors(props.colors);
+    const translucent = props.translucent !== false;
+    const invalid = props.invalid === true;
+    const field = fieldTextModel(props);
+    const disabled = field.disabled;
+    const focused = field.focused;
+    const reducedMotion = reducedMotionFor(props.reducedMotion);
+    const motions = motionsFor(reducedMotion);
+    const phase = phaseFor(props.phase);
+    const emphasized = props.emphasized === true || props.hovered === true || focused;
+    const width = props.width === undefined ? 'fill' : Math.max(120, ui.num(props.width, 280));
+    const border = invalid ? multiplyAlpha(palette.danger, 0.7) : multiplyAlpha(palette.border, 0.8);
+    const tint = surfaceTint(palette, translucent);
+    const [tintTop, tintBottom] = tint;
+    const value = field.value;
+    const placeholder = ui.str(props.placeholder, '');
+    const hasText = value.length > 0;
+    const foreground = hasText ? palette.text : palette.muted;
+    const display = hasText ? value : placeholder;
+    const fontSize = 16;
+    const lineHeight = 24;
+
+    const contentChildren = [];
+    if (props.leadingIcon) {
+      contentChildren.push(svgIcon(`${key}:leading`, props.leadingIcon, palette.muted));
+    }
+    contentChildren.push(haloText(`${key}:value`, display, {
+      size: fontSize, lineHeight, weight: 400, color: disabled ? withOpacity(palette.muted, 0.6) : foreground,
+      wrap: false, maxLines: 1, textOffsetX: -field.scrollOffset,
+      style: { flexGrow: 1, flexShrink: 1, minWidth: 0, whiteSpace: 'nowrap' },
+    }));
+    if (props.trailingIcon) {
+      contentChildren.push(svgIcon(`${key}:trailing`, props.trailingIcon, palette.muted));
+    }
+
+    const focusAction = fieldFocusAction(props);
+    const clickable = !disabled && focusAction !== undefined;
+    const textX = 14 + (props.leadingIcon ? 24 : 0);
+    const trailingInset = props.trailingIcon ? 24 : 0;
+    const decorations = fieldDecoration(key, field, {
+      x: textX, y: 12, lineHeight,
+      maxWidth: typeof width === 'number' ? Math.max(1, width - textX - 14 - trailingInset) : undefined,
+      caretColor: palette.text, selectionColor: withOpacity(palette.accent, 0.35),
+    });
+    return ui.button({
+      key,
+      style: {
+        position: 'relative', width, minHeight: 48, borderRadius: 12,
+        display: 'flex', flexDirection: 'column', alignItems: 'stretch', justifyContent: 'center',
+        ...(disabled ? { opacity: 0.5, cursor: 'default' } : { cursor: focusAction ? 'text' : 'default' }),
+        ...withShadowStyles(palette, props),
+      },
+      interactive: !disabled, disabled,
+      stateValues: { disabled, selected: false },
+      stateMotions: motions,
+      ...(clickable ? { onClick: focusAction } : {}),
+      children: [
+        ...layeredGlow(`${key}:shell`, {
+          variant: 'input', radius: 12, outerRadius: 12, innerRadius: 11,
+          phase, translucent, emphasized, reducedMotion, palette, border, tint: [tintTop, tintBottom],
+          fillClip: true, focusTerms: { focus: 0.3 },
+        }),
+        ui.row({
+          key: `${key}:content`, interactive: false, pointerEvents: 'none',
+          style: {
+            display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 8,
+            minHeight: 48, paddingLeft: 14, paddingRight: 14, paddingTop: 0, paddingBottom: 0,
+            width: 'fill',
+          },
+        }, contentChildren),
+        ...decorations,
+      ],
+    });
+  }
+}
+
+function singleLineText(key, value, options) {
+  return haloText(key, value, { ...options, wrap: false, maxLines: 1 });
+}
+
+function haloShadow(props, palette) {
+  return withShadowStyles(palette, props);
+}
+
+/**
+ * HaloSwitch - frosted pill shell with radial underglow, gradient track and spring thumb.
+ * Geometry follows the source track (40x22, 3px inset, 14px thumb; sm 34x18, 12px thumb)
+ * inside the 1px wrapper and border. `onClick` is the host action for both toggles.
+ */
+export class CultHaloSwitch extends AbstractSelectionComponent {
+  static render(props = {}) {
+    const key = ui.str(props.key, 'cult:halo-switch');
+    const palette = CultFoundation.colors(props.colors);
+    const translucent = props.translucent !== false;
+    const size = ui.str(props.size, 'default');
+    if (size !== 'sm' && size !== 'default') {
+      throw new RangeError(`Unknown HaloSwitch size: ${size}`);
+    }
+    const reducedMotion = reducedMotionFor(props.reducedMotion);
+    const phase = phaseFor(props.phase);
+    const checked = props.checked === true;
+    const disabled = props.disabled === true;
+    const motion = motionsFor(reducedMotion);
+    const outerWidth = size === 'sm' ? 36 : 42;
+    const outerHeight = size === 'sm' ? 20 : 24;
+    const thumbSize = size === 'sm' ? 12 : 14;
+    const thumbX = checked ? outerWidth - 5 - thumbSize : 5;
+    const thumbY = Math.round((outerHeight - thumbSize) / 2);
+    const trackWidth = outerWidth - 2;
+    const trackHeight = outerHeight - 2;
+    const [tintTop, tintBottom] = surfaceTint(palette, translucent);
+    const border = multiplyAlpha(palette.border, 0.8);
+
+    const layers = [];
+    if (translucent) {
+      layers.push(ui.shape({
+        key: `${key}:glow`, shape: 'halo-glow', radius: 999, variant: 'shell',
+        phase, translucent, emphasized: false, reducedMotion,
+        interactive: false, pointerEvents: 'none', style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+      }));
+      layers.push(ui.panel({
+        key: `${key}:frost`, interactive: false, pointerEvents: 'none',
+        style: ui.inset({
+          left: 0, top: 0, right: 0, bottom: 0, borderRadius: 999,
+          blur: true, blurAlpha: 0.9, blurBrightness: 1,
+        }),
+      }));
+    }
+    layers.push(
+      ui.shape({
+        key: `${key}:tint`, shape: 'rounded-gradient', radius: 999,
+        startColor: tintTop, endColor: tintBottom, angle: 90,
+        interactive: false, pointerEvents: 'none', style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+      }),
+      ui.shape({
+        key: `${key}:border`, shape: 'rounded', radius: 999,
+        fill: '#00000000', stroke: border, strokeWidth: 1,
+        interactive: false, pointerEvents: 'none', style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+      }),
+      ui.shape({
+        key: `${key}:track`, shape: 'halo-glow', radius: 999, variant: 'switch',
+        phase, progress: checked ? 1 : 0, translucent, emphasized: checked, reducedMotion,
+        interactive: false, pointerEvents: 'none',
+        style: ui.absolute(1, 1, trackWidth, trackHeight),
+      }),
+      ui.shape({
+        key: `${key}:thumb`, shape: 'rounded', radius: thumbSize / 2,
+        fill: checked ? '#FFFFFFFF' : '#FFF5F2FA', stroke: '#1FFFFFFF', strokeWidth: 1,
+        interactive: false, pointerEvents: 'none',
+        style: ui.absolute(thumbX, thumbY, thumbSize, thumbSize),
+      }),
+      ui.shape({
+        key: `${key}:focus`, shape: 'rounded', radius: 999,
+        fill: '#00000000', stroke: '#FFFFFFFF', strokeWidth: 2, stateSource: 'parent',
+        strokeReactive: {
+          base: '#FFFFFFFF', alphaBase: 0,
+          alphaTerms: disabled ? {} : { focusVisible: 0.3 },
+        },
+        interactive: false, pointerEvents: 'none', style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+      }),
+    );
+    const clickable = !disabled && typeof props.onClick === 'string' && props.onClick.trim().length > 0;
+    return ui.button({
+      key,
+      style: {
+        position: 'relative', width: outerWidth, height: outerHeight,
+        minWidth: outerWidth, minHeight: outerHeight, borderRadius: 999,
+        display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+        ...(disabled ? { opacity: 0.5 } : {}),
+        ...haloShadow(props, palette),
+        cursor: disabled ? 'default' : 'pointer',
+      },
+      interactive: true, disabled,
+      stateValues: { disabled, selected: checked },
+      stateMotions: motion,
+      ...(clickable ? { onClick: props.onClick } : {}),
+      children: layers,
+    });
+  }
+}
+
+function parseSegmentedItems(props, label) {
+  const items = props.items === undefined ? [] : props.items;
+  if (!Array.isArray(items)) throw new TypeError(`${label} items must be an array.`);
+  const seen = new Set();
+  return items.map((item, index) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      throw new TypeError(`${label} item ${index} must be an object.`);
+    }
+    const value = typeof item.value === 'string' ? item.value.trim() : '';
+    if (!value) throw new TypeError(`${label} item ${index} value must be a nonblank string.`);
+    if (seen.has(value)) throw new RangeError(`${label} duplicate item value: ${value}`);
+    seen.add(value);
+    if (item.disabled !== undefined && typeof item.disabled !== 'boolean') {
+      throw new TypeError(`${label} item ${index} disabled must be boolean.`);
+    }
+    const action = item.onClick !== undefined ? item.onClick : item.action;
+    if (action !== undefined && typeof action !== 'string') {
+      throw new TypeError(`${label} item ${index} action must be a string.`);
+    }
+    return {
+      value,
+      label: item.label === undefined ? value : item.label,
+      disabled: item.disabled === true,
+      onClick: typeof action === 'string' ? action : undefined,
+    };
+  });
+}
+
+function renderSegmented(props, kind) {
+  const label = kind === 'toggle-group' ? 'HaloToggleGroup' : 'HaloSegmented';
+  const key = ui.str(props.key, kind === 'toggle-group' ? 'cult:halo-toggle-group' : 'cult:halo-segmented');
+  const palette = CultFoundation.colors(props.colors);
+  const items = parseSegmentedItems(props, label);
+  const translucent = props.translucent !== false;
+  const disabled = props.disabled === true;
+  const reducedMotion = reducedMotionFor(props.reducedMotion);
+  const phase = phaseFor(props.phase);
+  const selected = props.value === undefined
+    ? (items[0]?.value ?? '')
+    : typeof props.value === 'string' ? props.value : (() => {
+      throw new TypeError(`${label} value must be a string.`);
+    })();
+  const activeIndex = items.findIndex(item => item.value === selected);
+  const count = Math.max(1, items.length);
+  let totalWidth;
+  if (props.width !== undefined) {
+    totalWidth = Math.max(120, ui.num(props.width, 320));
+  } else {
+    const longest = items.reduce((max, item) => Math.max(max, String(item.label ?? '').length), 0);
+    const slot = Math.max(92, 32 + longest * 7.6);
+    totalWidth = items.length === 0 ? 140 : 12 + slot * items.length;
+  }
+  const slotWidth = items.length === 0 ? 0 : (totalWidth - 12) / count;
+  const [tintTop, tintBottom] = surfaceTint(palette, translucent);
+
+  const layers = [
+    ui.shape({
+      key: `${key}:glow`, shape: 'halo-glow', radius: 999,
+      variant: kind === 'toggle-group' ? 'toggle-group' : 'segmented',
+      phase, translucent, emphasized: false, reducedMotion,
+      interactive: false, pointerEvents: 'none', style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+    }),
+  ];
+  if (translucent) {
+    layers.push(ui.panel({
+      key: `${key}:frost`, interactive: false, pointerEvents: 'none',
+      style: ui.inset({
+        left: 1, top: 1, right: 1, bottom: 1, borderRadius: 999,
+        blur: true, blurAlpha: 0.9, blurBrightness: 1,
+      }),
+    }));
+  }
+  layers.push(
+    ui.shape({
+      key: `${key}:tint`, shape: 'rounded-gradient', radius: 999,
+      startColor: tintTop, endColor: tintBottom, angle: 90,
+      interactive: false, pointerEvents: 'none', style: ui.inset({ left: 1, top: 1, right: 1, bottom: 1 }),
+    }),
+    ui.shape({
+      key: `${key}:border`, shape: 'rounded', radius: 999,
+      fill: '#00000000', stroke: palette.border, strokeWidth: 1,
+      interactive: false, pointerEvents: 'none', style: ui.inset({ left: 1, top: 1, right: 1, bottom: 1 }),
+    }),
+  );
+  if (activeIndex >= 0 && items.length > 0) {
+    const thumbX = 6 + activeIndex * slotWidth;
+    layers.push(ui.shape({
+      key: `${key}:thumb`, shape: 'rounded-gradient', radius: 999,
+      startColor: withOpacity(palette.surface, 0.95), endColor: withOpacity(palette.raised, 0.25),
+      angle: 90, interactive: false, pointerEvents: 'none',
+      style: ui.absolute(thumbX, 6, slotWidth, 36),
+    }));
+    layers.push(ui.shape({
+      key: `${key}:thumb-border`, shape: 'rounded', radius: 999,
+      fill: '#00000000', stroke: '#1AFFFFFF', strokeWidth: 1,
+      interactive: false, pointerEvents: 'none',
+      style: ui.absolute(thumbX, 6, slotWidth, 36),
+    }));
+  }
+
+  const motion = motionsFor(reducedMotion);
+  const buttons = items.map((item, index) => {
+    const itemDisabled = disabled || item.disabled;
+    const active = index === activeIndex;
+    const itemKey = `${key}:item:${item.value}`;
+    const clickable = !itemDisabled && item.onClick !== undefined && item.onClick.trim().length > 0;
+    const labelNode = singleLineText(`${itemKey}:label`, item.label, {
+      size: 14, lineHeight: 20, weight: 500,
+      color: active ? palette.text : palette.muted, align: 'center',
+      style: { textAlign: 'center' },
+    });
+    return ui.button({
+      key: itemKey,
+      style: {
+        position: 'relative', display: 'flex', flexDirection: 'row',
+        alignItems: 'center', justifyContent: 'center',
+        width: slotWidth, height: 36, minWidth: slotWidth, minHeight: 36,
+        paddingLeft: 16, paddingRight: 16, borderRadius: 999,
+        cursor: itemDisabled ? 'default' : 'pointer',
+        ...(itemDisabled ? { opacity: 0.5 } : {}),
+      },
+      interactive: true, disabled: itemDisabled,
+      stateValues: { disabled: itemDisabled, selected: active },
+      stateMotions: motion,
+      ...(clickable ? { onClick: item.onClick } : {}),
+      children: [
+        ui.shape({
+          key: `${itemKey}:focus`, shape: 'rounded', radius: 999,
+          fill: '#00000000', stroke: '#FFFFFFFF', strokeWidth: 2, stateSource: 'parent',
+          strokeReactive: {
+            base: '#FFFFFFFF', alphaBase: 0,
+            alphaTerms: itemDisabled ? {} : { focusVisible: 0.35 },
+          },
+          interactive: false, pointerEvents: 'none',
+          style: ui.inset({ left: -16, top: 0, right: -16, bottom: 0 }),
+        }),
+        labelNode,
+      ],
+    });
+  });
+  layers.push(ui.row({
+    key: `${key}:items`, interactive: false, pointerEvents: 'none',
+    style: {
+      position: 'absolute', left: 6, top: 6, width: totalWidth - 12, height: 36,
+      display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'start', gap: 0,
+    },
+  }, buttons));
+
+  return ui.panel({
+    key, interactive: false, pointerEvents: 'none',
+    style: { position: 'relative', width: totalWidth, height: 48 },
+    children: layers,
+  });
+}
+
+/** HaloSegmented - single-select pill with a sliding thumb and native gradient underglow. */
+export class CultHaloSegmented extends AbstractSelectionComponent {
+  static render(props = {}) {
+    return renderSegmented(props, 'segmented');
+  }
+}
+
+/** HaloToggleGroup - source-identical single-select toggle pill; kept as its own named export. */
+export class CultHaloToggleGroup extends AbstractSelectionComponent {
+  static render(props = {}) {
+    return renderSegmented(props, 'toggle-group');
+  }
+}
+
+const BADGE_CHROME_VARIANTS = new Set(['default', 'secondary', 'destructive', 'outline']);
+
+/**
+ * HaloBadge - frosted chromed pill with rim blobs, tabular/compact count sizing,
+ * optional live dot and minimal ghost/link variants.
+ */
+export class CultHaloBadge extends AbstractSurfaceComponent {
+  static render(props = {}) {
+    const key = ui.str(props.key, 'cult:halo-badge');
+    const palette = CultFoundation.colors(props.colors);
+    const variant = ui.str(props.variant, 'default').toLowerCase();
+    if (!BADGE_CHROME_VARIANTS.has(variant) && variant !== 'ghost' && variant !== 'link') {
+      throw new RangeError(`Unknown HaloBadge variant: ${variant}`);
+    }
+    const label = props.label !== undefined ? String(props.label) : (props.children !== undefined ? String(props.children) : '');
+    const translucent = props.translucent !== false;
+    const interactive = props.interactive !== false;
+    const live = props.live === true;
+    const tabularNums = props.tabularNums === true;
+    const reducedMotion = reducedMotionFor(props.reducedMotion);
+    const phase = phaseFor(props.phase);
+    const emphasized = interactive && (props.emphasized === true || props.hovered === true);
+    const clickable = interactive && typeof props.onClick === 'string' && props.onClick.trim().length > 0;
+    const motion = motionsFor(reducedMotion);
+    const stateValues = { disabled: false, selected: false };
+
+    if (!BADGE_CHROME_VARIANTS.has(variant)) {
+      const color = variant === 'link' ? palette.text : palette.muted;
+      const fill = variant === 'ghost' && emphasized ? withOpacity(palette.raised, 0.5) : '#00000000';
+      const content = ui.row({
+        key: `${key}:content`, interactive: false, pointerEvents: 'none',
+        style: {
+          display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+          gap: 4, minHeight: 22, paddingLeft: 10, paddingRight: 10,
+        },
+      }, [
+        singleLineText(`${key}:label`, label, {
+          size: 12, lineHeight: 16, weight: 600, color, align: 'center',
+          style: { textAlign: 'center' },
+        }),
+      ]);
+      const children = [];
+      if (fill !== '#00000000') {
+        children.push(ui.shape({
+          key: `${key}:fill`, shape: 'rounded', radius: 6, fill,
+          interactive: false, pointerEvents: 'none', style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+        }));
+      }
+      children.push(content);
+      const style = {
+        position: 'relative', display: 'flex', flexDirection: 'row', alignItems: 'center',
+        justifyContent: 'center', width: 'fit', minHeight: 22, borderRadius: 6,
+        cursor: clickable ? 'pointer' : 'default',
+      };
+      if (!interactive) {
+        return ui.panel({
+          key, interactive: false, pointerEvents: 'none', style,
+          children: children.filter(child => child.key !== `${key}:fill`),
+        });
+      }
+      return ui.button({
+        key, style, interactive: true, disabled: false, stateValues, stateMotions: motion,
+        ...(clickable ? { onClick: props.onClick } : {}), children,
+      });
+    }
+
+    const singleDigitCircle = tabularNums && !live && label.length === 1;
+    const multiDigitTabular = tabularNums && !live && label.length > 1;
+    const color = variant === 'secondary' ? palette.muted
+      : variant === 'destructive' ? palette.danger : palette.text;
+    const rim = variant === 'destructive' ? 'destructive' : 'default';
+    const padX = singleDigitCircle ? 0 : multiDigitTabular ? 8 : 10;
+    const border = emphasized ? withOpacity(palette.accent, 0.5) : multiplyAlpha(palette.border, 0.8);
+    const tintTop = translucent ? withOpacity(palette.surface, emphasized ? 0.88 : 0.82)
+      : palette.surface;
+    const tintBottom = translucent ? withOpacity(palette.surface, emphasized ? 0.74 : 0.70)
+      : mixColor(palette.surface, palette.raised, emphasized ? 0.10 : 0.06);
+    const box = ui.inset({ left: 1, top: 1, right: 1, bottom: 1 });
+    const layers = [
+      ui.shape({
+        key: `${key}:glow`, shape: 'halo-glow', radius: 999, variant: 'badge',
+        phase, translucent, emphasized, reducedMotion, rim,
+        interactive: false, pointerEvents: 'none', style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+      }),
+    ];
+    if (translucent) {
+      layers.push(ui.panel({
+        key: `${key}:frost`, interactive: false, pointerEvents: 'none',
+        style: ui.inset({
+          left: 1, top: 1, right: 1, bottom: 1, borderRadius: 999,
+          blur: true, blurAlpha: 0.9, blurBrightness: 1,
+        }),
+      }));
+    }
+    layers.push(
+      ui.shape({
+        key: `${key}:tint`, shape: 'rounded-gradient', radius: 999,
+        startColor: tintTop, endColor: tintBottom, angle: 90,
+        interactive: false, pointerEvents: 'none', style: box,
+      }),
+      ui.shape({
+        key: `${key}:border`, shape: 'rounded', radius: 999,
+        fill: '#00000000', stroke: border, strokeWidth: 1,
+        interactive: false, pointerEvents: 'none', style: box,
+      }),
+    );
+    const contentChildren = [];
+    if (live) {
+      contentChildren.push(ui.shape({
+        key: `${key}:live`, shape: 'halo-glow', radius: 3, variant: 'badge-live',
+        phase, translucent: true, emphasized: false, reducedMotion, color, fill: color,
+        interactive: false, pointerEvents: 'none',
+        style: { width: 6, height: 6, flexShrink: 0, alignSelf: 'center' },
+      }));
+    }
+    contentChildren.push(singleLineText(`${key}:label`, label, {
+      size: 10, lineHeight: 10, weight: 500, color, align: 'center',
+      style: { textAlign: 'center' },
+    }));
+    layers.push(ui.row({
+      key: `${key}:content`, interactive: false, pointerEvents: 'none',
+      style: {
+        display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+        gap: 4, height: 18, ...(singleDigitCircle ? { width: 18 } : {}),
+        ...(multiDigitTabular ? { minWidth: 18 } : {}),
+        paddingLeft: padX, paddingRight: padX,
+      },
+    }, contentChildren));
+
+    const style = {
+      position: 'relative', display: 'flex', flexDirection: 'row', alignItems: 'center',
+      justifyContent: 'center', width: singleDigitCircle ? 22 : 'fit', height: 22,
+      ...(singleDigitCircle || multiDigitTabular ? { minWidth: 22 } : {}), minHeight: 22,
+      borderRadius: 999, cursor: clickable ? 'pointer' : 'default',
+      ...haloShadow(props, palette),
+    };
+    if (!interactive) {
+      return ui.panel({ key, interactive: false, pointerEvents: 'none', style, children: layers });
+    }
+    return ui.button({
+      key, style, interactive: true, disabled: false, stateValues, stateMotions: motion,
+      ...(clickable ? { onClick: props.onClick } : {}), children: layers,
+    });
+  }
+}
+
+/**
+ * HaloProgress - frosted track with native glow bands, determinate fill or
+ * indeterminate 40% strip (value={null}). Width defaults to 420px with a 128px floor.
+ */
+export class CultHaloProgress extends AbstractSurfaceComponent {
+  static render(props = {}) {
+    const key = ui.str(props.key, 'cult:halo-progress');
+    const palette = CultFoundation.colors(props.colors);
+    const translucent = props.translucent !== false;
+    const reducedMotion = reducedMotionFor(props.reducedMotion);
+    const phase = phaseFor(props.phase);
+    const width = Math.max(128, props.width === undefined ? 420 : ui.num(props.width, 420));
+    const value = props.value;
+    if (value !== undefined && value !== null && (typeof value !== 'number' || !Number.isFinite(value))) {
+      throw new TypeError('Cult progress value must be a finite number or null.');
+    }
+    const min = props.min === undefined ? 0 : props.min;
+    const max = props.max === undefined ? 100 : props.max;
+    if (typeof min !== 'number' || !Number.isFinite(min) || typeof max !== 'number' || !Number.isFinite(max)) {
+      throw new TypeError('Cult progress min and max must be finite numbers.');
+    }
+    const indeterminate = value === undefined || value === null;
+    const span = max - min;
+    const pct = indeterminate || span <= 0 ? 0 : Math.max(0, Math.min(1, (value - min) / span));
+    const showValue = props.showValue === true;
+    const hasLabel = props.label !== undefined && props.label !== null;
+    const labelText = hasLabel ? String(props.label) : '';
+    const valueText = indeterminate ? '' : `${Math.round(pct * 100)}%`;
+
+    const rootChildren = [];
+    if (hasLabel || showValue) {
+      const headerChildren = [];
+      if (hasLabel) {
+        headerChildren.push(singleLineText(`${key}:label`, labelText, {
+          size: 12, lineHeight: 18, weight: 500, color: palette.text, align: 'left',
+        }));
+      }
+      if (showValue) {
+        headerChildren.push(singleLineText(`${key}:value`, valueText, {
+          size: 12, lineHeight: 18, weight: 400, color: palette.muted, align: 'right',
+        }));
+      }
+      rootChildren.push(ui.row({
+        key: `${key}:header`, interactive: false, pointerEvents: 'none',
+        style: {
+          display: 'flex', flexDirection: 'row', alignItems: 'center',
+          justifyContent: hasLabel ? 'between' : 'start', gap: 12, width,
+        },
+      }, headerChildren));
+    }
+
+    const trackChildren = [
+      ui.shape({
+        key: `${key}:glow`, shape: 'halo-glow', radius: 999, variant: 'progress',
+        phase, translucent, emphasized: false, reducedMotion,
+        interactive: false, pointerEvents: 'none', style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+      }),
+    ];
+    if (translucent) {
+      trackChildren.push(ui.panel({
+        key: `${key}:track:frost`, interactive: false, pointerEvents: 'none',
+        style: ui.absolute(1, 1, width - 2, 8, {
+          borderRadius: 999, blur: true, blurAlpha: 0.75, blurBrightness: 1,
+        }),
+      }));
+      trackChildren.push(ui.shape({
+        key: `${key}:track:fill`, shape: 'rounded-gradient', radius: 999,
+        startColor: withOpacity(palette.raised, 0.55), endColor: withOpacity(palette.raised, 0.40),
+        angle: 90, interactive: false, pointerEvents: 'none',
+        style: ui.absolute(1, 1, width - 2, 8),
+      }));
+    } else {
+      trackChildren.push(ui.shape({
+        key: `${key}:track:fill`, shape: 'rounded', radius: 999,
+        fill: palette.raised, interactive: false, pointerEvents: 'none',
+        style: ui.absolute(1, 1, width - 2, 8),
+      }));
+    }
+    trackChildren.push(ui.shape({
+      key: `${key}:track:border`, shape: 'rounded', radius: 999,
+      fill: '#00000000', stroke: palette.border, strokeWidth: 1,
+      interactive: false, pointerEvents: 'none', style: ui.absolute(1, 1, width - 2, 8),
+    }));
+    if (indeterminate) {
+      trackChildren.push(ui.shape({
+        key: `${key}:indeterminate`, shape: 'halo-glow', radius: 3,
+        variant: 'progress-indeterminate', phase, translucent, emphasized: false, reducedMotion,
+        interactive: false, pointerEvents: 'none', style: ui.absolute(2, 2, width - 4, 6),
+      }));
+    } else {
+      const innerWidth = width - 4;
+      const fillWidth = innerWidth * pct;
+      const fillRadius = Math.min(fillWidth, 6) / 2;
+      trackChildren.push(ui.shape({
+        key: `${key}:fill`, shape: 'rounded-gradient', radius: fillRadius,
+        startColor: palette.text, endColor: withOpacity(palette.text, 0.85), angle: 90,
+        interactive: false, pointerEvents: 'none',
+        style: ui.absolute(2, 2, fillWidth, 6),
+      }));
+      trackChildren.push(ui.shape({
+        key: `${key}:fill:highlight`, shape: 'rounded', radius: Math.min(fillWidth, 6) / 2,
+        fill: '#33FFFFFF', interactive: false, pointerEvents: 'none',
+        style: ui.absolute(2, 2, fillWidth, 1),
+      }));
+    }
+    rootChildren.push(ui.panel({
+      key: `${key}:frame`, interactive: false, pointerEvents: 'none',
+      style: { position: 'relative', width, height: 10 },
+      children: trackChildren,
+    }));
+
+    return ui.column({
+      key, interactive: false, pointerEvents: 'none',
+      style: {
+        display: 'flex', flexDirection: 'column', alignItems: 'stretch',
+        gap: 8, width,
+      },
+    }, rootChildren);
+  }
+}
+
+/**
+ * HaloField - form layout with a 14px medium label, 8px gap and a 4px content stack
+ * for control, description and validation error.
+ */
+export class CultHaloField extends AbstractFieldComponent {
+  static render(props = {}) {
+    const key = ui.str(props.key, 'cult:halo-field');
+    const palette = CultFoundation.colors(props.colors);
+    const width = props.width === undefined ? 'fill' : Math.max(120, ui.num(props.width, 320));
+    const hasLabel = props.label !== undefined && props.label !== null;
+    const hasDescription = props.description !== undefined && props.description !== null;
+    const hasError = props.error !== undefined && props.error !== null;
+    const rawControl = props.control !== undefined ? props.control : props.children;
+    const controls = Array.isArray(rawControl) ? rawControl.filter(item => item !== undefined && item !== null)
+      : rawControl === undefined || rawControl === null ? [] : [rawControl];
+    const rootChildren = [];
+    if (hasLabel) {
+      rootChildren.push(haloText(`${key}:label`, String(props.label), {
+        size: 14, lineHeight: 19, weight: 500, color: palette.text, align: 'left',
+        wrap: true, maxLines: 2, style: { width: 'fill' },
+      }));
+    }
+    const content = [];
+    content.push(...controls);
+    if (hasDescription) {
+      content.push(haloText(`${key}:description`, props.description, {
+        size: 14, lineHeight: 21, weight: 400, color: palette.muted,
+        wrap: true, maxLines: 4,
+        style: { width: 'fill', ...(typeof width === 'number' ? { maxTextWidth: width } : {}) },
+      }));
+    }
+    if (hasError) {
+      content.push(haloText(`${key}:error`, props.error, {
+        size: 14, lineHeight: 19, weight: 400, color: palette.danger,
+        wrap: true, maxLines: 4,
+        style: { width: 'fill', ...(typeof width === 'number' ? { maxTextWidth: width } : {}) },
+      }));
+    }
+    if (content.length > 0) {
+      rootChildren.push(ui.column({
+        key: `${key}:content`, interactive: false, pointerEvents: 'none',
+        style: {
+          display: 'flex', flexDirection: 'column', alignItems: 'stretch',
+          gap: 4, width: 'fill',
+        },
+      }, content));
+    }
+    return ui.column({
+      key, interactive: false, pointerEvents: 'none',
+      style: {
+        display: 'flex', flexDirection: 'column', alignItems: 'stretch',
+        gap: 8, width,
+      },
+    }, rootChildren);
+  }
+}
+
+export const CULT_FOUNDATION = CultFoundation;
+
+/**
+ * HaloTextarea - multiline form shell sharing HaloInput's frosted rim and focus ring.
+ * Default four rows (5.5rem floor) with 16/24 Inter text and 14/10px inner insets.
+ */
+export class CultHaloTextarea extends AbstractFieldComponent {
+  static render(props = {}) {
+    const key = ui.str(props.key, 'cult:halo-textarea');
+    const palette = CultFoundation.colors(props.colors);
+    const translucent = props.translucent !== false;
+    const invalid = props.invalid === true;
+    const field = fieldTextModel(props);
+    const disabled = field.disabled;
+    const focused = field.focused;
+    const reducedMotion = reducedMotionFor(props.reducedMotion);
+    const motions = motionsFor(reducedMotion);
+    const phase = phaseFor(props.phase);
+    const rows = Math.max(1, Math.min(20, Math.round(ui.num(props.rows, 4))));
+    const height = rows * 24 + 20;
+    const width = props.width === undefined ? 'fill' : Math.max(120, ui.num(props.width, 320));
+    const emphasized = props.emphasized === true || props.hovered === true || focused;
+    const border = invalid ? multiplyAlpha(palette.danger, 0.7) : multiplyAlpha(palette.border, 0.8);
+    const [tintTop, tintBottom] = surfaceTint(palette, translucent);
+    const value = field.value;
+    const placeholder = ui.str(props.placeholder, '');
+    const hasText = value.length > 0;
+    const display = hasText ? value : placeholder;
+    const color = disabled ? withOpacity(palette.muted, 0.6) : hasText ? palette.text : palette.muted;
+    const focusAction = fieldFocusAction(props);
+    const clickable = !disabled && focusAction !== undefined;
+    const decorations = fieldDecoration(key, field, {
+      x: 14, y: 10, lineHeight: 24,
+      maxWidth: typeof width === 'number' ? Math.max(1, width - 28) : undefined,
+      caretColor: palette.text, selectionColor: withOpacity(palette.accent, 0.35),
+    });
+    return ui.button({
+      key,
+      style: {
+        position: 'relative', width, minHeight: height, borderRadius: 12,
+        display: 'flex', flexDirection: 'column', alignItems: 'stretch', justifyContent: 'start',
+        ...(disabled ? { opacity: 0.5, cursor: 'default' } : { cursor: clickable ? 'text' : 'default' }),
+        ...withShadowStyles(palette, props),
+      },
+      interactive: !disabled, disabled,
+      stateValues: { disabled, selected: false },
+      stateMotions: motions,
+      ...(clickable ? { onClick: focusAction } : {}),
+      children: [
+        ...layeredGlow(`${key}:shell`, {
+          variant: 'input', radius: 12, outerRadius: 12, innerRadius: 11,
+          phase, translucent, emphasized, reducedMotion, palette, border, tint: [tintTop, tintBottom],
+          fillClip: true, focusTerms: { focus: 0.3 },
+        }),
+        ui.column({
+          key: `${key}:content`, interactive: false, pointerEvents: 'none',
+          style: {
+            display: 'flex', flexDirection: 'column', alignItems: 'stretch',
+            minHeight: height, width: 'fill',
+            paddingLeft: 14, paddingRight: 14, paddingTop: 10, paddingBottom: 10,
+          },
+        }, [
+          haloText(`${key}:value`, display, {
+            size: 16, lineHeight: 24, weight: 400, color, wrap: true, maxLines: rows,
+            textOffsetX: -field.scrollOffset,
+            style: { width: 'fill' },
+          }),
+        ]),
+        ...decorations,
+      ],
+    });
+  }
+}
+
+function parseTabsItems(props, label) {
+  const items = props.items === undefined ? [] : props.items;
+  if (!Array.isArray(items)) throw new TypeError(`${label} items must be an array.`);
+  const seen = new Set();
+  return items.map((item, index) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      throw new TypeError(`${label} item ${index} must be an object.`);
+    }
+    const value = typeof item.value === 'string' ? item.value.trim() : '';
+    if (!value) throw new TypeError(`${label} item ${index} value must be a nonblank string.`);
+    if (seen.has(value)) throw new RangeError(`${label} duplicate item value: ${value}`);
+    seen.add(value);
+    if (item.disabled !== undefined && typeof item.disabled !== 'boolean') {
+      throw new TypeError(`${label} item ${index} disabled must be boolean.`);
+    }
+    if (item.width !== undefined && (typeof item.width !== 'number' || !Number.isFinite(item.width)
+        || item.width <= 0)) {
+      throw new TypeError(`${label} item ${index} width must be a positive finite number.`);
+    }
+    if (item.onClick !== undefined && typeof item.onClick !== 'string') {
+      throw new TypeError(`${label} item ${index} action must be a string.`);
+    }
+    return {
+      value,
+      label: item.label === undefined ? value : String(item.label),
+      disabled: item.disabled === true,
+      width: item.width,
+      onClick: item.onClick,
+    };
+  });
+}
+
+/**
+ * HaloTabs - gradient-indicator navigation tabs in underline and frosted pill variants.
+ * The indicator keys (`:indicator`, `:indicator:border`) are host-animatable.
+ */
+export class CultHaloTabs extends AbstractNavigationComponent {
+  static render(props = {}) {
+    const key = ui.str(props.key, 'cult:halo-tabs');
+    const palette = CultFoundation.colors(props.colors);
+    const variant = ui.str(props.variant, 'underline').toLowerCase();
+    if (variant !== 'underline' && variant !== 'pill') {
+      throw new RangeError(`Unknown HaloTabs variant: ${variant}`);
+    }
+    const items = parseTabsItems(props, 'HaloTabs');
+    const reducedMotion = reducedMotionFor(props.reducedMotion);
+    const selected = props.value === undefined
+      ? (items[0]?.value ?? '')
+      : typeof props.value === 'string' ? props.value : (() => {
+        throw new TypeError('HaloTabs value must be a string.');
+      })();
+    const activeIndex = items.findIndex(item => item.value === selected);
+    const pill = variant === 'pill';
+    const padX = pill ? 16 : 12;
+    const gap = pill ? 0 : 24;
+    const widths = items.map(item => item.width !== undefined ? item.width
+      : Math.max(36, item.label.length * 7.7 + padX * 2));
+    const itemsWidth = widths.reduce((sum, value) => sum + value, 0) + gap * Math.max(0, items.length - 1);
+    const minWidth = pill ? itemsWidth + 10 : itemsWidth;
+    let totalWidth;
+    if (props.width !== undefined) {
+      totalWidth = Math.max(minWidth, Math.max(120, ui.num(props.width, 320)));
+    } else {
+      totalWidth = Math.max(140, minWidth);
+    }
+    const listHeight = pill ? 46 : 38;
+    const itemTop = pill ? 5 : 0;
+    const offsets = [];
+    let cursor = pill ? 5 : 0;
+    for (let i = 0; i < items.length; i++) {
+      offsets.push(cursor);
+      cursor += widths[i] + gap;
+    }
+    const activeOffset = activeIndex >= 0 ? offsets[activeIndex] : 0;
+    const activeWidth = activeIndex >= 0 ? widths[activeIndex] : 0;
+    const motion = motionsFor(reducedMotion);
+
+    const buttons = items.map((item, index) => {
+      const itemKey = `${key}:item:${item.value}`;
+      const active = index === activeIndex;
+      const clickable = !item.disabled && typeof item.onClick === 'string' && item.onClick.trim().length > 0;
+      return ui.button({
+        key: itemKey,
+        style: {
+          position: 'relative', display: 'flex', flexDirection: 'row',
+          alignItems: 'center', justifyContent: 'center',
+          width: widths[index], height: 36, minWidth: widths[index], minHeight: 36,
+          paddingLeft: padX, paddingRight: padX, borderRadius: pill ? 999 : 6,
+          cursor: item.disabled ? 'default' : 'pointer',
+          ...(item.disabled ? { opacity: 0.5 } : {}),
+        },
+        interactive: true, disabled: item.disabled,
+        stateValues: { disabled: item.disabled, selected: active },
+        stateMotions: motion,
+        ...(clickable ? { onClick: item.onClick } : {}),
+        children: [
+          ui.shape({
+            key: `${itemKey}:focus`, shape: 'rounded', radius: pill ? 999 : 6,
+            fill: '#00000000', stroke: '#FFFFFFFF', strokeWidth: 2, stateSource: 'parent',
+            strokeReactive: {
+              base: '#FFFFFFFF', alphaBase: 0,
+              alphaTerms: item.disabled ? {} : { focusVisible: 0.35 },
+            },
+            interactive: false, pointerEvents: 'none',
+            style: ui.inset({ left: -padX, top: 0, right: -padX, bottom: 0 }),
+          }),
+          singleLineText(`${itemKey}:label`, item.label, {
+            size: 14, lineHeight: 20, weight: 500,
+            color: active ? palette.text : palette.muted, align: 'center',
+            style: { textAlign: 'center' },
+          }),
+        ],
+      });
+    });
+    const itemsRow = ui.row({
+      key: `${key}:items`, interactive: false, pointerEvents: 'none',
+      style: {
+        position: 'absolute', left: pill ? 5 : 0, top: itemTop, width: itemsWidth, height: 36,
+        display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'start', gap,
+      },
+    }, buttons);
+
+    const listChildren = [];
+    if (pill) {
+      listChildren.push(ui.panel({
+        key: `${key}:list:frost`, interactive: false, pointerEvents: 'none',
+        style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0, borderRadius: 999, blur: true, blurAlpha: 0.75, blurBrightness: 1 }),
+      }));
+      listChildren.push(ui.shape({
+        key: `${key}:list:fill`, shape: 'rounded', radius: 999,
+        fill: withOpacity(palette.raised, 0.25), interactive: false, pointerEvents: 'none',
+        style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+      }));
+      listChildren.push(ui.shape({
+        key: `${key}:list:border`, shape: 'rounded', radius: 999,
+        fill: '#00000000', stroke: palette.border, strokeWidth: 1,
+        interactive: false, pointerEvents: 'none', style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+      }));
+      if (activeIndex >= 0) {
+        listChildren.push(ui.shape({
+          key: `${key}:indicator`, shape: 'rounded-gradient', radius: 999,
+          startColor: withOpacity(palette.surface, 0.88), endColor: withOpacity(palette.surface, 0.72),
+          angle: 90, interactive: false, pointerEvents: 'none',
+          style: ui.absolute(activeOffset, 5, activeWidth, 36),
+        }));
+        listChildren.push(ui.shape({
+          key: `${key}:indicator:border`, shape: 'rounded', radius: 999,
+          fill: '#00000000', stroke: '#14FFFFFF', strokeWidth: 1,
+          interactive: false, pointerEvents: 'none',
+          style: ui.absolute(activeOffset, 5, activeWidth, 36),
+        }));
+      }
+    } else {
+      listChildren.push(ui.shape({
+        key: `${key}:border`, shape: 'rect',
+        fill: multiplyAlpha(palette.border, 0.5), interactive: false, pointerEvents: 'none',
+        style: ui.absolute(0, 37, totalWidth, 1),
+      }));
+      if (activeIndex >= 0) {
+        listChildren.push(ui.shape({
+          key: `${key}:indicator`, shape: 'rounded-gradient', radius: 1,
+          startColor: withOpacity('#FFFF0080', 0.85), endColor: withOpacity('#FF00D4FF', 0.88),
+          angle: 0, interactive: false, pointerEvents: 'none',
+          style: ui.absolute(activeOffset, 37, activeWidth, 2),
+        }));
+      }
+    }
+    listChildren.push(itemsRow);
+    const list = ui.panel({
+      key: `${key}:list`, interactive: false, pointerEvents: 'none',
+      style: { position: 'relative', width: totalWidth, height: listHeight },
+      children: listChildren,
+    });
+
+    const children = [list];
+    if (props.content !== undefined && props.content !== null) {
+      if (typeof props.content === 'string') {
+        children.push(haloText(`${key}:content`, props.content, {
+          size: 14, lineHeight: 23, weight: 400, color: palette.text, wrap: true, maxLines: 8,
+          style: { width: totalWidth, maxTextWidth: totalWidth },
+        }));
+      } else if (Array.isArray(props.content)) {
+        children.push(ui.column({
+          key: `${key}:content`, interactive: false, pointerEvents: 'none',
+          style: { display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 8, width: totalWidth },
+        }, props.content));
+      } else {
+        children.push(props.content);
+      }
+    }
+    return ui.column({
+      key, interactive: false, pointerEvents: 'none',
+      style: { display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 12, width: totalWidth },
+    }, children);
+  }
+}
+
+function renderHaloNotice(props, kind) {
+  const label = kind === 'toast' ? 'HaloToast' : 'HaloNotification';
+  const key = ui.str(props.key, kind === 'toast' ? 'cult:halo-toast' : 'cult:halo-notification');
+  const palette = CultFoundation.colors(props.colors);
+  const translucent = props.translucent !== false;
+  const reducedMotion = reducedMotionFor(props.reducedMotion);
+  const phase = phaseFor(props.phase);
+  const width = Math.max(220, props.width === undefined ? 360 : ui.num(props.width, 360));
+  const rim = ui.str(props.rim, 'default').toLowerCase();
+  if (rim !== 'default' && rim !== 'success' && rim !== 'destructive') {
+    throw new RangeError(`Unknown ${label} rim: ${rim}`);
+  }
+  if (props.onDismiss !== undefined && typeof props.onDismiss !== 'string') {
+    throw new TypeError(`${label} onDismiss must be a string action.`);
+  }
+  const title = String(props.title === undefined ? (kind === 'toast' ? 'Toast' : 'Notification') : props.title);
+  const hasDescription = props.description !== undefined && props.description !== null;
+  const emphasized = props.hovered === true;
+  const [tintTop, tintBottom] = surfaceTint(palette, translucent);
+  const dismissible = typeof props.onDismiss === 'string' && props.onDismiss.trim().length > 0;
+  const innerWidth = Math.max(80, width - 36);
+  const textWidth = Math.max(80, innerWidth - (dismissible ? 44 : 0));
+  const textChildren = [
+    haloText(`${key}:title`, title, {
+      size: 14, lineHeight: 19, weight: 600, color: palette.text, wrap: true, maxLines: 3,
+      style: { width: textWidth, maxTextWidth: textWidth },
+    }),
+  ];
+  if (hasDescription) {
+    textChildren.push(haloText(`${key}:description`, props.description, {
+      size: 14, lineHeight: 23, weight: 400, color: palette.muted, wrap: true, maxLines: 6,
+      style: { width: textWidth, maxTextWidth: textWidth },
+    }));
+  }
+  const rowChildren = [
+    ui.column({
+      key: `${key}:text`, interactive: false, pointerEvents: 'none',
+      style: {
+        display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 6,
+        width: textWidth, minWidth: 0,
+      },
+    }, textChildren),
+  ];
+  if (dismissible) {
+    rowChildren.push(ui.button({
+      key: `${key}:dismiss`,
+      style: {
+        position: 'relative', width: 32, height: 32, minWidth: 32, minHeight: 32,
+        borderRadius: 999, display: 'flex', flexDirection: 'row',
+        alignItems: 'center', justifyContent: 'center', cursor: 'pointer', flexShrink: 0,
+      },
+      interactive: true, disabled: false,
+      stateValues: { disabled: false, selected: false },
+      stateMotions: motionsFor(reducedMotion),
+      onClick: props.onDismiss,
+      children: [
+        ...(kind === 'toast' ? [ui.shape({
+          key: `${key}:dismiss:base`, shape: 'rounded', radius: 999,
+          fill: withOpacity(palette.surface, 0.3), stroke: palette.border, strokeWidth: 1,
+          interactive: false, pointerEvents: 'none',
+          style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+        })] : []),
+        ui.shape({
+          key: `${key}:dismiss:hover`, shape: 'rounded', radius: 999,
+          fill: '#00000000', stroke: '#00000000', stateSource: 'parent', interactive: false, pointerEvents: 'none',
+          fillReactive: { base: palette.raised, alphaBase: 0, alphaTerms: { hover: 0.8, press: 0.8 } },
+          style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+        }),
+        ui.shape({
+          key: `${key}:dismiss:focus`, shape: 'rounded', radius: 999,
+          fill: '#00000000', stroke: '#FFFFFFFF', strokeWidth: 2, stateSource: 'parent',
+          strokeReactive: { base: '#FFFFFFFF', alphaBase: 0, alphaTerms: { focusVisible: 0.3 } },
+          interactive: false, pointerEvents: 'none',
+          style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+        }),
+        svgIcon(`${key}:dismiss-icon`, 'x', palette.muted, 16),
+      ],
+    }));
+  }
+
+  const innerRadius = 15;
+  return ui.panel({
+    key,
+    style: {
+      position: 'relative', width, borderRadius: 16,
+      ...withShadowStyles(palette, props),
+    },
+    interactive: false, pointerEvents: 'none',
+    children: [
+      ui.shape({
+        key: `${key}:shell:base`, shape: 'rounded', radius: 16,
+        fill: palette.surface, stroke: '#00000000', strokeWidth: 0,
+        interactive: false, pointerEvents: 'none',
+        style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+      }),
+      ...layeredGlow(`${key}:shell`, {
+        variant: 'card', radius: 16, outerRadius: 16, innerRadius, phase, translucent, emphasized,
+        reducedMotion, rim, palette, border: palette.border, tint: [tintTop, tintBottom], fillClip: true,
+        focusTerms: {},
+      }),
+      ui.column({
+        key: `${key}:surface`, interactive: false, pointerEvents: 'none',
+        style: {
+          display: 'flex', flexDirection: 'column', alignItems: 'stretch', width: 'fill',
+          paddingLeft: 18, paddingRight: 18, paddingTop: 18, paddingBottom: 18,
+        },
+      }, [ui.row({
+        key: `${key}:row`, interactive: false, pointerEvents: 'none',
+        style: {
+          display: 'flex', flexDirection: 'row', alignItems: 'start', justifyContent: 'start',
+          gap: 12, width: 'fill',
+        },
+      }, rowChildren)]),
+    ],
+  });
+}
+
+/** HaloNotification - card-chrome notification surface with optional dismiss control. */
+export class CultHaloNotification extends AbstractOverlayComponent {
+  static render(props = {}) {
+    return renderHaloNotice(props, 'notification');
+  }
+}
+
+/** HaloToast - the same polished surface used by the toast host, exposed as its own element. */
+export class CultHaloToast extends AbstractOverlayComponent {
+  static render(props = {}) {
+    return renderHaloNotice(props, 'toast');
+  }
+}
+
+/**
+ * HaloSearch - rounded search shell with the three Halo glow bands, a procedural native
+ * blob avatar, loading/clear trailing action and frosted/solid fill modes.
+ */
+export class CultHaloSearch extends AbstractFieldComponent {
+  static render(props = {}) {
+    const key = ui.str(props.key, 'cult:halo-search');
+    const palette = CultFoundation.colors(props.colors);
+    const width = Math.max(260, props.width === undefined ? 560 : ui.num(props.width, 560));
+    const field = fieldTextModel(props);
+    const value = field.value;
+    const placeholder = ui.str(props.placeholder, 'Ask anything or search');
+    const loading = props.isLoading === true;
+    const loadingText = ui.str(props.loadingText, 'Searching:');
+    const focused = field.focused;
+    const disabled = field.disabled;
+    const reducedMotion = reducedMotionFor(props.reducedMotion);
+    const phase = phaseFor(props.phase);
+    const blobTranslucent = props.blobTranslucent === true || loading;
+    const emphasized = focused || loading;
+    const [tintTop, tintBottom] = surfaceTint(palette, blobTranslucent);
+    const border = focused ? withOpacity(palette.accent, 0.7) : palette.border;
+    const hasValue = value.length > 0;
+    const display = loading ? loadingText : hasValue ? value : placeholder;
+    const color = loading ? palette.muted : hasValue ? palette.text : palette.muted;
+    const focusAction = fieldFocusAction(props);
+    const clearAction = fieldClearAction(props);
+    const clickable = !disabled && focusAction !== undefined;
+
+    const layers = [
+      ui.shape({
+        key: `${key}:glow`, shape: 'halo-glow', radius: 999, variant: 'button',
+        phase, translucent: blobTranslucent, emphasized, reducedMotion, rim: 'default',
+        interactive: false, pointerEvents: 'none', style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+      }),
+    ];
+    if (blobTranslucent) {
+      layers.push(ui.panel({
+        key: `${key}:frost`, interactive: false, pointerEvents: 'none',
+        style: ui.inset({
+          left: 1, top: 1, right: 1, bottom: 1, borderRadius: 999,
+          blur: true, blurAlpha: 0.9, blurBrightness: 1,
+        }),
+      }));
+    }
+    layers.push(
+      ui.shape({
+        key: `${key}:tint`, shape: 'rounded-gradient', radius: 999,
+        startColor: tintTop, endColor: tintBottom, angle: 90,
+        interactive: false, pointerEvents: 'none', style: ui.inset({ left: 1, top: 1, right: 1, bottom: 1 }),
+      }),
+      ui.shape({
+        key: `${key}:border`, shape: 'rounded', radius: 999,
+        fill: '#00000000', stroke: border, strokeWidth: 1,
+        interactive: false, pointerEvents: 'none', style: ui.inset({ left: 1, top: 1, right: 1, bottom: 1 }),
+      }),
+    );
+    if (clickable) {
+      layers.push(ui.button({
+        key: `${key}:hit`, onClick: focusAction,
+        style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0, cursor: 'text', borderRadius: 999 }),
+        interactive: true, disabled: false, stateValues: { disabled: false, selected: false },
+        stateMotions: motionsFor(reducedMotion), children: [],
+      }));
+    }
+    const avatar = ui.panel({
+      key: `${key}:avatar`, interactive: false, pointerEvents: 'none',
+      style: {
+        position: 'relative', width: 32, height: 32, minWidth: 32, minHeight: 32,
+        borderRadius: 16, flexShrink: 0,
+      },
+      children: [
+        ui.shape({
+          key: `${key}:avatar:bg`, shape: 'rounded', radius: 16, fill: palette.raised,
+          interactive: false, pointerEvents: 'none', style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+        }),
+        ui.shape({
+          key: `${key}:avatar:blob`, shape: 'halo-glow', radius: 16, variant: 'blob',
+          phase: reducedMotion ? 0 : phase, translucent: true, emphasized: false, reducedMotion,
+          color: '#FFFFFFFF', fill: '#FFFFFFFF',
+          interactive: false, pointerEvents: 'none', style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+        }),
+        ui.shape({
+          key: `${key}:avatar:ring`, shape: 'rounded', radius: 16,
+          fill: '#00000000', stroke: '#1AFFFFFF', strokeWidth: 1,
+          interactive: false, pointerEvents: 'none', style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+        }),
+      ],
+    });
+    const contentChildren = [
+      avatar,
+      haloText(`${key}:value`, display, {
+        size: 16, lineHeight: 24, weight: 400, color,
+        wrap: false, maxLines: 1, textOffsetX: loading ? 0 : -field.scrollOffset,
+        style: { flexGrow: 1, flexShrink: 1, minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'clip' },
+      }),
+    ];
+    if (loading) {
+      contentChildren.push(ui.panel({
+        key: `${key}:loading`, interactive: false, pointerEvents: 'none',
+        style: {
+          position: 'relative', width: 24, height: 24, minWidth: 24, minHeight: 24,
+          borderRadius: 999, display: 'flex', flexDirection: 'row',
+          alignItems: 'center', justifyContent: 'center', flexShrink: 0,
+        },
+        children: [
+          ui.shape({
+            key: `${key}:loading:bg`, shape: 'rounded', radius: 999,
+            fill: withOpacity(palette.raised, 0.9), stroke: '#1AFFFFFF', strokeWidth: 1,
+            interactive: false, pointerEvents: 'none', style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+          }),
+          ui.shape({
+            key: `${key}:loading:spinner`, shape: 'halo-glow', radius: 7, variant: 'spinner',
+            phase: reducedMotion ? 0 : phase, translucent: true, emphasized: false, reducedMotion,
+            color: palette.muted, fill: palette.muted,
+            interactive: false, pointerEvents: 'none', style: { width: 14, height: 14 },
+          }),
+        ],
+      }));
+    } else if (hasValue) {
+      contentChildren.push(ui.button({
+        key: `${key}:clear`,
+        style: {
+          position: 'relative', width: 24, height: 24, minWidth: 24, minHeight: 24,
+          borderRadius: 999, display: 'flex', flexDirection: 'row',
+          alignItems: 'center', justifyContent: 'center', flexShrink: 0, cursor: 'pointer',
+        },
+        interactive: true, disabled: false, stateValues: { disabled: false, selected: false },
+        stateMotions: motionsFor(reducedMotion),
+        ...(clearAction !== undefined ? { onClick: clearAction } : {}),
+        children: [
+          ui.shape({
+            key: `${key}:clear:bg`, shape: 'rounded', radius: 999,
+            fill: palette.raised, stroke: '#1AFFFFFF', strokeWidth: 1,
+            interactive: false, pointerEvents: 'none', style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+          }),
+          ui.shape({
+            key: `${key}:clear:hover`, shape: 'rounded', radius: 999,
+            fill: '#00000000', stroke: '#00000000', stateSource: 'parent',
+            fillReactive: { base: palette.accent, alphaBase: 0, alphaTerms: { hover: 0.25, press: 0.35 } },
+            interactive: false, pointerEvents: 'none', style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+          }),
+          ui.shape({
+            key: `${key}:clear:focus`, shape: 'rounded', radius: 999,
+            fill: '#00000000', stroke: '#FFFFFFFF', strokeWidth: 2, stateSource: 'parent',
+            strokeReactive: { base: '#FFFFFFFF', alphaBase: 0, alphaTerms: { focusVisible: 0.35 } },
+            interactive: false, pointerEvents: 'none', style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+          }),
+          svgIcon(`${key}:clear-icon`, 'x', palette.muted, 14),
+        ],
+      }));
+    }
+    layers.push(ui.row({
+      key: `${key}:content`, interactive: false, pointerEvents: 'none',
+      style: {
+        display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 12,
+        width: 'fill', minHeight: 52,
+        paddingLeft: 18, paddingRight: 18, paddingTop: 0, paddingBottom: 0,
+      },
+    }, contentChildren));
+    if (focused && !loading) {
+      layers.push(...fieldDecoration(key, field, {
+        x: 62, y: 14, lineHeight: 24,
+        maxWidth: typeof width === 'number' ? Math.max(1, width - 62 - (hasValue ? 54 : 18)) : undefined,
+        caretColor: palette.text, selectionColor: withOpacity(palette.accent, 0.35),
+      }));
+    }
+    return ui.panel({
+      key,
+      style: {
+        position: 'relative', width, height: 52, borderRadius: 999,
+        display: 'flex', flexDirection: 'column', alignItems: 'stretch', justifyContent: 'center',
+        ...(disabled ? { opacity: 0.5 } : {}),
+      },
+      interactive: false,
+      ...(disabled ? { pointerEvents: 'none' } : {}),
+      children: layers,
+    });
+  }
+}
+
+const FILE_KIND_STYLES = Object.freeze({
+  pdf: ['PDF', '#FFEF4444'], doc: ['DOC', '#FF1D4ED8'], sheet: ['XLS', '#FF059669'],
+  txt: ['TXT', '#FFF97316'], json: ['JSON', '#FFEAB308'], md: ['MD', '#FF1E293B'],
+  ppt: ['PPT', '#FFEA580C'], image: ['IMG', '#FF8B5CF6'], generic: ['FILE', '#FF71717A'],
+});
+
+function fileKindFor(name, kindHint) {
+  if (kindHint && Object.hasOwn(FILE_KIND_STYLES, kindHint)) return kindHint;
+  const text = String(name ?? '');
+  const dot = text.lastIndexOf('.');
+  const ext = dot >= 0 ? text.slice(dot + 1).toLowerCase() : '';
+  if (ext === 'pdf') return 'pdf';
+  if (ext === 'doc' || ext === 'docx') return 'doc';
+  if (ext === 'xls' || ext === 'xlsx' || ext === 'csv' || ext === 'ods') return 'sheet';
+  if (ext === 'txt') return 'txt';
+  if (ext === 'json') return 'json';
+  if (ext === 'md' || ext === 'mdx') return 'md';
+  if (ext === 'ppt' || ext === 'pptx') return 'ppt';
+  if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'svg', 'bmp', 'ico'].includes(ext)) return 'image';
+  return 'generic';
+}
+
+function fileBadge(key, file, size = 34) {
+  const [label, color] = FILE_KIND_STYLES[fileKindFor(file?.name, file?.kind)];
+  return ui.column({
+    key, interactive: false, pointerEvents: 'none',
+    style: {
+      position: 'relative', width: size, height: size, minWidth: size, minHeight: size,
+      display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+    },
+  }, [
+    ui.shape({
+      key: `${key}:bg`, shape: 'rounded', radius: 6, fill: color,
+      interactive: false, pointerEvents: 'none', style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+    }),
+    haloText(`${key}:text`, label, {
+      size: 8, lineHeight: 10, weight: 700, color: '#FFFFFFFF', align: 'center',
+      style: { textAlign: 'center' },
+    }),
+  ]);
+}
+
+/**
+ * HaloDropzone - frosted upload surface with card chrome, idle and success states,
+ * dragging emphasis, and file-type thumbnail tiles (native badge approximation).
+ */
+export class CultHaloDropzone extends AbstractFieldComponent {
+  static render(props = {}) {
+    const key = ui.str(props.key, 'cult:halo-dropzone');
+    const palette = CultFoundation.colors(props.colors);
+    const width = Math.max(260, props.width === undefined ? 560 : ui.num(props.width, 560));
+    const translucent = props.translucent !== false;
+    const disabled = props.disabled === true;
+    const dragging = props.dragging === true;
+    const success = props.success === true;
+    const reducedMotion = reducedMotionFor(props.reducedMotion);
+    const phase = phaseFor(props.phase);
+    const emphasized = !disabled && (dragging || success || props.hovered === true);
+    const border = dragging ? withOpacity(palette.accent, 0.65) : palette.border;
+    const [tintTop, tintBottom] = surfaceTint(palette, translucent);
+    const emptyLabel = ui.str(props.emptyLabel, 'Drop files here or browse');
+    const successLabel = ui.str(props.successLabel, 'Upload complete');
+    const showSuccessThumbnails = props.showSuccessThumbnails !== false;
+    const formatHint = props.formatHint === undefined ? 'PNG, JPG, PDF up to 10MB'
+      : props.formatHint === null ? null : String(props.formatHint);
+    const files = Array.isArray(props.files) ? props.files.filter(file => file && typeof file === 'object') : [];
+    const contentWidth = Math.max(80, width - 52);
+    const emerald = '#FF10B981';
+
+    const bodyChildren = [];
+    if (success) {
+      bodyChildren.push(ui.row({
+        key: `${key}:success-header`, interactive: false, pointerEvents: 'none',
+        style: {
+          display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+          gap: 8,
+        },
+      }, [
+        ui.panel({
+          key: `${key}:success-icon`, interactive: false, pointerEvents: 'none',
+          style: {
+            position: 'relative', width: 36, height: 36, minWidth: 36, minHeight: 36,
+            borderRadius: 18, display: 'flex', flexDirection: 'row',
+            alignItems: 'center', justifyContent: 'center',
+          },
+          children: [
+            ui.shape({
+              key: `${key}:success-icon:bg`, shape: 'rounded', radius: 18,
+              fill: withOpacity(emerald, 0.15), stroke: withOpacity(emerald, 0.25), strokeWidth: 1,
+              interactive: false, pointerEvents: 'none', style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+            }),
+            svgIcon(`${key}:success-icon:check`, 'check', emerald, 18),
+          ],
+        }),
+        haloText(`${key}:success-label`, successLabel, {
+          size: 14, lineHeight: 20, weight: 500, color: palette.text, align: 'center',
+          style: { textAlign: 'center' },
+        }),
+      ]));
+      if (showSuccessThumbnails && files.length > 0) {
+        bodyChildren.push(ui.row({
+          key: `${key}:files`, interactive: false, pointerEvents: 'none',
+          style: {
+            display: 'flex', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'start',
+            justifyContent: 'center', gap: 16, lineGap: 12, width: 'fill',
+          },
+        }, files.map((file, index) => {
+          const name = String(file.name ?? `file-${index + 1}`);
+          const tileKey = `${key}:file:${index}`;
+          return ui.column({
+            key: tileKey, interactive: false, pointerEvents: 'none',
+            style: {
+              width: 76, minWidth: 76, display: 'flex', flexDirection: 'column',
+              alignItems: 'center', gap: 6,
+            },
+          }, [
+            ui.panel({
+              key: `${tileKey}:tile`, interactive: false, pointerEvents: 'none',
+              style: {
+                position: 'relative', width: 64, height: 64, minWidth: 64, minHeight: 64,
+                borderRadius: 11, display: 'flex', flexDirection: 'column',
+                alignItems: 'center', justifyContent: 'center',
+              },
+              children: [
+                ui.shape({
+                  key: `${tileKey}:tile:bg`, shape: 'rounded', radius: 11,
+                  fill: withOpacity(palette.raised, 0.25), stroke: '#1FFFFFFF', strokeWidth: 1,
+                  interactive: false, pointerEvents: 'none',
+                  style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+                }),
+                fileBadge(`${tileKey}:badge`, file, 34),
+              ],
+            }),
+            haloText(`${tileKey}:name`, name, {
+              size: 10, lineHeight: 14, weight: 400, color: palette.muted,
+              align: 'center', wrap: true, maxLines: 2,
+              style: { textAlign: 'center', width: 76, maxTextWidth: 76 },
+            }),
+          ]);
+        })));
+      }
+    } else {
+      const idleChildren = [
+        ui.panel({
+          key: `${key}:icon`, interactive: false, pointerEvents: 'none',
+          style: {
+            position: 'relative', width: 48, height: 48, minWidth: 48, minHeight: 48,
+            borderRadius: 24, display: 'flex', flexDirection: 'row',
+            alignItems: 'center', justifyContent: 'center',
+          },
+          children: [
+            ui.shape({
+              key: `${key}:icon:bg`, shape: 'rounded', radius: 24, fill: palette.raised,
+              stroke: '#1AFFFFFF', strokeWidth: 1,
+              interactive: false, pointerEvents: 'none', style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+            }),
+            svgIcon(`${key}:icon:glyph`, 'arrow-up-from-line', palette.muted, 20),
+          ],
+        }),
+        haloText(`${key}:label`, emptyLabel, {
+          size: 14, lineHeight: 23, weight: 400, color: palette.text,
+          align: 'center', wrap: true, maxLines: 2,
+          style: { textAlign: 'center', width: contentWidth, maxTextWidth: contentWidth },
+        }),
+      ];
+      if (formatHint !== null) {
+        idleChildren.push(haloText(`${key}:hint`, formatHint, {
+          size: 12, lineHeight: 16, weight: 400, color: palette.muted, align: 'center',
+          style: { textAlign: 'center', width: contentWidth, maxTextWidth: contentWidth },
+        }));
+      }
+      bodyChildren.push(ui.column({
+        key: `${key}:idle`, interactive: false, pointerEvents: 'none',
+        style: {
+          display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+          gap: 12, width: 'fill', minHeight: 136,
+        },
+      }, idleChildren));
+    }
+    const successMinHeight = showSuccessThumbnails && files.length > 0 ? undefined : 136;
+    const body = ui.column({
+      key: `${key}:body`, interactive: false, pointerEvents: 'none',
+      style: {
+        display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+        gap: 12, width: 'fill',
+        ...(success ? (successMinHeight !== undefined ? { minHeight: successMinHeight } : {}) : {}),
+      },
+    }, bodyChildren);
+    const clickable = !disabled && typeof props.onClick === 'string' && props.onClick.trim().length > 0;
+    return ui.button({
+      key,
+      style: {
+        position: 'relative', width, borderRadius: 16,
+        display: 'flex', flexDirection: 'column', alignItems: 'stretch', justifyContent: 'center',
+        cursor: disabled ? 'default' : 'pointer',
+        ...(disabled ? { opacity: 0.6 } : {}),
+        ...withShadowStyles(palette, props),
+      },
+      interactive: true, disabled,
+      stateValues: { disabled, selected: false },
+      stateMotions: motionsFor(reducedMotion),
+      ...(clickable ? { onClick: props.onClick } : {}),
+      children: [
+        ...layeredGlow(`${key}:shell`, {
+          variant: 'card', radius: 16, outerRadius: 16, innerRadius: 15,
+          phase, translucent, emphasized, reducedMotion, palette, border,
+          tint: [tintTop, tintBottom], fillClip: true, focusTerms: { focusVisible: 0.35 },
+        }),
+        ui.column({
+          key: `${key}:surface`, interactive: false, pointerEvents: 'none',
+          style: {
+            display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+            gap: 12, width: 'fill',
+            paddingLeft: 26, paddingRight: 26, paddingTop: 34, paddingBottom: 34,
+          },
+        }, [
+          body,
+        ]),
+      ],
+    });
+  }
+}
+
+/**
+ * HaloUploadRow - queued upload row with file tile, name/size, remove action and progress bar.
+ */
+export class CultHaloUploadRow extends AbstractSurfaceComponent {
+  static render(props = {}) {
+    const key = ui.str(props.key, 'cult:halo-upload-row');
+    const palette = CultFoundation.colors(props.colors);
+    const width = Math.max(220, props.width === undefined ? 520 : ui.num(props.width, 520));
+    const file = props.file && typeof props.file === 'object' ? props.file : { name: props.name };
+    const name = String(file.name ?? 'file');
+    const sizeLabel = file.sizeLabel !== undefined ? String(file.sizeLabel)
+      : Number.isFinite(file.size) ? `${Math.max(1, Math.round(file.size / 1024))} KB` : '';
+    const complete = props.complete === true;
+    const progress = Math.max(0, Math.min(100, ui.num(props.progress, 0)));
+    const pct = complete ? 100 : progress;
+    const clickable = typeof props.onRemove === 'string' && props.onRemove.trim().length > 0;
+    const contentWidth = width - 26;
+    const trackWidth = Math.max(40, contentWidth - 12 - 32);
+    const fillWidth = trackWidth * pct / 100;
+    const emerald = '#FF10B981';
+    return ui.panel({
+      key,
+      style: { position: 'relative', width, borderRadius: 12, ...withShadowStyles(palette, props) },
+      interactive: false, pointerEvents: 'none',
+      children: [
+        ui.shape({
+          key: `${key}:bg`, shape: 'rounded', radius: 12,
+          fill: withOpacity(palette.surface, 0.6), stroke: palette.border, strokeWidth: 1,
+          interactive: false, pointerEvents: 'none', style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+        }),
+        ui.column({
+          key: `${key}:content`, interactive: false, pointerEvents: 'none',
+          style: {
+            display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 12,
+            width: 'fill', paddingLeft: 13, paddingRight: 13, paddingTop: 13, paddingBottom: 13,
+          },
+        }, [
+          ui.row({
+            key: `${key}:top`, interactive: false, pointerEvents: 'none',
+            style: {
+              display: 'flex', flexDirection: 'row', alignItems: 'start', gap: 12, width: 'fill',
+            },
+          }, [
+            ui.panel({
+              key: `${key}:tile`, interactive: false, pointerEvents: 'none',
+              style: {
+                position: 'relative', width: 44, height: 44, minWidth: 44, minHeight: 44,
+                borderRadius: 10, display: 'flex', flexDirection: 'column',
+                alignItems: 'center', justifyContent: 'center', flexShrink: 0,
+              },
+              children: [
+                ui.shape({
+                  key: `${key}:tile:bg`, shape: 'rounded', radius: 10, fill: palette.background,
+                  stroke: '#1AFFFFFF', strokeWidth: 1,
+                  interactive: false, pointerEvents: 'none', style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+                }),
+                fileBadge(`${key}:tile:badge`, file, 34),
+              ],
+            }),
+            ui.column({
+              key: `${key}:meta`, interactive: false, pointerEvents: 'none',
+              style: {
+                display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 2,
+                flexGrow: 1, flexShrink: 1, minWidth: 0,
+              },
+            }, [
+              haloText(`${key}:name`, name, {
+                size: 14, lineHeight: 18, weight: 500, color: palette.text, wrap: false, maxLines: 1,
+                style: { whiteSpace: 'nowrap', textOverflow: 'clip' },
+              }),
+              ...(sizeLabel ? [haloText(`${key}:size`, sizeLabel, {
+                size: 12, lineHeight: 16, weight: 400, color: palette.muted, wrap: false, maxLines: 1,
+              })] : []),
+            ]),
+            ui.button({
+              key: `${key}:remove`,
+              style: {
+                position: 'relative', width: 24, height: 24, minWidth: 24, minHeight: 24,
+                borderRadius: 6, display: 'flex', flexDirection: 'row',
+                alignItems: 'center', justifyContent: 'center', flexShrink: 0,
+                cursor: clickable ? 'pointer' : 'default',
+              },
+              interactive: true, disabled: false,
+              stateValues: { disabled: false, selected: false },
+              stateMotions: motionsFor(reducedMotionFor(props.reducedMotion)),
+              ...(clickable ? { onClick: props.onRemove } : {}),
+              children: [
+                ui.shape({
+                  key: `${key}:remove:hover`, shape: 'rounded', radius: 6,
+                  fill: '#00000000', stroke: '#00000000', stateSource: 'parent',
+                  fillReactive: { base: palette.raised, alphaBase: 0, alphaTerms: { hover: 0.6, press: 0.8 } },
+                  interactive: false, pointerEvents: 'none', style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+                }),
+                ui.shape({
+                  key: `${key}:remove:focus`, shape: 'rounded', radius: 6,
+                  fill: '#00000000', stroke: '#FFFFFFFF', strokeWidth: 2, stateSource: 'parent',
+                  strokeReactive: { base: '#FFFFFFFF', alphaBase: 0, alphaTerms: { focusVisible: 0.35 } },
+                  interactive: false, pointerEvents: 'none', style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+                }),
+                svgIcon(`${key}:remove-icon`, 'x', palette.muted, 16),
+              ],
+            }),
+          ]),
+          ui.row({
+            key: `${key}:progress`, interactive: false, pointerEvents: 'none',
+            style: {
+              display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 12, width: 'fill',
+            },
+          }, [
+            ui.panel({
+              key: `${key}:track`, interactive: false, pointerEvents: 'none',
+              style: {
+                position: 'relative', width: trackWidth, height: 6, minHeight: 6, borderRadius: 999,
+              },
+              children: [
+                ui.shape({
+                  key: `${key}:track:bg`, shape: 'rounded', radius: 999, fill: palette.raised,
+                  interactive: false, pointerEvents: 'none', style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+                }),
+                ui.shape({
+                  key: `${key}:track:fill`,
+                  shape: complete ? 'rounded' : 'rounded-gradient',
+                  radius: 999,
+                  ...(complete ? { fill: emerald }
+                    : { startColor: '#FFFF0080', endColor: '#FF0070F3', angle: 0 }),
+                  interactive: false, pointerEvents: 'none',
+                  style: ui.absolute(0, 0, fillWidth, 6),
+                }),
+              ],
+            }),
+            haloText(`${key}:percent`, `${Math.round(pct)}%`, {
+              size: 12, lineHeight: 16, weight: 400, color: palette.muted, align: 'right',
+              style: { textAlign: 'right', width: 32 },
+            }),
+          ]),
+        ]),
+      ],
+    });
+  }
+}
+
+export const cultKit = Object.freeze({
+  Button: CultHaloButton,
+  Card: CultHaloCard,
+  Input: CultHaloInput,
+  Textarea: CultHaloTextarea,
+  Field: CultHaloField,
+  Search: CultHaloSearch,
+  Dropzone: CultHaloDropzone,
+  UploadRow: CultHaloUploadRow,
+  Switch: CultHaloSwitch,
+  Segmented: CultHaloSegmented,
+  ToggleGroup: CultHaloToggleGroup,
+  Badge: CultHaloBadge,
+  Progress: CultHaloProgress,
+  Tabs: CultHaloTabs,
+  Notification: CultHaloNotification,
+  Toast: CultHaloToast,
+});

@@ -10,6 +10,7 @@ import { control } from '../../../control.js';
 import { layout } from '../../../layout.js';
 import { actionGroup } from '../../../action-group.js';
 import { SpectrumFoundation } from './foundation.js';
+import { cellNode } from '../../common/base.js';
 
 /** Same detached selection/admission policy as the action groups. Raw string
  * keys are required here by the existing Spectrum Java keyboard router. */
@@ -52,12 +53,13 @@ export function choiceGrid(key, entries, frame, x, y, render) {
       disabled: entry.blocked, onClick: entry.action ?? undefined };
     const node = render(entry.item, view);
     // Replace legacy absolute placement, not the native activation root or its key.
-    return { ...node, class: SpectrumFoundation.cursor(entry.blocked),
-      style: { width: 'fill', height: 'fill', gridRow: Math.floor(i / columns) * (gapY > 0 ? 2 : 1),
-        gridColumn: (i % columns) * (gapX > 0 ? 2 : 1),
-        ...(cellWidth < 32 ? { clip: true, overflow: 'hidden' } : {}) },
-      props: { ...node.props, interactive: true, disabled: entry.blocked },
-      children: node.children.map(control.decoration) };
+    const placed = cellNode(node, { gridRow: Math.floor(i / columns) * (gapY > 0 ? 2 : 1),
+      gridColumn: (i % columns) * (gapX > 0 ? 2 : 1),
+      ...(cellWidth < 32 ? { clip: true, overflow: 'hidden' } : {}),
+      cursor: SpectrumFoundation.cursor(entry.blocked) });
+    return { ...placed,
+      props: { ...placed.props, interactive: true, disabled: entry.blocked },
+      children: placed.children.map(control.decoration) };
   });
   return ui.modify(ui.panel({ key: `${key}:choices`, style: ui.absolute(x, y, width, height),
     interactive: false, pointerEvents: 'none', children }), layout.grid({

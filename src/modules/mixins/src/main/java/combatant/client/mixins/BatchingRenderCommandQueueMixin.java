@@ -15,7 +15,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import combatant.client.render.ViewObstructionFadeContext;
 import combatant.client.render.engine.depth.SeeInvisiblesVisualDepth;
-import combatant.client.render.engine.msaa.MsaaWorldTarget;
 
 import java.util.Arrays;
 
@@ -23,12 +22,10 @@ import java.util.Arrays;
 public abstract class BatchingRenderCommandQueueMixin {
     @Unique
     private static final int COMBATANT_VIEW_FADE_DITHER_MARK = 0x00010001;
-    @Unique
-    private static final int COMBATANT_VIEW_FADE_A2C_MARK = 0x00010100;
 
     @Unique
-    private static int combatant$markViewObstructionFade(int argb, float alpha, boolean msaaActive) {
-        int rgb = (argb & 0x00FEFEFE) | (msaaActive ? COMBATANT_VIEW_FADE_A2C_MARK : COMBATANT_VIEW_FADE_DITHER_MARK);
+    private static int combatant$markViewObstructionFade(int argb, float alpha) {
+        int rgb = (argb & 0x00FEFEFE) | COMBATANT_VIEW_FADE_DITHER_MARK;
         int alphaByte = Math.round(255.0f * Math.clamp(alpha, 0.0f, 1.0f));
         return rgb | ((alphaByte & 0xFF) << 24);
     }
@@ -42,7 +39,7 @@ public abstract class BatchingRenderCommandQueueMixin {
     @Unique
     private static int combatant$applyFadeToArgb(int color) {
         int baseColor = color == -1 ? 0xFFFFFFFF : ((color & 0x00FFFFFF) | 0xFF000000);
-        return combatant$markViewObstructionFade(baseColor, ViewObstructionFadeContext.alpha(), MsaaWorldTarget.isActive());
+        return combatant$markViewObstructionFade(baseColor, ViewObstructionFadeContext.alpha());
     }
 
     @ModifyVariable(method = "submitModel", at = @At("HEAD"), argsOnly = true, index = 7)

@@ -13,7 +13,6 @@ import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.frontend.FrontendCommandEncoder;
-import combatant.client.mixininterface.IMsaaTexture;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.FrameLifecycle;
 import combatant.client.util.logging.DebugLog;
@@ -176,7 +175,6 @@ public final class RhiResidentTexture implements AutoCloseable {
             if (src.isClosed() || src.getDepthOrLayers() != 1 || !RhiNativeMipmaps.residentFormat(src.getFormat())
                     || (src.usage() & GpuTexture.USAGE_CUBEMAP_COMPATIBLE) != 0
                     || (src.usage() & GpuTexture.USAGE_COPY_SRC) == 0
-                    || (src instanceof IMsaaTexture msaa && msaa.combatant$getSamples() != 1)
                     || !RhiNativeTextureCopy.validRange(srcView.baseMipLevel(), srcView.mipLevels(),
                             src.getMipLevels(), plan.mipLevels()))
                 throw new IllegalArgumentException("Unsupported texture copy source or mip range");

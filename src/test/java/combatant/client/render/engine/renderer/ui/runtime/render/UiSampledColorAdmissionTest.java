@@ -13,7 +13,6 @@ import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import combatant.client.mixininterface.IMsaaTexture;
 import combatant.client.render.engine.renderer.ui.runtime.asset.UiAssetKind;
 import combatant.client.render.engine.renderer.ui.runtime.asset.UiAssetRef;
 import combatant.client.render.engine.rhi.resource.RenderResourceManager;
@@ -46,7 +45,7 @@ final class UiSampledColorAdmissionTest {
     }
 
     @Test
-    void rejectsUnsupportedTextureShapeUsageFormatAndSamples() {
+    void rejectsUnsupportedTextureShapeUsageAndFormat() {
         var texture = new TestTexture();
         var view = new TestView(texture, 0, 1);
         texture.layers = 2;
@@ -60,9 +59,6 @@ final class UiSampledColorAdmissionTest {
         texture.format = GpuFormat.RGBA16_FLOAT;
         assertFalse(UiAssetTextureAccess.acceptsColorView(view));
         texture.format = GpuFormat.RGBA8_UNORM;
-        texture.samples = 4;
-        assertFalse(UiAssetTextureAccess.acceptsColorView(view));
-        texture.samples = 1;
         assertTrue(UiAssetTextureAccess.acceptsColorView(view));
     }
 
@@ -198,8 +194,8 @@ final class UiSampledColorAdmissionTest {
         assertThrows(IllegalArgumentException.class, () -> UiShapeProjection.closed(local, Float.MAX_VALUE, 0, 1));
     }
 
-    private static final class TestTexture implements GpuTexture, IMsaaTexture {
-        int width = 32, layers = 1, usage = SAMPLED, samples = 1;
+    private static final class TestTexture implements GpuTexture {
+        int width = 32, layers = 1, usage = SAMPLED;
         GpuFormat format = GpuFormat.RGBA8_UNORM;
         boolean closed;
         @Override public int getWidth(int mip) { return width == 0 ? 0 : Math.max(1, width >> mip); }
@@ -211,10 +207,6 @@ final class UiSampledColorAdmissionTest {
         @Override public String getLabel() { return "test"; }
         @Override public boolean isClosed() { return closed; }
         @Override public void close() { closed = true; }
-        @Override public void combatant$setSamples(int value) { samples = value; }
-        @Override public int combatant$getSamples() { return samples; }
-        @Override public boolean combatant$isMsaa() { return samples > 1; }
-        @Override public int combatant$getGlId() { return 0; }
     }
 
     private static final class TestView implements GpuTextureView {

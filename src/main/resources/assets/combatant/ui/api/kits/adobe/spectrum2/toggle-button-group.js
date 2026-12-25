@@ -4,12 +4,13 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+import { AbstractActionComponent } from '../../common/abstract.js';
 import { ui } from '../../../ui.js';
 import { SpectrumFoundation } from './foundation.js';
 import { SpectrumToggleButton } from './toggle-button.js';
 import { renderGroup } from './group-presentation.js';
 
-export class SpectrumToggleButtonGroup {
+export class SpectrumToggleButtonGroup extends AbstractActionComponent {
   static render(props={}) {
     const key=ui.str(props.key,'s2:toggle-group'),p=SpectrumFoundation.colors(props.colors);
     const width=Math.max(85,ui.num(props.width,420));

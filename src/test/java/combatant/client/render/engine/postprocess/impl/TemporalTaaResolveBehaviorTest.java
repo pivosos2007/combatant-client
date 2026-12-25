@@ -147,13 +147,60 @@ final class TemporalTaaResolveBehaviorTest {
         assertTrue(legacy < SKY_LINEAR * 0.85f,
                 "legacy Catmull-Rom pulls dark geometry history across the depth boundary");
         float fixed = sampleHistoryDepthAware(colors, depths, u, v,
-                BACKGROUND_DEPTH, TaaHistoryPolicy.BACKGROUND_DEPTH_TOLERANCE);
+                BACKGROUND_DEPTH, TaaHistoryPolicy.BACKGROUND_DEPTH_TOLERANCE, true, BACKGROUND_DEPTH);
         assertEquals(colors[py * SIZE + px], fixed, 0.0f,
                 "depth mismatch in the Catmull-Rom kernel falls back to the matching center texel");
         // A smooth same-surface neighborhood still uses Catmull-Rom reconstruction.
         float smooth = sampleHistoryDepthAware(colors, new float[SIZE * SIZE], 1.4f / SIZE,
-                1.4f / SIZE, 0.0f, 1e-6f);
+                1.4f / SIZE, 0.0f, 1e-6f, true, BACKGROUND_DEPTH);
         assertTrue(Float.isFinite(smooth) && Math.abs(smooth - SKY_LINEAR) < 1.0e-4f);
+    }
+
+    @Test
+    void slopedForegroundSurfaceKeepsCatmullRomReconstruction() throws Exception {
+        float[] colors = new float[SIZE * SIZE];
+        float[] depths = new float[SIZE * SIZE];
+        float[] flatDepths = new float[SIZE * SIZE];
+        for (int y = 0; y < SIZE; y++) {
+            for (int x = 0; x < SIZE; x++) {
+                colors[y * SIZE + x] = 0.15f + 0.06f * x + 0.025f * y;
+                depths[y * SIZE + x] = 0.40f + 0.012f * x + 0.006f * y;
+                flatDepths[y * SIZE + x] = 0.50f;
+            }
+        }
+        float u = 3.4f / SIZE;
+        float v = 3.3f / SIZE;
+        float tolerance = TaaHistoryPolicy.depthTolerance(false, 0.47f, BACKGROUND_DEPTH);
+        assertTrue(3.0f * 0.012f > tolerance, "depth slope exceeds the constant-depth tolerance");
+
+        float expectedSample = sampleCatmullRom(colors, u, v);
+        float nearestCenter = colors[(int) Math.floor(SIZE * v) * SIZE + (int) Math.floor(SIZE * u)];
+        float smooth = sampleHistoryDepthAware(colors, depths, u, v, 0.47f, tolerance,
+                false, BACKGROUND_DEPTH);
+        assertEquals(expectedSample, smooth, 1.0e-6f,
+                "a coherent sloped plane must keep Catmull-Rom history filtering");
+        assertTrue(Math.abs(smooth - nearestCenter) > 0.005f,
+                "Catmull-Rom differs from nearest-texel fallback on a fractional history lookup");
+
+        // The same plane with one background-depth tap is a discontinuity and must fall back.
+        int centerPixelX = (int) Math.floor(SIZE * u);
+        int centerPixelY = (int) Math.floor(SIZE * v);
+        depths[(centerPixelY + 1) * SIZE + (centerPixelX + 1)] = BACKGROUND_DEPTH;
+        float discontinuity = sampleHistoryDepthAware(colors, depths, u, v, 0.47f, tolerance,
+                false, BACKGROUND_DEPTH);
+        assertEquals(colors[centerPixelY * SIZE + centerPixelX],
+                discontinuity, 0.0f, "a foreground kernel crossing clear depth must use nearest history");
+
+        // Also compare flat same-depth history still being accepted.
+        float flat = sampleHistoryDepthAware(colors, flatDepths, u, v, 0.50f, tolerance,
+                false, BACKGROUND_DEPTH);
+        assertEquals(expectedSample, flat, 1.0e-6f);
+        for (String name : new String[]{"taa_resolve.comp", "taa_resolve_hdr.comp"}) {
+            String source = Files.readString(Path.of(
+                    "src/main/resources/assets/combatant/shaders/temporal/" + name));
+            assertTrue(source.contains("historyKernelMatches(base, historySize, expectedDepth, tolerance, background, backgroundDepth)"));
+            assertTrue(source.contains("float predicted = mean + slopeX * dx + slopeY * dy;"));
+        }
     }
 
     @Test
@@ -187,20 +234,67 @@ final class TemporalTaaResolveBehaviorTest {
 
     @Test
     void sharpenClampPreventsNewBlackRingAndFxaaStaysWithinNeighborhood() throws Exception {
-        float sky = 0.8f, dark = 0.02f, strength = 0.4f;
+        float sky = 0.8f, dark = 0.02f;
         float[][] edge = {
                 {dark, dark, sky},
                 {dark, dark, sky},
                 {dark, dark, sky}
         };
-        float[] oldCas = applyCas(edge, strength, false);
-        float[] fixedCas = applyCas(edge, strength, true);
-        assertEquals(0.02f, oldCas[0], 1.0e-6f);
-        assertTrue(oldCas[1] < oldCas[0] - 1.0e-4f,
-                "unclamped CAS undershoots below the darkest neighborhood texel");
-        assertEquals(oldCas[0], fixedCas[1], 1.0e-6f,
-                "local-extent clamp prevents CAS from creating a new darker ring");
+        float[] fixedCas = applyCas(edge, 1.0f);
+        assertEquals(dark, fixedCas[1], 1.0e-6f,
+                "local-extent floor prevents CAS from creating a new darker ring");
         assertTrue(fixedCas[1] >= fixedCas[0] && fixedCas[1] <= fixedCas[2]);
+
+        float[][] brightEdge = {
+                {sky, sky, dark},
+                {sky, sky, dark},
+                {sky, sky, dark}
+        };
+        float[] previous = applyCas(brightEdge, 0.0f);
+        assertEquals(sky, previous[1], 0.0f, "zero intensity must be exactly the resolved color");
+        for (float intensity : new float[]{0.25f, 0.5f, 0.75f, 1.0f}) {
+            float[] next = applyCas(brightEdge, intensity);
+            assertTrue(next[1] > previous[1] + 1.0e-4f,
+                    "sharpening must increase monotonically on the bright side");
+            assertTrue(next[1] <= TaaSharpenPolicy.upperBound(next[0], next[2]) + 1.0e-6f,
+                    "bright overshoot stays bounded to the local range headroom");
+            previous = next;
+        }
+
+        // Midtone high-frequency detail shows a clear, strictly increasing response.
+        float[][] detail = {
+                {0.4f, 0.5f, 0.3f},
+                {0.45f, 0.6f, 0.4f},
+                {0.35f, 0.55f, 0.5f}
+        };
+        float[] values = new float[5];
+        float[] intensities = {0.0f, 0.25f, 0.5f, 0.75f, 1.0f};
+        for (int index = 0; index < values.length; index++) {
+            values[index] = applyCas(detail, intensities[index])[1];
+            assertTrue(values[index] >= 0.6f, "detail sharpening only moves toward the bright side");
+        }
+        assertTrue(values[4] - values[0] > 0.03f, "full strength produces a visible change");
+        for (int index = 1; index < values.length; index++) {
+            assertTrue(values[index] > values[index - 1] + 1.0e-4f,
+                    "intensity 0..1 must be strictly monotonic");
+        }
+
+        // Linear HDR highlights above 1.0 still receive contrast-adaptive sharpening.
+        float[][] hdr = {
+                {4.0f, 4.0f, 4.0f},
+                {4.0f, 4.0f, 0.2f},
+                {4.0f, 4.0f, 4.0f}
+        };
+        float[] hdrZero = applyCas(hdr, 0.0f);
+        float[] hdrFull = applyCas(hdr, 1.0f);
+        assertEquals(4.0f, hdrZero[1], 0.0f);
+        assertTrue(hdrFull[1] > 4.05f, "HDR values above 2.0 must still sharpen");
+        assertTrue(hdrFull[1] <= TaaSharpenPolicy.upperBound(hdrFull[0], hdrFull[2]) + 1.0e-4f);
+
+        assertFalse(TaaSharpenPolicy.active(false, 1.0f));
+        assertFalse(TaaSharpenPolicy.active(true, 0.0f));
+        assertTrue(TaaSharpenPolicy.active(true, 0.25f));
+        assertEquals(4.0f, TaaSharpenPolicy.apply(4.0f, 12.2f, 0.4f, 8.0f, 0.2f, 4.0f, 0.0f), 0.0f);
 
         // FXAA returns a linear/bilinear sample of the resolved image; every sample is
         // bounded by the resolved neighborhood and cannot introduce black below it.
@@ -210,8 +304,28 @@ final class TemporalTaaResolveBehaviorTest {
             String source = Files.readString(Path.of(
                     "src/main/resources/assets/combatant/shaders/temporal/" + name));
             assertTrue(source.contains("vec3 localMin = min(crossMin"));
-            assertTrue(source.contains("return clamp(sharpened, localMin, localMax);"));
+            assertTrue(source.contains("vec3 target = clamp(sharpened, localMin, localMax + headroom);"));
+            assertTrue(source.contains("return mix(e, target, amount);"));
+            assertTrue(source.contains("applyFxaa(pixel, uv, pixelSize)"));
+            assertTrue(source.contains("mode == 2 && u_Taa.presentationPolicy.y > 0.5"));
         }
+    }
+
+    @Test
+    void presentationPolicyUsesConfigFlagsAndNormalizedIntensity() throws Exception {
+        String backend = Files.readString(Path.of(
+                "src/modules/client/src/main/java/combatant/client/render/engine/postprocess/impl/TemporalAntiAliasingBackend.java"));
+        String pass = Files.readString(Path.of(
+                "src/modules/client/src/main/java/combatant/client/render/engine/postprocess/impl/TemporalAntiAliasingPass.java"));
+        assertTrue(pass.contains("config.isTaaFxaaEnabled()"));
+        assertTrue(pass.contains("config.isTaaSharpenEnabled()"));
+        assertTrue(pass.contains("config.getTaaSharpeningIntensity()"));
+        assertTrue(backend.contains("TaaSharpenPolicy.clampIntensity(sharpeningIntensity)"));
+        assertTrue(backend.contains("TaaSharpenPolicy.active(sharpeningEnabled, normalizedIntensity)"));
+        assertTrue(backend.contains(".putVec4(0, \"presentationPolicy\", fxaaEnabled ? 1.0f : 0.0f,"));
+        assertTrue(backend.contains("sharpenActive ? 1.0f : 0.0f,"));
+        assertTrue(backend.contains("normalizedIntensity, 0.0f)"));
+        assertFalse(backend.contains("sharpeningIntensity > 0.0f"));
     }
 
     private static float closestFragmentDepth(float[] depths, int cx, int cy) {
@@ -231,19 +345,51 @@ final class TemporalTaaResolveBehaviorTest {
     }
 
     private static float sampleHistoryDepthAware(float[] colors, float[] depths, float u, float v,
-                                                 float expectedDepth, float tolerance) {
+                                                 float expectedDepth, float tolerance,
+                                                 boolean background, float backgroundDepth) {
         float positionX = SIZE * u;
         float positionY = SIZE * v;
         int baseX = (int) Math.floor(positionX - 0.5f) - 1;
         int baseY = (int) Math.floor(positionY - 0.5f) - 1;
+        int centerX = Math.max(0, Math.min(SIZE - 1, (int) Math.floor(positionX)));
+        int centerY = Math.max(0, Math.min(SIZE - 1, (int) Math.floor(positionY)));
+        float[] footprint = new float[16];
         for (int dy = 0; dy < 4; dy++) {
             for (int dx = 0; dx < 4; dx++) {
                 int x = Math.max(0, Math.min(SIZE - 1, baseX + dx));
                 int y = Math.max(0, Math.min(SIZE - 1, baseY + dy));
-                if (Math.abs(depths[y * SIZE + x] - expectedDepth) > tolerance) {
-                    int centerX = Math.max(0, Math.min(SIZE - 1, (int) Math.floor(positionX)));
-                    int centerY = Math.max(0, Math.min(SIZE - 1, (int) Math.floor(positionY)));
+                float depth = depths[y * SIZE + x];
+                footprint[dy * 4 + dx] = depth;
+                if (background) {
+                    if (Math.abs(depth - expectedDepth) > tolerance) {
+                        return colors[centerY * SIZE + centerX];
+                    }
+                } else if (depth <= backgroundDepth + TaaHistoryPolicy.BACKGROUND_DEPTH_TOLERANCE) {
                     return colors[centerY * SIZE + centerX];
+                }
+            }
+        }
+        if (!background) {
+            float sum = 0f, sumX = 0f, sumY = 0f;
+            for (int dy = 0; dy < 4; dy++) {
+                for (int dx = 0; dx < 4; dx++) {
+                    float depth = footprint[dy * 4 + dx];
+                    float cx = dx - 1.5f;
+                    float cy = dy - 1.5f;
+                    sum += depth;
+                    sumX += cx * depth;
+                    sumY += cy * depth;
+                }
+            }
+            float mean = sum / 16f;
+            float slopeX = sumX / 20f;
+            float slopeY = sumY / 20f;
+            for (int dy = 0; dy < 4; dy++) {
+                for (int dx = 0; dx < 4; dx++) {
+                    float predicted = mean + slopeX * (dx - 1.5f) + slopeY * (dy - 1.5f);
+                    if (Math.abs(footprint[dy * 4 + dx] - predicted) > tolerance) {
+                        return colors[centerY * SIZE + centerX];
+                    }
                 }
             }
         }
@@ -307,28 +453,18 @@ final class TemporalTaaResolveBehaviorTest {
         return colors[y * SIZE + x];
     }
 
-    private static float[] applyCas(float[][] grid, float strength, boolean clampLocal) {
+    private static float[] applyCas(float[][] grid, float intensity) {
         float a = grid[0][0], b = grid[0][1], c = grid[0][2];
         float d = grid[1][0], e = grid[1][1], f = grid[1][2];
         float g = grid[2][0], h = grid[2][1], i = grid[2][2];
-        float crossMin = Math.min(d, Math.min(e, Math.min(f, Math.min(b, h))));
-        float crossMax = Math.max(d, Math.max(e, Math.max(f, Math.max(b, h))));
+        float crossMin = Math.min(e, Math.min(b, Math.min(d, Math.min(f, h))));
+        float crossMax = Math.max(e, Math.max(b, Math.max(d, Math.max(f, h))));
         float localMin = Math.min(crossMin, Math.min(a, Math.min(c, Math.min(g, i))));
         float localMax = Math.max(crossMax, Math.max(a, Math.max(c, Math.max(g, i))));
         float minColor = crossMin + localMin;
         float maxColor = crossMax + localMax;
-        float safeMax = Math.max(maxColor, 1.0e-4f);
-        float w = clamp(Math.min(minColor, 2.0f - maxColor) / safeMax);
-        w = 1.0f - (1.0f - w) * (1.0f - w);
-        w *= -1.0f / (8.0f + (5.0f - 8.0f) * Math.max(0.0f, Math.min(1.0f, strength)));
-        float weightSum = 1.0f + 4.0f * w;
-        float sharpened = ((b + d + f + h) * w + e) / Math.max(weightSum, 0.2f);
-        float result = clampLocal ? Math.max(localMin, Math.min(localMax, sharpened))
-                : Math.max(sharpened, 0.0f);
+        float result = TaaSharpenPolicy.apply(e, b + d + f + h, minColor, maxColor,
+                localMin, localMax, intensity);
         return new float[]{localMin, result, localMax};
-    }
-
-    private static float clamp(float v) {
-        return Math.max(0.0f, Math.min(1.0f, v));
     }
 }

@@ -32,7 +32,6 @@ public abstract class SpriteIconButtonMixin {
             cancellable = true
     )
     private void combatant$drawIcon(GuiGraphicsExtractor ctx, CallbackInfo ci) {
-        if (displayState == SpriteIconButton.DisplayState.TEXT_ONLY) return;
         BetterButtons buttons = BetterButtons.get();
         if (buttons == null || !buttons.useUiButtons()) return;
         Minecraft mc = Minecraft.getInstance();
@@ -44,9 +43,8 @@ public abstract class SpriteIconButtonMixin {
         int mouseY = ctx.mouseY();
         boolean hovered = widget.isMouseOver(mouseX, mouseY);
         float hover = BetterButtons.updateHover(widget, hovered, mouseX, mouseY);
-        boolean iconOnly = displayState == SpriteIconButton.DisplayState.ICON_ONLY;
 
-        BetterButtons.enqueueTextIconButton(self, iconOnly, hover, widget.isActive(), widget.isFocused());
+        BetterButtons.enqueueTextIconButton(self, displayState, hover, widget.isActive(), widget.isFocused());
         ci.cancel();
     }
 }

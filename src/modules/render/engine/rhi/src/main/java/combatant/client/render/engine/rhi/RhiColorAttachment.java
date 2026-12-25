@@ -15,7 +15,7 @@ import java.util.OptionalInt;
 /**
  * One logical color slot in an ordinary graphics render pass. An absent view preserves a slot
  * position without selecting an attachment. The descriptor borrows the view and neither performs
- * a clear nor validates its lifetime, format, dimensions, or sample count.
+ * a clear nor validates its lifetime, format, dimensions or usage.
  *
  * @param view borrowed color view, or null for an unused slot
  * @param clearColor packed ARGB clear value; an empty or null optional requests load for a used slot

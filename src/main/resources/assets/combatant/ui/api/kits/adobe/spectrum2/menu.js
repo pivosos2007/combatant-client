@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+import { AbstractOverlayComponent } from '../../common/abstract.js';
 
 /* Spectrum 2-inspired implementation; not Adobe source code. */
 import { ui } from '../../../ui.js';
@@ -27,7 +28,7 @@ function plan(props) {
   return { width, rows, height: 16 + rows.reduce((sum, row) => sum + rowHeight(row.kind), 0) };
 }
 
-export class SpectrumMenu {
+export class SpectrumMenu extends AbstractOverlayComponent {
   static height(props = {}) { return plan(props).height; }
 
   /** Detached rectangular-anchor policy, not a request to open a portal. */

@@ -157,6 +157,13 @@ public final class PlayerModels {
                     selected = selection.get();
                 }
             }
+            if (self && !selected.equals("none") && !entries.isEmpty()) {
+                String currentSelection = selected;
+                if (entries.stream().noneMatch(entry -> entry.id().equals(currentSelection))) {
+                    selection.set(entries.getFirst().id());
+                    selected = selection.get();
+                }
+            }
             if (selected.equals("none") || entries.isEmpty()) {
                 if (self) {
                     ready = null;

@@ -26,7 +26,7 @@ export const flatQuad = (key, x, y, w, h, fill, extra = {}) => ui.shape({
 export function navigationButton({ key, style, entry, children, expanded = false, reducedMotion = false }) {
   const stateValues = Object.freeze(expanded ? { selected: entry.selected, expanded: entry.open, disabled: entry.blocked }
     : { selected: entry.selected, disabled: entry.blocked });
-  const node = ui.modify(ui.button({ key, style, class: SpectrumFoundation.cursor(entry.blocked),
+  const node = ui.modify(ui.button({ key, style: { ...style, cursor: SpectrumFoundation.cursor(entry.blocked) },
     interactive: true, disabled: entry.blocked, stateValues,
     ...(entry.action === null ? {} : { onClick: entry.action }),
     children: children.map(control.decoration) }), (expanded ? headerMotion : tabMotion)(reducedMotion));

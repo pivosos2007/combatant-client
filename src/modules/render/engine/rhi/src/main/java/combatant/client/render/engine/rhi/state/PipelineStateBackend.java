@@ -13,7 +13,7 @@ import com.mojang.blaze3d.pipeline.RenderPipeline;
  * RHI-owned out-of-band render state applied around Mojang RenderPipeline binds.
  *
  * <p>Keep backend-native state here instead of leaking GL calls from mixins or renderer code.
- * Current GL implementation owns GL_LINE_SMOOTH, line width, MSAA alpha-to-coverage and shape
+ * Current GL implementation owns GL_LINE_SMOOTH, line width, sample alpha-to-coverage and shape
  * clip state restoration.</p>
  */
 public interface PipelineStateBackend {

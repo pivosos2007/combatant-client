@@ -48,7 +48,7 @@ final class UiMultiscaleFilter {
      * @param pass synchronous GPU lowering for the input format
      */
     static void render(GpuTextureView input, GpuTextureView output, float radius, boolean vertical, Pass pass) {
-        if (!UiNativeClip.singleSample(input) || !RhiColorReplay.compatible(input, output)
+        if (!UiSceneResources.isLive(input) || !RhiColorReplay.compatible(input, output)
                 || !RhiColorReplay.canSample(output, input) || input.baseMipLevel() != 0 || output.baseMipLevel() != 0)
             throw new IllegalArgumentException("Multiscale filter requires distinct compatible base-mip surfaces");
         GpuFormat format = input.texture().getFormat();
@@ -79,7 +79,7 @@ final class UiMultiscaleFilter {
     /** The filtered slot is distinct from the final reduction of the same size. */
     static TransientTargetDescriptor descriptor(int width, int height, GpuFormat format, boolean filtered) {
         return new TransientTargetDescriptor("ui-filter-" + format + "-" + width + "x" + height + (filtered ? "-filtered" : "-reduced"),
-                width, height, false, format, 1, TransientTargetDescriptor.Lifetime.FRAME, "UiMultiscaleFilter");
+                width, height, false, format, TransientTargetDescriptor.Lifetime.FRAME, "UiMultiscaleFilter");
     }
 
     private static GpuTextureView scratch(GpuTextureView input, GpuTextureView output, GpuTextureView current,
@@ -91,7 +91,7 @@ final class UiMultiscaleFilter {
         if (target == null) throw new IllegalStateException("Multiscale filter scratch unavailable");
         var view = target.getColorTextureView();
         UiSurfaceCompositor.requireIndependentSample(view);
-        if (!UiNativeClip.singleSample(view) || view.baseMipLevel() != 0 || view.texture().getFormat() != format
+        if (!UiSceneResources.isLive(view) || view.baseMipLevel() != 0 || view.texture().getFormat() != format
                 || view.getWidth(0) != width || view.getHeight(0) != height
                 || !RhiColorReplay.canSample(view, input) || !RhiColorReplay.canSample(view, output)
                 || !RhiColorReplay.canSample(view, current))

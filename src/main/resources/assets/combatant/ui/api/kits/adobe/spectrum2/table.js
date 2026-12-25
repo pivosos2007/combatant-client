@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+import { AbstractCollectionComponent } from '../../common/abstract.js';
 import { ui } from '../../../ui.js';
 import { control } from '../../../control.js';
 import { tableView } from '../../../table-view.js';
@@ -31,7 +32,7 @@ function checkMark(key, state, p, height, disabled) {
       interactive:false,style:ui.absolute(15,y+1,16,16)})]:state==='mixed'?[flatQuad(key+':mixed',18,y+8,10,2,p.text)]:[])];
 }
 
-export class SpectrumTable {
+export class SpectrumTable extends AbstractCollectionComponent {
   static rowHeight(density='regular',size='M') {
     const scale=size==='S'?-4:size==='L'?6:0;
     return (density==='compact'?36:density==='spacious'?56:44)+scale;
