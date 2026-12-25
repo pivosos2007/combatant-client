@@ -16,6 +16,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.projectile.FireworkRocketEntity;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import combatant.client.features.module.Modules;
 import combatant.client.mixininterface.IAttachedFireworkRocket;
@@ -85,7 +86,7 @@ public final class FireworkUseController {
         MultiPlayerGameMode manager = mc.gameMode;
         if (player == null || manager == null || mc.level == null) return false;
         if (player.inventoryMenu == null) return false;
-        if (player.isUsingItem()) return false;
+        if (!PacketWindow.INSTANCE.canStartHandUse(player.isUsingItem(), manager.isDestroying())) return false;
         AttributeSwap attributeSwap = Modules.get(AttributeSwap.class);
         if (attributeSwap != null && attributeSwap.isElytraCycleActive()) return false;
         InventorySwap inventory = InventorySwap.INSTANCE;
@@ -97,25 +98,19 @@ public final class FireworkUseController {
             return false;
         }
 
-        boolean offhandReady = player.getOffhandItem().is(Items.FIREWORK_ROCKET);
+        boolean offhandReady = usableRocket(player, player.getOffhandItem());
         int effectiveSlot = inventory.effectiveSelectedSlot();
-        boolean mainHandReady = player.getInventory().getItem(effectiveSlot).is(Items.FIREWORK_ROCKET);
+        boolean mainHandReady = usableRocket(player, player.getInventory().getItem(effectiveSlot));
         if (syncCombat && !offhandReady && !mainHandReady && isKillAuraAttackWindowBusy()) return false;
 
         boolean used;
-        if (offhandReady) {
-            used = useHeldRocket(player, yaw, pitch, InteractionHand.OFF_HAND);
-        } else if (mainHandReady) {
-            int heldClientSlot = inventory.clientSelectedSlot();
-            int deferredOrigin = inventory.deferredSelectOriginSlot(effectiveSlot);
-            used = useHeldRocket(player, yaw, pitch, InteractionHand.MAIN_HAND);
-            if (used && restore) {
-                int previousSlot = heldClientSlot != effectiveSlot ? heldClientSlot : deferredOrigin;
-                if (previousSlot >= 0 && previousSlot != effectiveSlot
-                        && inventory.clientSelectedSlot() == effectiveSlot) {
-                    inventory.restoreHotbar(previousSlot);
-                }
-            }
+        if (offhandReady || mainHandReady) {
+            InteractionHand hand = offhandReady ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
+            boolean[] accepted = {false};
+            // The one-shot owns the deferred origin even if the use is rejected or the server corrects the slot.
+            used = inventory.withOneShotHotbar(null, effectiveSlot, InventoryActionKind.USE_ITEM,
+                    silent, !offhandReady && restore,
+                    () -> accepted[0] = useWithTemporaryRotation(player, yaw, pitch, hand)) && accepted[0];
         } else {
             used = useMainHandRocket(player, yaw, pitch, allowInventory, restore, silent);
         }
@@ -130,12 +125,6 @@ public final class FireworkUseController {
         return used;
     }
 
-    private boolean useHeldRocket(LocalPlayer player, float yaw, float pitch, InteractionHand hand) {
-        boolean[] accepted = {false};
-        return InventorySwap.INSTANCE.withHeldItem(hand,
-                () -> accepted[0] = useWithTemporaryRotation(player, yaw, pitch, hand)) && accepted[0];
-    }
-
     public boolean canPassCooldown(int cooldownTicks) {
         int safeTicks = Math.max(0, cooldownTicks);
         LocalPlayer player = mc.player;
@@ -144,10 +133,19 @@ public final class FireworkUseController {
             if (player.tickCount < lastUseTick) {
                 resetForSession(player);
             } else {
-                return player.tickCount - lastUseTick >= safeTicks;
+                return launchCooldownElapsed(player.tickCount, lastUseTick, safeTicks);
             }
         }
         return System.currentTimeMillis() - lastUseMs >= safeTicks * MILLIS_PER_TICK;
+    }
+
+    /** Even urgent reboosts with zero configured delay must not launch twice in one player tick. */
+    static boolean launchCooldownElapsed(int tick, int previousTick, int cooldownTicks) {
+        return (long) tick - previousTick >= Math.max(1, cooldownTicks);
+    }
+
+    private static boolean usableRocket(LocalPlayer player, ItemStack stack) {
+        return stack.is(Items.FIREWORK_ROCKET) && !player.getCooldowns().isOnCooldown(stack);
     }
 
     public boolean isCooling(int cooldownTicks) {
@@ -164,7 +162,7 @@ public final class FireworkUseController {
         boolean[] accepted = {false};
 
         InventorySwapRequest request = InventorySwapRequest
-                .builder(stack -> stack.is(Items.FIREWORK_ROCKET), () -> {
+                .builder(stack -> usableRocket(player, stack), () -> {
                     accepted[0] = useWithTemporaryRotation(player, yaw, pitch, InteractionHand.MAIN_HAND);
                 })
                 .scope(scope)

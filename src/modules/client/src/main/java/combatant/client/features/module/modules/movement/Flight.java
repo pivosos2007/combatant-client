@@ -138,6 +138,12 @@ public class Flight extends Module {
     }
 
     @EventHandler
+    private void onWorldChange(WorldChangeEvent event) {
+        resetModeState();
+        lastYaw = 0.0f;
+    }
+
+    @EventHandler
     private void onGameTick(GameTickEvent event) {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.player == null) return;

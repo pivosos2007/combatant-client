@@ -10,9 +10,19 @@ package combatant.client.util.player.inventory;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class FireworkUseControllerTest {
+
+    @Test
+    void zeroCooldownStillRequiresADistinctLaunchTick() {
+        assertFalse(FireworkUseController.launchCooldownElapsed(12, 12, 0));
+        assertFalse(FireworkUseController.launchCooldownElapsed(12, 12, -1));
+        assertTrue(FireworkUseController.launchCooldownElapsed(13, 12, 0));
+        assertFalse(FireworkUseController.launchCooldownElapsed(15, 12, 4));
+        assertTrue(FireworkUseController.launchCooldownElapsed(16, 12, 4));
+    }
 
     @Test
     void awaitingSpawnTicksScalesWithLatencyAndStaysBounded() {

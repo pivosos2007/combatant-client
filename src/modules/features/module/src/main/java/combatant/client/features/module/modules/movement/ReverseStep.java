@@ -27,13 +27,13 @@ import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.GameTickEvent;
+import combatant.client.events.impl.PacketEvent;
 import combatant.client.events.impl.PlayerJumpEvent;
+import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.Set;
 
 @ModuleInfo(
@@ -80,7 +80,6 @@ public final class ReverseStep extends Module {
     };
     private static final double VULCAN_297_GROUND_SEARCH_DISTANCE = 50.0;
     private static final double VULCAN_297_MIN_FALLING_MOTION = -0.01;
-    private static final double VULCAN_297_EXTERNAL_UPWARD_MOTION = 0.02;
     private static final double VULCAN_297_SHORT_DROP_DISTANCE = 1.25;
     private static final double VULCAN_297_SHORT_DROP_MOTION = -0.49;
     private static final double VULCAN_297_FLIGHT_F_DECAY = 0.04;
@@ -126,12 +125,8 @@ public final class ReverseStep extends Module {
             new NumberValue<Float>("reverseStepVulcan297StepCMargin", 0.004f, 0.0f, 0.05f).visibleWhen(() -> mode.get() == Mode.VULCAN_297);
     @SettingId("vulcan297_stepc_exempts") private final BooleanGroupValue vulcan297StepCExempts =
             new BooleanGroupValue("reverseStepVulcan297StepCExempts", vulcan297StepCExemptDefaults()).visibleWhen(() -> mode.get() == Mode.VULCAN_297);
-    private boolean initiatedJump;
+    private final DropState drop = new DropState();
     private int vulcan297FallTicks;
-    private boolean vulcan297Jumped;
-    private boolean vulcan297GroundSeen;
-    private boolean vulcan297ExternalAirState;
-    private int vulcan297AirTicks;
     private double vulcan297FlightFRisk;
 
     private static List<BooleanGroupValue.Member> vulcan297StepCExemptDefaults() {
@@ -140,26 +135,52 @@ public final class ReverseStep extends Module {
 
     @Override
     public void onDisable() {
-        initiatedJump = false;
-        vulcan297FallTicks = 0;
-        vulcan297Jumped = false;
-        vulcan297GroundSeen = false;
-        vulcan297ExternalAirState = false;
-        vulcan297AirTicks = 0;
+        interruptDrop();
         vulcan297FlightFRisk = 0.0;
     }
 
     @EventHandler
+    private void onWorldChange(WorldChangeEvent event) {
+        interruptDrop();
+        vulcan297FlightFRisk = 0.0;
+    }
+
+    @EventHandler
+    private void onPacketReceivePost(PacketEvent.ReceivePost event) {
+        if (mc.player != null && StepMotion.interrupted(event.getPacket(), mc.player.getId())) {
+            interruptDrop();
+        }
+    }
+
+    @EventHandler
     private void onPlayerJump(PlayerJumpEvent event) {
-        if (!isEnabled()) {
-            return;
+        if (isEnabled() && !event.isCancelled()) interruptDrop();
+    }
+
+    private void interruptDrop() {
+        drop.interrupt();
+        vulcan297FallTicks = 0;
+    }
+
+    /** Only a walk off observed ground qualifies. A jump or external impulse owns the entire flight. */
+    static final class DropState {
+        private boolean armed;
+        private boolean interrupted;
+
+        void interrupt() {
+            armed = false;
+            interrupted = true;
         }
 
-        if (mode.get() == Mode.VULCAN_297) {
-            vulcan297Jumped = true;
-            vulcan297FallTicks = 0;
-        } else {
-            initiatedJump = true;
+        boolean falling(boolean grounded, double verticalSpeed, boolean externalMotion) {
+            // At tick start the ground flag can still describe the collision before a teleport.
+            if (interrupted || externalMotion || verticalSpeed > 0.0) {
+                interrupted = false;
+                armed = false;
+            } else if (grounded) {
+                armed = true;
+            }
+            return armed && !grounded && verticalSpeed < 0.0;
         }
     }
 
@@ -169,44 +190,13 @@ public final class ReverseStep extends Module {
 
         LocalPlayer player = mc.player;
         decayVulcan297Risk();
-        if (player.onGround()) {
-            initiatedJump = false;
+        if (!drop.falling(player.onGround(), player.getDeltaMovement().y, player.hurtTime > 0)) {
             vulcan297FallTicks = 0;
-            vulcan297Jumped = false;
-            vulcan297GroundSeen = mode.get() == Mode.VULCAN_297;
-            vulcan297ExternalAirState = false;
-            vulcan297AirTicks = 0;
             return;
         }
 
-        if (mode.get() == Mode.VULCAN_297) {
-            if (vulcan297AirTicks == 0) {
-                vulcan297ExternalAirState = !vulcan297GroundSeen
-                        || vulcan297Jumped
-                        || player.hurtTime > 0
-                        || player.getDeltaMovement().y > VULCAN_297_EXTERNAL_UPWARD_MOTION;
-            } else if (player.hurtTime > 0 || player.getDeltaMovement().y > VULCAN_297_EXTERNAL_UPWARD_MOTION) {
-                vulcan297ExternalAirState = true;
-            }
-
-            vulcan297AirTicks++;
-
-            if (vulcan297ExternalAirState) {
-                vulcan297FallTicks = 0;
-                return;
-            }
-        } else {
-            vulcan297GroundSeen = false;
-            vulcan297ExternalAirState = false;
-            vulcan297AirTicks = 0;
-
-            if (player.getDeltaMovement().y > 0.08) {
-                initiatedJump = true;
-            }
-
-            if (initiatedJump) {
-                return;
-            }
+        if (mode.get() != Mode.VULCAN_297) {
+            vulcan297FallTicks = 0;
             if (isFallingTooFar(player) || unwantedBlocksBelow(player)) {
                 return;
             }
@@ -220,9 +210,7 @@ public final class ReverseStep extends Module {
             }
             case ACCELERATOR -> {
                 Vec3 velocity = player.getDeltaMovement();
-                if (velocity.y < 0.0) {
-                    player.setDeltaMovement(velocity.x, velocity.y * acceleratorFactor.get(), velocity.z);
-                }
+                player.setDeltaMovement(velocity.x, velocity.y * acceleratorFactor.get(), velocity.z);
             }
             case VULCAN_297 -> handleVulcan297(player);
         }

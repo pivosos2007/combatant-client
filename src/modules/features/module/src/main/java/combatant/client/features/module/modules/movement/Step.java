@@ -17,6 +17,7 @@ import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.stats.Stats;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
@@ -28,17 +29,16 @@ import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.GameTickEvent;
 import combatant.client.events.impl.MovementInputEvent;
+import combatant.client.events.impl.PacketEvent;
 import combatant.client.events.impl.PlayerStepEvent;
 import combatant.client.events.impl.PlayerStepSuccessEvent;
+import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.util.player.MovementUtil;
 import combatant.client.util.time.TimerController;
-
-import java.util.LinkedHashMap;
-import java.util.Map;
 
 @ModuleInfo(
         id = "step",
@@ -114,7 +114,7 @@ public final class Step extends Module {
     private int ticksWait;
     private int vulcanStepCounter;
     private int vulcanSequenceTicks;
-    private boolean vulcanStepping;
+    private Mode sequenceMode;
     private boolean vulcanEvenStep;
     private boolean vulcan297Aggressive;
     private double vulcan297FlightFRisk;
@@ -126,11 +126,29 @@ public final class Step extends Module {
 
     @Override
     public void onDisable() {
+        resetState();
+    }
+
+    @EventHandler
+    private void onWorldChange(WorldChangeEvent event) {
+        resetState();
+    }
+
+    private void resetState() {
         ticksWait = 0;
+        vulcanStepCounter = 0;
         resetVulcan();
         vulcan297FlightFRisk = 0.0;
         vulcan297JumpARisk = 0.0;
         TimerController.clear(this);
+    }
+
+    @EventHandler
+    private void onPacketReceivePost(PacketEvent.ReceivePost event) {
+        if (mc.player != null && StepMotion.interrupted(event.getPacket(), mc.player.getId())) {
+            resetVulcan();
+            TimerController.clear(this);
+        }
     }
 
     @EventHandler
@@ -142,10 +160,23 @@ public final class Step extends Module {
         }
         decayVulcan297Risk();
 
-        if (effMode() == Mode.VULCAN_286) {
-            tickVulcan286();
-        } else if (effMode() == Mode.VULCAN_297) {
-            tickVulcan297();
+        if (sequenceMode == null) return;
+        LocalPlayer player = mc.player;
+        if (sequenceMode != effMode() || player == null || mc.level == null
+                || !stepInProgress(vulcanSequenceTicks, player.onGround(), player.getDeltaMovement().y)
+                || player.isPassenger() || player.isFallFlying() || player.getAbilities().flying
+                || player.isInWater() || player.isInLava() || player.onClimbable()) {
+            resetVulcan();
+            return;
+        }
+
+        vulcanSequenceTicks++;
+        if (sequenceMode == Mode.VULCAN_286) {
+            tickVulcan286Sequence(player);
+        } else if (vulcan297Aggressive) {
+            tickVulcan297Aggressive(player);
+        } else {
+            tickVulcan297Standard(player);
         }
     }
 
@@ -162,7 +193,7 @@ public final class Step extends Module {
             return;
         }
 
-        if ((effMode() != Mode.VULCAN_286 && effMode() != Mode.VULCAN_297) || vulcanStepping) return;
+        if ((effMode() != Mode.VULCAN_286 && effMode() != Mode.VULCAN_297) || sequenceMode != null) return;
         if (effMode() == Mode.VULCAN_297 && manualJump) return;
         if (effMode() == Mode.VULCAN_297 && isVulcan297PredictionRiskHigh()) return;
         if (!canStep(player, 1.0)) return;
@@ -176,7 +207,7 @@ public final class Step extends Module {
         vulcan297Aggressive = effMode() == Mode.VULCAN_297 && isVulcan297FlightExempt(player);
         vulcanEvenStep = vulcanStepCounter % 2 == 0;
         vulcanSequenceTicks = 0;
-        vulcanStepping = true;
+        sequenceMode = effMode();
     }
 
     @EventHandler
@@ -188,7 +219,7 @@ public final class Step extends Module {
         if (player.isInWater() || player.isInLava() || player.isPassenger() || player.isFallFlying() || player.onClimbable()) return;
         if (!sneak.get() && player.isShiftKeyDown()) return;
 
-        event.setHeight(effHeight());
+        event.setHeight(Math.max(event.getHeight(), effHeight()));
     }
 
     @EventHandler
@@ -198,7 +229,7 @@ public final class Step extends Module {
 
         LocalPlayer player = mc.player;
         double stepHeight = event.getAdjustedVec().y;
-        if (stepHeight <= 0.5) return;
+        if (!needsAssistance(stepHeight, player.getAttributeValue(Attributes.STEP_HEIGHT), effHeight())) return;
 
         if (effPacketMode() != PacketMode.NONE) {
             double[] offsets = getOffsets(stepHeight);
@@ -209,19 +240,16 @@ public final class Step extends Module {
                         ? event.getBeforePos() : player.position();
                 Vec3 after = event.getAfterPos() != null && event.getAfterPos() != Vec3.ZERO
                         ? event.getAfterPos() : player.position();
-                double stepX = before.x;
-                double stepZ = before.z;
-                double baseY = before.y;
-                double maxY = after.y;
-
+                double stepHeightActual = after.y - before.y;
                 for (double offset : offsets) {
                     if (offset <= 0.0) continue;
 
-                    double y = baseY + offset;
+                    double rise = offset;
                     if (trim.get()) {
-                        y = Math.min(y, maxY);
+                        rise = Math.min(rise, stepHeightActual);
                     }
-                    Packet<?> packet = movePacket(player, stepX, y, stepZ);
+                    Vec3 point = StepMotion.arcPoint(before, after, rise, stepHeightActual);
+                    Packet<?> packet = movePacket(player, point.x, point.y, point.z);
                     if (packet != null) {
                         mc.getConnection().send(packet);
                     }
@@ -234,6 +262,11 @@ public final class Step extends Module {
         }
 
         ticksWait = waitTicks.get();
+    }
+
+    static boolean needsAssistance(double rise, double vanillaHeight, double configuredHeight) {
+        // EntityMixin also reports ordinary steps above half a block, including server-granted step height.
+        return rise > vanillaHeight + 1.0E-6 && rise <= configuredHeight + 1.0E-6;
     }
 
     private double[] getOffsets(double stepHeight) {
@@ -270,16 +303,12 @@ public final class Step extends Module {
         }
     }
 
-    private void tickVulcan286() {
-        if (!vulcanStepping || mc.player == null) return;
-
-        vulcanSequenceTicks++;
-        LocalPlayer player = mc.player;
-        tickVulcan286Sequence(player);
+    static boolean stepInProgress(int elapsedTicks, boolean grounded, double verticalSpeed) {
+        // Requesting jump input does not guarantee a launch. A cancelled jump can become a ledge fall.
+        return !grounded && (elapsedTicks > 0 || verticalSpeed > 0.0);
     }
 
     private void tickVulcan286Sequence(LocalPlayer player) {
-
         if (vulcanSequenceTicks == 2) {
             if (vulcanEvenStep) {
                 Vec3 velocity = player.getDeltaMovement();
@@ -303,20 +332,6 @@ public final class Step extends Module {
             player.setDeltaMovement(velocity.x, -0.17, velocity.z);
             resetVulcan();
         }
-    }
-
-    private void tickVulcan297() {
-        if (!vulcanStepping || mc.player == null) return;
-
-        vulcanSequenceTicks++;
-        LocalPlayer player = mc.player;
-
-        if (vulcan297Aggressive) {
-            tickVulcan297Aggressive(player);
-            return;
-        }
-
-        tickVulcan297Standard(player);
     }
 
     private void tickVulcan297Standard(LocalPlayer player) {
@@ -389,6 +404,7 @@ public final class Step extends Module {
     private boolean canStep(LocalPlayer player, double stepHeight) {
         if (player == null || mc.level == null) return false;
         if (!player.onGround() || player.isShiftKeyDown() || player.isSpectator()) return false;
+        if (player.getAbilities().flying || player.getDeltaMovement().y > 0.0) return false;
         if (player.isInWater() || player.isInLava() || player.onClimbable() || player.isPassenger()) return false;
         if (!MovementUtil.isMoving()) return false;
 
@@ -516,11 +532,12 @@ public final class Step extends Module {
         if (player.input == null) return velocity;
         Vec2 input = player.input.getMoveVector();
         Vec3 movementInput = new Vec3(input.x, 0.0, input.y);
-        return MovementUtil.withStrafe(velocity, movementInput, player.getYRot(), speed, 1.0);
+        return MovementUtil.withStrafe(velocity, movementInput,
+                MovementUtil.getMovementControlYaw(player, player.getYRot()), speed, 1.0);
     }
 
     private void resetVulcan() {
-        vulcanStepping = false;
+        sequenceMode = null;
         vulcanSequenceTicks = 0;
         vulcanEvenStep = false;
         vulcan297Aggressive = false;

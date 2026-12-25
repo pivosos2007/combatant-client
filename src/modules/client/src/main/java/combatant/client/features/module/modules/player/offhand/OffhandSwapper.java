@@ -75,6 +75,7 @@ public final class OffhandSwapper {
     public boolean request(int slot, boolean urgent) {
         LocalPlayer player = mc.player;
         if (state.pending() || slot < 0 || slot >= 36 || player == null || mc.level == null) return false;
+        if (mc.isPaused() || !player.isAlive() || player.isDeadOrDying()) return false;
         if (!urgent && !PacketWindow.INSTANCE.stationaryForClick()) return false;
         ItemStack wanted = player.getInventory().getItem(slot);
         if (wanted.isEmpty() || !lease.acquire(LEASE_TICKS)) return false;
@@ -142,9 +143,14 @@ public final class OffhandSwapper {
     private boolean stillWanted(int token, ItemStack source, boolean urgent) {
         LocalPlayer player = mc.player;
         if (player == null || !state.owns(token, player, mc.level, player.getUUID())) return false;
-        return enabled.getAsBoolean()
-                && ItemStack.isSameItemSameComponents(source, expected)
-                && urgent == threats.shouldHoldTotem(player);
+        return swapStillWanted(enabled.getAsBoolean(), ItemStack.isSameItemSameComponents(source, expected),
+                items.isItemUsable(player, source), urgent, threats.shouldHoldTotem(player));
+    }
+
+    /** Revalidates a queued swap at execution: the source must still match, remain usable and keep its urgency. */
+    static boolean swapStillWanted(boolean enabled, boolean sourceMatches, boolean usable,
+                                   boolean urgent, boolean danger) {
+        return enabled && sourceMatches && usable && urgent == danger;
     }
 
     private void onClickSent(int token) {

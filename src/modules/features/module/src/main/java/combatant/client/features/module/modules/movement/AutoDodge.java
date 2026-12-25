@@ -59,6 +59,9 @@ import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.player.Scaffold;
 import combatant.client.mixins.accessors.PersistentProjectileEntityAccessor;
+import combatant.client.util.aiming.RotationManager;
+import combatant.client.util.aiming.RotationUtil;
+import combatant.client.util.aiming.data.Rotation;
 import combatant.client.util.player.simulation.PlayerSimulationCache;
 import combatant.client.util.projectile.SimulatedArrow;
 
@@ -173,7 +176,7 @@ public final class AutoDodge extends Module {
         applyInput(event, plan.input());
 
         if (plan.yawChange() != null) {
-            player.setYRot(plan.yawChange());
+            applyDodgeYaw(player, plan.yawChange());
         }
 
         if (plan.shouldJump() && allowJump.get() && player.onGround()) {
@@ -181,6 +184,7 @@ public final class AutoDodge extends Module {
         }
 
         boolean edgeRecovered = applyEdgeSafeWalk(player, event);
+        MovementInputRules.clearSprintWhenSneaking(event);
 
         if (!edgeRecovered && allowTimer.get() && plan.useTimer()) {
             Timer.setExternalTickTimer(timerSpeed.get());
@@ -718,12 +722,48 @@ public final class AutoDodge extends Module {
     }
 
     private void applyInput(MovementInputEvent event, InputPlan input) {
-        event.setForward(input.forward());
-        event.setBackward(input.backward());
-        event.setLeft(input.left());
-        event.setRight(input.right());
-        if (input.forward()) {
+        applyDodgeInput(event, input.forward(), input.backward(), input.left(), input.right());
+    }
+
+    static void applyDodgeInput(MovementInputEvent event, boolean forward, boolean backward,
+                                boolean left, boolean right) {
+        if (event == null) return;
+        event.setForward(forward);
+        event.setBackward(backward);
+        event.setLeft(left);
+        event.setRight(right);
+        if (event.isSneak()) {
+            event.setSprint(false);
+        } else if (forward) {
             event.setSprint(true);
+        }
+    }
+
+    static float[] normalizeDodgeRotation(float baseYaw, float basePitch, float targetYaw,
+                                          float targetPitch, double gcd) {
+        return MovementInputRules.normalizeCameraRotation(
+                baseYaw, basePitch, targetYaw, targetPitch, gcd);
+    }
+
+    private static void applyDodgeYaw(LocalPlayer player, float yawChange) {
+        Rotation server = RotationManager.INSTANCE.getServerRotation();
+        boolean hasServer = RotationManager.INSTANCE.getCurrentRotation() == null
+                && server != null && server != Rotation.ZERO
+                && Float.isFinite(server.yaw()) && Float.isFinite(server.pitch());
+        float baseYaw = hasServer ? server.yaw() : player.getYRot();
+        float basePitch = hasServer ? server.pitch() : player.getXRot();
+        float[] normalized = normalizeDodgeRotation(
+                baseYaw,
+                basePitch,
+                yawChange,
+                player.getXRot(),
+                RotationUtil.gcd()
+        );
+        if (Float.isFinite(normalized[0])) {
+            player.setYRot(normalized[0]);
+        }
+        if (Float.isFinite(normalized[1])) {
+            player.setXRot(normalized[1]);
         }
     }
 

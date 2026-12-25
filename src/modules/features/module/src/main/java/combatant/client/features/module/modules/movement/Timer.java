@@ -11,16 +11,17 @@ import combatant.client.config.BindSetting;
 import combatant.client.config.SettingId;
 import combatant.client.util.time.TimerController;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.protocol.common.ClientboundPingPacket;
 import net.minecraft.network.protocol.common.ServerboundPongPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
-import net.minecraft.util.Mth;
 import combatant.client.config.values.*;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.EventSync;
 import combatant.client.events.impl.PacketEvent;
 import combatant.client.events.impl.PostPlayerUpdateEvent;
+import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -117,42 +118,60 @@ public class Timer extends Module {
     // GRIM ping ids whose pongs were withheld while charging energy. They must still be answered:
     // a ping that is never ponged is an unanswered transaction, not a delayed one.
     private final Queue<Integer> heldPongs = new ArrayDeque<>();
+    private ClientPacketListener pongOwner;
 
     private void flushHeldPongs() {
+        flushHeldPongs(false);
+    }
+
+    private void flushHeldPongs(boolean oneOnly) {
+        Minecraft mc = Minecraft.getInstance();
+        ClientPacketListener connection = mc == null ? null : mc.getConnection();
         List<Integer> held;
         synchronized (heldPongs) {
-            if (heldPongs.isEmpty()) {
+            if (heldPongs.isEmpty()) return;
+            if (connection == null || connection != pongOwner) {
+                heldPongs.clear();
+                pongOwner = null;
                 return;
             }
-            held = new ArrayList<>(heldPongs);
-            heldPongs.clear();
-        }
-        Minecraft mc = Minecraft.getInstance();
-        if (mc == null || mc.getConnection() == null) {
-            return;
+            if (oneOnly) {
+                held = List.of(heldPongs.remove());
+            } else {
+                held = new ArrayList<>(heldPongs);
+                heldPongs.clear();
+            }
+            if (heldPongs.isEmpty()) pongOwner = null;
         }
         for (int id : held) {
-            mc.getConnection().send(new ServerboundPongPacket(id));
+            connection.send(new ServerboundPongPacket(id));
         }
     }
 
-    private void flushOneHeldPong() {
-        Integer id;
-        synchronized (heldPongs) {
-            id = heldPongs.poll();
+    @EventHandler(priority = Integer.MAX_VALUE)
+    void onWorldChange(WorldChangeEvent event) {
+        // Dimension changes can keep the same listener. Answer its outstanding pings
+        // before replacing the level, but never send a disconnect's IDs to a new server.
+        if (event.reason() == WorldChangeEvent.Reason.DISCONNECT) {
+            synchronized (heldPongs) {
+                heldPongs.clear();
+                pongOwner = null;
+            }
+        } else {
+            flushHeldPongs();
         }
-        if (id == null) {
-            return;
-        }
-        Minecraft mc = Minecraft.getInstance();
-        if (mc == null || mc.getConnection() == null) {
-            return;
-        }
-        mc.getConnection().send(new ServerboundPongPacket(id));
+        lastSetbackTime = 0L;
+        energy = 0f;
+        prevPosX = prevPosY = prevPosZ = Double.NaN;
+        resetTiming();
     }
 
     @Override
     public void onEnable() {
+        resetTiming();
+    }
+
+    private void resetTiming() {
         lastGaugeFill = Float.NaN;
         lastGaugeMode = null;
         lastGaugeChangeNanos = 0L;
@@ -244,11 +263,7 @@ public class Timer extends Module {
     }
 
     private void tickModes() {
-        if (mode.get() != Mode.GRIM) {
-            flushHeldPongs();
-        } else {
-            flushOneHeldPong();
-        }
+        flushHeldPongs(mode.get() == Mode.GRIM);
 
         switch (mode.get()) {
             case NORMAL -> tickTimer = sanitizeTimerSpeed(speed.get().floatValue());
@@ -308,8 +323,12 @@ public class Timer extends Module {
 
     @EventHandler
     public void onPacketReceive(PacketEvent.Receive e) {
+        if (e.isCancelled()) return;
         if (mode.get() == Mode.GRIM) {
             if (e.getPacket() instanceof ClientboundPingPacket ping && getSetbackAge() > 2000L) {
+                Minecraft mc = Minecraft.getInstance();
+                ClientPacketListener connection = mc == null ? null : mc.getConnection();
+                if (connection == null) return;
                 if (System.currentTimeMillis() - cancelTime > 25000L) {
                     cancelTime = System.currentTimeMillis();
                     energy = 0f;
@@ -322,6 +341,8 @@ public class Timer extends Module {
                 }
 
                 synchronized (heldPongs) {
+                    if (pongOwner != connection) heldPongs.clear();
+                    pongOwner = connection;
                     heldPongs.add(ping.getId());
                 }
                 e.cancel();

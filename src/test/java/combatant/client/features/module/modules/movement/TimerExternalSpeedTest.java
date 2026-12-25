@@ -11,13 +11,22 @@ import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.runtime.ClientRuntime;
 import combatant.client.runtime.ClientRuntimeTestSupport;
 import combatant.client.util.time.TimerController;
+import net.minecraft.SharedConstants;
+import net.minecraft.server.Bootstrap;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class TimerExternalSpeedTest {
+    @BeforeAll
+    static void bootstrap() {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+    }
+
     @BeforeEach
     void setUp() {
         ClientRuntimeTestSupport.resetToBootingWithNoOpServices();
@@ -51,6 +60,29 @@ class TimerExternalSpeedTest {
         assertEquals(2.5f, Timer.getTickTimer());
         Timer.setExternalTickTimer(Float.POSITIVE_INFINITY);
         assertEquals(1.0f, Timer.getTickTimer());
+    }
+
+    @Test
+    void disconnectClearsModuleSpeedAndChargeBeforeAnotherWorldTicks() throws Exception {
+        Timer timer = new Timer();
+        var speed = Timer.class.getDeclaredField("tickTimer");
+        speed.setAccessible(true);
+        var pongs = Timer.class.getDeclaredField("heldPongs");
+        pongs.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        var queued = (java.util.Queue<Integer>) pongs.get(timer);
+        try {
+            speed.setFloat(null, 2.0f);
+            Timer.energy = 0.8f;
+            queued.add(42);
+            timer.onWorldChange(new WorldChangeEvent(WorldChangeEvent.Reason.DISCONNECT, null));
+            assertEquals(1.0f, Timer.getTickTimer());
+            assertEquals(0.0f, Timer.energy);
+            assertEquals(0, queued.size());
+        } finally {
+            speed.setFloat(null, 1.0f);
+            Timer.energy = 0.0f;
+        }
     }
 
     @Test

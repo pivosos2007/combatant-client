@@ -28,13 +28,16 @@ import combatant.client.events.EventHandler;
 import combatant.client.events.impl.GameTickEvent;
 import combatant.client.events.impl.MovementInputEvent;
 import combatant.client.events.impl.PacketEvent;
+import combatant.client.events.impl.PlayerJumpEvent;
 import combatant.client.events.impl.PlayerMoveEvent;
+import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleListInfoProvider;
 import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.features.module.Modules;
+import combatant.client.features.module.modules.movement.speed.AutoJumpInput;
 import combatant.client.features.module.modules.movement.speed.BhopInput;
 import combatant.client.mixins.accessors.ServerboundMovePlayerPacketAccessor;
 import combatant.client.util.player.MovementUtil;
@@ -57,6 +60,7 @@ public final class Speed extends Module {
     private boolean lastOnGround = true;
     private int airTicks;
     private final Vulcan297ImpulseController vulcanImpulse = new Vulcan297ImpulseController();
+    private final AutoJumpInput automaticJump = new AutoJumpInput();
     @SettingId("vulcan297_sources") private final BooleanGroupValue vulcanSources = new BooleanGroupValue("speedVulcan297Sources", List.of(OPTION_PEARL, OPTION_CHORUS, OPTION_COMMAND, OPTION_GENERIC)).visibleWhen(() -> mode.get() == Mode.VULCAN_297);
     private long lastTeleportSequence;
     private LocalPlayer trackedPlayer;
@@ -133,6 +137,7 @@ public final class Speed extends Module {
             return;
         }
         updateAirTicks(player);
+        automaticJump.reset();
 
         switch (effectiveMode()) {
             case VULCAN_297 -> { }
@@ -165,10 +170,37 @@ public final class Speed extends Module {
     }
 
     @EventHandler
+    private void onWorldChange(WorldChangeEvent event) {
+        resetState();
+        trackedPlayer = null;
+        trackedLevel = null;
+    }
+
+    @EventHandler
+    private void onAutoJumpInput(MovementInputEvent event) {
+        if (!isEnabled()) return;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.player == null) return;
+        LocalPlayer player = mc.player;
+        if (automaticJump.requestInput(canSpeed(player), player.onGround())) {
+            event.setJump(true);
+        }
+    }
+
+    @EventHandler
+    private void onPlayerJump(PlayerJumpEvent event) {
+        if (!isEnabled() || event.isCancelled() || !automaticJump.onPlayerJump()) return;
+        if (automaticJump.hasMotionOverride()) {
+            event.setMotion(automaticJump.motion());
+        }
+    }
+
+    @EventHandler
     private void onMove(PlayerMoveEvent event) {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.player == null) return;
         if (event.getType() != MoverType.SELF) return;
+        applyPendingJumpHorizontal(mc.player, event);
         if (effectiveMode() == Mode.VULCAN_297) {
             handleVulcan297Move(mc.player, event);
             return;
@@ -204,6 +236,19 @@ public final class Speed extends Module {
             }
             default -> { }
         }
+    }
+
+    private void applyPendingJumpHorizontal(LocalPlayer player, PlayerMoveEvent event) {
+        if (!automaticJump.needsHorizontalCorrection()) return;
+        Vec3 horizontal = automaticJump.horizontal();
+        Vec3 movement = event.getMovement();
+        if (horizontal == null || movement == null) {
+            automaticJump.markHorizontalCorrected();
+            return;
+        }
+        player.setDeltaMovement(horizontal.x, player.getDeltaMovement().y, horizontal.z);
+        event.setMovement(new Vec3(horizontal.x, movement.y, horizontal.z));
+        automaticJump.markHorizontalCorrected();
     }
 
     private long currentTeleportSequence() {
@@ -296,8 +341,8 @@ public final class Speed extends Module {
             if (!MovementUtil.isMoving()) return;
 
             double groundMin = 0.281 + 0.199999999 * getSpeedAmplifier(player);
-            autoJump(player);
             Vec3 velocity = withStrafe(player.getDeltaMovement(), player, groundMin, 1.0);
+            automaticJump.request(0.4f, velocity);
             player.setDeltaMovement(velocity.x, 0.4, velocity.z);
             return;
         }
@@ -318,7 +363,7 @@ public final class Speed extends Module {
 
         if (player.onGround()) {
             if (!MovementUtil.isMoving()) return;
-            autoJump(player);
+            automaticJump.request(Float.NaN, null);
             return;
         }
 
@@ -349,8 +394,9 @@ public final class Speed extends Module {
 
         if (player.onGround()) {
             if (!MovementUtil.isMoving()) return;
-            autoJump(player);
-            player.setDeltaMovement(withStrafe(player.getDeltaMovement(), player, hasSpeed ? 0.771 : 0.5, 1.0));
+            Vec3 velocity = withStrafe(player.getDeltaMovement(), player, hasSpeed ? 0.771 : 0.5, 1.0);
+            automaticJump.request(Float.NaN, velocity);
+            player.setDeltaMovement(velocity.x, player.getDeltaMovement().y, velocity.z);
             return;
         }
 
@@ -393,6 +439,7 @@ public final class Speed extends Module {
         double baseSpeed = Math.max(horizontalSpeed(player.getDeltaMovement()), 0.28);
         if (player.onGround()) {
             Vec3 velocity = withStrafe(player.getDeltaMovement(), player, baseSpeed, 1.0);
+            automaticJump.request(0.419652f, velocity);
             player.setDeltaMovement(velocity.x, 0.419652, velocity.z);
             return;
         }
@@ -400,11 +447,6 @@ public final class Speed extends Module {
         if (player.getDeltaMovement().x * player.getDeltaMovement().x + player.getDeltaMovement().z * player.getDeltaMovement().z < 0.04) {
             player.setDeltaMovement(withStrafe(player.getDeltaMovement(), player, baseSpeed, 1.0));
         }
-    }
-
-    private void autoJump(LocalPlayer player) {
-        if (player == null || player.getDeltaMovement().y > 0.01) return;
-        player.jumpFromGround();
     }
 
     private boolean canSpeed(LocalPlayer player) {
@@ -447,7 +489,8 @@ public final class Speed extends Module {
 
         Vec2 input = player.input.getMoveVector();
         Vec3 movementInput = new Vec3(input.x, 0.0, input.y);
-        return MovementUtil.withStrafe(currentVelocity, movementInput, player.getYRot(), speed, strength);
+        return MovementUtil.withStrafe(currentVelocity, movementInput,
+                MovementUtil.getMovementControlYaw(player, player.getYRot()), speed, strength);
     }
 
     private boolean collidesBottomVertical(LocalPlayer player) {
@@ -469,6 +512,7 @@ public final class Speed extends Module {
     private void resetState() {
         lastOnGround = true;
         airTicks = 0;
+        automaticJump.reset();
         vulcanImpulse.reset();
         lastTeleportSequence = currentTeleportSequence();
     }

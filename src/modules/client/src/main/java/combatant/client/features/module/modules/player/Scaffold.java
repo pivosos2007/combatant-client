@@ -2243,12 +2243,14 @@ public class Scaffold extends Module implements WorldRenderContributions.Contrib
             if (player.tickCount % 20 == 0 || strafeMoveTicks <= 7) {
                 speedValue = 0.09800000190734863;
             }
-            Vec3 velocity = MovementUtil.withStrafe(player.getDeltaMovement(), movementInputVector(player), player.getYRot(), speedValue, 1.0);
+            Vec3 velocity = MovementUtil.withStrafe(player.getDeltaMovement(), movementInputVector(player),
+                    MovementUtil.getMovementControlYaw(player, player.getYRot()), speedValue, 1.0);
             player.setDeltaMovement(velocity);
             return;
         }
 
-        Vec3 velocity = MovementUtil.withStrafe(player.getDeltaMovement(), movementInputVector(player), player.getYRot(), strafeSpeed.get(), 1.0);
+        Vec3 velocity = MovementUtil.withStrafe(player.getDeltaMovement(), movementInputVector(player),
+                MovementUtil.getMovementControlYaw(player, player.getYRot()), strafeSpeed.get(), 1.0);
         player.setDeltaMovement(velocity);
     }
 
@@ -2296,7 +2298,8 @@ public class Scaffold extends Module implements WorldRenderContributions.Contrib
 
         int mod = Math.floorMod(towerAirTicks, 3);
         if (mod == 0) {
-            Vec3 strafe = MovementUtil.withStrafe(player.getDeltaMovement(), new Vec3(0.0, 0.0, 1.0), player.getYRot(), 0.247, 1.0);
+            Vec3 strafe = MovementUtil.withStrafe(player.getDeltaMovement(), new Vec3(0.0, 0.0, 1.0),
+                    MovementUtil.getMovementControlYaw(player, player.getYRot()), 0.247, 1.0);
             player.setDeltaMovement(strafe.x, 0.42, strafe.z);
         } else if (mod == 2) {
             player.setDeltaMovement(velocity.x, 1.0 - (player.getY() % 1.0), velocity.z);

@@ -63,7 +63,7 @@ public final class SafeWalk extends Module {
             return false;
         }
 
-        return edgeRecovery.handleOnEdge(
+        boolean applied = edgeRecovery.handleOnEdge(
                 player,
                 event,
                 edgeDistance.get(),
@@ -72,6 +72,16 @@ public final class SafeWalk extends Module {
                 sneakTicks.get(),
                 jump.get()
         );
+        if (event.isSneak()) {
+            event.setSprint(false);
+        }
+        return applied;
+    }
+
+    static void applySafeSneak(MovementInputEvent event) {
+        if (event == null) return;
+        event.setSneak(true);
+        event.setSprint(false);
     }
 
     @EventHandler
@@ -102,7 +112,7 @@ public final class SafeWalk extends Module {
                     event.setRight(false);
                     event.setSprint(false);
                 } else {
-                    event.setSneak(true);
+                    applySafeSneak(event);
                 }
             }
             return;

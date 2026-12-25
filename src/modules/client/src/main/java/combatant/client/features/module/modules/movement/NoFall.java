@@ -13,6 +13,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
+import net.minecraft.network.protocol.game.ClientboundRespawnPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
 import net.minecraft.world.InteractionHand;
@@ -34,6 +36,7 @@ import combatant.client.events.impl.GameTickEvent;
 import combatant.client.events.impl.MovementInputEvent;
 import combatant.client.events.impl.PacketEvent;
 import combatant.client.events.impl.RotationUpdateEvent;
+import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -119,9 +122,7 @@ public class NoFall extends Module {
     private boolean packetJumpFalling;
     private boolean packetJumpInternalSend;
     private int lastPacketJumpTick = Integer.MIN_VALUE;
-    private double lastMoveX = Double.NaN;
-    private double lastMoveY = Double.NaN;
-    private double lastMoveZ = Double.NaN;
+    private Vec3 lastMovePosition;
     private MlgPlan currentMlgPlan;
     private int mlgSneakTicks;
     private int lastMlgActionTick = Integer.MIN_VALUE;
@@ -142,6 +143,20 @@ public class NoFall extends Module {
     @Override
     public void onDisable() {
         resetState();
+    }
+
+    @EventHandler
+    private void onWorldChange(WorldChangeEvent event) {
+        resetState();
+    }
+
+    @EventHandler
+    private void onPacketReceivePost(PacketEvent.ReceivePost event) {
+        if (event.getPacket() instanceof ClientboundPlayerPositionPacket
+                || event.getPacket() instanceof ClientboundRespawnPacket) {
+            // Positions, landing plans and the observed apex belong to the old trajectory.
+            resetState();
+        }
     }
 
     @EventHandler
@@ -231,17 +246,14 @@ public class NoFall extends Module {
 
     @EventHandler
     private void onPacketSend(PacketEvent.Send event) {
-        if (packetJumpInternalSend) return;
+        if (packetJumpInternalSend || event.isCancelled()) return;
         if (!(event.getPacket() instanceof ServerboundMovePlayerPacket packet)) return;
 
         Minecraft client = Minecraft.getInstance();
         if (client == null || client.player == null) return;
 
         LocalPlayer player = client.player;
-        if (player.isShiftKeyDown()) {
-            rememberMovePacket(packet, player);
-            return;
-        }
+        if (player.isShiftKeyDown()) return;
 
         switch (mode.get()) {
             // The spoof rides the tick's single vanilla move packet; a second StatusOnly in the same
@@ -259,13 +271,8 @@ public class NoFall extends Module {
                         && packet.isOnGround()
                         && packetJumpFalling) {
                     packetJumpFalling = false;
-                    sendPacketJumpSpoof(
-                            client,
-                            player,
-                            resolveTracked(lastMoveX, player.getX()),
-                            resolveTracked(lastMoveY, player.getY()) + 1.0E-9,
-                            resolveTracked(lastMoveZ, player.getZ())
-                    );
+                    Vec3 previous = lastMovePosition != null ? lastMovePosition : player.position();
+                    sendPacketJumpSpoof(client, player, previous.x, previous.y + 1.0E-9, previous.z);
                 }
             }
             case VULCAN -> {
@@ -279,8 +286,6 @@ public class NoFall extends Module {
             default -> {
             }
         }
-
-        rememberMovePacket(packet, player);
     }
 
     private boolean isDangerousFall(LocalPlayer player) {
@@ -306,23 +311,20 @@ public class NoFall extends Module {
         }
     }
 
-    private void rememberMovePacket(ServerboundMovePlayerPacket packet, LocalPlayer player) {
-        lastMoveX = packet.getX(player.getX());
-        lastMoveY = packet.getY(player.getY());
-        lastMoveZ = packet.getZ(player.getZ());
-    }
-
-    private double resolveTracked(double value, double fallback) {
-        return Double.isNaN(value) ? fallback : value;
+    @EventHandler
+    private void onPacketSendPost(PacketEvent.SendPost event) {
+        // A cancelled send or a rotation/status update does not advance the server's position.
+        if (!packetJumpInternalSend && event.getPacket() instanceof ServerboundMovePlayerPacket packet
+                && packet.hasPosition()) {
+            lastMovePosition = new Vec3(packet.getX(0.0), packet.getY(0.0), packet.getZ(0.0));
+        }
     }
 
     private void resetState() {
         packetJumpFalling = false;
         packetJumpInternalSend = false;
         lastPacketJumpTick = Integer.MIN_VALUE;
-        lastMoveX = Double.NaN;
-        lastMoveY = Double.NaN;
-        lastMoveZ = Double.NaN;
+        lastMovePosition = null;
         currentMlgPlan = null;
         mlgSneakTicks = 0;
         lastMlgActionTick = Integer.MIN_VALUE;

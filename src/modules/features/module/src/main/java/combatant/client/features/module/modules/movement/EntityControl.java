@@ -28,6 +28,7 @@ import combatant.client.events.impl.VehicleMoveEvent;
 import combatant.client.events.impl.BoatRudderControlEvent;
 import combatant.client.events.impl.BoatRotationUpdateEvent;
 import combatant.client.events.impl.VehicleGroundStateEvent;
+import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.util.player.VehicleFallGroundController;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
@@ -161,6 +162,15 @@ public final class EntityControl extends Module {
     @Override
     public void onDisable() {
         GaugeRegistry.removeOwner("entitycontrol");
+        resetSessionState();
+    }
+
+    @EventHandler(priority = Integer.MAX_VALUE)
+    private void onWorldChange(WorldChangeEvent event) {
+        resetSessionState();
+    }
+
+    private void resetSessionState() {
         trackedBoat = null;
         previousBoatHorizontal = null;
         trackedAnimal = null;
@@ -288,6 +298,7 @@ public final class EntityControl extends Module {
 
     @EventHandler
     private void onVehicleCorrection(PacketEvent.Receive event) {
+        if (event.isCancelled()) return;
         LocalPlayer player = mc.player;
         if (mode.get() != Mode.VULCAN || player == null || player.getVehicle() == null) return;
         if (event.getPacket() instanceof ClientboundMoveVehiclePacket

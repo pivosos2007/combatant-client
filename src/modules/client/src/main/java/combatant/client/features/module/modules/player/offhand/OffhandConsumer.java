@@ -28,6 +28,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
 import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 
 /**
  * The eat/gapple lifecycle: offer a suggestion, bring the item to a hand, start the use, watch it finish, lock out
@@ -141,7 +142,8 @@ public final class OffhandConsumer {
     public void yieldToDanger(LocalPlayer player) {
         if (player == null) return;
         boolean totemInOffhand = items.isTotemInOffhand(player);
-        if (player.isUsingItem() && player.getUsedItemHand() == InteractionHand.OFF_HAND) {
+        // Any offhand use, and a main-hand use while no totem is held, keeps the protective swap from going out.
+        if (player.isUsingItem() && blocksDangerTotem(true, player.getUsedItemHand(), totemInOffhand)) {
             if (!ensureUseCancelled(player)) return;
         }
         if (offhandActive && !player.isUsingItem()) {
@@ -152,6 +154,10 @@ public final class OffhandConsumer {
             stop(player);
         }
         if (offhandActive) stop(player);
+    }
+
+    static boolean blocksDangerTotem(boolean usingItem, InteractionHand usedHand, boolean totemInOffhand) {
+        return usingItem && (usedHand == InteractionHand.OFF_HAND || !totemInOffhand);
     }
 
     /**
@@ -217,6 +223,11 @@ public final class OffhandConsumer {
 
     public boolean holdsOffhandTurn() {
         return offhandActive;
+    }
+
+    /** True while an automated use or its hand-swap preparation owns the hands. */
+    public boolean isBusy() {
+        return forcingUse || offhandActive || useQueued || pendingRelease || syntheticUseKey != null;
     }
 
     /** The offhand swap this meal waited for never happened. */
@@ -303,6 +314,14 @@ public final class OffhandConsumer {
             if (forcingUse) stop(player);
             return;
         }
+        if (ClientScreen.current() != null) {
+            if (useQueued) {
+                InventorySwap.INSTANCE.cancelQueuedInventoryActions(owner, InventoryActionKind.USE_ITEM);
+                useQueued = false;
+            }
+            if (forcingUse) stop(player);
+            return;
+        }
         if (requestTick >= 0 && !useObserved && player.tickCount - requestTick <= REQUEST_TIMEOUT_TICKS) return;
         if (useQueued) return;
         if (player.tickCount < lockedUntilTick) {
@@ -370,18 +389,18 @@ public final class OffhandConsumer {
                 false,
                 () -> {
                     LocalPlayer player = mc.player;
-                    return enabled.getAsBoolean() && player != null && !player.isUsingItem()
-                            && player.tickCount >= lockedUntilTick
-                            && ClientScreen.current() == null
-                            && !pendingRelease
-                            && !PacketWindow.INSTANCE.isPostMovement()
-                            && settings.autoConsume().get()
-                            && settings.consumeControl().get() != ConsumeControl.DISABLED
-                            && (settings.consumeControl().get() == ConsumeControl.AUTO || semiArmed)
-                            && !swapper.isPending() && !switcher.isSwapInFlight()
-                            && ItemStack.isSameItemSameComponents(
-                                    hand == InteractionHand.OFF_HAND ? player.getOffhandItem() : player.getMainHandItem(),
-                                    display)
+                    if (!enabled.getAsBoolean() || player == null || !player.isAlive() || player.isDeadOrDying()
+                            || player.isUsingItem() || player.tickCount < lockedUntilTick
+                            || ClientScreen.current() != null
+                            || pendingRelease
+                            || PacketWindow.INSTANCE.isPostMovement()
+                            || !settings.autoConsume().get()
+                            || settings.consumeControl().get() == ConsumeControl.DISABLED
+                            || (settings.consumeControl().get() != ConsumeControl.AUTO && !semiArmed)
+                            || swapper.isPending() || switcher.isSwapInFlight()) return false;
+                    ItemStack held = hand == InteractionHand.OFF_HAND
+                            ? player.getOffhandItem() : player.getMainHandItem();
+                    return matchesUsableQueuedItem(held, display, stack -> items.isItemUsable(player, stack))
                             && (!threats.shouldHoldTotem(player) || hand == InteractionHand.MAIN_HAND);
                 },
                 () -> {
@@ -393,8 +412,19 @@ public final class OffhandConsumer {
         if (!accepted) useQueued = false;
     }
 
+    static boolean matchesUsableQueuedItem(ItemStack held, ItemStack display, Predicate<ItemStack> usable) {
+        if (held == null || display == null || display.isEmpty() || usable == null) return false;
+        return ItemStack.isSameItemSameComponents(held, display) && usable.test(held);
+    }
+
     private void startUse(LocalPlayer player, ItemStack display, InteractionHand hand) {
         if (requestTick >= 0 && player.tickCount - requestTick <= REQUEST_TIMEOUT_TICKS) return;
+        ItemStack held = player.getItemInHand(hand);
+        if (player.isUsingItem()
+                || !matchesUsableQueuedItem(held, display, stack -> items.isItemUsable(player, stack))) {
+            stop(player);
+            return;
+        }
         forcingUse = true;
         lastUseObservedTick = player.tickCount;
         InteractionResult result = InventorySwap.INSTANCE.useItem(hand);
@@ -402,7 +432,7 @@ public final class OffhandConsumer {
             requestTick = player.tickCount;
             consumingStack = display.copy();
             displayUntilTick = player.tickCount + 16;
-            player.swing(hand, player.getItemInHand(hand).getInteractAnimation(), false);
+            InventorySwap.INSTANCE.swingHand(hand);
             gappleConsumption = OffhandItems.isGapple(display);
             gappleWasEnchanted = display.is(Items.ENCHANTED_GOLDEN_APPLE);
             if (gappleConsumption) appleGuardUntilTick = Math.max(

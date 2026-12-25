@@ -103,6 +103,16 @@ public final class PacketWindow {
         };
     }
 
+    /** Automatic offhand exchanges and consumables must not interrupt another hand action. */
+    boolean handActionAllowed(boolean usingItem, boolean mining) {
+        return !usingItem && !mining && !movementSent && !entityAction && !blockAction && !useItemAction;
+    }
+
+    /** A protective swap may follow a cancellation, but a fresh use waits for the next window. */
+    boolean canStartHandUse(boolean usingItem, boolean mining) {
+        return !released && handActionAllowed(usingItem, mining);
+    }
+
     /** Window click / close gate: the server must see a stationary, non-sneaking, non-sprinting, non-using player. */
     public boolean windowClickAllowed(boolean movementLocked) {
         LocalPlayer player = mc != null ? mc.player : null;

@@ -192,6 +192,8 @@ public class ElytraHelper extends Module {
 
     @EventHandler
     private void onWorldChange(WorldChangeEvent event) {
+        swapLock = false;
+        previousChest = ItemStack.EMPTY;
         resetFlight();
     }
 

@@ -8,14 +8,21 @@
 package combatant.client.features.module.modules.movement;
 
 import combatant.client.config.values.EnumValue;
+import combatant.client.config.values.NumberValue;
 import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.runtime.ClientRuntime;
 import combatant.client.runtime.ClientRuntimeTestSupport;
 import combatant.client.util.aiming.features.MovementCorrection;
 import combatant.client.util.block.interaction.BlockInteractionPipeline;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
+import net.minecraft.network.protocol.game.ClientboundPlayerRotationPacket;
+import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
+import net.minecraft.world.entity.PositionMoveRotation;
 import net.minecraft.world.entity.player.Input;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -96,9 +103,46 @@ final class NoStunWebTest {
     }
 
     @Test
-    void normalAndGrimModesNeverBlockWebJump() {
+    void webDelayStartFinishTracksTimingAndPendingClear() {
+        NoStunWebPacketDelay delay = new NoStunWebPacketDelay();
+        BlockPos web = new BlockPos(1, 64, 1);
+        Direction face = Direction.UP;
+        assertFalse(delay.hasActiveBreak());
+        assertTrue(delay.canStart(1_000L, 650.0));
+        delay.noteStart(web, face, 1_000L, 0.125, 3);
+        assertTrue(delay.hasActiveBreak());
+        assertEquals(web, delay.activeTarget());
+        assertEquals(face, delay.activeFace());
+        assertEquals(3, delay.activeSlot());
+        assertFalse(delay.canStart(1_050L, 650.0));
+        assertFalse(delay.canFinish(0.125, 0.125, 250L, 650.0));
+        assertTrue(delay.canFinish(0.125, 0.125, 300L, 650.0));
+        assertFalse(delay.noteFinish(web.above(), 1_300L, 0.125, 7, 10));
+        assertTrue(delay.noteFinish(web, 1_300L, 0.125, 7, 10));
+        assertFalse(delay.hasActiveBreak());
+        assertTrue(delay.isPendingClear(web));
+        assertTrue(delay.acknowledge(6, 11, pos -> false).isEmpty());
+        assertTrue(delay.isPendingClear(web));
+        assertTrue(delay.acknowledge(7, 11, pos -> false).isEmpty());
+        assertFalse(delay.isPendingClear(web));
+        assertTrue(delay.breakBalanceMs() > 0.0);
+    }
+
+    @Test
+    void delayedWebInvalidatesOnlyForLocalMotionOrServerCorrections() {
+        assertTrue(NoStunWebPacketDelay.invalidatesAim(new ClientboundSetEntityMotionPacket(7, Vec3.ZERO), 7));
+        assertFalse(NoStunWebPacketDelay.invalidatesAim(new ClientboundSetEntityMotionPacket(8, Vec3.ZERO), 7));
+        assertTrue(NoStunWebPacketDelay.invalidatesAim(new ClientboundPlayerPositionPacket(
+                3, new PositionMoveRotation(Vec3.ZERO, Vec3.ZERO, 0, 0), Set.of()), 7));
+        assertTrue(NoStunWebPacketDelay.invalidatesAim(new ClientboundPlayerRotationPacket(
+                90, false, 10, false), 7));
+    }
+
+    @Test
+    void onlyVulcanCanBlockWebJump() {
         assertFalse(NoStun.shouldBlockWebJump(true, NoStun.Mode.NORMAL, true, true, true));
         assertFalse(NoStun.shouldBlockWebJump(true, NoStun.Mode.GRIM, true, true, true));
+        assertFalse(NoStun.shouldBlockWebJump(true, NoStun.Mode.WEB_DELAY, true, true, true));
     }
 
     @Test
@@ -126,9 +170,12 @@ final class NoStunWebTest {
         NoStun module = new NoStun();
         try {
             var input = NoStun.class.getDeclaredField("lastHurtInput");
+            var delayField = NoStun.class.getDeclaredField("webDelay");
             var change = NoStun.class.getDeclaredMethod("onWorldChange", WorldChangeEvent.class);
             input.setAccessible(true);
+            delayField.setAccessible(true);
             change.setAccessible(true);
+            NoStunWebPacketDelay delay = (NoStunWebPacketDelay) delayField.get(module);
             Input held = new Input(true, false, false, false, false, false, true);
             input.set(module, held);
             assertNull(module.hurtStunInput(null, held));
@@ -136,16 +183,32 @@ final class NoStunWebTest {
             assertTrue(module.claimGrimWebTick(41));
             assertFalse(module.claimGrimWebTick(41));
             assertTrue(module.claimGrimWebTick(42));
+            BlockPos web = new BlockPos(2, 64, 2);
+            int tick = 10;
             for (WorldChangeEvent.Reason reason : WorldChangeEvent.Reason.values()) {
                 assertFalse(module.claimGrimWebTick(42));
                 input.set(module, held);
+                delay.noteStart(web, Direction.UP, 1_000L, 0.125, 2);
+                assertTrue(delay.noteFinish(web, 1_300L, 0.125, 1, tick));
+                assertTrue(delay.hasSessionState());
                 change.invoke(module, new WorldChangeEvent(reason, null));
+                assertFalse(delay.hasActiveBreak());
+                assertFalse(delay.hasSessionState());
+                assertFalse(delay.isPendingClear(web));
+                assertEquals(0.0, delay.breakBalanceMs());
+                assertEquals(0.0, delay.delayBalanceMs());
+                assertEquals(Long.MIN_VALUE, delay.lastFinishMs());
                 assertTrue(module.claimGrimWebTick(42));
                 assertNull(input.get(module));
+                tick++;
             }
             assertTrue(module.claimGrimWebTick(43));
             input.set(module, held);
+            delay.noteStart(web, Direction.UP, 2_000L, 0.125, 2);
+            assertTrue(delay.hasActiveBreak());
             module.onDisable();
+            assertFalse(delay.hasActiveBreak());
+            assertFalse(delay.hasSessionState());
             assertTrue(module.claimGrimWebTick(43));
             assertNull(input.get(module));
         } finally {
@@ -163,6 +226,9 @@ final class NoStunWebTest {
 
     @Test
     void grimWebBreakEnforcesModeSettingsAndMultiActionsGate() {
+        assertTrue(NoStun.shouldAttemptGrimWebBreak(true, NoStun.Mode.WEB_DELAY, true, true, false, true));
+        assertFalse(NoStun.shouldAttemptGrimWebBreak(true, NoStun.Mode.WEB_DELAY, true, true, true, true));
+        assertFalse(NoStun.shouldAttemptGrimWebBreak(true, NoStun.Mode.WEB_DELAY, true, true, false, false));
         assertTrue(NoStun.shouldAttemptGrimWebBreak(true, NoStun.Mode.GRIM, true, true, false, true));
         assertFalse(NoStun.shouldAttemptGrimWebBreak(false, NoStun.Mode.GRIM, true, true, false, true));
         assertFalse(NoStun.shouldAttemptGrimWebBreak(true, NoStun.Mode.NORMAL, true, true, false, true));
@@ -212,10 +278,19 @@ final class NoStunWebTest {
         try {
             var mode = (EnumValue<NoStun.Mode>) module.getConfigValues().stream()
                     .filter(v -> v.getName().equals("noStunMode")).findFirst().orElseThrow();
+            assertEquals("normal", mode.toJson());
             mode.set(NoStun.Mode.GRIM);
             assertFalse(module.isGrimWebBreakEnabled());
             module.setEnabled(true);
             assertTrue(module.isGrimWebBreakEnabled());
+            mode.set(NoStun.Mode.WEB_DELAY);
+            assertEquals("web_delay", mode.toJson());
+            assertTrue(module.isGrimWebBreakEnabled());
+            assertFalse(NoStun.allowsClientMovementOverride(NoStun.Mode.WEB_DELAY),
+                    "Packet-timed breaks must keep the vanilla client physics until the web is predicted broken");
+            assertFalse(module.isEnvBlocksEnabled(),
+                    "WEB_DELAY must leave honey, slime, soul sand and bush physics to vanilla");
+            assertFalse(module.isGrim(), "Delayed mining must not opt into Grim consumable handling");
             mode.set(NoStun.Mode.NORMAL);
             assertFalse(module.isGrimWebBreakEnabled());
         } finally {
@@ -255,9 +330,15 @@ final class NoStunWebTest {
             assertTrue(module.shouldKeepGrimWebBreakTiming(other, 10),
                     "An active Grim web target must keep NoDelay from stripping timing for other positions");
 
+            mode.set(NoStun.Mode.WEB_DELAY);
+            assertTrue(module.ownsGrimWebBreak(web));
+            assertTrue(module.shouldKeepGrimWebBreakTiming(other, 10));
             targetField.set(module, null);
             finishedField.setInt(module, 100);
             assertTrue(module.shouldKeepGrimWebBreakTiming(web, 100));
+            assertTrue(module.shouldKeepGrimWebBreakTiming(web, 110));
+            assertFalse(module.shouldKeepGrimWebBreakTiming(web, 111));
+            mode.set(NoStun.Mode.GRIM);
             assertTrue(module.shouldKeepGrimWebBreakTiming(web, 110));
             assertFalse(module.shouldKeepGrimWebBreakTiming(web, 111));
 
@@ -266,6 +347,28 @@ final class NoStunWebTest {
             assertFalse(module.shouldKeepGrimWebBreakTiming(web, 100));
         } finally {
             module.setEnabled(false);
+            module.toggleBind().detach();
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void webDelayBudgetSettingDefaultsTo650AndIsVisibleOnlyInWebDelayMode() {
+        ClientRuntimeTestSupport.resetToBootingWithNoOpServices();
+        ClientRuntime.markActive("NoStunWebTest");
+        NoStun module = new NoStun();
+        try {
+            NumberValue<Integer> budget = (NumberValue<Integer>) module.getConfigValues().stream()
+                    .filter(v -> v.getName().equals("noStunWebDelayBudgetMs")).findFirst().orElseThrow();
+            EnumValue<NoStun.Mode> mode = (EnumValue<NoStun.Mode>) module.getConfigValues().stream()
+                    .filter(v -> v.getName().equals("noStunMode")).findFirst().orElseThrow();
+            assertEquals(650, budget.get());
+            assertFalse(budget.isVisible());
+            mode.set(NoStun.Mode.GRIM);
+            assertFalse(budget.isVisible());
+            mode.set(NoStun.Mode.WEB_DELAY);
+            assertTrue(budget.isVisible());
+        } finally {
             module.toggleBind().detach();
         }
     }

@@ -158,13 +158,14 @@ public final class Offhand extends Module {
     private final OffhandConsumer consumer = new OffhandConsumer(this, settings, this::isEnabled,
             consumeBind::isPressedOnce, dangers, items, swapper, switcher, packetOrder);
     private final OffhandRefillSession refill = new OffhandRefillSession(this, settings, this::isEnabled,
-            swapper, dangers, items, switcher::isInventoryBusy);
+            swapper, dangers, items,
+            () -> switcher.needsRestore() || switcher.isInventoryBusy() || consumer.isBusy());
     /** Owner-thread identity bound to the tick-domain state of every component above. */
     private LocalPlayer contextPlayer;
     private ClientLevel contextLevel;
 
     {
-        lease.setBusy(() -> swapper.isPending() || switcher.isInventoryBusy());
+        lease.setBusy(() -> swapper.isPending() || switcher.isInventoryBusy() || refill.isActive());
     }
 
     @HudAction(id = "consume", label = "Consume", description = "Eat suitable food or an apple when offered", icon = "apple")
@@ -183,13 +184,20 @@ public final class Offhand extends Module {
     private void onGameTick(GameTickEvent event) {
         if (!isEnabled()) return;
         if (!bindCombatContext()) return;
+        LocalPlayer player = mc.player;
+        if (player == null || !player.isAlive() || player.isDeadOrDying()) {
+            resetComponentState();
+            return;
+        }
         if (mc.isPaused()) {
             resetForPause();
             return;
         }
         // Refill first: it yields to (and aborts for) any swap Offhand's own policy has pending, so
         // only one path owns the offhand slot per tick.
+        boolean refillWasActive = refill.isActive();
         refill.tick();
+        if (refillWasActive && !refill.isActive()) lease.releaseIfIdle();
         tickOffhand();
     }
 
@@ -236,7 +244,8 @@ public final class Offhand extends Module {
         packetOrder.reset();
     }
 
-    private void resetForContextChange() {
+    /** Discards all component state and queued work without sending packets (death, respawn, context change). */
+    private void resetComponentState() {
         InventorySwap.INSTANCE.cancelQueuedInventoryActions(this);
         swapper.reset();
         refill.resetAll();
@@ -245,6 +254,10 @@ public final class Offhand extends Module {
         consumer.resetForContext();
         InventorySlotLocks.release(this);
         packetOrder.reset();
+    }
+
+    private void resetForContextChange() {
+        resetComponentState();
         contextPlayer = null;
         contextLevel = null;
     }
@@ -314,7 +327,7 @@ public final class Offhand extends Module {
 
 
     public boolean shouldHoldTotemNow(LocalPlayer player) {
-        if (!isEnabled() || player == null) return false;
+        if (!isEnabled() || player == null || !player.isAlive() || player.isDeadOrDying()) return false;
         return dangers.shouldHoldTotem(player);
     }
 
@@ -327,6 +340,7 @@ public final class Offhand extends Module {
 
     public boolean canProvideTotemNow(LocalPlayer player) {
         if (!isEnabled() || player == null || mc.gameMode == null) return false;
+        if (mc.isPaused() || !player.isAlive() || player.isDeadOrDying()) return false;
         if (!items.isItemUsable(player, Items.TOTEM_OF_UNDYING.getDefaultInstance())) return false;
         if (items.isTotemInOffhand(player)) return true;
         if (swapper.isPending()) return false;
@@ -348,7 +362,7 @@ public final class Offhand extends Module {
 
     private void updateOffhandPolicy(LocalPlayer player, boolean danger) {
         if (!danger) {
-            if (!passiveSwaps.get()) return;
+            if (!passiveSwaps.get() || refill.isActive()) return;
             int preferred = -1;
             if (itemProfiles.get(PROFILE_CRYSTAL) && crystalWhenSafe.get() && dangers.isSafeForCrystal(player)) {
                 preferred = items.findUsable(player, stack -> stack.is(Items.END_CRYSTAL));

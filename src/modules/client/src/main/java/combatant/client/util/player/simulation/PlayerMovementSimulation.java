@@ -30,6 +30,10 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import combatant.client.mixins.accessors.EntityInvoker;
 import combatant.client.util.player.ElytraFlightPhysics;
+import combatant.client.util.player.MovementUtil;
+import combatant.client.util.aiming.RotationManager;
+import combatant.client.util.aiming.data.Rotation;
+import combatant.client.util.aiming.features.MovementCorrection;
 
 abstract class PlayerMovementSimulation implements ActorPredictionSeries.Stepper<PlayerSimulationCache.SimulatedPlayerSnapshot> {
     private final PlayerActorState source;
@@ -67,8 +71,9 @@ abstract class PlayerMovementSimulation implements ActorPredictionSeries.Stepper
         this.pos = motion.position();
         this.velocity = motion.velocity();
         this.boundingBox = motion.bounds();
-        this.yaw = profile.yaw();
-        this.pitch = profile.pitch();
+        Rotation simulatedRotation = resolveSimulationRotation();
+        this.yaw = simulatedRotation.yaw();
+        this.pitch = simulatedRotation.pitch();
         this.sprinting = profile.sprinting();
         this.onGround = motion.onGround();
         this.fallDistance = motion.fallDistance();
@@ -83,6 +88,20 @@ abstract class PlayerMovementSimulation implements ActorPredictionSeries.Stepper
         this.jumpingCooldown = motion.jumpCooldown();
         this.support = motion.support();
         this.input = input;
+    }
+
+    private Rotation resolveSimulationRotation() {
+        if (!(this instanceof LocalPlayerSimulation)) {
+            return MovementUtil.resolveMovementRotation(null, MovementCorrection.OFF,
+                    profile.yaw(), profile.pitch());
+        }
+        var target = RotationManager.INSTANCE.getActiveRotationTarget();
+        return MovementUtil.resolveMovementRotation(
+                RotationManager.INSTANCE.getCurrentRotation(),
+                target != null ? target.movementCorrection : MovementCorrection.OFF,
+                profile.yaw(),
+                profile.pitch()
+        );
     }
 
     PlayerActorState source() {

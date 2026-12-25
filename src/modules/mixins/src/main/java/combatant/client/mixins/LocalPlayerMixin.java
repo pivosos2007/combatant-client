@@ -37,6 +37,9 @@ import combatant.client.util.aiming.RotationManager;
 import combatant.client.util.aiming.RotationUtil;
 import combatant.client.util.aiming.data.Rotation;
 import combatant.client.util.combat.SprintController;
+import combatant.client.util.player.PlayerInputSync;
+import combatant.client.util.player.SentPlayerInputAccess;
+import combatant.client.util.player.simulation.PlayerSimulationCache;
 import combatant.client.util.screen.ClientScreen;
 import java.util.ArrayList;
 import java.util.List;
@@ -66,7 +69,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
 
 @Mixin(LocalPlayer.class)
-public abstract class LocalPlayerMixin implements ILocalPlayer {
+public abstract class LocalPlayerMixin implements ILocalPlayer, SentPlayerInputAccess {
 
     @Inject(method = "getJumpRidingScale", at = @At("RETURN"), cancellable = true)
     private void combatant$mountJumpCharge(CallbackInfoReturnable<Float> cir) {
@@ -90,6 +93,8 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
 
     @Shadow
     public ClientInput input;
+    @Shadow
+    private Input lastSentInput;
     @Unique
     private float combatant$lastYaw;
     @Unique
@@ -122,6 +127,10 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
     private boolean combatant$autoSneakOnlyShift;
     @Unique
     private boolean pendingSpoof = false;
+    @Unique
+    private boolean combatant$inputDeliveredThisSend;
+    @Unique
+    private Input combatant$lastDeliveredInput;
 
     @Unique
     private static boolean combatant$sameInput(Input a, Input b) {
@@ -335,14 +344,15 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
         if (original == null) return;
 
         Input input = original;
+        Input capturedInput = null;
 
         if (Events.BUS.hasListeners(MovementInputEvent.class)) {
             MovementInputEvent event = new MovementInputEvent(input);
             Events.BUS.post(event);
 
-            Input eventInput = event.toPlayerInput();
-            if (!combatant$sameInput(input, eventInput)) {
-                input = eventInput;
+            capturedInput = event.toPlayerInput();
+            if (!combatant$sameInput(input, capturedInput)) {
+                input = capturedInput;
             }
         }
 
@@ -386,6 +396,9 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
 
         if (!combatant$sameInput(original, input)) {
             combatant$applyPlayerInput(input);
+        }
+        if (capturedInput != null && !combatant$sameInput(capturedInput, input)) {
+            PlayerSimulationCache.refreshLocalMovementPrediction(new MovementInputEvent(input));
         }
     }
 
@@ -456,6 +469,48 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
         accessor.setMovementVector(new Vec2(sideways, forward).normalized());
     }
 
+    @Override
+    public void combatant$noteDeliveredInput(Input input) {
+        if (input == null) return;
+        lastSentInput = input;
+        combatant$lastDeliveredInput = input;
+        combatant$inputDeliveredThisSend = true;
+    }
+
+    @Inject(method = "sendChanges", at = @At("HEAD"))
+    private void combatant$beginInputDeliveryAudit(CallbackInfo ci) {
+        combatant$inputDeliveredThisSend = false;
+    }
+
+    @Inject(
+            method = "sendChanges",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/client/player/LocalPlayer;sendPosition()V",
+                    ordinal = 0,
+                    shift = At.Shift.BEFORE
+            )
+    )
+    private void combatant$reconcileInputBeforePosition(CallbackInfo ci) {
+        combatant$reconcileDeliveredInput();
+    }
+
+    @Inject(method = "sendChanges", at = @At("RETURN"))
+    private void combatant$reconcileInputAfterChanges(CallbackInfo ci) {
+        combatant$reconcileDeliveredInput();
+    }
+
+    @Unique
+    private void combatant$reconcileDeliveredInput() {
+        if (!combatant$inputDeliveredThisSend) return;
+        Input reconciled = PlayerInputSync.reconcileRecordedInput(
+                true, lastSentInput, combatant$lastDeliveredInput);
+        if (reconciled != lastSentInput) {
+            lastSentInput = reconciled;
+        }
+        combatant$inputDeliveredThisSend = false;
+    }
+
     @Unique
     private Input combatant$transformDirection(Input input) {
         // Post-input hook remains inert to avoid double-transforming movement input.
@@ -499,6 +554,24 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
         }
         return in.shift();
     }
+    @Redirect(
+            method = "aiStep",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/world/entity/player/Input;shift()Z",
+                    ordinal = 2
+            ),
+            require = 0
+    )
+    private boolean freecam$noFlyDown2(Input in) {
+        Freecam fc = Modules.get(Freecam.class);
+        if (fc != null && fc.isCameraInput()) {
+            LocalPlayer self = (LocalPlayer) (Object) this;
+            if (self.getAbilities().flying) return false;
+        }
+        return in.shift();
+    }
+
     @Inject(method = "hurtTo", at = @At("HEAD"))
     private void freecam$onUpdateHealth(float newHealth, CallbackInfo ci) {
         Freecam fc = Modules.get(Freecam.class);

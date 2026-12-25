@@ -132,6 +132,33 @@ class PacketWindowTest {
     }
 
     @Test
+    void automatedHandActionsWaitForUseMiningAndPriorInteractions() {
+        assertTrue(window.handActionAllowed(false, false));
+        assertFalse(window.handActionAllowed(true, false));
+        assertFalse(window.handActionAllowed(false, true));
+        for (Runnable action : new Runnable[] {window::noteAttack, window::noteEntityInteract,
+                window::noteUseItemOn, window::noteDigging, window::noteUseItem}) {
+            action.run();
+            assertFalse(window.handActionAllowed(false, false));
+            window.noteMovement();
+            assertFalse(window.handActionAllowed(false, false));
+            window.noteTickStart();
+            assertTrue(window.handActionAllowed(false, false));
+        }
+    }
+
+    @Test
+    void releaseAllowsProtectiveSwapButNotAnotherAutomatedUse() {
+        window.noteRelease();
+        assertTrue(window.handActionAllowed(false, false));
+        assertFalse(window.canStartHandUse(false, false));
+        window.noteTickEnd();
+        assertTrue(window.canStartHandUse(false, false));
+        window.noteUseItem();
+        assertFalse(window.canStartHandUse(false, false));
+    }
+
+    @Test
     void clicksWaitWhileTheServerSeesSprintMovementOrSneak() {
         assertTrue(PacketWindow.grimMovingForInventory(false, true, false, false, false, false));
         assertTrue(PacketWindow.grimMovingForInventory(false, false, false, true, false, false));

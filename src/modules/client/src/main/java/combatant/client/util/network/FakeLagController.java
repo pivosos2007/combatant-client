@@ -163,7 +163,7 @@ public final class FakeLagController {
 
     boolean handleIncomingSafetyPacket(Packet<?> packet, Integer localPlayerId, BlinkManager blinkManager, long nowMs) {
         if (shouldPassOnSafetyPacket(packet, localPlayerId)) {
-            recoilUntilMs = nowMs + Math.max(0L, config.recoilTimeMs());
+            recoilUntilMs = extendRecoil(recoilUntilMs, nowMs, config.recoilTimeMs());
             if (BlinkManager.isCorrection(packet)) {
                 // A rotation correction is acknowledged with an ordinary movement packet,
                 // even when the configured recoil time is zero.
@@ -186,10 +186,16 @@ public final class FakeLagController {
     }
 
     static boolean isOrderingSensitiveOutgoingPacket(Packet<?> packet) {
-        return packet instanceof ServerboundContainerClickPacket
-                || packet instanceof ServerboundContainerClosePacket
-                || packet instanceof ServerboundSetCarriedItemPacket
-                || packet instanceof ServerboundPlayerCommandPacket;
+        return BlinkManager.isOrderingSensitiveOutgoingPacket(packet);
+    }
+
+    /** Delaying a tick-end packet on its own only creates an empty tick burst; pair it with held movement. */
+    static boolean shouldDelayTickEnd(boolean privateWorld, boolean hasQueuedOutgoingMovement) {
+        return privateWorld || hasQueuedOutgoingMovement;
+    }
+
+    static long extendRecoil(long currentRecoilUntilMs, long nowMs, int recoilTimeMs) {
+        return Math.max(currentRecoilUntilMs, nowMs + Math.max(0L, recoilTimeMs));
     }
 
     private boolean shouldArmRecoil(Packet<?> packet) {
@@ -257,7 +263,7 @@ public final class FakeLagController {
         if (player == null || mc.level == null || player.isDeadOrDying() || player.isInWater()
                 || player.isPassenger() || ClientScreen.current() != null || now < recoilUntilMs) {
             if (packet != null && shouldArmRecoil(packet)) {
-                recoilUntilMs = Math.max(recoilUntilMs, now + Math.max(0L, config.recoilTimeMs()));
+                recoilUntilMs = extendRecoil(recoilUntilMs, now, config.recoilTimeMs());
             }
             flushIfQueued(event);
             return;
@@ -266,9 +272,13 @@ public final class FakeLagController {
         var server = mc.getSingleplayerServer();
         boolean privateWorld = server != null && !server.isPublished()
                 && player.connection != null && player.connection.getConnection().isMemoryConnection();
+        if (packet instanceof ServerboundClientTickEndPacket
+                && !shouldDelayTickEnd(privateWorld, BlinkManager.INSTANCE.hasQueuedOutgoingMovement())) {
+            return;
+        }
         if (!config.canDelay(packet, privateWorld)) {
             if (!(config.strictMultiplayer() && !privateWorld) && packet != null && shouldArmRecoil(packet)) {
-                recoilUntilMs = now + Math.max(0L, config.recoilTimeMs());
+                recoilUntilMs = extendRecoil(recoilUntilMs, now, config.recoilTimeMs());
             }
             flushIfQueued(event);
             return;

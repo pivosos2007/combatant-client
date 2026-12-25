@@ -15,6 +15,8 @@ import net.minecraft.network.PacketListener;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundBundlePacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerInputPacket;
+import net.minecraft.world.entity.player.Input;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -25,6 +27,7 @@ import combatant.client.events.Events;
 import combatant.client.events.impl.PacketEvent;
 import combatant.client.runtime.RuntimeGate;
 import combatant.client.util.network.BlinkManager;
+import combatant.client.util.player.SentPlayerInputAccess;
 import combatant.client.util.proxy.ProxyNettyInstaller;
 
 /**
@@ -174,6 +177,12 @@ public class ConnectionMixin {
     @Inject(method = "send(Lnet/minecraft/network/protocol/Packet;)V", at = @At("RETURN"))
     private void combatant$onSendPacketPost(Packet<?> packet, CallbackInfo ci) {
         if (combatant$foreignConnection()) return;
+        if (packet instanceof ServerboundPlayerInputPacket(Input input)) {
+            Minecraft client = Minecraft.getInstance();
+            if (client != null && client.player instanceof SentPlayerInputAccess access) {
+                access.combatant$noteDeliveredInput(input);
+            }
+        }
         if (!RuntimeGate.shouldInterceptClientPackets(
                 ((Connection) (Object) this).getReceiving() == PacketFlow.CLIENTBOUND,
                 BlinkManager.isSilentlyHandlingPackets())) {

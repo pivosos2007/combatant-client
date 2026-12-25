@@ -8,7 +8,9 @@
 package combatant.client.features.module.modules.movement;
 
 import combatant.client.config.values.EnumValue;
+import combatant.client.events.impl.MovementInputEvent;
 import combatant.client.events.impl.PacketEvent;
+import combatant.client.events.impl.SprintControlEvent;
 import combatant.client.util.player.inventory.PacketWindow;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMaps;
 import net.minecraft.SharedConstants;
@@ -141,6 +143,45 @@ class InventoryMoveSessionTest {
         for (var key : InventoryMove.MovementKey.values()) {
             assertFalse(keys.get(key), key + " must be released while clicks await flush");
         }
+    }
+
+    @Test void pendingClicksKeepLateInputAndSprintIdleEvenAfterScreenCloses() {
+        var module = new InventoryMove();
+        module.setMovementKeySinkForTest((key, down) -> { });
+        assertTrue(module.handleGrimClickForTest(click(4), true, true, 4));
+
+        var input = new MovementInputEvent(new Input(true, true, true, true, true, true, true));
+        var sprint = new SprintControlEvent(1, 0, true, SprintControlEvent.Source.INPUT);
+        module.enforceIdleInput(input);
+        module.enforceIdleSprint(sprint);
+        assertEquals(IDLE, input.toPlayerInput());
+        assertFalse(sprint.shouldSprint());
+        assertFalse(AutoSneak.inventoryAllowsSneak(module));
+
+        module.onPacketReceive(new PacketEvent.Receive(new ClientboundContainerClosePacket(4)));
+        input = new MovementInputEvent(MOVE_AND_SNEAK);
+        sprint.setSprint(true);
+        module.enforceIdleInput(input);
+        module.enforceIdleSprint(sprint);
+        assertEquals(MOVE_AND_SNEAK, input.toPlayerInput());
+        assertTrue(sprint.shouldSprint());
+        assertTrue(AutoSneak.inventoryAllowsSneak(module));
+    }
+
+    @Test void clicksBeforeFirstTickAndDuringCloseAlwaysHaveAFlushPhase() throws Exception {
+        var module = new InventoryMove();
+        module.setMovementKeySinkForTest((key, down) -> { });
+        var phase = InventoryMove.class.getDeclaredField("grimPhase");
+        phase.setAccessible(true);
+        assertTrue(module.handleGrimClickForTest(click(4), true, true, 4));
+        assertEquals("ACTIVE", phase.get(module).toString());
+
+        module.resetForTest();
+        for (Object value : phase.getType().getEnumConstants()) {
+            if (value.toString().equals("CLOSING")) phase.set(module, value);
+        }
+        assertTrue(module.handleGrimClickForTest(click(4), true, true, 4));
+        assertEquals("FLUSHING", phase.get(module).toString());
     }
 
     @Test void clickFlushWaitsForNonSneakingStationaryInputPacket() throws Exception {

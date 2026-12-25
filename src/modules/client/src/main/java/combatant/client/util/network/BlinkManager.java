@@ -228,10 +228,19 @@ public final class BlinkManager {
         packetQueue.removeIf(snapshot -> snapshot.origin() == TransferOrigin.OUTGOING);
     }
 
-    static boolean isCorrection(Packet<?> packet) {
+    public static boolean isCorrection(Packet<?> packet) {
         return packet instanceof ClientboundPlayerPositionPacket
                 || packet instanceof ClientboundPlayerRotationPacket
                 || packet instanceof ClientboundMoveVehiclePacket;
+    }
+
+    /** Slot, container, dig/use-action and command transactions must never be replayed behind delayed movement. */
+    public static boolean isOrderingSensitiveOutgoingPacket(Packet<?> packet) {
+        return packet instanceof ServerboundContainerClickPacket
+                || packet instanceof ServerboundContainerClosePacket
+                || packet instanceof ServerboundSetCarriedItemPacket
+                || packet instanceof ServerboundPlayerActionPacket
+                || packet instanceof ServerboundPlayerCommandPacket;
     }
 
     static boolean shouldAlwaysPass(Packet<?> packet) {
@@ -343,12 +352,26 @@ public final class BlinkManager {
         Packet<?> packet = event.getPacket();
         if (endSessionIfNeeded(packet)) return;
         Action action = fireEvent(packet, origin);
-        if (action == Action.FLUSH || shouldFlushAndPass(packet, origin)) {
+        boolean flushAndPass = shouldFlushAndPass(packet, origin);
+        if (action == Action.FLUSH || flushAndPass) {
+            if (flushAndPass) discardOutgoing();
             flush(origin);
             return;
         }
-        if (action == Action.PASS || shouldAlwaysPass(packet)) {
+        if (action == Action.PASS) {
             flushQueuedTransactionBarrier(packet, origin);
+            return;
+        }
+        boolean orderingSensitive = origin == TransferOrigin.OUTGOING
+                && isOrderingSensitiveOutgoingPacket(packet);
+        if (shouldAlwaysPass(packet) || orderingSensitive) {
+            if (orderingSensitive) {
+                // Inventory/slot/command transactions stay on the normal send path so their
+                // ordering bookkeeping runs and they cannot be replayed after a movement burst.
+                flush(origin);
+            } else {
+                flushQueuedTransactionBarrier(packet, origin);
+            }
             return;
         }
 
@@ -403,6 +426,17 @@ public final class BlinkManager {
             }
         }
         return count;
+    }
+
+    /** True while an outgoing packet of the given type is still held in the delay queue. */
+    public boolean hasQueuedOutgoingPacket(Class<? extends Packet<?>> packetClass) {
+        if (packetClass == null) return false;
+        for (PacketSnapshot snapshot : packetQueue) {
+            if (snapshot.origin() == TransferOrigin.OUTGOING && packetClass.isInstance(snapshot.packet())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public void sendSilently(Packet<?> packet) {

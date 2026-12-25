@@ -44,6 +44,7 @@ import combatant.client.config.values.SetValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.MovementInputEvent;
 import combatant.client.events.impl.PacketEvent;
+import combatant.client.events.impl.SprintControlEvent;
 import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.features.gui.clickgui.ClickGuiEditorScreen;
 import combatant.client.features.gui.clickgui.ClickGuiPickerScreen;
@@ -211,17 +212,28 @@ public class InventoryMove extends Module {
             return;
         }
 
-        if (!bufferedMode()) {
-            applyMovementToEvent(event, isMovementAllowed(ClientScreen.current()));
-            return;
-        }
-
-        if (movementBlocked || isBlockingGrimPhase() || !heldPackets.isEmpty()) {
+        if (requiresIdleInput()) {
             clearMovementEvent(event);
             return;
         }
 
         applyMovementToEvent(event, isMovementAllowed(ClientScreen.current()));
+    }
+
+    boolean requiresIdleInput() {
+        return bufferedMode() && (movementBlocked || isBlockingGrimPhase() || !heldPackets.isEmpty());
+    }
+
+    // Other modules can add input after the screen handler. Keep the click lock until the
+    // server sees idle input, even if the screen has already disappeared locally.
+    @EventHandler(priority = -10001)
+    void enforceIdleInput(MovementInputEvent event) {
+        if (requiresIdleInput()) clearMovementEvent(event);
+    }
+
+    @EventHandler(priority = -10001)
+    void enforceIdleSprint(SprintControlEvent event) {
+        if (requiresIdleInput()) event.setSprint(false);
     }
 
     private boolean isBlockingGrimPhase() {
@@ -257,7 +269,7 @@ public class InventoryMove extends Module {
 
     @EventHandler
     public void onPacketSend(PacketEvent.Send event) {
-        if (!bufferedMode() || mc == null || mc.player == null) return;
+        if (event.isCancelled() || !bufferedMode() || mc == null || mc.player == null) return;
 
         Packet<?> packet = event.getPacket();
         if (packet instanceof ServerboundContainerClickPacket click) {
@@ -505,6 +517,13 @@ public class InventoryMove extends Module {
             flushHeldPackets();
         }
         if (shouldBufferGrimClick(packet, managedScreen, openSyncId, risk)) {
+            // A click can precede the first screen tick or arrive after the last flush.
+            // Always leave a phase that drains the queue before closing or restoring keys.
+            if (grimPhase == GrimPhase.IDLE || grimPhase == GrimPhase.RESUMING) {
+                grimPhase = GrimPhase.ACTIVE;
+            } else if (grimPhase == GrimPhase.CLOSING) {
+                grimPhase = GrimPhase.FLUSHING;
+            }
             heldPackets.add(packet);
             holdPendingClicksForFlush();
             return true;

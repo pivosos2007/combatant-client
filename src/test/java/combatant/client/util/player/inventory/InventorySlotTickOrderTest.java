@@ -8,6 +8,7 @@
 package combatant.client.util.player.inventory;
 
 import combatant.client.events.impl.PacketEvent;
+import net.minecraft.network.protocol.game.ClientboundSetHeldSlotPacket;
 import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -306,6 +307,113 @@ class InventorySlotTickOrderTest {
         swap.beginClientTickForTest();
         assertEquals(1, io.sent.size());
         assertEquals(-1, swap.deferredSelectOriginSlot(5), "deferred origin expires after its commit tick");
+    }
+
+    @Test
+    void queuedConsumptionWaitsForRawSlotToMatchTheServerAndRestoreToFinish() {
+        setupSession(1, 1);
+        Object owner = new Object();
+        assertTrue(swap.queuedUseReady(owner, false, false));
+        io.clientSlot = 2;
+        assertFalse(swap.queuedUseReady(owner, false, false));
+        io.sendCarriedItem(2);
+        assertTrue(swap.queuedUseReady(owner, false, false));
+        assertFalse(swap.queuedUseReady(owner, false, true));
+        assertFalse(swap.queuedUseReady(owner, true, false));
+        assertTrue(swap.runHotbarUseForTest(5, () -> { }, true, true));
+        assertFalse(swap.queuedUseReady(owner, false, false));
+        swap.beginClientTickForTest();
+        assertTrue(swap.queuedUseReady(owner, false, false));
+        window.noteUseItem();
+        assertFalse(swap.queuedUseReady(owner, false, false));
+    }
+
+    @Test
+    void vanillaCanScrollBackToLastOutgoingSlotAfterServerCorrection() {
+        setupSession(3, 3);
+        swap.handleIncomingPacketSyncForTest(new ClientboundSetHeldSlotPacket(5));
+        assertEquals(5, io.clientSlot);
+        assertEquals(5, io.syncedSlot);
+        assertEquals(3, swap.lastOutgoingCarriedSlot());
+
+        io.clientSlot = 3;
+        window.noteAttack();
+        assertFalse(swap.vanillaSlotSyncAllowed());
+        finishMovedTick();
+        window.noteTickStart();
+        assertTrue(swap.vanillaSlotSyncAllowed());
+        io.sendCarriedItem(3);
+        assertEquals(3, swap.lastServerSelectedSlot());
+        assertTrue(io.rejectedAttempts.isEmpty());
+    }
+
+    @Test
+    void cancellingSentSelectionProtectsServerSlotUntilManualSlotCanSync() {
+        setupSession(1, 1);
+        finishMovedTick();
+        assertFalse(swap.selectHotbar(6));
+        window.noteTickStart();
+        swap.beginClientTickForTest();
+        window.noteUseItem();
+        assertFalse(swap.cancelPendingSelectSlot(4));
+        assertTrue(swap.cancelPendingSelectSlot(6));
+        assertTrue(swap.isRestorePending());
+        assertFalse(swap.itemUseAvailableForTest());
+        assertEquals(6, swap.effectiveSelectedSlot());
+        assertEquals(1, io.clientSlot);
+        assertEquals(1, io.sent.size());
+
+        io.clientSlot = 4;
+        finishMovedTick();
+        window.noteTickStart();
+        swap.beginClientTickForTest();
+        assertEquals(List.of(6, 4), io.sent.stream().map(SentSlot::slot).toList());
+        assertFalse(swap.isRestorePending());
+        assertEquals(4, swap.effectiveSelectedSlot());
+    }
+
+    @Test
+    void oneShotRetryOnDeferredCommitTickRestoresOriginalSelection() {
+        setupSession(1, 1);
+        finishMovedTick();
+        assertFalse(swap.selectHotbar(6));
+        window.noteTickStart();
+        swap.beginClientTickForTest();
+        finishMovedTick();
+        window.noteTickStart();
+        swap.beginClientTickForTest();
+        assertEquals(6, io.clientSlot);
+        assertTrue(swap.runHotbarUseForTest(6, window::noteUseItem, true, true));
+        assertTrue(swap.isRestorePending());
+        finishMovedTick();
+        window.noteTickStart();
+        swap.beginClientTickForTest();
+        assertEquals(List.of(6, 1), io.sent.stream().map(SentSlot::slot).toList());
+        assertEquals(1, io.clientSlot);
+    }
+
+    @Test
+    void sessionResetInsideOneShotDoesNotRestoreIntoReplacementSession() {
+        setupSession(1, 1);
+        assertTrue(swap.runHotbarUseForTest(6, swap::resetSessionStateForTest, true, true));
+        assertFalse(swap.isRestorePending());
+        io.clientSlot = 4;
+        swap.beginClientTickForTest();
+        assertEquals(4, io.clientSlot);
+        assertEquals(-1, swap.lastServerSelectedSlot());
+        assertEquals(1, io.sent.size());
+    }
+
+    @Test
+    void serverCorrectionDuringUseCannotBeUndoneByFinally() {
+        setupSession(1, 1);
+        assertTrue(swap.runHotbarUseForTest(6,
+                () -> swap.handleIncomingPacketSyncForTest(new ClientboundSetHeldSlotPacket(6)), true, true));
+        assertFalse(swap.isRestorePending());
+        swap.beginClientTickForTest();
+        assertEquals(6, io.clientSlot);
+        assertEquals(6, swap.lastServerSelectedSlot());
+        assertEquals(1, io.sent.size());
     }
 
     @Test

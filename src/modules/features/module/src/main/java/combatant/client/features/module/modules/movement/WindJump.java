@@ -13,6 +13,7 @@ import combatant.client.config.BindSetting;
 import combatant.client.config.values.ActionBind;
 import combatant.client.config.SettingId;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.MultiPlayerGameMode;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.util.Mth;
@@ -27,6 +28,7 @@ import combatant.client.events.EventHandler;
 import combatant.client.events.impl.EventSync;
 import combatant.client.events.impl.MovementInputEvent;
 import combatant.client.events.impl.PlayerJumpEvent;
+import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -83,6 +85,8 @@ public class WindJump extends Module {
     private PendingUse pendingUse = null;
     private int nextAllowedUseTick = 0;
     private int lastJumpAge = Integer.MIN_VALUE;
+    private LocalPlayer trackedPlayer;
+    private ClientLevel trackedLevel;
 
     @SettingId(ACTION_WINDJUMP) @BindSetting private final combatant.client.config.values.ActionBind windJumpBind =
             new ActionBind(new KeyBindValue(ACTION_WINDJUMP, "LEFT_ALT"), BindMode.PRESS);
@@ -127,9 +131,22 @@ public class WindJump extends Module {
 
     @Override
     public void onDisable() {
+        clearState();
+        trackedPlayer = null;
+        trackedLevel = null;
+    }
+
+    private void clearState() {
         pendingUse = null;
         nextAllowedUseTick = 0;
         lastJumpAge = Integer.MIN_VALUE;
+    }
+
+    @EventHandler
+    private void onWorldChange(WorldChangeEvent event) {
+        clearState();
+        trackedPlayer = null;
+        trackedLevel = null;
     }
 
     @Override
@@ -138,13 +155,18 @@ public class WindJump extends Module {
 
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.gameMode == null) {
-            pendingUse = null;
-            nextAllowedUseTick = 0;
-            lastJumpAge = Integer.MIN_VALUE;
+            clearState();
+            trackedPlayer = null;
+            trackedLevel = null;
             return;
         }
 
         LocalPlayer player = mc.player;
+        if (trackedPlayer != player || trackedLevel != mc.level) {
+            clearState();
+            trackedPlayer = player;
+            trackedLevel = mc.level;
+        }
         boolean windthrowHeld = windThrowBind.isHeld();
 
         if (processHeldWindJump(player)) {
@@ -227,18 +249,22 @@ public class WindJump extends Module {
         if (player == null || !windJumpBind.isHeld()) {
             return false;
         }
+        return queueHeldWindJumpIfPossible(player);
+    }
 
-        if (player.isFallFlying()
-                || player.isSwimming()
-                || player.isInWater()
-                || player.isInLava()) {
+    /**
+     * Queues the held-jump wind charge during the movement-input phase so
+     * EventSync can submit the use and its matching rotation later in the same
+     * tick as the jump instead of one tick late from onTick().
+     */
+    private boolean queueHeldWindJumpIfPossible(LocalPlayer player) {
+        if (player == null || player.isFallFlying() || player.isSwimming()
+                || player.isInWater() || player.isInLava()) {
             return false;
         }
-
         if (!findCollision(player)) {
             return false;
         }
-
         return queueHeldWindJumpUse(player);
     }
 
@@ -256,6 +282,7 @@ public class WindJump extends Module {
         LocalPlayer player = Minecraft.getInstance().player;
         if (canStartHeldWindJump(player)) {
             event.setJump(true);
+            queueHeldWindJumpIfPossible(player);
         }
     }
 
@@ -276,15 +303,8 @@ public class WindJump extends Module {
         if (player == null || manager == null || pendingUse == null) return;
 
         PendingUse use = pendingUse;
-        if (player.tickCount > use.expireAge()) {
-            pendingUse = null;
-            return;
-        }
-        if (player.tickCount < nextAllowedUseTick) {
-            pendingUse = null;
-            return;
-        }
-        if (player.getCooldowns().isOnCooldown(Items.WIND_CHARGE.getDefaultInstance())) {
+        if (!canExecutePendingUse(player.tickCount, use.expireAge(), nextAllowedUseTick,
+                player.getCooldowns().isOnCooldown(Items.WIND_CHARGE.getDefaultInstance()))) {
             pendingUse = null;
             return;
         }
@@ -697,6 +717,11 @@ public class WindJump extends Module {
 
     private double effectiveWindChargeSpeed() {
         return WIND_CHARGE_SPEED * serverTickDelta();
+    }
+
+    /** A queued use may execute only before expiry, after cooldown, and without an active item cooldown. */
+    static boolean canExecutePendingUse(int tickCount, int expireAge, int nextAllowedUseTick, boolean onCooldown) {
+        return tickCount <= expireAge && tickCount >= nextAllowedUseTick && !onCooldown;
     }
 
     private record UseSource(InteractionHand hand, int sourceScreenSlot, int targetScreenSlot, int hotbarSlot) {

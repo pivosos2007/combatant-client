@@ -17,6 +17,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.phys.Vec3;
 import combatant.client.util.aiming.RotationManager;
+import combatant.client.util.aiming.data.Rotation;
+import combatant.client.util.aiming.features.MovementCorrection;
 
 public enum MovementUtil {
     ;
@@ -95,6 +97,28 @@ public enum MovementUtil {
             }
         }
         return fallbackYaw;
+    }
+
+    /** Uses the active movement rotation yaw for the local player, falling back to the camera yaw. */
+    public static float getMovementControlYaw(LocalPlayer player, float fallbackYaw) {
+        return resolveControlYaw(player, fallbackYaw);
+    }
+
+    /**
+     * Returns the rotation that movement and look-relative simulation must use for this tick.
+     * Active rotation targets with movement correction replace the camera angles; otherwise
+     * the supplied fallback angles are preserved.
+     */
+    public static Rotation resolveMovementRotation(Rotation currentRotation,
+                                                    MovementCorrection correction,
+                                                    float fallbackYaw,
+                                                    float fallbackPitch) {
+        float yaw = Float.isFinite(fallbackYaw) ? fallbackYaw : 0.0f;
+        float pitch = Float.isFinite(fallbackPitch) ? Math.clamp(fallbackPitch, -90.0f, 90.0f) : 0.0f;
+        if (currentRotation == null || correction == null || correction == MovementCorrection.OFF) {
+            return new Rotation(yaw, pitch, true);
+        }
+        return currentRotation;
     }
 
     /**
