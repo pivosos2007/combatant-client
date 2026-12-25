@@ -209,17 +209,15 @@ final class ModuleSettingsTest {
     @Test
     void coreModuleManagerConfigAndProfileBodiesHaveNoPresentationReferences() throws IOException {
         List<Path> sources = new ArrayList<>();
-        for (String module : List.of("client", "util")) {
-            Path root = Path.of("src/modules", module, "src/main/java/combatant/client");
-            for (String name : List.of("features/module", "config", "events", "util/combat")) {
-                Path dir = root.resolve(name);
-                if (!Files.isDirectory(dir)) continue;
-                try (var files = Files.walk(dir, name.equals("features/module") ? 1 : Integer.MAX_VALUE)) {
-                    files.filter(path -> path.toString().endsWith(".java")).forEach(sources::add);
-                }
+        Path root = Path.of("src/main/java/combatant/client");
+        for (String name : List.of("features/module", "config", "events", "util/combat")) {
+            Path dir = root.resolve(name);
+            if (!Files.isDirectory(dir)) continue;
+            try (var files = Files.walk(dir, name.equals("features/module") ? 1 : Integer.MAX_VALUE)) {
+                files.filter(path -> path.toString().endsWith(".java")).forEach(sources::add);
             }
         }
-        sources.add(Path.of("src/modules/client/src/main/java/combatant/client/runtime/error/FailureIsolation.java"));
+        sources.add(Path.of("src/main/java/combatant/client/runtime/error/FailureIsolation.java"));
 
         assertTrue(sources.stream().anyMatch(path -> path.getFileName().toString().equals("ModuleManager.java")));
         assertTrue(sources.stream().anyMatch(path -> path.getFileName().toString().equals("ConfigProfileApplier.java")));

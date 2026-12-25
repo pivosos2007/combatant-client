@@ -43,7 +43,15 @@ Cult UI reference and native Halo elements (`kits/common/cult.js`, `ui/effects/u
   https://www.cult-ui.com/docs/components/halo-tabs, https://www.cult-ui.com/docs/components/halo-notification,
   https://www.cult-ui.com/docs/components/halo-toast,
   https://www.cult-ui.com/docs/components/halo-search,
-  https://www.cult-ui.com/docs/components/halo-dropzone
+  https://www.cult-ui.com/docs/components/halo-dropzone,
+  https://www.cult-ui.com/docs/components/bg-animate-button,
+  https://www.cult-ui.com/docs/components/border-beam-button,
+  https://www.cult-ui.com/docs/components/border-beam-card,
+  https://www.cult-ui.com/docs/components/texture-button,
+  https://www.cult-ui.com/docs/components/copy-button,
+  https://www.cult-ui.com/docs/components/gradient-heading,
+  https://www.cult-ui.com/docs/components/minimal-card,
+  https://www.cult-ui.com/docs/components/texture-card
 - Source repository: https://github.com/nolly-studio/cult-ui
   verified commit `d71b1428b811c2779d46ea41b7ef8c9f9c9991c2`
 - License: MIT, Copyright (c) 2023 Jordan-Gilliam (LICENSE.md). Permission is hereby
@@ -63,8 +71,36 @@ Cult UI reference and native Halo elements (`kits/common/cult.js`, `ui/effects/u
   `AbstractFieldComponent`, `AbstractSurfaceComponent`, `AbstractNavigationComponent`,
   `AbstractOverlayComponent`, `AbstractKit`). No React, Motion, Tailwind, shadcn, Base UI,
   WebGL, Paper shaders or browser runtime code is included; palette values and geometry
-  follow the source stylesheet. HaloSelect and the legacy/WebGL/marketing blocks of the
-  Cult UI catalog are not ported in this batch.
+  follow the source stylesheet.
+- Additional native Cult controls (eight): `CultBgAnimateButton` (BgAnimateButton),
+  `CultBorderBeamButton` (BorderBeamButton), `CultBorderBeamCard` (BorderBeamCard),
+  `CultTextureButton` (TextureButton), `CultCopyButton` (CopyButton),
+  `CultGradientHeading` (GradientHeading), `CultMinimalCard` (MinimalCard) and
+  `CultTextureCard` (TextureCard/Styled). All use the same shared abstract bases and native
+  primitives.
+- Native shape extensions used by the additional controls: `rounded-conic-gradient`
+  lowers directly to the existing native `UiGradient.Conic` stop table (no new GPU pipeline
+  or stencil) with optional `phase`/`rotationSeconds` spin and `pulseSeconds` alpha pulse;
+  `rounded-stroke-angular` reuses the existing angular border-stroke batch shader. The dev
+  host advances `phase` on both shapes and `halo-glow` shapes. No React CVA/Radix Slot,
+  lucide-react, Next Image, motion or `border-beam` npm runtime is bundled.
+- Additional deviations: BgAnimateButton's source `sunrise` preset has text classes but no
+  conic background stops, so the native version uses a documented dawn stop fallback; the
+  source four-stop candy plateau is represented by the same start/mid/start three-stop
+  conic; BorderBeam uses native start/end defaults instead of the external border-beam
+  package theme presets; CopyButton keeps clipboard state/action and timers in the host
+  (native icon morph uses retained scale/opacity state), and the copy glyph is composed
+  from native rounded strokes rather than lucide-react; MinimalCard/TextureCard expose
+  media/title/description/content/footer slots without a Next image loader;
+  GradientHeading uses the native per-line text gradient. NeumorphButton (reference
+  https://www.cult-ui.com/docs/components/neumorph-button) is intentionally deferred:
+  its visual contract requires stacked CSS box-shadows (an inset bottom lip plus an offset
+  blurred drop shadow, with state-dependent thickness/color and no shadow when disabled),
+  while the native UI stack currently provides only one unoffset soft shadow and has no
+  inset shadow or multi-shadow box primitive. The batch therefore does not ship a fake lip
+  layer or substitute spinner. HaloSelect, MetalButton (`metal-fx` external shader),
+  RollingNumber's host spring/format callback and the remaining legacy/WebGL/illustration/
+  marketing blocks of the Cult UI catalog are not ported in this batch.
 - Source geometry carried into native flow layout: button 46px outer, 26px content inset,
   20px Inter Medium; card 16px/15px radii, 2/18/26/34px padding, 24px section gap; input
   48px outer, 14px inset, 16/24px text; textarea 24px line-height rows with 14/10px insets
@@ -97,18 +133,23 @@ Cult UI reference and native Halo elements (`kits/common/cult.js`, `ui/effects/u
   shape.
 - Depth-stack layout API: `api/depth-stack.js` (`depthStack.create`, `depthStack.itemKey`)
   emits a normal native STACK with retained depth props (`depthStack`, `depthGap`,
-  `depthPeek`, `depthDurationMs`, `depthEasing`) and retained per-item progress signals.
-  `UiLayoutEngine` measures every child once and keeps every layer at full natural height
-  with no layer clipping: children are ordered back-to-front, collapsed deeper layers
-  overlap behind the opaque front card exposing `peek` above it, and the optional
-  `cornerRadius` guard keeps their bottoms above the front card's rounded bottom corners
-  even when card heights differ. Expanding animates each layer's top position through
-  retained `UiState.layoutMotion` (`depth:top`, 200ms ease-out-cubic in the dev overlay)
-  into a fanned `gap` column, and add/remove/promote layout changes animate through the
-  same per-layer motion instead of jumping. Collapsed back wrappers disable hidden child
-  input until expanded; their content stays opaque and is occluded naturally by the front
-  card's opaque base (no content fade). Each wrapper uses retained `opacityReactive`
-  `depthProgress` for whole-card enter/exit opacity without host bounds or prop poking.
+  `depthPeek`, `depthDurationMs`, `depthEasing`) and retained per-item `depthProgress` /
+  `depthScale` signals. Each item wrapper is an explicit `layer: true` retained layer
+  (`UI-LAYERS.md`) with ascending `zIndex`, a batch barrier, fixed paint-only scale floor
+  `0.5` and reactive `scaleTo: 1` driven by `scaleSignal: 'depthScale'`; layer clip stays
+  `none`, so full-height cards are never clipped or content-faded. `UiLayoutEngine`
+  measures every child once and keeps every layer at full natural height: children are
+  ordered back-to-front, collapsed deeper layers overlap behind the opaque front card
+  exposing `peek` above it, and the optional `cornerRadius` guard keeps their bottoms
+  above the front card's rounded bottom corners even when card heights differ. Expanding
+  animates each layer's top position through retained `UiState.layoutMotion` (`depth:top`,
+  200ms ease-out-cubic in the dev overlay) into a fanned `gap` column, while the retained
+  `depthScale` signal blends collapsed depth scale back to `1`; add/remove/promote
+  changes animate both position and scale instead of snapping. Collapsed back wrappers
+  disable hidden child input until expanded; their content stays opaque and is occluded
+  naturally by the front card's opaque base. Each wrapper uses retained `opacityReactive`
+  `depthProgress` for whole-card enter/exit opacity (the layer opacity path uses the
+  shared compositor, falling back to direct layer painting for the card's backdrop blur).
   The native `halo-glow` shape/encoder/shader carries the authored/lifecycle color alpha
   into vertex alpha (no forced opaque alpha; blob and live-dot variants multiply
   `v_Color.a`), so the Halo glow rectangle fades with its card instead of staying opaque
@@ -121,14 +162,15 @@ Cult UI reference and native Halo elements (`kits/common/cult.js`, `ui/effects/u
 - Toast stack behavior: the dev overlay `kits/cult/overlays.js` consumes ordered
   `notifications` entries from `UiComponentLabSection` and renders `CultHaloToast` cards
   through `depthStack`: bottom-right 24px margin, 360px width (viewport minus 48px), 12px
-  gap/peek with a 16px corner guard, up to four retained toasts, collapsed front card
-  plus rounded chrome caps of older full-height layers behind it, 200ms hover expansion
-  with timer pause and collapse, 4s auto-dismiss counted
-  down only by the fully visible front entry while collapsed (hidden older entries pause
-  and keep their remaining lifetime until promoted), 200ms in-place opacity enter/exit,
-  animated layer repositioning on add/remove/promote, and per-toast close control and
-  clear-all. Cards carry an opaque base fill so overlapping layers occlude cleanly without
-  ghosting or clipping.
+  gap, 44px collapsed peek exposing each older card's full title header above the front
+  toast, and a 16px corner guard; up to four retained toasts. Collapsed older full-height
+  layers paint behind the front toast at decreasing depth scale and show their titles;
+  hover expands the whole stack in 200ms with timer pause and collapse, 4s auto-dismiss
+  is counted down only by the fully visible front entry while collapsed (hidden older
+  entries pause and keep their remaining lifetime until promoted), enter/exit is 200ms
+  whole-card opacity fade, layer position and depth scale animate on add/remove/promote,
+  and per-toast close control and clear-all remain. Cards carry an opaque base fill so
+  overlapping layers occlude cleanly without ghosting or clipping.
   Ordering, capacity eviction, explicit dismissal and clear come from the shared ordered
   `NotificationCollector` batch API in the host adapter (the lab keeps only presentation
   enter/exit metadata); no fake per-frame geometry patches are applied to retained nodes.
@@ -152,7 +194,10 @@ Cult UI reference and native Halo elements (`kits/common/cult.js`, `ui/effects/u
   host-supplied `phase`/clock sample (one unit = 6 s primary cycle; host wraps at 2530
   cycles, a common multiple of the 6/5/4/5.5/1.15 s periods) patched into retained
   props/nodes; the dev lab additionally drives switch/segmented/toggle/tab thumb bounds,
-  progress fill and notification enter/exit on retained nodes. Toast stack layer overlap,
+  progress fill and notification enter/exit on retained nodes. `CultBgAnimateButton` and
+  beam borders consume the same host phase for conic rotation and angular beam offset;
+  reduced motion freezes those layer animations and forces static border/conic paints.
+  Toast stack layer overlap,
   expansion and item fade are native depth-stack layout/retained motion (not dev host
   geometry patches).
   Component props expose `reducedMotion` (freezes phase, holds the indeterminate strip at
@@ -170,12 +215,13 @@ Cult UI reference and native Halo elements (`kits/common/cult.js`, `ui/effects/u
   Item enter/exit targets are exposed as retained `depthProgress` state values; the first
   mount frame starts hidden and the next frame's target transition animates whole-card
   opacity in place. Deeper layers stay full height behind the opaque front card without
-  clipping or content fading, and translate into place through per-layer retained layout
-  motion when expanding or changing rank; the 16px corner guard
-  keeps card bottoms clear of the front card's rounded bottom corners, so mixed-height
-  cards layer cleanly and the front never jumps or leaves the viewport. Halo glow vertices
-  honor the card's alpha channel so the whole rectangle fades on both toasts and
-  notifications. The
+  clipping or content fading; explicit `layer: true` / `zIndex` isolation and a retained
+  `depthScale` signal drive collapsed depth scaling and its 200ms return to `1` while
+  per-layer retained layout motion (`depth:top`) translates each layer into place when
+  expanding or changing rank; the 16px corner guard keeps card bottoms clear of the
+  front card's rounded bottom corners, so mixed-height cards layer cleanly and the front
+  never jumps or leaves the viewport. Halo glow vertices honor the card's alpha channel
+  so the whole rectangle fades on both toasts and notifications. The
   live dot pulse runs through the native shader; loading uses a native phase spinner.
   CSS blur radii are evaluated by an analytic
   soft-alpha falloff in the shader rather than a separate Gaussian pass. Switch touch slop

@@ -565,30 +565,90 @@ final class CultHaloLayoutTest {
         UiNode stack = find(root, "cult:toasts");
         assertNotNull(stack);
         assertEquals(true, stack.props().bool("depthStack", false));
-        // Collapsed stack: front toast keeps full height; older cards expose only the
-        // top peek slice and clips own their descendants for input/render.
+        // Collapsed stack: every toast is a full-height retained layer; the front toast
+        // paints above the back layer and exposes its 44px title band without clipping.
         UiNode wrap1 = find(root, "cult:toasts:item:cult:toast:1");
         UiNode wrap2 = find(root, "cult:toasts:item:cult:toast:2");
         UiNode toast1 = find(root, "cult:toast:1");
         UiNode toast2 = find(root, "cult:toast:2");
         assertNotNull(wrap1);
         assertNotNull(wrap2);
-        // Full cards overlap behind the opaque front card; the 16px corner guard lifts
-        // the taller/same-height back layer so its bottom clears the front's rounded corners.
-        assertBounds(stack, 896, 596, 360, 100);
-        assertBounds(wrap1, 896, 596, 360, 84);
+        assertBounds(stack, 896, 568, 360, 128);
+        assertBounds(wrap1, 896, 568, 360, 84);
         assertBounds(wrap2, 896, 612, 360, 84);
-        assertEquals(696f, wrap2.bounds().y() + wrap2.bounds().height(), 0.05f);
-        assertEquals(680f, wrap1.bounds().y() + wrap1.bounds().height(), 0.05f);
-        assertBounds(toast1, 896, 596, 360, 84);
+        assertBounds(toast1, 896, 568, 360, 84);
         assertBounds(toast2, 896, 612, 360, 84);
-        assertEquals(false, wrap1.style().clip());
+        assertEquals(652f, wrap1.bounds().y() + wrap1.bounds().height(), 0.05f);
+        assertEquals(612f, wrap2.bounds().y(), 0.05f);
+        assertTrue(wrap1.style().layer(), "back toast is an isolated retained layer");
+        assertTrue(wrap2.style().layer(), "front toast is an isolated retained layer");
+        assertEquals(0, wrap1.style().zIndex(), "back toast z-order");
+        assertEquals(1, wrap2.style().zIndex(), "front toast z-order");
+        assertEquals(0.5f, wrap1.style().scale(), 0.0001f, "back toast uses fixed transform floor");
+        assertEquals(0.5f, wrap2.style().scale(), 0.0001f, "front toast shares fixed transform floor");
+        assertEquals(180f, wrap1.style().transformOriginX().resolve(360f), 0.001f);
+        assertEquals(0f, wrap1.style().transformOriginY().resolve(84f), 0.001f);
+        assertFalse(wrap1.style().clip(), "back toast wrapper never clips");
+        assertEquals(combatant.client.render.engine.renderer.ui.runtime.style.UiLayerClip.NONE,
+                wrap1.style().layerClip(), "back toast layer never clips its card");
+        assertEquals(1f, wrap1.props().number("scaleTo", 0f), 0.0001f,
+                "back toast expands to full scale");
+        assertEquals("depthScale", wrap1.props().string("scaleSignal", ""));
+        assertEquals(0.92f, wrap1.props().get("stateValues") instanceof Map<?, ?> values
+                ? ((Number) values.get("depthScale")).floatValue() : 0f, 0.0001f,
+                "back toast collapsed depth signal");
         assertEquals("#FF171717", find(root, "cult:toast:1:shell:base").props().get("fill"));
         assertEquals(null, toast1.style().shadowColor());
         assertEquals(null, toast2.style().shadowColor());
         UiNode title1 = find(root, "cult:toast:1:title");
         assertNotNull(title1);
         assertEquals("First toast", title1.props().string("text", ""));
+        assertBounds(title1, 914, 586, 324, 19);
+        assertTrue(title1.bounds().y() + title1.bounds().height() <= wrap2.bounds().y() + 0.05f,
+                "collapsed back toast exposes its full title above the front card");
+        assertTrue(title1.bounds().y() + title1.bounds().height() <= wrap1.bounds().y()
+                + 44f + 0.05f, "title stays inside the visible peek band");
+        assertNotNull(find(root, "cult:toast:1:description"), "back toast keeps full content");
+        UiNode surface1 = find(root, "cult:toast:1:surface");
+        assertNotNull(surface1);
+        assertNull(surface1.props().get("stateValues"), "back toast content never fades by opacity state");
+        assertEquals(1f, surface1.style().opacity(), 0.0001f, "back toast content keeps full opacity");
+    }
+
+    @Test
+    void collapsedMixedHeightBackToastKeepsCornerGuardAndVisibleTitle() throws Exception {
+        UiNode root = mount("""
+                import { renderCultOverlay } from '../api/kits/cult/overlays.js';
+                export function render() {
+                  return ui.root({key:'screen', style:{position:'absolute', left:0, top:0, width:1280, height:720},
+                    children:[renderCultOverlay({notifications:[
+                      {id:1, title:'Tall back toast', description:'A much longer description that wraps over several lines so this back card is taller than the short front card and must stay above its rounded bottom corners.'},
+                      {id:2, title:'Short front', rim:'success'}
+                    ]}, {vw:1280, vh:720})]});
+                }
+                """, 1280, 720, fakeFont(), true);
+        UiNode stack = find(root, "cult:toasts");
+        UiNode back = find(root, "cult:toasts:item:cult:toast:1");
+        UiNode front = find(root, "cult:toasts:item:cult:toast:2");
+        assertNotNull(stack);
+        assertNotNull(back);
+        assertNotNull(front);
+        assertTrue(back.bounds().height() > front.bounds().height(),
+                "back card stays taller than front card");
+        float stackBottom = stack.bounds().y() + stack.bounds().height();
+        assertEquals(stackBottom - 16f, back.bounds().y() + back.bounds().height(), 0.05f,
+                "corner guard keeps taller back card above the front rounded bottom");
+        assertEquals(stackBottom, front.bounds().y() + front.bounds().height(), 0.05f,
+                "front card remains anchored to stack bottom");
+        assertTrue(back.bounds().y() < front.bounds().y(),
+                "back card peeks above the front card");
+        UiNode title = find(root, "cult:toast:1:title");
+        assertNotNull(title);
+        assertTrue(title.bounds().y() + title.bounds().height() <= front.bounds().y() + 0.05f,
+                "taller back card shows its title in the exposed band");
+        assertFalse(back.style().clip(), "mixed-height back card is never clipped");
+        assertEquals(0.5f, back.style().scale(), 0.0001f, "back card uses fixed layer scale floor");
+        assertEquals(0.5f, front.style().scale(), 0.0001f, "front card shares fixed layer scale floor");
     }
 
     @Test
@@ -664,11 +724,123 @@ final class CultHaloLayoutTest {
     }
 
     @Test
+    void cultExtrasMeasureAndStayInsideExtents() throws Exception {
+        UiNode root = mount("""
+                import {
+                  CultBgAnimateButton, CultBorderBeamButton, CultBorderBeamCard, CultTextureButton,
+                  CultCopyButton, CultGradientHeading, CultMinimalCard, CultTextureCard,
+                } from '../api/kits/common/cult.js';
+                export function render() {
+                  return ui.column({key:'root', style:{display:'flex', flexDirection:'column',
+                    alignItems:'start', width:760, height:2200, padding:24, gap:18}, children:[
+                    ui.row({key:'extras:row', style:{display:'flex', flexDirection:'row', gap:12,
+                      alignItems:'center', width:'fill'}, children:[
+                      CultBgAnimateButton.render({key:'extras:bg', label:'Launch', gradient:'ocean'}),
+                      CultBorderBeamButton.render({key:'extras:beam', label:'Continue'}),
+                      CultTextureButton.render({key:'extras:texture', label:'Primary'}),
+                      CultTextureButton.render({key:'extras:texture-icon', variant:'icon'}),
+                    ]}),
+                    ui.row({key:'extras:row2', style:{display:'flex', flexDirection:'row', gap:12,
+                      alignItems:'center', width:'fill'}, children:[
+                      CultCopyButton.render({key:'extras:copy', copied:false}),
+                      CultCopyButton.render({key:'extras:copy-done', copied:true, variant:'outline'}),
+                    ]}),
+                    CultGradientHeading.render({key:'extras:heading', text:'Gradient heading', size:'lg'}),
+                    CultBorderBeamCard.render({key:'extras:beam-card', width:360, title:'Featured',
+                      description:'Beamed card copy.', content:'Card body.', footer:['Updated']}),
+                    ui.row({key:'extras:cards', style:{display:'flex', flexDirection:'row', gap:20,
+                      alignItems:'start', width:'fill'}, children:[
+                      CultMinimalCard.render({key:'extras:minimal', width:300, title:'Minimal card',
+                        description:'Quiet surface.', content:'Card content.'}),
+                      CultTextureCard.render({key:'extras:texture-card', width:320, title:'Texture card',
+                        description:'Layered borders.', content:'Card content.'}),
+                    ]}),
+                  ]});
+                }
+                """, 760, 2200, fakeFont(), true);
+
+        UiNode bg = find(root, "extras:bg");
+        assertNotNull(bg);
+        assertEquals(36f, bg.bounds().height(), 0.05f);
+        assertEquals(94.2f, bg.bounds().width(), 0.05f);
+        assertBounds(find(root, "extras:bg:bg"), 24, 24, bg.bounds().width(), 36);
+        assertEquals("rounded-conic-gradient", find(root, "extras:bg:bg").props().string("shape", ""));
+        assertNotNull(find(root, "extras:bg:label"));
+
+        UiNode beam = find(root, "extras:beam");
+        assertNotNull(beam);
+        assertEquals(36f, beam.bounds().height(), 0.05f);
+        assertEquals("rounded-stroke-angular", find(root, "extras:beam:beam").props().string("shape", ""));
+        assertBounds(find(root, "extras:beam:beam"), beam.bounds().x(), beam.bounds().y(),
+                beam.bounds().width(), beam.bounds().height());
+
+        UiNode texture = find(root, "extras:texture");
+        assertNotNull(texture);
+        assertEquals(36f, texture.bounds().height(), 0.05f);
+        assertBounds(find(root, "extras:texture:inner"), texture.bounds().x() + 1, texture.bounds().y() + 1,
+                texture.bounds().width() - 2, texture.bounds().height() - 2);
+        UiNode textureIcon = find(root, "extras:texture-icon");
+        assertNotNull(textureIcon);
+        assertBounds(textureIcon, textureIcon.bounds().x(), textureIcon.bounds().y(), 36, 36);
+
+        UiNode copy = find(root, "extras:copy");
+        UiNode copyDone = find(root, "extras:copy-done");
+        assertNotNull(copy);
+        assertNotNull(copyDone);
+        assertBounds(copy, copy.bounds().x(), copy.bounds().y(), 32, 32);
+        assertBounds(copyDone, copyDone.bounds().x(), copyDone.bounds().y(), 32, 32);
+        assertBounds(find(root, "extras:copy:icon"), copy.bounds().x() + 8, copy.bounds().y() + 8, 16, 16);
+        assertEquals(1f, find(root, "extras:copy-done:icon:copy").style().scale(), 0.0001f);
+        assertEquals(0.25f, find(root, "extras:copy-done:icon:check").style().scale(), 0.0001f);
+
+        UiNode heading = find(root, "extras:heading");
+        assertNotNull(heading);
+        assertEquals(54f, heading.bounds().height(), 0.05f);
+        assertEquals(true, heading.props().bool("textGradient", false));
+        assertEquals("#FFA1A1A1", heading.props().string("gradientStartColor", ""));
+        assertEquals("#FFEDEDED", heading.props().string("gradientEndColor", ""));
+
+        UiNode beamCard = find(root, "extras:beam-card");
+        assertNotNull(beamCard);
+        assertEquals(360f, beamCard.bounds().width(), 0.05f);
+        assertBounds(find(root, "extras:beam-card:beam"), beamCard.bounds().x(), beamCard.bounds().y(),
+                360, beamCard.bounds().height());
+        assertNotNull(find(root, "extras:beam-card:title"));
+        assertNotNull(find(root, "extras:beam-card:description"));
+        assertNotNull(find(root, "extras:beam-card:content"));
+        assertNotNull(find(root, "extras:beam-card:footer:0"));
+
+        UiNode minimal = find(root, "extras:minimal");
+        UiNode textureCard = find(root, "extras:texture-card");
+        assertNotNull(minimal);
+        assertNotNull(textureCard);
+        assertEquals(300f, minimal.bounds().width(), 0.05f);
+        assertEquals(320f, textureCard.bounds().width(), 0.05f);
+        assertBounds(find(root, "extras:minimal:bg"), minimal.bounds().x(), minimal.bounds().y(),
+                300, minimal.bounds().height());
+        assertBounds(find(root, "extras:texture-card:border:3"), textureCard.bounds().x() + 3,
+                textureCard.bounds().y() + 3, 314, textureCard.bounds().height() - 6);
+        assertNotNull(find(root, "extras:minimal:title"));
+        assertNotNull(find(root, "extras:texture-card:title"));
+        // Later rows stay below earlier rows and inside the explicit page extent.
+        UiNode row2 = find(root, "extras:row2");
+        assertTrue(row2.bounds().y() >= bg.bounds().y() + bg.bounds().height() + 18f - 0.05f);
+        assertTrue(heading.bounds().y() >= row2.bounds().y() + row2.bounds().height() + 18f - 0.05f);
+        assertTrue(beamCard.bounds().y() >= heading.bounds().y() + heading.bounds().height() + 18f - 0.05f);
+        assertTrue(minimal.bounds().y() >= beamCard.bounds().y() + beamCard.bounds().height() + 18f - 0.05f);
+    }
+
+    @Test
     void haloGalleryPagesHaveNoOverlappingElements() throws Exception {
         String[][] pages = {
                 {"actions", "cultg:btn:default", "cultg:btn:solid", "cultg:btn:loading",
                         "cultg:btn:disabled", "cultg:btn:icon", "cultg:btn:hover",
                         "cultg:card:full", "cultg:card:minimal"},
+                {"controls", "cultg:bg:default", "cultg:bg:ocean", "cultg:bg:nebula",
+                        "cultg:beam:default", "cultg:beam-card:featured",
+                        "cultg:texture:primary", "cultg:copy:inline",
+                        "cultg:heading:default", "cultg:minimal-card",
+                        "cultg:texture-card"},
                 {"forms", "cultg:input:value", "cultg:input:empty", "cultg:input:invalid",
                         "cultg:input:disabled", "cultg:textarea:value", "cultg:textarea:disabled",
                         "cultg:field:email"},
@@ -750,7 +922,7 @@ final class CultHaloLayoutTest {
 
     @Test
     void haloGalleryStaysInsideExplicitExtentAcrossNarrowWidths() throws Exception {
-        String[] pages = {"actions", "forms", "search", "dropzone", "selection", "display", "overlays", "navigation"};
+        String[] pages = {"actions", "controls", "forms", "search", "dropzone", "selection", "display", "overlays", "navigation"};
         StringBuilder mismatches = new StringBuilder();
         for (String pageName : pages) {
             for (float pageWidth : new float[]{300f, 360f, 520f, 600f, 900f}) {

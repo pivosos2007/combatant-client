@@ -9,7 +9,20 @@ import { ui } from './ui.js';
 import { normalizeInteractionMotion } from './interaction.js';
 
 const MAX_ITEMS = 64;
+const DEPTH_SCALE_STEP = 0.04;
+const MIN_DEPTH_SCALE = 0.72;
+// Authored layer scale floor; the retained depthScale signal blends it toward 1.
+const DEPTH_SCALE_FLOOR = 0.5;
 const own = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
+
+function depthScale(depth, expanded) {
+  const collapsed = Math.max(MIN_DEPTH_SCALE, 1 - depth * DEPTH_SCALE_STEP);
+  return collapsed + (1 - collapsed) * expanded;
+}
+
+function depthScaleSignal(depth, expanded) {
+  return (depthScale(depth, expanded) - DEPTH_SCALE_FLOOR) / (1 - DEPTH_SCALE_FLOOR);
+}
 
 function plainRecord(value, label) {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
@@ -73,12 +86,14 @@ function readItem(entry, index) {
 
 /**
  * Native layered stack authoring. Children are ordered back-to-front; the last child is
- * the front card. The native layout engine keeps every child at full natural height and
- * overlaps deeper children behind the next card; the front card's opaque surface hides
- * their lower bodies while leaving a visible `peek` cap above it, guarded by the authored
- * `cornerRadius` so rounded bottom corners stay clear. No layer clip is used; expanding
- * translates layers into a fanned `gap` column through retained layout motion, while
- * per-item opacity handles enter/exit fades. No script timer or per-frame patch is needed.
+ * the front card. Every child is an explicit retained layer with a monotonic sibling
+ * z-order and batch barrier, keeping each card's opaque surface and content isolated;
+ * the assigned z-order lets the front card's opaque surface cover the lower bodies of
+ * deeper cards while leaving their `peek` headers visible above it. Each layer keeps full
+ * natural height with no clip and no content fade; its paint-only scale expresses depth
+ * while collapsed and interpolates back to 1 when expanded. Layout motion owns the top
+ * distance and opacity remains whole-card per item. No script timer or per-frame patch is
+ * needed.
  */
 export const depthStack = Object.freeze({
   /**
@@ -123,14 +138,24 @@ export const depthStack = Object.freeze({
     for (let i = 0; i < entries.length; i++) {
       const item = entries[i];
       const front = i === entries.length - 1;
+      const depth = entries.length - 1 - i;
       const wrapper = ui.panel({
         key: itemKey(key, item.key),
-        style: { position: 'relative', width: 'fill' },
+        style: {
+          position: 'relative', width: 'fill',
+          layer: true, zIndex: i,
+          scale: DEPTH_SCALE_FLOOR, transformOriginX: 'center', transformOriginY: 'top',
+        },
+        scaleTo: 1,
+        scaleSignal: 'depthScale',
         interactive: false,
         pointerEvents: 'none',
         disabled: !front && expanded < 0.5,
-        stateValues: Object.freeze({ depthProgress: item.progress }),
-        stateMotions: Object.freeze({ depthProgress: motion }),
+        stateValues: Object.freeze({
+          depthProgress: item.progress,
+          depthScale: depthScaleSignal(depth, expanded),
+        }),
+        stateMotions: Object.freeze({ depthProgress: motion, depthScale: motion }),
         opacityReactive: Object.freeze({
           base: 0,
           terms: Object.freeze({ depthProgress: 1 }),

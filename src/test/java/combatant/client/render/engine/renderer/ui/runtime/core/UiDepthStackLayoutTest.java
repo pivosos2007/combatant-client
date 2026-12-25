@@ -6,10 +6,13 @@
  */
 package combatant.client.render.engine.renderer.ui.runtime.core;
 
+import combatant.client.render.engine.renderer.ui.runtime.render.UiLayerTransform;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiReactiveVisual;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiAlign;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiJustify;
+import combatant.client.render.engine.renderer.ui.runtime.style.UiLayerClip;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiStyle;
+import combatant.client.render.engine.renderer.ui.runtime.style.UiTransformOrigin;
 import org.junit.jupiter.api.Test;
 
 import java.util.LinkedHashMap;
@@ -35,6 +38,24 @@ class UiDepthStackLayoutTest {
                 "stateMotions", Map.of("depthProgress", FRAME_MOTION),
                 "opacityReactive", Map.of("base", 0f, "terms", Map.of("depthProgress", 1f)))),
                 UiStyle.builder().width(200f).build(), "",
+                List.of(card));
+    }
+
+    private static UiNodeSpec layeredItem(String key, float height, float depthScale, int zIndex) {
+        Map<String, Object> values = new LinkedHashMap<>();
+        values.put("depthProgress", 1f);
+        values.put("depthScale", depthScale);
+        UiNodeSpec card = new UiNodeSpec("stack:item:" + key + ":card", UiNodeType.PANEL, UiProps.EMPTY,
+                UiStyle.builder().width(200f).height(height).build(), "", List.of());
+        return new UiNodeSpec("stack:item:" + key, UiNodeType.PANEL, new UiProps(Map.of(
+                "scaleTo", 1f,
+                "scaleSignal", "depthScale",
+                "stateValues", values,
+                "stateMotions", Map.of("depthProgress", FRAME_MOTION, "depthScale", FRAME_MOTION),
+                "opacityReactive", Map.of("base", 0f, "terms", Map.of("depthProgress", 1f)))),
+                UiStyle.builder().width(200f).layer(true).zIndex(zIndex).scale(0.5f)
+                        .transformOriginX(UiTransformOrigin.CENTER)
+                        .transformOriginY(new UiTransformOrigin(0f, true)).build(), "",
                 List.of(card));
     }
 
@@ -139,6 +160,81 @@ class UiDepthStackLayoutTest {
             assertBounds(stack, 0f, 0f, 200f, 108f);
             assertBounds(front, 0f, 12f, 200f, 96f);
             assertEquals(1f, UiReactiveVisual.opacity(front), 1e-6f, "finished item is fully opaque");
+        } finally {
+            runtime.releaseDocument();
+        }
+    }
+
+    @Test
+    void layeredDepthStackUsesZOrderAndRetainedScaleTransforms() {
+        UiNodeSpec stack = new UiNodeSpec("stack", UiNodeType.STACK, new UiProps(Map.of(
+                "depthStack", true, "depthGap", 12f, "depthPeek", 44f, "depthCornerRadius", 16f,
+                "depthDurationMs", 400f, "depthEasing", "linear",
+                "stateValues", new LinkedHashMap<>(Map.of("depthExpanded", 0f)),
+                "stateMotions", Map.of("depthExpanded", FRAME_MOTION))),
+                UiStyle.builder().width(200f).build(), "",
+                List.of(layeredItem("a", 80f, 0.92f, 0),
+                        layeredItem("b", 96f, 1f, 1)));
+        UiNodeSpec rootSpec = new UiNodeSpec("root", UiNodeType.ROOT, UiProps.EMPTY,
+                UiStyle.builder().align(UiAlign.START).justify(UiJustify.START).build(), "",
+                List.of(stack));
+        var runtime = new UiRuntime();
+        try {
+            runtime.setTree(rootSpec);
+            runtime.layout(null, 0, 0, 720, 400);
+            UiNode stackNode = find(runtime.root(), "stack");
+            UiNode back = find(runtime.root(), "stack:item:a");
+            UiNode front = find(runtime.root(), "stack:item:b");
+            assertNotNull(stackNode);
+            assertNotNull(back);
+            assertNotNull(front);
+            assertBounds(stackNode, 0f, 0f, 200f, 140f);
+            assertBounds(back, 0f, 0f, 200f, 80f);
+            assertBounds(front, 0f, 44f, 200f, 96f);
+            assertTrue(back.style().layer(), "back item is a retained layer");
+            assertEquals(0, back.style().zIndex(), "back layer z-order");
+            assertEquals(1, front.style().zIndex(), "front layer z-order");
+            assertEquals(UiLayerClip.NONE, back.style().layerClip(), "layers never clip cards");
+            assertFalse(back.style().clip());
+            assertEquals(0.5f, back.style().scale(), 0.0001f, "layer keeps fixed scale floor");
+            assertEquals(1f, back.props().number("scaleTo", 0f), 0.0001f);
+            assertEquals("depthScale", back.props().string("scaleSignal", ""));
+            assertEquals(0f, back.style().transformOriginY().resolve(80f), 0.001f,
+                    "top origin keeps the peek edge anchored");
+            long started = System.nanoTime();
+            UiLayerTransform.NodeTransform collapsed = UiLayerTransform.resolve(back, back.bounds(), started);
+            assertEquals(0.96f, collapsed.scale(), 0.0001f, "collapsed transform blends authored floor by signal");
+            assertEquals(0f, collapsed.applyY(back.bounds().y()), 0.001f, "top edge stays anchored");
+
+            stackNode.patchProps(Map.of("stateValues", Map.of("depthExpanded", 1f)));
+            back.patchProps(Map.of("stateValues", Map.of("depthProgress", 1f, "depthScale", 1f)));
+            runtime.layout(null, 0, 0, 720, 400);
+            UiReactiveVisual.signal(back, "depthScale", started + 1_000_000L);
+            UiReactiveVisual.signal(back, "depthScale", started + 200_000_000L);
+            UiLayerTransform.NodeTransform middle = UiLayerTransform.resolve(back, back.bounds(),
+                    started + 200_000_000L);
+            assertTrue(middle.scale() > 0.96f && middle.scale() < 1f,
+                    "expanding layer interpolates scale without moving layout: " + middle.scale());
+            assertEquals(80f, back.bounds().height(), 0.05f, "scaled layers keep full layout height");
+
+            back.patchProps(Map.of("stateValues", Map.of("depthProgress", 1f, "depthScale", 0.84f)));
+            UiReactiveVisual.signal(back, "depthScale", started + 500_000_000L);
+            UiReactiveVisual.signal(back, "depthScale", started + 900_000_000L);
+            UiLayerTransform.NodeTransform promoted = UiLayerTransform.resolve(back, back.bounds(),
+                    started + 900_000_000L);
+            assertEquals(0.92f, promoted.scale(), 0.0001f,
+                    "depth change retargets scale through retained motion instead of snapping");
+
+            back.patchProps(Map.of("stateValues", Map.of("depthProgress", 1f, "depthScale", 1f)));
+            UiReactiveVisual.signal(back, "depthScale", started + 1_000_000_000L);
+            UiReactiveVisual.signal(back, "depthScale", started + 1_400_000_000L);
+            UiReactiveVisual.signal(stackNode, "depthExpanded", System.nanoTime() + 500_000_000L);
+            runtime.layout(null, 0, 0, 720, 400);
+            UiLayerTransform.NodeTransform expanded = UiLayerTransform.resolve(back, back.bounds(),
+                    started + 1_400_000_000L);
+            assertEquals(1f, expanded.scale(), 0.0001f, "expanded back layer reaches full scale");
+            assertBounds(stackNode, 0f, 0f, 200f, 188f);
+            assertBounds(front, 0f, 92f, 200f, 96f);
         } finally {
             runtime.releaseDocument();
         }

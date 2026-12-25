@@ -16,6 +16,7 @@ import {
   AbstractOverlayComponent, AbstractSelectionComponent, AbstractSurfaceComponent,
 } from './abstract.js';
 import { kitPalette, kitTheme, textStyle, withOpacity } from './base.js';
+import { color as paintColor, paint } from '../../paint.js';
 import {
   fieldClearAction, fieldDecoration, fieldFocusAction, fieldTextModel,
 } from './field.js';
@@ -2057,6 +2058,798 @@ export class CultHaloUploadRow extends AbstractSurfaceComponent {
   }
 }
 
+const BG_ANIMATE_ROUNDINGS = Object.freeze({
+  full: 999, xl: 12, '2xl': 16, '3xl': 24, sm: 4, xs: 2, base: 4,
+});
+const BG_ANIMATE_SIZES = Object.freeze({
+  sm: Object.freeze({ fontSize: 12, lineHeight: 16, padX: 16, padY: 4, minHeight: 24 }),
+  default: Object.freeze({ fontSize: 14, lineHeight: 20, padX: 24, padY: 8, minHeight: 36 }),
+  lg: Object.freeze({ fontSize: 16, lineHeight: 24, padX: 32, padY: 12, minHeight: 48 }),
+});
+const BG_ANIMATE_GRADIENTS = Object.freeze({
+  default: Object.freeze({ colors: ['#E2CBFF', '#393BB2', '#E2CBFF'], text: '#FFFFFFFF' }),
+  ocean: Object.freeze({ colors: ['#A1C4FD', '#C2E9FB', '#A1C4FD'], text: '#FF000000' }),
+  candy: Object.freeze({ colors: ['#FF9A9E', '#FAD0C4', '#FF9A9E'], text: '#FF000000' }),
+  forest: Object.freeze({ colors: ['#85D797', '#1A806B', '#85D797'], text: '#FF000000' }),
+  sunset: Object.freeze({ colors: ['#FE5D75', '#F5AF19', '#FE5D75'], text: '#FF000000' }),
+  nebula: Object.freeze({ colors: ['#A77BFE', '#8860D0', '#A77BFE'], text: '#FFFFFFFF' }),
+  sunrise: Object.freeze({ colors: ['#F6D365', '#FDA085', '#F6D365'], text: '#FF000000' }),
+});
+const BG_ANIMATE_ANIMATIONS = Object.freeze({
+  spin: Object.freeze({ rotationSeconds: 4, pulseSeconds: 0 }),
+  'spin-slow': Object.freeze({ rotationSeconds: 8, pulseSeconds: 0 }),
+  'spin-fast': Object.freeze({ rotationSeconds: 2, pulseSeconds: 0 }),
+  pulse: Object.freeze({ rotationSeconds: 0, pulseSeconds: 2 }),
+});
+const BG_ANIMATE_SHADOWS = Object.freeze({
+  flat: null,
+  soft: Object.freeze({ blur: 4, alpha: 0.26, inner: 0.16 }),
+  base: Object.freeze({ blur: 6, alpha: 0.32, inner: 0.2 }),
+  deep: Object.freeze({ blur: 8, alpha: 0.4, inner: 0.24 }),
+  deeper: Object.freeze({ blur: 12, alpha: 0.5, inner: 0.28 }),
+});
+const BEAM_BUTTON_SIZES = Object.freeze({
+  sm: Object.freeze({ fontSize: 12, lineHeight: 16, padX: 12, padY: 6, minHeight: 32, radius: 8 }),
+  default: Object.freeze({ fontSize: 14, lineHeight: 20, padX: 16, padY: 8, minHeight: 36, radius: 10 }),
+  lg: Object.freeze({ fontSize: 16, lineHeight: 24, padX: 24, padY: 12, minHeight: 48, radius: 12 }),
+});
+const BEAM_SIZES = Object.freeze({ sm: 1.5, md: 2.5, line: 1 });
+const TEXTURE_ROUNDINGS = Object.freeze({ sm: 6, default: 12, lg: 12, icon: 999 });
+const TEXTURE_INNER_ROUNDINGS = Object.freeze({ sm: 5, default: 11, lg: 11, icon: 999 });
+const TEXTURE_SIZES = Object.freeze({
+  sm: Object.freeze({ fontSize: 12, lineHeight: 16, padX: 16, padY: 4, minHeight: 24 }),
+  default: Object.freeze({ fontSize: 14, lineHeight: 20, padX: 16, padY: 8, minHeight: 36 }),
+  lg: Object.freeze({ fontSize: 16, lineHeight: 24, padX: 16, padY: 8, minHeight: 40 }),
+  icon: Object.freeze({ fontSize: 14, lineHeight: 20, padX: 0, padY: 0, minHeight: 36 }),
+});
+const TEXTURE_VARIANTS = Object.freeze({
+  primary: Object.freeze({
+    outerStart: '#FFE5E5E5', outerEnd: '#FFCCCCCC', innerStart: '#FFF5F5F5', innerEnd: '#FFE0E0E0',
+    text: '#FF171717', hoverTint: '#FF000000', hoverAlpha: 0.06,
+  }),
+  accent: Object.freeze({
+    outerStart: '#FFC7D2FE', outerEnd: '#FF6366F1', innerStart: '#FF818CF8', innerEnd: '#FF4E46E5',
+    text: '#FFFFFFFF', hoverTint: '#FFFFFFFF', hoverAlpha: 0.12,
+  }),
+  destructive: Object.freeze({
+    outerStart: '#FFFCA5A5', outerEnd: '#FFEF4444', innerStart: '#FFF87171', innerEnd: '#FFEF4444',
+    text: '#FFFFFFFF', hoverTint: '#FFFFFFFF', hoverAlpha: 0.12,
+  }),
+  secondary: Object.freeze({
+    outerStart: '#FF52525B', outerEnd: '#FF18181B', innerStart: '#FF27272A', innerEnd: '#FF18181B',
+    text: '#FFF4F4F4', hoverTint: '#FFFFFFFF', hoverAlpha: 0.10,
+  }),
+  minimal: Object.freeze({
+    outerStart: '#FF52525B', outerEnd: '#FF18181B', innerStart: '#FF27272A', innerEnd: '#FF1F1F22',
+    text: '#FFF4F4F4', hoverTint: '#FFFFFFFF', hoverAlpha: 0.09,
+  }),
+  icon: Object.freeze({
+    outerStart: '#FF52525B', outerEnd: '#FF18181B', innerStart: '#FF27272A', innerEnd: '#FF1F1F22',
+    text: '#FFF4F4F4', hoverTint: '#FFFFFFFF', hoverAlpha: 0.09,
+  }),
+});
+const COPY_SIZES = Object.freeze({
+  sm: Object.freeze({ size: 28, radius: 8 }),
+  default: Object.freeze({ size: 32, radius: 10 }),
+  lg: Object.freeze({ size: 36, radius: 12 }),
+});
+const GRADIENT_HEADING_SIZES = Object.freeze({
+  xxs: 18, xs: 24, sm: 30, default: 36, md: 36, lg: 48, xl: 60, xll: 64, xxl: 72, xxxl: 96,
+});
+const GRADIENT_HEADING_WEIGHTS = Object.freeze({
+  thin: 100, base: 400, semi: 600, default: 700, bold: 700, black: 900,
+});
+
+function selectKey(value, table, fallback, label) {
+  if (value === undefined) return fallback;
+  if (typeof value !== 'string') throw new TypeError(`${label} must be a string.`);
+  const key = value.trim();
+  if (!Object.hasOwn(table, key)) throw new RangeError(`Unknown ${label}: ${value}`);
+  return key;
+}
+
+function ext(value, label, fallback, min = 0) {
+  if (value === undefined) return fallback;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < min || !Number.isFinite(Math.fround(value))) {
+    throw new TypeError(`${label} must be a finite number >= ${min}.`);
+  }
+  return value;
+}
+
+function actionFor(value, label) {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string') throw new TypeError(`${label} must be a string action.`);
+  return value.trim().length > 0 ? value : undefined;
+}
+
+function normalizedColor(value, fallback, label) {
+  return paintColor.normalize(value === undefined ? fallback : value, label);
+}
+
+function elevationShadow(shadow) {
+  if (!shadow) return {};
+  return {
+    shadowColor: withOpacity('#000000', shadow.alpha),
+    shadowBlur: shadow.blur,
+    shadowInnerAlpha: shadow.inner,
+  };
+}
+
+/**
+ * BgAnimateButton - native rotating conic gradient button with Cult presets.
+ * The conic layer uses the native gradient table; phase advances rotation and pulse.
+ */
+export class CultBgAnimateButton extends AbstractActionComponent {
+  static render(props = {}) {
+    const key = ui.str(props.key, 'cult:bg-animate-button');
+    const palette = CultFoundation.colors(props.colors);
+    const label = ui.str(props.label, 'Button');
+    const sizeKey = selectKey(props.size, BG_ANIMATE_SIZES, 'default', 'BgAnimateButton size');
+    const roundedKey = selectKey(props.rounded, BG_ANIMATE_ROUNDINGS, 'full', 'BgAnimateButton rounded');
+    const shadowKey = selectKey(props.shadow, BG_ANIMATE_SHADOWS, 'soft', 'BgAnimateButton shadow');
+    const animationKey = props.animation === undefined || props.animation === null
+      ? 'spin' : selectKey(props.animation, BG_ANIMATE_ANIMATIONS, 'spin', 'BgAnimateButton animation');
+    const gradientKey = props.gradient === null
+      ? null : selectKey(props.gradient, BG_ANIMATE_GRADIENTS, 'default', 'BgAnimateButton gradient');
+    const size = BG_ANIMATE_SIZES[sizeKey];
+    const radius = BG_ANIMATE_ROUNDINGS[roundedKey];
+    const gradient = gradientKey ? BG_ANIMATE_GRADIENTS[gradientKey] : null;
+    const animation = BG_ANIMATE_ANIMATIONS[animationKey];
+    const reducedMotion = reducedMotionFor(props.reducedMotion);
+    const phase = phaseFor(props.phase);
+    const disabled = props.disabled === true;
+    const onClick = actionFor(props.onClick, 'BgAnimateButton onClick');
+    const clickable = !disabled && onClick !== undefined;
+    const width = props.width === undefined ? undefined : Math.max(40, ui.num(props.width, 40));
+    const children = [];
+    if (gradient) {
+      children.push(ui.shape({
+        key: `${key}:bg`, shape: 'rounded-conic-gradient', radius,
+        startColor: normalizedColor(gradient.colors[0], gradient.colors[0], 'BgAnimateButton color'),
+        midColor: normalizedColor(gradient.colors[1], gradient.colors[1], 'BgAnimateButton color'),
+        endColor: normalizedColor(gradient.colors[2], gradient.colors[2], 'BgAnimateButton color'),
+        angle: 90,
+        phase: reducedMotion ? 0 : phase,
+        rotationSeconds: reducedMotion ? 0 : animation.rotationSeconds,
+        pulseSeconds: reducedMotion ? 0 : animation.pulseSeconds,
+        reducedMotion,
+        interactive: false, pointerEvents: 'none',
+        style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+      }));
+    } else {
+      children.push(ui.shape({
+        key: `${key}:bg`, shape: 'rounded', radius, fill: palette.raised,
+        stroke: palette.border, strokeWidth: 1,
+        interactive: false, pointerEvents: 'none',
+        style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+      }));
+    }
+    children.push(
+      ui.shape({
+        key: `${key}:hover`, shape: 'rounded', radius, fill: '#00000000', stroke: '#00000000',
+        stateSource: 'parent',
+        fillReactive: { base: '#FFFFFFFF', alphaBase: 0, alphaTerms: disabled ? {} : { hover: 0.14, press: 0.20 } },
+        interactive: false, pointerEvents: 'none', style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+      }),
+      ui.shape({
+        key: `${key}:focus`, shape: 'rounded', radius, fill: '#00000000',
+        stroke: '#FFFFFFFF', strokeWidth: 2, stateSource: 'parent',
+        strokeReactive: { base: '#FFFFFFFF', alphaBase: 0, alphaTerms: disabled ? {} : { focusVisible: 0.75 } },
+        interactive: false, pointerEvents: 'none', style: ui.inset({ left: 2, top: 2, right: 2, bottom: 2 }),
+      }),
+      ui.row({
+        key: `${key}:content`, interactive: false, pointerEvents: 'none',
+        style: {
+          display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+          gap: 8, width: 'fill',
+          paddingLeft: size.padX, paddingRight: size.padX,
+          paddingTop: size.padY, paddingBottom: size.padY,
+        },
+      }, [haloText(`${key}:label`, label, {
+        size: size.fontSize, lineHeight: size.lineHeight, weight: 700,
+        color: gradient ? normalizedColor(gradient.text, gradient.text, 'BgAnimateButton text') : palette.text,
+        align: 'center', wrap: false, maxLines: 1, style: { textAlign: 'center' },
+      })]),
+    );
+    return ui.button({
+      key,
+      style: {
+        position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'stretch',
+        justifyContent: 'center', width: width ?? 'fit', minHeight: size.minHeight, borderRadius: radius,
+        cursor: disabled ? 'default' : 'pointer',
+        ...(disabled ? { opacity: 0.5 } : {}),
+        ...elevationShadow(BG_ANIMATE_SHADOWS[shadowKey]),
+      },
+      interactive: true, disabled,
+      stateValues: { disabled, selected: false },
+      stateMotions: motionsFor(reducedMotion),
+      ...(clickable ? { onClick } : {}),
+      children,
+    });
+  }
+}
+
+/** Shared native surface layers for beam-outlined controls. */
+function beamLayers(key, palette, radius, options) {
+  const {
+    active, beamSize, startColor, endColor, phase, durationSeconds, reducedMotion, strokeWidth = 0,
+  } = options;
+  const layers = [
+    ui.shape({
+      key: `${key}:fill`, shape: 'rounded-gradient', radius,
+      startColor: withOpacity(palette.surface, 0.98), endColor: withOpacity(palette.background, 0.98), angle: 90,
+      stroke: active ? '#00000000' : palette.border, strokeWidth: active ? 0 : Math.max(1, strokeWidth),
+      interactive: false, pointerEvents: 'none',
+      style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+    }),
+  ];
+  if (active) {
+    layers.push(ui.shape({
+      key: `${key}:beam`, shape: 'rounded-stroke-angular', radius,
+      thickness: BEAM_SIZES[beamSize],
+      startColor, endColor, offset: 0,
+      phase: reducedMotion ? 0 : phase,
+      rotationSeconds: reducedMotion ? 0 : durationSeconds,
+      reducedMotion,
+      interactive: false, pointerEvents: 'none',
+      style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+    }));
+  }
+  return layers;
+}
+
+function beamPalette(props, startFallback, endFallback) {
+  const startColor = normalizedColor(props.startColor, startFallback, 'Border beam startColor');
+  const endColor = normalizedColor(props.endColor, endFallback, 'Border beam endColor');
+  return { startColor, endColor };
+}
+
+function beamDuration(props) {
+  return ext(props.durationSeconds, 'Border beam durationSeconds', 4, 0.25);
+}
+
+/**
+ * BorderBeamButton - native angular stroke beam around a solid button.
+ */
+export class CultBorderBeamButton extends AbstractActionComponent {
+  static render(props = {}) {
+    const key = ui.str(props.key, 'cult:border-beam-button');
+    const palette = CultFoundation.colors(props.colors);
+    const label = ui.str(props.label, 'Button');
+    const sizeKey = selectKey(props.size, BEAM_BUTTON_SIZES, 'default', 'BorderBeamButton size');
+    const beamSize = selectKey(props.beamSize, BEAM_SIZES, 'sm', 'BorderBeamButton beamSize');
+    const size = BEAM_BUTTON_SIZES[sizeKey];
+    const radius = ext(props.borderRadius, 'BorderBeamButton borderRadius', size.radius, 0);
+    const active = props.active !== false;
+    const disabled = props.disabled === true;
+    const reducedMotion = reducedMotionFor(props.reducedMotion);
+    const phase = phaseFor(props.phase);
+    const durationSeconds = beamDuration(props);
+    const { startColor, endColor } = beamPalette(props, '#FFA78BFA', '#FF38BDF8');
+    const onClick = actionFor(props.onClick, 'BorderBeamButton onClick');
+    const clickable = !disabled && onClick !== undefined;
+    const width = props.width === undefined ? undefined : Math.max(48, ui.num(props.width, 48));
+    const layers = beamLayers(key, palette, radius, {
+      active, beamSize, startColor, endColor, phase, durationSeconds, reducedMotion,
+    });
+    layers.push(
+      ui.shape({
+        key: `${key}:hover`, shape: 'rounded', radius, fill: '#00000000', stroke: '#00000000',
+        stateSource: 'parent',
+        fillReactive: { base: '#FFFFFFFF', alphaBase: 0, alphaTerms: disabled ? {} : { hover: 0.08, press: 0.14 } },
+        interactive: false, pointerEvents: 'none', style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+      }),
+      ui.shape({
+        key: `${key}:focus`, shape: 'rounded', radius, fill: '#00000000',
+        stroke: '#FFFFFFFF', strokeWidth: 2, stateSource: 'parent',
+        strokeReactive: { base: '#FFFFFFFF', alphaBase: 0, alphaTerms: disabled ? {} : { focusVisible: 0.75 } },
+        interactive: false, pointerEvents: 'none', style: ui.inset({ left: 2, top: 2, right: 2, bottom: 2 }),
+      }),
+      ui.row({
+        key: `${key}:content`, interactive: false, pointerEvents: 'none',
+        style: {
+          display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+          gap: 8, width: 'fill',
+          paddingLeft: size.padX, paddingRight: size.padX,
+          paddingTop: size.padY, paddingBottom: size.padY,
+        },
+      }, [haloText(`${key}:label`, label, {
+        size: size.fontSize, lineHeight: size.lineHeight, weight: 500,
+        color: palette.text, align: 'center', wrap: false, maxLines: 1, style: { textAlign: 'center' },
+      })]),
+    );
+    return ui.button({
+      key,
+      style: {
+        position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'stretch',
+        justifyContent: 'center', width: width ?? 'fit', minHeight: size.minHeight, borderRadius: radius,
+        cursor: disabled ? 'default' : 'pointer',
+        ...(disabled ? { opacity: 0.5 } : {}),
+      },
+      interactive: true, disabled,
+      stateValues: { disabled, selected: false },
+      stateMotions: motionsFor(reducedMotion),
+      ...(clickable ? { onClick } : {}),
+      children: layers,
+    });
+  }
+}
+
+/**
+ * BorderBeamCard - compound card shell with the same native angular border beam.
+ */
+export class CultBorderBeamCard extends AbstractSurfaceComponent {
+  static render(props = {}) {
+    const key = ui.str(props.key, 'cult:border-beam-card');
+    const palette = CultFoundation.colors(props.colors);
+    const beamSize = selectKey(props.beamSize, BEAM_SIZES, 'md', 'BorderBeamCard beamSize');
+    const radius = ext(props.borderRadius, 'BorderBeamCard borderRadius', 16, 0);
+    const active = props.active !== false;
+    const reducedMotion = reducedMotionFor(props.reducedMotion);
+    const phase = phaseFor(props.phase);
+    const durationSeconds = beamDuration(props);
+    const { startColor, endColor } = beamPalette(props, '#FFA78BFA', '#FF38BDF8');
+    const width = props.width === undefined ? 'fill'
+      : typeof props.width === 'string' ? props.width : Math.max(180, ui.num(props.width, 320));
+    const numericWidth = typeof width === 'number' ? width : undefined;
+    const title = props.title === undefined ? undefined : String(props.title);
+    const description = props.description === undefined || props.description === null
+      ? undefined : String(props.description);
+    const textWidth = numericWidth === undefined ? undefined : Math.max(80, numericWidth - 44);
+    const children = [
+      ...beamLayers(key, palette, radius, {
+        active, beamSize, startColor, endColor, phase, durationSeconds, reducedMotion,
+      }),
+    ];
+    const body = [];
+    if (title !== undefined) {
+      body.push(haloText(`${key}:title`, title, {
+        size: 16, lineHeight: 22, weight: 600, color: palette.text, wrap: true, maxLines: 2,
+        ...(textWidth !== undefined ? { style: { width: textWidth, maxTextWidth: textWidth } } : {}),
+      }));
+    }
+    if (description !== undefined) {
+      body.push(haloText(`${key}:description`, description, {
+        size: 13, lineHeight: 20, weight: 400, color: palette.muted, wrap: true, maxLines: 4,
+        ...(textWidth !== undefined ? { style: { width: textWidth, maxTextWidth: textWidth } } : {}),
+      }));
+    }
+    if (props.content !== undefined && props.content !== null) {
+      if (typeof props.content === 'string') {
+        body.push(haloText(`${key}:content`, props.content, {
+          size: 14, lineHeight: 22, weight: 400, color: withOpacity(palette.text, 0.9), wrap: true, maxLines: 6,
+          ...(textWidth !== undefined ? { style: { width: textWidth, maxTextWidth: textWidth } } : {}),
+        }));
+      } else if (Array.isArray(props.content)) {
+        body.push(ui.column({
+          key: `${key}:content`, interactive: false, pointerEvents: 'none',
+          style: { display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 8, width: 'fill' },
+        }, props.content));
+      } else {
+        body.push(props.content);
+      }
+    }
+    if (props.footer !== undefined && props.footer !== null) {
+      const footer = Array.isArray(props.footer) ? props.footer : [props.footer];
+      body.push(ui.row({
+        key: `${key}:footer`, interactive: false, pointerEvents: 'none',
+        style: { display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 8, width: 'fill' },
+      }, footer.map((item, index) => typeof item === 'string'
+        ? haloText(`${key}:footer:${index}`, item, {
+          size: 12, lineHeight: 18, weight: 400, color: palette.muted, wrap: false, maxLines: 1,
+        }) : item)));
+    }
+    if (body.length > 0) {
+      children.push(ui.column({
+        key: `${key}:body`, interactive: false, pointerEvents: 'none',
+        style: {
+          display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 8, width: 'fill',
+          paddingLeft: 20, paddingRight: 20, paddingTop: 20, paddingBottom: 20,
+        },
+      }, body));
+    }
+    return ui.panel({
+      key,
+      style: { position: 'relative', width, borderRadius: radius },
+      interactive: false, pointerEvents: 'none',
+      children,
+    });
+  }
+}
+
+/**
+ * TextureButton - beveled gradient double-frame button from Cult UI.
+ */
+export class CultTextureButton extends AbstractActionComponent {
+  static render(props = {}) {
+    const key = ui.str(props.key, 'cult:texture-button');
+    const palette = CultFoundation.colors(props.colors);
+    const variantKey = selectKey(props.variant, TEXTURE_VARIANTS, 'primary', 'TextureButton variant');
+    const sizeKey = selectKey(props.size, TEXTURE_SIZES, 'default', 'TextureButton size');
+    const variant = TEXTURE_VARIANTS[variantKey];
+    const size = TEXTURE_SIZES[sizeKey];
+    const disabled = props.disabled === true;
+    const onClick = actionFor(props.onClick, 'TextureButton onClick');
+    const clickable = !disabled && onClick !== undefined;
+    const reducedMotion = reducedMotionFor(props.reducedMotion);
+    const label = ui.str(props.label, 'Button');
+    const icon = variantKey === 'icon' || sizeKey === 'icon'
+      ? ui.str(props.icon, 'check') : props.leadingIcon;
+    const iconOnly = variantKey === 'icon' || sizeKey === 'icon';
+    const outerRadius = iconOnly ? 999 : (TEXTURE_ROUNDINGS[sizeKey] ?? 12);
+    const innerRadius = iconOnly ? 999 : (TEXTURE_INNER_ROUNDINGS[sizeKey] ?? 11);
+    const width = props.width === undefined ? (iconOnly ? 36 : undefined)
+      : Math.max(iconOnly ? 36 : 48, ui.num(props.width, iconOnly ? 36 : 48));
+    const height = iconOnly ? 36 : size.minHeight;
+    const contentChildren = [];
+    if (icon) {
+      contentChildren.push(svgIcon(`${key}:leading`, icon, variant.text, sizeKey === 'sm' ? 14 : 16));
+    }
+    if (!iconOnly || props.label !== undefined) {
+      contentChildren.push(haloText(`${key}:label`, label, {
+        size: size.fontSize, lineHeight: size.lineHeight, weight: 500,
+        color: variant.text, align: 'center', wrap: false, maxLines: 1,
+        style: { textAlign: 'center' },
+      }));
+    }
+    return ui.button({
+      key,
+      style: {
+        position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'stretch',
+        justifyContent: 'center', width: width ?? 'fit', minHeight: height,
+        ...(iconOnly ? { height } : {}), borderRadius: outerRadius,
+        cursor: disabled ? 'default' : 'pointer',
+        ...(disabled ? { opacity: 0.5 } : {}),
+      },
+      interactive: true, disabled,
+      stateValues: { disabled, selected: false },
+      stateMotions: motionsFor(reducedMotion),
+      ...(clickable ? { onClick } : {}),
+      children: [
+        ui.shape({
+          key: `${key}:outer`, shape: 'rounded-gradient', radius: outerRadius,
+          startColor: normalizedColor(variant.outerStart, variant.outerStart, 'TextureButton outer'),
+          endColor: normalizedColor(variant.outerEnd, variant.outerEnd, 'TextureButton outer'),
+          angle: 90, stroke: '#14000000', strokeWidth: 1,
+          interactive: false, pointerEvents: 'none', style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+        }),
+        ui.shape({
+          key: `${key}:inner`, shape: 'rounded-gradient', radius: innerRadius,
+          startColor: normalizedColor(variant.innerStart, variant.innerStart, 'TextureButton inner'),
+          endColor: normalizedColor(variant.innerEnd, variant.innerEnd, 'TextureButton inner'),
+          angle: 90, interactive: false, pointerEvents: 'none',
+          style: ui.inset({ left: 1, top: 1, right: 1, bottom: 1 }),
+        }),
+        ui.shape({
+          key: `${key}:hover`, shape: 'rounded', radius: innerRadius,
+          fill: '#00000000', stroke: '#00000000', stateSource: 'parent',
+          fillReactive: {
+            base: normalizedColor(variant.hoverTint, variant.hoverTint, 'TextureButton hover'),
+            alphaBase: 0, alphaTerms: disabled ? {} : { hover: variant.hoverAlpha, press: variant.hoverAlpha * 1.5 },
+          },
+          interactive: false, pointerEvents: 'none',
+          style: ui.inset({ left: 1, top: 1, right: 1, bottom: 1 }),
+        }),
+        ui.shape({
+          key: `${key}:focus`, shape: 'rounded', radius: innerRadius,
+          fill: '#00000000', stroke: '#FFFFFFFF', strokeWidth: 2, stateSource: 'parent',
+          strokeReactive: { base: '#FFFFFFFF', alphaBase: 0, alphaTerms: disabled ? {} : { focusVisible: 0.65 } },
+          interactive: false, pointerEvents: 'none',
+          style: ui.inset({ left: 2, top: 2, right: 2, bottom: 2 }),
+        }),
+        ui.row({
+          key: `${key}:content`, interactive: false, pointerEvents: 'none',
+          style: {
+            display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+            gap: 8, width: 'fill',
+            paddingLeft: iconOnly ? 0 : size.padX, paddingRight: iconOnly ? 0 : size.padX,
+            paddingTop: iconOnly ? 0 : size.padY, paddingBottom: iconOnly ? 0 : size.padY,
+          },
+        }, contentChildren),
+      ],
+    });
+  }
+}
+
+/**
+ * CopyButton - compact copy/check icon button with retained icon morph state.
+ */
+export class CultCopyButton extends AbstractActionComponent {
+  static render(props = {}) {
+    const key = ui.str(props.key, 'cult:copy-button');
+    const palette = CultFoundation.colors(props.colors);
+    const sizeKey = selectKey(props.size, COPY_SIZES, 'default', 'CopyButton size');
+    const variant = selectKey(props.variant, { ghost: 1, outline: 1, secondary: 1 }, 'ghost', 'CopyButton variant');
+    const layout = selectKey(props.layout, { inline: 1, overlay: 1 }, 'inline', 'CopyButton layout');
+    const size = COPY_SIZES[sizeKey];
+    const copied = props.copied === true;
+    const disabled = props.disabled === true;
+    const reducedMotion = reducedMotionFor(props.reducedMotion);
+    const onClick = actionFor(props.onClick, 'CopyButton onClick');
+    const clickable = !disabled && onClick !== undefined;
+    const radius = layout === 'overlay' ? Math.min(8, size.radius) : size.radius;
+    const fill = variant === 'ghost' ? '#00000000'
+      : variant === 'outline' ? palette.surface : palette.raised;
+    const stroke = variant === 'ghost' ? '#00000000' : palette.border;
+    const tint = props.color === undefined ? palette.text
+      : normalizedColor(props.color, palette.text, 'CopyButton color');
+    const motion = { durationMs: reducedMotion ? 0 : 300, easing: 'ease-out-cubic' };
+    const copiedState = copied ? 1 : 0;
+    const iconSize = sizeKey === 'sm' ? 14 : 16;
+    const iconBox = 16;
+    const stateProps = {
+      stateValues: { copied: copiedState },
+      stateMotions: { copied: motion },
+    };
+    return ui.button({
+      key,
+      style: {
+        position: 'relative', width: size.size, height: size.size, minWidth: size.size, minHeight: size.size,
+        borderRadius: radius, display: 'flex', flexDirection: 'row', alignItems: 'center',
+        justifyContent: 'center', cursor: disabled ? 'default' : 'pointer',
+        ...(disabled ? { opacity: 0.5 } : {}),
+      },
+      interactive: true, disabled,
+      stateValues: { disabled, selected: false },
+      stateMotions: motionsFor(reducedMotion),
+      ...(clickable ? { onClick } : {}),
+      children: [
+        ui.shape({
+          key: `${key}:bg`, shape: 'rounded', radius, fill, stroke,
+          strokeWidth: variant === 'ghost' ? 0 : 1,
+          interactive: false, pointerEvents: 'none', style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+        }),
+        ui.shape({
+          key: `${key}:hover`, shape: 'rounded', radius, fill: '#00000000', stroke: '#00000000',
+          stateSource: 'parent',
+          fillReactive: { base: '#FFFFFFFF', alphaBase: 0, alphaTerms: disabled ? {} : { hover: 0.10, press: 0.16 } },
+          interactive: false, pointerEvents: 'none', style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+        }),
+        ui.shape({
+          key: `${key}:focus`, shape: 'rounded', radius, fill: '#00000000',
+          stroke: '#FFFFFFFF', strokeWidth: 2, stateSource: 'parent',
+          strokeReactive: { base: '#FFFFFFFF', alphaBase: 0, alphaTerms: disabled ? {} : { focusVisible: 0.45 } },
+          interactive: false, pointerEvents: 'none', style: ui.inset({ left: 2, top: 2, right: 2, bottom: 2 }),
+        }),
+        ui.panel({
+          key: `${key}:icon`, interactive: false, pointerEvents: 'none',
+          style: {
+            position: 'relative', width: iconBox, height: iconBox, minWidth: iconBox, minHeight: iconBox,
+          },
+          children: [
+            ui.panel({
+              key: `${key}:icon:copy`, interactive: false, pointerEvents: 'none',
+              opacityReactive: { base: 1, terms: { copied: -1 } },
+              scaleTo: 0.25, scaleSignal: 'copied',
+              style: {
+                position: 'absolute', left: 0, top: 0, width: iconBox, height: iconBox,
+                scale: 1,
+                display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+              },
+              ...stateProps,
+              children: [
+                ui.shape({
+                  key: `${key}:icon:copy:back`, shape: 'rounded', radius: 2,
+                  fill: '#00000000', stroke: tint, strokeWidth: 1.5,
+                  interactive: false, pointerEvents: 'none',
+                  style: ui.absolute(2, 2, 8, 9),
+                }),
+                ui.shape({
+                  key: `${key}:icon:copy:front`, shape: 'rounded', radius: 2,
+                  fill: palette.surface, stroke: tint, strokeWidth: 1.5,
+                  interactive: false, pointerEvents: 'none',
+                  style: ui.absolute(5, 4, 9, 10),
+                }),
+              ],
+            }),
+            ui.panel({
+              key: `${key}:icon:check`, interactive: false, pointerEvents: 'none',
+              opacityReactive: { base: 0, terms: { copied: 1 } },
+              scaleTo: 1, scaleSignal: 'copied',
+              style: {
+                position: 'absolute', left: 0, top: 0, width: iconBox, height: iconBox,
+                scale: 0.25,
+                display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+              },
+              ...stateProps,
+              children: [svgIcon(`${key}:icon:check:glyph`, 'check', tint, iconSize)],
+            }),
+          ],
+        }),
+      ],
+    });
+  }
+}
+
+/**
+ * GradientHeading - gradient-filled Inter heading with Cult variants.
+ */
+export class CultGradientHeading extends AbstractSurfaceComponent {
+  static render(props = {}) {
+    const key = ui.str(props.key, 'cult:gradient-heading');
+    const palette = CultFoundation.colors(props.colors);
+    const variantKey = selectKey(props.variant, { default: 1, pink: 1, light: 1, secondary: 1 },
+      'default', 'GradientHeading variant');
+    const sizeKey = selectKey(props.size, GRADIENT_HEADING_SIZES, 'default', 'GradientHeading size');
+    const weightKey = selectKey(props.weight, GRADIENT_HEADING_WEIGHTS, 'default', 'GradientHeading weight');
+    const text = String(props.text ?? props.label ?? 'Gradient heading');
+    const size = GRADIENT_HEADING_SIZES[sizeKey];
+    const weight = GRADIENT_HEADING_WEIGHTS[weightKey];
+    const lineHeight = Math.round(size * 1.12);
+    const gradient = variantKey === 'pink'
+      ? ['#FFFF6FAE', '#FFFFC4D8']
+      : variantKey === 'light'
+        ? ['#FFE5E5E5', '#FFFFFFFF']
+        : variantKey === 'secondary'
+          ? [palette.muted, withOpacity(palette.muted, 0.6)]
+          : [palette.muted, palette.text];
+    const start = normalizedColor(gradient[0], gradient[0], 'GradientHeading start');
+    const end = normalizedColor(gradient[1], gradient[1], 'GradientHeading end');
+    const align = selectKey(props.align, { left: 1, center: 1, right: 1 }, 'left', 'GradientHeading align');
+    return ui.text({
+      key,
+      text,
+      ...paint.text(paint.linear(start, end, 90)),
+      interactive: false, pointerEvents: 'none',
+      verticalAlign: 'center',
+      style: {
+        ...textStyle({
+          fontFamily: 'Inter', size, lineHeight, weight, color: start, align, wrap: false, maxLines: 1,
+        }),
+        ...(props.width === undefined ? {} : { width: typeof props.width === 'number' ? Math.max(1, props.width) : props.width }),
+      },
+    });
+  }
+}
+
+function cardNodes(key, value) {
+  if (value === undefined || value === null) return [];
+  if (Array.isArray(value)) return value.filter(item => item !== undefined && item !== null);
+  return [value];
+}
+
+/** Native card body helper shared by the simple Cult cards. */
+function cardTextBody(key, palette, props, width, options) {
+  const { titleSize = 18, titleLine = 23, gap = 8 } = options;
+  const textWidth = typeof width === 'number' ? Math.max(80, width - 40) : undefined;
+  const children = [];
+  if (props.title !== undefined && props.title !== null) {
+    children.push(haloText(`${key}:title`, String(props.title), {
+      size: titleSize, lineHeight: titleLine, weight: 600, color: palette.text, wrap: true, maxLines: 2,
+      ...(textWidth !== undefined ? { style: { width: textWidth, maxTextWidth: textWidth } } : {}),
+    }));
+  }
+  if (props.description !== undefined && props.description !== null) {
+    children.push(haloText(`${key}:description`, String(props.description), {
+      size: 14, lineHeight: 21, weight: 400, color: palette.muted, wrap: true, maxLines: 4,
+      ...(textWidth !== undefined ? { style: { width: textWidth, maxTextWidth: textWidth } } : {}),
+    }));
+  }
+  if (props.content !== undefined && props.content !== null) {
+    if (typeof props.content === 'string') {
+      children.push(haloText(`${key}:content`, props.content, {
+        size: 14, lineHeight: 22, weight: 400, color: withOpacity(palette.text, 0.9), wrap: true, maxLines: 8,
+        ...(textWidth !== undefined ? { style: { width: textWidth, maxTextWidth: textWidth } } : {}),
+      }));
+    } else {
+      const content = cardNodes(`${key}:content`, props.content);
+      if (content.length > 0) {
+        children.push(ui.column({
+          key: `${key}:content`, interactive: false, pointerEvents: 'none',
+          style: { display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 8, width: 'fill' },
+        }, content));
+      }
+    }
+  }
+  if (props.footer !== undefined && props.footer !== null) {
+    const footer = cardNodes(`${key}:footer`, props.footer);
+    if (footer.length > 0) {
+      children.push(ui.row({
+        key: `${key}:footer`, interactive: false, pointerEvents: 'none',
+        style: { display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 8, width: 'fill' },
+      }, footer.map((item, index) => typeof item === 'string'
+        ? haloText(`${key}:footer:${index}`, item, {
+          size: 12, lineHeight: 18, weight: 400, color: palette.muted, wrap: false, maxLines: 1,
+        }) : item)));
+    }
+  }
+  return { children, gap };
+}
+
+/**
+ * MinimalCard - neutral rounded card with optional media/title/description/content/footer slots.
+ */
+export class CultMinimalCard extends AbstractSurfaceComponent {
+  static render(props = {}) {
+    const key = ui.str(props.key, 'cult:minimal-card');
+    const palette = CultFoundation.colors(props.colors);
+    const width = props.width === undefined ? 320
+      : typeof props.width === 'string' ? props.width : Math.max(180, ui.num(props.width, 320));
+    const body = cardTextBody(key, palette, props, width, { titleSize: 18, titleLine: 23, gap: 10 });
+    const children = [
+      ui.shape({
+        key: `${key}:bg`, shape: 'rounded', radius: 24, fill: palette.raised,
+        stroke: '#0DFFFFFF', strokeWidth: 1,
+        interactive: false, pointerEvents: 'none', style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+      }),
+      ui.column({
+        key: `${key}:surface`, interactive: false, pointerEvents: 'none',
+        style: {
+          display: 'flex', flexDirection: 'column', alignItems: 'stretch',
+          gap: 10, width: 'fill', paddingLeft: 16, paddingRight: 16, paddingTop: 16, paddingBottom: 16,
+        },
+      }, [
+        ...(props.media ? [props.media] : []),
+        ...(body.children.length > 0 ? [ui.column({
+          key: `${key}:body`, interactive: false, pointerEvents: 'none',
+          style: { display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: body.gap, width: 'fill' },
+        }, body.children)] : []),
+      ]),
+    ];
+    return ui.panel({
+      key,
+      style: {
+        position: 'relative', width, borderRadius: 24,
+        shadowColor: withOpacity('#000000', 0.24), shadowBlur: 12, shadowInnerAlpha: 0.08,
+      },
+      interactive: false, pointerEvents: 'none',
+      children,
+    });
+  }
+}
+
+/**
+ * TextureCard - concentric nested-border card with a subtle vertical gradient shell.
+ */
+export class CultTextureCard extends AbstractSurfaceComponent {
+  static render(props = {}) {
+    const key = ui.str(props.key, 'cult:texture-card');
+    const palette = CultFoundation.colors(props.colors);
+    const width = props.width === undefined ? 340
+      : typeof props.width === 'string' ? props.width : Math.max(180, ui.num(props.width, 340));
+    const radius = props.radius === undefined ? 24 : Math.max(8, ui.num(props.radius, 24));
+    const body = cardTextBody(key, palette, props, width, { titleSize: 18, titleLine: 23, gap: 8 });
+    const borders = [
+      { inset: 0, stroke: '#990C0A09' },
+      { inset: 1, stroke: '#CC171717' },
+      { inset: 2, stroke: '#FF0A0A0A' },
+      { inset: 3, stroke: '#B3171717' },
+    ];
+    return ui.panel({
+      key,
+      style: { position: 'relative', width, borderRadius: radius },
+      interactive: false, pointerEvents: 'none',
+      children: [
+        ui.shape({
+          key: `${key}:bg`, shape: 'rounded-gradient', radius,
+          startColor: '#FF262626', endColor: '#FF171717', angle: 90,
+          interactive: false, pointerEvents: 'none', style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+        }),
+        ...borders.map((border, index) => ui.shape({
+          key: `${key}:border:${index}`, shape: 'rounded',
+          radius: Math.max(2, radius - border.inset),
+          fill: '#00000000', stroke: border.stroke, strokeWidth: 1,
+          interactive: false, pointerEvents: 'none',
+          style: ui.inset({ left: border.inset, top: border.inset, right: border.inset, bottom: border.inset }),
+        })),
+        ui.column({
+          key: `${key}:surface`, interactive: false, pointerEvents: 'none',
+          style: {
+            display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 8, width: 'fill',
+            paddingLeft: 20, paddingRight: 20, paddingTop: 20, paddingBottom: 20,
+          },
+        }, [
+          ...(props.media ? [props.media] : []),
+          ...(body.children.length > 0 ? [ui.column({
+            key: `${key}:body`, interactive: false, pointerEvents: 'none',
+            style: { display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: body.gap, width: 'fill' },
+          }, body.children)] : []),
+        ]),
+      ],
+    });
+  }
+}
+
 export const cultKit = Object.freeze({
   Button: CultHaloButton,
   Card: CultHaloCard,
@@ -2074,4 +2867,12 @@ export const cultKit = Object.freeze({
   Tabs: CultHaloTabs,
   Notification: CultHaloNotification,
   Toast: CultHaloToast,
+  BgAnimateButton: CultBgAnimateButton,
+  BorderBeamButton: CultBorderBeamButton,
+  BorderBeamCard: CultBorderBeamCard,
+  TextureButton: CultTextureButton,
+  CopyButton: CultCopyButton,
+  GradientHeading: CultGradientHeading,
+  MinimalCard: CultMinimalCard,
+  TextureCard: CultTextureCard,
 });

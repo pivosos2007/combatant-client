@@ -50,8 +50,8 @@ final class ResourcePoolLifecycleTest {
         registry.recordBorrowed(pooledTarget, "key-a");
         assertEquals(1, registry.borrowedCount());
 
-        assertTrue(registry.release(pooledTarget, "fallback"));
-        assertFalse(registry.release(pooledTarget, "fallback"));
+        assertTrue(registry.release(pooledTarget));
+        assertFalse(registry.release(pooledTarget));
         assertEquals(1, registry.queuedCount());
         assertEquals(0, registry.borrowedCount());
 
@@ -73,8 +73,8 @@ final class ResourcePoolLifecycleTest {
         assertEquals(0, registry.borrowedCount());
 
         // Subsequent release of a target already destroyed while borrowed must NOT re-pool it.
-        assertFalse(registry.release(pooledTarget, "fallback"));
-        assertFalse(registry.release(borrowedSecond, "fallback"));
+        assertFalse(registry.release(pooledTarget));
+        assertFalse(registry.release(borrowedSecond));
         assertEquals(0, registry.queuedCount());
     }
 
@@ -82,7 +82,7 @@ final class ResourcePoolLifecycleTest {
     void temporaryTargetRegistryCloseAllContinuesPastReleaserFailure() {
         TemporaryTargetRegistry<String> registry = new TemporaryTargetRegistry<>();
         registry.recordBorrowed("pooled-bad", "k1");
-        assertTrue(registry.release("pooled-bad", "fallback"));
+        assertTrue(registry.release("pooled-bad"));
         registry.recordBorrowed("borrowed-good", "k2");
 
         List<String> attempted = new ArrayList<>();

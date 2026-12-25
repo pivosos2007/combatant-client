@@ -7,7 +7,9 @@
 
 package combatant.client.render.engine.prewarm;
 
+import combatant.client.render.engine.rhi.CombatantRhi;
 import combatant.client.runtime.OwnerScope;
+import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -31,6 +33,41 @@ final class RenderPrewarmContributorsTest {
         assertEquals(0, RenderPrewarmContributors.catalogItemLimit(0));
         assertEquals(List.of(), RenderPrewarmContributors.completedCatalogItems(0, 8));
         assertDoesNotThrow(RenderPrewarmContributors::invalidateCatalogWarmup);
+    }
+
+    @Test
+    void gpuHandlersKeepOrderRejectDuplicatesIsolateFailuresAndCleanUpWithOwners() {
+        CombatantRhi rhi = (CombatantRhi) Proxy.newProxyInstance(
+                CombatantRhi.class.getClassLoader(), new Class<?>[]{CombatantRhi.class},
+                (proxy, method, args) -> { throw new AssertionError(method.getName()); });
+        List<String> calls = new ArrayList<>();
+        AtomicInteger failures = new AtomicInteger();
+
+        assertDoesNotThrow(() -> RenderPrewarmContributors.runGpuWarmups(null));
+
+        try (OwnerScope first = owner()) {
+            RenderPrewarmContributors.registerGpuWarmup(first, 200, backend -> calls.add("first"));
+            try (OwnerScope second = owner()) {
+                RenderPrewarmContributors.registerGpuWarmup(second, 100, backend -> {
+                    if (failures.incrementAndGet() == 1) throw new IllegalStateException("transient gpu failure");
+                    calls.add("second");
+                });
+                RenderPrewarmContributors.runGpuWarmups(rhi);
+                assertEquals(List.of("first"), calls);
+                RenderPrewarmContributors.runGpuWarmups(rhi);
+                assertEquals(List.of("first", "second", "first"), calls);
+                assertThrows(IllegalStateException.class, () ->
+                        RenderPrewarmContributors.registerGpuWarmup(second, 0, backend -> { }));
+            }
+            calls.clear();
+            RenderPrewarmContributors.runGpuWarmups(rhi);
+            assertEquals(List.of("first"), calls);
+            assertThrows(IllegalStateException.class, () ->
+                    RenderPrewarmContributors.registerGpuWarmup(first, 0, backend -> { }));
+        }
+        calls.clear();
+        RenderPrewarmContributors.runGpuWarmups(rhi);
+        assertTrue(calls.isEmpty());
     }
 
     @Test

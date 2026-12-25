@@ -189,14 +189,14 @@ sourceSets {
         java.include("CodegenSmoke.java")
     }
     uiScriptCompilerTool {
-        java.srcDirs("tools/ui-script-compiler", project(":render:engine:renderer:ui").file("src/main/java"))
+        java.srcDirs("tools/ui-script-compiler", "src/main/java")
         java.include("UiScriptPreprocessor.java", "combatant/client/render/engine/renderer/ui/runtime/script/UiScriptCompilerProgram.java")
         resources.srcDir("src/main/resources")
         resources.include("assets/combatant/script-compiler/**", "assets/combatant/ui/api/ui.contract.json")
     }
     svgMsdfTool {
         java.srcDir("src/svgMsdfTool/java")
-        java.srcDir(project(":render:engine").file("src/main/java"))
+        java.srcDir("src/main/java")
         java.include(
                 "combatant/client/render/engine/svg/SvgMsdfPreprocessor.java",
                 "combatant/client/render/engine/svg/SvgStyle.java",
@@ -224,17 +224,10 @@ sourceSets {
     }
 }
 
-def standaloneModules = gradle.ext.combatantStandaloneModulePaths as List<String>
-def gameModules = gradle.ext.combatantGameModulePaths as List<String>
-def clientModulePaths = gradle.ext.combatantClientModulePaths as List<String>
-def clientJavaRoots = [file('src/main/java')] + clientModulePaths.collect { project(it).file('src/main/java') }
+def clientJavaRoots = [file('src/main/java')]
 def clientSources = files(clientJavaRoots.collect { dir -> fileTree(dir) { include '**/*.java' } })
 
 configurations {
-    clientModules {
-        canBeConsumed = false
-        transitive = false
-    }
     bundledLibrary
     linuxBundledLibrary
     javetNativeBundle
@@ -245,19 +238,18 @@ configurations {
     compileOnly.extendsFrom bundledLibrary, linuxBundledLibrary
     runtimeOnly.extendsFrom bundledLibrary, linuxBundledLibrary
     implementation.extendsFrom modImplementation
-    testImplementation.extendsFrom clientModules
     runtimeOnly.extendsFrom modImplementation
-    devImplementation.extendsFrom implementation, clientModules
+    devImplementation.extendsFrom implementation
     devCompileOnly.extendsFrom compileOnly
     devAnnotationProcessor.extendsFrom annotationProcessor
     devTestImplementation.extendsFrom testImplementation
     devTestRuntimeOnly.extendsFrom testRuntimeOnly
-    duplexCourierImplementation.extendsFrom implementation, clientModules
+    duplexCourierImplementation.extendsFrom implementation
     duplexCourierCompileOnly.extendsFrom compileOnly
 }
 
-sourceSets.main.compileClasspath += configurations.clientModules
-sourceSets.main.runtimeClasspath += configurations.clientModules
+sourceSets.test.compileClasspath += configurations.compileClasspath
+sourceSets.test.runtimeClasspath += configurations.runtimeClasspath
 sourceSets.svgMsdfTool.compileClasspath = configurations.svgMsdfToolDependencies
 sourceSets.svgMsdfTool.runtimeClasspath = sourceSets.svgMsdfTool.output + configurations.svgMsdfToolDependencies
 
@@ -292,8 +284,6 @@ dependencies {
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
     implementation "net.fabricmc:fabric-loader:${project.loader_version}"
     implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
-
-    clientModulePaths.each { path -> clientModules project(path) }
 
     // Sodium is a required renderer integration target.
     modImplementation "maven.modrinth:sodium:${project.sodium_version}"
@@ -397,9 +387,9 @@ tasks.register("verifyGeneratedUniformPacking", JavaExec) {
     dependsOn tasks.named("verifyUniformCodegen")
     inputs.files(file("tools/uniform-codegen/CodegenSmoke.java"),
             file("tools/uniform-codegen/UniformCodegen.java"),
-            project(":client").file("src/main/java/combatant/client/render/engine/uniform/ShaderUniformBindings.java"),
-            project(":render:engine:rhi").file("src/main/java/combatant/client/render/engine/rhi/shader/Std430Type.java"),
-            project(":render:engine:rhi").file("src/main/java/combatant/client/render/engine/rhi/shader/Std430StructLayout.java"))
+            file("src/main/java/combatant/client/render/engine/uniform/ShaderUniformBindings.java"),
+            file("src/main/java/combatant/client/render/engine/rhi/shader/Std430Type.java"),
+            file("src/main/java/combatant/client/render/engine/rhi/shader/Std430StructLayout.java"))
     // CodegenSmoke invokes compiled generator subprocesses to test persistent cache state.
     dependsOn tasks.named("compileCodegenSmokeJava")
     classpath = files(sourceSets.codegenSmoke.runtimeClasspath, sourceSets.uniformCodegen.output.classesDirs)
@@ -478,8 +468,8 @@ def validateMixinStructure = tasks.register("validateMixinStructure") {
     group = "verification"
     description = "Validates Mixin config membership, target ownership and static handlers."
     def roots = [
-            [source: project(":mixins").file("src/main/java"), config: project(":mixins").file("src/main/resources/combatant.mixins.json")],
-            [source: file("src/dev/java"), config: file("src/dev/resources/combatant-dev.mixins.json")]
+            [source: file("src/main/java"), config: file("src/main/resources/combatant.mixins.json"), main: true],
+            [source: file("src/dev/java"), config: file("src/dev/resources/combatant-dev.mixins.json"), main: false]
     ]
     inputs.files(roots.collect { it.config })
     inputs.files(clientSources, fileTree("src/dev/java") { include "**/*.java" })
@@ -500,7 +490,7 @@ def validateMixinStructure = tasks.register("validateMixinStructure") {
             duplicateEntries.each { failures.add("${root.config}: duplicate Mixin entry ${it}") }
             configuredByRoot[root.source.absolutePath] = entries as Set
 
-            def sources = root.source == project(":mixins").file("src/main/java") ? clientSources : fileTree(root.source) { include "**/*.java" }
+            def sources = root.main ? clientSources : fileTree(root.source) { include "**/*.java" }
             sources.files.each { source ->
                 def text = source.getText("UTF-8")
                 if (!(text =~ /@Mixin\s*\(/).find()) return
@@ -544,7 +534,7 @@ def validateMixinStructure = tasks.register("validateMixinStructure") {
             }
         }
 
-        def mainConfigured = configuredByRoot[project(":mixins").file("src/main/java").absolutePath]
+        def mainConfigured = configuredByRoot[file("src/main/java").absolutePath]
         def devConfigured = configuredByRoot[file("src/dev/java").absolutePath]
         def activeMixins = (mainConfigured + devConfigured).findAll { allSources.containsKey(it) }
         configuredByRoot.each { rootPath, configured ->
@@ -655,12 +645,12 @@ def validateMixinSignatures = tasks.register("validateMixinSignatures") {
     dependsOn tasks.named("compileJava"), tasks.named("compileDevJava")
     inputs.files(sourceSets.main.output.classesDirs, sourceSets.dev.output.classesDirs)
     inputs.files(sourceSets.dev.compileClasspath)
-    inputs.files(project(":mixins").file("src/main/resources/combatant.mixins.json"), file("src/dev/resources/combatant-dev.mixins.json"))
+    inputs.files(file("src/main/resources/combatant.mixins.json"), file("src/dev/resources/combatant-dev.mixins.json"))
 
     doLast {
         def failures = []
         def configured = []
-        [project(":mixins").file("src/main/resources/combatant.mixins.json"), file("src/dev/resources/combatant-dev.mixins.json")].each { config ->
+        [file("src/main/resources/combatant.mixins.json"), file("src/dev/resources/combatant-dev.mixins.json")].each { config ->
             def parsed = new JsonSlurper().parse(config)
             def prefix = parsed.package + "."
             [parsed.mixins, parsed.client, parsed.server].findAll { it instanceof Collection }.each { entries ->
@@ -1045,7 +1035,7 @@ tasks.register("generateSvgMsdf", Exec) {
     description = "Generates MTSDF texture assets for tintable SVG icons."
     dependsOn tasks.named("compileSvgMsdfToolJava")
 
-    def inputDir = file("src/modules/client/src/main/resources/assets/combatant/svg")
+    def inputDir = file("src/main/resources/assets/combatant/svg")
     def outputDir = svgMsdfGeneratedResources.dir("assets/combatant/svg/msdf")
     def script = file("tools/msdf/GenerateSvgMsdf.ps1")
     def cacheHelper = file("tools/msdf/MsdfCache.ps1")
@@ -1092,7 +1082,7 @@ tasks.register("generateFontMsdf", Exec) {
     description = "Regenerates compact MSDF atlases for bundled icon and symbol fonts."
 
     def script = file("tools/msdf/GenerateFontMsdf.ps1")
-    def fontRoot = file("src/modules/client/src/main/resources/assets/combatant/font")
+    def fontRoot = file("src/main/resources/assets/combatant/font")
     inputs.files(fileTree(fontRoot) {
         include "matrix_sans_print.ttf", "icons.ttf", "iconsnur.ttf", "mediaplayer.ttf", "vanilla_symbols.ttf", "weather_icons.ttf"
     })
@@ -1253,6 +1243,9 @@ tasks.withType(JavaCompile).configureEach {
     if (targetJavaVersion >= 10 || JavaVersion.current().isJava10Compatible()) {
         it.options.release.set(targetJavaVersion)
     }
+    // Per-class incremental compilation is faster than restoring the whole class output
+    // from the build cache when an edit is reverted; keep the cache for tests and other tasks.
+    it.outputs.cacheIf { false }
 }
 
 tasks.named("compileUniformCodegenJava", JavaCompile) {
@@ -1322,11 +1315,6 @@ jar {
 
     from("LICENSE") {
         rename { "${it}_${project.archives_base_name}" }
-    }
-    // Internal Java libraries share the client's package and mod identity.
-    from({ configurations.clientModules.collect { zipTree(it) } }) {
-        exclude 'META-INF/MANIFEST.MF'
-        duplicatesStrategy = DuplicatesStrategy.FAIL
     }
     // A complete nested Fabric mod (metadata, entrypoints, mixins, class tweaker), not shaded classes.
     from({ configurations.geckoLibBundle.files }) {
@@ -1424,9 +1412,7 @@ tasks.register("verifyBundledGeckoLib") {
 
 def verifyComponentDeclarations = tasks.register("verifyComponentDeclarations") {
     group = "verification"
-    description = "Verifies module index membership and rejects duplicate module and command IDs and aliases."
-    def modules = configurations.clientModules
-    inputs.files(modules)
+    description = "Verifies component index membership and rejects duplicate module and command IDs and aliases."
     inputs.files(sourceSets.main.output.classesDirs)
     if (combatantDevEnabled.get()) {
         inputs.files(sourceSets.dev.output.classesDirs)
@@ -1510,20 +1496,6 @@ def verifyComponentDeclarations = tasks.register("verifyComponentDeclarations") 
                 }
             }
         }
-        modules.files.each { File artifact ->
-            new java.util.zip.ZipFile(artifact).withCloseable { moduleJar ->
-                moduleJar.entries().each { entry ->
-                    if (entry.directory) return
-                    if (entry.name.startsWith('META-INF/combatant/index/') && entry.name.endsWith('.idx')) {
-                        moduleJar.getInputStream(entry).withCloseable { scanIndex(it, artifact.name) }
-                    }
-                    if (!entry.name.endsWith('.class')) return
-                    moduleJar.getInputStream(entry).withCloseable { stream ->
-                        scanClass(stream.bytes, artifact.name)
-                    }
-                }
-            }
-        }
         def scanOutput = { File dir, String origin ->
             fileTree(dir) { include '**/*.class' }.files.each { classFile ->
                 scanClass(classFile.bytes, origin)
@@ -1551,9 +1523,7 @@ def verifyResourcePackaging = tasks.register("verifyResourcePackaging") {
     description = "Verifies resource inputs/outputs, path collisions, required metadata, natives, licenses, nested mods and dev isolation."
     dependsOn tasks.named("jar")
     def bundle = tasks.named("jar").flatMap { it.archiveFile }
-    def modules = configurations.clientModules
     inputs.file(bundle)
-    inputs.files(modules)
     inputs.files(fileTree("src/main/resources"), fileTree("src/dev/resources"))
     inputs.property("devEnabled", combatantDevEnabled.get())
 
@@ -1615,19 +1585,10 @@ def verifyResourcePackaging = tasks.register("verifyResourcePackaging") {
         ].each { entry ->
             collectFiles(entry[1], null).each { rel, file -> registerSource("generated:${entry[0]}", rel, file) }
         }
-        clientModulePaths.each { String path ->
-            collectFiles(project(path).file("src/main/resources"), null).each { rel, file ->
-                registerSource("module:${path}", rel, file)
-            }
-        }
         def rootExpected = new TreeMap<String, File>()
-        def moduleExpected = new LinkedHashMap<String, Map<String, File>>()
-        clientModulePaths.each { moduleExpected[it] = new TreeMap<String, File>() }
         sourceEntries.each { rel, info ->
             if (info.owner == 'root:src/main/resources' || info.owner.startsWith('generated:')) {
                 rootExpected[rel] = info.file as File
-            } else if (info.owner.startsWith('module:')) {
-                moduleExpected[info.owner.substring('module:'.length())][rel] = info.file as File
             }
         }
         def devSourceEntries = new TreeMap<String, File>()
@@ -1688,51 +1649,6 @@ def verifyResourcePackaging = tasks.register("verifyResourcePackaging") {
             }
         }
 
-        def moduleArtifacts = new LinkedHashMap<String, File>()
-        clientModulePaths.each { String path ->
-            def jarTask = project(path).tasks.findByName('jar')
-            if (jarTask == null) {
-                addFailure("Missing jar task for module ${path}")
-                return
-            }
-            File moduleJarFile = jarTask.archiveFile.get().asFile
-            moduleArtifacts[path] = moduleJarFile
-            if (!moduleJarFile.isFile()) {
-                addFailure("Missing module archive for ${path}: ${moduleJarFile}")
-                return
-            }
-            def expectedResources = moduleExpected[path]
-            def expectedIndex = "META-INF/combatant/index/${gradle.ext.combatantModuleIndexNames[path]}.idx"
-            def foundResources = new HashSet<String>()
-            def seenEntries = new HashSet<String>()
-            new java.util.zip.ZipFile(moduleJarFile).withCloseable { moduleJar ->
-                moduleJar.entries().each { entry ->
-                    if (entry.directory) return
-                    if (!seenEntries.add(entry.name)) {
-                        addFailure("Duplicate entry '${entry.name}' in module archive ${moduleJarFile.name}")
-                    }
-                    if (entry.name.endsWith('.class') || entry.name == 'META-INF/MANIFEST.MF') return
-                    if (entry.name == expectedIndex) return
-                    if (entry.name.startsWith('META-INF/combatant/index/') && entry.name.endsWith('.idx')) {
-                        addFailure("Unexpected component index '${entry.name}' in module archive ${moduleJarFile.name}")
-                        return
-                    }
-                    File file = expectedResources[entry.name]
-                    if (file == null) {
-                        addFailure("Unexpected module resource '${entry.name}' in ${moduleJarFile.name}")
-                        return
-                    }
-                    foundResources.add(entry.name)
-                    if (!sameAsFile(entry, file)) {
-                        addFailure("Module resource '${entry.name}' in ${moduleJarFile.name} differs from its source")
-                    }
-                }
-            }
-            expectedResources.keySet().each { rel ->
-                if (!foundResources.contains(rel)) addFailure("Missing module resource '${rel}' in ${moduleJarFile.name}")
-            }
-        }
-
         def bundledEntryNames = new HashSet<String>()
         [configurations.bundledLibrary, configurations.linuxBundledLibrary].each { configuration ->
             configuration.files.each { File dependency ->
@@ -1772,14 +1688,6 @@ def verifyResourcePackaging = tasks.register("verifyResourcePackaging") {
                         addFailure("Packaged root resource differs from processed output '${rel}'")
                     }
                 }
-                moduleExpected.each { path, resources ->
-                    resources.each { rel, source ->
-                        def entry = packagedRoot[rel]
-                        if (entry == null) addFailure("Missing packaged resource '${rel}' from module ${path}")
-                        else if (!sameAsFile(entry, source)) addFailure("Packaged module resource differs from source '${rel}' from ${path}")
-                    }
-                }
-
                 def retiredPaths = packagedRoot.keySet().findAll { name ->
                     name.startsWith('net/irisshaders/')
                             || name.startsWith('combatant/client/render/iris/')
@@ -1945,13 +1853,11 @@ def verifyResourcePackaging = tasks.register("verifyResourcePackaging") {
                 if (combatantDevEnabled.get()) {
                     devOwnedPaths.addAll(devOutput.keySet())
                 }
-                def moduleOwnedPaths = new HashSet<String>()
-                moduleExpected.values().each { moduleOwnedPaths.addAll(it.keySet()) }
                 packagedRoot.keySet().findAll { it.startsWith('META-INF/') && !it.endsWith('.class') }.each { name ->
                     if (name == 'META-INF/MANIFEST.MF' || name == 'META-INF/jars/geckolib-bundled.jar') return
                     if (name.startsWith('META-INF/combatant/index/')) return
                     if (bundledEntryNames.contains(name)) return
-                    if (rootExpected.containsKey(name) || moduleOwnedPaths.contains(name)) return
+                    if (rootExpected.containsKey(name)) return
                     if (combatantDevEnabled.get() && devOwnedPaths.contains(name)) return
                     addFailure("Unexpected META-INF entry '${name}'")
                 }
@@ -1993,7 +1899,6 @@ def verifyResourcePackaging = tasks.register("verifyResourcePackaging") {
 
                 def allowedNonClass = new HashSet<String>()
                 allowedNonClass.addAll(rootExpected.keySet())
-                allowedNonClass.addAll(moduleOwnedPaths)
                 if (combatantDevEnabled.get()) allowedNonClass.addAll(devSourceEntries.keySet())
                 allowedNonClass.addAll(licenseMap.keySet())
                 allowedNonClass.addAll(['META-INF/MANIFEST.MF', 'META-INF/jars/geckolib-bundled.jar'])
@@ -2021,9 +1926,9 @@ def verifyResourcePackaging = tasks.register("verifyResourcePackaging") {
                 def metaCount = packagedRoot.keySet().count { name ->
                     name.startsWith('META-INF/') && !name.endsWith('.class')
                 }
-                logger.lifecycle("[Resource packaging] dev={} rootInputs={} processed={} moduleResources={} devResources={} licenses={} natives={} nestedMods={} metaInf={} bundledEntries={} packagedEntries={}",
+                logger.lifecycle("[Resource packaging] dev={} rootInputs={} processed={} devResources={} licenses={} natives={} nestedMods={} metaInf={} bundledEntries={} packagedEntries={}",
                         combatantDevEnabled.get(), rootExpected.size(), mainOutput.size(),
-                        moduleOwnedPaths.size(), devSourceEntries.size(), licenseMap.size(), nativeCount,
+                        devSourceEntries.size(), licenseMap.size(), nativeCount,
                         nestedEntries.size(), metaCount, bundledEntryNames.size(), packagedRoot.size())
             }
         }
@@ -2038,20 +1943,14 @@ def verifyResourcePackaging = tasks.register("verifyResourcePackaging") {
 
 tasks.register("verifyBundledModules") {
     group = "verification"
-    description = "Checks internal modules, component index manifest and loading from jar and split classpath."
+    description = "Checks the packaged jar, component index manifest and loading from jar and split classpath."
     dependsOn verifyComponentDeclarations, verifyResourcePackaging
     def bundle = tasks.named("jar").flatMap { it.archiveFile }
-    def modules = configurations.clientModules
     inputs.file(bundle)
-    inputs.files(modules)
     inputs.property("indexNames", combatantIndexNames)
     inputs.property("devEnabled", combatantDevEnabled.get())
     doLast {
         def archive = bundle.get().asFile
-        def artifacts = modules.files
-        if (artifacts.size() != clientModulePaths.size()) {
-            throw new GradleException("Expected one Java artifact per client module, found ${artifacts}")
-        }
         def expectedIndexNames = combatantIndexNames
         def requiredIndexNames = expectedIndexNames.findAll { it != combatantDevIndexName }
         def registry = new TreeSet<String>()
@@ -2096,24 +1995,6 @@ tasks.register("verifyBundledModules") {
             }
             if (combatantDevEnabled.get() && !actualIndexNames.contains(combatantDevIndexName)) {
                 throw new GradleException("Missing development component index ${combatantDevIndexName}.idx in ${archive.name}")
-            }
-            def owned = new HashSet<String>()
-            artifacts.each { artifact ->
-                if (rootJar.getEntry("META-INF/jars/${artifact.name}") != null) {
-                    throw new GradleException("Internal module was packaged as a separate mod: ${artifact.name}")
-                }
-                new java.util.zip.ZipFile(artifact).withCloseable { moduleJar ->
-                    moduleJar.entries().each { entry ->
-                        if (entry.directory || entry.name == 'META-INF/MANIFEST.MF') return
-                        if (!owned.add(entry.name)) {
-                            throw new GradleException("Duplicate internal module entry: ${entry.name}")
-                        }
-                        def packaged = rootJar.getEntry(entry.name)
-                        if (packaged == null || packaged.size != entry.size || packaged.crc != entry.crc) {
-                            throw new GradleException("Missing or mismatched ${entry.name} from ${artifact.name}")
-                        }
-                    }
-                }
             }
             ['pbr.vert', 'pbr.frag'].each { name ->
                 if (rootJar.getEntry(name) != null) throw new GradleException("Unexpected root shader: ${name}")
@@ -2181,7 +2062,6 @@ tasks.register("verifyBundledModules") {
         sourceSets.main.output.classesDirs.files.each { splitUrls.add(it.toURI().toURL()) }
         def mainResourcesDir = sourceSets.main.output.resourcesDir
         if (mainResourcesDir != null) splitUrls.add(mainResourcesDir.toURI().toURL())
-        artifacts.each { splitUrls.add(it.toURI().toURL()) }
         if (combatantDevEnabled.get()) {
             sourceSets.dev.output.classesDirs.files.each { splitUrls.add(it.toURI().toURL()) }
             def devResourcesDir = sourceSets.dev.output.resourcesDir
@@ -2232,7 +2112,6 @@ tasks.register("buildDev") {
 }
 
 tasks.named('check') {
-    dependsOn clientModulePaths.collect { it + ':check' }
     dependsOn tasks.named('verifyModuleBoundaries')
     dependsOn tasks.named('verifyComponentDeclarations')
     dependsOn tasks.named('verifyResourcePackaging')
@@ -2246,7 +2125,7 @@ tasks.register("verifySvgMsdfToolIsolation") {
     dependsOn tasks.named("compileSvgMsdfToolJava")
     inputs.files(svgTool.output.classesDirs)
     inputs.files(svgTool.compileClasspath)
-    inputs.files(project(":render:engine").file("src/main/java/combatant/client/render/engine/svg"))
+    inputs.files(file("src/main/java/combatant/client/render/engine/svg"))
     doLast {
         def foreign = svgTool.compileClasspath.files.findAll { !it.name.startsWith("annotations-") }
         if (!foreign.isEmpty()) {
@@ -2262,7 +2141,7 @@ tasks.register("verifySvgMsdfToolIsolation") {
         if (new File(output, "combatant/client/render/engine/svg/SvgMeshBackend.class").exists()) {
             throw new GradleException("SVG MSDF tool unexpectedly compiled the full SVG renderer")
         }
-        if (!svgTool.java.srcDirs.contains(project(":render:engine").file("src/main/java"))) {
+        if (!svgTool.java.srcDirs.contains(file("src/main/java"))) {
             throw new GradleException("SVG MSDF tool does not share runtime SVG sources")
         }
     }
@@ -2270,32 +2149,30 @@ tasks.register("verifySvgMsdfToolIsolation") {
 
 tasks.register('verifyModuleBoundaries') {
     group = 'verification'
-    description = 'Rejects forbidden dependencies in standalone client modules.'
-    inputs.files(standaloneModules.collect { path ->
-        fileTree(project(path).file('src/main/java')) { include '**/*.java' }
-    })
+    description = 'Rejects forbidden dependencies in the standalone runtime package.'
+    def runtimeSources = files(
+            fileTree("src/main/java/combatant/client/runtime/animation") { include '**/*.java' },
+            fileTree("src/main/java/combatant/client/runtime/time") { include '**/*.java' })
+    inputs.files(runtimeSources)
     doLast {
         def forbidden = [
                 'net.minecraft.', 'net.fabricmc.', 'com.mojang.', 'org.lwjgl.', 'com.caoccao.',
                 'combatant.client.features.', 'combatant.client.render.engine.renderer.ui.runtime.'
         ]
         def failures = []
-        standaloneModules.each { path ->
-            def sourceRoot = project(path).file('src/main/java')
-            fileTree(sourceRoot) { include '**/*.java' }.files.sort().each { source ->
-                source.readLines('UTF-8').eachWithIndex { line, index ->
-                    def trimmed = line.trim()
-                    if (!trimmed.startsWith('import ')) return
-                    forbidden.each { prefix ->
-                        if (trimmed.contains(prefix)) {
-                            failures.add("${project(path).relativePath(source)}:${index + 1}: ${trimmed}")
-                        }
+        runtimeSources.files.sort().each { source ->
+            source.readLines('UTF-8').eachWithIndex { line, index ->
+                def trimmed = line.trim()
+                if (!trimmed.startsWith('import ')) return
+                forbidden.each { prefix ->
+                    if (trimmed.contains(prefix)) {
+                        failures.add("${project.relativePath(source)}:${index + 1}: ${trimmed}")
                     }
                 }
             }
         }
         if (!failures.isEmpty()) {
-            throw new GradleException('Standalone module boundary violation:\n' + failures.join('\n'))
+            throw new GradleException('Runtime boundary violation:\n' + failures.join('\n'))
         }
     }
 }

@@ -24,7 +24,7 @@ async function render() {
   const browser = await chromium.launch({channel:'msedge', args:['--enable-gpu']})
   try {
     const page = await browser.newPage()
-    const svg = fs.readFileSync('../src/modules/client/src/main/resources/assets/combatant/logo/cb.svg','utf8')
+    const svg = fs.readFileSync('../src/main/resources/assets/combatant/logo/cb.svg','utf8')
       .replaceAll('#0B0B0B','#ffffff').replace('#DB0107','#ff0000')
       .replace('width="1024" height="440"', 'width="3075" height="1320"')
     const shader = fs.readFileSync('case.frag','utf8')
@@ -73,7 +73,7 @@ async function render() {
     execFileSync('magick',['redline.png','titanium.png','intake.png','-resize','310x310','+append',
       '-background','#222328','-alpha','remove','-bordercolor','#222328','-border','18','preview.png'])
     execFileSync('magick',['intake.png','-define','icon:auto-resize=256,128,64,48,32,24,16','combatant.ico'])
-    const icons = '../src/modules/client/src/main/resources/assets/combatant/icons'
+    const icons = '../src/main/resources/assets/combatant/icons'
     fs.mkdirSync(icons, {recursive:true})
     for (const size of [256,128,48,32,16]) {
       execFileSync('magick',['intake.png','-resize',String(size),'PNG32:'+icons+'/icon_'+size+'x'+size+'.png'])

@@ -6,7 +6,6 @@
  */
 
 pluginManagement {
-    includeBuild('src/modules/build-logic')
     repositories {
         maven {
             name = 'Fabric'
@@ -18,29 +17,12 @@ pluginManagement {
 
 rootProject.name = 'combatant'
 
-def toolProjects = ['registry-processor', 'profiler-agent']
-def standaloneModules = ['runtime']
-def gameModules = ['client', 'util', 'mixins',
-                   'features:module', 'features:gui',
-                   'render:engine', 'render:engine:rhi', 'render:engine:renderer:ui']
-include(*(toolProjects + standaloneModules + gameModules))
+// Build tools remain independent Gradle projects. All game code compiles in the root project.
+include 'registry-processor', 'profiler-agent'
+project(':registry-processor').projectDir = file('tools/registry-processor')
+project(':profiler-agent').projectDir = file('tools/profiler-agent')
 
-def rootIndexNames = ['combatant', 'dev']
-def indexNameFor = { String module -> module == 'client' ? 'main' : module.replace(':', '-') }
-def moduleIndexNames = gameModules.collectEntries { [(':' + it): indexNameFor(it)] }
-gradle.ext.combatantStandaloneModulePaths = standaloneModules.collect { ':' + it }
-gradle.ext.combatantGameModulePaths = gameModules.collect { ':' + it }
-gradle.ext.combatantClientModulePaths = gradle.ext.combatantStandaloneModulePaths + gradle.ext.combatantGameModulePaths
-gradle.ext.combatantModuleIndexNames = moduleIndexNames
+def rootIndexNames = ['main', 'dev']
 gradle.ext.combatantRootIndexName = rootIndexNames[0]
 gradle.ext.combatantDevIndexName = rootIndexNames[1]
-gradle.ext.combatantIndexNames = (moduleIndexNames.values() + rootIndexNames).sort()
-
-void setModuleDirectories(ProjectDescriptor parent, File directory) {
-    parent.children.each { module ->
-        module.projectDir = new File(directory, module.name)
-        setModuleDirectories(module, module.projectDir)
-    }
-}
-
-setModuleDirectories(rootProject, file('src/modules'))
+gradle.ext.combatantIndexNames = rootIndexNames.sort()

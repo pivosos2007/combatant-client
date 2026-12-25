@@ -13,6 +13,10 @@ globalThis.__combatant_ui_validation = process.argv.includes('--strict');
 let checks = 0;
 const ok = (condition, message) => { assert.ok(condition, message); checks++; };
 const eq = (actual, expected, message) => { assert.equal(actual, expected, message); checks++; };
+const near = (actual, expected, message) => {
+  assert.ok(Math.abs(actual - expected) < 1e-6, `${message}: ${actual} != ${expected}`);
+  checks++;
+};
 const bad = (fn, ErrorType, message) => {
   assert.throws(fn, error => error instanceof ErrorType, message);
   checks++;
@@ -61,21 +65,50 @@ try {
   const wrapB = child(stack, 'toaster:item:b');
   eq(wrapA.type, 'panel', 'item wrapper panel');
   eq(wrapA.style.clip, undefined, 'item wrapper never clips');
+  eq(wrapA.style.layerClip, undefined, 'item wrapper never layer-clips');
   eq(wrapA.style.overflow, undefined, 'item wrapper overflow visible');
   eq(wrapA.style.position, 'relative', 'item wrapper positioned');
   eq(wrapA.style.width, 'fill', 'item wrapper stretches');
+  eq(wrapA.style.layer, true, 'item wrapper is a retained layer');
+  eq(wrapA.style.zIndex, 0, 'back layer z-order');
+  eq(wrapA.style.scale, 0.5, 'layer scale floor');
+  eq(wrapA.style.transformOriginX, 'center', 'layer scale origin x');
+  eq(wrapA.style.transformOriginY, 'top', 'layer scale origin y');
+  eq(wrapA.props.scaleTo, 1, 'expanded layer scale target');
+  eq(wrapA.props.scaleSignal, 'depthScale', 'layer scale signal');
   eq(wrapA.props.interactive, false, 'wrapper passive');
   eq(wrapA.props.pointerEvents, 'none', 'wrapper pointer events none');
   eq(wrapA.props.disabled, true, 'collapsed back layer blocks hidden child input');
   eq(wrapB.props.disabled, false, 'front layer stays interactive');
+  eq(wrapB.style.layer, true, 'front item wrapper is a retained layer');
+  eq(wrapB.style.zIndex, 1, 'front layer z-order');
+  eq(wrapB.style.scale, 0.5, 'front layer uses same transform floor');
   eq(wrapA.props.stateValues.depthProgress, 1, 'default item progress');
+  near(wrapA.props.stateValues.depthScale, 0.92, 'back layer collapsed depth signal');
+  near(wrapB.props.stateValues.depthScale, 1, 'front layer full depth signal');
   eq(wrapA.props.stateMotions.depthProgress.durationMs, 400, 'item retained motion');
+  eq(wrapA.props.stateMotions.depthScale.durationMs, 400, 'item depth scale motion');
   eq(wrapA.props.opacityReactive.base, 0, 'wrapper opacity base');
   eq(wrapA.props.opacityReactive.terms.depthProgress, 1, 'wrapper opacity term');
   eq(wrapA.children.length, 1, 'wrapper keeps one direct card child');
   eq(wrapA.children[0].key, 'a', 'child preserved');
   eq(wrapB.props.stateValues.depthProgress, 0, 'descriptor progress preserved');
   eq(child(wrapB, 'b').style.height, 96, 'nested content preserved');
+
+  const three = depthStack.create({
+    key: 'triple', gap: 12, peek: 44, cornerRadius: 16,
+    children: [first, second, ui.panel({ key: 'c', style: { height: 72 }, children: [] })],
+  });
+  const tripleBack = child(three, 'triple:item:a');
+  const tripleMiddle = child(three, 'triple:item:b');
+  const tripleFront = child(three, 'triple:item:c');
+  eq(tripleBack.style.zIndex, 0, 'triple back z-order');
+  eq(tripleMiddle.style.zIndex, 1, 'triple middle z-order');
+  eq(tripleFront.style.zIndex, 2, 'triple front z-order');
+  near(tripleBack.props.stateValues.depthScale, 0.84, 'triple back depth signal');
+  near(tripleMiddle.props.stateValues.depthScale, 0.92, 'triple middle depth signal');
+  near(tripleFront.props.stateValues.depthScale, 1, 'triple front depth signal');
+  eq(tripleFront.props.disabled, false, 'triple front interactive');
 
   const expanded = depthStack.create({
     key: 'toaster', gap: 8, peek: 4, cornerRadius: 16, expanded: true, durationMs: 220, easing: 'linear',
@@ -89,7 +122,17 @@ try {
   eq(expanded.props.stateValues.depthExpanded, 1, 'expanded boolean normalized');
   eq(expanded.props.stateMotions.depthExpanded.easing, 'linear', 'expanded motion easing');
   eq(child(expanded, 'toaster:item:a').props.stateValues.depthProgress, 0.5, 'fractional progress');
+  near(child(expanded, 'toaster:item:a').props.stateValues.depthScale, 1, 'expanded depth scale target');
   eq(child(expanded, 'toaster:item:a').props.disabled, false, 'expanded back layer accepts input');
+  const expandedPair = depthStack.create({
+    key: 'pair', expanded: true,
+    children: [first, second],
+  });
+  near(child(expandedPair, 'pair:item:a').props.stateValues.depthScale, 1,
+    'expanded back layer reaches full depth scale signal');
+  const partial = depthStack.create({ key: 'partial', expanded: 0.5, children: [first, second] });
+  near(child(partial, 'partial:item:a').props.stateValues.depthScale, 0.96,
+    'fractional expansion blends depth scale target');
   eq(child(expanded, 'toaster:item:a').children[0].key, 'a', 'expanded child preserved');
   const fractional = depthStack.create({ key: 'stack', expanded: 0.25, children: [] });
   eq(fractional.props.stateValues.depthExpanded, 0.25, 'fractional expanded target');
