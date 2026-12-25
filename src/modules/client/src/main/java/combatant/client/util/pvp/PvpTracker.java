@@ -12,6 +12,7 @@ import combatant.client.events.EventHandler;
 import combatant.client.events.impl.PvpChatEvent;
 import combatant.client.events.impl.PvpOverlayEvent;
 import combatant.client.events.impl.PvpTabEvent;
+import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.combat.PvpCooldowns;
 import combatant.client.features.relations.PlayerRelations;
@@ -22,6 +23,11 @@ public final class PvpTracker {
     public static final PvpTracker INSTANCE = new PvpTracker();
 
     private PvpTracker() {
+    }
+
+    @EventHandler
+    public void onWorldChange(WorldChangeEvent event) {
+        PvpState.reset();
     }
 
     private static void maybeMarkDynamicEnemy(PvpChatParser.Result result, long timeMs) {

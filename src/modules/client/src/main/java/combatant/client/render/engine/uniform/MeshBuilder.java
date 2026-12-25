@@ -427,6 +427,140 @@ public final class MeshBuilder implements AutoCloseable {
         indicesCount += 6;
     }
 
+    /**
+     * Writes a 2D textured colored quad (pos2 + uv2 + rgba8, 20-byte stride) with one capacity check
+     * instead of twelve per-attribute checks, preserving warp, alpha, debug stride checks, and release
+     * overflow protection.
+     */
+    public void putTexturedQuad(double x0, double y0, double x1, double y1,
+                                float u0, float v0, float u1, float v1,
+                                int r, int g, int b, int a) {
+        int packed = ((Math.max(0, Math.min(255, (int) (a * alpha))) & 0xFF) << 24)
+                | ((b & 0xFF) << 16) | ((g & 0xFF) << 8) | (r & 0xFF);
+        putTexturedQuadPackedAbgr(x0, y0, x1, y1, u0, v0, u1, v1, packed, packed, packed, packed);
+    }
+
+    /**
+     * Four-corner ARGB variant of {@link #putTexturedQuad(double, double, double, double, float, float, float, float, int, int, int, int)}.
+     */
+    public void putTexturedQuadArgb(double x0, double y0, double x1, double y1,
+                                    float u0, float v0, float u1, float v1,
+                                    int tlArgb, int blArgb, int brArgb, int trArgb) {
+        putTexturedQuadPackedAbgr(x0, y0, x1, y1, u0, v0, u1, v1,
+                argbToAlphaScaledAbgr(tlArgb),
+                argbToAlphaScaledAbgr(blArgb),
+                argbToAlphaScaledAbgr(brArgb),
+                argbToAlphaScaledAbgr(trArgb));
+    }
+
+    private int argbToAlphaScaledAbgr(int argb) {
+        int a = Math.max(0, Math.min(255, (int) (((argb >>> 24) & 0xFF) * alpha)));
+        int r = (argb >>> 16) & 0xFF;
+        int g = (argb >>> 8) & 0xFF;
+        int b = argb & 0xFF;
+        return (a << 24) | (b << 16) | (g << 8) | r;
+    }
+
+    private void putTexturedQuadPackedAbgr(double x0, double y0, double x1, double y1,
+                                           float u0, float v0, float u1, float v1,
+                                           int tlAbgr, int blAbgr, int brAbgr, int trAbgr) {
+        if (DEBUG) {
+            debugHasBuffers("MeshBuilder.putTexturedQuad");
+            if (!building) {
+                throw new IllegalStateException("MeshBuilder.putTexturedQuad write outside begin()/end(): format=" + format);
+            }
+            if (vertexStride != 20) {
+                throw new IllegalStateException("MeshBuilder.putTexturedQuad requires 20-byte pos2/uv2/color stride, got "
+                        + vertexStride + " for format=" + format);
+            }
+            int vertexBytes = getVerticesOffset();
+            if (vertexBytes != (long) vertexI * 20L) {
+                throw new IllegalStateException("MeshBuilder.putTexturedQuad cursor is not at vertex boundary: vertex="
+                        + vertexI + ", cursorBytes=" + vertexBytes + ", format=" + format);
+            }
+            if ((long) vertexBytes + 80L > vertices.capacity()) {
+                throw new IndexOutOfBoundsException("MeshBuilder.putTexturedQuad write exceeds vertex CPU buffer: vertex="
+                        + vertexI + ", cursorBytes=" + vertexBytes + ", capacity=" + vertices.capacity());
+            }
+            debugIndexWriteCapacity(6, "putTexturedQuad");
+        } else {
+            ByteBuffer vBuf = vertices;
+            ByteBuffer iBuf = indices;
+            if (vBuf == null || iBuf == null) {
+                throw new IllegalStateException("MeshBuilder.putTexturedQuad write without CPU buffers: format=" + format);
+            }
+            long vNeed = (verticesPtr - verticesPtrStart) + 80L;
+            if (vNeed > vBuf.capacity()) {
+                reportUnreservedWrite("putTexturedQuad.vertices");
+                growVertices(vNeed);
+            }
+            long iNeed = ((long) indicesCount + 6L) * Integer.BYTES;
+            if (iNeed > iBuf.capacity()) {
+                reportUnreservedWrite("putTexturedQuad.indices");
+                growIndices(iNeed);
+            }
+        }
+
+        float fx0, fy0, fx1, fy1, fx2, fy2, fx3, fy3;
+        RenderWarp warp = RenderWarpStack.current();
+        if (warp.active()) {
+            warp.map(x0, y0, warped2);
+            fx0 = (float) warped2[0];
+            fy0 = (float) warped2[1];
+            warp.map(x0, y1, warped2);
+            fx1 = (float) warped2[0];
+            fy1 = (float) warped2[1];
+            warp.map(x1, y1, warped2);
+            fx2 = (float) warped2[0];
+            fy2 = (float) warped2[1];
+            warp.map(x1, y0, warped2);
+            fx3 = (float) warped2[0];
+            fy3 = (float) warped2[1];
+        } else {
+            fx0 = fx1 = (float) x0;
+            fy0 = fy3 = (float) y0;
+            fx2 = fx3 = (float) x1;
+            fy1 = fy2 = (float) y1;
+        }
+
+        long p = verticesPtr;
+        memPutFloat(p, fx0);
+        memPutFloat(p + 4, fy0);
+        memPutFloat(p + 8, u0);
+        memPutFloat(p + 12, v0);
+        memPutInt(p + 16, tlAbgr);
+
+        memPutFloat(p + 20, fx1);
+        memPutFloat(p + 24, fy1);
+        memPutFloat(p + 28, u0);
+        memPutFloat(p + 32, v1);
+        memPutInt(p + 36, blAbgr);
+
+        memPutFloat(p + 40, fx2);
+        memPutFloat(p + 44, fy2);
+        memPutFloat(p + 48, u1);
+        memPutFloat(p + 52, v1);
+        memPutInt(p + 56, brAbgr);
+
+        memPutFloat(p + 60, fx3);
+        memPutFloat(p + 64, fy3);
+        memPutFloat(p + 68, u1);
+        memPutFloat(p + 72, v0);
+        memPutInt(p + 76, trAbgr);
+        verticesPtr = p + 80;
+
+        int base = vertexI;
+        vertexI = base + 4;
+        long ip = indicesPtr + indicesCount * 4L;
+        memPutInt(ip, base);
+        memPutInt(ip + 4, base + 1);
+        memPutInt(ip + 8, base + 2);
+        memPutInt(ip + 12, base + 2);
+        memPutInt(ip + 16, base + 3);
+        memPutInt(ip + 20, base);
+        indicesCount += 6;
+    }
+
     /** Writes one four-control-point patch index group without triangulating it. */
     public void patch4(int i1, int i2, int i3, int i4) {
         checkIndexWrite(4, "patch4");
@@ -863,8 +997,8 @@ public final class MeshBuilder implements AutoCloseable {
         if (addIndices <= 0) {
             throw new IllegalArgumentException("MeshBuilder." + primitive + " invalid index count: " + addIndices);
         }
-        int indexBytes = indicesCount * Integer.BYTES;
-        int writeBytes = addIndices * Integer.BYTES;
+        long indexBytes = (long) indicesCount * Integer.BYTES;
+        long writeBytes = (long) addIndices * Integer.BYTES;
         if (indexBytes + writeBytes > indices.capacity()) {
             throw new IndexOutOfBoundsException("MeshBuilder." + primitive + " write exceeds index CPU buffer: indices=" + indicesCount
                     + ", add=" + addIndices

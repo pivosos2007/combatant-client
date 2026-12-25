@@ -208,7 +208,7 @@ public final class StorageESP extends ShaderBoxModule implements combatant.clien
                 if (color != null) dye = 0xFF000000 | combatant.client.util.color.DyeColorRgb.rgb(color);
             }
             if (out == null) out = new ArrayList<>();
-            out.add(new Found(pos.asLong(), partner, kind, box, dye));
+            out.add(new Found(pos.asLong(), partner, kind, box, dye, box.getCenter()));
         }
         return out;
     }
@@ -248,24 +248,23 @@ public final class StorageESP extends ShaderBoxModule implements combatant.clien
         for (List<Found> chunk : scanner.results().values()) {
             for (Found found : chunk) {
                 if (!enabled.get(found.kind).get()) continue;
-                Vec3 center = found.box.getCenter();
-                if (player.distanceToSqr(center) > maxSq) continue;
+                if (player.distanceToSqr(found.center) > maxSq) continue;
 
                 int base = found.kind == Kind.SHULKER && dye && found.dye != 0
                         ? found.dye
                         : colors.get(found.kind).getArgb();
                 if (dim && (opened.contains(found.pos) || opened.contains(found.partner))) {
-                    base = scaleAlpha(base, dimFactor);
+                    base = Alpha.scale(base, dimFactor);
                 }
 
                 int line = mode == RenderMode.FILL ? 0 : base;
                 int fill = switch (mode) {
                     case OUTLINE -> 0;
-                    case BOX -> scaleAlpha(base, 0.2f);
-                    case FILL -> scaleAlpha(base, 0.45f);
+                    case BOX -> Alpha.scale(base, 0.2f);
+                    case FILL -> Alpha.scale(base, 0.45f);
                 };
                 draw.box(found.box, fill, line);
-                if (tracers.get(found.kind).get()) draw.tracer(center, base);
+                if (tracers.get(found.kind).get()) draw.tracer(found.center, base);
             }
         }
     }
@@ -276,24 +275,29 @@ public final class StorageESP extends ShaderBoxModule implements combatant.clien
         double maxSq = (double) maxDistance.get() * maxDistance.get();
         for (List<Found> chunk : scanner.results().values()) {
             for (Found found : chunk) {
-                if (!enabled.get(found.kind).get() || mc.player.distanceToSqr(found.box.getCenter()) > maxSq) continue;
+                if (!enabled.get(found.kind).get() || mc.player.distanceToSqr(found.center) > maxSq) continue;
                 BlockPos pos = BlockPos.of(found.pos);
                 net.minecraft.world.level.block.Block block = mc.level.getBlockState(pos).getBlock();
                 int color = found.kind == Kind.SHULKER && shulkerDyeColor.get() && found.dye != 0
                         ? found.dye : colors.get(found.kind).getArgb();
                 if (dimOpened.get() && (opened.contains(found.pos) || (found.partner != Long.MIN_VALUE && opened.contains(found.partner)))) {
-                    color = scaleAlpha(color, openedOpacity.get() / 100.0f);
+                    color = Alpha.scale(color, openedOpacity.get() / 100.0f);
                 }
                 sink.add(pos.getX(), pos.getZ(), found.kind.id, block.getName().getString(), block.asItem(), color, 1);
             }
         }
     }
 
-    private static int scaleAlpha(int argb, float factor) {
-        int a = Math.round(((argb >>> 24) & 0xFF) * factor);
-        return (argb & 0x00FFFFFF) | (Math.max(0, Math.min(255, a)) << 24);
+    static final class Alpha {
+        private Alpha() {
+        }
+
+        static int scale(int argb, float factor) {
+            int a = Math.round(((argb >>> 24) & 0xFF) * factor);
+            return (argb & 0x00FFFFFF) | (Math.max(0, Math.min(255, a)) << 24);
+        }
     }
 
-    private record Found(long pos, long partner, Kind kind, AABB box, int dye) {
+    private record Found(long pos, long partner, Kind kind, AABB box, int dye, Vec3 center) {
     }
 }

@@ -27,8 +27,8 @@ import java.util.Map;
  * it after a failed or interrupted pass setup before reusing the cache.</p>
  */
 public final class RhiPassBindingCache {
-    private final Map<String, GpuBufferSlice> uniforms = new HashMap<>();
-    private final Map<String, RhiSamplerBinding> samplers = new HashMap<>();
+    private final Map<String, GpuBufferSlice> uniforms = new HashMap<>(8);
+    private final Map<String, RhiSamplerBinding> samplers = new HashMap<>(8);
     private @Nullable GpuBuffer vertexBuffer;
     private @Nullable GpuBuffer indexBuffer;
     private @Nullable IndexType indexType;

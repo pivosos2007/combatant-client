@@ -60,4 +60,38 @@ class ModulesMenuResolverTest {
         assertEquals(10, hit.h());
         assertNull(ModulesMenuPanel.ModuleHit.clipped("id", 0, 2, 60, 20, 22, 32, true));
     }
+
+    @Test void aliasCacheAndFilterModeRespectQueryUpdates() {
+        var probe = new Probe();
+        var alpha = new Alpha();
+        List<Module> modules = List.of(probe, alpha);
+        var rows = new ModulesMenuResolver.Rows(ModulesMenuCategory.OTHER);
+
+        assertNull(rows.matchedAlias(probe));
+        ClickGuiSearch.focus();
+        for (char ch : "field".toCharArray()) ClickGuiSearch.append(ch);
+        assertEquals(List.of(probe), rows.resolve(modules, 1, null));
+        assertEquals("FieldOfView", rows.matchedAlias(probe));
+        assertSame(rows.matchedAlias(probe), rows.matchedAlias(probe));
+
+        ClickGuiSearch.setFilterMode(ClickGuiSearch.FilterMode.ENABLED);
+        assertTrue(rows.resolve(modules, 1, null).isEmpty());
+        ClickGuiSearch.setFilterMode(ClickGuiSearch.FilterMode.ALL);
+        assertEquals(List.of(probe), rows.resolve(modules, 1, null));
+
+        ClickGuiSearch.clearQuery();
+        assertNull(rows.matchedAlias(probe));
+    }
+
+    @Test void keyboardPanelAndRowHelpersWrapAndSkipEmptyPanels() {
+        assertEquals(2, ModulesMenuScreen.findNextPanelWithRows(0, 1, 4, i -> i == 2 || i == 3));
+        assertEquals(3, ModulesMenuScreen.findNextPanelWithRows(0, -1, 4, i -> i == 2 || i == 3));
+        assertEquals(-1, ModulesMenuScreen.findNextPanelWithRows(0, 1, 4, i -> false));
+
+        assertEquals(2, ModulesMenuScreen.stepFocusedIndex(0, 3, combatant.client.input.InputKeys.UP));
+        assertEquals(0, ModulesMenuScreen.stepFocusedIndex(2, 3, combatant.client.input.InputKeys.DOWN));
+        assertEquals(0, ModulesMenuScreen.stepFocusedIndex(2, 3, combatant.client.input.InputKeys.HOME));
+        assertEquals(2, ModulesMenuScreen.stepFocusedIndex(0, 3, combatant.client.input.InputKeys.END));
+        assertEquals(-1, ModulesMenuScreen.stepFocusedIndex(0, 0, combatant.client.input.InputKeys.DOWN));
+    }
 }

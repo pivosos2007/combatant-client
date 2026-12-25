@@ -18,7 +18,6 @@ import combatant.client.util.combat.*;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -53,10 +52,7 @@ import combatant.client.util.aiming.preference.RotationPreference;
 import combatant.client.util.aiming.raytrace.RotationRaytrace;
 import combatant.client.util.click.AttackPressing;
 import combatant.client.util.click.ClickScheduler;
-import combatant.client.util.player.inventory.InventoryActionKind;
-import combatant.client.util.player.inventory.PacketWindow;
 import combatant.client.util.player.simulation.PlayerSimulationCache;
-import combatant.client.util.screen.ClientScreen;
 import combatant.client.util.combat.protocol.ProtocolUtil;
 import combatant.client.util.raycast.RaycastUtil;
 import combatant.client.util.target.TargetManager;
@@ -75,10 +71,7 @@ import java.util.List;
 public class KillAura extends Module {
 
     private static final int MAX_CPS = 20;
-    private static final double GRIM_MAX_REACH = 3.0;
     private final Minecraft mc = Minecraft.getInstance();
-    @SettingId("grim_mode") private final BooleanValue grimMode =
-            new BooleanValue("killauraGrimMode", false);
     @CommonSetting({"combat.range", "target_range", "range"}) @SettingId("range") private final NumberValue<Double> range =
             new NumberValue<Double>("killauraRange", 3.0, 1.0, 6.0);
     @CommonSetting("combat.reach_mode") @SettingId("reach_mode") private final EnumValue<Reach.Mode> reachMode =
@@ -368,32 +361,15 @@ public class KillAura extends Module {
         if (target == null) return;
 
         if (!isInRange(target)) return;
-        boolean grim = grimMode.get();
-        if (grim && !canAttackInGrimWindow(
-                mc.player.isUsingItem(),
-                mc.gameMode != null && mc.gameMode.isDestroying(),
-                ClientScreen.current() instanceof AbstractContainerScreen<?>,
-                PacketWindow.INSTANCE.isPostMovement(),
-                PacketWindow.INSTANCE.actionAllowed(InventoryActionKind.ATTACK_ENTITY),
-                PacketWindow.INSTANCE.actionAllowed(InventoryActionKind.SWING))) {
-            return;
-        }
         boolean legacyProtocol = isLegacyAttackProtocol();
 
         if (CombatRotationModeUtil.usesRotations(attackMode)) {
             Rotation rotation = resolveAttackRotation(target);
             if (rotation == null) return;
-            if (grim && (!Float.isFinite(rotation.yaw()) || !Float.isFinite(rotation.pitch())
-                    || Math.abs(rotation.pitch()) > 90.0f)) {
-                return;
-            }
             if (!passesRaycast(target, rotation.yaw(), rotation.pitch())) return;
         }
 
         int clickCount = CombatStrikeController.INSTANCE.resolveClickCount(clicker, legacyProtocol);
-        if (grim) {
-            clickCount = Math.min(clickCount, 1);
-        }
         if (clickCount <= 0) return;
 
         CombatStrikeController.SprintResetMode resetMode = resolveStrikeResetMode();
@@ -728,11 +704,11 @@ public class KillAura extends Module {
 
     private boolean passesRaycast(Entity target, float yaw, float pitch) {
         ElytraTarget elytraTarget = Modules.get(ElytraTarget.class);
-        if (!grimMode.get() && elytraTarget != null && elytraTarget.canIgnoreKillAuraRotations()) {
+        if (elytraTarget != null && elytraTarget.canIgnoreKillAuraRotations()) {
             return true;
         }
 
-        RaycastMode mode = grimMode.get() ? RaycastMode.STRICT : raycast.get();
+        RaycastMode mode = raycast.get();
         if (mode == RaycastMode.NONE) return true;
 
         if (mc.player == null || target == null) {
@@ -740,7 +716,7 @@ public class KillAura extends Module {
         }
 
         double attackRange = Math.max(0.0, getEffectiveAttackRange(target));
-        double throughWallsRange = !grimMode.get() && mode == RaycastMode.THROUGH_WALLS
+        double throughWallsRange = mode == RaycastMode.THROUGH_WALLS
                 ? getEffectiveWallRange(target, attackRange)
                 : 0.0;
 
@@ -787,9 +763,8 @@ public class KillAura extends Module {
             initialRotation = new Rotation(mc.player.getYRot(), mc.player.getXRot(), true);
         }
 
-        RaycastMode pointMode = grimMode.get() ? RaycastMode.STRICT : raycast.get();
-        boolean ignoreWallsForPoint = !grimMode.get()
-                && (pointMode == RaycastMode.NONE || pointMode == RaycastMode.THROUGH_WALLS);
+        RaycastMode pointMode = raycast.get();
+        boolean ignoreWallsForPoint = pointMode == RaycastMode.NONE || pointMode == RaycastMode.THROUGH_WALLS;
         PointInsideBox point = pointTracker.findPoint(
                 eyes,
                 target,
@@ -812,7 +787,7 @@ public class KillAura extends Module {
                 true
         );
 
-        if (rot == null && !grimMode.get() && rotationThroughWalls.get()) {
+        if (rot == null && rotationThroughWalls.get()) {
             rot = RotationRaytrace.raytraceBox(
                     eyes,
                     targetBox,
@@ -856,7 +831,7 @@ public class KillAura extends Module {
         }
         boolean freeCorrection = correctionType.get() == CorrectionType.FREE;
         MovementCorrection movementCorrection;
-        if (!grimMode.get() && correctionType.get() == CorrectionType.NOT_VISIBLE) {
+        if (correctionType.get() == CorrectionType.NOT_VISIBLE) {
             movementCorrection = MovementCorrection.OFF;
         } else {
             movementCorrection = MovementCorrection.SILENT;
@@ -905,9 +880,6 @@ public class KillAura extends Module {
     }
 
     private double getEffectiveWallRange(Entity target, double effectiveRange) {
-        if (grimMode.get()) {
-            return 0.0;
-        }
         double requestedWallRange = Math.max(0.0, wallRange.get());
         return usesDynamicReach() && target instanceof Player
                 ? Math.min(requestedWallRange, Math.max(0.0, effectiveRange))
@@ -916,46 +888,10 @@ public class KillAura extends Module {
 
     private double resolveDynamicReach(Entity target, double requestedReach) {
         double safeReach = Math.max(0.0, requestedReach);
-        if (grimMode.get()) {
-            return clampGrimReach(safeReach);
-        }
         if (usesDynamicReach() && target instanceof Player) {
             return VulcanReachController.INSTANCE.clampReach(target, safeReach);
         }
         return safeReach;
-    }
-
-    public boolean isGrimMode() {
-        return grimMode.get();
-    }
-
-    static boolean canAttackInGrimWindow(boolean usingItem,
-                                         boolean destroyingBlock,
-                                         boolean containerOpen,
-                                         boolean postMovement,
-                                         boolean attackAllowed,
-                                         boolean swingAllowed) {
-        return !usingItem
-                && !destroyingBlock
-                && !containerOpen
-                && !postMovement
-                && attackAllowed
-                && swingAllowed;
-    }
-
-    static double clampGrimReach(double requestedReach) {
-        if (!Double.isFinite(requestedReach) || requestedReach <= 0.0) {
-            return 0.0;
-        }
-        return Math.min(requestedReach, GRIM_MAX_REACH);
-    }
-
-    static CombatStrikeController.SprintResetMode resolveGrimSprintResetMode(
-            CombatStrikeController.SprintResetMode mode) {
-        if (mode == CombatStrikeController.SprintResetMode.PACKET) {
-            return CombatStrikeController.SprintResetMode.LEGIT;
-        }
-        return mode != null ? mode : CombatStrikeController.SprintResetMode.LEGIT;
     }
 
     private boolean criticalHitAllowed(LivingEntity target) {
@@ -1035,7 +971,7 @@ public class KillAura extends Module {
             case PACKET -> CombatStrikeController.SprintResetMode.PACKET;
             case NONE -> CombatStrikeController.SprintResetMode.NONE;
         };
-        return grimMode.get() ? resolveGrimSprintResetMode(resolved) : resolved;
+        return resolved;
     }
 
     private AngleSmooth selectAngleSmooth() {

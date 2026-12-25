@@ -413,7 +413,12 @@ public final class BacktrackController {
     }
 
     private boolean hasQueuedIncoming() {
-        return BlinkManager.INSTANCE.getPacketQueue().stream().anyMatch(snapshot -> snapshot.origin() == TransferOrigin.INCOMING);
+        for (PacketSnapshot snapshot : BlinkManager.INSTANCE.getPacketQueue()) {
+            if (snapshot.origin() == TransferOrigin.INCOMING) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private Vec3 peekPacketTargetPosition(Packet<?> packet, Entity target) {

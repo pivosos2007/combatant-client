@@ -7,22 +7,26 @@
 const num=ui.num, str=ui.str;
 const transparent='#00000000';
 
+const BUTTON_MOTIONS=Object.freeze({hover:{durationMs:130,easing:'out-cubic'},press:{durationMs:85,easing:'out-cubic'}});
+const TAB_MOTIONS=Object.freeze({hover:{durationMs:120,easing:'out-cubic'},press:{durationMs:90,easing:'out-cubic'},selected:{durationMs:150,easing:'out-cubic'}});
+const ENTRY_MOTIONS=Object.freeze({hover:{durationMs:120,easing:'out-cubic'},press:{durationMs:90,easing:'out-cubic'},selected:{durationMs:160,easing:'out-cubic'}});
+
 function colors(data) {
   const p=data||{};
+  const accent=str(p.accent,'#FF4069FD');
   return {
     bg:str(p.background,'#FF1D1D1D'),surface:str(p.raised,'#FF292929'),
     field:str(p.field,'#FF242424'),border:str(p.border,'#FF737373'),
     text:str(p.text,'#FFF4F4F4'),muted:str(p.muted,'#FFB9B9B9'),
-    accent:str(p.accent,'#FF4069FD'),selected:str(p.selected,'#FF394A79'),
-    onAccent:str(p.onAccent,'#FFFFFFFF'),focus:str(p.focus,p.accent)
+    accent,selected:str(p.selected,'#FF394A79'),
+    onAccent:str(p.onAccent,'#FFFFFFFF'),focus:str(p.focus,accent),
+    disabled:str(p.disabled,'#FF818181'),disabledSurface:str(p.disabledSurface,'#FF232323')
   };
 }
 
 function alpha(arg,amount) {
   const src=str(arg,'#FFFFFFFF');
-  if(!/^#[0-9a-fA-F]{8}$/.test(src))return src;
-  const a=Math.max(0,Math.min(255,Math.round(parseInt(src.slice(1,3),16)*Math.max(0,Math.min(1,amount)))));
-  return '#'+a.toString(16).padStart(2,'0')+src.slice(3);
+  return ui.color.alpha(src,Math.max(0,Math.min(1,amount)),src);
 }
 function box(key,x,y,w,h,r,fill,stroke,strokeWidth=0,extra={}) {
   return ui.roundedRect({key,x,y,w,h,radius:r,fill,stroke,strokeWidth,interactive:false,...extra});
@@ -58,18 +62,17 @@ function button(key,x,y,w,h,action,p,options={}) {
   const iconX=iconOnly?(w-iconSize)*.5:14;
   const labelX=options.icon?iconX+iconSize+9:12;
   const contents=[
-    box(`${key}:surface`,0,0,w,h,radius,disabled?p.field:bg,stroke,stroke?1:0),
+    box(`${key}:surface`,0,0,w,h,radius,disabled?p.disabledSurface:bg,stroke,stroke?1:0),
     stateOverlay(`${key}:state`,w,h,radius,primary?p.onAccent:p.text,!disabled)
   ];
   if(options.icon)contents.push(icon(`${key}:icon`,options.icon,iconX,(h-iconSize)/2,
-    iconSize,disabled?p.muted:primary?p.onAccent:p.text));
+    iconSize,disabled?p.disabled:primary?p.onAccent:p.text));
   if(label)contents.push(text(`${key}:label`,label,labelX,0,w-labelX-12,h,
-    disabled?p.muted:primary?p.onAccent:p.text,16,true,
+    disabled?p.disabled:primary?p.onAccent:p.text,16,true,
     options.icon?'left':'center'));
   return ui.button({key,style:ui.absolute(x,y,w,h),
     class:disabled?'cursor-unsupported':'cursor-pointer',
-    stateValues:{disabled},stateMotions:{hover:{durationMs:130,easing:'out-cubic'},
-      press:{durationMs:85,easing:'out-cubic'}},
+    stateValues:{disabled},stateMotions:BUTTON_MOTIONS,
     ...(disabled?{}:{onClick:action}),children:contents});
 }
 function tab(key,label,asset,x,y,w,active,p,action) {
@@ -85,8 +88,7 @@ function tab(key,label,asset,x,y,w,active,p,action) {
   if(active)nodes.push(box(`${key}:indicator`,9,h-3,w-18,3,1.5,p.accent));
   return ui.button({key,style:ui.absolute(x,y,w,h),class:'cursor-pointer',
     onClick:action,stateValues:{selected:active},
-    stateMotions:{hover:{durationMs:120,easing:'out-cubic'},
-      press:{durationMs:90,easing:'out-cubic'},selected:{durationMs:150,easing:'out-cubic'}},
+    stateMotions:TAB_MOTIONS,
     children:nodes});
 }
 function entry(item,index,w,selected,p,step) {
@@ -122,8 +124,7 @@ function entry(item,index,w,selected,p,step) {
   }
   return ui.button({key,style:ui.absolute(0,index*step,w,height),
     class:'cursor-pointer',onClick:`models:select:${id}`,stateValues:{selected},
-    stateMotions:{hover:{durationMs:120,easing:'out-cubic'},
-      press:{durationMs:90,easing:'out-cubic'},selected:{durationMs:160,easing:'out-cubic'}},
+    stateMotions:ENTRY_MOTIONS,
     children:contents});
 }
 
@@ -159,6 +160,11 @@ export function buildTemplate(ctx) {
   ];
   if(items.length){
     const gap=9,cardW=innerW-20,step=82+gap;
+    const entries=[];
+    for(let i=0;i<items.length;i++){
+      const item=items[i];
+      entries.push(entry(item,i,cardW,str(item.id,'')===selected,p,step));
+    }
     nodes.push(ui.scroll({key:'models:browser',
       style:ui.absolute(pad,listTop,innerW,scrollH,{overflow:'hidden'}),
       wheelStep:64,smoothScroll:true,scrollSmoothingRate:.02,
@@ -168,8 +174,7 @@ export function buildTemplate(ctx) {
       scrollbarHoverAlpha:.22,scrollbarDragAlpha:.28,scrollbarVisibilityMs:2400,
       children:[ui.stack({key:'models:entries',interactive:false,
         style:ui.style({width:cardW,height:items.length*step+2}),
-        children:items.map((item,index)=>entry(item,index,cardW,
-          str(item.id,'')===selected,p,step))})]}));
+        children:entries})]}));
   }else{
     const empty=variants&&props.hasSelection?
       str(props.emptyVariantsLabel,'No alternate textures for this model.'):
@@ -177,6 +182,7 @@ export function buildTemplate(ctx) {
     const emptyH=Math.max(125,Math.min(245,scrollH-4));
     nodes.push(place('models:empty',pad,listTop,innerW,emptyH,[
       box('models:empty:surface',0,0,innerW,emptyH,11,p.surface,alpha(p.border,.55),1),
+      box('models:empty:icon-bg',(innerW-58)/2,10,58,58,29,alpha(p.accent,.08),alpha(p.accent,.22),1),
       icon('models:empty:icon',variants?'layers':'user',
         (innerW-34)/2,22,34,p.muted),
       text('models:empty:message',empty,21,71,innerW-42,emptyH-82,p.muted,16,false,'center',true)
@@ -185,11 +191,14 @@ export function buildTemplate(ctx) {
   const fy=h-footerH;
   nodes.push(
     box('models:footer-divider',pad,fy,innerW,1,0,alpha(p.border,.52)),
-    text('models:current-heading',labelCurrent,pad,fy+12,innerW,21,p.muted,13.5),
-    icon('models:selection-icon',selected?'check':'user',pad,fy+41,18,
+    box('models:current-surface',pad,fy+6,innerW,70,10,
+      selected?alpha(p.accent,.09):p.surface,
+      selected?alpha(p.accent,.55):alpha(p.border,.55),1),
+    text('models:current-heading',labelCurrent,pad+12,fy+13,innerW-24,20,p.muted,13),
+    icon('models:selection-icon',selected?'check':'user',pad+12,fy+40,18,
       selected?p.accent:p.muted),
     text('models:current-value',str(props.selection,str(props.noSelectionLabel,'None')),
-      pad+25,fy+34,innerW-25,33,p.text,17.5,true),
+      pad+37,fy+32,innerW-49,34,p.text,17.5,true),
     button('models:apply',pad,fy+83,innerW,42,'models:apply',p,{
       label:props.enabled?str(props.restoreLabel,'Restore vanilla appearance'):
         str(props.applyLabel,'Use this appearance'),

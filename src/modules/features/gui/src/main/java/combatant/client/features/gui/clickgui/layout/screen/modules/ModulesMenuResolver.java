@@ -25,20 +25,33 @@ import combatant.client.features.gui.preview.VisualPreviewRegistry;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 
 // TODO: Keep module discovery, category mapping, filtering and ordering as data/model resolution for shared module collection components.
 enum ModulesMenuResolver {
     ;
 
-    /** Cache membership and ordering only. Enabled, bound and failure states are read live. */
+    static boolean isModuleBound(Module module) {
+        if (module == null || module.toggleBind() == null) return false;
+        String serialized = module.toggleBind().serialized();
+        return serialized != null && !serialized.isBlank() && !"NONE".equalsIgnoreCase(serialized);
+    }
+
+    /** Cache membership, ordering and matched aliases. Enabled, bound and failure states are read live. */
     static final class Rows {
+        private static final String NO_ALIAS = "";
+
         private final ModulesMenuCategory category;
         private final List<Module> results = new ArrayList<>();
+        private final List<Module> filteredResults = new ArrayList<>();
+        private final Map<Module, String> aliasCache = new IdentityHashMap<>();
         private long registration;
         private long assignments;
         private Language language;
-        private String query;
+        private long queryVersion = Long.MIN_VALUE;
+        private long aliasQueryVersion = Long.MIN_VALUE;
         private ModuleSubcategoryDefinition filter;
 
         Rows(ModulesMenuCategory category) {
@@ -52,25 +65,49 @@ enum ModulesMenuResolver {
         List<Module> resolve(List<Module> modules, long registration, ModuleSubcategoryDefinition filter) {
             long assignments = ModuleSubcategoryRegistry.revision();
             Language language = Language.getInstance();
-            String query = ClickGuiSearch.getText();
-            if (this.registration == registration && this.assignments == assignments
-                    && this.language == language && this.filter == filter && query.equals(this.query)) {
-                return results;
+            long queryVersion = ClickGuiSearch.queryVersion();
+            if (this.registration != registration || this.assignments != assignments
+                    || this.language != language || this.filter != filter || this.queryVersion != queryVersion) {
+                results.clear();
+                for (Module module : modules) {
+                    if (!module.isListedInModulesTab() || !category.matches(module.getCategory())) continue;
+                    if (filter != null && !filter.equals(ModuleSubcategoryRegistry.resolve(module))) continue;
+                    if (ClickGuiSearch.matches(module.getDisplayName(), module.getAliases())) results.add(module);
+                }
+                results.sort(Comparator.comparing(Module::getDisplayName, String.CASE_INSENSITIVE_ORDER));
+                this.registration = registration;
+                this.assignments = assignments;
+                this.language = language;
+                this.filter = filter;
+                this.queryVersion = queryVersion;
             }
 
-            results.clear();
-            for (Module module : modules) {
-                if (!module.isListedInModulesTab() || !category.matches(module.getCategory())) continue;
-                if (filter != null && !filter.equals(ModuleSubcategoryRegistry.resolve(module))) continue;
-                if (ClickGuiSearch.matches(module.getDisplayName(), module.getAliases())) results.add(module);
+            if (ClickGuiSearch.filterMode() == ClickGuiSearch.FilterMode.ALL) {
+                return results;
             }
-            results.sort(Comparator.comparing(Module::getDisplayName, String.CASE_INSENSITIVE_ORDER));
-            this.registration = registration;
-            this.assignments = assignments;
-            this.language = language;
-            this.filter = filter;
-            this.query = query;
-            return results;
+            filteredResults.clear();
+            for (Module module : results) {
+                if (ClickGuiSearch.matchesState(module.isEnabled(), isModuleBound(module))) {
+                    filteredResults.add(module);
+                }
+            }
+            return filteredResults;
+        }
+
+        /** Cached alias explanation for the current query version (zero alloc on repeat frames). */
+        String matchedAlias(Module module) {
+            if (module == null) return null;
+            if (!ClickGuiSearch.hasQuery()) return null;
+            long version = ClickGuiSearch.queryVersion();
+            if (aliasQueryVersion != version) {
+                aliasCache.clear();
+                aliasQueryVersion = version;
+            }
+            String cached = aliasCache.get(module);
+            if (cached != null) return cached == NO_ALIAS ? null : cached;
+            String resolved = ClickGuiSearch.matchingAlias(module.getAliases());
+            aliasCache.put(module, resolved == null || resolved.isBlank() ? NO_ALIAS : resolved);
+            return resolved == null || resolved.isBlank() ? null : resolved;
         }
     }
 

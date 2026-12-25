@@ -11,6 +11,7 @@ import combatant.client.config.SettingId;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
+import combatant.client.events.impl.GameTickEvent;
 import combatant.client.events.impl.PacketEvent;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
@@ -69,8 +70,9 @@ public final class AutoFish extends Module {
         resetState();
     }
 
-    @Override
-    public void onTick() {
+    /** Runs at tick start, before movement; casting and rod replacement stay in a pre-movement window. */
+    @EventHandler
+    private void onGameTick(GameTickEvent event) {
         if (!isEnabled()) return;
 
         LocalPlayer player = mc.player;

@@ -31,6 +31,7 @@ import net.minecraft.network.protocol.game.ClientboundMountScreenOpenPacket;
 import net.minecraft.network.protocol.game.ServerboundContainerClickPacket;
 import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
 import net.minecraft.world.entity.player.Input;
+import net.minecraft.world.phys.Vec2;
 import combatant.client.config.values.NumberValue;
 import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.player.XCarry;
@@ -108,6 +109,8 @@ public class InventoryMove extends Module {
     private boolean movementBlocked = false;
     private boolean closeOnMove = false;
     private boolean suppressedServerClose = false;
+    private boolean pendingClickKeysReleased = false;
+    private MovementKeySink movementKeySink = this::setVanillaKeyDown;
 
     /**
      * Movement multiplier applied while a screen that allows movement is open (1.0 = untouched). Vanilla slows
@@ -213,7 +216,7 @@ public class InventoryMove extends Module {
             return;
         }
 
-        if (movementBlocked || isBlockingGrimPhase()) {
+        if (movementBlocked || isBlockingGrimPhase() || !heldPackets.isEmpty()) {
             clearMovementEvent(event);
             return;
         }
@@ -263,16 +266,13 @@ public class InventoryMove extends Module {
         Packet<?> packet = event.getPacket();
         if (packet instanceof ServerboundContainerClickPacket click) {
             if (flushingPackets) return;
-            if (heldPackets.size() >= MAX_HELD_CLICKS) flushHeldPackets();
-            if (shouldArmCloseOnMove(click)) {
+            boolean risk = hasGrimInventoryMovementRisk();
+            if (shouldArmCloseOnMove(click, risk)) {
                 closeOnMove = true;
             }
-            if (shouldBufferClickPacket(click)) {
-                heldPackets.add(click);
+            if (handleGrimClick(click, risk, shouldManageCurrentHandledScreen(),
+                    syncId(ClientScreen.current()))) {
                 event.cancel();
-            } else if (!heldPackets.isEmpty()) {
-                // Never let an unbuffered click overtake earlier held clicks and desync stateId.
-                flushHeldPackets();
             }
             return;
         }
@@ -335,7 +335,7 @@ public class InventoryMove extends Module {
         boolean carriedEmpty = mc.player == null || mc.player.containerMenu == null
                 || mc.player.containerMenu.getCarried().isEmpty();
         if (closeOnMove && ClientScreen.current() instanceof InventoryScreen && carriedEmpty
-                && hasGrimInventoryMovementRisk()) {
+                && hasGrimMovementRiskForCloseOnMove()) {
             requestClose(syncId(ClientScreen.current()));
             closeOnMove = false;
         } else if (!(ClientScreen.current() instanceof InventoryScreen)) {
@@ -349,22 +349,33 @@ public class InventoryMove extends Module {
                 grimPhase = GrimPhase.ACTIVE;
             }
             if (grimPhase == GrimPhase.ACTIVE) {
-                movementBlocked = false;
-                syncMovementKeysFromPhysical();
-                if (!heldPackets.isEmpty() && !hasGrimInventoryMovementRisk()
-                        && PacketWindow.INSTANCE.stationaryForClick()) {
-                    flushHeldPackets();
+                if (heldPackets.isEmpty()) {
+                    movementBlocked = false;
+                    syncMovementKeysFromPhysical();
+                } else {
+                    holdPendingClicksForFlush();
+                    if (pendingClicksReadyToFlush(PacketWindow.INSTANCE.localPlayerStationaryForClick())) {
+                        flushHeldPackets();
+                        if (heldPackets.isEmpty()) {
+                            movementBlocked = false;
+                            syncMovementKeysFromPhysical();
+                        }
+                    }
                 }
             }
         } else if (grimPhase == GrimPhase.ACTIVE) {
             if (mc.player != null && mc.player.containerMenu != null && mc.getConnection() != null
                     && !heldPackets.isEmpty()
                     && heldPackets.getFirst().containerId() == mc.player.containerMenu.containerId) {
-                flushHeldPackets();
+                holdPendingClicksForFlush();
+                if (PacketWindow.INSTANCE.stationaryForClick()) {
+                    flushHeldPackets();
+                    if (heldPackets.isEmpty()) resetGrimState();
+                }
             } else {
                 heldPackets.clear();
+                resetGrimState();
             }
-            resetGrimState();
         }
 
         if (!grimManaged && grimPhase == GrimPhase.IDLE) {
@@ -378,17 +389,24 @@ public class InventoryMove extends Module {
             case STOPPING -> {
                 movementBlocked = true;
                 releaseMovementKeys();
-                if (PacketWindow.INSTANCE.stationaryForClick() || elapsed >= STOP_TIMEOUT_MS) {
+                if (PacketWindow.INSTANCE.stationaryForClick()) {
                     grimPhase = heldPackets.isEmpty() ? GrimPhase.CLOSING : GrimPhase.FLUSHING;
+                    phaseStartedAt = System.currentTimeMillis();
+                } else if (heldPackets.isEmpty() && elapsed >= STOP_TIMEOUT_MS) {
+                    grimPhase = GrimPhase.CLOSING;
                     phaseStartedAt = System.currentTimeMillis();
                 }
             }
             case FLUSHING -> {
                 movementBlocked = true;
                 releaseMovementKeys();
-                flushHeldPackets();
-                grimPhase = GrimPhase.CLOSING;
-                phaseStartedAt = System.currentTimeMillis();
+                if (pendingClicksReadyToFlush(PacketWindow.INSTANCE.localPlayerStationaryForClick())) {
+                    flushHeldPackets();
+                    if (heldPackets.isEmpty()) {
+                        grimPhase = GrimPhase.CLOSING;
+                        phaseStartedAt = System.currentTimeMillis();
+                    }
+                }
             }
             case CLOSING -> {
                 movementBlocked = true;
@@ -421,18 +439,19 @@ public class InventoryMove extends Module {
         if (grimPhase != GrimPhase.ACTIVE && grimPhase != GrimPhase.IDLE) return true;
 
         pendingCloseSyncId = syncId;
-        movementBlocked = hasGrimInventoryMovementRisk();
-        grimPhase = movementBlocked ? GrimPhase.STOPPING : (heldPackets.isEmpty() ? GrimPhase.CLOSING : GrimPhase.FLUSHING);
+        holdPendingClicksForFlush();
+        grimPhase = GrimPhase.STOPPING;
         phaseStartedAt = System.currentTimeMillis();
         return true;
     }
 
-    private void flushHeldPackets() {
-        if (heldPackets.isEmpty() || mc.getConnection() == null) return;
+    private boolean flushHeldPackets() {
+        if (heldPackets.isEmpty() || mc == null || mc.player == null || mc.getConnection() == null) return false;
+        if (!isSingleplayerLocal() && !PacketWindow.INSTANCE.stationaryForClick()) return false;
         flushingPackets = true;
         try {
             for (ServerboundContainerClickPacket packet : heldPackets) {
-                if (mc.player != null && mc.player.containerMenu.containerId == packet.containerId()) {
+                if (mc.player.containerMenu != null && mc.player.containerMenu.containerId == packet.containerId()) {
                     mc.getConnection().send(packet);
                 }
             }
@@ -440,6 +459,7 @@ public class InventoryMove extends Module {
             heldPackets.clear();
             flushingPackets = false;
         }
+        return true;
     }
 
     private void closeInventoryNow() {
@@ -458,7 +478,7 @@ public class InventoryMove extends Module {
         pendingCloseSyncId = -1;
     }
 
-    private boolean shouldArmCloseOnMove(ServerboundContainerClickPacket packet) {
+    private boolean shouldArmCloseOnMove(ServerboundContainerClickPacket packet, boolean risk) {
         if (isSingleplayerLocal()) return false;
         boolean carriedEmpty = mc.player == null || mc.player.containerMenu == null
                 || mc.player.containerMenu.getCarried().isEmpty();
@@ -467,7 +487,7 @@ public class InventoryMove extends Module {
                 && shouldManageCurrentHandledScreen()
                 && packet.containerId() == syncId(ClientScreen.current())
                 && heldPackets.isEmpty()
-                && !hasGrimInventoryMovementRisk()
+                && !risk
                 && grimPhase != GrimPhase.STOPPING
                 && grimPhase != GrimPhase.FLUSHING
                 && grimPhase != GrimPhase.CLOSING;
@@ -477,16 +497,33 @@ public class InventoryMove extends Module {
         return !heldPackets.isEmpty();
     }
 
-    private boolean shouldBufferClickPacket(ServerboundContainerClickPacket packet) {
-        if (isSingleplayerLocal()) return false;
+    private boolean handleGrimClick(ServerboundContainerClickPacket packet, boolean risk,
+                                    boolean managedScreen, int openSyncId) {
+        if (!bufferedMode() || isSingleplayerLocal()) return false;
         // Never buffer automated InventorySwap clicks — doing so desyncs sentWindowClicks and causes ghost items.
-        if (InventorySwap.INSTANCE.isInternalSwap()) return false;
-        // Buffering is only safe while the server still owns this session and the replay stays
-        // bounded; otherwise the click is sent so the server can reject it and resync the client.
-        if (suppressedServerClose || heldPackets.size() >= MAX_HELD_CLICKS) return false;
-        return shouldManageCurrentHandledScreen()
-                && packet.containerId() == syncId(ClientScreen.current())
-                && (!heldPackets.isEmpty() || hasGrimInventoryMovementRisk() || grimPhase == GrimPhase.STOPPING);
+        if (InventorySwap.INSTANCE.isInternalSwap() || suppressedServerClose) {
+            if (!heldPackets.isEmpty()) flushHeldPackets();
+            return false;
+        }
+        if (heldPackets.size() >= MAX_HELD_CLICKS) {
+            flushHeldPackets();
+        }
+        if (shouldBufferGrimClick(packet, managedScreen, openSyncId, risk)) {
+            heldPackets.add(packet);
+            holdPendingClicksForFlush();
+            return true;
+        }
+        if (!heldPackets.isEmpty()) {
+            // Never let an unbuffered click overtake earlier held clicks and desync stateId.
+            flushHeldPackets();
+        }
+        return false;
+    }
+
+    private boolean shouldBufferGrimClick(ServerboundContainerClickPacket packet, boolean managedScreen,
+                                          int openSyncId, boolean risk) {
+        return managedScreen && packet.containerId() == openSyncId
+                && (!heldPackets.isEmpty() || risk || grimPhase == GrimPhase.STOPPING);
     }
 
     private boolean shouldManageCurrentHandledScreen() {
@@ -510,10 +547,28 @@ public class InventoryMove extends Module {
 
     public boolean shouldBufferClickPacketForTest(ServerboundContainerClickPacket packet, boolean managedScreen,
                                                   int openSyncId, boolean movingRisk) {
-        if (isSingleplayerLocal() || InventorySwap.INSTANCE.isInternalSwap()) return false;
-        if (suppressedServerClose || heldPackets.size() >= MAX_HELD_CLICKS) return false;
-        return managedScreen && packet.containerId() == openSyncId
-                && (!heldPackets.isEmpty() || movingRisk || grimPhase == GrimPhase.STOPPING);
+        if (!bufferedMode() || isSingleplayerLocal() || InventorySwap.INSTANCE.isInternalSwap()) return false;
+        if (suppressedServerClose) return false;
+        return shouldBufferGrimClick(packet, managedScreen, openSyncId, movingRisk);
+    }
+
+    public boolean handleGrimClickForTest(ServerboundContainerClickPacket packet, boolean risk,
+                                          boolean managedScreen, int openSyncId) {
+        return handleGrimClick(packet, risk, managedScreen, openSyncId);
+    }
+
+    boolean pendingClicksReadyToFlush(boolean localPlayerStationary) {
+        return !heldPackets.isEmpty()
+                && localPlayerStationary
+                && PacketWindow.INSTANCE.serverInputStationary();
+    }
+
+    boolean movementBlockedForTest() {
+        return movementBlocked;
+    }
+
+    void setMovementKeySinkForTest(MovementKeySink sink) {
+        this.movementKeySink = sink != null ? sink : this::setVanillaKeyDown;
     }
 
     public boolean shouldArmCloseOnMoveForTest(boolean inventoryScreen, boolean carriedEmpty, boolean managedScreen,
@@ -598,6 +653,9 @@ public class InventoryMove extends Module {
         movementBlocked = false;
         closeOnMove = false;
         suppressedServerClose = false;
+        boolean restoreKeys = pendingClickKeysReleased;
+        pendingClickKeysReleased = false;
+        if (restoreKeys) syncMovementKeysFromPhysical();
     }
 
     private void applyMovementForCurrentScreen(boolean canMove) {
@@ -609,29 +667,51 @@ public class InventoryMove extends Module {
         }
     }
 
+    private void holdPendingClicksForFlush() {
+        movementBlocked = true;
+        pendingClickKeysReleased = true;
+        releaseMovementKeys();
+        if (mc != null && mc.player != null && mc.player.input != null) {
+            InputAccessor accessor = (InputAccessor) mc.player.input;
+            accessor.setPlayerInput(new Input(false, false, false, false, false, false, false));
+            accessor.setMovementVector(Vec2.ZERO);
+        }
+    }
+
     private void syncMovementKeysFromPhysical() {
-        if (mc.player == null || mc.getWindow() == null) return;
-        syncKey(mc.options.keyUp, true);
-        syncKey(mc.options.keyDown, true);
-        syncKey(mc.options.keyLeft, true);
-        syncKey(mc.options.keyRight, true);
-        syncKey(mc.options.keyJump, movementToggles.get(TOGGLE_JUMP));
-        syncKey(mc.options.keyShift, movementToggles.get(TOGGLE_SNEAK));
-        syncKey(mc.options.keySprint, movementToggles.get(TOGGLE_SPRINT));
+        if (mc == null || mc.player == null || mc.getWindow() == null || mc.options == null) return;
+        syncKey(MovementKey.UP, mc.options.keyUp, true);
+        syncKey(MovementKey.DOWN, mc.options.keyDown, true);
+        syncKey(MovementKey.LEFT, mc.options.keyLeft, true);
+        syncKey(MovementKey.RIGHT, mc.options.keyRight, true);
+        syncKey(MovementKey.JUMP, mc.options.keyJump, movementToggles.get(TOGGLE_JUMP));
+        syncKey(MovementKey.SHIFT, mc.options.keyShift, movementToggles.get(TOGGLE_SNEAK));
+        syncKey(MovementKey.SPRINT, mc.options.keySprint, movementToggles.get(TOGGLE_SPRINT));
+        pendingClickKeysReleased = false;
     }
 
     private void releaseMovementKeys() {
-        mc.options.keyUp.setDown(false);
-        mc.options.keyDown.setDown(false);
-        mc.options.keyLeft.setDown(false);
-        mc.options.keyRight.setDown(false);
-        mc.options.keyJump.setDown(false);
-        mc.options.keyShift.setDown(false);
-        mc.options.keySprint.setDown(false);
+        for (MovementKey key : MovementKey.values()) {
+            movementKeySink.setDown(key, false);
+        }
     }
 
-    private void syncKey(KeyMapping key, boolean allowed) {
-        key.setDown(allowed && isPhysicallyPressed(key));
+    private void syncKey(MovementKey id, KeyMapping key, boolean allowed) {
+        movementKeySink.setDown(id, allowed && isPhysicallyPressed(key));
+    }
+
+    private void setVanillaKeyDown(MovementKey key, boolean down) {
+        if (mc == null || mc.options == null) return;
+        KeyMapping mapping = switch (key) {
+            case UP -> mc.options.keyUp;
+            case DOWN -> mc.options.keyDown;
+            case LEFT -> mc.options.keyLeft;
+            case RIGHT -> mc.options.keyRight;
+            case JUMP -> mc.options.keyJump;
+            case SHIFT -> mc.options.keyShift;
+            case SPRINT -> mc.options.keySprint;
+        };
+        if (mapping != null) mapping.setDown(down);
     }
 
     private boolean isPhysicallyPressed(KeyMapping key) {
@@ -639,22 +719,65 @@ public class InventoryMove extends Module {
     }
 
     private boolean hasGrimInventoryMovementRisk() {
-        if (mc.player == null) return false;
+        if (mc == null || mc.player == null) return false;
+        Input keyPresses = mc.player.input != null ? mc.player.input.keyPresses : null;
+        return grimClickRisk(
+                keyPresses,
+                mc.player.isSprinting(),
+                mc.player.isSwimming() && mc.player.onGround(),
+                mc.player.isUsingItem(),
+                hasPhysicalGrimInput(),
+                !PacketWindow.INSTANCE.serverInputStationary());
+    }
+
+    static boolean grimClickRisk(Input keyPresses, boolean sprinting, boolean swimmingOnGround,
+                                 boolean usingItem, boolean physicalInput, boolean serverInputActive) {
+        if (usingItem) return true;
+        if (sprinting && !swimmingOnGround) return true;
+        if (physicalInput || serverInputActive) return true;
+        if (keyPresses == null) return false;
+        return keyPresses.forward() || keyPresses.backward() || keyPresses.left() || keyPresses.right()
+                || keyPresses.jump() || keyPresses.shift() || keyPresses.sprint();
+    }
+
+    private boolean hasGrimMovementRiskForCloseOnMove() {
+        if (mc == null || mc.player == null) return false;
         if (mc.player.isSprinting() && (!mc.player.isSwimming() || !mc.player.onGround())) return true;
         if (hasPhysicalGrimMovingInput()) return true;
-        if (mc.player.input == null || mc.player.input.keyPresses == null) return false;
-
-        Input input = mc.player.input.keyPresses;
-        return input.forward() || input.backward() || input.left() || input.right() || input.jump();
+        Input keyPresses = mc.player.input != null ? mc.player.input.keyPresses : null;
+        return keyPresses != null && (keyPresses.forward() || keyPresses.backward()
+                || keyPresses.left() || keyPresses.right() || keyPresses.jump());
     }
 
     private boolean hasPhysicalGrimMovingInput() {
-        return mc.getWindow() != null
-                && (isPhysicallyPressed(mc.options.keyUp)
+        if (mc == null || mc.options == null || mc.getWindow() == null) return false;
+        return isPhysicallyPressed(mc.options.keyUp)
                 || isPhysicallyPressed(mc.options.keyDown)
                 || isPhysicallyPressed(mc.options.keyLeft)
                 || isPhysicallyPressed(mc.options.keyRight)
-                || (movementToggles.get(TOGGLE_JUMP) && isPhysicallyPressed(mc.options.keyJump)));
+                || (movementToggles.get(TOGGLE_JUMP) && isPhysicallyPressed(mc.options.keyJump));
+    }
+
+    private boolean hasPhysicalGrimInput() {
+        if (mc == null || mc.options == null || mc.getWindow() == null) return false;
+        return hasPhysicalGrimMovingInput()
+                || (movementToggles.get(TOGGLE_SNEAK) && isPhysicallyPressed(mc.options.keyShift))
+                || (movementToggles.get(TOGGLE_SPRINT) && isPhysicallyPressed(mc.options.keySprint));
+    }
+
+    enum MovementKey {
+        UP,
+        DOWN,
+        LEFT,
+        RIGHT,
+        JUMP,
+        SHIFT,
+        SPRINT
+    }
+
+    @FunctionalInterface
+    interface MovementKeySink {
+        void setDown(MovementKey key, boolean down);
     }
 
     public enum Mode {

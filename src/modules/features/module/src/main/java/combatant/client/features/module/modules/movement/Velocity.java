@@ -104,6 +104,12 @@ public final class Velocity extends Module {
     private static final BooleanGroupValue.Member VULCAN_EXEMPT_WALL = BooleanGroupValue.Member.of("wall", true);
     private static final BooleanGroupValue.Member VULCAN_EXEMPT_SWEET_BERRIES = BooleanGroupValue.Member.of("sweet_berries", true);
     private static final BooleanGroupValue.Member VULCAN_EXEMPT_NETHERITE_ARMOR = BooleanGroupValue.Member.of("netherite_armor", true);
+    /*
+     * The former base PacketEvent handler ran after every concrete PacketEvent subscriber.
+     * -20003 stays below the lowest concrete handler priority (-20002, AttributeSwap) while
+     * remaining above BlinkManager's relocated packet handlers (-20004).
+     */
+    private static final int PACKET_EVENT_PRIORITY = -20003;
     private final Minecraft mc = Minecraft.getInstance();
     @CommonSetting({"velocity_mode", "mode"}) @SettingId("velocity_mode") private final EnumValue<Mode> mode =
             new EnumValue<>("velocityMode", Mode.MODIFY, Mode.values());
@@ -195,8 +201,27 @@ public final class Velocity extends Module {
         resetState();
     }
 
-    @EventHandler(priority = 2)
-    private void onPacket(PacketEvent event) {
+    @EventHandler(priority = PACKET_EVENT_PRIORITY)
+    private void onPacketSend(PacketEvent.Send event) {
+        onPacketEvent(event);
+    }
+
+    @EventHandler(priority = PACKET_EVENT_PRIORITY)
+    private void onPacketReceive(PacketEvent.Receive event) {
+        onPacketEvent(event);
+    }
+
+    @EventHandler(priority = PACKET_EVENT_PRIORITY)
+    private void onPacketSendPost(PacketEvent.SendPost event) {
+        onPacketEvent(event);
+    }
+
+    @EventHandler(priority = PACKET_EVENT_PRIORITY)
+    private void onPacketReceivePost(PacketEvent.ReceivePost event) {
+        onPacketEvent(event);
+    }
+
+    private void onPacketEvent(PacketEvent event) {
         if (!isEnabled() || player() == null) return;
 
         Packet<?> packet = event.getPacket();

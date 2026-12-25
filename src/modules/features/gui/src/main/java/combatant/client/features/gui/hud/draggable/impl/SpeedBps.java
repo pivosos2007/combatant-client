@@ -238,12 +238,13 @@ public final class SpeedBps extends DraggableHudElement implements ScriptableHud
                 * SCALE_MULT
                 * this.scale.get().floatValue();
 
-        valueRenderer.begin(drawScale, true, false);
+        float fontSize = TextSizing.sizeForScale(drawScale);
+        valueRenderer.beginSize(fontSize, true, false);
         float valueW = (float) valueRenderer.getWidth(value, false);
         float valueH = (float) valueRenderer.getHeight(false);
         valueRenderer.end();
 
-        metaRenderer.begin(drawScale, true, false);
+        metaRenderer.beginSize(fontSize, true, false);
         float unitW = (float) metaRenderer.getWidth(unit, false);
         float unitH = (float) metaRenderer.getHeight(false);
         metaRenderer.end();
@@ -251,7 +252,7 @@ public final class SpeedBps extends DraggableHudElement implements ScriptableHud
         float boxH = BOX_HEIGHT * drawScale;
         float iconX = x + ICON_X * drawScale;
         float iconSize = ICON_SIZE * drawScale;
-        float unitGap = 2f * drawScale;
+        float unitGap = CompactHudStatModel.valueUnitGap(drawScale);
         displayValueWidth = smoothWidth(displayValueWidth, valueW);
         float valueX = x + TEXT_LEFT_X * drawScale;
         float boxW = (valueX - x) + displayValueWidth + unitGap + unitW + RIGHT_PAD * drawScale;

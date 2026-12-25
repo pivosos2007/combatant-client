@@ -207,6 +207,9 @@ public final class LanguageFallbackTextRenderer implements TextRenderer {
         if (!shadow) return width;
         // The primary font owns line metrics, including its scaled shadow offset.
         // A fixed +1 is incorrect for both unscaledLogical and non-default font scales.
+        if (primary instanceof CustomTextRenderer custom) {
+            return width + measureWithRenderer(primary, custom::shadowOffset);
+        }
         return width + measureWithRenderer(primary, () ->
                 primary.getWidth(" ", true) - primary.getWidth(" ", false));
     }
@@ -256,9 +259,7 @@ public final class LanguageFallbackTextRenderer implements TextRenderer {
             visitRuns(displayText, displayText.length(), (renderer, start, finish) -> {
                 String run = displayText.substring(start, finish);
                 withRenderer(renderer, () -> {
-                    double advance = renderer.getWidth(run, false);
-                    renderer.render(run, cursor[0], y, color, shadow);
-                    cursor[0] += advance;
+                    cursor[0] = renderer.render(run, cursor[0], y, color, shadow);
                     return 0.0;
                 });
                 return 0.0;
@@ -280,9 +281,7 @@ public final class LanguageFallbackTextRenderer implements TextRenderer {
             visitRuns(displayText, displayText.length(), (renderer, start, finish) -> {
                 String run = displayText.substring(start, finish);
                 withRenderer(renderer, () -> {
-                    double advance = renderer.getWidth(run, false);
-                    renderer.renderGlow(run, cursor[0], y, color, radius, strength);
-                    cursor[0] += advance;
+                    cursor[0] = renderer.renderGlow(run, cursor[0], y, color, radius, strength);
                     return 0.0;
                 });
                 return 0.0;
@@ -304,9 +303,7 @@ public final class LanguageFallbackTextRenderer implements TextRenderer {
             visitRuns(displayText, displayText.length(), (renderer, start, finish) -> {
                 String run = displayText.substring(start, finish);
                 withRenderer(renderer, () -> {
-                    double advance = renderer.getWidth(run, false);
-                    renderer.renderOutlined(run, cursor[0], y, color, radius, opacity);
-                    cursor[0] += advance;
+                    cursor[0] = renderer.renderOutlined(run, cursor[0], y, color, radius, opacity);
                     return 0.0;
                 });
                 return 0.0;

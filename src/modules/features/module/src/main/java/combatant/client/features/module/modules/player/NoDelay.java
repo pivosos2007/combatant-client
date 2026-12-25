@@ -21,6 +21,7 @@ import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.events.impl.BlockUseAttemptEvent;
 import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.combat.AutoBow;
+import combatant.client.features.module.modules.movement.NoStun;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
@@ -193,7 +194,10 @@ public final class NoDelay extends Module {
         }
 
         if (effType(TYPE_BREAK_COOLDOWN) && mc.gameMode instanceof MultiPlayerGameModeAccessor accessor) {
-            accessor.combatant$setBlockBreakingCooldown(0);
+            BlockPos breakingPos = accessor.combatant$getCurrentBreakingPos();
+            if (!breakCooldownProtectedFromGrimWeb(Modules.get(NoStun.class), breakingPos, mc.player.tickCount)) {
+                accessor.combatant$setBlockBreakingCooldown(0);
+            }
         }
 
         if (effType(TYPE_FAST_BREAK)) {
@@ -611,6 +615,11 @@ public final class NoDelay extends Module {
 
         BlockPos pos = accessor.combatant$getCurrentBreakingPos();
         if (pos == null) return;
+        // NoStun's Grim web break must finish at vanilla speed; an early STOP/ABORT here flags
+        // Grim FastBreak for both the premature finish and the duplicate client STOP that follows.
+        if (fastBreakOwnedByGrimWeb(Modules.get(NoStun.class), pos)) {
+            return;
+        }
 
         float progress = accessor.combatant$getCurrentBreakingProgress();
         if (pos.equals(lastBoostedBreakPos)) return;
@@ -646,6 +655,14 @@ public final class NoDelay extends Module {
         );
 
         lastBoostedBreakPos = pos.immutable();
+    }
+
+    static boolean fastBreakOwnedByGrimWeb(NoStun noStun, BlockPos pos) {
+        return noStun != null && noStun.ownsGrimWebBreak(pos);
+    }
+
+    static boolean breakCooldownProtectedFromGrimWeb(NoStun noStun, BlockPos breakingPos, int playerTick) {
+        return noStun != null && noStun.shouldKeepGrimWebBreakTiming(breakingPos, playerTick);
     }
 
     private void resetBreakBoost() {

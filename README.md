@@ -66,7 +66,7 @@ The food and gear comparison settings remain available in **ClickGUI → Setting
 
 ## Optional mod compatibility
 
-Combatant includes compatibility integrations for Iris, ViaFabricPlus, Entity Culling, More Culling, Sodium Extra, Litematica, SeedCrackerX, Xaero's Minimap, and Xaero's World Map. Install the corresponding mod and its dependencies to use its integration.
+Combatant includes compatibility integrations for ViaFabricPlus, Entity Culling, More Culling, Sodium Extra, Litematica, SeedCrackerX, Xaero's Minimap, and Xaero's World Map. Install the corresponding mod and its dependencies to use its integration.
 
 The Xaero integration can create, list, and remove waypoints through the `@xaero` command; see [`Client Commands`](CLIENT_COMMANDS.md) for syntax and optional mod requirements.
 
@@ -88,8 +88,6 @@ Combatant supports both renderer backends available for Minecraft 26.3:
 - OpenGL
 - Vulkan
 
-Combatant's Iris shaderpack integration targets the OpenGL backend.
-
 ## Contributing
 
 Contributions are welcome.
@@ -109,10 +107,6 @@ Combatant includes an addon loader and a versioned addon API.
 Use the [`combatant-addon-template`](https://github.com/pivosos2007/combatant-addon-template) repository for a minimal addon project structure, examples, and build instructions.
 
 The addon API is usable, but API stability is not guaranteed before version 1.0.0.
-
-## Shaderpack patches
-
-Combatant includes Iris shaderpack patch manifests for selected shaderpacks. See [`SHADERPACK_PATCHES.md`](SHADERPACK_PATCHES.md) for the currently targeted shaderpack versions and validation workflow.
 
 ## Building
 

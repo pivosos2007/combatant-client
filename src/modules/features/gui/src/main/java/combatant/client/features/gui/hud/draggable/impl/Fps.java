@@ -53,7 +53,6 @@ public final class Fps extends DraggableHudElement implements ScriptableHudStatW
     private static final float DIVIDER_Y = 4f;
     private static final float DIVIDER_WIDTH = 0.6f;
     private static final float TEXT_LEFT_X = 26f;
-    private static final float VALUE_UNIT_GAP = 2f;
     private static final float RIGHT_PAD = 5f;
     private static final String COLOR_THEME = "Theme";
     private static final String COLOR_CUSTOM = "Custom";
@@ -136,10 +135,6 @@ public final class Fps extends DraggableHudElement implements ScriptableHudStatW
     private int uiValueColor;
     private int uiMetaColor;
 
-    private static String widerText(String a, String b) {
-        return a != null && b != null && a.length() < b.length() ? b : a;
-    }
-
     private static float smoothWidth(float current, float target) {
         if (current < 0.0f) return target;
         if (target >= current) return target;
@@ -214,7 +209,6 @@ public final class Fps extends DraggableHudElement implements ScriptableHudStatW
                     (nowMs - digitAnimStartMs) / (float) DIGIT_ANIMATION_DURATION_MS
             );
         }
-        String widthValue = digitAnimation.get() ? widerText(value, previousShownFps) : value;
         updatePalette();
 
         TextRenderer fallback = textRenderer != null ? textRenderer : TextRenderer.get();
@@ -226,12 +220,16 @@ public final class Fps extends DraggableHudElement implements ScriptableHudStatW
                 * SCALE_MULT
                 * scale.get().floatValue();
 
-        valueRenderer.begin(drawScale, true, false);
-        float valueW = (float) valueRenderer.getWidth(widthValue, false);
+        float fontSize = TextSizing.sizeForScale(drawScale);
+        valueRenderer.beginSize(fontSize, true, false);
+        float valueW = (float) valueRenderer.getWidth(value, false);
+        if (digitAnimProgress < 1f) {
+            valueW = Math.max(valueW, (float) valueRenderer.getWidth(previousShownFps, false));
+        }
         float valueH = (float) valueRenderer.getHeight(false);
         valueRenderer.end();
 
-        metaRenderer.begin(drawScale, true, false);
+        metaRenderer.beginSize(fontSize, true, false);
         float unitW = (float) metaRenderer.getWidth(unit, false);
         float unitH = (float) metaRenderer.getHeight(false);
         metaRenderer.end();
@@ -239,7 +237,7 @@ public final class Fps extends DraggableHudElement implements ScriptableHudStatW
         float boxH = BOX_HEIGHT * drawScale;
         float iconSize = ICON_SIZE * drawScale;
         float valueX = x + TEXT_LEFT_X * drawScale;
-        float unitGap = VALUE_UNIT_GAP * drawScale;
+        float unitGap = CompactHudStatModel.valueUnitGap(drawScale);
         displayValueWidth = smoothWidth(displayValueWidth, valueW);
         float boxW = (valueX - x) + displayValueWidth + unitGap + unitW + RIGHT_PAD * drawScale;
         width = boxW;

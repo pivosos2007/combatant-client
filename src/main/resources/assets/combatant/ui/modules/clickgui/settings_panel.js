@@ -146,7 +146,13 @@ export function buildTemplate(ctx) {
       "Onest-medium"
     ),
 
-    rect("settings-panel:close-hover", closeX, closeY, closeW, closeH, closeHoverBg),
+    ui.shape({
+      key: "settings-panel:close-hover",
+      shape: "box",
+      class: abs(closeX, closeY, closeW, closeH),
+      corners: ui.corner.all(ui.corner.rounded(3.0 * scale)),
+      fill: closeHoverBg,
+    }),
     ui.svg({
       key: "settings-panel:close",
       asset: "x",
@@ -190,10 +196,10 @@ export function buildTemplate(ctx) {
       quadGradient("settings-panel:hud-divider", selectorX + segmentW - 0.18 * scale,
         selectorY + 3.4 * scale, 0.36 * scale, selectorH - 6.8 * scale,
         alpha(dividerA, 0.62), alpha(dividerB, 0.62), strokeAngle),
-      label("settings-panel:hud-enabled", "Enabled", selectorX, selectorY + 4.8 * scale,
+      label("settings-panel:hud-enabled", c(p.hudEnabledLabel, "Enabled"), selectorX, selectorY + 4.8 * scale,
         segmentW, 6.2 * scale,
         !only || enabledHover ? text : muted, 0.36 * scale, "center", "Onest-medium"),
-      label("settings-panel:hud-only", "Only this", selectorX + segmentW, selectorY + 4.8 * scale,
+      label("settings-panel:hud-only", c(p.hudOnlyLabel, "Only this"), selectorX + segmentW, selectorY + 4.8 * scale,
         segmentW, 6.2 * scale,
         only || onlyHover ? text : muted, 0.36 * scale, "center", "Onest-medium")
     );

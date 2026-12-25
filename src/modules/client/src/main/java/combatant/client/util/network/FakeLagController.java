@@ -299,6 +299,11 @@ public final class FakeLagController {
             return;
         }
 
+        if (packet == null && !BlinkManager.INSTANCE.hasQueuedOutgoing()) {
+            // Per-tick poll with no queued outgoing packets: flushing is a no-op, so skip enemy scanning.
+            return;
+        }
+
         LivingEntity enemy = findEnemy(mc, config.minRange(), config.maxRange());
         if (enemy == null) {
             flushIfQueued(event);

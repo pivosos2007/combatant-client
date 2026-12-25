@@ -1,0 +1,5 @@
+# The repository root .gitignore excludes every directory named "build/".
+# Re-include this build-logic module's Java package directory (combatant.build)
+# so its sources are tracked by Git.
+!src/main/java/combatant/build/
+!src/test/java/combatant/build/

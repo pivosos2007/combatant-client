@@ -51,7 +51,9 @@ public class ConnectionMixin {
         }
 
         boolean hasPreListeners = Events.BUS.hasListeners(PacketEvent.Receive.class);
-        boolean hasPostListeners = Events.BUS.hasListeners(PacketEvent.ReceivePost.class);
+        // For this intercept/schedule decision, post listeners only matter when no pre listener
+        // already forces interception; the TAIL hook still re-checks post listeners before posting.
+        boolean hasPostListeners = !hasPreListeners && Events.BUS.hasListeners(PacketEvent.ReceivePost.class);
         if (!hasPreListeners && !hasPostListeners) return;
 
         // Connection.genericsFtw is invoked by Netty before vanilla's

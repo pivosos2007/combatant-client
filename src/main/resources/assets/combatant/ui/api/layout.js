@@ -39,9 +39,16 @@ const POSITIONS = new Set(['absolute', 'relative']);
  * The final canonical check remains unconditional even with UI validation off.
  * @throws {TypeError} If value does not select an admitted native style value.
  */
+const STYLE_CHOICE_CACHE = new Map();
+
 function styleChoice(field, value, accepted) {
   if (typeof value !== 'string') throw new TypeError(`Invalid layout ${field}.`);
-  const canonical = ui.style({ [field]: value })[field];
+  const cacheKey = field + ':' + value;
+  let canonical = STYLE_CHOICE_CACHE.get(cacheKey);
+  if (canonical === undefined) {
+    canonical = ui.style({ [field]: value })[field];
+    if (STYLE_CHOICE_CACHE.size < 2048) STYLE_CHOICE_CACHE.set(cacheKey, canonical);
+  }
   if (!accepted.has(canonical)) throw new TypeError(`Unsupported layout ${field}: ${value}`);
   return canonical;
 }
@@ -60,14 +67,16 @@ function dimension(value, name) {
   return value === 0 ? 0 : value;
 }
 
+function extentFloat(value) {
+  return Math.fround(typeof value === 'number' ? value : Number(value.slice(0, -1)) / 100);
+}
+
 function validateRange(style, min, max) {
   const lower = style[min], upper = style[max];
   if (lower == null || upper == null || typeof lower !== typeof upper) return;
   // Match UiInlineDimensions / UiFlexBasis.parseInline: percent is divided
   // in binary64, then both logical and relative extents become native floats.
-  const comparable = value => Math.fround(typeof value === 'number'
-    ? value : Number(value.slice(0, -1)) / 100);
-  if (comparable(lower) > comparable(upper)) {
+  if (extentFloat(lower) > extentFloat(upper)) {
     throw new RangeError(`${min} must not exceed ${max} in the same unit.`);
   }
 }
@@ -78,7 +87,9 @@ function validateBounds(style) {
 }
 
 function readFrame(constraints, style) {
-  for (const key of Object.keys(record(constraints, 'Frame constraints'))) {
+  const source = record(constraints, 'Frame constraints');
+  for (const key in source) {
+    if (!Object.prototype.hasOwnProperty.call(source, key)) continue;
     if (!ITEM_FIELDS.has(key)) throw new TypeError(`Unknown frame constraint: ${key}`);
     const value = constraints[key];
     if (key === 'flexBasis') {
@@ -104,7 +115,9 @@ function signedDimension(value, name) {
 
 function spacingLayer(constraints) {
   const layer = {};
-  for (const key of Object.keys(record(constraints, 'Spacing constraints'))) {
+  const source = record(constraints, 'Spacing constraints');
+  for (const key in source) {
+    if (!Object.prototype.hasOwnProperty.call(source, key)) continue;
     if (!SPACING_FIELDS.has(key)) throw new TypeError(`Unknown spacing constraint: ${key}`);
     const value = constraints[key];
     if (value === undefined) continue;
@@ -127,7 +140,8 @@ function readPosition(profile, style) {
   // A new position profile replaces its previous anchors, not the node's other style layers.
   for (const key of ANCHOR_FIELDS) delete style[key];
   style.position = mode;
-  for (const key of Object.keys(source)) {
+  for (const key in source) {
+    if (!Object.prototype.hasOwnProperty.call(source, key)) continue;
     if (!POSITION_FIELDS.has(key)) throw new TypeError(`Unknown position field: ${key}`);
     if (key === 'mode') continue;
     const value = source[key];
@@ -184,7 +198,9 @@ function frame(constraints) {
 function readFlow(source, target) {
   target.gridTemplateColumns = 'none';
   target.gridTemplateRows = 'none';
-  for (const key of Object.keys(record(source, 'Flow profile'))) {
+  const flowSource = record(source, 'Flow profile');
+  for (const key in flowSource) {
+    if (!Object.prototype.hasOwnProperty.call(flowSource, key)) continue;
     if (!FLOW_FIELDS.has(key)) throw new TypeError(`Unknown flow field: ${key}`);
     const value = source[key];
     if (value === undefined) continue;
@@ -274,7 +290,9 @@ function gridTemplate(value, key) {
 
 function readGrid(profile, style) {
   const layer = {};
-  for (const key of Object.keys(record(profile, 'Grid profile'))) {
+  const source = record(profile, 'Grid profile');
+  for (const key in source) {
+    if (!Object.prototype.hasOwnProperty.call(source, key)) continue;
     if (!GRID_FIELDS.has(key)) throw new TypeError('Unknown Grid field: ' + key);
     const value = profile[key];
     if (value == null) continue;
@@ -296,7 +314,9 @@ function readGrid(profile, style) {
 
 function readGridItem(profile, style) {
   const layer = {};
-  for (const key of Object.keys(record(profile, 'Grid item profile'))) {
+  const source = record(profile, 'Grid item profile');
+  for (const key in source) {
+    if (!Object.prototype.hasOwnProperty.call(source, key)) continue;
     if (!Object.prototype.hasOwnProperty.call(GRID_ITEM_KEYS, key)) throw new TypeError('Unknown Grid item field: ' + key);
     const field = GRID_ITEM_KEYS[key];
     const value = normalizeGridValue(field, profile[key]);
@@ -325,7 +345,8 @@ function compileResponsive(base, breakpoints, axis, profileKey, readProfile, com
   let previous = 0;
   for (let i = 0; i < breakpoints.length; i++) {
     const breakpoint = record(breakpoints[i], 'Layout breakpoint');
-    for (const key of Object.keys(breakpoint)) {
+    for (const key in breakpoint) {
+      if (!Object.prototype.hasOwnProperty.call(breakpoint, key)) continue;
       if (key !== thresholdKey && key !== profileKey) throw new TypeError(`Unknown breakpoint field: ${key}`);
     }
     const threshold = nativeDimension(breakpoint[thresholdKey], `Breakpoint ${thresholdKey}`);
@@ -356,7 +377,8 @@ function responsiveFlow(base, breakpoints, axis = 'width') {
 function readLayout(profile, style) {
   record(profile, 'Layout profile');
   if (profile.flow !== undefined && profile.grid !== undefined) throw new TypeError('A profile cannot declare both flow and grid.');
-  for (const key of Object.keys(profile)) {
+  for (const key in profile) {
+    if (!Object.prototype.hasOwnProperty.call(profile, key)) continue;
     if (!LAYOUT_FIELDS.has(key)) throw new TypeError(`Unknown layout field: ${key}`);
     const value = profile[key];
     if (value === undefined) continue;
@@ -380,7 +402,12 @@ function readLayout(profile, style) {
 function compileLayoutProfile(style) {
   const gridActive = style.gridTemplateColumns != null && style.gridTemplateColumns !== 'none';
   const gridFields = style.gridTemplateColumns !== undefined || style.gridTemplateRows !== undefined;
-  return layoutModifier(style, Object.keys(style).some(key => ITEM_FIELDS.has(key)),
+  let hasItemFields = false;
+  for (const key in style) {
+    if (!Object.prototype.hasOwnProperty.call(style, key)) continue;
+    if (ITEM_FIELDS.has(key)) { hasItemFields = true; break; }
+  }
+  return layoutModifier(style, hasItemFields,
     style.display === 'flex' && !gridActive, gridFields);
 }
 
@@ -402,7 +429,8 @@ function adaptive(base, rules) {
   const modifiers = new Array(count);
   for (let i = 0; i < count; i++) {
     const rule = record(rules[i], 'Adaptive layout rule');
-    for (const key of Object.keys(rule)) {
+    for (const key in rule) {
+      if (!Object.prototype.hasOwnProperty.call(rule, key)) continue;
       if (!ADAPTIVE_FIELDS.has(key)) throw new TypeError(`Unknown adaptive rule field: ${key}`);
     }
     bounds.set(compileSizeBounds(rule.minWidth, rule.maxWidth, rule.minHeight, rule.maxHeight, 'Adaptive rule'), i * 4);

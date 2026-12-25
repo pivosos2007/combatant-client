@@ -28,6 +28,7 @@ import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
 import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
 import combatant.client.render.engine.svg.SvgRenderOptions;
 import combatant.client.render.engine.text.BuiltinFontCatalog;
+import combatant.client.render.engine.text.Fonts;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.render.engine.ui.geometry.impl.UiPrimitive;
 import combatant.client.render.engine.ui.material.UiPaint;
@@ -93,10 +94,16 @@ public final class CombatantMainMenuScreen extends Screen {
 
     private final float[] buttonHoverProgress = new float[BUTTON_ICONS.length];
     private final MainMenuNavigationGeometry[] navigationGeometry = new MainMenuNavigationGeometry[BUTTON_ICONS.length];
+    private final String[] cachedButtonLabels = new String[BUTTON_ICONS.length];
+    private final float[] cachedButtonIconWidths = new float[BUTTON_ICONS.length];
+    private final RenderColor scratchColor = new RenderColor(0xFFFFFFFF);
     private boolean initialized;
     private long openTime;
     private long lastRenderTime;
     private int hoveredButton = -1;
+    private int focusedButton = -1;
+    private float lastPointerX = Float.NaN;
+    private float lastPointerY = Float.NaN;
     private boolean authWarningHovered;
     private float authWarningHoverProgress;
     private float fixedWidth;
@@ -109,6 +116,43 @@ public final class CombatantMainMenuScreen extends Screen {
     private final LogoRenderer logo = new LogoRenderer("main-menu");
     private final MainMenuVisualPanel visualPanel = new MainMenuVisualPanel();
     private boolean fluidPointerDown;
+    private String textCacheLanguageToken = "";
+    private long textCacheFontGeneration = Long.MIN_VALUE;
+    private String cachedTitle = "";
+    private float cachedTitleUnit = -1f;
+    private float cachedPlayLabelH = -1f;
+    private float cachedRowLabelH = -1f;
+    private float cachedIconGlyphH = -1f;
+    private float cachedLabelMaxW = -1f;
+    private float cachedDateH = -1f;
+    private float cachedClockH = -1f;
+    private long cachedClockKey = Long.MIN_VALUE;
+    private String cachedClockText = "";
+    private float cachedClockWidth = 0f;
+    private LocalDate cachedDateDay;
+    private String cachedDateRaw = "";
+    private float cachedDateMaxW = -1f;
+    private String cachedDateFitted = "";
+    private String cachedFooterOpenSource = "";
+    private String cachedFooterVersion = "";
+    private float cachedFooterOpenSourceW = 0f;
+    private float cachedFooterVersionW = 0f;
+    private float cachedFooterTextH = -1f;
+    private float cachedWarningX = Float.NaN;
+    private float cachedWarningY = Float.NaN;
+    private float cachedWarningW = Float.NaN;
+    private float cachedWarningH = Float.NaN;
+    private UiPrimitive cachedWarningPrimitive;
+    private String cachedWarningTitle = "";
+    private String cachedWarningAccountName = "";
+    private String cachedWarningBodyFitted = "";
+    private float cachedWarningBodyMaxW = -1f;
+    private UiPaint cachedSolidPaint;
+    private int cachedSolidArgb;
+    private UiPaint cachedLinearPaint;
+    private int cachedLinearStart;
+    private int cachedLinearEnd;
+    private float cachedLinearAngle;
 
     public CombatantMainMenuScreen() {
         super(Component.literal("Combatant"));
@@ -154,8 +198,12 @@ public final class CombatantMainMenuScreen extends Screen {
     protected void init() {
         initialized = false;
         fluidPointerDown = false;
+        focusedButton = -1;
+        lastPointerX = Float.NaN;
+        lastPointerY = Float.NaN;
         cachedGridWidth = -1f;
         cachedGridHeight = -1f;
+        invalidateTextCaches();
     }
 
     @Override
@@ -191,7 +239,13 @@ public final class CombatantMainMenuScreen extends Screen {
         float opacity = easeOutCubic(getMenuProgress(now));
         float fixedMouseX = toFixedX(mouseX);
         float fixedMouseY = toFixedY(mouseY);
+        boolean pointerMoved = !Float.isFinite(lastPointerX)
+                || Math.abs(fixedMouseX - lastPointerX) > 0.5f
+                || Math.abs(fixedMouseY - lastPointerY) > 0.5f;
+        lastPointerX = fixedMouseX;
+        lastPointerY = fixedMouseY;
         hoveredButton = canInteract(opacity) && !visualPanel.open() ? getHoveredButton(fixedMouseX, fixedMouseY, opacity) : -1;
+        if (pointerMoved && hoveredButton >= 0) focusedButton = -1;
         Bounds warningBounds = authWarningBounds();
         authWarningHovered = canInteract(opacity)
                 && !visualPanel.open()
@@ -206,7 +260,7 @@ public final class CombatantMainMenuScreen extends Screen {
             MainMenuBackdrop.renderBase(fixedWidth, fixedHeight);
             if (opacity > 0.005f) {
                 MainMenuBackdrop.renderCrystal(fixedWidth, fixedHeight, opacity * .18f, fixedMouseX, fixedMouseY, gridLayout, null);
-                MainMenuBackdrop.renderSmoke(fixedWidth, fixedHeight, opacity * .13f, fixedMouseX, fixedMouseY, fluidPointerDown);
+                MainMenuBackdrop.renderSmoke(fixedWidth, fixedHeight, opacity * .13f, fixedMouseX, fixedMouseY, gridLayout, fluidPointerDown);
                 renderHoneycombMatrix(opacity * .23f, fixedMouseX, fixedMouseY);
                 renderShowroom(opacity, fixedMouseX, fixedMouseY, deltaTime);
                 renderNavigationHeader(opacity);
@@ -261,18 +315,86 @@ public final class CombatantMainMenuScreen extends Screen {
         return true;
     }
 
+    static int nextFocusIndex(int current, int delta, int count) {
+        if (count <= 0) return -1;
+        if (current < 0 || current >= count) return delta < 0 ? count - 1 : 0;
+        int next = (current + delta) % count;
+        return next < 0 ? next + count : next;
+    }
+
+    static int shortcutButtonIndex(int physicalKey, int count) {
+        int index = switch (physicalKey) {
+            case combatant.client.input.InputKeys.DIGIT_1 -> 0;
+            case combatant.client.input.InputKeys.DIGIT_2 -> 1;
+            case combatant.client.input.InputKeys.DIGIT_3 -> 2;
+            case combatant.client.input.InputKeys.DIGIT_4 -> 3;
+            case combatant.client.input.InputKeys.DIGIT_5 -> 4;
+            case combatant.client.input.InputKeys.DIGIT_6 -> 5;
+            case combatant.client.input.InputKeys.DIGIT_7 -> 6;
+            default -> -1;
+        };
+        return index >= 0 && index < count ? index : -1;
+    }
+
     @Override
     public boolean keyPressed(KeyEvent input) {
-        // Emergency escape from a custom menu whose graphics are not usable.
-        if (input.key() == combatant.client.input.InputKeys.F8) {
-            switchToVanillaTitleScreen(null);
-            return true;
-        }
         combatant.client.input.InputKey uiKey =
                 combatant.client.input.minecraft.MinecraftInputAdapter.key(input);
         combatant.client.input.InputModifiers uiModifiers =
                 combatant.client.input.minecraft.MinecraftInputAdapter.modifiers(input);
-        if (visualPanel.key(uiKey.physicalKey(), uiKey.shortcutKey(), uiModifiers.mask())) return true;
+        int key = uiKey.physicalKey();
+        // Emergency escape from a custom menu whose graphics are not usable.
+        if (key == combatant.client.input.InputKeys.F8 || input.key() == combatant.client.input.InputKeys.F8) {
+            switchToVanillaTitleScreen(null);
+            return true;
+        }
+        if (visualPanel.key(key, uiKey.shortcutKey(), uiModifiers.mask())) return true;
+        if (visualPanel.open()) return true;
+        float opacity = easeOutCubic(getMenuProgress(Util.getMillis()));
+        if (canInteract(opacity)) {
+            int shortcut = shortcutButtonIndex(key, BUTTON_ICONS.length);
+            if (shortcut >= 0 && !uiModifiers.control() && !uiModifiers.alt()) {
+                focusedButton = shortcut;
+                handleButton(shortcut);
+                return true;
+            }
+            switch (key) {
+                case combatant.client.input.InputKeys.UP, combatant.client.input.InputKeys.W -> {
+                    focusedButton = nextFocusIndex(focusedButton, -1, BUTTON_ICONS.length);
+                    return true;
+                }
+                case combatant.client.input.InputKeys.DOWN, combatant.client.input.InputKeys.S -> {
+                    focusedButton = nextFocusIndex(focusedButton, 1, BUTTON_ICONS.length);
+                    return true;
+                }
+                case combatant.client.input.InputKeys.TAB -> {
+                    focusedButton = nextFocusIndex(focusedButton, uiModifiers.shift() ? -1 : 1, BUTTON_ICONS.length);
+                    return true;
+                }
+                case combatant.client.input.InputKeys.HOME -> {
+                    focusedButton = 0;
+                    return true;
+                }
+                case combatant.client.input.InputKeys.END -> {
+                    focusedButton = BUTTON_ICONS.length - 1;
+                    return true;
+                }
+                case combatant.client.input.InputKeys.ENTER,
+                        combatant.client.input.InputKeys.KP_ENTER,
+                        combatant.client.input.InputKeys.SPACE -> {
+                    if (focusedButton >= 0 && focusedButton < BUTTON_ICONS.length) {
+                        handleButton(focusedButton);
+                        return true;
+                    }
+                }
+                case combatant.client.input.InputKeys.ESCAPE -> {
+                    focusedButton = -1;
+                    return true;
+                }
+                default -> {
+                }
+            }
+        }
         return input.key() == combatant.client.input.InputKeys.ESCAPE || super.keyPressed(input);
     }
 
@@ -336,6 +458,7 @@ public final class CombatantMainMenuScreen extends Screen {
 
     private void renderNavigationRow(int index, float opacity, TextRenderer font, Themes.Theme theme) {
         float hover = easeOutCubic(buttonHoverProgress[index]);
+        boolean focused = focusedButton == index;
         MainMenuNavigationGeometry geometry = navigationGeometry[index];
         float x = showroom.navX(), w = showroom.navWidth(), unit = showroom.unit();
         boolean play = index < 2;
@@ -344,14 +467,21 @@ public final class CombatantMainMenuScreen extends Screen {
         int base = HudRenderUtil.mixColor(0xFF10151D, theme.surface(), play ? .64f : .37f);
         int top = HudRenderUtil.mixColor(base, accent, (play ? .10f : .03f) + hover * .20f);
         int bottom = HudRenderUtil.mixColor(top, 0xFF080C12, .27f);
-        fill(geometry.body(), UiPaint.linear(withAlpha(top, Math.round(opacity * 250f)),
+        fill(geometry.body(), linearPaint(withAlpha(top, Math.round(opacity * 250f)),
                 withAlpha(bottom, Math.round(opacity * 250f)), 12f, 0f));
-        int edge = HudRenderUtil.mixColor(theme.textMuted(), accent, hover);
-        stroke(geometry.body(), UiPaint.solid(withAlpha(edge, Math.round(opacity * (48f + 145f * hover)))), unit);
+        int edge = HudRenderUtil.mixColor(theme.textMuted(), accent, focused ? Math.max(0.85f, hover) : hover);
+        stroke(geometry.body(), solidPaint(withAlpha(edge, Math.round(opacity * (48f + 145f * hover + (focused ? 42f : 0f))))),
+                focused ? unit * 1.4f : unit);
+        if (focused) {
+            float barH = showroom.rowHeight() * 0.56f;
+            float barW = Math.max(2f, 2.5f * unit);
+            commands.submit(UiRectComponent.fill(x + 2f * unit, geometry.centerY() - barH * 0.5f, barW, barH,
+                    withAlpha(accent, Math.round(opacity * 245f))));
+        }
 
         float centerX = geometry.centerX(), centerY = geometry.centerY();
         int socket = HudRenderUtil.mixColor(0xFF0C1119, accent, (play ? .30f : .14f) + hover * .26f);
-        fill(geometry.iconPlate(), UiPaint.solid(withAlpha(socket, Math.round(opacity * 252f))));
+        fill(geometry.iconPlate(), solidPaint(withAlpha(socket, Math.round(opacity * 252f))));
         int icon = HudRenderUtil.mixColor(theme.textPrimary(), accent, (play ? .20f : .05f) + hover * .25f);
         int iconColor = withAlpha(icon, Math.round(opacity * 250f));
         String svg = BUTTON_SVGS[index];
@@ -363,16 +493,16 @@ public final class CombatantMainMenuScreen extends Screen {
             TextRenderer icons = BuiltinFontCatalog.MAIN_MENU_ICONS.renderer(TextRenderer.get());
             float size = ICON_FONT * .81f * unit;
             String glyph = BUTTON_ICONS[index];
-            drawText(icons, glyph, centerX - measureWidth(icons, glyph, size) * .5f,
-                    centerY - measureHeight(icons, size) * .5f, size, iconColor);
+            drawText(icons, glyph, centerX - cachedButtonIconWidths[index] * .5f,
+                    centerY - cachedIconGlyphH * .5f, size, iconColor);
         }
 
         float labelX = x + 62f * unit;
         float fontSize = (play ? 1.41f : 1.29f) * MENU_SCALE * unit;
-        String label = ellipsize(font, tr(BUTTON_LABEL_KEYS[index]), fontSize,
-                x + w - labelX - 42f * unit);
+        float labelH = play ? cachedPlayLabelH : cachedRowLabelH;
+        String label = cachedButtonLabels[index];
         int labelColor = HudRenderUtil.mixColor(theme.textPrimary(), 0xFFFFFFFF, .21f + hover * .44f);
-        drawText(font, label, labelX, centerY - measureHeight(font, fontSize) * .5f,
+        drawText(font, label, labelX, centerY - labelH * .5f,
                 fontSize, withAlpha(labelColor, Math.round(opacity * 250f)));
 
         if (play || hover > .01f) {
@@ -387,6 +517,25 @@ public final class CombatantMainMenuScreen extends Screen {
         }
     }
 
+    private UiPaint solidPaint(int argb) {
+        if (cachedSolidPaint == null || cachedSolidArgb != argb) {
+            cachedSolidArgb = argb;
+            cachedSolidPaint = UiPaint.solid(argb);
+        }
+        return cachedSolidPaint;
+    }
+
+    private UiPaint linearPaint(int start, int end, float angle, float softness) {
+        if (cachedLinearPaint == null || cachedLinearStart != start || cachedLinearEnd != end
+                || Float.floatToIntBits(cachedLinearAngle) != Float.floatToIntBits(angle)) {
+            cachedLinearStart = start;
+            cachedLinearEnd = end;
+            cachedLinearAngle = angle;
+            cachedLinearPaint = UiPaint.linear(start, end, angle, softness);
+        }
+        return cachedLinearPaint;
+    }
+
     private void fill(UiPrimitive shape, UiPaint paint) {
         if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
         commands.submit(polygonComponent.set(shape, paint).style(UiStroke.NONE, true));
@@ -397,7 +546,71 @@ public final class CombatantMainMenuScreen extends Screen {
         commands.submit(polygonComponent.set(shape, paint).style(UiStroke.of(thickness), false));
     }
 
+    private void ensureTextCaches() {
+        float unit = showroom.unit();
+        float labelMaxW = showroom.navWidth() - 104f * unit;
+        String token = minecraft.getLanguageManager().getSelected();
+        long generation = Fonts.generation();
+        boolean languageChanged = !token.equals(textCacheLanguageToken);
+        boolean unitChanged = Math.abs(cachedTitleUnit - unit) > 0.0001f;
+        boolean widthChanged = Math.abs(cachedLabelMaxW - labelMaxW) > 0.05f;
+        if (!languageChanged && generation == textCacheFontGeneration && !unitChanged && !widthChanged) return;
+
+        textCacheLanguageToken = token;
+        textCacheFontGeneration = generation;
+        cachedTitleUnit = unit;
+        cachedLabelMaxW = labelMaxW;
+
+        TextRenderer titleFont = BuiltinFontCatalog.ONEST_BOLD.renderer(TextRole.HEADING, TextRenderer.get());
+        TextRenderer navFont = BuiltinFontCatalog.ONEST_MEDIUM.renderer(TextRole.ACTION, TextRenderer.get());
+        TextRenderer dateFont = BuiltinFontCatalog.ONEST_MEDIUM.renderer(TextRole.LABEL, titleFont);
+        TextRenderer clockFont = BuiltinFontCatalog.MATRIX_SANS_PRINT.renderer(TextRole.LABEL, titleFont);
+        TextRenderer icons = BuiltinFontCatalog.MAIN_MENU_ICONS.renderer(TextRenderer.get());
+        TextRenderer footerFont = BuiltinFontCatalog.ONEST_BOLD.renderer(TextRole.LABEL, TextRenderer.get());
+
+        cachedTitle = ellipsize(titleFont, getTitle().getString(), TITLE_FONT * unit, showroom.navWidth());
+        float playSize = 1.41f * MENU_SCALE * unit;
+        float rowSize = 1.29f * MENU_SCALE * unit;
+        float iconSize = ICON_FONT * .81f * unit;
+        cachedPlayLabelH = measureHeight(navFont, playSize);
+        cachedRowLabelH = measureHeight(navFont, rowSize);
+        cachedIconGlyphH = measureHeight(icons, iconSize);
+        for (int index = 0; index < BUTTON_ICONS.length; index++) {
+            float fontSize = index < 2 ? playSize : rowSize;
+            cachedButtonLabels[index] = ellipsize(navFont, tr(BUTTON_LABEL_KEYS[index]), fontSize, labelMaxW);
+            cachedButtonIconWidths[index] = BUTTON_SVGS[index] != null
+                    ? 0f : measureWidth(icons, BUTTON_ICONS[index], iconSize);
+        }
+        cachedDateH = measureHeight(dateFont, DATE_FONT * unit);
+        cachedClockH = measureHeight(clockFont, TIME_FONT * unit);
+        cachedClockKey = Long.MIN_VALUE;
+        cachedDateDay = null;
+        cachedDateMaxW = -1f;
+
+        cachedFooterOpenSource = tr("screen.combatant.main_menu.open_source");
+        cachedFooterVersion = "v" + CombatantBuild.displayVersion();
+        cachedFooterOpenSourceW = measureWidth(footerFont, cachedFooterOpenSource, FOOTER_FONT);
+        cachedFooterVersionW = measureWidth(footerFont, cachedFooterVersion, FOOTER_FONT);
+        cachedFooterTextH = measureHeight(footerFont, FOOTER_FONT);
+        cachedWarningAccountName = "";
+    }
+
+    private void invalidateTextCaches() {
+        textCacheLanguageToken = "";
+        cachedTitleUnit = -1f;
+        cachedLabelMaxW = -1f;
+        cachedClockKey = Long.MIN_VALUE;
+        cachedDateDay = null;
+        cachedDateMaxW = -1f;
+        cachedWarningX = Float.NaN;
+        cachedWarningPrimitive = null;
+        cachedWarningAccountName = "";
+        cachedSolidPaint = null;
+        cachedLinearPaint = null;
+    }
+
     private void renderNavigationHeader(float opacity) {
+        ensureTextCaches();
         Themes.Theme theme = Theme.theme();
         TextRenderer titleFont = BuiltinFontCatalog.ONEST_BOLD.renderer(TextRole.HEADING, TextRenderer.get());
         TextRenderer dateFont = BuiltinFontCatalog.ONEST_MEDIUM.renderer(TextRole.LABEL, titleFont);
@@ -406,25 +619,38 @@ public final class CombatantMainMenuScreen extends Screen {
         float x = showroom.navX();
         float titleSize = TITLE_FONT * unit;
         float titleY = showroom.headerY();
-        String title = ellipsize(titleFont, getTitle().getString(), titleSize, showroom.navWidth());
-        drawText(titleFont, title, x, titleY, titleSize,
+        drawText(titleFont, cachedTitle, x, titleY, titleSize,
                 withAlpha(HudRenderUtil.mixColor(theme.textPrimary(), 0xFFFFFFFF, .38f), Math.round(opacity * 255f)));
 
         MainConfig config = MainConfig.get();
         boolean seconds = config != null && config.isMenuClockShowSeconds();
-        LocalDateTime now = LocalDateTime.now();
-        String time = now.format(seconds ? CLOCK_SECONDS_FORMAT : CLOCK_FORMAT);
+        long epochSec = System.currentTimeMillis() / 1000L;
+        long clockKey = (seconds ? 1L : 0L) | ((seconds ? epochSec : epochSec / 60L) << 1);
         float timeSize = TIME_FONT * unit;
-        float timeWidth = measureWidth(clockFont, time, timeSize);
+        if (clockKey != cachedClockKey) {
+            cachedClockKey = clockKey;
+            LocalDateTime now = LocalDateTime.now();
+            cachedClockText = now.format(seconds ? CLOCK_SECONDS_FORMAT : CLOCK_FORMAT);
+            cachedClockWidth = measureWidth(clockFont, cachedClockText, timeSize);
+            LocalDate today = now.toLocalDate();
+            if (!today.equals(cachedDateDay)) {
+                cachedDateDay = today;
+                cachedDateRaw = localizedDate(today);
+                cachedDateMaxW = -1f;
+            }
+        }
         float metaY = showroom.navY() - 27f * unit;
         float dateSize = DATE_FONT * unit;
-        String date = ellipsize(dateFont, localizedDate(now.toLocalDate()), dateSize,
-                showroom.navWidth() - timeWidth - 20f * unit);
+        float dateMaxW = showroom.navWidth() - cachedClockWidth - 20f * unit;
+        if (Math.abs(dateMaxW - cachedDateMaxW) > 0.25f) {
+            cachedDateMaxW = dateMaxW;
+            cachedDateFitted = ellipsize(dateFont, cachedDateRaw, dateSize, dateMaxW);
+        }
 
-        drawText(dateFont, date, x, metaY - measureHeight(dateFont, dateSize) * .5f, dateSize,
+        drawText(dateFont, cachedDateFitted, x, metaY - cachedDateH * .5f, dateSize,
                 withAlpha(HudRenderUtil.mixColor(theme.textMuted(), theme.textPrimary(), .42f), Math.round(opacity * 235f)));
-        drawText(clockFont, time, x + showroom.navWidth() - timeWidth,
-                metaY - measureHeight(clockFont, timeSize) * .5f, timeSize,
+        drawText(clockFont, cachedClockText, x + showroom.navWidth() - cachedClockWidth,
+                metaY - cachedClockH * .5f, timeSize,
                 withAlpha(HudRenderUtil.mixColor(theme.accent(), 0xFFFFFFFF, .34f), Math.round(opacity * 244f)));
     }
 
@@ -436,61 +662,70 @@ public final class CombatantMainMenuScreen extends Screen {
         float hover = easeOutCubic(authWarningHoverProgress);
         Themes.Theme theme = Theme.theme();
         int accent = theme.accent();
-        UiPrimitive panel = UiPrimitive.builder(bounds.x, bounds.y, bounds.w, bounds.h)
-                .preset(UiPrimitive.Preset.DIRECTIONAL_RIGHT)
-                .cut(10f * MENU_SCALE)
-                .rounding(1.2f * MENU_SCALE)
-                .build();
+        if (cachedWarningPrimitive == null
+                || cachedWarningX != bounds.x || cachedWarningY != bounds.y
+                || cachedWarningW != bounds.w || cachedWarningH != bounds.h) {
+            cachedWarningX = bounds.x;
+            cachedWarningY = bounds.y;
+            cachedWarningW = bounds.w;
+            cachedWarningH = bounds.h;
+            cachedWarningPrimitive = UiPrimitive.builder(bounds.x, bounds.y, bounds.w, bounds.h)
+                    .preset(UiPrimitive.Preset.DIRECTIONAL_RIGHT)
+                    .cut(10f * MENU_SCALE)
+                    .rounding(1.2f * MENU_SCALE)
+                    .build();
+        }
+        UiPrimitive panel = cachedWarningPrimitive;
         if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
-        commands.submit(polygonComponent.set(panel, UiPaint.linear(withAlpha(HudRenderUtil.mixColor(theme.windowBg(), 0xFF000000, 0.55f), Math.round(opacity * 208f)),
+        commands.submit(polygonComponent.set(panel, linearPaint(
+                        withAlpha(HudRenderUtil.mixColor(theme.windowBg(), 0xFF000000, 0.55f), Math.round(opacity * 208f)),
                         withAlpha(HudRenderUtil.mixColor(HudRenderUtil.mixColor(theme.windowBg(), theme.surface(), 0.5f), accent, 0.26f + hover * 0.10f),
                                 Math.round(opacity * 224f)), 0f, 0f))
                 .style(UiStroke.NONE, true));
-        if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
-        commands.submit(polygonComponent.set(panel, UiPaint.solid(withAlpha(accent, Math.round(opacity * (116f + hover * 72f)))))
+        commands.submit(polygonComponent.set(panel, solidPaint(withAlpha(accent, Math.round(opacity * (116f + hover * 72f)))))
                 .style(UiStroke.of(MENU_SCALE), false));
 
         float headX = bounds.x + 8f * MENU_SCALE;
         float headY = bounds.y + (bounds.h - AUTH_WARNING_HEAD) * 0.5f;
         PlayerHeadRenderer.drawRect(context, headX, headY, AUTH_WARNING_HEAD,
                 SkinManager.getSkin(entry.getName()),
-                new RenderColor(withAlpha(0xFFFFFFFF, Math.round(opacity * 255f))), true,
+                withScratchColor(withAlpha(0xFFFFFFFF, Math.round(opacity * 255f))), true,
                 new RenderColor(withAlpha(accent, Math.round(opacity * 150f))),
                 0.8f * MENU_SCALE, false);
 
         TextRenderer titleFont = BuiltinFontCatalog.ONEST_BOLD.renderer(TextRole.HEADING, TextRenderer.get());
         TextRenderer bodyFont = BuiltinFontCatalog.ONEST_MEDIUM.renderer(TextRole.BODY, titleFont);
         float textX = headX + AUTH_WARNING_HEAD + 8f * MENU_SCALE;
-        drawText(titleFont, tr("screen.combatant.main_menu.auth_warning.title"), textX,
+        float bodyMaxW = bounds.x + bounds.w - textX - 15f * MENU_SCALE;
+        if (!entry.getName().equals(cachedWarningAccountName) || Math.abs(bodyMaxW - cachedWarningBodyMaxW) > 0.25f) {
+            cachedWarningAccountName = entry.getName();
+            cachedWarningBodyMaxW = bodyMaxW;
+            cachedWarningTitle = tr("screen.combatant.main_menu.auth_warning.title");
+            cachedWarningBodyFitted = ellipsize(bodyFont,
+                    tr("screen.combatant.main_menu.auth_warning.body", entry.getName()),
+                    0.52f * MENU_SCALE, bodyMaxW);
+        }
+        drawText(titleFont, cachedWarningTitle, textX,
                 bounds.y + 8.8f * MENU_SCALE, 0.68f * MENU_SCALE,
                 withAlpha(Theme.theme().textPrimary(), Math.round(opacity * 246f)));
-        String message = tr("screen.combatant.main_menu.auth_warning.body", entry.getName());
-        drawText(bodyFont,
-                ellipsize(bodyFont, message, 0.52f * MENU_SCALE, bounds.x + bounds.w - textX - 15f * MENU_SCALE),
+        drawText(bodyFont, cachedWarningBodyFitted,
                 textX, bounds.y + 22f * MENU_SCALE, 0.52f * MENU_SCALE,
                 withAlpha(HudRenderUtil.mixColor(Theme.theme().textMuted(), Theme.theme().textPrimary(), 0.7f), Math.round(opacity * 226f)));
     }
 
     private void renderFooter(float opacity) {
+        ensureTextCaches();
         TextRenderer font = BuiltinFontCatalog.ONEST_BOLD.renderer(TextRole.LABEL, TextRenderer.get());
-        String openSource = tr("screen.combatant.main_menu.open_source");
-        String version = "v" + CombatantBuild.displayVersion();
-
         int color = withAlpha(Theme.theme().textMuted(), Math.round(opacity * 205f));
-        float textHeight = measureHeight(font, FOOTER_FONT);
-        float textY = fixedHeight - FOOTER_MARGIN - textHeight;
-
-        float labelWidth = measureWidth(font, openSource, FOOTER_FONT);
-        float groupWidth = FOOTER_ICON + FOOTER_GAP + labelWidth;
+        float textY = fixedHeight - FOOTER_MARGIN - cachedFooterTextH;
+        float groupWidth = FOOTER_ICON + FOOTER_GAP + cachedFooterOpenSourceW;
         float groupX = (fixedWidth - groupWidth) * 0.5f;
-        float iconY = textY + (textHeight - FOOTER_ICON) * 0.5f;
+        float iconY = textY + (cachedFooterTextH - FOOTER_ICON) * 0.5f;
 
-        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("copyleft", groupX, iconY, FOOTER_ICON, FOOTER_ICON,
+        commands.submit(UiSvgComponent.of("copyleft", groupX, iconY, FOOTER_ICON, FOOTER_ICON,
                 SvgRenderOptions.overrideColor(color)));
-        drawText(font, openSource, groupX + FOOTER_ICON + FOOTER_GAP, textY, FOOTER_FONT, color);
-
-        float versionWidth = measureWidth(font, version, FOOTER_FONT);
-        drawText(font, version, fixedWidth - FOOTER_MARGIN - versionWidth, textY, FOOTER_FONT, color);
+        drawText(font, cachedFooterOpenSource, groupX + FOOTER_ICON + FOOTER_GAP, textY, FOOTER_FONT, color);
+        drawText(font, cachedFooterVersion, fixedWidth - FOOTER_MARGIN - cachedFooterVersionW, textY, FOOTER_FONT, color);
     }
 
     private void ensureGrid() {
@@ -516,7 +751,7 @@ public final class CombatantMainMenuScreen extends Screen {
     private void updateAnimations(float deltaTime) {
         float buttonStep = 1f - (float) Math.exp(-deltaTime * 11f);
         for (int index = 0; index < buttonHoverProgress.length; index++) {
-            float target = hoveredButton == index ? 1f : 0f;
+            float target = hoveredButton == index || focusedButton == index ? 1f : 0f;
             buttonHoverProgress[index] = Mth.lerp(buttonStep, buttonHoverProgress[index], target);
         }
         authWarningHoverProgress = Mth.lerp(Math.min(1f, deltaTime * 10f),
@@ -594,11 +829,19 @@ public final class CombatantMainMenuScreen extends Screen {
         }
     }
 
+    private RenderColor withScratchColor(int argb) {
+        scratchColor.a = (argb >>> 24) & 0xFF;
+        scratchColor.r = (argb >>> 16) & 0xFF;
+        scratchColor.g = (argb >>> 8) & 0xFF;
+        scratchColor.b = argb & 0xFF;
+        return scratchColor;
+    }
+
     private void drawText(TextRenderer renderer, String text, float x, float y, float size, int argb) {
         if (renderer == null || text == null || text.isEmpty()) return;
         renderer.setAlpha(1.0);
         renderer.begin(size, false, false);
-        renderer.render(text, x, y, new RenderColor(argb), false);
+        renderer.render(text, x, y, withScratchColor(argb), false);
         renderer.end();
     }
 

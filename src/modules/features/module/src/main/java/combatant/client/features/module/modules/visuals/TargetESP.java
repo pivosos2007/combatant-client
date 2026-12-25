@@ -35,7 +35,7 @@ import combatant.client.render.engine.uniform.MeshBuilder;
 import combatant.client.util.target.TargetingUtil;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.IntFunction;
+import java.util.function.IntUnaryOperator;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
@@ -169,6 +169,37 @@ public class TargetESP extends Module implements WorldRenderContributions.PostEf
     private float crystalRotationAngle;
     private int crystalLayoutCount = -1;
     private float crystalLayoutRadius = Float.NaN;
+    private static final int MAX_CAUSTIC_SEGMENTS = 72;
+    private static final int MAX_CAUSTIC_POINTS = MAX_CAUSTIC_SEGMENTS + 1;
+    private final float[] causticPointX = new float[MAX_CAUSTIC_POINTS];
+    private final float[] causticPointY = new float[MAX_CAUSTIC_POINTS];
+    private final float[] causticPointZ = new float[MAX_CAUSTIC_POINTS];
+    private final float[] causticWidths = new float[MAX_CAUSTIC_POINTS];
+    private final int[] causticColors = new int[MAX_CAUSTIC_POINTS];
+    private final float[] causticLeftX = new float[MAX_CAUSTIC_POINTS];
+    private final float[] causticLeftY = new float[MAX_CAUSTIC_POINTS];
+    private final float[] causticLeftZ = new float[MAX_CAUSTIC_POINTS];
+    private final float[] causticRightX = new float[MAX_CAUSTIC_POINTS];
+    private final float[] causticRightY = new float[MAX_CAUSTIC_POINTS];
+    private final float[] causticRightZ = new float[MAX_CAUSTIC_POINTS];
+    private final float[] causticNormalX = new float[MAX_CAUSTIC_POINTS];
+    private final float[] causticNormalY = new float[MAX_CAUSTIC_POINTS];
+    private final float[] causticNormalZ = new float[MAX_CAUSTIC_POINTS];
+    private final Vector3f ringNormalScratch = new Vector3f();
+    private final Vector3f orbitPointScratch = new Vector3f();
+    private final Vector3f ghostTangentScratch = new Vector3f();
+    private final Vector3f ghostViewScratch = new Vector3f();
+    private final Vector3f ghostSideScratch = new Vector3f();
+    private final Vector3f ghostPreviousSideScratch = new Vector3f();
+    private final Vector3f ghostOffsetScratch = new Vector3f();
+    private final Vector3f ghostNormalScratch = new Vector3f();
+    private final Vector3f ghostCameraRightScratch = new Vector3f();
+    private final Vector3f ghostCameraUpScratch = new Vector3f();
+    private final Vector3f ghostScaledRightScratch = new Vector3f();
+    private final Vector3f ghostScaledUpScratch = new Vector3f();
+    private final WorldSpriteEffects.Parameters spriteParamsScratch = new WorldSpriteEffects.Parameters();
+    private final IntUnaryOperator targetPalette =
+            index -> AnimatedRenderColors.scaleAlpha(getColorArgb(index), targetAlpha);
 
     private static void tickTargetEsp() {
         prevCircleStep = circleStep;
@@ -194,7 +225,7 @@ public class TargetESP extends Module implements WorldRenderContributions.PostEf
     private void renderTargetRing(Renderer3D renderer,
                                   Entity target,
                                   float tickDelta,
-                                  IntFunction<Integer> palette) {
+                                  IntUnaryOperator palette) {
         if (renderer == null || target == null || palette == null) return;
 
         double cs = (prevCircleStep + (circleStep - prevCircleStep) * tickDelta) * ringSpeed.get();
@@ -225,7 +256,32 @@ public class TargetESP extends Module implements WorldRenderContributions.PostEf
                 previousY, previousY, time - 0.18f, 1.0f, scanSpeed, intensity * 0.30f, palette, 42, 0.46f);
     }
 
-    private static void appendTargetTorus(MeshBuilder mesh,
+    static final class Torus {
+        private Torus() {
+        }
+
+        static float radial(float majorRadius, float minorRadius, float cosB) {
+            return majorRadius + minorRadius * cosB;
+        }
+
+        static float x(double baseX, float cosA, float radial) {
+            return (float) baseX + cosA * radial;
+        }
+
+        static float y(float middleY, float sinB, float halfHeight) {
+            return middleY + sinB * halfHeight;
+        }
+
+        static float z(double baseZ, float sinA, float radial) {
+            return (float) baseZ + sinA * radial;
+        }
+
+        static void normal(Vector3f out, float cosA, float sinA, float cosB, float sinB, float verticalNormalScale) {
+            out.set(cosA * cosB, sinB * verticalNormalScale, sinA * cosB).normalize();
+        }
+    }
+
+    private void appendTargetTorus(MeshBuilder mesh,
                                           Vec3 base,
                                           float majorRadius,
                                           float minorRadius,
@@ -237,77 +293,76 @@ public class TargetESP extends Module implements WorldRenderContributions.PostEf
                                           float layer,
                                           float speed,
                                           float intensity,
-                                          IntFunction<Integer> palette,
+                                          IntUnaryOperator palette,
                                           int phaseOffset,
                                           float layerAlpha) {
         float middleY = (previousY + currentY) * 0.5f;
         float halfHeight = Math.abs(currentY - previousY) * 0.5f + minorRadius;
         float alphaDirection = Math.clamp((currentY - previousY) / Math.max(0.12f, halfHeight * 1.5f), -1.0f, 1.0f);
         float maximumAlpha = 170.0f / 255.0f * layerAlpha;
+        float verticalNormalScale = minorRadius / halfHeight;
+        float baseX = (float) base.x;
+        float baseZ = (float) base.z;
+        Vector3f normal = ringNormalScratch;
         for (int i = 0; i < majorSegments; i++) {
             float u0 = i / (float) majorSegments;
             float u1 = (i + 1) / (float) majorSegments;
             float a0 = u0 * Mth.TWO_PI;
             float a1 = u1 * Mth.TWO_PI;
-            int baseColor0 = palette.apply(Math.round(u0 * 360.0f) + phaseOffset);
-            int baseColor1 = palette.apply(Math.round(u1 * 360.0f) + phaseOffset);
+            float cosA0 = Mth.cos(a0);
+            float sinA0 = Mth.sin(a0);
+            float cosA1 = Mth.cos(a1);
+            float sinA1 = Mth.sin(a1);
+            int baseColor0 = palette.applyAsInt(Math.round(u0 * 360.0f) + phaseOffset);
+            int baseColor1 = palette.applyAsInt(Math.round(u1 * 360.0f) + phaseOffset);
 
             for (int j = 0; j < tubeSegments; j++) {
                 float v0 = j / (float) tubeSegments;
                 float v1 = (j + 1) / (float) tubeSegments;
                 float b0 = v0 * Mth.TWO_PI;
                 float b1 = v1 * Mth.TWO_PI;
-                float grad0 = 0.5f + 0.5f * alphaDirection * Mth.sin(b0);
-                float grad1 = 0.5f + 0.5f * alphaDirection * Mth.sin(b1);
-                int c00 = applyOpacity(baseColor0, maximumAlpha * grad0);
-                int c10 = applyOpacity(baseColor1, maximumAlpha * grad0);
-                int c11 = applyOpacity(baseColor1, maximumAlpha * grad1);
-                int c01 = applyOpacity(baseColor0, maximumAlpha * grad1);
+                float sinB0 = Mth.sin(b0);
+                float cosB0 = Mth.cos(b0);
+                float sinB1 = Mth.sin(b1);
+                float cosB1 = Mth.cos(b1);
+                float grad0 = 0.5f + 0.5f * alphaDirection * sinB0;
+                float grad1 = 0.5f + 0.5f * alphaDirection * sinB1;
+                int c00 = Opacity.apply(baseColor0, maximumAlpha * grad0);
+                int c10 = Opacity.apply(baseColor1, maximumAlpha * grad0);
+                int c11 = Opacity.apply(baseColor1, maximumAlpha * grad1);
+                int c01 = Opacity.apply(baseColor0, maximumAlpha * grad1);
 
-                Vector3f p00 = torusPoint(base, majorRadius, minorRadius, middleY, halfHeight, a0, b0);
-                Vector3f p10 = torusPoint(base, majorRadius, minorRadius, middleY, halfHeight, a1, b0);
-                Vector3f p11 = torusPoint(base, majorRadius, minorRadius, middleY, halfHeight, a1, b1);
-                Vector3f p01 = torusPoint(base, majorRadius, minorRadius, middleY, halfHeight, a0, b1);
-                Vector3f n00 = torusNormal(a0, b0, minorRadius / halfHeight);
-                Vector3f n10 = torusNormal(a1, b0, minorRadius / halfHeight);
-                Vector3f n11 = torusNormal(a1, b1, minorRadius / halfHeight);
-                Vector3f n01 = torusNormal(a0, b1, minorRadius / halfHeight);
+                float radial0 = Torus.radial(majorRadius, minorRadius, cosB0);
+                float radial1 = Torus.radial(majorRadius, minorRadius, cosB1);
+                float p00y = Torus.y(middleY, sinB0, halfHeight);
+                float p11y = Torus.y(middleY, sinB1, halfHeight);
 
                 mesh.ensureQuadCapacity();
-                int q0 = addRingVertex(mesh, p00, u0, v0, c00, time, layer, speed, intensity, n00);
-                int q1 = addRingVertex(mesh, p10, u1, v0, c10, time, layer, speed, intensity, n10);
-                int q2 = addRingVertex(mesh, p11, u1, v1, c11, time, layer, speed, intensity, n11);
-                int q3 = addRingVertex(mesh, p01, u0, v1, c01, time, layer, speed, intensity, n01);
+                Torus.normal(normal, cosA0, sinA0, cosB0, sinB0, verticalNormalScale);
+                int q0 = addRingVertex(mesh,
+                        Torus.x(baseX, cosA0, radial0), p00y, Torus.z(baseZ, sinA0, radial0),
+                        u0, v0, c00, time, layer, speed, intensity, normal.x, normal.y, normal.z);
+                Torus.normal(normal, cosA1, sinA1, cosB0, sinB0, verticalNormalScale);
+                int q1 = addRingVertex(mesh,
+                        Torus.x(baseX, cosA1, radial0), p00y, Torus.z(baseZ, sinA1, radial0),
+                        u1, v0, c10, time, layer, speed, intensity, normal.x, normal.y, normal.z);
+                Torus.normal(normal, cosA1, sinA1, cosB1, sinB1, verticalNormalScale);
+                int q2 = addRingVertex(mesh,
+                        Torus.x(baseX, cosA1, radial1), p11y, Torus.z(baseZ, sinA1, radial1),
+                        u1, v1, c11, time, layer, speed, intensity, normal.x, normal.y, normal.z);
+                Torus.normal(normal, cosA0, sinA0, cosB1, sinB1, verticalNormalScale);
+                int q3 = addRingVertex(mesh,
+                        Torus.x(baseX, cosA0, radial1), p11y, Torus.z(baseZ, sinA0, radial1),
+                        u0, v1, c01, time, layer, speed, intensity, normal.x, normal.y, normal.z);
                 mesh.quad(q0, q1, q2, q3);
             }
         }
     }
 
-    private static Vector3f torusPoint(Vec3 base,
-                                        float majorRadius,
-                                        float minorRadius,
-                                        float middleY,
-                                        float halfHeight,
-                                        float a,
-                                        float b) {
-        float radial = majorRadius + minorRadius * Mth.cos(b);
-        return new Vector3f(
-                (float) base.x + Mth.cos(a) * radial,
-                middleY + Mth.sin(b) * halfHeight,
-                (float) base.z + Mth.sin(a) * radial
-        );
-    }
-
-    private static Vector3f torusNormal(float a, float b, float verticalNormalScale) {
-        return new Vector3f(
-                Mth.cos(a) * Mth.cos(b),
-                Mth.sin(b) * verticalNormalScale,
-                Mth.sin(a) * Mth.cos(b)
-        ).normalize();
-    }
-
     private static int addRingVertex(MeshBuilder mesh,
-                                     Vector3f position,
+                                     float x,
+                                     float y,
+                                     float z,
                                      float u,
                                      float v,
                                      int argb,
@@ -315,17 +370,19 @@ public class TargetESP extends Module implements WorldRenderContributions.PostEf
                                      float layer,
                                      float speed,
                                      float intensity,
-                                     Vector3f normal) {
-        mesh.vec3(position.x, position.y, position.z)
+                                     float normalX,
+                                     float normalY,
+                                     float normalZ) {
+        mesh.vec3(x, y, z)
                 .vec2(u, v)
                 .colorArgb(argb)
                 .vec4(time, layer, speed, intensity)
-                .vec4(normal.x, normal.y, normal.z, layer);
+                .vec4(normalX, normalY, normalZ, layer);
         return mesh.next();
     }
 
     private void renderClassicGhosts(Renderer3D renderer, Entity target, float tickDelta,
-                                     IntFunction<Integer> palette) {
+                                     IntUnaryOperator palette) {
         if (renderer == null || target == null || palette == null) return;
         Renderer3D.DepthMode depthMode = Renderer3D.DepthMode.ENTITY_ONLY;
         WorldSpriteEffects.Mode material = spriteEffect.get();
@@ -337,11 +394,11 @@ public class TargetESP extends Module implements WorldRenderContributions.PostEf
         if (mesh == null) return;
 
         Vec3 base = RenderMath.getLerpedPos(target, tickDelta);
-        WorldSpriteEffects.Parameters spriteParams = new WorldSpriteEffects.Parameters();
-        Vector3f cameraRight = new Vector3f(1, 0, 0).rotate(RenderState.cameraRotation);
-        Vector3f cameraUp = new Vector3f(0, 1, 0).rotate(RenderState.cameraRotation);
-        Vector3f scaledRight = new Vector3f();
-        Vector3f scaledUp = new Vector3f();
+        WorldSpriteEffects.Parameters spriteParams = spriteParamsScratch;
+        Vector3f cameraRight = ghostCameraRightScratch.set(1.0f, 0.0f, 0.0f).rotate(RenderState.cameraRotation);
+        Vector3f cameraUp = ghostCameraUpScratch.set(0.0f, 1.0f, 0.0f).rotate(RenderState.cameraRotation);
+        Vector3f scaledRight = ghostScaledRightScratch;
+        Vector3f scaledUp = ghostScaledUpScratch;
         float age = target.tickCount - 1.0f + tickDelta;
         int length = espLength.get();
         mesh.ensureCapacity(3 * (length + 1) * 4, 3 * (length + 1) * 6);
@@ -355,7 +412,7 @@ public class TargetESP extends Module implements WorldRenderContributions.PostEf
                 double radians = Math.toRadians((((float) i / 1.5f + age) * factor + j * 120.0f) % (factor * 360.0f));
                 double wobble = Math.sin(Math.toRadians(age * 2.5f + i * (j + 1)) * amplitude) / shaking;
                 float offset = i / (float) length;
-                int tint = applyOpacity(palette.apply((int) (180.0f * offset)), offset);
+                int tint = Opacity.apply(palette.applyAsInt((int) (180.0f * offset)), offset);
                 float size = Math.max(0.24f * offset, 0.2f);
                 spriteParams.configure(material, age / 20.0f,
                         j * 2.094f + i * 0.37f, effectIntensity, true);
@@ -372,7 +429,7 @@ public class TargetESP extends Module implements WorldRenderContributions.PostEf
 
     private void renderCaustics(Renderer3D renderer,
                               int length, int factor, float amplitude,
-                              Entity target, float tickDelta, IntFunction<Integer> palette) {
+                              Entity target, float tickDelta, IntUnaryOperator palette) {
         if (renderer == null || target == null || palette == null || RenderState.cameraPos == null) return;
 
         Vec3 base = RenderMath.getLerpedPos(target, tickDelta);
@@ -386,90 +443,108 @@ public class TargetESP extends Module implements WorldRenderContributions.PostEf
         if (mesh == null) return;
 
         int blades = Math.clamp(3 + factor / 4, 4, 7);
-        int segments = Math.clamp(16 + length * 2, 28, 72);
+        int segments = Math.clamp(16 + length * 2, 28, MAX_CAUSTIC_SEGMENTS);
+        int count = segments + 1;
+        float baseX = (float) base.x;
+        float baseY = (float) base.y;
+        float baseZ = (float) base.z;
         for (int blade = 0; blade < blades; blade++) {
             float phase = blade / (float) blades * Mth.TWO_PI;
-            Vector3f[] points = new Vector3f[segments + 1];
-            float[] widths = new float[segments + 1];
-            int[] colors = new int[segments + 1];
-            for (int i = 0; i <= segments; i++) {
+            for (int i = 0; i < count; i++) {
                 float u = i / (float) segments;
                 float fade = (float) Math.pow(Math.sin(Math.PI * u), 0.62);
-                points[i] = ghostVeilPoint(base, radius, height, u, phase, time);
-                widths[i] = radius * (0.14f + 0.10f * fade);
-                colors[i] = palette.apply(blade * 37 + Math.round(u * 90.0f));
+                float y = baseY + 0.06f + u * height;
+                float arch = Mth.sin(u * (float) Math.PI);
+                float angle = phase + time * 0.28f + u * Mth.TWO_PI * 0.12f;
+                float radial = radius * (0.76f + arch * 0.30f);
+                causticPointX[i] = baseX + Mth.cos(angle) * radial;
+                causticPointY[i] = y;
+                causticPointZ[i] = baseZ + Mth.sin(angle) * radial;
+                causticWidths[i] = radius * (0.14f + 0.10f * fade);
+                causticColors[i] = palette.applyAsInt(blade * 37 + Math.round(u * 90.0f));
             }
-            appendGhostRibbon(mesh, points, widths, colors, time, 0.0f, intensity, blade / (float) blades);
+            appendGhostRibbon(mesh, count, time, 0.0f, intensity, blade / (float) blades);
         }
     }
 
-    private static Vector3f ghostVeilPoint(Vec3 base,
-                                           float radius,
-                                           float height,
-                                           float u,
-                                           float phase,
-                                           float time) {
-        float y = (float) base.y + 0.06f + u * height;
-        float arch = Mth.sin(u * (float) Math.PI);
-        float angle = phase + time * 0.28f + u * Mth.TWO_PI * 0.12f;
-        float radial = radius * (0.76f + arch * 0.30f);
-        return new Vector3f(
-                (float) base.x + Mth.cos(angle) * radial,
-                y,
-                (float) base.z + Mth.sin(angle) * radial
-        );
-    }
-
-    private static void appendGhostRibbon(MeshBuilder mesh,
-                                          Vector3f[] points,
-                                          float[] widths,
-                                          int[] colors,
-                                          float time,
-                                          float motion,
-                                          float intensity,
-                                          float pathId) {
-        int count = points.length;
+    private void appendGhostRibbon(MeshBuilder mesh,
+                                   int count,
+                                   float time,
+                                   float motion,
+                                   float intensity,
+                                   float pathId) {
         if (count < 2) return;
-        Vector3f[] left = new Vector3f[count];
-        Vector3f[] right = new Vector3f[count];
-        Vector3f[] normals = new Vector3f[count];
-        Vector3f previousSide = null;
+        float cameraX = (float) RenderState.cameraPos.x;
+        float cameraY = (float) RenderState.cameraPos.y;
+        float cameraZ = (float) RenderState.cameraPos.z;
+        Vector3f tangent = ghostTangentScratch;
+        Vector3f view = ghostViewScratch;
+        Vector3f side = ghostSideScratch;
+        Vector3f previousSide = ghostPreviousSideScratch;
+        Vector3f offset = ghostOffsetScratch;
+        Vector3f normal = ghostNormalScratch;
+        boolean hasPreviousSide = false;
         for (int i = 0; i < count; i++) {
-            Vector3f before = points[Math.max(0, i - 1)];
-            Vector3f after = points[Math.min(count - 1, i + 1)];
-            Vector3f tangent = new Vector3f(after).sub(before);
+            int beforeIndex = Math.max(0, i - 1);
+            int afterIndex = Math.min(count - 1, i + 1);
+            tangent.set(
+                    causticPointX[afterIndex] - causticPointX[beforeIndex],
+                    causticPointY[afterIndex] - causticPointY[beforeIndex],
+                    causticPointZ[afterIndex] - causticPointZ[beforeIndex]
+            );
             if (tangent.lengthSquared() < 1.0e-8f) tangent.set(0.0f, 1.0f, 0.0f); else tangent.normalize();
-            Vector3f point = points[i];
-            Vector3f view = new Vector3f(
-                    (float) RenderState.cameraPos.x - point.x,
-                    (float) RenderState.cameraPos.y - point.y,
-                    (float) RenderState.cameraPos.z - point.z
+            view.set(
+                    cameraX - causticPointX[i],
+                    cameraY - causticPointY[i],
+                    cameraZ - causticPointZ[i]
             );
             if (view.lengthSquared() < 1.0e-8f) view.set(0.0f, 0.0f, 1.0f); else view.normalize();
-            Vector3f side = new Vector3f(tangent).cross(view);
+            side.set(tangent).cross(view);
             if (side.lengthSquared() < 1.0e-8f) side.set(1.0f, 0.0f, 0.0f); else side.normalize();
-            if (previousSide != null && side.dot(previousSide) < 0.0f) side.negate();
-            previousSide = new Vector3f(side);
-            Vector3f offset = new Vector3f(side).mul(widths[i]);
-            left[i] = new Vector3f(point).sub(offset);
-            right[i] = new Vector3f(point).add(offset);
-            normals[i] = new Vector3f(side).cross(tangent).normalize();
+            if (hasPreviousSide && side.dot(previousSide) < 0.0f) side.negate();
+            previousSide.set(side);
+            hasPreviousSide = true;
+            offset.set(side).mul(causticWidths[i]);
+            causticLeftX[i] = causticPointX[i] - offset.x;
+            causticLeftY[i] = causticPointY[i] - offset.y;
+            causticLeftZ[i] = causticPointZ[i] - offset.z;
+            causticRightX[i] = causticPointX[i] + offset.x;
+            causticRightY[i] = causticPointY[i] + offset.y;
+            causticRightZ[i] = causticPointZ[i] + offset.z;
+            normal.set(side).cross(tangent).normalize();
+            causticNormalX[i] = normal.x;
+            causticNormalY[i] = normal.y;
+            causticNormalZ[i] = normal.z;
         }
 
         for (int i = 0; i < count - 1; i++) {
             float u0 = i / (float) (count - 1);
             float u1 = (i + 1) / (float) (count - 1);
             mesh.ensureQuadCapacity();
-            int v0 = addGhostVertex(mesh, left[i], u0, 0.0f, colors[i], time, 0.0f, motion, intensity, normals[i], pathId);
-            int v1 = addGhostVertex(mesh, left[i + 1], u1, 0.0f, colors[i + 1], time, 0.0f, motion, intensity, normals[i + 1], pathId);
-            int v2 = addGhostVertex(mesh, right[i + 1], u1, 1.0f, colors[i + 1], time, 0.0f, motion, intensity, normals[i + 1], pathId);
-            int v3 = addGhostVertex(mesh, right[i], u0, 1.0f, colors[i], time, 0.0f, motion, intensity, normals[i], pathId);
+            int v0 = addGhostVertex(mesh,
+                    causticLeftX[i], causticLeftY[i], causticLeftZ[i],
+                    u0, 0.0f, causticColors[i], time, 0.0f, motion, intensity,
+                    causticNormalX[i], causticNormalY[i], causticNormalZ[i], pathId);
+            int v1 = addGhostVertex(mesh,
+                    causticLeftX[i + 1], causticLeftY[i + 1], causticLeftZ[i + 1],
+                    u1, 0.0f, causticColors[i + 1], time, 0.0f, motion, intensity,
+                    causticNormalX[i + 1], causticNormalY[i + 1], causticNormalZ[i + 1], pathId);
+            int v2 = addGhostVertex(mesh,
+                    causticRightX[i + 1], causticRightY[i + 1], causticRightZ[i + 1],
+                    u1, 1.0f, causticColors[i + 1], time, 0.0f, motion, intensity,
+                    causticNormalX[i + 1], causticNormalY[i + 1], causticNormalZ[i + 1], pathId);
+            int v3 = addGhostVertex(mesh,
+                    causticRightX[i], causticRightY[i], causticRightZ[i],
+                    u0, 1.0f, causticColors[i], time, 0.0f, motion, intensity,
+                    causticNormalX[i], causticNormalY[i], causticNormalZ[i], pathId);
             mesh.quad(v0, v1, v2, v3);
         }
     }
 
     private static int addGhostVertex(MeshBuilder mesh,
-                                      Vector3f position,
+                                      float x,
+                                      float y,
+                                      float z,
                                       float u,
                                       float v,
                                       int argb,
@@ -477,20 +552,22 @@ public class TargetESP extends Module implements WorldRenderContributions.PostEf
                                       float layer,
                                       float motion,
                                       float intensity,
-                                      Vector3f normal,
+                                      float normalX,
+                                      float normalY,
+                                      float normalZ,
                                       float pathId) {
-        mesh.vec3(position.x, position.y, position.z)
+        mesh.vec3(x, y, z)
                 .vec2(u, v)
                 .colorArgb(argb)
                 .vec4(time, layer, motion, intensity)
-                .vec4(normal.x, normal.y, normal.z, pathId);
+                .vec4(normalX, normalY, normalZ, pathId);
         return mesh.next();
     }
 
     private void renderCaptureMark(Renderer3D renderer,
                                    Entity target,
                                    float tickDelta,
-                                   IntFunction<Integer> palette) {
+                                   IntUnaryOperator palette) {
         if (renderer == null || target == null || palette == null) return;
         Vec3 pos = RenderMath.getLerpedPos(target, tickDelta);
         double cx = pos.x;
@@ -522,12 +599,12 @@ public class TargetESP extends Module implements WorldRenderContributions.PostEf
         };
         MeshBuilder markMesh = renderer.batchTextured(capturePipeline, texture, depthMode);
         if (markMesh != null) {
-            WorldSpriteEffects.Parameters spriteParams = new WorldSpriteEffects.Parameters()
+            WorldSpriteEffects.Parameters spriteParams = spriteParamsScratch
                     .configure(material, time, target.getId() * 0.13f, spriteIntensity.get(), true);
             final float lift = haloLift;
             final float gain = alphaGain;
-            IntFunction<Integer> markPalette = index -> {
-                int c = palette.apply(index);
+            IntUnaryOperator markPalette = index -> {
+                int c = palette.applyAsInt(index);
                 if (lift > 0.0001f) {
                     c = AnimatedRenderColors.mixArgb(c, (c & 0xFF000000) | 0x00FFFFFF, lift);
                 }
@@ -539,7 +616,7 @@ public class TargetESP extends Module implements WorldRenderContributions.PostEf
     }
 
     private static void addRotatedBillboard(MeshBuilder mesh, double cx, double cy, double cz,
-                                            float size, float angle, IntFunction<Integer> palette,
+                                            float size, float angle, IntUnaryOperator palette,
                                             WorldSpriteEffects.Parameters spriteParams) {
         Quaternionf camRot = RenderState.cameraRotation;
         Vector3f right = new Vector3f(1, 0, 0).rotate(camRot);
@@ -555,10 +632,10 @@ public class TargetESP extends Module implements WorldRenderContributions.PostEf
         Vector3f uRot = new Vector3f(u).mul(cos).fma(-sin, r);
 
         addBillboardVertices(mesh, cx, cy, cz, rRot, uRot,
-                palette.apply(90),
-                palette.apply(0),
-                palette.apply(180),
-                palette.apply(270),
+                palette.applyAsInt(90),
+                palette.applyAsInt(0),
+                palette.applyAsInt(180),
+                palette.applyAsInt(270),
                 spriteParams);
     }
 
@@ -600,11 +677,16 @@ public class TargetESP extends Module implements WorldRenderContributions.PostEf
         return (a << 24) | (r << 16) | (g << 8) | b;
     }
 
-    private static int applyOpacity(int argb, float opacity) {
-        opacity = Math.min(1f, Math.max(0f, opacity));
-        int baseA = (argb >>> 24) & 0xFF;
-        int a = Math.clamp((int) (baseA * opacity), 0, 255);
-        return (a << 24) | (argb & 0x00FFFFFF);
+    static final class Opacity {
+        private Opacity() {
+        }
+
+        static int apply(int argb, float opacity) {
+            opacity = Math.min(1f, Math.max(0f, opacity));
+            int baseA = (argb >>> 24) & 0xFF;
+            int a = Math.clamp((int) (baseA * opacity), 0, 255);
+            return (a << 24) | (argb & 0x00FFFFFF);
+        }
     }
 
     private static int addVertex(MeshBuilder mesh, double x, double y, double z, int argb) {
@@ -707,7 +789,7 @@ public class TargetESP extends Module implements WorldRenderContributions.PostEf
         Renderer3D.CullOptions cull = resolveCullOptions(renderTarget);
         if (!Renderer3D.Culling.shouldRender(renderTarget, tickDelta, cull)) return;
 
-        IntFunction<Integer> palette = index -> AnimatedRenderColors.scaleAlpha(getColorArgb(index), targetAlpha);
+        IntUnaryOperator palette = targetPalette;
 
         String mode = espMode.get();
         if ("ring".equals(mode)) {
@@ -800,7 +882,7 @@ public class TargetESP extends Module implements WorldRenderContributions.PostEf
     private void renderOrbitRibbons(Renderer3D renderer,
                                     LivingEntity target,
                                     float tickDelta,
-                                    IntFunction<Integer> palette) {
+                                    IntUnaryOperator palette) {
         if (renderer == null || target == null || palette == null) return;
 
         int segments = Math.clamp(88 + orbitDensity.get() / 2, 104, 192);
@@ -827,7 +909,7 @@ public class TargetESP extends Module implements WorldRenderContributions.PostEf
 
     }
 
-    private static void appendAccretionDisk(MeshBuilder mesh,
+    private void appendAccretionDisk(MeshBuilder mesh,
                                             Vec3 center,
                                             Quaternionf rotation,
                                             float innerRadius,
@@ -837,37 +919,37 @@ public class TargetESP extends Module implements WorldRenderContributions.PostEf
                                             float speed,
                                             int track,
                                             Vector3f normal,
-                                            IntFunction<Integer> palette,
+                                            IntUnaryOperator palette,
                                             float alphaScale) {
+        Vector3f point = orbitPointScratch;
         for (int i = 0; i < segments; i++) {
             float u0 = i / (float) segments;
             float u1 = (i + 1) / (float) segments;
             float a0 = u0 * Mth.TWO_PI;
             float a1 = u1 * Mth.TWO_PI;
 
-            Vector3f p0Inner = orbitDiskPoint(rotation, innerRadius, a0, center);
-            Vector3f p0Outer = orbitDiskPoint(rotation, outerRadius, a0, center);
-            Vector3f p1Inner = orbitDiskPoint(rotation, innerRadius, a1, center);
-            Vector3f p1Outer = orbitDiskPoint(rotation, outerRadius, a1, center);
-
             int phase0 = Math.round(u0 * 360.0f);
             int phase1 = Math.round(u1 * 360.0f);
-            int color0 = applyOpacity(palette.apply(phase0), alphaScale);
-            int color1 = applyOpacity(palette.apply(phase1), alphaScale);
+            int color0 = Opacity.apply(palette.applyAsInt(phase0), alphaScale);
+            int color1 = Opacity.apply(palette.applyAsInt(phase1), alphaScale);
 
             mesh.ensureQuadCapacity();
-            int v0 = addOrbitVertex(mesh, p0Inner, u0, 0.0f, color0, time, track, speed, normal);
-            int v1 = addOrbitVertex(mesh, p1Inner, u1, 0.0f, color1, time, track, speed, normal);
-            int v2 = addOrbitVertex(mesh, p1Outer, u1, 1.0f, color1, time, track, speed, normal);
-            int v3 = addOrbitVertex(mesh, p0Outer, u0, 1.0f, color0, time, track, speed, normal);
+            orbitDiskPoint(point, rotation, innerRadius, a0, center);
+            int v0 = addOrbitVertex(mesh, point.x, point.y, point.z, u0, 0.0f, color0, time, track, speed, normal);
+            orbitDiskPoint(point, rotation, innerRadius, a1, center);
+            int v1 = addOrbitVertex(mesh, point.x, point.y, point.z, u1, 0.0f, color1, time, track, speed, normal);
+            orbitDiskPoint(point, rotation, outerRadius, a1, center);
+            int v2 = addOrbitVertex(mesh, point.x, point.y, point.z, u1, 1.0f, color1, time, track, speed, normal);
+            orbitDiskPoint(point, rotation, outerRadius, a0, center);
+            int v3 = addOrbitVertex(mesh, point.x, point.y, point.z, u0, 1.0f, color0, time, track, speed, normal);
             mesh.quad(v0, v1, v2, v3);
         }
     }
 
-    private static Vector3f orbitDiskPoint(Quaternionf rotation, float radius, float angle, Vec3 center) {
-        Vector3f point = new Vector3f(Mth.cos(angle) * radius, 0.0f, Mth.sin(angle) * radius).rotate(rotation);
-        point.add((float) center.x, (float) center.y, (float) center.z);
-        return point;
+    private static Vector3f orbitDiskPoint(Vector3f out, Quaternionf rotation, float radius, float angle, Vec3 center) {
+        out.set(Mth.cos(angle) * radius, 0.0f, Mth.sin(angle) * radius).rotate(rotation);
+        out.add((float) center.x, (float) center.y, (float) center.z);
+        return out;
     }
 
     private static void appendUvSphere(MeshBuilder mesh, Vec3 center, float radius, int lonSegments, int latSegments, int argb) {
@@ -916,7 +998,9 @@ public class TargetESP extends Module implements WorldRenderContributions.PostEf
     }
 
     private static int addOrbitVertex(MeshBuilder mesh,
-                                      Vector3f position,
+                                      float x,
+                                      float y,
+                                      float z,
                                       float u,
                                       float v,
                                       int argb,
@@ -924,7 +1008,7 @@ public class TargetESP extends Module implements WorldRenderContributions.PostEf
                                       int track,
                                       float speed,
                                       Vector3f normal) {
-        mesh.vec3(position.x, position.y, position.z)
+        mesh.vec3(x, y, z)
                 .vec2(u, v)
                 .colorArgb(argb)
                 .vec4(time, track, speed, 1.0f)
@@ -965,7 +1049,7 @@ public class TargetESP extends Module implements WorldRenderContributions.PostEf
                 float haloOpacity = TargetCrystalGeometry.haloOpacity(intensity);
                 for (int i = 0; i < crystalList.size(); i++) {
                     TargetCrystalGeometry.Instance crystal = crystalList.get(i);
-                    int haloColor = applyOpacity(getCrystalColor(i * 8, red), haloOpacity);
+                    int haloColor = Opacity.apply(getCrystalColor(i * 8, red), haloOpacity);
                     TargetCrystalGeometry.appendHaloBillboard(
                             haloMesh,
                             crystal.worldCenter(targetPos, orbitYawRad),

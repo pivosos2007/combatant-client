@@ -50,7 +50,7 @@ public enum ItemUseCooldowns {
 
         int maxUses = Math.max(1, rule.uses());
         if (maxUses <= 1) {
-            windowMap(ownerId).remove(item);
+            removeWindow(ownerId, item);
             if (rule.seconds() > 0) {
                 startCooldown(ownerId, item, rule.seconds());
                 return RuleUseResult.STARTED_COOLDOWN;
@@ -83,6 +83,7 @@ public enum ItemUseCooldowns {
 
         if (nextUses >= maxUses) {
             windows.remove(item);
+            if (windows.isEmpty()) WINDOWS.remove(ownerId, windows);
             if (rule.seconds() > 0) {
                 startCooldown(ownerId, item, rule.seconds());
                 return RuleUseResult.STARTED_COOLDOWN;
@@ -102,7 +103,7 @@ public enum ItemUseCooldowns {
         if (ownerId == null || item == null || seconds <= 0) return;
         long totalMs = seconds * 1000L;
         activeMap(ownerId).put(item, new ActiveCooldown(Util.getMillis() + totalMs, totalMs));
-        windowMap(ownerId).remove(item);
+        removeWindow(ownerId, item);
     }
 
     public static boolean isSelfCooling(Item item) {
@@ -119,6 +120,7 @@ public enum ItemUseCooldowns {
 
         if (cooldown.endMs <= Util.getMillis()) {
             map.remove(item);
+            if (map.isEmpty()) ACTIVE.remove(ownerId, map);
             return false;
         }
         return true;
@@ -133,12 +135,14 @@ public enum ItemUseCooldowns {
         prune(ownerId, item);
         long now = Util.getMillis();
 
-        ActiveCooldown cooldown = activeMap(ownerId).get(item);
+        Map<Item, ActiveCooldown> active = ACTIVE.get(ownerId);
+        ActiveCooldown cooldown = active != null ? active.get(item) : null;
         boolean cooling = cooldown != null && cooldown.endMs > now;
         long cooldownRemaining = cooling ? Math.max(0L, cooldown.endMs - now) : 0L;
         long cooldownTotal = cooling ? Math.max(0L, cooldown.totalMs) : 0L;
 
-        UseWindow window = windowMap(ownerId).get(item);
+        Map<Item, UseWindow> windows = WINDOWS.get(ownerId);
+        UseWindow window = windows != null ? windows.get(item) : null;
         boolean windowActive = window != null && (!window.hasDeadline() || window.endMs > now);
         long windowRemaining = 0L;
         long windowTotal = 0L;
@@ -186,23 +190,47 @@ public enum ItemUseCooldowns {
     }
 
     public static void tick() {
-        for (UUID ownerId : ACTIVE.keySet().toArray(UUID[]::new)) {
-            Map<Item, ActiveCooldown> active = ACTIVE.get(ownerId);
-            if (active != null) {
-                for (Item item : active.keySet().toArray(Item[]::new)) {
-                    prune(ownerId, item);
+        if (ACTIVE.isEmpty() && WINDOWS.isEmpty()) return;
+        long now = Util.getMillis();
+        if (!ACTIVE.isEmpty()) {
+            Iterator<Map.Entry<UUID, Map<Item, ActiveCooldown>>> ownerIt = ACTIVE.entrySet().iterator();
+            while (ownerIt.hasNext()) {
+                Map<Item, ActiveCooldown> active = ownerIt.next().getValue();
+                if (active == null || active.isEmpty()) {
+                    ownerIt.remove();
+                    continue;
                 }
-                if (active.isEmpty()) ACTIVE.remove(ownerId);
+                Iterator<Map.Entry<Item, ActiveCooldown>> itemIt = active.entrySet().iterator();
+                while (itemIt.hasNext()) {
+                    ActiveCooldown cooldown = itemIt.next().getValue();
+                    if (cooldown == null || cooldown.endMs <= now) {
+                        itemIt.remove();
+                    }
+                }
+                if (active.isEmpty()) {
+                    ownerIt.remove();
+                }
             }
         }
 
-        for (UUID ownerId : WINDOWS.keySet().toArray(UUID[]::new)) {
-            Map<Item, UseWindow> windows = WINDOWS.get(ownerId);
-            if (windows != null) {
-                for (Item item : windows.keySet().toArray(Item[]::new)) {
-                    prune(ownerId, item);
+        if (!WINDOWS.isEmpty()) {
+            Iterator<Map.Entry<UUID, Map<Item, UseWindow>>> ownerIt = WINDOWS.entrySet().iterator();
+            while (ownerIt.hasNext()) {
+                Map<Item, UseWindow> windows = ownerIt.next().getValue();
+                if (windows == null || windows.isEmpty()) {
+                    ownerIt.remove();
+                    continue;
                 }
-                if (windows.isEmpty()) WINDOWS.remove(ownerId);
+                Iterator<Map.Entry<Item, UseWindow>> itemIt = windows.entrySet().iterator();
+                while (itemIt.hasNext()) {
+                    UseWindow window = itemIt.next().getValue();
+                    if (window == null || (window.hasDeadline() && window.endMs <= now)) {
+                        itemIt.remove();
+                    }
+                }
+                if (windows.isEmpty()) {
+                    ownerIt.remove();
+                }
             }
         }
     }
@@ -212,13 +240,19 @@ public enum ItemUseCooldowns {
         Map<Item, ActiveCooldown> active = ACTIVE.get(ownerId);
         if (active != null) {
             ActiveCooldown cooldown = active.get(item);
-            if (cooldown != null && cooldown.endMs <= now) active.remove(item);
+            if (cooldown != null && cooldown.endMs <= now) {
+                active.remove(item);
+                if (active.isEmpty()) ACTIVE.remove(ownerId, active);
+            }
         }
 
         Map<Item, UseWindow> windows = WINDOWS.get(ownerId);
         if (windows != null) {
             UseWindow window = windows.get(item);
-            if (window != null && window.hasDeadline() && window.endMs <= now) windows.remove(item);
+            if (window != null && window.hasDeadline() && window.endMs <= now) {
+                windows.remove(item);
+                if (windows.isEmpty()) WINDOWS.remove(ownerId, windows);
+            }
         }
     }
 
@@ -228,6 +262,13 @@ public enum ItemUseCooldowns {
 
     private static Map<Item, UseWindow> windowMap(UUID ownerId) {
         return WINDOWS.computeIfAbsent(ownerId, ignored -> new HashMap<>());
+    }
+
+    private static void removeWindow(UUID ownerId, Item item) {
+        Map<Item, UseWindow> windows = WINDOWS.get(ownerId);
+        if (windows == null) return;
+        windows.remove(item);
+        if (windows.isEmpty()) WINDOWS.remove(ownerId, windows);
     }
 
     public enum RuleUseResult {

@@ -177,6 +177,7 @@ public final class FailureIsolation {
         }
     }
     public static void drain() {
+        if (MAIN_QUEUE.isEmpty() && !DRAIN_SCHEDULED.get()) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc == null) return;
         if (!mc.isSameThread()) { scheduleDrain(); return; }

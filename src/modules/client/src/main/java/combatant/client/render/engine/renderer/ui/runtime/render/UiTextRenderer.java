@@ -20,22 +20,16 @@ import combatant.client.render.engine.text.TextRenderer;
 import java.text.BreakIterator;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Locale;
 import java.util.Objects;
 
 // TODO: Expose consistent text measurement, caret/selection geometry and rendering contracts for component layouts and editable controls; reuse shaping and font infrastructure.
 public final class UiTextRenderer {
-    private static final int HEIGHT_CACHE_LIMIT = 128;
+    private static final int HEIGHT_CACHE_SLOTS = 128;
 
-    private final LinkedHashMap<HeightKey, Float> heightCache = new LinkedHashMap<>(HEIGHT_CACHE_LIMIT, 0.75f, true) {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<HeightKey, Float> eldest) {
-            return size() > HEIGHT_CACHE_LIMIT;
-        }
-    };
+    private final HeightEntry[] heightCache = new HeightEntry[HEIGHT_CACHE_SLOTS];
+    private final RenderColor scratchColor = new RenderColor(0);
 
     public float measureWidth(TextRenderer fallback, String text, UiStyle style) {
         return layout(fallback, text, style).width();
@@ -96,6 +90,36 @@ public final class UiTextRenderer {
                 Objects.requireNonNull(locale), Objects.requireNonNull(typography));
     }
 
+    /**
+     * Compares paint inputs against a retained request without allocating a replacement record.
+     * Returns true only when {@link #request(TextRenderer, String, UiStyle, float, Locale, String)}
+     * would produce an equal request. Validation failures fall through to the request factory.
+     */
+    boolean matchesRequest(LayoutRequest request, TextRenderer fallback, String text, UiStyle style,
+                           float contentWidth, Locale locale, String typography) {
+        if (request == null) return false;
+        if (request.fontGeneration() != Fonts.generation()) return false;
+        if (Float.isNaN(contentWidth) || contentWidth < 0.0f) return false;
+        float width = contentWidth == 0.0f ? 0.0f : contentWidth;
+        if (style.maxTextWidth() > 0.0f) width = Math.min(width, style.maxTextWidth());
+        if (Float.compare(request.contentWidth(), width) != 0) return false;
+        if (Float.compare(request.fontSize(), style.fontSize()) != 0) return false;
+        if (request.shadow() != style.textShadow()) return false;
+        if (request.maxLines() != style.maxLines()) return false;
+        if (request.ellipsizes() != style.ellipsizesText()) return false;
+        String expectedText = text == null ? "" : text;
+        if (request.text() != expectedText && !request.text().equals(expectedText)) return false;
+        if (!Objects.equals(request.font(), style.font())) return false;
+        if (request.role() != style.fontRole()) return false;
+        if (!Objects.equals(request.backend(), style.textBackend())) return false;
+        if (!Objects.equals(request.lineHeight(), style.lineHeight())) return false;
+        if (!Objects.equals(request.whiteSpace(), style.whiteSpace())) return false;
+        if (!Objects.equals(request.overflowWrap(), style.overflowWrap())) return false;
+        if (!Objects.equals(request.locale(), locale)) return false;
+        if (!Objects.equals(request.typography(), typography)) return false;
+        return Objects.equals(request.renderer(), resolve(fallback, style));
+    }
+
     public TextLayout layout(TextRenderer fallback, String text, UiStyle style, float contentWidth) {
         return layout(request(fallback, text, style, contentWidth, Locale.ROOT, ""));
     }
@@ -125,16 +149,20 @@ public final class UiTextRenderer {
                     line = ellipsize(renderer, line, constraint, shadow, false);
                 }
                 lines.add(line);
+            } else if (!preserveWhitespace) {
+                String paragraph = collapseNormalWhitespace(safe);
+                if (!Float.isFinite(constraint)) {
+                    lines.add(paragraph);
+                } else {
+                    wrapParagraph(renderer, paragraph, constraint, shadow, breakWords, request.locale(), lines);
+                }
             } else {
-                String[] paragraphs = preserveWhitespace ? safe.split("\n", -1) : new String[]{safe};
+                String[] paragraphs = safe.split("\n", -1);
                 for (String paragraph : paragraphs) {
-                    if (!preserveWhitespace) paragraph = collapseNormalWhitespace(paragraph);
                     if (!Float.isFinite(constraint)) {
                         lines.add(paragraph);
-                    } else if (preserveWhitespace) {
-                        wrapPreformattedParagraph(renderer, paragraph, constraint, shadow, breakWords, lines);
                     } else {
-                        wrapParagraph(renderer, paragraph, constraint, shadow, breakWords, request.locale(), lines);
+                        wrapPreformattedParagraph(renderer, paragraph, constraint, shadow, breakWords, lines);
                     }
                 }
             }
@@ -153,17 +181,27 @@ public final class UiTextRenderer {
                         : value + "...");
             }
 
-            List<TextLine> measuredLines = new ArrayList<>(lines.size());
+            List<TextLine> measuredLines;
             float width = 0.0f;
-            for (String line : lines) {
-                float measuredWidth = (float) renderer.getWidth(line, shadow);
-                measuredLines.add(new TextLine(line, measuredWidth));
-                width = Math.max(width, measuredWidth);
+            int lineCount = lines.size();
+            if (lineCount == 0) {
+                measuredLines = List.of();
+            } else if (lineCount == 1) {
+                String line = lines.getFirst();
+                width = (float) renderer.getWidth(line, shadow);
+                measuredLines = List.of(new TextLine(line, width));
+            } else {
+                measuredLines = new ArrayList<>(lineCount);
+                for (String line : lines) {
+                    float measuredWidth = (float) renderer.getWidth(line, shadow);
+                    measuredLines.add(new TextLine(line, measuredWidth));
+                    width = Math.max(width, measuredWidth);
+                }
             }
             if (constraint == 0.0f || Float.isFinite(constraint) && (!wraps || breakWords)) {
                 width = Math.min(width, constraint);
             }
-            return new TextLayout(measuredLines, width, lineHeight * lines.size(), lineHeight);
+            return new TextLayout(measuredLines, width, lineHeight * lineCount, lineHeight);
         } finally {
             renderer.end();
         }
@@ -327,15 +365,31 @@ public final class UiTextRenderer {
         return measureGlyphHeight(resolve(fallback, style), style.fontSize(), style.textShadow());
     }
 
+    /** Package-visible so cache tests can locate deliberate direct-mapped collisions. */
+    static int heightCacheSlot(TextRenderer renderer, float fontSize, boolean shadow) {
+        return heightCacheSlot(renderer, Float.floatToIntBits(fontSize), shadow);
+    }
+
+    private static int heightCacheSlot(TextRenderer renderer, int sizeBits, boolean shadow) {
+        int hash = 31 * renderer.hashCode() + sizeBits;
+        hash = 31 * hash + (shadow ? 1231 : 1237);
+        return (hash ^ (hash >>> 16)) & (HEIGHT_CACHE_SLOTS - 1);
+    }
+
     private float measureGlyphHeight(TextRenderer renderer, float fontSize, boolean shadow) {
-        HeightKey key = new HeightKey(renderer, Fonts.generation(), fontSize, shadow);
-        Float cached = heightCache.get(key);
-        if (cached != null) return cached;
+        long generation = Fonts.generation();
+        int sizeBits = Float.floatToIntBits(fontSize);
+        int slot = heightCacheSlot(renderer, sizeBits, shadow);
+        HeightEntry cached = heightCache[slot];
+        if (cached != null && cached.generation == generation && cached.sizeBits == sizeBits
+                && cached.shadow == shadow && (cached.renderer == renderer || cached.renderer.equals(renderer))) {
+            return cached.height;
+        }
 
         renderer.beginSize(fontSize, true, false);
         try {
             float height = (float) renderer.getHeight(shadow);
-            heightCache.put(key, height);
+            heightCache[slot] = new HeightEntry(renderer, generation, sizeBits, shadow, height);
             return height;
         } finally {
             renderer.end();
@@ -381,24 +435,31 @@ public final class UiTextRenderer {
                 request.fontSize() * Math.max(0.0001f, renderScale), request.shadow(), Float.POSITIVE_INFINITY);
     }
 
-    private static void drawLine(TextRenderer renderer, String text, float x, float y, int color,
-                                 TextEffectSpec effect, float fontSize, boolean shadow, float ellipsisWidth) {
+    private void drawLine(TextRenderer renderer, String text, float x, float y, int color,
+                          TextEffectSpec effect, float fontSize, boolean shadow, float ellipsisWidth) {
         renderer.beginSize(fontSize, false, false);
         try {
             String renderText = paintText(renderer, text, shadow, ellipsisWidth);
-            float timeSec = (System.currentTimeMillis() % 3_600_000L) / 1000.0f;
-            if (!UiTextEffectRenderer.render(
-                    renderer,
-                    renderText,
-                    x,
-                    y,
-                    color,
-                    effect,
-                    timeSec,
-                    shadow
-            )) {
-                renderer.render(renderText, x, y, new RenderColor(color), shadow);
+            if (effect != null && effect.enabled()) {
+                float timeSec = (System.currentTimeMillis() % 3_600_000L) / 1000.0f;
+                if (UiTextEffectRenderer.render(
+                        renderer,
+                        renderText,
+                        x,
+                        y,
+                        color,
+                        effect,
+                        timeSec,
+                        shadow
+                )) {
+                    return;
+                }
             }
+            scratchColor.a = (color >>> 24) & 0xFF;
+            scratchColor.r = (color >>> 16) & 0xFF;
+            scratchColor.g = (color >>> 8) & 0xFF;
+            scratchColor.b = color & 0xFF;
+            renderer.render(renderText, x, y, scratchColor, shadow);
         } finally {
             renderer.end();
         }
@@ -670,9 +731,14 @@ public final class UiTextRenderer {
                     && request.style() == FontInfo.Style.NORMAL) return base;
             TextRole actual = role != null ? role : TextRole.BODY;
             FontInfo defaults = actual.defaultFont();
-            request = new FontInfo(defaults.family(),
-                    request.weight() == FontInfo.NORMAL_WEIGHT && role != null ? defaults.weight() : request.weight(),
-                    request.style(), request.width());
+            int effectiveWeight = request.weight() == FontInfo.NORMAL_WEIGHT && role != null
+                    ? defaults.weight() : request.weight();
+            if (request.style() == defaults.style() && request.width() == defaults.width()
+                    && effectiveWeight == defaults.weight()) {
+                request = defaults;
+            } else {
+                request = new FontInfo(defaults.family(), effectiveWeight, request.style(), request.width());
+            }
         }
         return Fonts.renderer(role, request, base);
     }
@@ -699,6 +765,6 @@ public final class UiTextRenderer {
         }
     }
 
-    private record HeightKey(TextRenderer renderer, long generation, float fontSize, boolean shadow) {
+    private record HeightEntry(TextRenderer renderer, long generation, int sizeBits, boolean shadow, float height) {
     }
 }

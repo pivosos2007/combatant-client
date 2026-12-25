@@ -32,6 +32,23 @@ const TOGGLE_STATES = [
 const CHECKBOX_STATES = [false, true].flatMap(indeterminate =>
   TOGGLE_STATES.map(state => Object.freeze({ ...state, indeterminate })));
 const own = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
+const FIELD_SETS = new WeakMap();
+
+function allowedFields(allowed) {
+  let set = FIELD_SETS.get(allowed);
+  if (set === undefined) {
+    set = new Set(allowed);
+    FIELD_SETS.set(allowed, set);
+  }
+  return set;
+}
+
+function hasOwnKeys(value) {
+  for (const key in value) {
+    if (own(value, key)) return true;
+  }
+  return false;
+}
 
 /** Returns the original plain record; neither copies nor freezes its fields. */
 function record(value, label) {
@@ -44,8 +61,9 @@ function record(value, label) {
 /** Rejects unexpected own enumerable string fields of a plain record. */
 function fields(value, allowed, label) {
   record(value, label);
+  const allowedSet = allowedFields(allowed);
   for (const key in value) {
-    if (own(value, key) && !allowed.includes(key)) throw new TypeError(`Unknown ${label} field: ${key}`);
+    if (own(value, key) && !allowedSet.has(key)) throw new TypeError(`Unknown ${label} field: ${key}`);
   }
   return value;
 }
@@ -78,8 +96,10 @@ const NORMALIZED_FIELDS = new Set(['type', 'key', 'class', 'style', 'props', 'ev
 
 /** Rejects enumerable shorthand fields that would bypass normalized props/event checks. */
 function normalizedFields(node) {
-  for (const key of Object.keys(node)) {
-    if (!NORMALIZED_FIELDS.has(key)) throw new TypeError('Control nodes must use normalized fields, not shorthand: ' + key);
+  for (const key in node) {
+    if (own(node, key) && !NORMALIZED_FIELDS.has(key)) {
+      throw new TypeError('Control nodes must use normalized fields, not shorthand: ' + key);
+    }
   }
 }
 
@@ -116,7 +136,7 @@ export function validateOwnedShell(node, expected) {
       (disabled != null && disabled !== false) ||
       (stateValues != null && (typeof stateValues !== 'object' || Array.isArray(stateValues) ||
         (own(stateValues, 'disabled') && stateValues.disabled !== false))) ||
-      Object.keys(node.events).length || node.children.length * 3 !== expected.length) {
+      hasOwnKeys(node.events) || node.children.length * 3 !== expected.length) {
     throw new TypeError('Control modifiers must preserve the passive shell.');
   }
   for (let i = 0, offset = 0; i < node.children.length; i++, offset += 3) {
@@ -218,8 +238,9 @@ function validateButtonRoot(node, expected) {
       events.auxiliaryClick !== expected.auxiliary) {
     throw new TypeError('A modifier must preserve button action references.');
   }
-  for (const event of Object.keys(events)) {
-    if (event !== 'click' && event !== 'secondaryClick' && event !== 'auxiliaryClick' && events[event] != null) {
+  for (const event in events) {
+    if (own(events, event) && event !== 'click' && event !== 'secondaryClick' &&
+        event !== 'auxiliaryClick' && events[event] != null) {
       throw new TypeError('A modifier cannot add button action references.');
     }
   }
@@ -286,8 +307,9 @@ function defineButton(id, kind, definition) {
   if (!KINDS.has(kind)) throw new TypeError('Unknown button kind.');
   const { defaults = {}, motions, present } = fields(definition, DEFINITION_FIELDS, 'button definition');
   if (typeof present !== 'function') throw new TypeError('Button presentation must be a function.');
-  for (const key of Object.keys(record(defaults, 'Button defaults'))) {
-    if (RESERVED_DEFAULTS.has(key)) throw new TypeError(`Button default cannot own ${key}.`);
+  const defaultFields = record(defaults, 'Button defaults');
+  for (const key in defaultFields) {
+    if (own(defaultFields, key) && RESERVED_DEFAULTS.has(key)) throw new TypeError(`Button default cannot own ${key}.`);
   }
   const checkbox = kind === 'checkbox';
   const selectable = checkbox || kind === 'radio' || kind === 'toggle';

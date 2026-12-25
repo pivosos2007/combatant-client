@@ -176,10 +176,30 @@ final class BetterChatMessageLayout {
         return List.copyOf(lines);
     }
 
+     static String stripHoverDelimiters(String text) {
+        if (text == null || text.isEmpty()) return "";
+        int len = text.length();
+        StringBuilder sb = null;
+        for (int i = 0; i < len; i++) {
+            char ch = text.charAt(i);
+            boolean delimiter = ch == '[' || ch == ']' || ch == '<' || ch == '>' || ch == '\u201A';
+            if (delimiter) {
+                if (sb == null) {
+                    sb = new StringBuilder(len);
+                    sb.append(text, 0, i);
+                }
+            } else if (sb != null) {
+                sb.append(ch);
+            }
+        }
+        String stripped = sb != null ? sb.toString() : text;
+        return stripped.trim();
+    }
+
      private static void warmHoverCache(String text) {
         BetterChatHoverCache cache = BetterChatStoreManager.getActiveCache();
-        if (cache == null || text == null) return;
-        String cleaned = text.replaceAll("[\\[\\]<>‚]", "").trim();
+        if (cache == null || text == null || text.isEmpty()) return;
+        String cleaned = stripHoverDelimiters(text);
         if (!cleaned.isEmpty()) cache.findItemByDisplayNameWithMeta(cleaned);
     }
 

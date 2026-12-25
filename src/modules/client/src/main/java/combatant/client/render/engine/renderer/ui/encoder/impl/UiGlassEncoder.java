@@ -18,6 +18,7 @@ import combatant.client.render.engine.renderer.ui.batch.UiBatchDescriptors;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
 import combatant.client.render.engine.renderer.ui.draw.UiBlurQuality;
+import combatant.client.render.engine.renderer.ui.draw.impl.UiProjectedRaster;
 import combatant.client.render.engine.ui.geometry.UiRect;
 import combatant.client.render.engine.ui.geometry.impl.UiBoxShape;
 import combatant.client.render.engine.ui.geometry.impl.UiCompoundSdf;
@@ -67,8 +68,9 @@ public final class UiGlassEncoder {
                 ? context.backdrop().liquidGlassBlurQualityOverride : UiBackdropState.DEFAULT_LIQUID_GLASS_BLUR_QUALITY;
         float preparedBlurOffset = Float.isFinite(context.backdrop().liquidGlassBlurOffsetOverridePx)
                 ? Math.max(0.0f, context.backdrop().liquidGlassBlurOffsetOverridePx) : UiBackdropState.LIQUID_GLASS_KAWASE_OFFSET_PX;
+        UiRect glassBounds = UiProjectedRaster.projected(bounds);
         UiBackdropRequest backdrop = liquidGlassBackdrop(
-                bounds, preparedBlurQuality, preparedBlurOffset,
+                glassBounds, preparedBlurQuality, preparedBlurOffset,
                 safe.thicknessPx, effectiveDistort, 0.0f);
         context.record(UiCommandKind.EFFECT_REGION);
 
@@ -121,7 +123,7 @@ public final class UiGlassEncoder {
         DrawBatch batch = context.batches().getOrCreateBlur(UiBatchDescriptors.LIQUID_GLASS, src, sampler,
                 preparedBlurQuality, preparedBlurOffset, backdrop,
                 context.backdrop().backdropBlend, context.backdrop().liquidGlassMaterial.visual());
-        if (batch != null) batch.includeGlassBounds(bounds);
+        if (batch != null) batch.includeGlassBounds(glassBounds);
         if (batch == null) {
             context.endAutoBatch(auto);
             return;
@@ -385,8 +387,9 @@ public final class UiGlassEncoder {
         float preparedBlurOffset = Float.isFinite(blurOffsetPx)
                 ? Math.max(0.0f, blurOffsetPx)
                 : UiBackdropState.LIQUID_GLASS_KAWASE_OFFSET_PX;
+        UiRect glassBounds = UiProjectedRaster.projected(bounds);
         UiBackdropRequest backdrop = liquidGlassBackdrop(
-                bounds, preparedBlurQuality, preparedBlurOffset,
+                glassBounds, preparedBlurQuality, preparedBlurOffset,
                 thickness, distortPx, prismStrength);
         context.record(UiCommandKind.EFFECT_REGION);
         Minecraft mc = Minecraft.getInstance();
@@ -407,7 +410,7 @@ public final class UiGlassEncoder {
         boolean auto = context.beginAutoBatch();
         DrawBatch batch = context.batches().getOrCreateBlur(UiBatchDescriptors.LIQUID_GLASS, src, sampler,
                 preparedBlurQuality, preparedBlurOffset, backdrop, context.backdrop().backdropBlend, context.backdrop().liquidGlassMaterial.visual());
-        if (batch != null) batch.includeGlassBounds(new UiRect((float)x, (float)y, (float)w, (float)h));
+        if (batch != null) batch.includeGlassBounds(glassBounds);
         if (batch == null) {
             context.endAutoBatch(auto);
             return;
@@ -893,7 +896,7 @@ public final class UiGlassEncoder {
 
         boolean wholeBoxSquircle = squirclePower <= -1.5f;
         float shapePower = Math.abs(squirclePower);
-        UiRect glassBounds = UiRect.of(x, y, w, h);
+        UiRect glassBounds = UiProjectedRaster.projected(UiRect.of(x, y, w, h));
         UiBlurQuality preparedBlurQuality = context.backdrop().liquidGlassBlurQualityOverride != null
                 ? context.backdrop().liquidGlassBlurQualityOverride
                 : UiBackdropState.DEFAULT_LIQUID_GLASS_BLUR_QUALITY;
@@ -916,7 +919,7 @@ public final class UiGlassEncoder {
         boolean auto = context.beginAutoBatch();
         DrawBatch batch = context.batches().getOrCreateBlur(UiBatchDescriptors.LIQUID_GLASS, src, sampler,
                 preparedBlurQuality, preparedBlurOffset, backdrop, context.backdrop().backdropBlend, context.backdrop().liquidGlassMaterial.visual());
-        if (batch != null) batch.includeGlassBounds(new UiRect((float)x, (float)y, (float)w, (float)h));
+        if (batch != null) batch.includeGlassBounds(glassBounds);
         if (batch == null) {
             context.endAutoBatch(auto);
             return;

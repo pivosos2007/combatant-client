@@ -21,7 +21,10 @@ final class ConfigProfileChangeSet {
     }
 
     static boolean hasChanges(List<ConfigProfileEntry> baseline, List<ConfigProfileEntry> current) {
-        Map<String, ConfigProfileEntry> before = byOwner(baseline);
+        return hasChanges(byOwner(baseline), current);
+    }
+
+    static boolean hasChanges(Map<String, ConfigProfileEntry> before, List<ConfigProfileEntry> current) {
         for (ConfigProfileEntry entry : current) {
             ConfigProfileEntry old = before.get(entry.ownerId());
             if (old == null) return true;
@@ -30,6 +33,7 @@ final class ConfigProfileChangeSet {
                         || !valuesEqual(old.values().get(value.getKey()), value.getValue())) return true;
             }
         }
+        if (!hasThemeOwner(before)) return false;
         Map<String, ConfigProfileEntry> after = byOwner(current);
         for (String owner : before.keySet()) {
             if (owner.startsWith("theme:") && !after.containsKey(owner)) return true;
@@ -40,7 +44,12 @@ final class ConfigProfileChangeSet {
     static List<ConfigProfileEntry> merge(List<ConfigProfileEntry> stored,
                                           List<ConfigProfileEntry> baseline,
                                           List<ConfigProfileEntry> current) {
-        Map<String, ConfigProfileEntry> before = byOwner(baseline);
+        return merge(stored, byOwner(baseline), current);
+    }
+
+    static List<ConfigProfileEntry> merge(List<ConfigProfileEntry> stored,
+                                          Map<String, ConfigProfileEntry> before,
+                                          List<ConfigProfileEntry> current) {
         Map<String, ConfigProfileEntry> updated = byOwner(stored);
         for (ConfigProfileEntry entry : current) {
             ConfigProfileEntry old = before.get(entry.ownerId());
@@ -56,29 +65,37 @@ final class ConfigProfileChangeSet {
                 }
                 continue;
             }
-            ConfigProfileEntry saved = updated.get(entry.ownerId());
-            Map<String, Object> values = saved == null
-                    ? new LinkedHashMap<>(entry.values())
-                    : new LinkedHashMap<>(saved.values());
-            boolean changed = false;
+            Map<String, Object> values = null;
             for (Map.Entry<String, Object> value : entry.values().entrySet()) {
                 if (!old.values().containsKey(value.getKey())
                         || !valuesEqual(old.values().get(value.getKey()), value.getValue())) {
+                    if (values == null) {
+                        ConfigProfileEntry saved = updated.get(entry.ownerId());
+                        values = new LinkedHashMap<>(saved == null ? entry.values() : saved.values());
+                    }
                     values.put(value.getKey(), value.getValue());
-                    changed = true;
                 }
             }
-            if (changed) updated.put(entry.ownerId(), new ConfigProfileEntry(
+            if (values != null) updated.put(entry.ownerId(), new ConfigProfileEntry(
                     entry.ownerId(), entry.displayName(), values));
         }
-        Map<String, ConfigProfileEntry> after = byOwner(current);
-        for (String owner : before.keySet()) {
-            if (owner.startsWith("theme:") && !after.containsKey(owner)) updated.remove(owner);
+        if (hasThemeOwner(before)) {
+            Map<String, ConfigProfileEntry> after = byOwner(current);
+            for (String owner : before.keySet()) {
+                if (owner.startsWith("theme:") && !after.containsKey(owner)) updated.remove(owner);
+            }
         }
         return new ArrayList<>(updated.values());
     }
 
-    private static Map<String, ConfigProfileEntry> byOwner(List<ConfigProfileEntry> entries) {
+    private static boolean hasThemeOwner(Map<String, ConfigProfileEntry> before) {
+        for (String owner : before.keySet()) {
+            if (owner.startsWith("theme:")) return true;
+        }
+        return false;
+    }
+
+    static Map<String, ConfigProfileEntry> byOwner(List<ConfigProfileEntry> entries) {
         Map<String, ConfigProfileEntry> map = new LinkedHashMap<>();
         for (ConfigProfileEntry entry : entries) map.put(entry.ownerId(), entry);
         return map;
@@ -112,7 +129,16 @@ final class ConfigProfileChangeSet {
 
     private static boolean numbersEqual(Number a, Number b) {
         if (isIntegral(a) && isIntegral(b)) {
+            if (!(a instanceof BigInteger) && !(b instanceof BigInteger)) return a.longValue() == b.longValue();
             return toBigInteger(a).equals(toBigInteger(b));
+        }
+        // Within a single floating-point type, only NaN needs special handling.
+        // Mixed types still use their decimal representations (e.g. 0.1f and 0.1d).
+        if (a instanceof Float x && b instanceof Float y) {
+            return x.floatValue() == y.floatValue() || (x.isNaN() && y.isNaN());
+        }
+        if (a instanceof Double x && b instanceof Double y) {
+            return x.doubleValue() == y.doubleValue() || (x.isNaN() && y.isNaN());
         }
         boolean aNan = isNaN(a);
         boolean bNan = isNaN(b);

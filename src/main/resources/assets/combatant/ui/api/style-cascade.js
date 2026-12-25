@@ -19,22 +19,40 @@ const CONTEXT_FIELDS = ['type', 'classes', 'states', 'scopes', 'size'];
 const SIZE_FIELDS = ['width', 'height'];
 const SIZE_BOUND_FIELDS = ['minWidth', 'maxWidth', 'minHeight', 'maxHeight'];
 const PREPARED_CONTEXT_FIELDS = ['type', 'classes', 'scopes', 'ancestors'];
+const RULE_SELF_FIELDS = [...SIMPLE_SELECTOR_FIELDS, 'parent', 'ancestor'];
+const CONTEXT_WITH_ANCESTORS_FIELDS = [...CONTEXT_FIELDS, 'ancestors'];
+const CASCADE_OPTION_FIELDS = ['theme'];
+const RULE_FIELDS = ['when', 'style'];
+const EMPTY_TOKENS = new Set();
+const EMPTY_STATES = new Map();
+const EMPTY_LIST = Object.freeze([]);
+const FIELD_SETS = new WeakMap();
 const own = (value, key) => Object.hasOwn(value, key);
 const field = (value, key) => own(value, key) ? value[key] : undefined;
 
 /** Validates the own-field envelope without invoking ordinary property getters.
  * Returns the original record so subsequent value reads can be tracked. */
+function allowedFields(allowed) {
+  let set = FIELD_SETS.get(allowed);
+  if (set === undefined) {
+    set = new Set(allowed);
+    FIELD_SETS.set(allowed, set);
+  }
+  return set;
+}
+
 function record(value, label, allowed) {
   if (value === null || typeof value !== 'object' ||
       (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null)) {
     throw new TypeError(`${label} must be a plain object.`);
   }
+  const allowedSet = allowed === undefined ? undefined : allowedFields(allowed);
   for (const key of Reflect.ownKeys(value)) {
     const descriptor = Object.getOwnPropertyDescriptor(value, key);
     if (typeof key !== 'string' || !key.trim() || !descriptor.enumerable || !own(descriptor, 'value')) {
       throw new TypeError(`${label} requires nonblank enumerable string data fields.`);
     }
-    if (allowed !== undefined && !allowed.includes(key)) throw new TypeError(`Unknown ${label} field: ${key}`);
+    if (allowedSet !== undefined && !allowedSet.has(key)) throw new TypeError(`Unknown ${label} field: ${key}`);
   }
   return value;
 }
@@ -75,10 +93,11 @@ function token(value, label) {
 
 /** Compiles distinct whitespace-free names; an omitted list imposes no terms. */
 function tokens(value, label) {
+  if (value === undefined) return EMPTY_TOKENS;
+  const entries = list(value, MAX_TERMS, label);
   const result = new Set();
-  if (value === undefined) return result;
-  for (const entry of list(value, MAX_TERMS, label)) {
-    const name = token(entry, label);
+  for (let i = 0; i < entries.length; i++) {
+    const name = token(entries[i], label);
     if (result.has(name)) throw new TypeError(`Duplicate ${label} token: ${name}`);
     result.add(name);
   }
@@ -87,13 +106,18 @@ function tokens(value, label) {
 
 /** Copies explicit Boolean observations; missing names remain unknown. */
 function states(value, label) {
+  if (value === undefined) return EMPTY_STATES;
+  const source = record(value, label);
+  let count = 0;
+  for (const key in source) {
+    if (own(source, key) && ++count > MAX_TERMS) throw new RangeError(`${label} exceeds ${MAX_TERMS} entries.`);
+  }
+  if (count === 0) return EMPTY_STATES;
   const result = new Map();
-  if (value === undefined) return result;
-  const keys = Object.keys(record(value, label));
-  if (keys.length > MAX_TERMS) throw new RangeError(`${label} exceeds ${MAX_TERMS} entries.`);
-  for (const key of keys) {
+  for (const key in source) {
+    if (!own(source, key)) continue;
     token(key, label);
-    const state = value[key];
+    const state = source[key];
     if (typeof state !== 'boolean') throw new TypeError(`${label}.${key} must be boolean.`);
     result.set(key, state);
   }
@@ -158,13 +182,18 @@ function simpleContext(value, label, allowed = CONTEXT_FIELDS) {
 function matchesStructure(selector, context) {
   if (selector.type !== undefined && selector.type !== context.type) return false;
   if (selector.scope !== undefined && !context.scopes.has(selector.scope)) return false;
-  for (const name of selector.classes) if (!context.classes.has(name)) return false;
+  const classes = selector.classes;
+  if (classes.size === 0) return true;
+  const contextClasses = context.classes;
+  for (const name of classes) if (!contextClasses.has(name)) return false;
   return true;
 }
 
 function matchesStates(selector, observed) {
   // An omitted state is unknown, not an explicit false observation.
-  for (const [name, required] of selector.states) if (observed.get(name) !== required) return false;
+  const required = selector.states;
+  if (required.size === 0) return true;
+  for (const name of required.keys()) if (observed.get(name) !== required.get(name)) return false;
   return true;
 }
 
@@ -175,15 +204,27 @@ function matches(selector, context) {
 /** Captures the nearest-first chain supplied by the caller, excluding self. */
 function ancestorContexts(context) {
   const raw = field(context, 'ancestors');
-  return raw === undefined ? [] : list(raw, MAX_ANCESTORS, 'Ancestor contexts')
-    .map((entry, index) => simpleContext(entry, `Ancestor ${index}`));
+  if (raw === undefined) return EMPTY_LIST;
+  const entries = list(raw, MAX_ANCESTORS, 'Ancestor contexts');
+  const result = new Array(entries.length);
+  for (let i = 0; i < entries.length; i++) {
+    result[i] = simpleContext(entries[i], `Ancestor ${i}`);
+  }
+  return result;
 }
 
 function matchesAncestors(rule, ancestors) {
   // The explicit ancestor list is nearest-first. A direct-parent requirement
   // never falls through to a grandparent; the independent ancestor term may.
-  return (rule.parent === undefined || (ancestors.length !== 0 && matches(rule.parent, ancestors[0]))) &&
-    (rule.ancestor === undefined || ancestors.some(ancestor => matches(rule.ancestor, ancestor)));
+  if (rule.parent !== undefined && (ancestors.length === 0 || !matches(rule.parent, ancestors[0]))) return false;
+  if (rule.ancestor !== undefined) {
+    let found = false;
+    for (let i = 0; i < ancestors.length; i++) {
+      if (matches(rule.ancestor, ancestors[i])) { found = true; break; }
+    }
+    if (!found) return false;
+  }
+  return true;
 }
 
 /** Captures ordered style layers; subsequent selections cannot mutate this modifier.
@@ -200,7 +241,11 @@ function orderedModifier(selected) {
 function prepare(compiled, context) {
   const self = simpleContext(context, 'Prepared cascade context', PREPARED_CONTEXT_FIELDS);
   const ancestors = ancestorContexts(context);
-  const eligible = compiled.filter(rule => matchesStructure(rule.self, self) && matchesAncestors(rule, ancestors));
+  const eligible = [];
+  for (let i = 0; i < compiled.length; i++) {
+    const rule = compiled[i];
+    if (matchesStructure(rule.self, self) && matchesAncestors(rule, ancestors)) eligible.push(rule);
+  }
   const membership = new Uint8Array(eligible.length);
   let current = NOOP;
   return (observations = EMPTY, size = undefined) => {
@@ -240,13 +285,16 @@ function prepare(compiled, context) {
  * @throws {RangeError} for declarations beyond their bounds
  */
 function define(rules, options) {
-  const optionsRecord = options === undefined ? EMPTY : record(options, 'Cascade options', ['theme']);
+  const optionsRecord = options === undefined ? EMPTY : record(options, 'Cascade options', CASCADE_OPTION_FIELDS);
   const themeScope = field(optionsRecord, 'theme');
   if (themeScope !== undefined) theme.resolve(themeScope, EMPTY);
-  const compiled = list(rules, MAX_RULES, 'Cascade rules').map((rule, order) => {
-    record(rule, `Rule ${order}`, ['when', 'style']);
+  const ruleList = list(rules, MAX_RULES, 'Cascade rules');
+  const compiled = new Array(ruleList.length);
+  for (let order = 0; order < ruleList.length; order++) {
+    const rule = ruleList[order];
+    record(rule, `Rule ${order}`, RULE_FIELDS);
     const when = field(rule, 'when');
-    const self = simpleSelector(when, `Rule ${order} selector`, [...SIMPLE_SELECTOR_FIELDS, 'parent', 'ancestor']);
+    const self = simpleSelector(when, `Rule ${order} selector`, RULE_SELF_FIELDS);
     const rawParent = field(when, 'parent');
     const parent = rawParent === undefined ? undefined : simpleSelector(rawParent, `Rule ${order} parent`);
     const rawAncestor = field(when, 'ancestor');
@@ -254,16 +302,16 @@ function define(rules, options) {
     const authoredStyle = field(rule, 'style');
     const style = record(themeScope === undefined ? authoredStyle : theme.resolve(themeScope, authoredStyle),
       `Rule ${order} style`);
-    return { self, parent, ancestor, order,
+    compiled[order] = { self, parent, ancestor, order,
       specificity: self.specificity + (parent?.specificity ?? 0) + (ancestor?.specificity ?? 0),
       typeSpecificity: self.typeSpecificity + (parent?.typeSpecificity ?? 0) + (ancestor?.typeSpecificity ?? 0),
       modifier: ui.styleModifier(style) };
-  });
+  }
   // A class/state/scope term outranks any number of type terms, as in CSS.
   compiled.sort((a, b) => a.specificity - b.specificity ||
     a.typeSpecificity - b.typeSpecificity || a.order - b.order);
   const resolve = (context = EMPTY) => {
-    const self = simpleContext(context, 'Cascade context', [...CONTEXT_FIELDS, 'ancestors']);
+    const self = simpleContext(context, 'Cascade context', CONTEXT_WITH_ANCESTORS_FIELDS);
     const ancestors = ancestorContexts(context);
     const selected = [];
     for (const rule of compiled) {

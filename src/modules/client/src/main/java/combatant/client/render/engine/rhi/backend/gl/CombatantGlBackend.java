@@ -74,6 +74,7 @@ public final class CombatantGlBackend implements CombatantRhi {
     private final Matrix4f projectionScratch = new Matrix4f();
     private final Matrix4f modelViewScratch = new Matrix4f();
     private final IdentityHashMap<com.mojang.blaze3d.pipeline.RenderPipeline, Boolean> dynamicTransformsUse = new IdentityHashMap<>();
+    private final RhiPassBindingCache passBindings = new RhiPassBindingCache();
 
     private Matrix4f meshModelView(RhiDrawCommand command) {
         // This mesh was submitted from LevelRenderer's opaque boundary, outside the
@@ -217,7 +218,8 @@ public final class CombatantGlBackend implements CombatantRhi {
             // and makes external-layout pipelines obey the same contract as BufferUploader.
             RenderSystem.bindDefaultUniforms(pass);
 
-            RhiPassBindingCache bindings = new RhiPassBindingCache();
+            RhiPassBindingCache bindings = passBindings;
+            bindings.invalidate();
             com.mojang.blaze3d.pipeline.RenderPipeline activePipeline = null;
             boolean multiDrawAvailable = !multiDrawRuntimeDisabled && capabilities().multiDrawDirectSeparate();
 
@@ -234,11 +236,18 @@ public final class CombatantGlBackend implements CombatantRhi {
                     }
                 }
 
+                // A multi-draw group shares its scissor. A rejected group leaves the pass bindings untouched.
+                NativeDrawScissor clip = RhiScissorPlan.effective(command.scissor,
+                        command.colorAttachment.getWidth(0), command.colorAttachment.getHeight(0));
+                if (clip != null && clip.empty()) {
+                    cursor = groupEnd;
+                    continue;
+                }
                 boolean bindPipeline = command.pipeline != activePipeline;
                 if (groupEnd - cursor >= 2) {
                     boolean multiDrawOk = false;
                     try {
-                        drawMultiInPass(pass, commands, cursor, groupEnd, bindPipeline, bindings);
+                        drawMultiInPass(pass, commands, cursor, groupEnd, bindPipeline, bindings, clip);
                         multiDrawOk = true;
                     } catch (UnsupportedOperationException | IllegalArgumentException ex) {
                         // DeviceFeatures said this path is available, but the active backend rejected
@@ -252,19 +261,22 @@ public final class CombatantGlBackend implements CombatantRhi {
                     }
                     if (!multiDrawOk) {
                         for (int i = cursor; i < groupEnd; i++) {
-                            drawInPass(pass, (RhiDrawCommand) commands.get(i), i == cursor, bindings);
+                            drawInPass(pass, (RhiDrawCommand) commands.get(i), i == cursor, bindings, clip);
                         }
                     }
                 } else {
-                    drawInPass(pass, command, bindPipeline, bindings);
+                    drawInPass(pass, command, bindPipeline, bindings, clip);
                 }
                 activePipeline = command.pipeline;
                 cursor = groupEnd;
             }
+        } finally {
+            passBindings.invalidate();
         }
     }
 
-    private void drawInPass(RenderPass pass, RhiDrawCommand command, boolean bindPipeline, RhiPassBindingCache bindings) {
+    private void drawInPass(RenderPass pass, RhiDrawCommand command, boolean bindPipeline,
+                            RhiPassBindingCache bindings, NativeDrawScissor clip) {
         // GpuMeshHandle.drawIndexed() validates the range itself; validating here as well doubled the work.
         {
             boolean pushMv = command.transform != null;
@@ -274,24 +286,15 @@ public final class CombatantGlBackend implements CombatantRhi {
                 if (pushMv) RenderSystem.getModelViewStack().pushMatrix();
                 if (command.transform != null) RenderSystem.getModelViewStack().mul(command.transform);
 
-                RhiScissorPlan scissor = new RhiScissorPlan(command.scissor,
-                        command.colorAttachment.getWidth(0), command.colorAttachment.getHeight(0));
-                NativeDrawScissor clip = scissor.effective();
-                if (clip == null) {
-                    BindingCounts emitted = bindDrawState(pass, command, bindPipeline, bindings);
-                    stats.pipelineUse(command.pipeline, command.pipelineSpec, emitted.uniforms(), emitted.samplers(), bindPipeline);
+                int targetHeight = command.colorAttachment.getHeight(0);
+                if (clip != null) RhiScissorPlan.apply(pass, clip, targetHeight);
+                try {
+                    long emitted = bindDrawState(pass, command, bindPipeline, bindings);
+                    stats.pipelineUse(command.pipeline, command.pipelineSpec, (int) (emitted >>> 32), (int) emitted, bindPipeline);
                     command.mesh.drawIndexed(pass, command.label, command.instanceCount);
                     stats.drawCall();
-                } else if (!clip.empty()) {
-                    scissor.apply(pass, clip);
-                    try {
-                        BindingCounts emitted = bindDrawState(pass, command, bindPipeline, bindings);
-                        stats.pipelineUse(command.pipeline, command.pipelineSpec, emitted.uniforms(), emitted.samplers(), bindPipeline);
-                        command.mesh.drawIndexed(pass, command.label, command.instanceCount);
-                        stats.drawCall();
-                    } finally {
-                        scissor.restore(pass);
-                    }
+                } finally {
+                    if (clip != null) RhiScissorPlan.restore(pass, command.colorAttachment.getWidth(0), targetHeight);
                 }
             } finally {
                 RenderState.lineWidth = previousLineWidth;
@@ -301,7 +304,7 @@ public final class CombatantGlBackend implements CombatantRhi {
     }
 
     private void drawMultiInPass(RenderPass pass, List<? extends RhiGraphicsCommand> commands, int start, int end,
-                                 boolean bindPipeline, RhiPassBindingCache bindings) {
+                                 boolean bindPipeline, RhiPassBindingCache bindings, NativeDrawScissor clip) {
         RhiDrawCommand first = (RhiDrawCommand) commands.get(start);
         try (MemoryStack stack = MemoryStack.stackPush()) {
             for (int i = start; i < end; i++) {
@@ -315,13 +318,11 @@ public final class CombatantGlBackend implements CombatantRhi {
                 RenderState.lineWidth = first.lineWidth > 0.0f ? first.lineWidth : previousLineWidth;
                 if (pushMv) RenderSystem.getModelViewStack().pushMatrix();
                 if (first.transform != null) RenderSystem.getModelViewStack().mul(first.transform);
-                RhiScissorPlan scissor = new RhiScissorPlan(first.scissor,
-                        first.colorAttachment.getWidth(0), first.colorAttachment.getHeight(0));
-                NativeDrawScissor clip = scissor.effective();
-                if (clip != null && clip.empty()) return;
-                if (clip != null) scissor.apply(pass, clip);
+                int targetWidth = first.colorAttachment.getWidth(0);
+                int targetHeight = first.colorAttachment.getHeight(0);
+                if (clip != null) RhiScissorPlan.apply(pass, clip, targetHeight);
                 try {
-                BindingCounts emitted = bindDrawState(pass, first, bindPipeline, bindings);
+                long emitted = bindDrawState(pass, first, bindPipeline, bindings);
 
                 int drawCount = end - start;
                 PointerBuffer firstIndexOffsets = stack.mallocPointer(drawCount);
@@ -337,14 +338,14 @@ public final class CombatantGlBackend implements CombatantRhi {
                 }
 
                 pass.multiDrawIndexed(firstIndexOffsets, indexCounts, baseVertices, drawCount);
-                stats.pipelineUse(first.pipeline, first.pipelineSpec, emitted.uniforms(), emitted.samplers(), bindPipeline);
+                stats.pipelineUse(first.pipeline, first.pipelineSpec, (int) (emitted >>> 32), (int) emitted, bindPipeline);
                 for (int i = start + 1; i < end; i++) {
                     RhiDrawCommand command = (RhiDrawCommand) commands.get(i);
                     stats.pipelineUse(command.pipeline, command.pipelineSpec, 0, 0, false);
                 }
                 stats.multiDrawCall(drawCount);
                 } finally {
-                    if (clip != null) scissor.restore(pass);
+                    if (clip != null) RhiScissorPlan.restore(pass, targetWidth, targetHeight);
                 }
             } finally {
                 RenderState.lineWidth = previousLineWidth;
@@ -353,13 +354,13 @@ public final class CombatantGlBackend implements CombatantRhi {
         }
     }
 
-    private BindingCounts bindDrawState(RenderPass pass, RhiDrawCommand command, boolean bindPipeline, RhiPassBindingCache bindings) {
+    private long bindDrawState(RenderPass pass, RhiDrawCommand command, boolean bindPipeline, RhiPassBindingCache bindings) {
         RenderPipelineSpec resolvedSpec = command.pipelineSpec != null
                 ? command.pipelineSpec : pipelines.require(command.pipeline);
-        RhiDrawBindingPlan requirements = RhiDrawBindingPlan.resolve(resolvedSpec.metadata(), command.pipeline,
+        int reqMask = RhiDrawBindingPlan.resolveMask(resolvedSpec.metadata(), command.pipeline,
                 command.hasUniform("UIBatch"), command.hasUniform("DynamicTransforms"), dynamicTransformsUse);
         GpuBufferSlice meshData = null;
-        if (requirements.meshData()) {
+        if ((reqMask & RhiDrawBindingPlan.MESH_DATA) != 0) {
             MeshUniforms.update(
                     MeshRenderer.copyProjection(projectionScratch),
                     meshModelView(command),
@@ -369,7 +370,7 @@ public final class CombatantGlBackend implements CombatantRhi {
             meshData = MeshUniforms.get();
         }
         GpuBufferSlice uiBatch = null;
-        if (requirements.uiBatch()) {
+        if ((reqMask & RhiDrawBindingPlan.UI_BATCH) != 0) {
             ViewportContext viewport = ViewportContext.current();
             UIBatchUniforms.update(
                     viewport != null ? viewport.framebufferWidth() : command.colorAttachment.getWidth(0),
@@ -381,7 +382,7 @@ public final class CombatantGlBackend implements CombatantRhi {
         // draw time. The stack is only CPU-side state: callers must snapshot it into the dynamic
         // UBO and bind that slice explicitly. Without this binding, draws with non-identity model
         // views can read whichever stale transform was bound previously.
-        GpuBufferSlice dynamicTransforms = requirements.dynamicTransforms()
+        GpuBufferSlice dynamicTransforms = (reqMask & RhiDrawBindingPlan.DYNAMIC_TRANSFORMS) != 0
                 ? RenderSystem.getDynamicUniforms().writeTransform(RenderSystem.getModelViewMatrixCopy())
                 : null;
 
@@ -395,14 +396,16 @@ public final class CombatantGlBackend implements CombatantRhi {
         if (meshData != null && bindings.bindUniform(pass, "MeshData", meshData)) uniformBinds++;
         if (uiBatch != null && bindings.bindUniform(pass, "UIBatch", uiBatch)) uniformBinds++;
         if (dynamicTransforms != null && bindings.bindUniform(pass, "DynamicTransforms", dynamicTransforms)) uniformBinds++;
-        for (RhiUniformBinding uniform : command.uniforms) {
+        for (int i = 0, count = command.uniforms.size(); i < count; i++) {
+            RhiUniformBinding uniform = command.uniforms.get(i);
             if (bindings.bindUniform(pass, uniform.name(), uniform.slice())) uniformBinds++;
         }
-        for (RhiSamplerBinding sampler : command.samplers) {
+        for (int i = 0, count = command.samplers.size(); i < count; i++) {
+            RhiSamplerBinding sampler = command.samplers.get(i);
             if (bindings.bindSampler(pass, sampler)) samplerBinds++;
         }
         bindings.bindMesh(pass, command.mesh);
-        return new BindingCounts(uniformBinds, samplerBinds);
+        return ((long) uniformBinds << 32) | (samplerBinds & 0xFFFFFFFFL);
     }
 
     private static boolean multiDrawCandidate(RhiDrawCommand command) {
@@ -413,15 +416,11 @@ public final class CombatantGlBackend implements CombatantRhi {
 
     private static boolean canMultiDrawTogether(RhiDrawCommand first, RhiDrawCommand next) {
         if (!multiDrawCandidate(next)) return false;
-        return RhiDrawBatchPlanner.MultiDrawKey.of(
+        return RhiDrawBatchPlanner.canMultiDrawTogether(
                 first.mesh, first.pipeline, first.lineWidth, first.transform, first.scissor,
-                first.uniforms, first.samplers, first.instanceCount).compatibleWith(
-                RhiDrawBatchPlanner.MultiDrawKey.of(
-                        next.mesh, next.pipeline, next.lineWidth, next.transform, next.scissor,
-                        next.uniforms, next.samplers, next.instanceCount));
-    }
-
-    private record BindingCounts(int uniforms, int samplers) {
+                first.uniforms, first.samplers, first.instanceCount,
+                next.mesh, next.pipeline, next.lineWidth, next.transform, next.scissor,
+                next.uniforms, next.samplers, next.instanceCount);
     }
 
     @Override

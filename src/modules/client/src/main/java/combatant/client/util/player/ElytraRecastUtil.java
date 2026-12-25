@@ -30,6 +30,7 @@ public final class ElytraRecastUtil {
     private ClientLevel pilotLevel;
     private JumpSequence sequence;
     private boolean requireJumpHeld;
+    private boolean allowAscending;
 
     private ElytraRecastUtil() {
     }
@@ -41,6 +42,11 @@ public final class ElytraRecastUtil {
 
     public void request(Object requester, LocalPlayer player, Mode mode,
                         boolean requireJumpHeld, boolean autoWalk, int delayTicks) {
+        request(requester, player, mode, requireJumpHeld, autoWalk, delayTicks, false);
+    }
+
+    public void request(Object requester, LocalPlayer player, Mode mode,
+                        boolean requireJumpHeld, boolean autoWalk, int delayTicks, boolean allowAscending) {
         if (requester == null) return;
         discardStaleSession();
         if (owner != null) {
@@ -48,8 +54,9 @@ public final class ElytraRecastUtil {
             tick(requester, player);
             if (owner != null) return;
         }
-        if (!canAttempt(player, requireJumpHeld)) return;
+        if (!canAttempt(player, requireJumpHeld, allowAscending)) return;
         this.requireJumpHeld = requireJumpHeld;
+        this.allowAscending = allowAscending;
         pilot = player;
         pilotLevel = client.level;
         owner = requester;
@@ -59,7 +66,8 @@ public final class ElytraRecastUtil {
     public void tick(Object requester, LocalPlayer player) {
         discardStaleSession();
         if (!isActive(requester)) return;
-        if (pilot != player || sequence.finished(player.tickCount) || !canAttempt(player, requireJumpHeld)) {
+        if (pilot != player || sequence.finished(player.tickCount)
+                || !canAttempt(player, requireJumpHeld, allowAscending)) {
             reset(requester);
         }
     }
@@ -93,16 +101,19 @@ public final class ElytraRecastUtil {
         pilot = null;
         pilotLevel = null;
         sequence = null;
+        allowAscending = false;
     }
 
-    private boolean canAttempt(LocalPlayer player, boolean requireJumpHeld) {
+    private boolean canAttempt(LocalPlayer player, boolean requireJumpHeld, boolean allowAscending) {
         if (client == null || player == null || client.player != player || client.level == null
                 || client.level != player.level() || client.getConnection() == null || client.options == null
                 || player.input == null || player.input.keyPresses == null
                 || client.getCameraEntity() != player || ClientScreen.current(client) != null
                 || requireJumpHeld && !client.options.keyJump.isDown()) return false;
+        double verticalVelocity = player.getDeltaMovement().y;
         if (!player.isAlive() || player.isRemoved() || player.isSpectator() || player.isSleeping()
-                || player.isFallFlying() || player.onGround() || !isDescending(player.getDeltaMovement().y)
+                || player.isFallFlying() || player.onGround() || !Double.isFinite(verticalVelocity)
+                || (!allowAscending && !isDescending(verticalVelocity))
                 || !allowsFlightAbilities(player.getAbilities()) || player.isPassenger()
                 || player.onClimbable() || player.isAutoSpinAttack() || player.isInWater() || player.isInLava()
                 || player.hasEffect(MobEffects.LEVITATION)

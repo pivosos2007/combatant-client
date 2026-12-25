@@ -344,6 +344,7 @@ public class Combatant implements ClientModInitializer {
         Events.BUS.register(BoatSimulationCache.INSTANCE);
         Events.BUS.register(PlayerSimulationCache.INSTANCE);
         Events.BUS.register(BlinkManager.INSTANCE);
+        BlinkManager.INSTANCE.registerPacketHandlers(Events.BUS);
         Events.BUS.register(FakeLagController.INSTANCE);
         Events.BUS.register(BacktrackController.INSTANCE);
         Events.BUS.register(TimerController.INSTANCE);

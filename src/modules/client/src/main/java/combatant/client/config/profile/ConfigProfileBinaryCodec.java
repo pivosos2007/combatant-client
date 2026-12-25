@@ -72,13 +72,34 @@ public final class ConfigProfileBinaryCodec {
         return fileRaw.toByteArray();
     }
 
+    /**
+     * Reads profile metadata and verifies the stored payload bounds and CRC32 without
+     * decompressing or decoding payload entries. A structurally malformed payload with a
+     * valid checksum is rejected by {@link #read(byte[])} when the profile is loaded.
+     */
     public ConfigProfileMeta readMeta(byte[] bytes) throws IOException {
         try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(bytes))) {
             Header header = readHeader(in);
+            verifyPayloadChecksum(bytes, in, header);
             ConfigProfileMeta meta = header.meta();
-            in.skipNBytes(header.payloadLength() + 4L); // payload + CRC
             String savedBy = readOptionalTrailer(in);
             return savedBy.isEmpty() ? meta : meta.withCombatantVersion(savedBy);
+        }
+    }
+
+    /** The stream wraps the whole file array, so its remaining length gives the exact payload offset. */
+    private static void verifyPayloadChecksum(byte[] bytes, DataInputStream in, Header header) throws IOException {
+        int payloadLength = header.payloadLength();
+        int remaining = in.available();
+        if (payloadLength > remaining) {
+            throw new EOFException("Truncated profile payload");
+        }
+        CRC32 crc = new CRC32();
+        crc.update(bytes, bytes.length - remaining, payloadLength);
+        in.skipNBytes(payloadLength);
+        int expectedCrc = in.readInt();
+        if ((int) crc.getValue() != expectedCrc) {
+            throw new IOException("Config profile checksum mismatch: " + header.meta().name());
         }
     }
 

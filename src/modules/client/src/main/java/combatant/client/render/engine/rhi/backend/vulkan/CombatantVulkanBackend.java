@@ -75,6 +75,7 @@ public final class CombatantVulkanBackend implements CombatantRhi {
     private final Matrix4f projectionScratch = new Matrix4f();
     private final Matrix4f modelViewScratch = new Matrix4f();
     private final IdentityHashMap<com.mojang.blaze3d.pipeline.RenderPipeline, Boolean> dynamicTransformsUse = new IdentityHashMap<>();
+    private final RhiPassBindingCache passBindings = new RhiPassBindingCache();
 
     public CombatantVulkanBackend() {
         VulkanRenderStateBridge.setVulkanBackendActive(true);
@@ -213,7 +214,8 @@ public final class CombatantVulkanBackend implements CombatantRhi {
         stats.renderPass(first.colorAttachments, first.depthAttachment);
         try (RenderPass pass = createPass(encoder, first.label, first.colorAttachments, first.depthAttachment, first.clearDepth)) {
             RenderSystem.bindDefaultUniforms(pass);
-            RhiPassBindingCache bindings = new RhiPassBindingCache();
+            RhiPassBindingCache bindings = passBindings;
+            bindings.invalidate();
             com.mojang.blaze3d.pipeline.RenderPipeline activePipeline = null;
             for (int i = start; i < end; i++) {
                 RhiDrawCommand command = (RhiDrawCommand) commands.get(i);
@@ -231,6 +233,8 @@ public final class CombatantVulkanBackend implements CombatantRhi {
                             unavailable.getMessage());
                 }
             }
+        } finally {
+            passBindings.invalidate();
         }
     }
 
@@ -239,7 +243,6 @@ public final class CombatantVulkanBackend implements CombatantRhi {
                             boolean bindPipeline,
                             RhiPassBindingCache bindings) {
         command.requireLiveTables(advancedShaders);
-        command.mesh.validateForDraw(command.label);
         {
             boolean pushMv = command.transform != null;
             float previousLineWidth = RenderState.lineWidth;
@@ -250,23 +253,23 @@ public final class CombatantVulkanBackend implements CombatantRhi {
 
                 RenderPipelineSpec resolvedSpec = command.pipelineSpec != null
                         ? command.pipelineSpec : pipelines.require(command.pipeline);
-                RhiDrawBindingPlan requirements = RhiDrawBindingPlan.resolve(resolvedSpec.metadata(), command.pipeline,
+                int reqMask = RhiDrawBindingPlan.resolveMask(resolvedSpec.metadata(), command.pipeline,
                         command.hasUniform("UIBatch"), command.hasUniform("DynamicTransforms"), dynamicTransformsUse);
                 GpuBufferSlice meshData = null;
-                if (requirements.meshData()) {
+                if ((reqMask & RhiDrawBindingPlan.MESH_DATA) != 0) {
                     MeshUniforms.update(MeshRenderer.copyProjection(projectionScratch), meshModelView(command),
                             command.colorAttachment.getWidth(0), command.colorAttachment.getHeight(0));
                     meshData = MeshUniforms.get();
                 }
                 GpuBufferSlice uiBatch = null;
-                if (requirements.uiBatch()) {
+                if ((reqMask & RhiDrawBindingPlan.UI_BATCH) != 0) {
                     ViewportContext viewport = ViewportContext.current();
                     UIBatchUniforms.update(
                             viewport != null ? viewport.framebufferWidth() : command.colorAttachment.getWidth(0),
                             viewport != null ? viewport.framebufferHeight() : command.colorAttachment.getHeight(0));
                     uiBatch = UIBatchUniforms.get();
                 }
-                GpuBufferSlice dynamicTransforms = requirements.dynamicTransforms()
+                GpuBufferSlice dynamicTransforms = (reqMask & RhiDrawBindingPlan.DYNAMIC_TRANSFORMS) != 0
                         ? RenderSystem.getDynamicUniforms().writeTransform(RenderSystem.getModelViewMatrixCopy())
                         : null;
 
@@ -277,10 +280,12 @@ public final class CombatantVulkanBackend implements CombatantRhi {
                 if (meshData != null && bindings.bindUniform(pass, "MeshData", meshData)) uniformBinds++;
                 if (uiBatch != null && bindings.bindUniform(pass, "UIBatch", uiBatch)) uniformBinds++;
                 if (dynamicTransforms != null && bindings.bindUniform(pass, "DynamicTransforms", dynamicTransforms)) uniformBinds++;
-                for (RhiUniformBinding uniform : command.uniforms) {
+                for (int i = 0, count = command.uniforms.size(); i < count; i++) {
+                    RhiUniformBinding uniform = command.uniforms.get(i);
                     if (bindings.bindUniform(pass, uniform.name(), uniform.slice())) uniformBinds++;
                 }
-                for (RhiSamplerBinding sampler : command.samplers) {
+                for (int i = 0, count = command.samplers.size(); i < count; i++) {
+                    RhiSamplerBinding sampler = command.samplers.get(i);
                     if (bindings.bindSampler(pass, sampler)) samplerBinds++;
                 }
                 bindings.bindMesh(pass, command.mesh);
@@ -291,19 +296,19 @@ public final class CombatantVulkanBackend implements CombatantRhi {
                         samplerBinds,
                         bindPipeline
                 );
-                RhiScissorPlan scissor = new RhiScissorPlan(command.scissor,
-                        command.colorAttachment.getWidth(0), command.colorAttachment.getHeight(0));
-                NativeDrawScissor clip = scissor.effective();
+                int targetWidth = command.colorAttachment.getWidth(0);
+                int targetHeight = command.colorAttachment.getHeight(0);
+                NativeDrawScissor clip = RhiScissorPlan.effective(command.scissor, targetWidth, targetHeight);
                 if (clip == null) {
                     command.mesh.drawIndexed(pass, command.label, command.instanceCount);
                     stats.drawCall();
                 } else if (!clip.empty()) {
-                    scissor.apply(pass, clip);
+                    RhiScissorPlan.apply(pass, clip, targetHeight);
                     try {
                         command.mesh.drawIndexed(pass, command.label, command.instanceCount);
                         stats.drawCall();
                     } finally {
-                        scissor.restore(pass);
+                        RhiScissorPlan.restore(pass, targetWidth, targetHeight);
                     }
                 }
             } finally {

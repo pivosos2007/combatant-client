@@ -16,6 +16,7 @@ import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.RGBAColorValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.SoundObservedEvent;
+import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -46,8 +47,6 @@ public class SoundESP extends Module implements HudRenderContributions.Contribut
     private static final double PAD_Y = 1.15;
     private static final double LABEL_Y_OFFSET = 4.25;
     private static final double TEXT_SCALE = 0.74;
-    private static final long FADE_IN_MS = 160L;
-    private static final long FADE_OUT_MS = 360L;
     private final Minecraft mc = Minecraft.getInstance();
     @SettingId(SETTING_NAME_MODE) private final ModeValue nameMode = new ModeValue("soundEspNameMode", "Technical", "Technical", "Localized");
     @SettingId(SETTING_MAX_DISTANCE) private final NumberValue<Integer> maxDistance =
@@ -59,23 +58,35 @@ public class SoundESP extends Module implements HudRenderContributions.Contribut
 
     private final List<SoundPing> sounds = new ArrayList<>();
     private final Object soundLock = new Object();
+    private final List<SoundPing> snapshotScratch = new ArrayList<>();
+    private final List<SoundLabel> labelsScratch = new ArrayList<>();
+    private final double[] screenScratch = new double[3];
+    private final RenderColor labelColorScratch = new RenderColor(0xFFFFFFFF);
 
-    private static float computeAlpha(long ageMs, int lifetimeMs) {
-        float in = FADE_IN_MS <= 0L ? 1.0f : clamp01(ageMs / (float) FADE_IN_MS);
-        float out = FADE_OUT_MS <= 0L ? 1.0f : clamp01((lifetimeMs - ageMs) / (float) FADE_OUT_MS);
-        return easeOutCubic(Math.min(in, out));
-    }
+    static final class Alpha {
+        private static final long FADE_IN_MS = 160L;
+        private static final long FADE_OUT_MS = 360L;
 
-    private static float easeOutCubic(float t) {
-        float p = clamp01(t);
-        float inv = 1.0f - p;
-        return 1.0f - inv * inv * inv;
-    }
+        private Alpha() {
+        }
 
-    private static float clamp01(float value) {
-        if (value < 0.0f) return 0.0f;
-        if (value > 1.0f) return 1.0f;
-        return value;
+        static float compute(long ageMs, int lifetimeMs) {
+            float in = FADE_IN_MS <= 0L ? 1.0f : clamp01(ageMs / (float) FADE_IN_MS);
+            float out = FADE_OUT_MS <= 0L ? 1.0f : clamp01((lifetimeMs - ageMs) / (float) FADE_OUT_MS);
+            return easeOutCubic(Math.min(in, out));
+        }
+
+        private static float easeOutCubic(float t) {
+            float p = clamp01(t);
+            float inv = 1.0f - p;
+            return 1.0f - inv * inv * inv;
+        }
+
+        private static float clamp01(float value) {
+            if (value < 0.0f) return 0.0f;
+            if (value > 1.0f) return 1.0f;
+            return value;
+        }
     }
 
     @EventHandler
@@ -92,9 +103,35 @@ public class SoundESP extends Module implements HudRenderContributions.Contribut
     }
 
     @Override
+    public void onEnable() {
+        clearSounds();
+    }
+
+    @Override
     public void onDisable() {
+        clearSounds();
+    }
+
+    @EventHandler
+    private void onWorldChange(WorldChangeEvent event) {
+        // Pings are world positions; never carry them into a new level or server.
+        clearSounds();
+    }
+
+    private void clearSounds() {
         synchronized (soundLock) {
             sounds.clear();
+        }
+        clearRenderScratch();
+    }
+
+    private void clearRenderScratch() {
+        snapshotScratch.clear();
+        // Labels are filled from index zero and released after every draw, including early exits.
+        for (int i = 0; i < labelsScratch.size(); i++) {
+            SoundLabel label = labelsScratch.get(i);
+            if (label.text == null) break;
+            label.text = null;
         }
     }
 
@@ -102,20 +139,36 @@ public class SoundESP extends Module implements HudRenderContributions.Contribut
     public void renderHud(UiDrawContext renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
         if (!isEnabled() || mc.level == null || mc.player == null) return;
 
+        try {
+            renderSounds(renderer, textRenderer);
+        } finally {
+            clearRenderScratch();
+        }
+    }
+
+    private void renderSounds(UiDrawContext renderer, TextRenderer textRenderer) {
         long now = System.currentTimeMillis();
         int lifetime = Math.max(1, lifetimeMs.get());
-        List<SoundPing> snapshot = new ArrayList<>();
-        Vec3 camPos = mc.gameRenderer.mainCamera().position();
+        List<SoundPing> snapshot = snapshotScratch;
         double maxDistSq = (double) maxDistance.get() * maxDistance.get();
 
         synchronized (soundLock) {
-            for (int i = sounds.size() - 1; i >= 0; i--) {
+            if (sounds.isEmpty()) return;
+            Vec3 camPos = mc.gameRenderer.mainCamera().position();
+            int size = sounds.size();
+            int write = 0;
+            for (int i = 0; i < size; i++) {
                 SoundPing ping = sounds.get(i);
                 long age = now - ping.timestampMs();
-                if (age > lifetime) {
-                    sounds.remove(i);
-                    continue;
-                }
+                if (age > lifetime) continue;
+                if (write != i) sounds.set(write, ping);
+                write++;
+            }
+            while (sounds.size() > write) {
+                sounds.remove(sounds.size() - 1);
+            }
+            for (int i = sounds.size() - 1; i >= 0; i--) {
+                SoundPing ping = sounds.get(i);
                 if (camPos.distanceToSqr(ping.pos()) > maxDistSq) {
                     continue;
                 }
@@ -130,44 +183,50 @@ public class SoundESP extends Module implements HudRenderContributions.Contribut
             measureStarted = true;
         }
 
-        List<SoundLabel> labels = new ArrayList<>(snapshot.size());
+        List<SoundLabel> labels = labelsScratch;
+        int labelCount = 0;
+        double textHeight = Math.max(0.0, textRenderer.getHeight(false));
         for (SoundPing ping : snapshot) {
-            Vec3 screen = worldToScreen(ping.pos(), tickDelta);
-            if (screen == null) continue;
+            if (!ScreenProjection.project(ping.pos().x, ping.pos().y, ping.pos().z, screenScratch)) continue;
 
-            String text = RuntimeTextLayout.singleLine(resolveName(ping.getId()));
+            String text = RuntimeTextLayout.singleLine(resolveName(ping));
             if (text.isBlank()) continue;
 
             long age = now - ping.timestampMs();
-            float alpha = computeAlpha(age, lifetime);
+            float alpha = Alpha.compute(age, lifetime);
             if (alpha <= 0.001f) continue;
 
             double textWidth = Math.max(0.0, textRenderer.getWidth(text, false));
-            double textHeight = Math.max(0.0, textRenderer.getHeight(false));
             double width = textWidth + PAD_X * 2.0;
             double height = textHeight + PAD_Y * 2.0;
-            double x = Math.floor(screen.x - width * 0.5 + 0.5);
-            double y = Math.floor(screen.y - height - LABEL_Y_OFFSET + 0.5);
+            double x = Math.floor(screenScratch[0] - width * 0.5 + 0.5);
+            double y = Math.floor(screenScratch[1] - height - LABEL_Y_OFFSET + 0.5);
             double textX = x + PAD_X;
             double textY = y + (height - textHeight) * 0.5;
-            labels.add(new SoundLabel(text, x, y, width, height, textX, textY, alpha));
+            if (labelCount < labels.size()) {
+                labels.get(labelCount).set(text, x, y, width, height, textX, textY, alpha);
+            } else {
+                labels.add(new SoundLabel(text, x, y, width, height, textX, textY, alpha));
+            }
+            labelCount++;
         }
 
         if (measureStarted) {
             textRenderer.end();
         }
-        if (labels.isEmpty()) return;
+        if (labelCount == 0) return;
 
         int baseTextColor = color.getArgb();
-        for (SoundLabel label : labels) {
+        for (int i = 0; i < labelCount; i++) {
+            SoundLabel label = labels.get(i);
             MatteHudStyle.drawEspMattePlate(
                     renderer,
-                    label.x(),
-                    label.y(),
-                    label.width(),
-                    label.height(),
+                    label.x,
+                    label.y,
+                    label.width,
+                    label.height,
                     3.6f,
-                    label.alpha()
+                    label.alpha
             );
         }
 
@@ -176,35 +235,97 @@ public class SoundESP extends Module implements HudRenderContributions.Contribut
             textRenderer.begin(TEXT_SCALE);
             renderStarted = true;
         }
-        for (SoundLabel label : labels) {
-            textRenderer.render(label.text(), label.textX(), label.textY(), new RenderColor(MatteHudStyle.scaleAlpha(baseTextColor, label.alpha())), false);
+        RenderColor labelColor = labelColorScratch;
+        for (int i = 0; i < labelCount; i++) {
+            SoundLabel label = labels.get(i);
+            int argb = MatteHudStyle.scaleAlpha(baseTextColor, label.alpha);
+            labelColor.r = (argb >>> 16) & 0xFF;
+            labelColor.g = (argb >>> 8) & 0xFF;
+            labelColor.b = argb & 0xFF;
+            labelColor.a = (argb >>> 24) & 0xFF;
+            textRenderer.render(label.text, label.textX, label.textY, labelColor, false);
         }
         if (renderStarted) {
             textRenderer.end();
         }
     }
 
-    private String resolveName(Identifier id) {
+    private String resolveName(SoundPing ping) {
+        Identifier id = ping.id();
         if (id == null) return "";
         if ("Localized".equals(nameMode.get())) {
-            String key = "subtitles." + id.getPath();
+            String key = ping.localizedKey();
             String translated = I18n.get(key);
             if (!translated.equals(key)) return translated;
         }
-        return id.toString();
+        return ping.technicalName();
     }
 
-    private Vec3 worldToScreen(Vec3 worldPos, float tickDelta) {
-        return ScreenProjection.worldToScreen(worldPos, tickDelta);
-    }
+    private static final class SoundPing {
+        private final Identifier id;
+        private final Vec3 pos;
+        private final long timestampMs;
+        private String localizedKey;
+        private String technicalName;
 
-    private record SoundPing(Identifier id, Vec3 pos, long timestampMs) {
-        public Identifier getId() {
+        private SoundPing(Identifier id, Vec3 pos, long timestampMs) {
+            this.id = id;
+            this.pos = pos;
+            this.timestampMs = timestampMs;
+        }
+
+        Identifier id() {
             return id;
+        }
+
+        Vec3 pos() {
+            return pos;
+        }
+
+        long timestampMs() {
+            return timestampMs;
+        }
+
+        String localizedKey() {
+            if (localizedKey == null) {
+                localizedKey = "subtitles." + id.getPath();
+            }
+            return localizedKey;
+        }
+
+        String technicalName() {
+            if (technicalName == null) {
+                technicalName = id.toString();
+            }
+            return technicalName;
         }
     }
 
-    private record SoundLabel(String text, double x, double y, double width, double height,
-                              double textX, double textY, float alpha) {
+    private static final class SoundLabel {
+        private String text;
+        private double x;
+        private double y;
+        private double width;
+        private double height;
+        private double textX;
+        private double textY;
+        private float alpha;
+
+        private SoundLabel(String text, double x, double y, double width, double height,
+                           double textX, double textY, float alpha) {
+            set(text, x, y, width, height, textX, textY, alpha);
+        }
+
+        private void set(String text, double x, double y, double width, double height,
+                         double textX, double textY, float alpha) {
+            this.text = text;
+            this.x = x;
+            this.y = y;
+            this.width = width;
+            this.height = height;
+            this.textX = textX;
+            this.textY = textY;
+            this.alpha = alpha;
+        }
     }
 }

@@ -181,6 +181,45 @@ final class RhiBackendSupportTest {
         assertFalse(RhiDrawBindingPlan.resolve(metadata, null, true, false, null).uiBatch());
         assertTrue(RhiDrawBindingPlan.resolve(null, null, false, false, null).equals(
                 new RhiDrawBindingPlan(false, false, false)));
+
+        int mask = RhiDrawBindingPlan.resolveMask(metadata, null, false, false, null);
+        assertEquals(RhiDrawBindingPlan.MESH_DATA | RhiDrawBindingPlan.UI_BATCH, mask);
+        assertEquals(RhiDrawBindingPlan.MESH_DATA,
+                RhiDrawBindingPlan.resolveMask(metadata, null, true, false, null));
+        assertEquals(0, RhiDrawBindingPlan.resolveMask(null, null, false, false, null));
+
+        var transformA = new org.joml.Matrix4f().identity();
+        var transformB = new org.joml.Matrix4f().translation(1f, 0f, 0f);
+        var scissor = new NativeDrawScissor(0, 0, 10, 10);
+        var uniform = new RhiUniformBinding("U", new GpuBufferSlice(buffer(64), 0, 16));
+        var uniformSame = new RhiUniformBinding("U", new GpuBufferSlice(uniform.slice().buffer(), 0, 16));
+        var sampler = new RhiSamplerBinding("T", colorView, sampler());
+        assertTrue(RhiDrawBatchPlanner.canMultiDrawTogether(
+                drawableMesh, null, 1f, transformA, scissor, List.of(uniform), List.of(sampler), 1,
+                drawableMesh, null, 1f, new org.joml.Matrix4f(transformA), scissor, List.of(uniformSame), List.of(sampler), 1));
+        assertFalse(RhiDrawBatchPlanner.canMultiDrawTogether(
+                drawableMesh, null, 1f, transformA, scissor, List.of(uniform), List.of(sampler), 1,
+                drawableMesh, null, 1f, transformB, scissor, List.of(uniformSame), List.of(sampler), 1));
+        assertFalse(RhiDrawBatchPlanner.canMultiDrawTogether(
+                drawableMesh, null, 1f, null, scissor, List.of(uniform), List.of(), 1,
+                drawableMesh, null, 1f, null, scissor, List.of(), List.of(), 1));
+        assertFalse(RhiDrawBatchPlanner.canMultiDrawTogether(
+                drawableMesh, null, 1f, null, null, List.of(), List.of(), 2,
+                drawableMesh, null, 1f, null, null, List.of(), List.of(), 2));
+        assertFalse(RhiDrawBatchPlanner.canMultiDrawTogether(
+                emptyMesh, null, 1f, null, null, List.of(), List.of(), 1,
+                drawableMesh, null, 1f, null, null, List.of(), List.of(), 1));
+
+        var staticCalls = new ArrayList<String>();
+        RenderPass staticPass = pass(staticCalls);
+        GlobalScissorState.resetForNewFrame();
+        NativeDrawScissor clipped = RhiScissorPlan.effective(new NativeDrawScissor(10, 20, 300, 100), 200, 100);
+        assertEquals(new NativeDrawScissor(10, 20, 190, 80), clipped);
+        RhiScissorPlan.apply(staticPass, clipped, 100);
+        assertEquals("enableScissor:10,0,190,80", staticCalls.getLast());
+        RhiScissorPlan.restore(staticPass, 200, 100);
+        assertEquals("disableScissor", staticCalls.getLast());
+        assertNull(RhiScissorPlan.effective(null, 200, 100));
     }
 
     private static GpuTextureView view(int width, int height, GpuFormat format) {

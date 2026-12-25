@@ -12,6 +12,8 @@ import { SpectrumToast } from '../../api/kits/adobe/spectrum2/toast.js';
 import { SpectrumAvatar } from '../../api/kits/adobe/spectrum2/avatar.js';
 
 const F=SpectrumFoundation;
+const TABS=[['friends','Friends'],['enemies','Enemies'],['staff','Staff']];
+const TAB_IDS=['friends','enemies','staff'];
 const n=(v,d=0)=>Number.isFinite(+v)?+v:d;
 const list=v=>Array.isArray(v)?v:[];
 const action=id=>`relations:${id}`;
@@ -22,6 +24,7 @@ const label=(key,s,x,y,w,h,color,size=17,strong=false,align='left')=>
 const rule=(key,x,y,w,p)=>rect(key,x,y,w,1,p.border);
 const clip=(key,x,y,w,h,children)=>ui.stack({key,style:ui.absolute(x,y,Math.max(1,w),Math.max(1,h),{overflow:'hidden'}),children});
 const group=(key,x,y,w,h,children)=>ui.stack({key,style:ui.absolute(x,y,w,h),children});
+const icon=(key,asset,x,y,w,h,tint)=>ui.svg({key,asset,tint,interactive:false,class:ui.abs(x,y,w,h)});
 function button(key,icon,x,y,width,p,handler=key,selected=false){
   return abs(SpectrumActionButton.render({key,icon,width,size:'S',quiet:true,selected,colors:p,onClick:action(handler)}),
     x,y,width,32);
@@ -67,34 +70,37 @@ function compoundField(key,placeholder,data,x,y,width,p,focus,icon,onAction){
 }
 function tabs(data,p,x,y,width){
   const h=38,inner=4,segment=(width-inner*2)/3;
-  const selected=Math.max(0,['friends','enemies','staff'].indexOf(data.tab));
-  const labels=[['friends','Friends'],['enemies','Enemies'],['staff','Staff']];
+  const selected=Math.max(0,TAB_IDS.indexOf(data.tab));
   const elements=[rect('relations:tabs:track',0,0,width,h,p.field,p.border,12),
-    rect('relations:tabs:indicator',inner+selected*segment,inner,segment-3,h-8,p.selected,p.accent,9)];
-  labels.forEach(([id,title],i)=>{
-    elements.push(ui.button({key:`relations:tabs:item:${id}`,
+    rect('relations:tabs:indicator',inner+selected*segment,inner,segment-3,h-8,p.selected,p.accent,9),
+    rect('relations:tabs:indicator:glow',inner+selected*segment+3,inner+1,Math.max(1,segment-9),2,p.accent,null,1)];
+  for(let i=0;i<TABS.length;i++){
+    const id=TABS[i][0],title=TABS[i][1],active=id===data.tab;
+    elements.push(ui.button({key:'relations:tabs:item:'+id,
       class:ui.abs(inner+i*segment,inner,segment-2,h-8,'cursor-pointer'),
-      onClick:action(`tab:${id}`),stateValues:{selected:id===data.tab},
+      onClick:action('tab:'+id),stateValues:{selected:active},
       stateMotions:{hover:{durationMs:115,easing:'out-cubic'},press:{durationMs:75,easing:'out-cubic'}},
       children:[
-        ui.shape({key:`relations:tabs:hover:${id}`,shape:'box',interactive:false,
+        ui.shape({key:'relations:tabs:hover:'+id,shape:'box',interactive:false,
           style:ui.absolute(0,0,segment-2,h-8),corners:ui.corner.all(ui.corner.rounded(9)),
           fill:'#00000000',stateSource:'parent',fillReactive:{base:p.accent,alphaBase:0,
             alphaTerms:{hover:.10,press:.14}}}),
-        label(`relations:tabs:text:${id}`,title,2,0,segment-6,h-8,
-          id===data.tab?p.text:p.muted,17,id===data.tab,'center')
+        label('relations:tabs:text:'+id,title,2,0,Math.max(1,segment-6),h-8,
+          active?p.text:p.muted,17,active,'center')
       ]}));
-  });
+  }
   return group('relations:tabs',x,y,width,h,elements);
 }
 function roster(data,p,x,y,w,h){
   const entries=list(data.entries),rowH=54;
-  const caption=data.onlineView?`${entries.length} online · click to assign`:
-    `${entries.length} ${entries.length===1?'player':'players'} · sorted A–Z`;
+  const query=String(data.fields?.search?.value||'');
+  const caption=data.onlineView?(entries.length+' online · click to assign'):
+    (entries.length+' '+(entries.length===1?'player':'players')+' · sorted A–Z');
   const nodes=[label('roster:caption',caption,15,3,Math.max(85,w-(data.selected?183:26)),32,p.muted,16),
     rule('roster:line',0,37,w,p)];
   if(data.selected&&data.tab!=='staff'&&w>=350){
-    nodes.push(label('roster:selected',data.selected,w-178,4,90,30,p.text,16,true));
+    nodes.push(rect('roster:selected:bg',w-183,4,171,29,p.field,p.border,7));
+    nodes.push(label('roster:selected',data.selected,w-174,4,84,29,p.text,16,true));
     if(data.onlineView){
       nodes.push(button('roster:selected:assign',data.selectedAssigned?'user-minus':'user-plus',w-52,2,36,p,'assign-online'));
     }else{
@@ -103,31 +109,45 @@ function roster(data,p,x,y,w,h){
     }
   }
   if(!entries.length){
-    nodes.push(label('roster:empty',data.onlineView?'No matching players online':'No matching players',
-      16,Math.max(55,h*.36),w-32,30,p.muted,18,false,'center'));
+    const areaH=Math.max(1,h-39);
+    const centerY=39+Math.max(32,areaH*0.46);
+    const emptyTitle=data.onlineView
+      ?(query.length?'No matching players online':'No players online')
+      :(query.length?'No matching players':'No saved players');
+    const emptyHint=data.onlineView
+      ?'Join a server or switch views to assign saved players.'
+      :(query.length?'Try another name or clear the search.':'Add a player nickname to save a relation.');
+    nodes.push(rect('roster:empty:panel',8,Math.max(46,centerY-52),Math.max(1,w-22),
+      Math.max(108,Math.min(190,areaH-10)),p.surface,p.border,10));
+    nodes.push(icon('roster:empty:icon',data.onlineView?'users-round':'user',w/2-19,
+      Math.max(56,centerY-36),38,38,p.muted));
+    nodes.push(label('roster:empty',emptyTitle,16,Math.max(104,centerY+8),Math.max(1,w-32),26,p.text,17,true,'center'));
+    nodes.push(label('roster:empty:hint',emptyHint,24,Math.max(132,centerY+34),Math.max(1,w-48),38,p.muted,14,false,'center'));
   } else {
-    const children=entries.map((entry,i)=>{
-      const selected=!!entry.selected,name=String(entry.name||''),meta=data.onlineView?
-        `${entry.relation||'Unassigned'} · ${entry.latency??0} ms`:'';
+    const children=[];
+    for(let i=0;i<entries.length;i++){
+      const entry=entries[i],selected=!!entry.selected,name=String(entry.name||'');
+      const meta=data.onlineView?((entry.relation||'Unassigned')+' · '+(entry.latency??0)+' ms'):'';
       const row=[
-        rect(`roster:row:${i}:bg`,0,0,w-6,rowH-1,selected?p.selected:'#00000000'),
-        ui.shape({key:`roster:row:${i}:hover`,shape:'rect',interactive:false,
-          style:ui.absolute(0,0,w-6,rowH-1),fill:'#00000000',stateSource:'parent',
+        rect('roster:row:'+i+':bg',0,0,w-6,rowH-1,selected?p.selected:'#00000000',null,7),
+        ui.shape({key:'roster:row:'+i+':hover',shape:'box',interactive:false,
+          style:ui.absolute(0,0,w-6,rowH-1),corners:ui.corner.all(ui.corner.rounded(7)),
+          fill:'#00000000',stateSource:'parent',
           fillReactive:{base:p.accent,alphaBase:0,alphaTerms:{hover:.07,press:.12}}}),
-        ...(selected?[rect(`roster:row:${i}:accent`,0,0,3,rowH-1,p.accent)]:[]),
-        abs(SpectrumAvatar.render({key:`roster:row:${i}:avatar`,name,size:34,tone:i,colors:p}),12,10,34,34),
-        ui.text({key:`roster:row:${i}:name`,text:name,color:p.text,interactive:false,
+        ...(selected?[rect('roster:row:'+i+':accent',4,9,3,rowH-19,p.accent,null,2)]:[]),
+        abs(SpectrumAvatar.render({key:'roster:row:'+i+':avatar',name,size:34,tone:i,colors:p}),12,10,34,34),
+        ui.text({key:'roster:row:'+i+':name',text:name,color:p.text,interactive:false,
           stateSource:'parent',runtimeMarquee:true,marqueeSpeed:32,verticalAlign:'center',
           class:ui.abs(56,3,Math.max(36,w-80),data.onlineView?26:rowH-7,
             'font-SourceSans3-semibold font-size-19 clip')}),
-        ...(meta?[label(`roster:row:${i}:meta`,meta,56,30,w-80,20,p.muted,14)]:[]),
-        rect(`roster:row:${i}:line`,15,rowH-1,w-34,1,p.border)
+        ...(meta?[label('roster:row:'+i+':meta',meta,56,30,w-80,20,p.muted,14)]:[]),
+        rect('roster:row:'+i+':line',15,rowH-1,w-34,1,p.border)
       ];
-      return ui.button({key:`roster:row:${i}`,class:ui.abs(0,i*rowH,w-6,rowH,'cursor-pointer'),
-        onClick:action(`select:${i}`),stateValues:{selected},
+      children.push(ui.button({key:'roster:row:'+i,class:ui.abs(0,i*rowH,w-6,rowH,'cursor-pointer'),
+        onClick:action('select:'+i),stateValues:{selected},
         stateMotions:{hover:{durationMs:130,easing:'out-cubic'},press:{durationMs:85,easing:'out-cubic'}},
-        children:row});
-    });
+        children:row}));
+    }
     nodes.push(scroll('roster:scroll',0,39,w,Math.max(28,h-39),ui.stack({key:'roster:rows',
       style:ui.style({width:w-6,height:Math.max(h-38,entries.length*rowH+1)}),children}),p));
   }
@@ -164,8 +184,10 @@ function inspector(data,p,x,y,w,h){
     }
     cy+=46;
   } else if(!staff){
-    content.push(label('detail:empty','Select a player',14,8,w-28,34,p.muted,17));
-    cy+=49;
+    content.push(icon('detail:empty:icon','user',w/2-19,12,38,38,p.muted));
+    content.push(label('detail:empty','Select a player',14,58,Math.max(1,w-28),26,p.text,17,true,'center'));
+    content.push(label('detail:empty:hint','Choose a player from the list to inspect relations and assignments.',20,86,Math.max(40,w-40),42,p.muted,14,false,'center'));
+    cy+=138;
   }
   if(staff){
     content.push(rule('staff:rule',12,cy,w-24,p));cy+=10;
@@ -176,11 +198,14 @@ function inspector(data,p,x,y,w,h){
     cy+=45;
     for(const row of list(data.rules)){
       const id=String(row.id),values=list(row.values);
-      content.push(label(`rule:${id}:heading`,row.title,14,cy,w-28,29,p.text,18,true));cy+=30;
-      content.push(compoundField(`rule:${id}`,`Add ${row.title.toLowerCase()}`,
-        data.fields?.[id],14,cy,w-28,p,data.focused===id,'plus',`rule-add:${id}`));cy+=48;
-      if(values.length===0){content.push(label(`rule:${id}:empty`,'No rules',17,cy,w-40,25,p.muted,15));cy+=29;}
-      else for(let i=0;i<values.length;i++){
+      content.push(label('rule:'+id+':heading',row.title,14,cy,w-28,29,p.text,18,true));cy+=30;
+      content.push(compoundField('rule:'+id,'Add '+row.title.toLowerCase(),
+        data.fields?.[id],14,cy,w-28,p,data.focused===id,'plus','rule-add:'+id));cy+=48;
+      if(values.length===0){
+        content.push(rect('rule:'+id+':empty:bg',14,cy,w-28,32,p.field,p.border,7));
+        content.push(label('rule:'+id+':empty','No rules yet — add one above',18,cy+2,w-36,28,p.muted,15));
+        cy+=40;
+      } else for(let i=0;i<values.length;i++){
         content.push(ruleChip(id,i,String(values[i]),14,cy,w-28,p));cy+=39;
       }
       cy+=12;
@@ -229,7 +254,7 @@ export function buildTemplate(ctx){
   if(d.status){
     const toastWidth=Math.min(362,Math.max(180,w-32));
     nodes.push(abs(SpectrumToast.render({key:'relations:toast',message:d.status,
-      variant:'info',width:toastWidth,colors:p,onClose:action('dismiss-status')}),
+      variant:'informative',width:toastWidth,colors:p,onClose:action('dismiss-status')}),
       w-toastWidth-14,h-79,toastWidth,64));
   }
   return ui.stack({key:'relations:workspace',style:ui.absolute(0,0,w,h,{overflow:'hidden'}),children:nodes});

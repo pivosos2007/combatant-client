@@ -49,7 +49,7 @@ Basic controls:
 - Click the profile name to rename it.
 - The diff button opens a comparison between the selected profile and your current setup.
 - The download/apply button loads that profile into the current setup.
-- The trash button deletes the profile.
+- The trash button deletes the profile and its backup. Click it twice in a row to confirm; the first click highlights the button in red and expires after about three seconds. Selecting another profile or switching tabs cancels the pending delete.
 
 `Save` on the main Configs screen creates a new profile. To overwrite an existing selected profile, open its diff panel and use the save action there.
 
@@ -71,7 +71,7 @@ Manual folder placement also works:
 - HUD profiles go into `config/combatant/profiles/hud/`.
 - Theme profiles go into `config/combatant/profiles/themes/`.
 
-Then open the Configs screen, select the matching tab, and apply the profile. If the file does not appear immediately, close and reopen the screen.
+Then open the Configs screen, select the matching tab, and apply the profile. Files placed under the profiles folder are picked up automatically within a couple of seconds, including while the Configs screen is already open.
 
 ## Multiplayer profiles
 

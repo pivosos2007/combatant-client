@@ -87,11 +87,37 @@ public class ElytraFly extends Module {
     private static final int POSE_DATA_ID = 6;
     private static final int FALL_FLYING_FLAG_BIT = 1 << 7;
     private static final double GRIM_OPEN_AIR_CLEARANCE = 8.0;
-    private static final double GRIM_NEAR_GROUND_CLEARANCE = 2.5;
-    // Build horizontal speed before pulling up, then spend it through the climb.
-    private static final float GRIM_GLIDE_PITCH = 40.0f;
-    private static final double GRIM_PULL_UP_SPEED = 2.1;
-    private static final double GRIM_DIVE_SPEED = 0.30;
+    private static final double GRIM_START_ALTITUDE_MARGIN = 1.0;
+    private static final double GRIM_PITCH_DEADBAND = 0.05;
+    private static final float GRIM_SPEED_PITCH_GAIN = 120.0f;
+    private static final float GRIM_CLIMB_PITCH_FACTOR = 0.625f;
+    private static final float GRIM_CRUISE_CLIMB_FACTOR = 0.5f;
+    private static final float GRIM_CRUISE_DIVE_PITCH = 5.0f;
+    private static final double GRIM_CRUISE_LOW_ALTITUDE = -0.5;
+    private static final double GRIM_CRUISE_HIGH_ALTITUDE = 1.5;
+    // Vanilla level glide settles near 30.2 b/s, so a target at or below that cannot accelerate.
+    private static final double GRIM_MIN_CRUISE_TARGET_BPS = 40.0;
+    private static final float GRIM_SPEED_TRIM_STEP = 4.0f;
+    private static final float GRIM_SPEED_PROPORTIONAL_GAIN = 60.0f;
+    private static final float GRIM_SPEED_INTEGRAL_GAIN = 3.0f;
+    private static final double GRIM_ROCKET_KICK_SPEED = 1.60;
+    private static final double GRIM_ROCKET_KICK_MARGIN = 0.05;
+    // 18 blocks keeps the recovery cycle short and comfortable while still reaching the 40 b/s target.
+    private static final double GRIM_CRUISE_RECOVER_DROP = 18.0;
+    private static final double GRIM_CRUISE_RECOVER_LOW_CLEARANCE_DROP = 4.0;
+    private static final double GRIM_CRUISE_CLEARANCE_SCAN = 24.0;
+    private static final double GRIM_CRUISE_RECOVER_TOP = 0.0;
+    private static final float GRIM_RECOVERY_CLIMB_FACTOR = 0.375f;
+    private static final float GRIM_TERRAIN_DIVE_PITCH = 8.0f;
+    private static final float GRIM_PITCH_COMMAND_STEP = 6.0f;
+    private static final float GRIM_MANUAL_PITCH_COMMAND_STEP = 10.0f;
+    private static final float SETTLE_YAW_TOLERANCE = 6.0f;
+    private static final float SETTLE_PITCH_TOLERANCE = 6.0f;
+    private static final float CONTROL_HOLD_VELOCITY_GAIN = 18.0f;
+    private static final float CONTROL_HOLD_ALTITUDE_GAIN = 3.0f;
+    private static final float CONTROL_TERRAIN_FLARE_PITCH = 10.0f;
+    private static final double CONTROL_TERRAIN_FLARE_CLEARANCE = 4.0;
+    private static final int FIREWORK_PREP_TIMEOUT_TICKS = 10;
     private static final double VULCAN_HORIZONTAL_CAP = 4.13;
     private static final double VULCAN_ASCENT_CAP = 1.435;
     private static final double VULCAN_BURST_ACCELERATION = 0.16;
@@ -196,6 +222,7 @@ public class ElytraFly extends Module {
     private int fireworkSkipTicks;
     private Mode queuedFireworkMode;
     private boolean pendingFireworkSlotPrep;
+    private int pendingFireworkSlotPrepTicks;
     private int preFireworkClientSlot = -1;
     private int preparedFireworkSlot = -1;
     private int lastPacketStartTick = Integer.MIN_VALUE;
@@ -254,35 +281,34 @@ public class ElytraFly extends Module {
         LocalPlayer player = mc != null ? mc.player : null;
         if (player == null || mc.level == null || mc.getConnection() == null
                 || !player.isFallFlying() || shouldNotOperate(player) || shouldStopOperating(player)) {
-            pendingFireworkSlotPrep = false;
-            restorePreFireworkSlot();
+            cancelPendingFireworkSlotPrep();
             return;
         }
 
         if (!pendingFireworkSlotPrep) return;
         Mode currentMode = mode.get();
-        if (currentMode != Mode.GRIM && currentMode != Mode.CONTROL && currentMode != Mode.FIREWORK) {
-            pendingFireworkSlotPrep = false;
-            restorePreFireworkSlot();
+        boolean modeSupported = currentMode == Mode.GRIM || currentMode == Mode.CONTROL || currentMode == Mode.FIREWORK;
+        if (currentMode == Mode.GRIM && !controlAutoFirework.get()) {
+            cancelPendingFireworkSlotPrep();
             return;
         }
-        if (!shouldUseFirework(player)) {
-            pendingFireworkSlotPrep = false;
+        boolean usable = modeSupported && shouldUseFirework(player);
+        boolean gateBlocked = currentMode == Mode.GRIM
+                && (!RotationManager.INSTANCE.ownsActiveRotation(this)
+                || !PacketWindow.INSTANCE.slotChangeAllowed());
+        FireworkPrepAction action = fireworkPrepAction(
+                ++pendingFireworkSlotPrepTicks, modeSupported, usable, gateBlocked);
+        if (action == FireworkPrepAction.CANCEL) {
+            cancelPendingFireworkSlotPrep();
             return;
         }
-
-        if (currentMode == Mode.GRIM && (!controlAutoFirework.get() || !mc.options.keyJump.isDown()
-                || mc.options.keyShift.isDown() || !RotationManager.INSTANCE.ownsActiveRotation(this)
-                || !PacketWindow.INSTANCE.slotChangeAllowed())) {
-            pendingFireworkSlotPrep = false;
-            return;
-        }
+        if (action == FireworkPrepAction.WAIT) return;
 
         int targetSlot = player.getOffhandItem().is(Items.FIREWORK_ROCKET)
                 ? InventorySwap.INSTANCE.clientSelectedSlot()
                 : findHotbarFireworkSlot(player);
         if (targetSlot < 0) {
-            pendingFireworkSlotPrep = false;
+            cancelPendingFireworkSlotPrep();
             return;
         }
 
@@ -293,6 +319,7 @@ public class ElytraFly extends Module {
                 preparedFireworkSlot = targetSlot;
             }
             pendingFireworkSlotPrep = false;
+            pendingFireworkSlotPrepTicks = 0;
         }
     }
 
@@ -332,6 +359,7 @@ public class ElytraFly extends Module {
 
         queuedFireworkMode = null;
         pendingFireworkSlotPrep = false;
+        pendingFireworkSlotPrepTicks = 0;
         restorePreFireworkSlot();
         controlActive = false;
         controlHolding = false;
@@ -349,7 +377,7 @@ public class ElytraFly extends Module {
                     && (instantStart.get() || jumpPressed);
             if (autoStart || manualFlightStart || (instantStart.get() && jumpPressed)) {
                 boolean requireJump = !autoStart && !instantStart.get();
-                ElytraRecastUtil.INSTANCE.request(this, player, recastModeFor(currentMode), requireJump, false, 0);
+                ElytraRecastUtil.INSTANCE.request(this, player, recastModeFor(currentMode), requireJump, false, 0, autoStart);
             } else {
                 ElytraRecastUtil.INSTANCE.reset(this);
             }
@@ -388,12 +416,14 @@ public class ElytraFly extends Module {
         if (!isEnabled() || player == null || mc.level == null) {
             controlActive = false;
             controlHolding = false;
+            cancelPendingFireworkSlotPrep();
             RotationManager.INSTANCE.clear(this);
             return;
         }
         if (!player.isFallFlying() || shouldNotOperate(player) || shouldStopOperating(player)) {
             controlActive = false;
             controlHolding = false;
+            cancelPendingFireworkSlotPrep();
             RotationManager.INSTANCE.release(this);
             return;
         }
@@ -662,40 +692,25 @@ public class ElytraFly extends Module {
             }
             double altitudeError = controlHoldY - player.getY();
             belowHoldAltitude = altitudeError > 1.0;
-            desiredPitch = Math.clamp((float) (velocity.y * 25.0 - altitudeError * 4.0), -maxUp, down);
+            desiredPitch = computeControlHoldPitch(velocity.y, altitudeError, maxUp, down);
+            boolean groundNear = hasGroundBelow(player, GRIM_OPEN_AIR_CLEARANCE);
+            boolean veryClose = groundNear && hasGroundBelow(player, CONTROL_TERRAIN_FLARE_CLEARANCE);
+            desiredPitch = applyControlTerrainPitchGuard(
+                    desiredPitch, groundNear, veryClose, velocity.y, maxUp);
         } else {
             controlHolding = false;
-            desiredPitch = Math.clamp((float) ((targetSpeed - speed) / targetSpeed * 60.0), -maxUp, down);
+            desiredPitch = computeControlSpeedPitch(speed, targetSpeed, maxUp, down);
         }
 
-        ThreadLocalRandom random = ThreadLocalRandom.current();
-        float step = controlTurnSpeed.get() * (0.85f + 0.3f * random.nextFloat());
-        float yawDiff = RotationUtil.angleDifference(controlHeading, base.yaw());
-        float pitchDiff = desiredPitch - base.pitch();
-        float yawStep = Math.clamp(yawDiff, -step, step);
-        float pitchStep = Math.clamp(pitchDiff, -step, step);
-        float yawRemaining = yawDiff - yawStep;
-        float pitchRemaining = pitchDiff - pitchStep;
+        Rotation next = stepSilentRotationComfort(base, controlHeading, desiredPitch,
+                controlTurnSpeed.get(), clampComfortPitchStep(controlTurnSpeed.get()));
+        float yawRemaining = RotationUtil.angleDifference(controlHeading, next.yaw());
+        float pitchRemaining = desiredPitch - next.pitch();
 
-        float newYaw = base.yaw() + yawStep;
-        float newPitch = base.pitch() + pitchStep;
-        if (Math.abs(yawRemaining) < 1.0f && Math.abs(pitchRemaining) < 1.0f) {
-            float yawJitter = (random.nextFloat() - 0.5f) * 0.5f;
-            float pitchJitter = (random.nextFloat() - 0.5f) * 0.4f;
-            if (Math.abs(yawJitter) < 0.05f) {
-                yawJitter = Math.copySign(0.12f, random.nextBoolean() ? 1.0f : -1.0f);
-            }
-            if (Math.abs(pitchJitter) < 0.04f) {
-                pitchJitter = Math.copySign(0.10f, random.nextBoolean() ? 1.0f : -1.0f);
-            }
-            newYaw += yawJitter;
-            newPitch += pitchJitter;
-        }
-        newPitch = Math.clamp(newPitch, -90.0f, 90.0f);
+        queueSilentRotation(next.yaw(), next.pitch(), FIREWORK_ROTATION_PRIORITY, 2);
 
-        queueSilentRotation(newYaw, newPitch, FIREWORK_ROTATION_PRIORITY, 2);
-
-        boolean settled = Math.abs(yawRemaining) <= 10.0f && Math.abs(pitchRemaining) <= 8.0f;
+        boolean settled = Math.abs(yawRemaining) <= SETTLE_YAW_TOLERANCE
+                && Math.abs(pitchRemaining) <= SETTLE_PITCH_TOLERANCE;
         if (controlAutoFirework.get() && settled
                 && needsBoost(speed, minSpeed, targetSpeed, climb || belowHoldAltitude, dive)
                 && shouldUseFirework(player)) {
@@ -703,12 +718,12 @@ public class ElytraFly extends Module {
         }
     }
 
-    /** Steer through vanilla glide physics, switching to shallow flight near terrain. */
+    /** Steer through vanilla glide physics, cruising on gentle pitch with auto-fireworks and cycling otherwise. */
     private void applyGrimFlight(LocalPlayer player) {
         Rotation base = resolveSilentBaseRotation(player);
         Vec3 velocity = player.getDeltaMovement();
-        double speed = velocity.length();
         double horizontalSpeed = velocity.horizontalDistance();
+        double targetSpeed = grimTargetSpeed(controlSpeedTarget.get()) / 20.0;
         double minSpeed = controlMinSpeed.get() / 20.0;
         boolean climb = mc.options.keyJump.isDown() && !mc.options.keyShift.isDown();
         boolean dive = mc.options.keyShift.isDown() && !mc.options.keyJump.isDown();
@@ -717,7 +732,9 @@ public class ElytraFly extends Module {
             controlActive = true;
             controlHolding = false;
             controlHeading = base.yaw();
+            controlHoldY = player.getY() + GRIM_START_ALTITUDE_MARGIN;
             grimGlideState.reset();
+            grimGlideState.pitchCommand = Float.isFinite(base.pitch()) ? base.pitch() : 0.0f;
         }
 
         float forward = (mc.options.keyUp.isDown() ? 1.0f : 0.0f) - (mc.options.keyDown.isDown() ? 1.0f : 0.0f);
@@ -729,20 +746,72 @@ public class ElytraFly extends Module {
         float maxUp = controlClimbPitch.get();
         float down = controlDivePitch.get();
         boolean openAir = !hasGroundBelow(player, GRIM_OPEN_AIR_CLEARANCE);
-        boolean veryNearGround = !openAir && hasGroundBelow(player, GRIM_NEAR_GROUND_CLEARANCE);
-
-        float desiredPitch = computeGrimTargetPitch(
+        boolean nearTerrain = openAir && hasGroundBelow(player, GRIM_CRUISE_CLEARANCE_SCAN);
+        double altitudeError = player.getY() - controlHoldY;
+        boolean autoFirework = controlAutoFirework.get();
+        boolean altitudeHold = controlHoldAltitude.get();
+        var boost = FireworkUseController.INSTANCE.getBoostState(player);
+        boolean boosting = boost.active() || boost.awaitingSpawn();
+        boolean canLaunch = shouldUseFirework(player);
+        boolean rocketAvailable = boosting || canLaunch;
+        boolean manualInput = climb || dive;
+        double recoverDrop = nearTerrain
+                ? GRIM_CRUISE_RECOVER_LOW_CLEARANCE_DROP : GRIM_CRUISE_RECOVER_DROP;
+        boolean recovering = updateGrimRocketRecovery(
                 grimGlideState,
-                speed,
-                horizontalSpeed,
-                velocity.y,
+                autoFirework && altitudeHold,
+                rocketAvailable,
+                boosting,
                 openAir,
-                veryNearGround,
-                climb,
-                dive,
-                maxUp,
-                down
+                manualInput,
+                altitudeError,
+                recoverDrop,
+                GRIM_CRUISE_RECOVER_TOP
         );
+
+        float rawDesiredPitch;
+        if (climb) {
+            grimGlideState.phase = GrimGlidePhase.CLIMB;
+            grimGlideState.speedPitchTrim = 0.0;
+            rawDesiredPitch = -maxUp;
+        } else if (dive) {
+            grimGlideState.phase = GrimGlidePhase.DIVE;
+            grimGlideState.speedPitchTrim = 0.0;
+            rawDesiredPitch = down;
+        } else if (!openAir) {
+            // Near ground: keep vanilla glide lift/speed for bounce flight; rockets boost level.
+            grimGlideState.phase = GrimGlidePhase.LEVEL;
+            grimGlideState.speedPitchTrim = 0.0;
+            rawDesiredPitch = 0.0f;
+        } else if (recovering) {
+            // Climb with rockets back to the hold altitude, then level to shed upward momentum.
+            grimGlideState.phase = GrimGlidePhase.CLIMB;
+            grimGlideState.speedPitchTrim = 0.0;
+            rawDesiredPitch = boosting && altitudeError >= GRIM_CRUISE_RECOVER_TOP
+                    ? 0.0f : -maxUp * GRIM_RECOVERY_CLIMB_FACTOR;
+        } else if (boosting) {
+            // Hold level while the rocket adds thrust; diving against it only slows the craft.
+            grimGlideState.phase = GrimGlidePhase.LEVEL;
+            grimGlideState.speedPitchTrim = 0.0;
+            rawDesiredPitch = 0.0f;
+        } else {
+            rawDesiredPitch = computeGrimSpeedPitch(
+                    grimGlideState,
+                    horizontalSpeed,
+                    minSpeed,
+                    targetSpeed,
+                    maxUp,
+                    down
+            );
+            grimGlideState.phase = rawDesiredPitch > GRIM_PITCH_DEADBAND ? GrimGlidePhase.DIVE
+                    : rawDesiredPitch < -GRIM_PITCH_DEADBAND ? GrimGlidePhase.CLIMB : GrimGlidePhase.LEVEL;
+        }
+        if (!manualInput && openAir && nearTerrain && rawDesiredPitch > GRIM_TERRAIN_DIVE_PITCH) {
+            rawDesiredPitch = GRIM_TERRAIN_DIVE_PITCH;
+        }
+
+        float commandStep = manualInput ? GRIM_MANUAL_PITCH_COMMAND_STEP : GRIM_PITCH_COMMAND_STEP;
+        float desiredPitch = smoothGrimPitchCommand(grimGlideState, rawDesiredPitch, commandStep);
 
         if (noCrash.get() && mc.level != null && player.level() != null
                 && velocity.horizontalDistanceSqr() > 0.09) {
@@ -750,20 +819,154 @@ public class ElytraFly extends Module {
             Vec3 clipped = ElytraImpactDamageUtil.allowedMovement(player, player.getBoundingBox(), projected);
             if (clipped != null && ElytraImpactDamageUtil.projectedDamage(projected, clipped) > 0.0f) {
                 desiredPitch = Math.min(desiredPitch, -Math.min(maxUp, 25.0f));
+                grimGlideState.pitchCommand = desiredPitch;
             }
         }
 
-        Rotation next = stepSilentRotation(base, controlHeading, desiredPitch, controlTurnSpeed.get());
+        Rotation next = stepSilentRotationComfort(base, controlHeading, desiredPitch,
+                controlTurnSpeed.get(), clampComfortPitchStep(controlTurnSpeed.get()));
         float yawRemaining = RotationUtil.angleDifference(controlHeading, next.yaw());
-        float pitchRemaining = desiredPitch - next.pitch();
+        float pitchRemaining = rawDesiredPitch - next.pitch();
 
         queueSilentRotation(next.yaw(), next.pitch(), FIREWORK_ROTATION_PRIORITY, 2);
 
-        boolean settled = Math.abs(yawRemaining) <= 10.0f && Math.abs(pitchRemaining) <= 8.0f;
-        // Firework assist is strictly optional and only triggers on explicit Space climb when slow.
-        if (climb && controlAutoFirework.get() && settled && speed < minSpeed && shouldUseFirework(player)) {
+        boolean settled = Math.abs(yawRemaining) <= SETTLE_YAW_TOLERANCE
+                && Math.abs(pitchRemaining) <= SETTLE_PITCH_TOLERANCE;
+        if (wantsGrimFirework(autoFirework, openAir, climb, dive, recovering, boosting, settled,
+                canLaunch, horizontalSpeed, targetSpeed, altitudeError, GRIM_CRUISE_RECOVER_TOP)) {
             queuedFireworkMode = Mode.GRIM;
         }
+    }
+
+    static double grimTargetSpeed(double configuredBps) {
+        double safe = Double.isFinite(configuredBps) && configuredBps > 0.0
+                ? configuredBps : GRIM_MIN_CRUISE_TARGET_BPS;
+        return Math.max(safe, GRIM_MIN_CRUISE_TARGET_BPS);
+    }
+
+    static boolean updateGrimRocketRecovery(
+            GrimGlideState state,
+            boolean autoFirework,
+            boolean rocketAvailable,
+            boolean boosting,
+            boolean openAir,
+            boolean manualInput,
+            double altitudeError,
+            double recoverDrop,
+            double recoverTop
+    ) {
+        if (state == null) return false;
+        if (!autoFirework || manualInput || !openAir) {
+            state.rocketRecovering = false;
+            return false;
+        }
+        if (!state.rocketRecovering) {
+            if (rocketAvailable && altitudeError <= -recoverDrop) {
+                state.rocketRecovering = true;
+            }
+        } else if (!boosting && (altitudeError >= recoverTop || !rocketAvailable)) {
+            state.rocketRecovering = false;
+        }
+        return state.rocketRecovering;
+    }
+
+    static float computeGrimSpeedPitch(
+            GrimGlideState state,
+            double horizontalSpeed,
+            double minSpeed,
+            double targetSpeed,
+            float maxUp,
+            float down
+    ) {
+        if (state == null || !Double.isFinite(horizontalSpeed) || !Double.isFinite(targetSpeed)
+                || targetSpeed <= 0.0) return 0.0f;
+        double speedError = targetSpeed - horizontalSpeed;
+        float minPitch = -Math.max(0.0f, maxUp) * GRIM_CLIMB_PITCH_FACTOR;
+        float maxDown = Math.max(0.0f, down);
+        double trimFloor = horizontalSpeed > Math.min(minSpeed, targetSpeed) ? minPitch : 0.0;
+        // Conditional integration keeps the trim from creeping (and the pitch from buzzing) inside the deadband.
+        boolean withinDeadband = Math.abs(speedError) <= GRIM_PITCH_DEADBAND;
+        float trimStep = withinDeadband ? 0.0f
+                : Math.clamp((float) speedError * GRIM_SPEED_INTEGRAL_GAIN,
+                        -GRIM_SPEED_TRIM_STEP, GRIM_SPEED_TRIM_STEP);
+        state.speedPitchTrim = Math.clamp(state.speedPitchTrim + trimStep, trimFloor, maxDown);
+        if (withinDeadband && Math.abs(state.speedPitchTrim) <= 0.5) {
+            return 0.0f;
+        }
+        float desired = (float) (state.speedPitchTrim + speedError * GRIM_SPEED_PROPORTIONAL_GAIN);
+        return Float.isFinite(desired) ? Math.clamp(desired, minPitch, maxDown) : 0.0f;
+    }
+
+    static float smoothGrimPitchCommand(GrimGlideState state, float targetPitch, float maxStep) {
+        float safeTarget = Float.isFinite(targetPitch) ? Math.clamp(targetPitch, -90.0f, 90.0f) : 0.0f;
+        if (state == null) return safeTarget;
+        float limit = Float.isFinite(maxStep) ? Math.clamp(maxStep, 0.1f, 12.0f) : GRIM_PITCH_COMMAND_STEP;
+        if (!Double.isFinite(state.pitchCommand)) {
+            state.pitchCommand = safeTarget;
+            return safeTarget;
+        }
+        double delta = Math.clamp((double) safeTarget - state.pitchCommand, -limit, limit);
+        double next = Math.clamp(state.pitchCommand + delta, -90.0, 90.0);
+        state.pitchCommand = Double.isFinite(next) ? next : safeTarget;
+        return (float) state.pitchCommand;
+    }
+
+    static float computeControlHoldPitch(double verticalVelocity, double altitudeError, float maxUp, float down) {
+        if (!Double.isFinite(verticalVelocity) || !Double.isFinite(altitudeError)) return 0.0f;
+        float desired = (float) (verticalVelocity * CONTROL_HOLD_VELOCITY_GAIN - altitudeError * CONTROL_HOLD_ALTITUDE_GAIN);
+        if (!Float.isFinite(desired)) return 0.0f;
+        return Math.clamp(desired, -Math.max(0.0f, maxUp), Math.max(0.0f, down));
+    }
+
+    static float applyControlTerrainPitchGuard(float desiredPitch, boolean groundNear, boolean veryClose,
+                                               double verticalVelocity, float maxUp) {
+        float guarded = Float.isFinite(desiredPitch) ? desiredPitch : 0.0f;
+        if (!groundNear) return guarded;
+        guarded = Math.min(guarded, 0.0f);
+        if (veryClose && Double.isFinite(verticalVelocity) && verticalVelocity < 0.0) {
+            guarded = Math.min(guarded, -Math.min(Math.max(0.0f, maxUp), CONTROL_TERRAIN_FLARE_PITCH));
+        }
+        return guarded;
+    }
+
+    static float computeControlSpeedPitch(double speed, double targetSpeed, float maxUp, float down) {
+        if (!Double.isFinite(speed) || !Double.isFinite(targetSpeed) || targetSpeed <= 0.0) return 0.0f;
+        float desired = (float) ((targetSpeed - speed) / targetSpeed * 60.0);
+        if (!Float.isFinite(desired)) return 0.0f;
+        return Math.clamp(desired, -Math.max(0.0f, maxUp), Math.max(0.0f, down));
+    }
+
+    static boolean wantsGrimFirework(
+            boolean autoFirework,
+            boolean openAir,
+            boolean climb,
+            boolean dive,
+            boolean recovering,
+            boolean boosting,
+            boolean settled,
+            boolean canLaunch,
+            double horizontalSpeed,
+            double targetSpeed,
+            double altitudeError,
+            double recoverTop
+    ) {
+        if (!autoFirework || !settled || dive || !canLaunch) return false;
+        if (climb) return horizontalSpeed < targetSpeed;
+        if (recovering) return altitudeError < recoverTop;
+        if (!openAir) return horizontalSpeed < targetSpeed;
+        if (boosting) return false;
+        double kickSpeed = Math.min(targetSpeed - GRIM_ROCKET_KICK_MARGIN, GRIM_ROCKET_KICK_SPEED);
+        return horizontalSpeed < kickSpeed;
+    }
+
+    static float computeGrimCruisePitch(double altitudeError, float maxUp) {
+        if (altitudeError < GRIM_CRUISE_LOW_ALTITUDE) {
+            return -maxUp * GRIM_CRUISE_CLIMB_FACTOR;
+        }
+        if (altitudeError > GRIM_CRUISE_HIGH_ALTITUDE) {
+            return GRIM_CRUISE_DIVE_PITCH;
+        }
+        return 0.0f;
     }
 
     private boolean hasGroundBelow(LocalPlayer player, double clearance) {
@@ -775,23 +978,43 @@ public class ElytraFly extends Module {
     }
 
     static Rotation stepSilentRotation(Rotation base, float targetYaw, float targetPitch, float turnSpeed) {
+        return stepSilentRotationComfort(base, targetYaw, targetPitch, turnSpeed, 12.0f);
+    }
+
+    static Rotation stepSilentRotationComfort(Rotation base, float targetYaw, float targetPitch,
+                                               float turnSpeed, float pitchLimit) {
         // Keep the pitch transition independent of steering speed. RotationManager quantizes once.
-        float yawStep = Math.clamp(RotationUtil.angleDifference(targetYaw, base.yaw()), -turnSpeed, turnSpeed);
-        float pitchStep = Math.clamp(Math.clamp(targetPitch, -90.0f, 90.0f) - base.pitch(), -12.0f, 12.0f);
-        return new Rotation(base.yaw() + yawStep, Math.clamp(base.pitch() + pitchStep, -90.0f, 90.0f), false);
+        float baseYaw = base != null && Float.isFinite(base.yaw()) ? base.yaw() : 0.0f;
+        float basePitch = base != null && Float.isFinite(base.pitch())
+                ? Math.clamp(base.pitch(), -90.0f, 90.0f) : 0.0f;
+        float safeYaw = Float.isFinite(targetYaw) ? targetYaw : baseYaw;
+        float safePitch = Float.isFinite(targetPitch) ? Math.clamp(targetPitch, -90.0f, 90.0f) : basePitch;
+        float yawLimit = Float.isFinite(turnSpeed) ? Math.clamp(turnSpeed, 0.1f, 90.0f) : 12.0f;
+        float pitchStepLimit = Float.isFinite(pitchLimit) ? Math.clamp(pitchLimit, 0.1f, 12.0f) : 8.0f;
+        float yawStep = Math.clamp(RotationUtil.angleDifference(safeYaw, baseYaw), -yawLimit, yawLimit);
+        float pitchStep = Math.clamp(safePitch - basePitch, -pitchStepLimit, pitchStepLimit);
+        float newYaw = baseYaw + yawStep;
+        if (!Float.isFinite(newYaw)) newYaw = baseYaw;
+        float newPitch = Math.clamp(basePitch + pitchStep, -90.0f, 90.0f);
+        if (!Float.isFinite(newPitch)) newPitch = basePitch;
+        return new Rotation(newYaw, newPitch, false);
+    }
+
+    static float clampComfortPitchStep(float turnSpeed) {
+        return Float.isFinite(turnSpeed) ? Math.clamp(turnSpeed * 0.65f, 2.0f, 8.0f) : 8.0f;
     }
 
     static float computeGrimTargetPitch(
             GrimGlideState state,
-            double speed,
             double horizontalSpeed,
-            double verticalVelocity,
+            double altitudeError,
             boolean openAir,
-            boolean veryNearGround,
             boolean climb,
             boolean dive,
             float maxUp,
-            float down
+            float down,
+            double targetSpeed,
+            double minSpeed
     ) {
         if (climb) {
             state.phase = GrimGlidePhase.CLIMB;
@@ -801,34 +1024,52 @@ public class ElytraFly extends Module {
             state.phase = GrimGlidePhase.DIVE;
             return down;
         }
-        if (openAir) {
-            if (horizontalSpeed >= GRIM_PULL_UP_SPEED) {
-                state.phase = GrimGlidePhase.CLIMB;
-            } else if (state.phase == null || horizontalSpeed <= GRIM_DIVE_SPEED || verticalVelocity < 0 && state.phase == GrimGlidePhase.CLIMB && speed < 0.5) {
-                state.phase = GrimGlidePhase.DIVE;
-            }
-            return state.phase == GrimGlidePhase.CLIMB ? -GRIM_GLIDE_PITCH : GRIM_GLIDE_PITCH;
+        if (!openAir) {
+            // Near ground: stay level so vanilla glide lift and speed are preserved for bounce flight.
+            state.phase = GrimGlidePhase.LEVEL;
+            return 0.0f;
         }
 
-        // Near ground / low-altitude Grim bounce glide: flatten steep dives, otherwise shallow glide for horizontal speed.
-        state.phase = GrimGlidePhase.DIVE;
-        if ((veryNearGround && verticalVelocity < -0.12) || verticalVelocity < -0.35) {
-            return -6.0f;
+        // Trade altitude for speed when slow, and bleed excess speed back into lift when fast.
+        // Without rockets energy still decays, so hold a steady glide speed rather than diving forever.
+        double lowSpeed = Math.min(minSpeed, targetSpeed);
+        double speedError = targetSpeed - horizontalSpeed;
+        if (speedError > GRIM_PITCH_DEADBAND) {
+            state.phase = GrimGlidePhase.DIVE;
+            return (float) Math.min(down, speedError * GRIM_SPEED_PITCH_GAIN);
         }
-        return horizontalSpeed < 1.2 ? 0.0f : 4.0f;
+        if (speedError < -GRIM_PITCH_DEADBAND && horizontalSpeed > lowSpeed) {
+            state.phase = GrimGlidePhase.CLIMB;
+            return (float) Math.max(-maxUp * GRIM_CLIMB_PITCH_FACTOR, speedError * GRIM_SPEED_PITCH_GAIN);
+        }
+        state.phase = GrimGlidePhase.LEVEL;
+        return 0.0f;
     }
 
     enum GrimGlidePhase {
         DIVE,
-        CLIMB
+        CLIMB,
+        LEVEL
     }
 
     static final class GrimGlideState {
         GrimGlidePhase phase;
+        double speedPitchTrim;
+        double pitchCommand = Double.NaN;
+        boolean rocketRecovering;
 
         void reset() {
             phase = null;
+            speedPitchTrim = 0.0;
+            pitchCommand = Double.NaN;
+            rocketRecovering = false;
         }
+    }
+
+    enum FireworkPrepAction {
+        WAIT,
+        PROCEED,
+        CANCEL
     }
 
     static ElytraRecastUtil.Mode recastModeFor(Mode mode) {
@@ -865,6 +1106,20 @@ public class ElytraFly extends Module {
 
     static boolean shouldRestoreSlot(int original, int prepared, int selected) {
         return original >= 0 && prepared >= 0 && selected == prepared;
+    }
+
+    static FireworkPrepAction fireworkPrepAction(int elapsedTicks, boolean modeSupported,
+                                                 boolean usable, boolean gateBlocked) {
+        if (!modeSupported || !usable) return FireworkPrepAction.CANCEL;
+        if (elapsedTicks > FIREWORK_PREP_TIMEOUT_TICKS) return FireworkPrepAction.CANCEL;
+        if (gateBlocked) return FireworkPrepAction.WAIT;
+        return FireworkPrepAction.PROCEED;
+    }
+
+    private void cancelPendingFireworkSlotPrep() {
+        pendingFireworkSlotPrep = false;
+        pendingFireworkSlotPrepTicks = 0;
+        restorePreFireworkSlot();
     }
 
     private void restorePreFireworkSlot() {
@@ -969,12 +1224,17 @@ public class ElytraFly extends Module {
                     ? CONTROL_FIREWORK_COOLDOWN
                     : randomFireworkCooldown();
             pendingFireworkSlotPrep = false;
+            pendingFireworkSlotPrepTicks = 0;
             restorePreFireworkSlot();
             return;
         }
         restorePreFireworkSlot();
         if (shouldPrepareHotbarFirework(player)) {
             pendingFireworkSlotPrep = true;
+            pendingFireworkSlotPrepTicks = 0;
+        } else {
+            pendingFireworkSlotPrep = false;
+            pendingFireworkSlotPrepTicks = 0;
         }
     }
 
@@ -1071,17 +1331,18 @@ public class ElytraFly extends Module {
             ElytraRecastUtil.INSTANCE.reset(this);
             return;
         }
+        if (mode.get() == Mode.GRIM && !ElytraRecastUtil.INSTANCE.isOwnedByOther(this)
+                && !isInLiquid(player) && !player.onClimbable() && !player.isAutoSpinAttack()) {
+            // Apply bounce input before the recast so its press edge opens the glider even while ascending.
+            applyGrimBounceInput(
+                    event,
+                    player.isFallFlying(),
+                    player.onGround(),
+                    player.getDeltaMovement().y,
+                    player.isUsingItem() || SprintController.INSTANCE.isSprintBlocked()
+            );
+        }
         ElytraRecastUtil.INSTANCE.handleMovementInput(this, event);
-        if (mode.get() != Mode.GRIM || ElytraRecastUtil.INSTANCE.isOwnedByOther(this)
-                || isInLiquid(player) || player.onClimbable() || player.isAutoSpinAttack()) return;
-        // While descending, leave the recast jump edge intact and maintain forward sprint.
-        applyGrimBounceInput(
-                event,
-                player.isFallFlying(),
-                player.onGround(),
-                player.getDeltaMovement().y,
-                player.isUsingItem() || SprintController.INSTANCE.isSprintBlocked()
-        );
     }
 
     static void applyGrimBounceInput(MovementInputEvent event, boolean fallFlying, boolean onGround,
@@ -1096,7 +1357,7 @@ public class ElytraFly extends Module {
                     event.setJump(true);
                 }
             } else if (verticalVelocity >= 0.0) {
-                // Ensure a clean released jump edge before ElytraRecastUtil triggers START_FALL_FLYING.
+                // Release jump on ascent; the recast sequence presses it again for a fresh START_FALL_FLYING edge.
                 event.setJump(false);
             }
         }
@@ -1543,6 +1804,7 @@ public class ElytraFly extends Module {
         resetBoostState();
         fireworkSkipTicks = 0;
         pendingFireworkSlotPrep = false;
+        pendingFireworkSlotPrepTicks = 0;
         preFireworkClientSlot = -1;
         preparedFireworkSlot = -1;
         lastPacketStartTick = Integer.MIN_VALUE;
@@ -1566,6 +1828,7 @@ public class ElytraFly extends Module {
             fireworkSkipTicks = 0;
             queuedFireworkMode = null;
             pendingFireworkSlotPrep = false;
+            pendingFireworkSlotPrepTicks = 0;
         }
         if (currentMode == Mode.CONTROL || currentMode == Mode.GRIM) {
             controlActive = false;

@@ -470,8 +470,8 @@ public enum ConfigSerializer {
         try {
             Path path = utilFile(obj);
             boolean targetPresent = Files.exists(path) || Files.exists(AtomicFileStore.backupOf(path));
-            String txt = readConfigText(path, JSON5_VALIDATOR);
-            if (txt == null) {
+            Json5Object root = readJson5Object(path);
+            if (root == null) {
                 if (!targetPresent && loadLegacySubsystem(obj)) {
                     DebugLog.config("Config migrated to subsystem: %s", path.toAbsolutePath());
                     save(obj);
@@ -483,12 +483,6 @@ public enum ConfigSerializer {
             }
 
             DebugLog.config("Config loading: %s", path.toAbsolutePath());
-
-            Json5Element parsed = JSON5.parse(txt);
-
-            if (!(parsed instanceof Json5Object root)) {
-                return;
-            }
 
             Map<String, Json5Element> map = root.asMap();
 
@@ -882,13 +876,33 @@ public enum ConfigSerializer {
             return false;
         }
     };
-    private static final AtomicFileStore.Validator JSON5_VALIDATOR = bytes -> {
+    /** Parses a JSON5 object root, or returns {@code null} when the bytes are not a valid JSON5 object. */
+    private static Json5Object parseJson5Object(byte[] bytes) {
         try {
-            return JSON5.parse(new String(bytes, StandardCharsets.UTF_8)) instanceof Json5Object;
+            return JSON5.parse(new String(bytes, StandardCharsets.UTF_8)) instanceof Json5Object root ? root : null;
         } catch (RuntimeException e) {
-            return false;
+            return null;
         }
-    };
+    }
+
+    /** Reads a JSON5 object, reusing the validated primary parse and recovering from {@code .bak} when needed. */
+    static Json5Object readJson5Object(Path path) {
+        // Reuse the validated tree on the common path. Recovery can validate multiple files.
+        class Reader implements AtomicFileStore.Validator {
+            Json5Object root;
+
+            @Override
+            public boolean isValid(byte[] bytes) {
+                root = parseJson5Object(bytes);
+                return root != null;
+            }
+        }
+        Reader reader = new Reader();
+        AtomicFileStore.ReadResult result = AtomicFileStore.readRecovering(path, reader);
+        if (!result.found()) return null;
+        return result.origin() == AtomicFileStore.Origin.PRIMARY
+                ? reader.root : parseJson5Object(result.bytes());
+    }
 
     /** Reads a config validating it, recovering from {@code .bak} when needed; null when nothing usable exists. */
     private static String readConfigText(Path path, AtomicFileStore.Validator validator) {

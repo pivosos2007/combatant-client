@@ -34,13 +34,22 @@ public enum DraggableHudElementRegistry {
     ;
 
     private static final List<DraggableHudElement> WIDGETS = new ArrayList<>();
+    private static final Map<String, DraggableHudElement> WIDGETS_BY_ID = new HashMap<>();
+    private static final List<DraggableHudElement> RENDER_LIST = new ArrayList<>();
+    private static final Set<String> VISITING_ANCHORS = new HashSet<>();
+    private static final Set<String> DESCENDANT_VISITED = new HashSet<>();
+    private static final Set<String> DESCENDANT_APPLY_VISITED = new HashSet<>();
+    private static final Set<String> LINKED_BOUNDS_VISITED = new HashSet<>();
     private static final float SNAP_DIST = 8f;
     private static final float PARENT_SNAP_DIST = 10f;
     private static final float PARENT_ALIGN_SNAP_DIST = 5f;
     private static final float PARENT_GAP = 6f;
+    private static final float NUDGE_STEP = 1f;
+    private static final float NUDGE_SHIFT_STEP = 10f;
     private static final HudDragOverlay DRAG_OVERLAY = new HudDragOverlay();
     private static final Map<DraggableHudElement, DragSnapshot> DRAG_SNAPSHOT = new LinkedHashMap<>();
     private static DraggableHudElement dragging;
+    private static DraggableHudElement lastHoveredWidget;
     private static float dragOffsetX;
     private static float dragOffsetY;
     private static boolean draggingWithLeft;
@@ -57,6 +66,7 @@ public enum DraggableHudElementRegistry {
         if (!WIDGETS.contains(widget)) {
             widget.postInit();
             WIDGETS.add(widget);
+            WIDGETS_BY_ID.put(widget.getId(), widget);
             DebugLog.config("[HUD] Registered widget: %s", widget.getId());
         }
     }
@@ -64,6 +74,13 @@ public enum DraggableHudElementRegistry {
     public static void clearRuntimeReferences() {
         cancelDragging();
         WIDGETS.clear();
+        WIDGETS_BY_ID.clear();
+        RENDER_LIST.clear();
+        VISITING_ANCHORS.clear();
+        DESCENDANT_VISITED.clear();
+        DESCENDANT_APPLY_VISITED.clear();
+        LINKED_BOUNDS_VISITED.clear();
+        lastHoveredWidget = null;
         editorWidgetId = null;
         forceVisible = false;
         DRAG_OVERLAY.clear();
@@ -167,7 +184,7 @@ public enum DraggableHudElementRegistry {
         int screenH = Math.max(1, Math.round(HudScale.virtualHeight(fbw, fbh)));
         handleScreenResize(screenW, screenH);
 
-        List<DraggableHudElement> renderList = new ArrayList<>();
+        RENDER_LIST.clear();
         for (DraggableHudElement w : WIDGETS) {
             boolean singleEditorPreview = editorWidgetId != null;
             if (singleEditorPreview && (editorWidgetId.isEmpty() || !editorWidgetId.equals(w.getId()))) {
@@ -190,27 +207,30 @@ public enum DraggableHudElementRegistry {
             if (allowOnlyModuleList && !"module_list".equals(w.getId())) {
                 continue;
             }
-            renderList.add(w);
+            RENDER_LIST.add(w);
         }
 
-        for (DraggableHudElement w : renderList) {
+        for (int i = 0, n = RENDER_LIST.size(); i < n; i++) {
+            DraggableHudElement w = RENDER_LIST.get(i);
             if (w == dragging) continue;
             if (w.getParentId() == null || w.getParentSide() == WidgetAnchorSide.NONE) {
                 applyScreenAnchor(w, screenW, screenH);
             }
         }
-        for (DraggableHudElement w : renderList) {
+        for (int i = 0, n = RENDER_LIST.size(); i < n; i++) {
+            DraggableHudElement w = RENDER_LIST.get(i);
             if (w == dragging) continue;
             if (w.getParentId() != null && w.getParentSide() != WidgetAnchorSide.NONE) {
-                applyAnchors(w, screenW, screenH, new HashSet<>());
+                VISITING_ANCHORS.clear();
+                applyAnchors(w, screenW, screenH, VISITING_ANCHORS);
             }
         }
 
-        for (DraggableHudElement w : renderList) {
+        for (int i = 0, n = RENDER_LIST.size(); i < n; i++) {
+            DraggableHudElement w = RENDER_LIST.get(i);
             noteRendered(w);
             try (var dragTransform = dragVisualTransform(w);
-                 var themeScope = combatant.client.features.theme.Theme.atNormalized(
-                     (w.getX() + w.getWidth() * 0.5f) / screenW, (w.getY() + w.getHeight() * 0.5f) / screenH);
+                 var themeScope = themeAtWidget(w, screenW, screenH);
                  combatant.client.features.gui.preview.PreviewFontBoundary fontBoundary =
                          combatant.client.features.gui.preview.PreviewFontBoundary.capture()) {
                 combatant.client.features.gui.hud.HudClimateSurface.withEnabled(
@@ -218,6 +238,7 @@ public enum DraggableHudElementRegistry {
                     () -> w.renderEngineSafely(renderer, textRenderer, ctx, tickDelta, screenW, screenH));
             }
         }
+        RENDER_LIST.clear();
     }
 
     public static void renderAllEngineForeground(HudAnchor phase,
@@ -261,8 +282,7 @@ public enum DraggableHudElementRegistry {
                 continue;
             }
             try (var dragTransform = dragVisualTransform(w);
-                 var themeScope = combatant.client.features.theme.Theme.atNormalized(
-                     (w.getX() + w.getWidth() * 0.5f) / screenW, (w.getY() + w.getHeight() * 0.5f) / screenH)) {
+                 var themeScope = themeAtWidget(w, screenW, screenH)) {
                 w.renderEngineForegroundSafely(renderer, textRenderer, ctx, tickDelta, screenW, screenH);
             }
         }
@@ -293,8 +313,7 @@ public enum DraggableHudElementRegistry {
                 continue;
             }
             try (var dragTransform = dragVisualTransform(w);
-                 var themeScope = combatant.client.features.theme.Theme.atNormalized(
-                    (w.getX() + w.getWidth() * 0.5f) / screenW, (w.getY() + w.getHeight() * 0.5f) / screenH)) {
+                 var themeScope = themeAtWidget(w, screenW, screenH)) {
                 ctx.pose().pushMatrix();
                 try {
                     if (dragTransform != null) {
@@ -361,15 +380,13 @@ public enum DraggableHudElementRegistry {
 
         noteRendered(w);
         try (var dragTransform = dragVisualTransform(w);
-                 var themeScope = combatant.client.features.theme.Theme.atNormalized(
-                     (w.getX() + w.getWidth() * 0.5f) / screenW, (w.getY() + w.getHeight() * 0.5f) / screenH)) {
+                 var themeScope = themeAtWidget(w, screenW, screenH)) {
             combatant.client.features.gui.hud.HudClimateSurface.withEnabled(
                     w.environmentalEffectsEnabled(),
                     () -> w.renderEngineSafely(renderer, textRenderer, ctx, tickDelta, screenW, screenH));
         }
         try (var dragTransform = dragVisualTransform(w);
-                 var themeScope = combatant.client.features.theme.Theme.atNormalized(
-                     (w.getX() + w.getWidth() * 0.5f) / screenW, (w.getY() + w.getHeight() * 0.5f) / screenH)) {
+                 var themeScope = themeAtWidget(w, screenW, screenH)) {
             w.renderEngineForegroundSafely(renderer, textRenderer, ctx, tickDelta, screenW, screenH);
         }
     }
@@ -471,7 +488,11 @@ public enum DraggableHudElementRegistry {
     }
 
     public static void editorMouseMoved(float x, float y) {
-        if (!forceVisible || dragging == null) return;
+        if (!forceVisible) return;
+        if (dragging == null) {
+            lastHoveredWidget = findTopVisibleWidget(x, y, false);
+            return;
+        }
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.getWindow() == null) return;
         int w = Math.max(1, Math.round(HudScale.virtualWidth(mc.getWindow().getWidth(), mc.getWindow().getHeight())));
@@ -479,6 +500,68 @@ public enum DraggableHudElementRegistry {
         moveDraggedWidget(dragging, x, y, w, h);
         SystemCursor.set(SystemCursor.CursorType.MOVE);
         hudCursorActive = true;
+    }
+
+    /** Handles keyboard nudging (arrows, Shift x10) and quick layout reset (R) in HUD edit mode. */
+    public static boolean editorKeyPressed(int key, boolean shift) {
+        if (!forceVisible && !(ClientScreen.current() instanceof ChatScreen)) return false;
+        DraggableHudElement target = dragging != null ? dragging : lastHoveredWidget;
+        if (target == null || !isWidgetVisibleForEditor(target) || !target.isDraggable()) return false;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.getWindow() == null) return false;
+        int screenW = Math.max(1, Math.round(HudScale.virtualWidth(mc.getWindow().getWidth(), mc.getWindow().getHeight())));
+        int screenH = Math.max(1, Math.round(HudScale.virtualHeight(mc.getWindow().getWidth(), mc.getWindow().getHeight())));
+        float step = shift ? NUDGE_SHIFT_STEP : NUDGE_STEP;
+        boolean changed = switch (key) {
+            case combatant.client.input.InputKeys.LEFT -> nudgeWidget(target, -step, 0f, screenW, screenH);
+            case combatant.client.input.InputKeys.RIGHT -> nudgeWidget(target, step, 0f, screenW, screenH);
+            case combatant.client.input.InputKeys.UP -> nudgeWidget(target, 0f, -step, screenW, screenH);
+            case combatant.client.input.InputKeys.DOWN -> nudgeWidget(target, 0f, step, screenW, screenH);
+            case combatant.client.input.InputKeys.R -> resetWidgetLayout(target, screenW, screenH);
+            default -> false;
+        };
+        if (changed) {
+            target.layoutValue().set(target.snapshotLayout());
+            target.saveConfig();
+        }
+        return changed;
+    }
+
+    static boolean nudgeWidget(DraggableHudElement widget, float dx, float dy, int screenW, int screenH) {
+        if (widget == null || !widget.isDraggable()) return false;
+        float nextX = clampX(widget.getX() + dx, widget, screenW);
+        float nextY = clampY(widget.getY() + dy, widget, screenH);
+        widget.clearParentAnchor();
+        widget.moveTo(nextX, nextY);
+        widget.setAnchors(HudAnchorX.FREE, HudAnchorY.FREE, nextX, nextY);
+        DESCENDANT_APPLY_VISITED.clear();
+        applyDescendantAnchors(widget, screenW, screenH, DESCENDANT_APPLY_VISITED);
+        if (widget == dragging) {
+            DRAG_OVERLAY.target(nextX, nextY, widget.getWidth(), widget.getHeight(),
+                    HudDragOverlay.formatAnchorSummary(widget.getAnchorX(), widget.getAnchorY(), false));
+        }
+        return true;
+    }
+
+    static boolean resetWidgetLayout(DraggableHudElement widget, int screenW, int screenH) {
+        if (widget == null || !widget.isDraggable()) return false;
+        widget.clearParentAnchor();
+        widget.applyDefaultPosition(screenW, screenH);
+        float clampedX = clampX(widget.getX(), widget, screenW);
+        float clampedY = clampY(widget.getY(), widget, screenH);
+        widget.moveTo(clampedX, clampedY);
+        widget.setAnchors(HudAnchorX.FREE, HudAnchorY.FREE, clampedX, clampedY);
+        inferScreenAnchors(widget, screenW, screenH);
+        widget.markPositionInitialized();
+        DESCENDANT_APPLY_VISITED.clear();
+        applyDescendantAnchors(widget, screenW, screenH, DESCENDANT_APPLY_VISITED);
+        if (widget == dragging) {
+            DRAG_OVERLAY.finish(clampedX, clampedY);
+            DRAG_SNAPSHOT.clear();
+            dragging = null;
+            draggingWithLeft = false;
+        }
+        return true;
     }
 
     public static void renderEditorOverlay(UiDrawContext renderer, TextRenderer text,
@@ -660,6 +743,14 @@ public enum DraggableHudElementRegistry {
         return RenderWarpStack.push(DRAG_OVERLAY.widgetTransform(widget));
     }
 
+    private static combatant.client.features.theme.Theme.Scope themeAtWidget(
+            DraggableHudElement widget, int screenW, int screenH) {
+        UiRect bounds = dragVisualBounds(widget);
+        return combatant.client.features.theme.Theme.atNormalized(
+                (bounds.x() + bounds.width() * 0.5f) / screenW,
+                (bounds.y() + bounds.height() * 0.5f) / screenH);
+    }
+
     private static UiRect dragVisualBounds(DraggableHudElement widget) {
         DraggableHudElement root = DRAG_OVERLAY.root();
         if (root != null && (widget == root || isDescendantOf(widget, root))) return DRAG_OVERLAY.visualBounds(widget);
@@ -719,12 +810,14 @@ public enum DraggableHudElementRegistry {
     private static void requestHoverCursor(float mx, float my) {
         DraggableHudElement interactive = findTopVisibleWidget(mx, my, true);
         if (interactive != null) {
+            lastHoveredWidget = interactive;
             SystemCursor.set(SystemCursor.CursorType.HAND);
             hudCursorActive = true;
             return;
         }
 
         DraggableHudElement draggable = findTopVisibleWidget(mx, my, false);
+        lastHoveredWidget = draggable;
         if (draggable != null) {
             SystemCursor.set(SystemCursor.CursorType.MOVE);
             hudCursorActive = true;
@@ -1154,6 +1247,10 @@ public enum DraggableHudElementRegistry {
 
     private static DraggableHudElement findById(String id) {
         if (id == null) return null;
+        if (WIDGETS_BY_ID.size() == WIDGETS.size()) {
+            DraggableHudElement cached = WIDGETS_BY_ID.get(id);
+            if (cached != null) return cached;
+        }
         for (DraggableHudElement w : WIDGETS) {
             if (id.equals(w.getId())) return w;
         }
@@ -1171,61 +1268,137 @@ public enum DraggableHudElementRegistry {
             dx = clamp(dx, -groupBounds.minX(), screenW - groupBounds.maxX());
             dy = clamp(dy, -groupBounds.minY(), screenH - groupBounds.maxY());
             w.moveTo(w.getX() + dx, w.getY() + dy);
-            applyDescendantAnchors(w, screenW, screenH, new HashSet<>());
+            DESCENDANT_APPLY_VISITED.clear();
+            applyDescendantAnchors(w, screenW, screenH, DESCENDANT_APPLY_VISITED);
             return;
         }
 
         w.moveTo(clampX(newX, w, screenW), clampY(newY, w, screenH));
-        applyDescendantAnchors(w, screenW, screenH, new HashSet<>());
+        DESCENDANT_APPLY_VISITED.clear();
+        applyDescendantAnchors(w, screenW, screenH, DESCENDANT_APPLY_VISITED);
     }
 
     private static StickySnap findStickySnap(DraggableHudElement dragging, int screenW, int screenH) {
         float bestX = 0f;
         float bestY = 0f;
+        float guideX = Float.NaN;
+        float guideY = Float.NaN;
         float bestXDist = Float.MAX_VALUE;
         float bestYDist = Float.MAX_VALUE;
         boolean hasX = false;
         boolean hasY = false;
 
-        boolean rightSide = dragging.getX() > screenW * 0.5f;
+        float dragW = dragging.getWidth();
+        float dragH = dragging.getHeight();
+        float dragLeft = dragging.getX();
+        float dragCenterX = dragLeft + dragW * 0.5f;
+        float dragRight = dragLeft + dragW;
+        float dragTop = dragging.getY();
+        float dragCenterY = dragTop + dragH * 0.5f;
+        float dragBottom = dragTop + dragH;
+
         for (DraggableHudElement target : WIDGETS) {
             if (target == dragging || isDescendantOf(target, dragging)) continue;
             if (!target.isEnabled()) continue;
             if (target.getWidth() <= 0 || target.getHeight() <= 0) continue;
 
-            if (rightSide) {
-                float targetEdge = target.getX() + target.getWidth();
-                float dragEdge = dragging.getX() + dragging.getWidth();
-                float dist = Math.abs(targetEdge - dragEdge);
-                if (dist <= PARENT_SNAP_DIST && dist < bestXDist) {
-                    bestXDist = dist;
-                    bestX = targetEdge - dragging.getWidth();
-                    hasX = true;
-                }
-            } else {
-                float dist = Math.abs(target.getX() - dragging.getX());
-                if (dist <= PARENT_SNAP_DIST && dist < bestXDist) {
-                    bestXDist = dist;
-                    bestX = target.getX();
-                    hasX = true;
-                }
+            float tLeft = target.getX();
+            float tCenterX = tLeft + target.getWidth() * 0.5f;
+            float tRight = tLeft + target.getWidth();
+            float distLeft = Math.abs(tLeft - dragLeft);
+            if (distLeft <= PARENT_SNAP_DIST && distLeft < bestXDist) {
+                bestXDist = distLeft;
+                bestX = tLeft;
+                guideX = tLeft;
+                hasX = true;
+            }
+            float distRight = Math.abs(tRight - dragRight);
+            if (distRight <= PARENT_SNAP_DIST && distRight < bestXDist) {
+                bestXDist = distRight;
+                bestX = tRight - dragW;
+                guideX = tRight;
+                hasX = true;
+            }
+            float distCenterX = Math.abs(tCenterX - dragCenterX);
+            if (distCenterX <= PARENT_SNAP_DIST && distCenterX < bestXDist) {
+                bestXDist = distCenterX;
+                bestX = tCenterX - dragW * 0.5f;
+                guideX = tCenterX;
+                hasX = true;
             }
 
-            float distY = Math.abs(target.getY() - dragging.getY());
-            if (distY <= PARENT_SNAP_DIST && distY < bestYDist) {
-                bestYDist = distY;
-                bestY = target.getY();
+            float tTop = target.getY();
+            float tCenterY = tTop + target.getHeight() * 0.5f;
+            float tBottom = tTop + target.getHeight();
+            float distTop = Math.abs(tTop - dragTop);
+            if (distTop <= PARENT_SNAP_DIST && distTop < bestYDist) {
+                bestYDist = distTop;
+                bestY = tTop;
+                guideY = tTop;
+                hasY = true;
+            }
+            float distBottom = Math.abs(tBottom - dragBottom);
+            if (distBottom <= PARENT_SNAP_DIST && distBottom < bestYDist) {
+                bestYDist = distBottom;
+                bestY = tBottom - dragH;
+                guideY = tBottom;
+                hasY = true;
+            }
+            float distCenterY = Math.abs(tCenterY - dragCenterY);
+            if (distCenterY <= PARENT_SNAP_DIST && distCenterY < bestYDist) {
+                bestYDist = distCenterY;
+                bestY = tCenterY - dragH * 0.5f;
+                guideY = tCenterY;
                 hasY = true;
             }
         }
 
-        float distTop = Math.abs(dragging.getY());
-        if (distTop <= PARENT_SNAP_DIST && distTop < bestYDist) {
+        // Screen edge and center guides
+        float distScreenLeft = Math.abs(dragLeft);
+        if (distScreenLeft <= SNAP_DIST && distScreenLeft < bestXDist) {
+            bestXDist = distScreenLeft;
+            bestX = 0f;
+            guideX = 0f;
+            hasX = true;
+        }
+        float screenCenterX = screenW * 0.5f;
+        float distScreenCenterX = Math.abs(dragCenterX - screenCenterX);
+        if (distScreenCenterX <= SNAP_DIST && distScreenCenterX < bestXDist) {
+            bestXDist = distScreenCenterX;
+            bestX = screenCenterX - dragW * 0.5f;
+            guideX = screenCenterX;
+            hasX = true;
+        }
+        float distScreenRight = Math.abs(dragRight - screenW);
+        if (distScreenRight <= SNAP_DIST && distScreenRight < bestXDist) {
+            bestX = screenW - dragW;
+            guideX = screenW;
+            hasX = true;
+        }
+
+        float distScreenTop = Math.abs(dragTop);
+        if (distScreenTop <= PARENT_SNAP_DIST && distScreenTop < bestYDist) {
+            bestYDist = distScreenTop;
             bestY = 0f;
+            guideY = 0f;
+            hasY = true;
+        }
+        float screenCenterY = screenH * 0.5f;
+        float distScreenCenterY = Math.abs(dragCenterY - screenCenterY);
+        if (distScreenCenterY <= SNAP_DIST && distScreenCenterY < bestYDist) {
+            bestYDist = distScreenCenterY;
+            bestY = screenCenterY - dragH * 0.5f;
+            guideY = screenCenterY;
+            hasY = true;
+        }
+        float distScreenBottom = Math.abs(dragBottom - screenH);
+        if (distScreenBottom <= SNAP_DIST && distScreenBottom < bestYDist) {
+            bestY = screenH - dragH;
+            guideY = screenH;
             hasY = true;
         }
 
-        return new StickySnap(hasX, hasY, bestX, bestY);
+        return new StickySnap(hasX, hasY, bestX, bestY, guideX, guideY);
     }
 
     private static void renderDragOverlay(UiDrawContext renderer, TextRenderer text, int screenW, int screenH) {
@@ -1238,7 +1411,8 @@ public enum DraggableHudElementRegistry {
         float guideX = Float.NaN, guideY = Float.NaN;
         if (dragging != null) {
             DropPreview drop = resolveDrop(dragging, screenW, screenH);
-            DRAG_OVERLAY.target(drop.x(), drop.y(), dragging.getWidth(), dragging.getHeight());
+            String anchorSummary = previewAnchorSummary(dragging, drop, screenW, screenH);
+            DRAG_OVERLAY.target(drop.x(), drop.y(), dragging.getWidth(), dragging.getHeight(), anchorSummary);
             guideX = drop.guideX();
             guideY = drop.guideY();
             if (drop.parent() != null) {
@@ -1247,6 +1421,21 @@ public enum DraggableHudElementRegistry {
             }
         }
         DRAG_OVERLAY.render(renderer, text, screenW, screenH, guideX, guideY);
+    }
+
+    private static String previewAnchorSummary(DraggableHudElement widget, DropPreview drop, int screenW, int screenH) {
+        if (drop.parent() != null) return HudDragOverlay.formatAnchorSummary(HudAnchorX.FREE, HudAnchorY.FREE, true);
+        float x = drop.x();
+        float y = drop.y();
+        HudAnchorX ax = HudAnchorX.FREE;
+        if (Math.abs(x) <= SNAP_DIST) ax = HudAnchorX.LEFT;
+        else if (Math.abs(x + widget.getWidth() - screenW) <= SNAP_DIST) ax = HudAnchorX.RIGHT;
+        else if (Math.abs(x + widget.getWidth() * 0.5f - screenW * 0.5f) <= SNAP_DIST) ax = HudAnchorX.CENTER;
+        HudAnchorY ay = HudAnchorY.FREE;
+        if (Math.abs(y) <= SNAP_DIST) ay = HudAnchorY.TOP;
+        else if (Math.abs(y + widget.getHeight() - screenH) <= SNAP_DIST) ay = HudAnchorY.BOTTOM;
+        else if (Math.abs(y + widget.getHeight() * 0.5f - screenH * 0.5f) <= SNAP_DIST) ay = HudAnchorY.CENTER;
+        return HudDragOverlay.formatAnchorSummary(ax, ay, false);
     }
 
     private static void renderAnchorLinks(UiDrawContext renderer) {
@@ -1287,9 +1476,8 @@ public enum DraggableHudElementRegistry {
             x = position.x();
             y = position.y();
         }
-        float guideX = snap.hasX() && Math.abs(x - snap.x()) < 0.01f
-                ? x + (widget.getX() > screenW * 0.5f ? widget.getWidth() : 0) : Float.NaN;
-        float guideY = snap.hasY() && Math.abs(y - snap.y()) < 0.01f ? y : Float.NaN;
+        float guideX = snap.hasX() && Math.abs(x - snap.x()) < 0.01f ? snap.guideX() : Float.NaN;
+        float guideY = snap.hasY() && Math.abs(y - snap.y()) < 0.01f ? snap.guideY() : Float.NaN;
         return new DropPreview(x, y, guideX, guideY, parent);
     }
 
@@ -1334,7 +1522,8 @@ public enum DraggableHudElementRegistry {
 
     private static Bounds collectLinkedBounds(DraggableHudElement root, int screenW, int screenH) {
         if (root == null) return null;
-        return collectLinkedBounds(root, root.getX(), root.getY(), screenW, screenH, new HashSet<>());
+        LINKED_BOUNDS_VISITED.clear();
+        return collectLinkedBounds(root, root.getX(), root.getY(), screenW, screenH, LINKED_BOUNDS_VISITED);
     }
 
     private static Bounds collectLinkedBounds(DraggableHudElement root, float x, float y, int screenW, int screenH,
@@ -1371,10 +1560,10 @@ public enum DraggableHudElementRegistry {
     private static boolean isDescendantOf(DraggableHudElement possibleDescendant, DraggableHudElement ancestor) {
         if (possibleDescendant == null || ancestor == null) return false;
         String ancestorId = ancestor.getId();
-        Set<String> visited = new HashSet<>();
+        DESCENDANT_VISITED.clear();
         DraggableHudElement current = possibleDescendant;
         while (current != null && current.getParentId() != null && current.getParentSide() != WidgetAnchorSide.NONE) {
-            if (!visited.add(current.getId())) return false;
+            if (!DESCENDANT_VISITED.add(current.getId())) return false;
             if (ancestorId.equals(current.getParentId())) return true;
             current = findById(current.getParentId());
         }
@@ -1386,7 +1575,7 @@ public enum DraggableHudElementRegistry {
         w.markRendered(++renderOrderSeq);
     }
 
-    private record StickySnap(boolean hasX, boolean hasY, float x, float y) {
+    private record StickySnap(boolean hasX, boolean hasY, float x, float y, float guideX, float guideY) {
     }
 
     record WidgetAnchorCandidate(DraggableHudElement parent, WidgetAnchorSide side, float offsetX,

@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -97,6 +98,17 @@ class GearAttributeMathTest {
         assertEquals(8.4, GearAttributeMath.referenceDamage(10, 0, 4, true), 1e-9);
         assertEquals(1.04, GearAttributeMath.referenceDamage(100, 100, 12, false), 1e-9);
         assertEquals(2.0, GearAttributeMath.referenceDamage(0, 0, 30, false), 1e-9);
+    }
+
+    @Test
+    void fractionalTooltipsKeepRootLocaleRoundingAndLargeNumberFallback() {
+        for (double value : new double[]{-3.125, -0.005, -0.014, 0.005, 0.105, 2.675, 123.40,
+                9_999_999_999_999.75, 10_000_000_000_000.125, Double.NaN, Double.POSITIVE_INFINITY}) {
+            double rounded = Math.round(value * 100.0) / 100.0;
+            String expected = rounded == (long) rounded ? Long.toString((long) rounded)
+                    : String.format(Locale.ROOT, "%.2f", rounded).replaceFirst("0+$", "");
+            assertEquals(expected, GearAttributeMath.format(value), "value " + value);
+        }
     }
 
     @Test

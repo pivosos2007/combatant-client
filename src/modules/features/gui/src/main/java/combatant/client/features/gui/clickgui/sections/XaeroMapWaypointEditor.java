@@ -8,6 +8,7 @@
 package combatant.client.features.gui.clickgui.sections;
 
 import combatant.client.features.gui.clickgui.layout.screen.settings.SettingsGuiPalette;
+import combatant.client.input.InputKeys;
 import combatant.client.util.FastFps;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
@@ -26,6 +27,7 @@ import combatant.client.render.engine.ui.material.LiquidGlassPreset;
 import combatant.client.render.engine.ui.material.UiLiquidGlassMaterial;
 import combatant.client.render.engine.ui.material.UiPaint;
 import combatant.client.render.engine.ui.material.UiStroke;
+import combatant.client.render.helpers.ScissorFunction;
 import combatant.client.render.helpers.SystemCursor;
 import combatant.client.util.text.GuiTextCaret;
 import net.minecraft.client.resources.language.I18n;
@@ -44,6 +46,17 @@ final class XaeroMapWaypointEditor {
     private static final float FIELD_HEIGHT = 31.0f;
     private static final float COLOR_STEP = 20.0f;
     private static final float COLOR_RADIUS = 6.4f;
+    private static final int[] WAYPOINT_COLORS = waypointColors();
+    private static final XaeroMapTextCache TEXT = new XaeroMapTextCache(
+            XaeroMapTextCache::currentLanguageRevision, XaeroMapWaypointEditor::translateUncached);
+
+    private static int[] waypointColors() {
+        int[] colors = new int[16];
+        for (int i = 0; i < colors.length; i++) {
+            colors[i] = xaero.hud.minimap.waypoint.WaypointColor.fromIndex(i).getHex() | 0xFF000000;
+        }
+        return colors;
+    }
 
     private final Waypoint edited;
     private final SaveHandler saveHandler;
@@ -55,10 +68,11 @@ final class XaeroMapWaypointEditor {
     private final Spring savePress = new Spring();
     private final Spring colorCursor = new Spring();
 
-    private String name;
-    private String symbol;
+    private final XaeroMapWaypointText nameField;
+    private final XaeroMapWaypointText symbolField;
     private int colorIndex;
     private int focusedField;
+    private int hoveredColor = -1;
 
     private float x;
     private float y;
@@ -93,8 +107,9 @@ final class XaeroMapWaypointEditor {
         this.anchorX = anchorX;
         this.anchorY = anchorY;
         this.saveHandler = saveHandler;
-        this.name = edited == null ? tr("gui.combatant.map.waypoint.default_name", "Waypoint") : edited.getName();
-        this.symbol = edited == null ? "W" : edited.getSymbol();
+        this.nameField = new XaeroMapWaypointText(48,
+                edited == null ? tr("gui.combatant.map.waypoint.default_name", "Waypoint") : edited.getName());
+        this.symbolField = new XaeroMapWaypointText(2, edited == null ? "W" : edited.getSymbol());
         if (edited != null && edited.getOriginal() instanceof xaero.common.minimap.waypoints.Waypoint source) {
             this.colorIndex = Math.floorMod(source.getColor(), 16);
         } else {
@@ -168,7 +183,7 @@ final class XaeroMapWaypointEditor {
         drawAnchorMarker(renderer, areaX, areaY, areaWidth, areaHeight, eased);
         drawHeader(renderer, palette, eased);
         drawFields(renderer, mouseX, mouseY, palette, eased);
-        drawColors(renderer, palette, eased);
+        drawColors(renderer, mouseX, mouseY, palette, eased);
         drawActions(renderer, mouseX, mouseY, palette, eased);
     }
 
@@ -262,6 +277,20 @@ final class XaeroMapWaypointEditor {
                 dt, 190.0f, 21.0f);
         savePress.step(pressedAction == 2 ? 1.0f : 0.0f, dt, 285.0f, 18.0f);
         colorCursor.step(colorIndex, dt, 160.0f, 20.0f);
+        hoveredColor = -1;
+        float best = Float.MAX_VALUE;
+        float hoverRadius = COLOR_RADIUS + 3.2f;
+        float cy = colorY + COLOR_RADIUS;
+        for (int i = 0; i < WAYPOINT_COLORS.length; i++) {
+            float cx = colorStartX + i * COLOR_STEP + COLOR_RADIUS;
+            float dx = mouseX - cx;
+            float dy = mouseY - cy;
+            float d2 = dx * dx + dy * dy;
+            if (d2 <= hoverRadius * hoverRadius && d2 < best) {
+                best = d2;
+                hoveredColor = i;
+            }
+        }
     }
 
     private void drawAnchorMarker(UiDrawContext renderer,
@@ -299,7 +328,6 @@ final class XaeroMapWaypointEditor {
                             SettingsGuiPalette palette,
                             float reveal) {
         int muted = SettingsGuiPalette.withAlpha(palette.panelMuted(), Math.round(220.0f * reveal));
-        int text = SettingsGuiPalette.withAlpha(palette.panelText(), Math.round(255.0f * reveal));
 
         LayoutRender2D.drawText(BuiltinFontCatalog.ONEST_MEDIUM.renderer(), tr("gui.combatant.map.waypoint.name", "Name"),
                 nameX, y + 45.0f, 11.0f, muted, false);
@@ -313,16 +341,10 @@ final class XaeroMapWaypointEditor {
                 focusedField == 2, inside(mouseX, mouseY, symbolX, symbolY, symbolW, FIELD_HEIGHT),
                 palette, reveal);
 
-        LayoutRender2D.drawText(BuiltinFontCatalog.ONEST_MEDIUM.renderer(), name,
-                nameX + 6.0f, nameY + 7.0f, 14.0f, text, false);
-        LayoutRender2D.drawText(BuiltinFontCatalog.ONEST_MEDIUM.renderer(), symbol,
-                symbolX + 6.0f, symbolY + 7.0f, 14.0f, text, false);
-
-        if (focusedField == 1) {
-            drawCaret(renderer, name, nameX + 6.0f, nameY + 6.0f, 14.0f, palette, reveal);
-        } else if (focusedField == 2) {
-            drawCaret(renderer, symbol, symbolX + 6.0f, symbolY + 6.0f, 14.0f, palette, reveal);
-        }
+        drawFieldValue(renderer, nameField, nameX, nameY, nameW, FIELD_HEIGHT,
+                focusedField == 1, palette, reveal);
+        drawFieldValue(renderer, symbolField, symbolX, symbolY, symbolW, FIELD_HEIGHT,
+                focusedField == 2, palette, reveal);
     }
 
     private void drawField(UiDrawContext renderer,
@@ -332,43 +354,71 @@ final class XaeroMapWaypointEditor {
         float state = focused ? 1.0f : hovered ? 0.48f : 0.0f;
         int fill = SettingsGuiPalette.withAlpha(
                 palette.controlSurfaceHover(), Math.round((12.0f + state * 12.0f) * reveal));
-        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(fx, fy, fw, fh, fill));
+        renderer.submit(UiBoxComponent.roundedRect(fx, fy, fw, fh, 5.0f, 0.0f, fill));
 
         int line = focused
                 ? SettingsGuiPalette.withAlpha(waypointColor(), Math.round(190.0f * reveal))
                 : SettingsGuiPalette.withAlpha(palette.panelText(), Math.round((24.0f + state * 25.0f) * reveal));
         renderer.submit(UiBoxComponent.roundedRect(fx, fy + fh - 1.25f, fw, 1.25f, 0.625f, line));
+        if (focused) {
+            renderer.submit(UiBoxComponent.roundedRectStroke(fx + 0.5f, fy + 0.5f,
+                    fw - 1.0f, fh - 1.0f, 4.6f, 0.8f,
+                    SettingsGuiPalette.withAlpha(waypointColor(), Math.round(105.0f * reveal))));
+        }
     }
 
-    private void drawCaret(UiDrawContext renderer, String value,
-                           float tx, float ty, float fontSize,
-                           SettingsGuiPalette palette, float reveal) {
-        float caretX = tx + LayoutRender2D.textWidth(
-                BuiltinFontCatalog.ONEST_MEDIUM.renderer(), value, fontSize) + 1.2f;
-        float pulse = 0.40f + 0.60f * (float) Math.abs(Math.sin(System.nanoTime() * 0.0000000045));
-        int caret = SettingsGuiPalette.withAlpha(
-                palette.panelText(), Math.round(225.0f * reveal * pulse));
-        GuiTextCaret.draw(caretX, ty, BuiltinFontCatalog.ONEST_MEDIUM.renderer(), fontSize, caret);
+    private void drawFieldValue(UiDrawContext renderer, XaeroMapWaypointText field,
+                                float fx, float fy, float fw, float fh,
+                                boolean focused, SettingsGuiPalette palette, float reveal) {
+        boolean clipped = ScissorFunction.pushRaw(fx + 4.0f, fy + 2.0f,
+                Math.max(1.0f, fw - 8.0f), Math.max(1.0f, fh - 4.0f));
+        try {
+            String value = field.text();
+            int text = SettingsGuiPalette.withAlpha(palette.panelText(), Math.round(255.0f * reveal));
+            var font = BuiltinFontCatalog.ONEST_MEDIUM.renderer();
+            float prefix = 0f;
+            if (focused) {
+                float total = LayoutRender2D.textWidth(font, value, 14f);
+                prefix = field.caret() == value.length() ? total
+                        : LayoutRender2D.textWidth(font, value.substring(0, field.caret()), 14f);
+                field.revealCaret(prefix, total, fw - 14f);
+            }
+            float textX = fx + 6f - field.scrollX();
+            LayoutRender2D.drawText(font, value, textX, fy + 7.0f, 14.0f, text, false);
+            if (!focused) return;
+            float caretX = textX + prefix + 1.2f;
+            float pulse = 0.40f + 0.60f * (float) Math.abs(Math.sin(System.nanoTime() * 0.0000000045));
+            int caret = SettingsGuiPalette.withAlpha(
+                    palette.panelText(), Math.round(225.0f * reveal * pulse));
+            GuiTextCaret.draw(caretX, fy + 6.0f, BuiltinFontCatalog.ONEST_MEDIUM.renderer(), 14.0f, caret);
+        } finally {
+            if (clipped) ScissorFunction.pop();
+        }
     }
 
-    private void drawColors(UiDrawContext renderer, SettingsGuiPalette palette, float reveal) {
+    private void drawColors(UiDrawContext renderer, float mouseX, float mouseY,
+                            SettingsGuiPalette palette, float reveal) {
         int muted = SettingsGuiPalette.withAlpha(palette.panelMuted(), Math.round(215.0f * reveal));
         LayoutRender2D.drawText(BuiltinFontCatalog.ONEST_MEDIUM.renderer(), tr("gui.combatant.map.waypoint.color", "Color"),
                 contentLeft, y + 108.0f, 11.0f, muted, false);
 
-        for (int i = 0; i < 16; i++) {
+        float centerY = colorY + COLOR_RADIUS;
+        for (int i = 0; i < WAYPOINT_COLORS.length; i++) {
             float cx = colorStartX + i * COLOR_STEP + COLOR_RADIUS;
-            int color = xaero.hud.minimap.waypoint.WaypointColor.fromIndex(i).getHex() | 0xFF000000;
-            renderer.submit(UiRadialComponent.circle(cx, colorY + COLOR_RADIUS, COLOR_RADIUS,
-                    SettingsGuiPalette.withAlpha(color, Math.round(235.0f * reveal))));
+            renderer.submit(UiRadialComponent.circle(cx, centerY, COLOR_RADIUS,
+                    SettingsGuiPalette.withAlpha(WAYPOINT_COLORS[i], Math.round(235.0f * reveal))));
+        }
+        if (hoveredColor >= 0 && hoveredColor < WAYPOINT_COLORS.length) {
+            float hoverX = colorStartX + hoveredColor * COLOR_STEP + COLOR_RADIUS;
+            renderer.submit(UiRadialComponent.circleStroke(hoverX, centerY, COLOR_RADIUS + 2.6f,
+                    1.0f, SettingsGuiPalette.withAlpha(palette.panelText(), Math.round(140.0f * reveal))));
         }
 
         float selectedCenterX = colorStartX
                 + clamp(colorCursor.value, 0.0f, 15.0f) * COLOR_STEP
                 + COLOR_RADIUS;
-        float selectedCenterY = colorY + COLOR_RADIUS;
         int selected = SettingsGuiPalette.withAlpha(waypointColor(), Math.round(220.0f * reveal));
-        renderer.submit(UiRadialComponent.circleStroke(selectedCenterX, selectedCenterY, COLOR_RADIUS + 3.8f,
+        renderer.submit(UiRadialComponent.circleStroke(selectedCenterX, centerY, COLOR_RADIUS + 3.8f,
                 1.4f, selected));
     }
 
@@ -380,6 +430,12 @@ final class XaeroMapWaypointEditor {
         float saveState = clamp01(saveHover.value);
         float press = clamp01(savePress.value);
 
+        if (cancelState > 0.001f) {
+            renderer.submit(UiBoxComponent.roundedRect(cancelX - 2.0f, cancelY + 1.0f,
+                    cancelW + 4.0f, 28.0f, 5.0f, 0.0f,
+                    SettingsGuiPalette.withAlpha(palette.panelText(),
+                            Math.round(20.0f * cancelState * reveal))));
+        }
         int cancelColor = SettingsGuiPalette.mix(
                 palette.panelMuted(), palette.panelText(), cancelState * 0.86f);
         cancelColor = SettingsGuiPalette.withAlpha(cancelColor, Math.round(245.0f * reveal));
@@ -438,14 +494,20 @@ final class XaeroMapWaypointEditor {
         }
         if (inside(mouseX, mouseY, nameX, nameY, nameW, FIELD_HEIGHT)) {
             focusedField = 1;
+            nameField.setCaret(XaeroMapWaypointText.caretIndexAt(nameField.text(),
+                    mouseX - (nameX + 6.0f) + nameField.scrollX(), prefix -> LayoutRender2D.textWidth(
+                            BuiltinFontCatalog.ONEST_MEDIUM.renderer(), prefix, 14.0f)));
             return true;
         }
         if (inside(mouseX, mouseY, symbolX, symbolY, symbolW, FIELD_HEIGHT)) {
             focusedField = 2;
+            symbolField.setCaret(XaeroMapWaypointText.caretIndexAt(symbolField.text(),
+                    mouseX - (symbolX + 6.0f) + symbolField.scrollX(), prefix -> LayoutRender2D.textWidth(
+                            BuiltinFontCatalog.ONEST_MEDIUM.renderer(), prefix, 14.0f)));
             return true;
         }
 
-        for (int i = 0; i < 16; i++) {
+        for (int i = 0; i < WAYPOINT_COLORS.length; i++) {
             float cx = colorStartX + i * COLOR_STEP + COLOR_RADIUS;
             float cy = colorY + COLOR_RADIUS;
             float hit = COLOR_RADIUS + 4.5f;
@@ -482,37 +544,48 @@ final class XaeroMapWaypointEditor {
 
     boolean keyPressed(int keyCode, int shortcutKey, int modifiers) {
         if (closeRequested) return true;
-        if (keyCode == combatant.client.input.InputKeys.ESCAPE) {
+        if (keyCode == InputKeys.ESCAPE) {
             requestClose();
             return true;
         }
-        if (keyCode == combatant.client.input.InputKeys.TAB) {
+        if (keyCode == InputKeys.TAB) {
             focusedField = focusedField == 1 ? 2 : 1;
             return true;
         }
-        if (keyCode == combatant.client.input.InputKeys.ENTER || keyCode == combatant.client.input.InputKeys.KP_ENTER) {
+        if (keyCode == InputKeys.ENTER || keyCode == InputKeys.KP_ENTER) {
             save();
             return true;
         }
-        if (keyCode == combatant.client.input.InputKeys.BACKSPACE && focusedField != 0) {
-            if (focusedField == 1 && !name.isEmpty()) name = name.substring(0, name.length() - 1);
-            if (focusedField == 2 && !symbol.isEmpty()) symbol = symbol.substring(0, symbol.length() - 1);
-            return true;
+        XaeroMapWaypointText field = focusedField == 1 ? nameField
+                : focusedField == 2 ? symbolField : null;
+        if (field == null) return false;
+        if (keyCode == InputKeys.BACKSPACE) {
+            field.backspace();
+        } else if (keyCode == InputKeys.DELETE) {
+            field.delete();
+        } else if (keyCode == InputKeys.LEFT) {
+            field.moveLeft();
+        } else if (keyCode == InputKeys.RIGHT) {
+            field.moveRight();
+        } else if (keyCode == InputKeys.HOME) {
+            field.home();
+        } else if (keyCode == InputKeys.END) {
+            field.end();
         }
-        return focusedField != 0;
+        return true;
     }
 
     boolean charTyped(char chr) {
         if (closeRequested) return true;
-        if (focusedField == 1 && !Character.isISOControl(chr) && name.length() < 48) {
-            name += chr;
+        if (focusedField == 1) {
+            nameField.insert(chr);
             return true;
         }
-        if (focusedField == 2 && !Character.isISOControl(chr) && symbol.length() < 2) {
-            symbol += chr;
+        if (focusedField == 2) {
+            symbolField.insert(chr);
             return true;
         }
-        return focusedField != 0;
+        return false;
     }
 
     boolean isClosed() {
@@ -520,14 +593,13 @@ final class XaeroMapWaypointEditor {
     }
 
     private int waypointColor() {
-        return xaero.hud.minimap.waypoint.WaypointColor
-                .fromIndex(Math.floorMod(colorIndex, 16)).getHex() | 0xFF000000;
+        return WAYPOINT_COLORS[Math.floorMod(colorIndex, WAYPOINT_COLORS.length)];
     }
 
     private void save() {
         if (saved) return;
         saved = true;
-        if (saveHandler != null) saveHandler.save(edited, name, symbol, colorIndex);
+        if (saveHandler != null) saveHandler.save(edited, nameField.text(), symbolField.text(), colorIndex);
         requestClose();
     }
 
@@ -556,6 +628,10 @@ final class XaeroMapWaypointEditor {
     }
 
     private static String tr(String key, String fallback) {
+        return TEXT.tr(key, fallback);
+    }
+
+    private static String translateUncached(String key, String fallback) {
         try {
             String translated = I18n.get(key);
             if (translated != null && !translated.equals(key) && !translated.startsWith("Format error:")) {

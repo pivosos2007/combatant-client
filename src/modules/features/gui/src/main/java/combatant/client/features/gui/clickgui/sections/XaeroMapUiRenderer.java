@@ -13,6 +13,7 @@ import combatant.client.features.map.location.PlayerLocationEventType;
 import combatant.client.features.map.location.PlayerLocationService;
 import combatant.client.features.map.location.PlayerLocationSnapshot;
 import combatant.client.features.map.location.PlayerLocationSource;
+import combatant.client.features.map.location.PlayerLocationView;
 import combatant.client.features.theme.Themes;
 import combatant.client.util.FastFps;
 import combatant.client.render.engine.core.CombatantRenderSystem;
@@ -25,6 +26,7 @@ import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
 import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
 import combatant.client.render.engine.svg.SvgRenderOptions;
 import combatant.client.render.engine.text.BuiltinFontCatalog;
+import combatant.client.render.engine.text.Fonts;
 import combatant.client.render.engine.ui.geometry.UiRect;
 import combatant.client.render.engine.ui.geometry.impl.UiBoxShape;
 import combatant.client.render.engine.ui.geometry.impl.UiCompoundSdf;
@@ -33,6 +35,7 @@ import combatant.client.render.engine.ui.material.LiquidGlassPreset;
 import combatant.client.render.engine.ui.material.UiLiquidGlassMaterial;
 import combatant.client.render.engine.ui.material.UiPaint;
 import combatant.client.render.helpers.SystemCursor;
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import net.minecraft.client.resources.language.I18n;
@@ -54,6 +57,9 @@ final class XaeroMapUiRenderer {
     private static final float CONTROL_ISLAND_GAP = 7.0f;
     private static final float CONTROL_GROUP_GAP = 12.0f;
     private static final float CONTROL_SQUIRCLE_EXPONENT = 3.05f;
+
+    private static final XaeroMapTextCache TEXT = new XaeroMapTextCache(
+            XaeroMapTextCache::currentLanguageRevision, XaeroMapUiRenderer::translateUncached);
 
     private XaeroMapUiRenderer() {
     }
@@ -318,10 +324,59 @@ final class XaeroMapUiRenderer {
         final Spring reveal = new Spring();
         final Spring hoverBand = new Spring();
         final Spring hoverAlpha = new Spring();
+        final List<XaeroMapElements.Element> rows = new ArrayList<>(12);
+        final List<XaeroMapSurface.TargetRow> targetRows = new ArrayList<>(12);
         XaeroMapSurface.Drawer renderedDrawer = XaeroMapSurface.Drawer.NONE;
+        private XaeroMapSurface.Drawer subtitleDrawer = XaeroMapSurface.Drawer.NONE;
+        private int subtitleKey0 = Integer.MIN_VALUE;
+        private int subtitleKey1 = Integer.MIN_VALUE;
+        private long subtitleGeneration = Long.MIN_VALUE;
+        private String subtitle = "";
+        private int hiddenCount = -1;
+        private long hiddenFontGeneration = Long.MIN_VALUE;
+        private String hiddenLabel = "";
+        private float hiddenWidth;
 
         DrawerMotion() {
             hoverBand.value = -1.0f;
+        }
+
+        String subtitle(XaeroMapSurface.Drawer drawer, int first, int second) {
+            long languageGeneration = XaeroMapTextCache.currentLanguageRevision();
+            if (drawer != subtitleDrawer || first != subtitleKey0 || second != subtitleKey1
+                    || languageGeneration != subtitleGeneration) {
+                subtitleDrawer = drawer;
+                subtitleKey0 = first;
+                subtitleKey1 = second;
+                subtitleGeneration = languageGeneration;
+                subtitle = switch (drawer) {
+                    case WAYPOINTS -> trCount("gui.combatant.map.drawer.waypoint_count", first,
+                            first + " waypoints");
+                    case PLAYERS -> trCount("gui.combatant.map.drawer.target_count", first,
+                            first + " targets");
+                    case RADAR -> trFormat("gui.combatant.map.drawer.radar_count",
+                            "%s players · %s entities", first, second);
+                    case NONE -> "";
+                };
+                if (subtitle == null) subtitle = "";
+            }
+            return subtitle;
+        }
+
+        String hiddenLabel(int hidden) {
+            long fontGeneration = Fonts.generation();
+            if (hidden != hiddenCount || hiddenLabel == null || fontGeneration != hiddenFontGeneration) {
+                hiddenCount = hidden;
+                hiddenFontGeneration = fontGeneration;
+                hiddenLabel = hidden > 0 ? "+" + hidden + " more" : "";
+                hiddenWidth = hiddenLabel.isEmpty() ? 0.0f : LayoutRender2D.textWidth(
+                        BuiltinFontCatalog.ONEST_MEDIUM.renderer(), hiddenLabel, 10.5f);
+            }
+            return hiddenLabel;
+        }
+
+        float hiddenWidth() {
+            return hiddenWidth;
         }
 
         void update(XaeroMapSurface.Drawer drawer) {
@@ -642,31 +697,32 @@ final class XaeroMapUiRenderer {
         float y = areaY + 82.0f + (1.0f - eased) * 4.0f;
         float rowHeight = 43.0f;
 
-        List<XaeroMapElements.Element> rows = snapshot.elements().stream()
-                .filter(element -> rendered == XaeroMapSurface.Drawer.WAYPOINTS
-                        ? element.kind() == XaeroMapElements.Kind.WAYPOINT
-                        : rendered == XaeroMapSurface.Drawer.RADAR
-                        && element.kind() != XaeroMapElements.Kind.WAYPOINT)
-                .limit(12)
-                .toList();
-        List<XaeroMapSurface.TargetRow> targetRows = rendered == XaeroMapSurface.Drawer.PLAYERS
-                ? targets.stream().limit(12).toList() : List.of();
-        int rowCount = rendered == XaeroMapSurface.Drawer.PLAYERS ? targetRows.size() : rows.size();
-
+        state.rows.clear();
+        state.targetRows.clear();
+        List<XaeroMapElements.Element> rows = state.rows;
+        List<XaeroMapSurface.TargetRow> targetRows = state.targetRows;
         int totalMatching = 0;
         int playerCount = 0;
         int radarCount = 0;
-        for (XaeroMapElements.Element element : snapshot.elements()) {
-            boolean matches = rendered == XaeroMapSurface.Drawer.WAYPOINTS
-                    ? element.kind() == XaeroMapElements.Kind.WAYPOINT
-                    : rendered == XaeroMapSurface.Drawer.RADAR
-                    && element.kind() != XaeroMapElements.Kind.WAYPOINT;
-            if (!matches) continue;
-            totalMatching++;
-            if (element.kind() == XaeroMapElements.Kind.PLAYER) playerCount++;
-            if (element.kind() == XaeroMapElements.Kind.ENTITY) radarCount++;
+        if (rendered == XaeroMapSurface.Drawer.PLAYERS) {
+            totalMatching = targets.size();
+            int targetLimit = Math.min(12, targets.size());
+            for (int i = 0; i < targetLimit; i++) targetRows.add(targets.get(i));
+        } else if (rendered == XaeroMapSurface.Drawer.WAYPOINTS
+                || rendered == XaeroMapSurface.Drawer.RADAR) {
+            boolean waypoints = rendered == XaeroMapSurface.Drawer.WAYPOINTS;
+            for (XaeroMapElements.Element element : snapshot.elements()) {
+                boolean matches = waypoints
+                        ? element.kind() == XaeroMapElements.Kind.WAYPOINT
+                        : element.kind() != XaeroMapElements.Kind.WAYPOINT;
+                if (!matches) continue;
+                totalMatching++;
+                if (element.kind() == XaeroMapElements.Kind.PLAYER) playerCount++;
+                if (element.kind() == XaeroMapElements.Kind.ENTITY) radarCount++;
+                if (rows.size() < 12) rows.add(element);
+            }
         }
-        if (rendered == XaeroMapSurface.Drawer.PLAYERS) totalMatching = targets.size();
+        int rowCount = rendered == XaeroMapSurface.Drawer.PLAYERS ? targetRows.size() : rows.size();
 
         float headerHeight = 61.0f;
         float footerHeight = 28.0f;
@@ -712,12 +768,8 @@ final class XaeroMapUiRenderer {
             case NONE -> "";
         };
         String subtitle = switch (rendered) {
-            case WAYPOINTS -> trCount("gui.combatant.map.drawer.waypoint_count", totalMatching,
-                    totalMatching + " waypoints");
-            case PLAYERS -> trCount("gui.combatant.map.drawer.target_count", totalMatching,
-                    totalMatching + " targets");
-            case RADAR -> tr("gui.combatant.map.drawer.radar_count", "%s players · %s entities",
-                    playerCount, radarCount);
+            case WAYPOINTS, PLAYERS -> state.subtitle(rendered, totalMatching, 0);
+            case RADAR -> state.subtitle(rendered, playerCount, radarCount);
             case NONE -> "";
         };
 
@@ -776,6 +828,8 @@ final class XaeroMapUiRenderer {
         }
 
         if (rendered == XaeroMapSurface.Drawer.PLAYERS) {
+            PlayerLocationService locationService = targetRows.isEmpty() ? null : PlayerLocationService.get();
+            PlayerLocationView locationView = locationService == null ? null : locationService.snapshot();
             for (int i = 0; i < targetRows.size(); i++) {
                 XaeroMapSurface.TargetRow target = targetRows.get(i);
                 float rowY = rowsY + i * rowHeight;
@@ -788,11 +842,16 @@ final class XaeroMapUiRenderer {
                         x + 18.0f + shift, rowY + 11.0f, 18.0f, 18.0f,
                         SvgRenderOptions.overrideColor(SettingsGuiPalette.withAlpha(targetColor,
                                 Math.round(235.0f * eased)))));
-                LayoutRender2D.drawText(BuiltinFontCatalog.ONEST_MEDIUM.renderer(), target.name(),
-                        x + 47.0f + shift, rowY + 7.0f, 14.0f, titleColor, false);
-                String meta = targetMeta(target);
-                LayoutRender2D.drawText(BuiltinFontCatalog.ONEST_MEDIUM.renderer(), meta,
-                        x + 47.0f + shift, rowY + 25.0f, 11.0f, muted, false);
+                float textX = x + 47.0f + shift;
+                float textMaxWidth = Math.max(0.0f, contentRight - 16.0f - textX);
+                String name = target.name();
+                LayoutRender2D.drawText(BuiltinFontCatalog.ONEST_MEDIUM.renderer(),
+                        ellipsize(name, textMaxWidth, 14.0f),
+                        textX, rowY + 7.0f, 14.0f, titleColor, false);
+                String meta = targetMeta(target, locationService, locationView);
+                LayoutRender2D.drawText(BuiltinFontCatalog.ONEST_MEDIUM.renderer(),
+                        ellipsize(meta, textMaxWidth, 11.0f),
+                        textX, rowY + 25.0f, 11.0f, muted, false);
                 boolean teleportable = exact && teleportAllowed;
                 targetHits.add(new XaeroMapSurface.TargetHit(target,
                         x + 8.0f, rowY, bodyWidth - 15.0f, rowHeight, teleportable));
@@ -815,13 +874,16 @@ final class XaeroMapUiRenderer {
             CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(icon, x + 18.0f + shift, rowY + 11.0f,
                     18.0f, 18.0f, SvgRenderOptions.overrideColor(iconColor)));
 
+            float textX = x + 47.0f + shift;
+            float textMaxWidth = Math.max(0.0f, contentRight - 16.0f - textX);
             String name = element.plainName();
             if (name == null || name.isBlank()) name = element.kind() == XaeroMapElements.Kind.ENTITY
                     ? tr("gui.combatant.map.drawer.radar_contact", "Radar contact")
                     : tr("gui.combatant.map.drawer.unnamed", "Unnamed");
             int rowText = element.disabled() ? muted : titleColor;
-            LayoutRender2D.drawText(BuiltinFontCatalog.ONEST_MEDIUM.renderer(), name,
-                    x + 47.0f + shift, rowY + 7.0f, 14.0f, rowText, false);
+            LayoutRender2D.drawText(BuiltinFontCatalog.ONEST_MEDIUM.renderer(),
+                    ellipsize(name, textMaxWidth, 14.0f),
+                    textX, rowY + 7.0f, 14.0f, rowText, false);
 
             String meta;
             if (element.kind() == XaeroMapElements.Kind.WAYPOINT && element.symbol() != null
@@ -830,8 +892,9 @@ final class XaeroMapUiRenderer {
             } else {
                 meta = (int) element.worldX() + ", " + (int) element.worldZ();
             }
-            LayoutRender2D.drawText(BuiltinFontCatalog.ONEST_MEDIUM.renderer(), meta,
-                    x + 47.0f + shift, rowY + 25.0f, 11.0f, muted, false);
+            LayoutRender2D.drawText(BuiltinFontCatalog.ONEST_MEDIUM.renderer(),
+                    ellipsize(meta, textMaxWidth, 11.0f),
+                    textX, rowY + 25.0f, 11.0f, muted, false);
 
             hits.add(new XaeroMapSurface.ElementHit(
                     element, x + 8.0f, rowY, bodyWidth - 15.0f, rowHeight));
@@ -843,15 +906,26 @@ final class XaeroMapUiRenderer {
         String footer = rendered == XaeroMapSurface.Drawer.PLAYERS
                 ? tr("gui.combatant.map.drawer.target_hint", "LMB teleport when exact · otherwise focus")
                 : tr("gui.combatant.map.drawer.element_hint", "LMB focus · RMB actions");
-        LayoutRender2D.drawText(BuiltinFontCatalog.ONEST_MEDIUM.renderer(), footer,
+        int hidden = Math.max(0, totalMatching - rowCount);
+        String hiddenLabel = state.hiddenLabel(hidden);
+        float footerRight = contentRight - 16.0f;
+        float hiddenWidth = hidden > 0 ? state.hiddenWidth() : 0.0f;
+        float footerMaxWidth = Math.max(0.0f, footerRight - (x + 17.0f)
+                - (hidden > 0 ? hiddenWidth + 12.0f : 0.0f));
+        LayoutRender2D.drawText(BuiltinFontCatalog.ONEST_MEDIUM.renderer(),
+                ellipsize(footer, footerMaxWidth, 10.5f),
                 x + 17.0f, footerY + 8.0f, 10.5f, muted, false);
+        if (hidden > 0) {
+            LayoutRender2D.drawText(BuiltinFontCatalog.ONEST_MEDIUM.renderer(), hiddenLabel,
+                    footerRight - hiddenWidth, footerY + 8.0f, 10.5f,
+                    SettingsGuiPalette.withAlpha(accent, Math.round(215.0f * eased)), false);
+        }
     }
 
-    private static String targetMeta(XaeroMapSurface.TargetRow target) {
-        var service = PlayerLocationService.get();
-        var view = service.snapshot();
+    private static String targetMeta(XaeroMapSurface.TargetRow target,
+                                     PlayerLocationService service, PlayerLocationView view) {
         PlayerLocationSnapshot location = target.location();
-        PlayerLocationSnapshot locator = view.locatorSource(target.playerUuid());
+        PlayerLocationSnapshot locator = view == null ? null : view.locatorSource(target.playerUuid());
         String locatorState;
         if (locator != null) {
             locatorState = switch (locator.source()) {
@@ -861,7 +935,8 @@ final class XaeroMapUiRenderer {
                 default -> tr("gui.combatant.map.locator.present", "locator visible");
             };
         } else {
-            PlayerLocationEvent lost = service.latestLocatorEvent(target.playerUuid(), PlayerLocationEventType.SOURCE_LOST);
+            PlayerLocationEvent lost = service == null ? null
+                    : service.latestLocatorEvent(target.playerUuid(), PlayerLocationEventType.SOURCE_LOST);
             if (lost != null) {
                 long age = Math.max(0L, System.currentTimeMillis() - lost.timestampMs());
                 locatorState = tr("gui.combatant.map.locator.lost", "locator lost") + " " + Math.max(0L, age / 1000L) + "s";
@@ -1278,19 +1353,59 @@ final class XaeroMapUiRenderer {
     ) {
     }
 
-    private static String tr(String key, String fallback, Object... args) {
+    private static String tr(String key, String fallback) {
+        return TEXT.tr(key, fallback);
+    }
+
+    private static String trFormat(String key, String fallback, Object... args) {
+        Object[] safeArgs = args == null ? new Object[0] : args;
         try {
-            String translated = I18n.get(key, args);
+            String translated = safeArgs.length == 0 ? I18n.get(key) : I18n.get(key, safeArgs);
             if (translated != null && !translated.equals(key) && !translated.startsWith("Format error:")) {
                 return translated;
             }
         } catch (Throwable ignored) {
         }
-        return args.length == 0 ? fallback : String.format(fallback, args);
+        return safeArgs.length == 0 ? fallback : String.format(fallback, safeArgs);
+    }
+
+    private static String translateUncached(String key, String fallback) {
+        try {
+            String translated = I18n.get(key);
+            if (translated != null && !translated.equals(key) && !translated.startsWith("Format error:")) {
+                return translated;
+            }
+        } catch (Throwable ignored) {
+        }
+        return fallback;
     }
 
     private static String trCount(String key, int count, String fallback) {
-        return tr(key, fallback, count);
+        return trFormat(key, fallback, count);
+    }
+
+    private static String ellipsize(String text, float width, float fontSize) {
+        String value = text == null ? "" : text;
+        if (value.isEmpty()) return "";
+        if (LayoutRender2D.textWidth(BuiltinFontCatalog.ONEST_MEDIUM.renderer(), value, fontSize) <= width) {
+            return value;
+        }
+        String dots = "…";
+        if (LayoutRender2D.textWidth(BuiltinFontCatalog.ONEST_MEDIUM.renderer(), dots, fontSize) > width) {
+            return "";
+        }
+        int lo = 0;
+        int hi = value.length();
+        while (lo < hi) {
+            int mid = (lo + hi + 1) >>> 1;
+            if (LayoutRender2D.textWidth(BuiltinFontCatalog.ONEST_MEDIUM.renderer(),
+                    value.substring(0, mid) + dots, fontSize) <= width) {
+                lo = mid;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        return value.substring(0, lo) + dots;
     }
 
     record HelpBounds(float x, float y, float width, float height) {

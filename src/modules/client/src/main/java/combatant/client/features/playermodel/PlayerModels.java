@@ -17,6 +17,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.AbstractClientPlayer;
 import combatant.client.render.ViewObstructionFadeState;
 import combatant.client.render.ShaderEspRenderContext;
+import combatant.client.render.helpers.TickDelta;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.world.entity.HumanoidArm;
@@ -54,9 +55,19 @@ public final class PlayerModels {
         public boolean usesPlayerSkin() { return "player_skin".equals(bodyMode); }
     }
     public record Snapshot(Ready asset, PlayerRigInstance rig, Matrix4f fitting,
-                           ReplacementSkinCache skin, float opacity, float hit) {
+                           ReplacementSkinCache skin, float opacity, float hit,
+                           PlayerModelShaderStyle shaderStyle, float shaderTime, float shaderVariant) {
+        public Snapshot {
+            shaderStyle = shaderStyle == null ? PlayerModelShaderStyle.VANILLA : shaderStyle;
+            shaderTime = Float.isFinite(shaderTime) ? shaderTime : 0.0f;
+            shaderVariant = Float.isFinite(shaderVariant) ? Math.clamp(shaderVariant, 0.0f, 1.0f) : 0.0f;
+        }
         public Snapshot(Ready asset, PlayerRigInstance rig, Matrix4f fitting, ReplacementSkinCache skin) {
-            this(asset, rig, fitting, skin, 1.0f, 0.0f);
+            this(asset, rig, fitting, skin, 1.0f, 0.0f, PlayerModelShaderStyle.VANILLA, 0.0f, 0.0f);
+        }
+        public Snapshot(Ready asset, PlayerRigInstance rig, Matrix4f fitting, ReplacementSkinCache skin,
+                        float opacity, float hit) {
+            this(asset, rig, fitting, skin, opacity, hit, PlayerModelShaderStyle.VANILLA, 0.0f, 0.0f);
         }
         public boolean faded() { return opacity < 0.995f; }
     }
@@ -279,7 +290,9 @@ public final class PlayerModels {
     public static Snapshot snapshot(Ready asset, PlayerRigInstance pose, PlayerModel module,
                                     PlayerModel.Target target) {
         if (asset == null || pose == null) return null;
-        return new Snapshot(asset, freezePose(pose), module.fitting(target), new ReplacementSkinCache());
+        PlayerModelShaderStyle style = module == null ? PlayerModelShaderStyle.VANILLA : module.shaderStyle();
+        return new Snapshot(asset, freezePose(pose), module.fitting(target), new ReplacementSkinCache(),
+                1.0f, 0.0f, style, animationTimeSeconds(), 0.0f);
     }
 
     /** Capture render-state alpha and damage once, before GPU draw submissions are deferred. */
@@ -290,7 +303,32 @@ public final class PlayerModels {
         if (base == null || player == null) return base;
         PlayerModelVisualEffects.Values effects = PlayerModelVisualEffects.sample(player, fade);
         return new Snapshot(base.asset(), base.rig(), base.fitting(), base.skin(),
-                effects.opacity(), effects.hit());
+                effects.opacity(), effects.hit(), base.shaderStyle(), base.shaderTime(),
+                variantFor(player));
+    }
+
+    /** Stable animation clock in seconds derived from client game ticks; pauses with the world. */
+    static float animationTimeSeconds(long gameTime, float tickProgress) {
+        // Wrap hourly so the float phase keeps sub-millisecond precision in long sessions.
+        long wrapped = Math.floorMod(gameTime, 72_000L);
+        double ticks = wrapped + Math.max(0.0f, Math.min(1.0f, tickProgress));
+        return (float) (ticks * 0.05);
+    }
+
+    private static float animationTimeSeconds() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.level == null) return 0.0f;
+        return animationTimeSeconds(mc.level.getGameTime(), TickDelta.tickProgress(false));
+    }
+
+    /** Deterministic per-player variant in [0,1) so animated styles do not move in lockstep. */
+    static float variantFor(AbstractClientPlayer player) {
+        return player == null ? 0.0f : variantFor(player.getUUID());
+    }
+
+    static float variantFor(UUID id) {
+        if (id == null) return 0.0f;
+        return ((id.hashCode() >>> 8) & 0xFFFF) / 65536.0f;
     }
 
     static PlayerRigInstance freezePose(PlayerRigInstance pose) {
@@ -351,7 +389,8 @@ public final class PlayerModels {
                 });
         if (armSurfaces.isEmpty()) return false;
         return PlayerModelGpuRenderer.submitHand(
-                new Snapshot(selected, HAND_BIND_RIG, new Matrix4f(), selected.handSkin()),
+                new Snapshot(selected, HAND_BIND_RIG, new Matrix4f(), selected.handSkin(),
+                        1.0f, 0.0f, module.shaderStyle(), animationTimeSeconds(), 0.0f),
                 armSurfaces, matrices, light);
     }
 

@@ -424,11 +424,13 @@ tasks.register('generateUiApiContract') {
     }
 }
 
+def uiApiContractStamp = layout.buildDirectory.file('generated/verification/uiApiContract.ok')
 tasks.register('verifyUiApiContract') {
     group = 'verification'
     description = 'Verifies generated UI metadata and declarations against the typed schema and Java node kinds.'
     inputs.files(schemaFile, generatorFile, contractFile, declarationsFile, nodeTypeFile,
             mountedScriptFile, mountedDeclarationsFile, materialScriptFile)
+    outputs.file(uiApiContractStamp)
     doLast {
         def model = loadSchema()
         verifyJavaNodeTypes(model.schema)
@@ -450,5 +452,8 @@ tasks.register('verifyUiApiContract') {
             require(current == replaceSection(current, section, mountedBegin, mountedEnd),
                     "${target.name} generated section is stale; run generateUiApiContract")
         }
+        File stamp = uiApiContractStamp.get().asFile
+        stamp.parentFile.mkdirs()
+        stamp.setText("verified\n", "UTF-8")
     }
 }

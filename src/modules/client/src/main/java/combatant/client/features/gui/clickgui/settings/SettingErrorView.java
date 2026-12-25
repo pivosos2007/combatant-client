@@ -72,18 +72,39 @@ public final class SettingErrorView {
 
     public static List<Setting> withDiagnostics(Object owner, List<Setting> source) {
         if (owner == null) return source == null ? List.of() : source;
-        ArrayList<Setting> result = new ArrayList<>();
-        if (ErrorHandler.failure(owner) != null) {
-            FailureSetting view;
-            synchronized (FAILURE_VIEWS) {
-                view = FAILURE_VIEWS.computeIfAbsent(owner, FailureSetting::new);
+        // Hot path: called from buildRows/renderSettingsPage every frame. Without a
+        // failure on this owner the result is just the source rows (minus any)
+        // synthetic diagnostic rows), so avoid copying when nothing needs filtering.
+        // In-repo callers only read or copy the returned list; ModuleSettings.get
+        // already returns an immutable snapshot.
+        Failure direct = ErrorHandler.failure(owner);
+        if (direct == null) {
+            if (source == null) return List.of();
+            boolean clean = true;
+            for (Setting setting : source) {
+                if (setting instanceof FailureSetting) {
+                    clean = false;
+                    break;
+                }
             }
-            result.add(view);
+            if (clean) return source;
+        } else if (source == null) {
+            ArrayList<Setting> result = new ArrayList<>(1);
+            result.add(failureView(owner));
+            return result;
         }
-        if (source != null) for (Setting setting : source) {
+        ArrayList<Setting> result = new ArrayList<>(direct == null ? 0 : source.size() + 1);
+        if (direct != null) result.add(failureView(owner));
+        for (Setting setting : source) {
             if (!(setting instanceof FailureSetting)) result.add(setting);
         }
         return result;
+    }
+
+    private static FailureSetting failureView(Object owner) {
+        synchronized (FAILURE_VIEWS) {
+            return FAILURE_VIEWS.computeIfAbsent(owner, FailureSetting::new);
+        }
     }
 
     public static void warning(float x, float y, float size, float alpha) {

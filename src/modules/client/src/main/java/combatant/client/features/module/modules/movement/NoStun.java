@@ -91,6 +91,7 @@ public class NoStun extends Module {
     private static final double VULCAN_297_SLOWNESS_EXEMPT_RATIO = 1.0;
     private static final double GRIM_WEB_BOX_DEFLATE = 1.0E-4;
     private static final double GRIM_WEB_BOX_INFLATE = 0.05;
+    private static final int GRIM_WEB_BREAK_DELAY_PROTECTION_TICKS = 10;
     private static final int GRIM_WEB_ROTATION_PRIORITY = ActionPriority.UTILITY;
     private static final Identifier SLOWNESS_MOVEMENT_SPEED_MODIFIER_ID = Identifier.withDefaultNamespace("effect.slowness");
     private static final String SETTING_MODE = "mode";
@@ -137,6 +138,7 @@ public class NoStun extends Module {
     private double vulcan297LastSlownessRatio;
     private BlockPos grimWebTarget;
     private int lastGrimWebTick = Integer.MIN_VALUE;
+    private int grimWebBreakFinishedTick = Integer.MIN_VALUE;
     private int grimNoSlowLastTick = Integer.MIN_VALUE;
     private boolean grimNoSlowLastBoosted;
     private Input lastHurtInput;
@@ -314,6 +316,7 @@ public class NoStun extends Module {
         }
 
         if (event.getType() == RotationUpdateEvent.Type.PRE) {
+            noteGrimWebBreakFinished(player, level);
             BlockPos target = resolveGrimWebTarget(player, level, grimWebTarget, range);
             if (target == null) {
                 stopGrimWebMining();
@@ -362,6 +365,7 @@ public class NoStun extends Module {
         resetVulcan297SlownessSpeedEBuffer();
         stopGrimWebMining();
         lastGrimWebTick = Integer.MIN_VALUE;
+        grimWebBreakFinishedTick = Integer.MIN_VALUE;
         resetGrimNoSlowState();
         lastHurtInput = null;
     }
@@ -372,6 +376,45 @@ public class NoStun extends Module {
 
     public boolean isGrimWebBreakEnabled() {
         return isEnabled() && isGrim() && functions.get(FN_ENV_BLOCKS) && envBlocks.get(ENV_WEB);
+    }
+
+    /** True while NoStun owns this position as its current Grim web break target. */
+    public boolean ownsGrimWebBreak(BlockPos pos) {
+        if (pos == null || !isGrimWebBreakEnabled()) return false;
+        if (pos.equals(grimWebTarget)) return true;
+        return pos.equals(BlockInteractionPipeline.INSTANCE.miningPos(this));
+    }
+
+    /**
+     * True while vanilla's post-break break cooldown and break speed must be kept for a web
+     * handled by NoStun: the active target, or a short window after a web finished breaking so
+     * the next web still waits out vanilla's five-tick destroyDelay (Grim FastBreak expects a
+     * START gap of roughly 300 ms after a finished block).
+     */
+    public boolean shouldKeepGrimWebBreakTiming(BlockPos pos, int playerTick) {
+        if (!isGrimWebBreakEnabled()) return false;
+        if (ownsGrimWebBreak(pos)) return true;
+        if (grimWebTarget != null || BlockInteractionPipeline.INSTANCE.miningPos(this) != null) return true;
+        return grimWebBreakDelayProtected(grimWebBreakFinishedTick, playerTick);
+    }
+
+    static boolean grimWebBreakDelayProtected(int lastFinishedTick, int currentTick) {
+        return lastFinishedTick != Integer.MIN_VALUE
+                && currentTick >= lastFinishedTick
+                && currentTick - lastFinishedTick <= GRIM_WEB_BREAK_DELAY_PROTECTION_TICKS;
+    }
+
+    static int grimWebBreakFinishedTickAfterTarget(int finishedTick, boolean hadTarget,
+                                                   boolean targetStillWeb, int tick) {
+        if (hadTarget && !targetStillWeb) return tick;
+        return finishedTick;
+    }
+
+    private void noteGrimWebBreakFinished(LocalPlayer player, ClientLevel level) {
+        if (grimWebTarget == null || level == null) return;
+        grimWebBreakFinishedTick = grimWebBreakFinishedTickAfterTarget(
+                grimWebBreakFinishedTick, true,
+                level.getBlockState(grimWebTarget).is(Blocks.COBWEB), player.tickCount);
     }
 
     /** Grim leaves block contact and status effects to vanilla. */

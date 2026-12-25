@@ -132,7 +132,11 @@ public final class CombatantUniformAllocator implements AutoCloseable {
         ensureRing(std140Size, expectedWritesPerFrame);
 
         int blockSize = aligned(std140Size);
-        UniformStream stream = streams.computeIfAbsent(name, key -> new UniformStream(key, blockSize));
+        UniformStream stream = streams.get(name);
+        if (stream == null) {
+            stream = new UniformStream(name, blockSize);
+            streams.put(name, stream);
+        }
         if (stream.cachedBuffer != null) {
             stream.cachedBuffer.close();
             stream.cachedBuffer = null;
@@ -187,7 +191,11 @@ public final class CombatantUniformAllocator implements AutoCloseable {
         }
 
         int blockSize = aligned(std140Size);
-        UniformStream stream = streams.computeIfAbsent(name, key -> new UniformStream(key, blockSize));
+        UniformStream stream = streams.get(name);
+        if (stream == null) {
+            stream = new UniformStream(name, blockSize);
+            streams.put(name, stream);
+        }
         if (stream.blockSize != blockSize) {
             stream.blockSize = blockSize;
             stream.lastCachedWriteFrame = Long.MIN_VALUE;

@@ -30,7 +30,9 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
@@ -67,8 +69,7 @@ final class VisorChatMessagePainter {
                 float alpha = view.alpha(group.message(), settings, preview);
                 if (alpha <= 0.01f) continue;
 
-                String ts = formatTimestamp(group.message().timestampMs(), withSeconds);
-                if (settings.timestampBrackets()) ts = "[" + ts + "]";
+                String ts = formatTimestampCached(group.message().timestampMs(), withSeconds, settings.timestampBrackets());
                 float textW = (float) tsRenderer.getWidth(ts, false);
                 float tx = group.x() + group.w() - messagePadX - textW;
                 float ty = group.lastLine().y0() + (group.lastLine().y1() - group.lastLine().y0() - tsTextHeight) * 0.5f;
@@ -87,6 +88,72 @@ final class VisorChatMessagePainter {
             tsRenderer.end();
         }
         return hover;
+    }
+
+    static void drawHoveredMessageHighlight(UiDrawContext renderer,
+                                            List<MessageGroup> groups,
+                                            VisorChatViewState view,
+                                            BetterChat settings,
+                                            boolean preview,
+                                            double mouseX,
+                                            double mouseY,
+                                            boolean mouseValid) {
+        if (!mouseValid || groups == null || groups.isEmpty()) return;
+        for (int i = 0, n = groups.size(); i < n; i++) {
+            MessageGroup group = groups.get(i);
+            if (mouseX < group.x() || mouseX > group.x() + group.w()
+                    || mouseY < group.y() || mouseY > group.y() + group.h()) continue;
+            float alpha = view.alpha(group.message(), settings, preview);
+            if (alpha <= 0.01f) continue;
+            VisorChatPainter.hover(renderer, group.x(), group.y(), group.w(), group.h(), alpha * 0.55f);
+            break;
+        }
+    }
+
+    static void drawSearchHighlights(UiDrawContext renderer,
+                                     List<FrameLine> lines,
+                                     VisorChatViewState view,
+                                     BetterChat settings,
+                                     boolean preview,
+                                     float lineHeight,
+                                     MessageClipBounds clip,
+                                     String query) {
+        if (query == null || query.isEmpty() || lines == null || lines.isEmpty()) return;
+        String needle = query.toLowerCase(Locale.ROOT);
+        int needleLen = needle.length();
+        for (int li = 0, ln = lines.size(); li < ln; li++) {
+            FrameLine line = lines.get(li);
+            float alpha = view.alpha(line.message(), settings, preview);
+            if (alpha <= 0.01f) continue;
+            String lower = BetterChatSearch.cachedLower(line.message());
+            if (lower.isEmpty()) continue;
+            List<GlyphBox> glyphs = line.glyphs();
+            int matchFrom = 0;
+            while (matchFrom <= lower.length() - needleLen) {
+                int idx = lower.indexOf(needle, matchFrom);
+                if (idx < 0) break;
+                int end = idx + needleLen;
+                float startX = Float.NaN;
+                float endX = Float.NaN;
+                for (int gi = 0, gn = glyphs.size(); gi < gn; gi++) {
+                    GlyphBox g = glyphs.get(gi);
+                    if (g.charEndExclusive() <= idx || g.charIndex() >= end) continue;
+                    if (Float.isNaN(startX)) startX = g.x0();
+                    endX = g.x1();
+                }
+                if (!Float.isNaN(startX) && !Float.isNaN(endX)) {
+                    float left = Math.max(startX - 0.5f, clip.x());
+                    float right = Math.min(endX + 0.5f, clip.x() + clip.w());
+                    float top = Math.max(line.y0() - 0.5f, clip.y());
+                    float bottom = Math.min(line.y0() + lineHeight + 0.5f, clip.y() + clip.h());
+                    if (right > left && bottom > top) {
+                        VisorChatPainter.rect(renderer, left, top, right - left, bottom - top,
+                                mulAlpha(theme().accent(), alpha * 0.28f));
+                    }
+                }
+                matchFrom = end;
+            }
+        }
     }
 
     static void drawSelection(UiDrawContext renderer, TextSelection selection, List<FrameLine> lines,
@@ -280,24 +347,45 @@ final class VisorChatMessagePainter {
 
     private static final DateTimeFormatter TIME_SECONDS_FORMAT = DateTimeFormatter.ofPattern("HH:mm:ss");
     private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm");
+    private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("dd.MM.yyyy");
+    private static final int MAX_TIMESTAMP_CACHE = 512;
+    private static final HashMap<Long, String> TIMESTAMP_CACHE = new HashMap<>(64);
+    private static ZoneId cachedZoneId;
+
+    static String formatTimestampCached(long ms, boolean withSeconds, boolean brackets) {
+        ZoneId zone = ZoneId.systemDefault();
+        if (!zone.equals(cachedZoneId)) {
+            TIMESTAMP_CACHE.clear();
+            cachedZoneId = zone;
+        }
+        long epochSecond = Math.floorDiv(ms, 1000L);
+        long bucket = withSeconds ? epochSecond : Math.floorDiv(epochSecond, 60L);
+        long key = (bucket << 2) | (withSeconds ? 1L : 0L) | (brackets ? 2L : 0L);
+        String cached = TIMESTAMP_CACHE.get(key);
+        if (cached != null) return cached;
+        if (TIMESTAMP_CACHE.size() >= MAX_TIMESTAMP_CACHE) TIMESTAMP_CACHE.clear();
+        String base = LocalDateTime.ofInstant(Instant.ofEpochMilli(ms), zone)
+                .format(withSeconds ? TIME_SECONDS_FORMAT : TIME_FORMAT);
+        String formatted = brackets ? "[" + base + "]" : base;
+        TIMESTAMP_CACHE.put(key, formatted);
+        return formatted;
+    }
 
     static String formatTimestamp(long ms, boolean withSeconds) {
-        LocalDateTime dt = LocalDateTime.ofInstant(Instant.ofEpochMilli(ms), ZoneId.systemDefault());
-        return dt.format(withSeconds ? TIME_SECONDS_FORMAT : TIME_FORMAT);
+        return formatTimestampCached(ms, withSeconds, false);
     }
 
     static String formatDate(long ms) {
         LocalDateTime dt = LocalDateTime.ofInstant(Instant.ofEpochMilli(ms), ZoneId.systemDefault());
-        return dt.format(DateTimeFormatter.ofPattern("dd.MM.yyyy"));
+        return dt.format(DATE_FORMAT);
     }
 
     private static HoverTip buildTimestampTooltip(long ms, boolean showDate, boolean showUnix) {
         List<ChatHoverUtil.ColoredLine> lines = new ArrayList<>();
-        LocalDateTime dt = LocalDateTime.ofInstant(Instant.ofEpochMilli(ms), ZoneId.systemDefault());
         if (showDate) {
             lines.add(new ChatHoverUtil.ColoredLine(I18n.get(
                     "better_chat.hover.date",
-                    dt.format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))
+                    formatDate(ms)
             ), 0));
         }
         if (showUnix) {

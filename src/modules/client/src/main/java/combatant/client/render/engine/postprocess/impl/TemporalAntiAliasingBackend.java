@@ -58,6 +58,15 @@ public final class TemporalAntiAliasingBackend implements AutoCloseable {
             new ShaderResourceSlot(7, ShaderResourceKind.STORAGE_BUFFER, StorageAccess.READ_ONLY)
     ));
 
+    private static final RhiResourceBarrier PRE_RESOLVE_BARRIER = new RhiResourceBarrier(
+            RhiResourceBarrier.Stage.ALL, RhiResourceBarrier.Access.WRITE,
+            RhiResourceBarrier.Stage.COMPUTE, RhiResourceBarrier.Access.READ,
+            List.of(), List.of());
+
+    private final Std430Writer paramsWriter = new Std430Writer(PARAMS_LAYOUT, 1);
+    private final Matrix4f inverseProjectionScratch = new Matrix4f();
+    private final Matrix4f inverseViewScratch = new Matrix4f();
+
     private CombatantRhi owner;
     private RhiComputePipeline resolvePipeline;
     private RhiComputePipeline resolveHdrPipeline;
@@ -123,10 +132,11 @@ public final class TemporalAntiAliasingBackend implements AutoCloseable {
         previousOutputFormat = outputFormat;
 
         boolean useHistory = historyReady && externalHistoryValid;
-        Matrix4f inverseProjection = new Matrix4f(currentProjection).invert();
-        Std430Writer writer = new Std430Writer(PARAMS_LAYOUT, 1)
+        Matrix4f inverseProjection = inverseProjectionScratch.set(currentProjection).invert();
+        Matrix4f inverseView = inverseViewScratch.set(currentView).invert();
+        Std430Writer writer = paramsWriter
                 .putMat4(0, "currentInverseProjection", inverseProjection)
-                .putMat4(0, "currentInverseView", new Matrix4f(currentView).invert())
+                .putMat4(0, "currentInverseView", inverseView)
                 .putMat4(0, "previousView", previousView)
                 .putMat4(0, "previousProjection", previousProjection)
                 .putVec4(0, "cameraDelta", (float) cameraDelta.x, (float) cameraDelta.y, (float) cameraDelta.z, 0.0f)
@@ -137,17 +147,15 @@ public final class TemporalAntiAliasingBackend implements AutoCloseable {
                 .putVec4(0, "presentationPolicy", fxaaEnabled ? 1.0f : 0.0f,
                         sharpeningEnabled ? 1.0f : 0.0f,
                         Math.max(0.0f, Math.min(1.0f, sharpeningIntensity)), 0.0f);
-        paramsBuffer().upload(writer.buffer(), 0L);
+        // Keep offset-0 uploads so VulkanStorageBuffer advances its submission snapshot ring safely.
+        paramsBuffer().upload(writer.readView(), 0L);
 
         RhiStorageImage historyColorRead = historyAIsRead ? historyColorA : historyColorB;
         RhiStorageImage historyColorWrite = historyAIsRead ? historyColorB : historyColorA;
         RhiStorageImage historyDepthRead = historyAIsRead ? historyDepthA : historyDepthB;
         RhiStorageImage historyDepthWrite = historyAIsRead ? historyDepthB : historyDepthA;
 
-        owner.advancedShaders().barrier(new RhiResourceBarrier(
-                RhiResourceBarrier.Stage.ALL, RhiResourceBarrier.Access.WRITE,
-                RhiResourceBarrier.Stage.COMPUTE, RhiResourceBarrier.Access.READ,
-                List.of(), List.of()));
+        owner.advancedShaders().barrier(PRE_RESOLVE_BARRIER);
 
         GpuSampler linear = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
         GpuSampler nearest = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
@@ -181,7 +189,7 @@ public final class TemporalAntiAliasingBackend implements AutoCloseable {
 
                 writer.putVec4(0, "presentationPolicy", 1.0f, 1.0f,
                         Math.max(0.0f, Math.min(1.0f, sharpeningIntensity)), 1.0f);
-                paramsBuffer().upload(writer.buffer(), 0L);
+                paramsBuffer().upload(writer.readView(), 0L);
                 dispatchPresentation("Combatant TAA FXAA", historyColorWrite.view(), currentColor,
                         presentationIntermediate, width, height, writer.byteSize(), linear, nearest, outputFormat);
 
@@ -192,7 +200,7 @@ public final class TemporalAntiAliasingBackend implements AutoCloseable {
 
                 writer.putVec4(0, "presentationPolicy", 1.0f, 1.0f,
                         Math.max(0.0f, Math.min(1.0f, sharpeningIntensity)), 2.0f);
-                paramsBuffer().upload(writer.buffer(), 0L);
+                paramsBuffer().upload(writer.readView(), 0L);
                 dispatchPresentation("Combatant TAA CAS", presentationIntermediate.view(), currentColor,
                         destination, width, height, writer.byteSize(), linear, nearest, outputFormat);
             } else {
@@ -200,7 +208,7 @@ public final class TemporalAntiAliasingBackend implements AutoCloseable {
                 writer.putVec4(0, "presentationPolicy", fxaaEnabled ? 1.0f : 0.0f,
                         sharpenActive ? 1.0f : 0.0f,
                         Math.max(0.0f, Math.min(1.0f, sharpeningIntensity)), mode);
-                paramsBuffer().upload(writer.buffer(), 0L);
+                paramsBuffer().upload(writer.readView(), 0L);
                 dispatchPresentation(fxaaEnabled ? "Combatant TAA FXAA" : "Combatant TAA CAS",
                         historyColorWrite.view(), currentColor, destination,
                         width, height, writer.byteSize(), linear, nearest, outputFormat);

@@ -37,7 +37,6 @@ export_cache/
 /.tmp_iris/
 /.tmp_photon/
 /.tmp_complementary/
-/!new_temp_assets/
 /src/main/resources/javet/natives/**/*.so
 /src/main/resources/javet/natives/**/*.dylib
 /src/main/resources/javet/natives/**/*.dll
@@ -63,3 +62,15 @@ export_cache/
 /lungfish/
 /.omx/
 /server/
+
+# === Defensive ignore patterns ===
+*.log.gz
+*.orig
+*.rej
+*.bak
+*.tmp
+*.swp
+*.swo
+*~
+*.class
+*.hprof

@@ -74,6 +74,9 @@ public abstract class ItemInHandRendererMixin {
     @Unique
     private float combatant$emptyHandSwingProgress;
 
+    @Unique
+    private boolean combatant$customPoseApplied;
+
     @Inject(
             method = "submitArmWithItem",
             at = @At("HEAD"),
@@ -96,6 +99,7 @@ public abstract class ItemInHandRendererMixin {
         if (playerRenderState.avatarRenderState == null) return;
         combatant$tickDelta = tickDelta;
         combatant$currentSwing = playerRenderState.avatarRenderState.currentSwing;
+        combatant$customPoseApplied = false;
         AbstractClientPlayer player = Minecraft.getInstance().player;
         ViewModel viewModel = Modules.get(ViewModel.class);
         if (viewModel == null || !viewModel.isActiveForHandRender()) return;
@@ -196,8 +200,7 @@ public abstract class ItemInHandRendererMixin {
         if (viewModel == null || !viewModel.isBasicModeActive()) return;
         var player = Minecraft.getInstance().player;
         if (player == null && !combatant.client.features.gui.preview.VisualPreviewRuntime.isRenderingSubject()) return;
-        matrices.translate(viewModel.swingX.get(), viewModel.swingY.get(),
-                viewModel.swingZ.get() + (isInLiquid(player) ? viewModel.liquidOffsetZ.get() : 0.0f));
+        viewModel.applyBasicHandOffsets(matrices, isInLiquid(player));
     }
 
     @Inject(method = "submitPlayerHand", at = @At("HEAD"), cancellable = true)
@@ -227,7 +230,7 @@ public abstract class ItemInHandRendererMixin {
     }
 
     @ModifyVariable(
-            method = "renderPlayerArm",
+            method = "submitPlayerArm",
             at = @At("HEAD"),
             argsOnly = true,
             index = 5
@@ -245,8 +248,11 @@ public abstract class ItemInHandRendererMixin {
         return 0.0f;
     }
 
+    // In 26.4.1 the pre-swing translate moved into positionArmPreSwing, which
+    // applyArmSwing and submitPlayerArm both call. Inject after that translate and
+    // before its Y rotation, matching the old renderPlayerArm transform order.
     @Inject(
-            method = "renderPlayerArm",
+            method = "positionArmPreSwing",
             at = @At(
                     value = "INVOKE",
                     target = "Lcom/mojang/blaze3d/vertex/PoseStack;translate(FFF)V",
@@ -256,12 +262,10 @@ public abstract class ItemInHandRendererMixin {
     )
     private void combatant$applyEmptyHandPose(
             PoseStack matrices,
-            SubmitNodeCollector queue,
-            int light,
             float equipProgress,
             float swingProgress,
-            HumanoidArm arm,
-            PlayerRenderState playerRenderState,
+            float swingProgressSqrt,
+            float side,
             CallbackInfo ci
     ) {
         ViewModel viewModel = Modules.get(ViewModel.class);
@@ -272,14 +276,10 @@ public abstract class ItemInHandRendererMixin {
             return;
         }
         var player = viewModel.mc.player;
+        HumanoidArm arm = side > 0.0f ? HumanoidArm.RIGHT : HumanoidArm.LEFT;
         InteractionHand hand = arm == player.getMainArm() ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND;
-        LivingEntity.SwingDescription stateSwing = playerRenderState != null && playerRenderState.avatarRenderState != null
-                ? playerRenderState.avatarRenderState.currentSwing
-                : null;
-        LivingEntity.SwingDescription active = stateSwing != null && stateSwing.hand() == hand
-                ? stateSwing
-                : combatant$activeSwing(player, hand);
-        viewModel.applyHeldPose(active, combatant$emptyHandSwingProgress, combatant$tickDelta, matrices, arm);
+        viewModel.applyHeldPose(combatant$activeSwing(player, hand), combatant$emptyHandSwingProgress,
+                combatant$tickDelta, matrices, arm);
     }
 
     @ModifyVariable(
@@ -290,7 +290,7 @@ public abstract class ItemInHandRendererMixin {
     private float combatant$scaleEquipProgress(float equipProgress) {
         ViewModel viewModel = Modules.get(ViewModel.class);
         if (viewModel == null || !viewModel.isBasicModeActive()) return equipProgress;
-        return equipProgress * viewModel.equipLowering.get();
+        return viewModel.applyEquipLowering(equipProgress);
     }
 
     @Unique
@@ -334,6 +334,7 @@ public abstract class ItemInHandRendererMixin {
         var avatar = playerRenderState.avatarRenderState;
         // Crossbows run swingArm even at rest. Ordinary held items skip it between swings.
         if (ViewModel.isHandAtRest(avatar, hand, handRenderState.useItemRemainingTicks)
+                && !combatant$customPoseApplied
                 && !stack.is(Items.CROSSBOW) && !viewModel.shouldBypassRotationTransform(stack)) {
             HumanoidArm arm = hand == InteractionHand.MAIN_HAND ? avatar.mainArm : avatar.mainArm.getOpposite();
             viewModel.applySwingAnimation(0.0f, ms, arm, stack);
@@ -372,6 +373,7 @@ public abstract class ItemInHandRendererMixin {
         HumanoidArm main = viewModel.mc.player.getMainArm();
         HumanoidArm arm = hand == InteractionHand.MAIN_HAND ? main : main.getOpposite();
         viewModel.applyHeldPose(active ? swing : null, progress, tickDelta, matrices, arm);
+        combatant$customPoseApplied = true;
         return null;
     }
 
@@ -410,6 +412,7 @@ public abstract class ItemInHandRendererMixin {
 
         InteractionHand hand = arm == player.getMainArm() ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND;
         viewModel.applyHeldPose(combatant$activeSwing(player, hand), swingProgress, combatant$tickDelta, ms, arm);
+        combatant$customPoseApplied = true;
     }
 }
 

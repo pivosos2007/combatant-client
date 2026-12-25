@@ -31,6 +31,7 @@ public final class Std430Writer {
     private final int elements;
     private final int stride;
     private final ByteBuffer buffer;
+    private final ByteBuffer readView;
 
     /**
      * Allocates zero-initialized direct storage for the declared elements.
@@ -49,6 +50,7 @@ public final class Std430Writer {
         this.stride = layout.arrayStride();
         this.buffer = ByteBuffer.allocateDirect(Math.multiplyExact(stride, elements))
                 .order(ByteOrder.nativeOrder());
+        this.readView = this.buffer.asReadOnlyBuffer().order(this.buffer.order());
     }
 
     public Std430StructLayout layout() {
@@ -144,6 +146,16 @@ public final class Std430Writer {
      */
     public ByteBuffer buffer() {
         return buffer.asReadOnlyBuffer().order(buffer.order()).position(0).limit(buffer.capacity());
+    }
+
+    /**
+     * Returns the reused read-only native-order view of the entire allocation, reset to
+     * position zero and full capacity. Intended for immediate synchronous upload callers
+     * that do not retain the view across subsequent writes.
+     */
+    public ByteBuffer readView() {
+        readView.position(0).limit(readView.capacity());
+        return readView;
     }
 
     /** Resolves and validates the whole write before the first byte is changed. */

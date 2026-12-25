@@ -34,6 +34,58 @@ import net.minecraft.client.Minecraft;
 
 /** Compiles queued UI work into render passes. */
 public final class UiPassCompiler {
+    private static final int REASON_MIXED_ITEMS = 1;
+    private static final int REASON_BLUR = 1 << 1;
+    private static final int REASON_PREPARED_GLASS = 1 << 2;
+    private static final int REASON_CLIMATE = 1 << 3;
+    private static final int REASON_SHADER_SCENE = 1 << 4;
+    private static final int REASON_UNKNOWN = 1 << 5;
+    private static final String[] CAPTURE_AWARE_REASONS = buildCaptureAwareReasons();
+    private static final String[] CAPTURE_AWARE_LABELS = buildCaptureAwareLabels(CAPTURE_AWARE_REASONS);
+    private static final String[] CAPTURE_AWARE_LOG_KEYS = buildCaptureAwareLogKeys(CAPTURE_AWARE_REASONS);
+
+    private static String[] buildCaptureAwareReasons() {
+        String[] reasons = new String[64];
+        StringBuilder builder = new StringBuilder();
+        for (int mask = 0; mask < reasons.length; mask++) {
+            builder.setLength(0);
+            if ((mask & REASON_MIXED_ITEMS) != 0) appendReason(builder, "mixed_items");
+            if ((mask & REASON_BLUR) != 0) appendReason(builder, "blur_capture");
+            if ((mask & REASON_PREPARED_GLASS) != 0) appendReason(builder, "prepared_glass");
+            if ((mask & REASON_CLIMATE) != 0) appendReason(builder, "climate_refraction_capture");
+            if ((mask & REASON_SHADER_SCENE) != 0) appendReason(builder, "shader_material_scene_capture");
+            if ((mask & REASON_UNKNOWN) != 0) appendReason(builder, "unknown_entry");
+            reasons[mask] = builder.isEmpty() ? "unsupported_order" : builder.toString();
+        }
+        return reasons;
+    }
+
+    private static String[] buildCaptureAwareLabels(String[] reasons) {
+        String[] labels = new String[reasons.length];
+        for (int mask = 0; mask < reasons.length; mask++) {
+            labels[mask] = "Ui.CaptureAwareSequence[" + reasons[mask] + "]";
+        }
+        return labels;
+    }
+
+    private static String[] buildCaptureAwareLogKeys(String[] reasons) {
+        String[] keys = new String[reasons.length];
+        for (int mask = 0; mask < reasons.length; mask++) {
+            keys[mask] = "ui.compiler.capture_aware." + reasons[mask];
+        }
+        return keys;
+    }
+
+    /** Package-visible for reason-table parity tests. */
+    static String captureAwareReasonForMask(int mask) {
+        return CAPTURE_AWARE_REASONS[mask & 63];
+    }
+
+    /** Package-visible for reason-table parity tests. */
+    static String captureAwareLabelForMask(int mask) {
+        return CAPTURE_AWARE_LABELS[mask & 63];
+    }
+
     private ArrayList<Object> pending = new ArrayList<>(8);
     private ArrayList<Object> draining = new ArrayList<>(8);
     private final ArrayList<UiBatchPlan.Pass> passScratch = new ArrayList<>(8);
@@ -186,7 +238,9 @@ public final class UiPassCompiler {
         }
 
         if (kind != OrderedKind.DIRECT) {
-            return captureAwarePass(batcher, finish, orderedBatchCount, captureAwareReason(batcher));
+            int mask = captureAwareMask(batcher);
+            return captureAwarePass(batcher, finish, orderedBatchCount,
+                    CAPTURE_AWARE_REASONS[mask], CAPTURE_AWARE_LABELS[mask], CAPTURE_AWARE_LOG_KEYS[mask]);
         }
 
         Minecraft mc = Minecraft.getInstance();
@@ -502,19 +556,30 @@ public final class UiPassCompiler {
     }
 
     private UiBatchPlan.Pass captureAwarePass(OrderedUiBatcher batcher,
-                                                       boolean finish,
-                                                       int orderedBatchCount,
-                                                       String reason) {
+                                              boolean finish,
+                                              int orderedBatchCount,
+                                              String reason) {
         String normalizedReason = reason != null && !reason.isBlank() ? reason : "unknown";
+        return captureAwarePass(batcher, finish, orderedBatchCount, normalizedReason,
+                "Ui.CaptureAwareSequence[" + normalizedReason + "]",
+                "ui.compiler.capture_aware." + normalizedReason);
+    }
+
+    private UiBatchPlan.Pass captureAwarePass(OrderedUiBatcher batcher,
+                                              boolean finish,
+                                              int orderedBatchCount,
+                                              String normalizedReason,
+                                              String label,
+                                              String logKey) {
         DebugLog.renderThreadOnChange(
-                "ui.compiler.capture_aware." + normalizedReason,
+                logKey,
                 normalizedReason + "|" + orderedBatchCount,
                 "UiPassCompiler capture-aware sequence: reason=%s orderedBatches=%d",
                 normalizedReason,
                 orderedBatchCount
         );
         return new UiBatchPlan.Pass(
-                "Ui.CaptureAwareSequence[" + normalizedReason + "]",
+                label,
                 orderedBatchCount,
                 List.of(),
                 transientTargetsFor(batcher),
@@ -615,34 +680,22 @@ public final class UiPassCompiler {
         return List.copyOf(withSpatial);
     }
 
-    private static String captureAwareReason(OrderedUiBatcher batcher) {
-        boolean items = false;
-        boolean blur = false;
-        boolean preparedGlass = false;
-        boolean climateRefraction = false;
-        boolean shaderScene = false;
-        boolean unknown = false;
-        for (Object entry : batcher.order) {
+    private static int captureAwareMask(OrderedUiBatcher batcher) {
+        int mask = 0;
+        for (int i = 0, size = batcher.order.size(); i < size; i++) {
+            Object entry = batcher.order.get(i);
             if (entry instanceof ItemBatch) {
-                items = true;
+                mask |= REASON_MIXED_ITEMS;
             } else if (entry instanceof DrawBatch batch) {
-                blur |= batch.type.usesBlur();
-                preparedGlass |= batch.type.usesPreparedGlass();
-                climateRefraction |= batch.type.usesClimate();
-                shaderScene |= batch.requiresShaderScene();
+                if (batch.type.usesBlur()) mask |= REASON_BLUR;
+                if (batch.type.usesPreparedGlass()) mask |= REASON_PREPARED_GLASS;
+                if (batch.type.usesClimate()) mask |= REASON_CLIMATE;
+                if (batch.requiresShaderScene()) mask |= REASON_SHADER_SCENE;
             } else if (!(entry instanceof TextBatch)) {
-                unknown = true;
+                mask |= REASON_UNKNOWN;
             }
         }
-
-        StringBuilder reason = new StringBuilder();
-        appendReason(reason, items ? "mixed_items" : null);
-        appendReason(reason, blur ? "blur_capture" : null);
-        appendReason(reason, preparedGlass ? "prepared_glass" : null);
-        appendReason(reason, climateRefraction ? "climate_refraction_capture" : null);
-        appendReason(reason, shaderScene ? "shader_material_scene_capture" : null);
-        appendReason(reason, unknown ? "unknown_entry" : null);
-        return reason.isEmpty() ? "unsupported_order" : reason.toString();
+        return mask;
     }
 
     private static void appendReason(StringBuilder target, String reason) {

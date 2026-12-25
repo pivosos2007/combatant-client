@@ -98,7 +98,8 @@ public final class FireworkUseController {
         }
 
         boolean offhandReady = player.getOffhandItem().is(Items.FIREWORK_ROCKET);
-        boolean mainHandReady = player.getInventory().getItem(inventory.serverSelectedSlot()).is(Items.FIREWORK_ROCKET);
+        boolean mainHandReady = player.getInventory().getItem(inventory.effectiveSelectedSlot())
+                .is(Items.FIREWORK_ROCKET);
         if (syncCombat && !offhandReady && !mainHandReady && isKillAuraAttackWindowBusy()) return false;
 
         boolean used;

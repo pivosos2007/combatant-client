@@ -22,6 +22,8 @@ import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.render.engine.text.TextSizing;
 import combatant.client.util.resources.asset.UiScriptAsset;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -73,8 +75,11 @@ final class ScriptedListHudPanel {
     static final float TIME_PILL_RING_BOX = 6.5f;
     static final float TIME_PILL_RING_TEXT_GAP = 1.35f;
     static final float TIME_PILL_RIGHT_PAD = 2.3f;
+    private static final Object[] EMPTY_OBJECTS = new Object[0];
     private final UiScriptModuleHandle moduleHandle = HudScriptLayouts.handle(ScriptedListHudPanel.class);
     private final CachedUiScriptRuntime runtime = new CachedUiScriptRuntime(HudScriptLayouts.runtimeReporter());
+    private final PatchCache patchCache = new PatchCache();
+    private BoundsCache boundsCache;
 
     static String hex(int argb) {
         return UiScriptColor.hex(argb);
@@ -207,6 +212,27 @@ final class ScriptedListHudPanel {
         return value instanceof Number n ? n.intValue() : 0;
     }
 
+    private static int digitCount(int value) {
+        if (value < 10) return 1;
+        if (value < 100) return 2;
+        if (value < 1000) return 3;
+        if (value < 10000) return 4;
+        if (value < 100000) return 5;
+        if (value < 1000000) return 6;
+        if (value < 10000000) return 7;
+        if (value < 100000000) return 8;
+        if (value < 1000000000) return 9;
+        return 10;
+    }
+
+    static BoundsCache boundsCacheFor(BoundsCache current, UiRuntime runtime, String variantId) {
+        if (current != null && current.runtime == runtime && current.revision == runtime.treeRevision()
+                && (variantId == null ? current.variantId == null : variantId.equals(current.variantId))) {
+            return current;
+        }
+        return new BoundsCache(runtime, variantId);
+    }
+
     private static float floatValue(Object value) {
         return value instanceof Number n ? n.floatValue() : 0.0f;
     }
@@ -239,6 +265,7 @@ final class ScriptedListHudPanel {
         HudScriptLayouts.pollReloadCombo(mc);
         if (moduleHandle.consumeChanged()) {
             runtime.reset();
+            boundsCache = null;
         }
 
         UiScriptModule module = ensureModule(mc);
@@ -248,6 +275,7 @@ final class ScriptedListHudPanel {
         // Props are only materialised when the cached tree has to be (re)built.
         float logicalWidth = panel.templateWidth();
         float logicalHeight = panel.templateHeight();
+        patchCache.bind(panel);
         UiRuntime baked = runtime.bake(
                 moduleHandle,
                 module,
@@ -261,11 +289,13 @@ final class ScriptedListHudPanel {
                 logicalWidth,
                 logicalHeight,
                 panel::toProps,
-                panel::patches
+                patchCache
         );
         if (baked == null) return false;
+        BoundsCache bounds = boundsCacheFor(boundsCache, baked, panel.variant.id);
+        boundsCache = bounds;
         baked.render(new UiRenderContext(renderer, fallback, ctx, tickDelta, UiProjectionMode.CURRENT)
-                .at(panel.x, panel.y, panel.renderScale()), () -> panel.patchAnimatedBounds(baked.root()));
+                .at(panel.x, panel.y, panel.renderScale()), () -> panel.patchAnimatedBounds(baked.root(), bounds));
         return true;
     }
 
@@ -527,7 +557,7 @@ final class ScriptedListHudPanel {
             h = CachedUiScriptRuntime.mix(h, strokeStartColor);
             h = CachedUiScriptRuntime.mix(h, strokeEndColor);
             h = CachedUiScriptRuntime.mix(h, shadowControlled);
-            h = CachedUiScriptRuntime.mix(h, String.valueOf(Math.max(0, activeCount)).length());
+            h = CachedUiScriptRuntime.mix(h, digitCount(Math.max(0, activeCount)));
             h = CachedUiScriptRuntime.mix(h, rows.size());
             for (LinkedHashMap<String, Object> row : rows) {
                 String key = string(row.get("key"));
@@ -541,7 +571,7 @@ final class ScriptedListHudPanel {
                 h = CachedUiScriptRuntime.mix(h, string(row.get("rightText")).length());
                 h = CachedUiScriptRuntime.mix(h, Math.round(logical(floatValue(row.get("rightTextWidth"))) * 100.0f));
                 Object partsValue = row.get("nameParts");
-                Object[] parts = partsValue instanceof Object[] arr ? arr : new Object[0];
+                Object[] parts = partsValue instanceof Object[] arr ? arr : EMPTY_OBJECTS;
                 h = CachedUiScriptRuntime.mix(h, parts.length);
                 for (Object partValue : parts) {
                     if (!(partValue instanceof Map<?, ?> part)) continue;
@@ -554,73 +584,79 @@ final class ScriptedListHudPanel {
 
         LinkedHashMap<String, LinkedHashMap<String, Object>> patches() {
             LinkedHashMap<String, LinkedHashMap<String, Object>> patches = new LinkedHashMap<>();
-            putPatch(patches, "header:count-value", "text", String.valueOf(Math.max(0, activeCount)));
+            emitPatches(new MapSink(patches), new RowKeyTable());
+            return patches;
+        }
+
+        private void emitPatches(PatchSink sink, RowKeyTable keyTable) {
+            sink.put("header:count-value", "text", String.valueOf(Math.max(0, activeCount)));
             if (variant.headerIconAsset.isEmpty()) {
-                putPatch(patches, "header:icon", "color", hex(headerIconColor));
-                putPatch(patches, "header:icon", "gradientStartColor", hex(headerIconGradientStart));
-                putPatch(patches, "header:icon", "gradientEndColor", hex(headerIconGradientEnd));
+                sink.put("header:icon", "color", hex(headerIconColor));
+                sink.put("header:icon", "gradientStartColor", hex(headerIconGradientStart));
+                sink.put("header:icon", "gradientEndColor", hex(headerIconGradientEnd));
             } else {
-                putPatch(patches, "header:icon", "tint", hex(headerIconColor));
+                sink.put("header:icon", "tint", hex(headerIconColor));
             }
             for (LinkedHashMap<String, Object> row : rows) {
-                String key = string(row.get("key"));
-                String rowPrefix = "row:" + key;
+                RowKeys keys = keyTable.keys(string(row.get("key")));
                 String iconKind = string(row.get("iconKind"));
                 String icon = string(row.get("icon"));
                 String iconTint = string(row.get("iconTint"));
                 if ("item".equals(iconKind)) {
-                    putPatch(patches, rowPrefix + ":item", "item", icon);
-                    putPatch(patches, rowPrefix + ":item", "alpha", floatValue(row.getOrDefault("alpha", 1.0f)));
+                    sink.put(keys.item, "item", icon);
+                    sink.putFloat(keys.item, "alpha", floatValue(row.getOrDefault("alpha", 1.0f)));
                 } else if ("head".equals(iconKind) && !icon.isEmpty()) {
-                    putPatch(patches, rowPrefix + ":head", "asset", icon);
-                    putPatch(patches, rowPrefix + ":head", "tint", iconTint);
+                    sink.put(keys.head, "asset", icon);
+                    sink.put(keys.head, "tint", iconTint);
                 } else if ("texture".equals(iconKind) && !icon.isEmpty()) {
-                    putPatch(patches, rowPrefix + ":texture", "asset", icon);
-                    putPatch(patches, rowPrefix + ":texture", "tint", iconTint);
+                    sink.put(keys.texture, "asset", icon);
+                    sink.put(keys.texture, "tint", iconTint);
                 } else if ("svg".equals(iconKind) && !icon.isEmpty()) {
-                    putPatch(patches, rowPrefix + ":svg", "asset", icon);
-                    putPatch(patches, rowPrefix + ":svg", "tint", iconTint);
+                    sink.put(keys.svg, "asset", icon);
+                    sink.put(keys.svg, "tint", iconTint);
                 }
-                putPatch(patches, rowPrefix + ":divider", "fill", string(row.get("dividerColor")));
-                if ("gauge".equals(string(row.get("rightMode")))) {
-                    putPatch(patches, rowPrefix + ":meter:fill", "fill", string(row.get("meterColor")));
+                sink.put(keys.divider, "fill", string(row.get("dividerColor")));
+                String rightMode = string(row.get("rightMode"));
+                if ("gauge".equals(rightMode)) {
+                    sink.put(keys.meterFill, "fill", string(row.get("meterColor")));
                     if (Boolean.TRUE.equals(row.get("meterThresholdVisible"))) {
-                        putPatch(patches, rowPrefix + ":meter:threshold", "fill", string(row.get("rightColor")));
+                        sink.put(keys.meterThreshold, "fill", string(row.get("rightColor")));
                     }
+                    float value = floatValue(row.get("meterFill"));
+                    String meterColor = string(row.get("meterColor"));
+                    String meterTrack = string(row.get("meterTrack"));
                     for (int segment = 0; segment < 10; segment++) {
-                        float value = floatValue(row.get("meterFill"));
-                        putPatch(patches, rowPrefix + ":meter:segment:" + segment, "fill",
-                                value * 10f >= segment + 1f ? string(row.get("meterColor")) : string(row.get("meterTrack")));
+                        sink.put(keys.meterSegments[segment], "fill",
+                                value * 10f >= segment + 1f ? meterColor : meterTrack);
                     }
                 }
-                if ("time-pill".equals(string(row.get("rightMode")))) {
-                    putPatch(patches, rowPrefix + ":time-pill", "startColor", string(row.get("timeFillStart")));
-                    putPatch(patches, rowPrefix + ":time-pill", "endColor", string(row.get("timeFillEnd")));
-                    putPatch(patches, rowPrefix + ":time-pill", "stroke", string(row.get("timeStrokeStart")));
-                    putPatch(patches, rowPrefix + ":time-pill", "strokeStartColor", string(row.get("timeStrokeStart")));
-                    putPatch(patches, rowPrefix + ":time-pill", "strokeEndColor", string(row.get("timeStrokeEnd")));
-                    putPatch(patches, rowPrefix + ":time-arc-base", "stroke", string(row.get("timeArcBase")));
-                    putPatch(patches, rowPrefix + ":time-arc", "startAngle", floatValue(row.get("timeArcStart")));
-                    putPatch(patches, rowPrefix + ":time-arc", "endAngle", floatValue(row.get("timeArcEnd")));
-                    putPatch(patches, rowPrefix + ":time-arc", "stroke", string(row.get("timeArcStartColor")));
-                    putPatch(patches, rowPrefix + ":time-arc", "startColor", string(row.get("timeArcStartColor")));
-                    putPatch(patches, rowPrefix + ":time-arc", "endColor", string(row.get("timeArcEndColor")));
-                    putPatch(patches, rowPrefix + ":time-text", "text", string(row.get("rightText")));
-                    putPatch(patches, rowPrefix + ":time-text", "color", string(row.get("rightColor")));
+                if ("time-pill".equals(rightMode)) {
+                    sink.put(keys.timePill, "startColor", string(row.get("timeFillStart")));
+                    sink.put(keys.timePill, "endColor", string(row.get("timeFillEnd")));
+                    sink.put(keys.timePill, "stroke", string(row.get("timeStrokeStart")));
+                    sink.put(keys.timePill, "strokeStartColor", string(row.get("timeStrokeStart")));
+                    sink.put(keys.timePill, "strokeEndColor", string(row.get("timeStrokeEnd")));
+                    sink.put(keys.timeArcBase, "stroke", string(row.get("timeArcBase")));
+                    sink.putFloat(keys.timeArc, "startAngle", floatValue(row.get("timeArcStart")));
+                    sink.putFloat(keys.timeArc, "endAngle", floatValue(row.get("timeArcEnd")));
+                    sink.put(keys.timeArc, "stroke", string(row.get("timeArcStartColor")));
+                    sink.put(keys.timeArc, "startColor", string(row.get("timeArcStartColor")));
+                    sink.put(keys.timeArc, "endColor", string(row.get("timeArcEndColor")));
+                    sink.put(keys.timeText, "text", string(row.get("rightText")));
+                    sink.put(keys.timeText, "color", string(row.get("rightColor")));
                 } else {
-                    putPatch(patches, rowPrefix + ":right", "text", string(row.get("rightText")));
-                    putPatch(patches, rowPrefix + ":right", "color", string(row.get("rightColor")));
+                    sink.put(keys.right, "text", string(row.get("rightText")));
+                    sink.put(keys.right, "color", string(row.get("rightColor")));
                 }
                 Object partsValue = row.get("nameParts");
-                Object[] parts = partsValue instanceof Object[] arr ? arr : new Object[0];
+                Object[] parts = partsValue instanceof Object[] arr ? arr : EMPTY_OBJECTS;
                 for (int i = 0; i < parts.length; i++) {
                     if (!(parts[i] instanceof Map<?, ?> part)) continue;
-                    String partKey = rowPrefix + ":name:" + i;
-                    putPatch(patches, partKey, "text", string(part.get("text")));
-                    putPatch(patches, partKey, "color", string(part.get("color")));
+                    String partKey = keys.nameKey(i);
+                    sink.put(partKey, "text", string(part.get("text")));
+                    sink.put(partKey, "color", string(part.get("color")));
                 }
             }
-            return patches;
         }
 
         float templateWidth() {
@@ -633,122 +669,143 @@ final class ScriptedListHudPanel {
 
         void patchAnimatedBounds(UiNode root) {
             if (root == null) return;
-            Map<String, UiBounds> clips = new LinkedHashMap<>();
+            patchAnimatedBounds(root, BoundsCache.forRoot(root, variant.id));
+        }
+
+        void patchAnimatedBounds(UiNode root, BoundsCache cache) {
+            if (root == null) return;
+            BoundsCache nodes = cache != null && cache.root == root ? cache : BoundsCache.forRoot(root, variant.id);
+            float w = logical(width);
+            float h = logical(height);
+            float widthDelta = w - root.bounds().width();
             float cursor = 18.5f + 6.5f;
-            for (Map<String, Object> row : rows) {
-                float progress = Math.max(0, Math.min(1, floatValue(row.getOrDefault("layoutProgress", row.getOrDefault("alpha", 1.0f)))));
+            for (LinkedHashMap<String, Object> row : rows) {
+                float progress = Math.max(0, Math.min(1,
+                        floatValue(row.getOrDefault("layoutProgress", row.getOrDefault("alpha", 1.0f)))));
                 float clipHeight = 11.0f * progress;
-                String clipKey = "row:" + string(row.get("key")) + ":clip";
-                clips.put(clipKey,
-                        new UiBounds(0, cursor + variant.rowCenterOffset - clipHeight * 0.5f,
-                                logical(width), clipHeight));
-                UiNode clip = findNode(root, clipKey);
-                if (clip != null) clip.patchFloatProp("runtimeOpacity",
-                        Math.max(0f, Math.min(1f, floatValue(row.getOrDefault("alpha", 1f)))));
+                String rowKey = string(row.get("key"));
+                UiNode clip = nodes.row(rowKey).clip;
+                if (clip != null) {
+                    clip.patchFloatProp("runtimeOpacity",
+                            Math.max(0f, Math.min(1f, floatValue(row.getOrDefault("alpha", 1f)))));
+                    UiBounds before = clip.bounds();
+                    float clipY = cursor + variant.rowCenterOffset - clipHeight * 0.5f;
+                    float dy = clipY + clipHeight * 0.5f - before.y() - before.height() * 0.5f;
+                    setBounds(clip, 0, clipY, w, clipHeight);
+                    if (dy != 0f || widthDelta != 0f) {
+                        for (UiNode child : clip.children()) translateRow(child, dy, widthDelta);
+                    }
+                }
                 cursor += clipHeight;
             }
-            patchAnimatedNode(root, clips, logical(width) - root.bounds().width());
-            for (Map<String, Object> row : rows) {
+            patchStaticBounds(nodes, w, h, widthDelta);
+            for (LinkedHashMap<String, Object> row : rows) {
                 if (!"gauge".equals(string(row.get("rightMode")))) continue;
-                String prefix = "row:" + string(row.get("key")) + ":meter:";
-                UiNode track = findNode(root, prefix + "track");
-                UiNode fill = findNode(root, prefix + "fill");
+                String rowKey = string(row.get("key"));
+                nodes.resolveMeter(rowKey);
+                RowNodes meter = nodes.row(rowKey);
+                UiNode track = meter.meterTrack;
+                UiNode fill = meter.meterFill;
                 float level = Math.max(0f, Math.min(1f, floatValue(row.get("meterFill"))));
                 if (track != null && fill != null) {
                     UiBounds t = track.bounds();
-                    fill.setBounds(new UiBounds(t.x(), t.y(), Math.max(0.01f, t.width() * level), t.height()));
+                    setBounds(fill, t.x(), t.y(), Math.max(0.01f, t.width() * level), t.height());
                 }
                 if (track != null && "Segments".equals(string(row.get("meterStyle")))) {
                     UiBounds t = track.bounds();
                     for (int segment = 0; segment < 10; segment++) {
-                        UiNode part = findNode(root, prefix + "segment:" + segment);
+                        UiNode part = meter.meterSegments[segment];
                         if (part == null) continue;
                         float gap = .65f;
                         float segmentW = Math.max(.4f, (t.width() - 9f * gap) / 10f);
-                        part.setBounds(new UiBounds(t.x() + segment * (segmentW + gap),
-                                t.y(), segmentW, t.height()));
+                        setBounds(part, t.x() + segment * (segmentW + gap), t.y(), segmentW, t.height());
                     }
                 }
-                UiNode target = findNode(root, prefix + "threshold");
+                UiNode target = meter.meterThreshold;
                 if (track != null && target != null) {
                     UiBounds t = track.bounds();
                     UiBounds b = target.bounds();
                     float threshold = Math.max(0f, Math.min(1f, floatValue(row.get("meterThreshold"))));
                     float offset = Math.max(b.width() * .5f,
                             Math.min(t.width() - b.width() * .5f, t.width() * threshold));
-                    target.setBounds(new UiBounds(t.x() + offset - b.width() * .5f,
-                            b.y(), b.width(), b.height()));
+                    setBounds(target, t.x() + offset - b.width() * .5f, b.y(), b.width(), b.height());
                 }
             }
         }
 
-        private void patchAnimatedNode(UiNode node, Map<String, UiBounds> clips, float widthDelta) {
-            UiBounds rowClip = clips.get(node.key());
-            if (rowClip != null) {
-                UiBounds before = node.bounds();
-                float dy = rowClip.y() + rowClip.height() * 0.5f - before.y() - before.height() * 0.5f;
-                node.setBounds(rowClip);
-                for (UiNode child : node.children()) translateRow(child, dy, widthDelta);
-                return;
-            }
-            float w = logical(width);
-            float h = logical(height);
+        private void patchStaticBounds(BoundsCache cache, float w, float h, float widthDelta) {
             float bodyHeight = Math.max(0, h - 18.5f);
-            switch (node.key()) {
-                case "header", "blur:header" -> node.setBounds(new UiBounds(0, 0, w, 15.5f));
-                case "header:top-glint" -> node.setBounds(new UiBounds(1, 1, Math.max(0, w - 2), 15.5f * 0.42f));
-                case "header:count-label", "header:count-value" -> {
-                    UiBounds b = node.bounds();
-                    node.setBounds(new UiBounds(b.x() + widthDelta, b.y(), b.width(), b.height()));
-                }
-                case "header:title" -> {
-                    UiBounds b = node.bounds();
-                    float titleWidth = b.width() + widthDelta;
-                    if (node.parent() != null) {
-                        for (UiNode sibling : node.parent().children()) {
-                            if (sibling.key().equals("header:count-label")) {
-                                titleWidth = sibling.bounds().x() - b.x() - 4;
-                                break;
-                            }
+            if (cache.header != null) setBounds(cache.header, 0, 0, w, 15.5f);
+            if (cache.blurHeader != null) setBounds(cache.blurHeader, 0, 0, w, 15.5f);
+            if (cache.headerTopGlint != null) {
+                setBounds(cache.headerTopGlint, 1, 1, Math.max(0, w - 2), 15.5f * 0.42f);
+            }
+            if (cache.headerCountLabel != null) {
+                UiBounds b = cache.headerCountLabel.bounds();
+                setBounds(cache.headerCountLabel, b.x() + widthDelta, b.y(), b.width(), b.height());
+            }
+            if (cache.headerCountValue != null) {
+                UiBounds b = cache.headerCountValue.bounds();
+                setBounds(cache.headerCountValue, b.x() + widthDelta, b.y(), b.width(), b.height());
+            }
+            if (cache.headerTitle != null) {
+                UiNode node = cache.headerTitle;
+                UiBounds b = node.bounds();
+                float titleWidth = b.width() + widthDelta;
+                UiNode countLabel = cache.headerCountLabel;
+                if (countLabel != null && countLabel.parent() == node.parent()) {
+                    titleWidth = countLabel.bounds().x() - b.x() - 4;
+                } else if (node.parent() != null) {
+                    for (UiNode sibling : node.parent().children()) {
+                        if (sibling.key().equals("header:count-label")) {
+                            titleWidth = sibling.bounds().x() - b.x() - 4;
+                            break;
                         }
                     }
-                    node.setBounds(new UiBounds(b.x(), b.y(), Math.max(0, titleWidth), b.height()));
                 }
-                case "header:separator" -> {
-                    node.setBounds(new UiBounds(6, 16.9f, Math.max(1, w - 12), 1));
-                    // Mutate the retained prop in-place: replacing UiProps here
-                    // invalidates prebound dynamic slots without a tree revision.
-                    node.patchFloatProp("x2", Math.max(1, w - 12));
-                }
-                case "plate", "blur:plate" -> node.setBounds(new UiBounds(0, 0, w, h));
-                case "body", "blur:body", "rows:clip" -> node.setBounds(new UiBounds(0, 18.5f, w, bodyHeight));
-                case "body:top-glint" -> node.setBounds(new UiBounds(1, 19.5f, Math.max(0, w - 2),
-                        bodyHeight > 0 ? Math.max(1, bodyHeight * 0.18f) : 0));
-                case "plate:top-glint" -> node.setBounds(new UiBounds(1, 1, Math.max(0, w - 2),
-                        Math.max(1, Math.min(h * 0.34f, 15.5f * 0.52f))));
-                default -> {
-                    if (node.key().equals("panel:" + variant.id)) node.setBounds(new UiBounds(0, 0, w, h));
-                }
+                setBounds(node, b.x(), b.y(), Math.max(0, titleWidth), b.height());
             }
-            for (UiNode child : node.children()) patchAnimatedNode(child, clips, widthDelta);
-        }
-
-        private static UiNode findNode(UiNode node, String key) {
-            if (node.key().equals(key)) return node;
-            for (UiNode child : node.children()) {
-                UiNode match = findNode(child, key);
-                if (match != null) return match;
+            if (cache.headerSeparator != null) {
+                setBounds(cache.headerSeparator, 6, 16.9f, Math.max(1, w - 12), 1);
+                // Mutate the retained prop in-place: replacing UiProps here
+                // invalidates prebound dynamic slots without a tree revision.
+                cache.headerSeparator.patchFloatProp("x2", Math.max(1, w - 12));
             }
-            return null;
+            if (cache.plate != null) setBounds(cache.plate, 0, 0, w, h);
+            if (cache.blurPlate != null) setBounds(cache.blurPlate, 0, 0, w, h);
+            if (cache.body != null) setBounds(cache.body, 0, 18.5f, w, bodyHeight);
+            if (cache.blurBody != null) setBounds(cache.blurBody, 0, 18.5f, w, bodyHeight);
+            if (cache.rowsClip != null) setBounds(cache.rowsClip, 0, 18.5f, w, bodyHeight);
+            if (cache.bodyTopGlint != null) {
+                setBounds(cache.bodyTopGlint, 1, 19.5f, Math.max(0, w - 2),
+                        bodyHeight > 0 ? Math.max(1, bodyHeight * 0.18f) : 0);
+            }
+            if (cache.plateTopGlint != null) {
+                setBounds(cache.plateTopGlint, 1, 1, Math.max(0, w - 2),
+                        Math.max(1, Math.min(h * 0.34f, 15.5f * 0.52f)));
+            }
+            if (cache.panel != null) setBounds(cache.panel, 0, 0, w, h);
         }
 
         private static void translateRow(UiNode node, float dy, float widthDelta) {
             UiBounds b = node.bounds();
-            boolean rightAligned = node.key().endsWith(":right") || node.key().contains(":time-")
-                    || node.key().contains(":meter:");
-            node.setBounds(new UiBounds(b.x() + (rightAligned ? widthDelta : 0), b.y() + dy,
-                    b.width(), b.height()));
+            String key = node.key();
+            boolean rightAligned = key.endsWith(":right") || key.contains(":time-")
+                    || key.contains(":meter:");
+            setBounds(node, b.x() + (rightAligned ? widthDelta : 0), b.y() + dy,
+                    b.width(), b.height());
             for (UiNode child : node.children()) translateRow(child, dy, widthDelta);
+        }
+
+        private static void setBounds(UiNode node, float x, float y, float width, float height) {
+            UiBounds b = node.bounds();
+            if (Float.floatToIntBits(b.x()) == Float.floatToIntBits(x)
+                    && Float.floatToIntBits(b.y()) == Float.floatToIntBits(y)
+                    && Float.floatToIntBits(b.width()) == Float.floatToIntBits(width)
+                    && Float.floatToIntBits(b.height()) == Float.floatToIntBits(height)) {
+                return;
+            }
+            node.setBounds(new UiBounds(x, y, width, height));
         }
 
         private long mixVariant(long h) {
@@ -780,6 +837,270 @@ final class ScriptedListHudPanel {
             h = CachedUiScriptRuntime.mix(h, palette.divider);
             h = CachedUiScriptRuntime.mix(h, palette.blurTint);
             return h;
+        }
+    }
+
+    private interface PatchSink {
+        void put(String key, String prop, Object value);
+        void putFloat(String key, String prop, float value);
+    }
+
+    private static final class MapSink implements PatchSink {
+        private final LinkedHashMap<String, LinkedHashMap<String, Object>> patches;
+
+        MapSink(LinkedHashMap<String, LinkedHashMap<String, Object>> patches) {
+            this.patches = patches;
+        }
+
+        @Override
+        public void put(String key, String prop, Object value) {
+            putPatch(patches, key, prop, value);
+        }
+
+        @Override
+        public void putFloat(String key, String prop, float value) {
+            putPatch(patches, key, prop, value);
+        }
+    }
+
+    static final class PatchCache implements CachedUiScriptRuntime.RuntimePatchFactory, PatchSink {
+        private final LinkedHashMap<String, PatchEntry> entries = new LinkedHashMap<>();
+        private final RowKeyTable keyTable = new RowKeyTable();
+        private Panel panel;
+        private int frame;
+        private int touched;
+        private boolean hasHeaderIconVariant;
+        private boolean lastHeaderIconAssetEmpty;
+
+        void bind(Panel panel) {
+            this.panel = panel;
+        }
+
+        @Override
+        public Map<String, ? extends Map<String, ?>> create() {
+            return fill(panel);
+        }
+
+        Map<String, ? extends Map<String, ?>> fill(Panel panel) {
+            if (panel == null) return Map.of();
+            frame++;
+            touched = 0;
+            boolean assetEmpty = panel.variant.headerIconAsset.isEmpty();
+            if (!hasHeaderIconVariant || assetEmpty != lastHeaderIconAssetEmpty) {
+                entries.remove("header:icon");
+                hasHeaderIconVariant = true;
+                lastHeaderIconAssetEmpty = assetEmpty;
+            }
+            panel.emitPatches(this, keyTable);
+            if (touched < entries.size()) {
+                Iterator<Map.Entry<String, PatchEntry>> iterator = entries.entrySet().iterator();
+                while (iterator.hasNext()) {
+                    if (iterator.next().getValue().lastFrame != frame) iterator.remove();
+                }
+            }
+            return entries;
+        }
+
+        @Override
+        public void put(String key, String prop, Object value) {
+            PatchEntry entry = entry(key);
+            Object previous = entry.get(prop);
+            if (previous == null ? value == null : previous.equals(value)) return;
+            entry.put(prop, value);
+        }
+
+        @Override
+        public void putFloat(String key, String prop, float value) {
+            PatchEntry entry = entry(key);
+            Object previous = entry.get(prop);
+            if (previous instanceof Float f && Float.floatToIntBits(f) == Float.floatToIntBits(value)) return;
+            entry.put(prop, value);
+        }
+
+        private PatchEntry entry(String key) {
+            PatchEntry entry = entries.get(key);
+            if (entry == null) {
+                entry = new PatchEntry();
+                entries.put(key, entry);
+            }
+            if (entry.lastFrame != frame) {
+                entry.lastFrame = frame;
+                touched++;
+            }
+            return entry;
+        }
+
+        private static final class PatchEntry extends LinkedHashMap<String, Object> {
+            int lastFrame;
+        }
+    }
+
+    private static final class RowKeys {
+        final String item;
+        final String head;
+        final String texture;
+        final String svg;
+        final String divider;
+        final String meterFill;
+        final String meterThreshold;
+        final String[] meterSegments = new String[10];
+        final String timePill;
+        final String timeArcBase;
+        final String timeArc;
+        final String timeText;
+        final String right;
+        private final String prefix;
+        private final ArrayList<String> nameKeys = new ArrayList<>(4);
+
+        RowKeys(String rowKey) {
+            prefix = "row:" + rowKey;
+            item = prefix + ":item";
+            head = prefix + ":head";
+            texture = prefix + ":texture";
+            svg = prefix + ":svg";
+            divider = prefix + ":divider";
+            meterFill = prefix + ":meter:fill";
+            meterThreshold = prefix + ":meter:threshold";
+            for (int i = 0; i < meterSegments.length; i++) {
+                meterSegments[i] = prefix + ":meter:segment:" + i;
+            }
+            timePill = prefix + ":time-pill";
+            timeArcBase = prefix + ":time-arc-base";
+            timeArc = prefix + ":time-arc";
+            timeText = prefix + ":time-text";
+            right = prefix + ":right";
+        }
+
+        String nameKey(int index) {
+            while (nameKeys.size() <= index) nameKeys.add(prefix + ":name:" + nameKeys.size());
+            return nameKeys.get(index);
+        }
+    }
+
+    private static final class RowKeyTable {
+        private static final int MAX_ROWS = 1024;
+        private final HashMap<String, RowKeys> rows = new HashMap<>();
+
+        RowKeys keys(String rowKey) {
+            RowKeys keys = rows.get(rowKey);
+            if (keys == null) {
+                if (rows.size() >= MAX_ROWS) rows.clear();
+                keys = new RowKeys(rowKey);
+                rows.put(rowKey, keys);
+            }
+            return keys;
+        }
+    }
+
+    static final class BoundsCache {
+        final UiRuntime runtime;
+        final long revision;
+        final String variantId;
+        final UiNode root;
+        private final HashMap<String, RowNodes> rowsByKey = new HashMap<>();
+        private UiNode header;
+        private UiNode blurHeader;
+        private UiNode headerTopGlint;
+        private UiNode headerCountLabel;
+        private UiNode headerCountValue;
+        private UiNode headerTitle;
+        private UiNode headerSeparator;
+        private UiNode plate;
+        private UiNode blurPlate;
+        private UiNode body;
+        private UiNode blurBody;
+        private UiNode rowsClip;
+        private UiNode bodyTopGlint;
+        private UiNode plateTopGlint;
+        private UiNode panel;
+
+        BoundsCache(UiRuntime runtime, String variantId) {
+            this(runtime, runtime.treeRevision(), variantId, runtime.root());
+        }
+
+        private BoundsCache(UiRuntime runtime, long revision, String variantId, UiNode root) {
+            this.runtime = runtime;
+            this.revision = revision;
+            this.variantId = variantId;
+            this.root = root;
+            index(root, variantId != null ? "panel:" + variantId : "panel:null");
+        }
+
+        static BoundsCache forRoot(UiNode root, String variantId) {
+            return new BoundsCache(null, Long.MIN_VALUE, variantId, root);
+        }
+
+        private void index(UiNode node, String panelKey) {
+            if (node == null) return;
+            String key = node.key();
+            switch (key) {
+                case "header" -> header = first(header, node);
+                case "blur:header" -> blurHeader = first(blurHeader, node);
+                case "header:top-glint" -> headerTopGlint = first(headerTopGlint, node);
+                case "header:count-label" -> headerCountLabel = first(headerCountLabel, node);
+                case "header:count-value" -> headerCountValue = first(headerCountValue, node);
+                case "header:title" -> headerTitle = first(headerTitle, node);
+                case "header:separator" -> headerSeparator = first(headerSeparator, node);
+                case "plate" -> plate = first(plate, node);
+                case "blur:plate" -> blurPlate = first(blurPlate, node);
+                case "body" -> body = first(body, node);
+                case "blur:body" -> blurBody = first(blurBody, node);
+                case "rows:clip" -> rowsClip = first(rowsClip, node);
+                case "body:top-glint" -> bodyTopGlint = first(bodyTopGlint, node);
+                case "plate:top-glint" -> plateTopGlint = first(plateTopGlint, node);
+                default -> {
+                    if (key.equals(panelKey)) panel = first(panel, node);
+                }
+            }
+            for (UiNode child : node.children()) index(child, panelKey);
+        }
+
+        private static UiNode first(UiNode current, UiNode candidate) {
+            return current != null ? current : candidate;
+        }
+
+        RowNodes row(String rowKey) {
+            RowNodes nodes = rowsByKey.get(rowKey);
+            if (nodes != null) return nodes;
+            nodes = new RowNodes(findNode(root, "row:" + rowKey + ":clip"));
+            rowsByKey.put(rowKey, nodes);
+            return nodes;
+        }
+
+        void resolveMeter(String rowKey) {
+            RowNodes nodes = row(rowKey);
+            if (nodes.meterResolved) return;
+            nodes.meterResolved = true;
+            String prefix = "row:" + rowKey + ":meter:";
+            nodes.meterTrack = findNode(root, prefix + "track");
+            nodes.meterFill = findNode(root, prefix + "fill");
+            nodes.meterThreshold = findNode(root, prefix + "threshold");
+            for (int segment = 0; segment < 10; segment++) {
+                nodes.meterSegments[segment] = findNode(root, prefix + "segment:" + segment);
+            }
+        }
+
+        private static UiNode findNode(UiNode node, String key) {
+            if (node == null) return null;
+            if (node.key().equals(key)) return node;
+            for (UiNode child : node.children()) {
+                UiNode match = findNode(child, key);
+                if (match != null) return match;
+            }
+            return null;
+        }
+    }
+
+    private static final class RowNodes {
+        final UiNode clip;
+        final UiNode[] meterSegments = new UiNode[10];
+        UiNode meterTrack;
+        UiNode meterFill;
+        UiNode meterThreshold;
+        boolean meterResolved;
+
+        RowNodes(UiNode clip) {
+            this.clip = clip;
         }
     }
 }

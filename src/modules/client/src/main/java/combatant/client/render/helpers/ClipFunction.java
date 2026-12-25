@@ -7,12 +7,20 @@
 
 package combatant.client.render.helpers;
 
+import combatant.client.render.engine.renderer.RenderWarpStack;
 import combatant.client.render.engine.renderer.ui.UiBlurResources;
 import combatant.client.render.engine.renderer.ui.UiRenderDispatcher;
 import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
 import combatant.client.render.engine.renderer.ui.clip.UiClipStack;
 import combatant.client.render.engine.renderer.ui.context.UiFlushReason;
+import combatant.client.render.engine.renderer.ui.draw.impl.UiProjectedRaster;
+import combatant.client.render.engine.ui.geometry.UiPolygonMeshCoverage;
+import combatant.client.render.engine.ui.geometry.UiRect;
 import combatant.client.render.engine.ui.geometry.UiShape;
+import combatant.client.render.engine.ui.geometry.UiShapeProjection;
+import combatant.client.render.engine.ui.geometry.impl.UiBoxShape;
+import combatant.client.render.engine.ui.geometry.impl.UiEllipse;
+import combatant.client.render.engine.ui.geometry.impl.UiPolyline;
 import combatant.client.util.logging.DebugLog;
 
 /** Renderer-owned shape clipping stack, independent from {@link ScissorFunction}. */
@@ -70,7 +78,7 @@ public enum ClipFunction {
     }
 
     private static boolean pushDetached(UiShape shape) {
-        UiClipSnapshot snapshot = STACK.push(shape, true, () -> {});
+        UiClipSnapshot snapshot = STACK.push(projectedShape(shape, true), true, () -> {});
         if (snapshot != null) return true;
         warnUnsupported(shape);
         return false;
@@ -82,7 +90,7 @@ public enum ClipFunction {
     }
 
     private static boolean push(UiShape shape, boolean allowBoundsFallback) {
-        UiClipSnapshot snapshot = STACK.push(shape, allowBoundsFallback, () -> {
+        UiClipSnapshot snapshot = STACK.push(projectedShape(shape, allowBoundsFallback), allowBoundsFallback, () -> {
             UiRenderDispatcher.flushBatch(UiFlushReason.SCISSOR);
             if (!combatant.client.render.engine.core.CombatantRenderSystem.ui().isRecordingIsolated()) {
                 UiBlurResources.prepareBeforeShapeClipIfRequested();
@@ -91,6 +99,42 @@ public enum ClipFunction {
         if (snapshot != null) return true;
         warnUnsupported(shape);
         return false;
+    }
+
+    static UiShape projectedShape(UiShape shape, boolean allowBoundsFallback) {
+        var warp = RenderWarpStack.current();
+        if (!warp.active() || shape == null) return shape;
+        UiRect b = shape.bounds();
+        if (b == null || !(b.width() > 0) || !(b.height() > 0)) return null;
+
+        double[] point = new double[2];
+        warp.map(b.x(), b.y(), point);
+        double dx = point[0] - b.x(), dy = point[1] - b.y();
+        for (int corner = 1; corner < 4; corner++) {
+            double x = (double) b.x() + ((corner & 1) == 0 ? 0 : b.width());
+            double y = (double) b.y() + ((corner & 2) == 0 ? 0 : b.height());
+            warp.map(x, y, point);
+            if (Math.abs(point[0] - x - dx) > 1e-4 || Math.abs(point[1] - y - dy) > 1e-4) {
+                return allowBoundsFallback ? projectedBounds(b) : null;
+            }
+        }
+        // Match the clip stack's closed representations before translating the boundary.
+        if (shape instanceof UiEllipse) {
+            shape = UiBoxShape.squircle(b.x(), b.y(), b.width(), b.height(), 2.0);
+        } else if (shape instanceof UiPolygonMeshCoverage polygon && !(shape instanceof UiPolyline)
+                && UiPolygonMeshCoverage.supports(polygon)) {
+            shape = new UiPolyline(polygon.coordinates(), true);
+        }
+        try {
+            return UiShapeProjection.closed(shape, (float) dx, (float) dy, 1.0f);
+        } catch (IllegalArgumentException unsupported) {
+            return allowBoundsFallback ? projectedBounds(b) : null;
+        }
+    }
+
+    private static UiShape projectedBounds(UiRect bounds) {
+        UiRect projected = UiProjectedRaster.projected(bounds);
+        return UiShape.rect(projected.x(), projected.y(), projected.width(), projected.height());
     }
 
     private static void warnUnsupported(UiShape shape) {

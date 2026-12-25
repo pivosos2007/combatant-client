@@ -86,6 +86,13 @@ public final class ConfigProfilesComponent {
     private final float[] toolHoverAnim = new float[2];
     private final ConfigBindingsComponent bindings = new ConfigBindingsComponent();
     private ConfigProfileMeta diffProfile;
+    private final ProfileDeleteConfirmation deleteConfirmation = new ProfileDeleteConfirmation();
+    private final Map<String, List<String>> contextsByProfile = new HashMap<>();
+    private final List<List<String>> contextListPool = new ArrayList<>();
+    private List<ConfigProfileMeta> cachedProfilesSource;
+    private long cachedProfilesQueryVersion = Long.MIN_VALUE;
+    private List<ConfigProfileMeta> cachedFilteredProfiles = List.of();
+    private String lastSearchQuery = "";
 
     private static boolean inside(ConfigProfileCardComponent.ActionHit hit, float mx, float my) {
         return hit != null && ClickGuiMath.insideRect(mx, my, hit.x(), hit.y(), hit.w(), hit.h());
@@ -95,12 +102,18 @@ public final class ConfigProfilesComponent {
         scroll = 0f;
         smoothedScroll = 0f;
         draggingScrollbar = false;
+        deleteConfirmation.clear();
         diffPanelComponent.resetScroll();
     }
 
     public void render(float menuX, float menuY, float menuW, float menuH, float mx, float my) {
         hits.clear();
         hoverHint = null;
+        String searchQuery = ClickGuiSearch.getText();
+        if (!searchQuery.equals(lastSearchQuery)) {
+            lastSearchQuery = searchQuery;
+            deleteConfirmation.clear();
+        }
         SettingsGuiPalette palette = SettingsGuiPalette.current();
 
         float areaX = menuX + 62f;
@@ -143,6 +156,7 @@ public final class ConfigProfilesComponent {
     }
 
     public void unfocus() {
+        deleteConfirmation.clear();
         bindings.close();
         diffPanelComponent.close();
         cancelRename();
@@ -153,6 +167,7 @@ public final class ConfigProfilesComponent {
         if (bindings.isActive()) return false;
         if (diffPanelComponent.mousePressedScrollbar(mx, my, button)) return true;
         if (!isScrollbarHovered(mx, my)) return false;
+        deleteConfirmation.clear();
         draggingScrollbar = true;
         scrollbarDragOffset = ClickGuiMath.insideRect(mx, my, scrollbarX, scrollbarThumbY, scrollbarW, scrollbarThumbH)
                 ? my - scrollbarThumbY
@@ -179,6 +194,7 @@ public final class ConfigProfilesComponent {
         float w = menuW - 84f;
         float h = menuH - 132f;
         if (!ClickGuiMath.insideRect(mx, my, x, y, w, h)) return;
+        deleteConfirmation.clear();
         scroll += (float) (amount * 22f);
     }
 
@@ -194,7 +210,7 @@ public final class ConfigProfilesComponent {
                 return true;
             }
             if (diffAction == ConfigDiffPanelComponent.HeaderAction.SAVE) {
-                overwriteSelected();
+                overwriteDiffProfile();
                 return true;
             }
             if (diffAction == ConfigDiffPanelComponent.HeaderAction.CONSUMED) return true;
@@ -231,6 +247,7 @@ public final class ConfigProfilesComponent {
             CardHit hit = entryHit.hit();
             if (inside(hit.title(), mx, my)) {
                 if (isEditing(entryHit.meta())) {
+                    deleteConfirmation.clear();
                     renameInput.beginDrag(mx, false);
                 } else {
                     select(entryHit.meta());
@@ -490,13 +507,25 @@ public final class ConfigProfilesComponent {
         CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(icon, rect.x() + inset, rect.y() + inset, rect.w() - inset * 2f, rect.h() - inset * 2f, SvgRenderOptions.overrideColor(iconColor)));
     }
 
-    private void updateCardHint(CardHit hit, List<String> contexts, float mx, float my) {
-        if (inside(hit.export(), mx, my)) {
+    private void updateCardHint(CardHit hit, List<String> contexts, boolean deleteArmed, float mx, float my) {
+        if (inside(hit.title(), mx, my)) {
+            hoverHint = ClickGuiI18n.tr("clickgui.settings.config.hint.rename", "Rename profile");
+        } else if (inside(hit.export(), mx, my)) {
             hoverHint = ClickGuiI18n.tr("clickgui.settings.config.hint.export", "Export .cbcfg file");
         } else if (inside(hit.bind(), mx, my)) {
             hoverHint = ClickGuiI18n.tr("clickgui.settings.config.hint.profile_bindings", "View and edit this profile's bindings");
-        } else if (!contexts.isEmpty() && ClickGuiMath.insideRect(mx, my, hit.x(), hit.y(), hit.w(), hit.h())) {
-            hoverHint = String.join(", ", contexts);
+        } else if (inside(hit.diff(), mx, my)) {
+            hoverHint = ClickGuiI18n.tr("clickgui.settings.config.hint.diff", "Compare with current config");
+        } else if (inside(hit.apply(), mx, my)) {
+            hoverHint = ClickGuiI18n.tr("clickgui.settings.config.hint.apply", "Apply this profile");
+        } else if (inside(hit.delete(), mx, my)) {
+            hoverHint = deleteArmed
+                    ? ClickGuiI18n.tr("clickgui.settings.config.hint.delete_confirm", "Click again to permanently delete")
+                    : ClickGuiI18n.tr("clickgui.settings.config.hint.delete", "Delete .cbcfg file");
+        } else if (ClickGuiMath.insideRect(mx, my, hit.x(), hit.y(), hit.w(), hit.h())) {
+            hoverHint = contexts.isEmpty()
+                    ? ClickGuiI18n.tr("clickgui.settings.config.hint.select", "Select profile")
+                    : String.join(", ", contexts);
         }
     }
 
@@ -529,8 +558,9 @@ public final class ConfigProfilesComponent {
         updateScrollbarMetrics(x, y, w, h, maxScroll);
         if (draggingScrollbar) scrollToMouse(ClickGuiRenderer.getMouseY());
 
+        float dt = ScalarInterpolation.clampIeee(FastFps.frameTiming().frameDeltaSeconds(), 0.0f, 0.1f);
         scroll = ClickGuiMath.clamp(scroll, -maxScroll, 0f);
-        smoothedScroll = ScalarInterpolation.lerpClampedNativePrecision(smoothedScroll, scroll, draggingScrollbar ? 0.55f : 0.2f);
+        smoothedScroll = ScalarInterpolation.stepByRateIeee(smoothedScroll, scroll, dt, draggingScrollbar ? 47.9f : 13.4f);
         smoothedScroll = ScalarInterpolation.snapWithinIeee(smoothedScroll, scroll, draggingScrollbar ? 0.01f : 0.05f);
 
         if (entries.isEmpty()) {
@@ -553,9 +583,25 @@ public final class ConfigProfilesComponent {
         String boundAddress = Minecraft.getInstance().level == null
                 ? "" : ConfigServerBindings.currentAddress();
         String activeId = ConfigServerBindings.INSTANCE.activeProfile(type);
-        Map<String, List<String>> contextsByProfile = new HashMap<>();
-        ConfigServerBindings.INSTANCE.bindingsFor(type).forEach((address, id) ->
-                contextsByProfile.computeIfAbsent(id, ignored -> new ArrayList<>()).add(address));
+        int poolUsed = 0;
+        contextsByProfile.clear();
+        for (Map.Entry<String, String> entry : ConfigServerBindings.INSTANCE.bindingsFor(type).entrySet()) {
+            String profileId = entry.getValue();
+            List<String> list = contextsByProfile.get(profileId);
+            if (list == null) {
+                if (poolUsed < contextListPool.size()) {
+                    list = contextListPool.get(poolUsed);
+                    list.clear();
+                } else {
+                    list = new ArrayList<>(2);
+                    contextListPool.add(list);
+                }
+                poolUsed++;
+                contextsByProfile.put(profileId, list);
+            }
+            list.add(entry.getKey());
+        }
+        long nowMs = System.currentTimeMillis();
         for (int i = 0; i < entries.size(); i++) {
             int col = i % columns;
             int row = i / columns;
@@ -567,15 +613,18 @@ public final class ConfigProfilesComponent {
             List<String> contexts = contextsByProfile.getOrDefault(meta.getId(), List.of());
             boolean currentBound = !boundAddress.isEmpty() && contexts.contains(boundAddress);
             boolean activeProfile = meta.getId().equals(activeId);
+            boolean deleteArmed = deleteConfirmation.isArmed(meta.type(), meta.getId(), nowMs);
+            float deleteArmRemaining = deleteArmed
+                    ? deleteConfirmation.remainingFraction(meta.type(), meta.getId(), nowMs) : 0f;
             CardHit hit = cardComponent.render(meta, cx, cy, cardW, cardH, mx, my, selectedState,
-                    activeProfile, currentBound, contexts, palette);
+                    activeProfile, currentBound, deleteArmed, deleteArmRemaining, contexts, palette);
             if (isEditing(meta)) {
                 editingTitleRect = new Rect(hit.title().x(), hit.title().y(), hit.title().w(), hit.title().h());
                 renderRenameInput(editingTitleRect, palette);
             }
-            if (inside(hit.title(), mx, my)) SystemCursor.set(SystemCursor.CursorType.MOVE);
+            if (ClickGuiMath.insideRect(mx, my, hit.x(), hit.y(), hit.w(), hit.h())) SystemCursor.set(SystemCursor.CursorType.MOVE);
             hits.add(new CardEntryHit(meta, hit));
-            updateCardHint(hit, contexts, mx, my);
+            updateCardHint(hit, contexts, deleteArmed, mx, my);
         }
         if (clipped) ScissorFunction.pop();
 
@@ -630,6 +679,12 @@ public final class ConfigProfilesComponent {
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (bindings.isActive()) return bindings.keyPressed(keyCode, scanCode, modifiers);
         if (diffPanelComponent.keyPressed(keyCode, scanCode, modifiers)) return true;
+        boolean shortcut = (modifiers & combatant.client.input.InputModifierMask.SHORTCUT) != 0;
+        if (!isRenaming() && !ClickGuiSearch.isActive() && shortcut && keyCode == combatant.client.input.InputKeys.S) {
+            savePulseAnim = 1f;
+            saveCurrent();
+            return true;
+        }
         if (!isRenaming()) return false;
         if (keyCode == combatant.client.input.InputKeys.ESCAPE) {
             cancelRename();
@@ -653,6 +708,7 @@ public final class ConfigProfilesComponent {
 
     public boolean importDroppedFiles(List<Path> paths) {
         if (paths == null || paths.isEmpty()) return false;
+        deleteConfirmation.clear();
         int imported = 0;
         int failed = 0;
         ConfigProfileMeta last = null;
@@ -667,8 +723,7 @@ public final class ConfigProfilesComponent {
             }
         }
         if (last != null) {
-            switchType(last.type());
-            selected = last;
+            selectImported(last);
         }
         if (imported > 0 && failed > 0) {
             setStatus(ClickGuiI18n.tr("clickgui.settings.config.status.imported_partial", "Imported: %s, failed: %s", imported, failed));
@@ -682,6 +737,8 @@ public final class ConfigProfilesComponent {
 
     private void beginRename(ConfigProfileMeta meta, ConfigProfileCardComponent.ActionHit titleHit) {
         if (meta == null) return;
+        deleteConfirmation.clear();
+        ClickGuiSearch.unfocus();
         editingType = meta.type();
         editingId = meta.getId();
         renameInput.setText(meta.name());
@@ -693,6 +750,7 @@ public final class ConfigProfilesComponent {
     private void cancelRename() {
         editingType = null;
         editingId = null;
+        renameInput.unfocus();
         renameInput.clear();
         editingTitleRect = Rect.ZERO;
     }
@@ -707,6 +765,7 @@ public final class ConfigProfilesComponent {
 
     private void commitRename() {
         if (!isRenaming()) return;
+        deleteConfirmation.clear();
         String next = renameInput.text().trim();
         if (next.isBlank()) {
             setStatus(ClickGuiI18n.tr("clickgui.settings.config.status.empty_name", "Name cannot be empty"));
@@ -772,18 +831,29 @@ public final class ConfigProfilesComponent {
     }
 
     private List<ConfigProfileMeta> filteredProfiles(List<ConfigProfileMeta> src) {
-        if (!ClickGuiSearch.hasQuery()) return src;
+        long queryVersion = ClickGuiSearch.queryVersion();
+        if (src == cachedProfilesSource && queryVersion == cachedProfilesQueryVersion) {
+            return cachedFilteredProfiles;
+        }
+        cachedProfilesSource = src;
+        cachedProfilesQueryVersion = queryVersion;
+        if (!ClickGuiSearch.hasQuery()) {
+            cachedFilteredProfiles = src;
+            return src;
+        }
         List<ConfigProfileMeta> out = new ArrayList<>();
         String q = ClickGuiSearch.getText().toLowerCase(Locale.ROOT);
         for (ConfigProfileMeta meta : src) {
             if (meta.name().toLowerCase(Locale.ROOT).contains(q) || meta.author().toLowerCase(Locale.ROOT).contains(q))
                 out.add(meta);
         }
+        cachedFilteredProfiles = out;
         return out;
     }
 
     private void switchType(ConfigProfileType next) {
         if (type == next) return;
+        deleteConfirmation.clear();
         type = next;
         selected = null;
         diffPanelComponent.close();
@@ -795,6 +865,7 @@ public final class ConfigProfilesComponent {
 
     private void select(ConfigProfileMeta meta) {
         boolean same = selected != null && meta != null && selected.type() == meta.type() && selected.getId().equals(meta.getId());
+        deleteConfirmation.clear();
         selected = meta;
         if (!same) {
             diffPanelComponent.close();
@@ -804,6 +875,7 @@ public final class ConfigProfilesComponent {
     }
 
     private void saveCurrent() {
+        deleteConfirmation.clear();
         String name = type.folderName() + " " + GENERATED_NAME_TIME.format(LocalDateTime.now());
         try {
             diffPanelComponent.close();
@@ -816,11 +888,13 @@ public final class ConfigProfilesComponent {
         }
     }
 
-    private void overwriteSelected() {
-        if (selected == null) return;
+    private void overwriteDiffProfile() {
+        ConfigProfileMeta displayed = diffProfile;
+        if (displayed == null || !diffPanelComponent.isOpen()) return;
+        deleteConfirmation.clear();
         try {
             diffPanelComponent.close();
-            selected = ConfigProfileService.INSTANCE.overwriteCurrent(selected).meta();
+            selected = ConfigProfileService.INSTANCE.overwriteCurrent(displayed).meta();
             diffPanelComponent.resetScroll();
             setStatus(ClickGuiI18n.tr("clickgui.settings.config.status.overwritten", "Overwritten: %s", selected.name()));
             GuiSound.BUTTON_YES.feedback(0.85);
@@ -831,6 +905,7 @@ public final class ConfigProfilesComponent {
     }
 
     private void loadDiff(ConfigProfileMeta meta) {
+        deleteConfirmation.clear();
         try {
             diffProfile = meta;
             ClickGuiSearch.unfocus();
@@ -853,6 +928,7 @@ public final class ConfigProfilesComponent {
     }
 
     private void apply(ConfigProfileMeta meta) {
+        deleteConfirmation.clear();
         try {
             diffPanelComponent.close();
             ConfigProfileApplier.ApplyResult result = ConfigProfileService.INSTANCE.apply(meta.type(), meta.getId());
@@ -865,6 +941,10 @@ public final class ConfigProfilesComponent {
     }
 
     private void delete(ConfigProfileMeta meta) {
+        // Deletion removes both the primary file and its .bak, so require a second click within the window.
+        if (!deleteConfirmation.click(meta.type(), meta.getId(), System.currentTimeMillis())) {
+            return;
+        }
         try {
             ConfigProfileService.INSTANCE.delete(meta.type(), meta.getId());
             if (selected != null && selected.getId().equals(meta.getId()) && selected.type() == meta.type()) {
@@ -879,14 +959,20 @@ public final class ConfigProfilesComponent {
         }
     }
 
+    private void selectImported(ConfigProfileMeta imported) {
+        unfocus();
+        switchType(imported.type());
+        selected = imported;
+    }
+
     private void importFromDialog() {
         if (ConfigFileDialogs.busy()) return;
+        deleteConfirmation.clear();
         ConfigFileDialogs.openProfile(path -> {
             try {
                 ConfigProfileStorage.ImportResult res = ConfigProfileService.INSTANCE.importProfileFile(path, false);
                 if (res.meta() != null) {
-                    type = res.meta().type();
-                    selected = res.meta();
+                    selectImported(res.meta());
                     setStatus(ClickGuiI18n.tr("clickgui.settings.config.status.imported", "Imported: %s", res.meta().name()));
                     GuiSound.BUTTON_YES.feedback(0.85);
                 } else {
@@ -901,6 +987,7 @@ public final class ConfigProfilesComponent {
 
     private void exportProfile(ConfigProfileMeta meta) {
         if (ConfigFileDialogs.busy()) return;
+        deleteConfirmation.clear();
         String suggested = meta.getId() + ConfigProfileStorage.EXTENSION;
         ConfigFileDialogs.saveProfile(suggested, dest -> {
             try {
@@ -916,6 +1003,7 @@ public final class ConfigProfilesComponent {
 
     private void showBindings(ConfigProfileMeta meta) {
         if (meta == null) return;
+        deleteConfirmation.clear();
         cancelRename();
         ClickGuiSearch.unfocus();
         // A binding editor always belongs to the card that opened it.
@@ -932,5 +1020,58 @@ public final class ConfigProfilesComponent {
         boolean contains(float mx, float my) {
             return ClickGuiMath.insideRect(mx, my, x, y, w, h);
         }
+    }
+}
+
+/**
+ * Pure two-step confirmation state for the destructive profile delete action.
+ * The first click arms the target; a second click on the same target within
+ * {@link #WINDOW_MS} confirms it. All transitions take an explicit timestamp.
+ */
+final class ProfileDeleteConfirmation {
+    static final long WINDOW_MS = 3000L;
+
+    private ConfigProfileType type;
+    private String id;
+    private long expiresAtMs;
+
+    boolean isArmed(ConfigProfileType type, String id, long nowMs) {
+        if (!matches(type, id)) return false;
+        if (nowMs >= expiresAtMs) {
+            clear();
+            return false;
+        }
+        return true;
+    }
+
+    float remainingFraction(ConfigProfileType type, String id, long nowMs) {
+        if (!isArmed(type, id, nowMs)) return 0f;
+        long remaining = Math.max(0L, expiresAtMs - nowMs);
+        return Math.min(1f, remaining / (float) WINDOW_MS);
+    }
+
+    /**
+     * Handles a delete click for the target.
+     * @return true when the click confirms an armed deletion; false when it arms the target
+     */
+    boolean click(ConfigProfileType type, String id, long nowMs) {
+        if (isArmed(type, id, nowMs)) {
+            clear();
+            return true;
+        }
+        this.type = type;
+        this.id = id;
+        this.expiresAtMs = nowMs + WINDOW_MS;
+        return false;
+    }
+
+    void clear() {
+        type = null;
+        id = null;
+        expiresAtMs = 0L;
+    }
+
+    private boolean matches(ConfigProfileType type, String id) {
+        return this.type != null && this.type == type && this.id != null && this.id.equals(id);
     }
 }

@@ -75,9 +75,18 @@ public final class RightClickShield extends Module {
             return;
         }
 
+        // A deferred slot switch can reach the server on a later tick; adopt it while Use is still held.
+        if (owner == null && shieldSlot >= 0 && previousSlot >= 0
+                && InventorySwap.INSTANCE.effectiveSelectedSlot() == shieldSlot
+                && player.getMainHandItem().is(Items.SHIELD)) {
+            owner = player;
+            pressedSince = 0L;
+            return;
+        }
+
         // The physical Use binding belongs to vanilla. Only the slot selection belongs to us.
         if (owner != null) {
-            if (owner != player || InventorySwap.INSTANCE.clientSelectedSlot() != shieldSlot
+            if (owner != player || InventorySwap.INSTANCE.effectiveSelectedSlot() != shieldSlot
                     || !player.getMainHandItem().is(Items.SHIELD)) deactivate();
             return;
         }
@@ -104,7 +113,8 @@ public final class RightClickShield extends Module {
         previousSlot = InventorySwap.INSTANCE.clientSelectedSlot();
         shieldSlot = shield.slot();
         if (!InventorySwap.INSTANCE.selectHotbar(shieldSlot)) {
-            resetState();
+            // The packet window queues the switch for the next tick start; keep the slots so it can be adopted.
+            pressedSince = 0L;
             return;
         }
         owner = player;
@@ -126,9 +136,21 @@ public final class RightClickShield extends Module {
     }
 
     private void deactivate() {
-        if (owner != null && owner == mc.player && owner.level() == mc.level && previousSlot >= 0
-                && InventorySwap.INSTANCE.clientSelectedSlot() == shieldSlot) {
-            InventorySwap.INSTANCE.restoreHotbar(previousSlot);
+        LocalPlayer player = mc != null ? mc.player : null;
+        if (player != null && previousSlot >= 0) {
+            if (owner != null) {
+                if (owner == player && owner.level() == mc.level
+                        && InventorySwap.INSTANCE.effectiveSelectedSlot() == shieldSlot) {
+                    InventorySwap.INSTANCE.restoreHotbar(previousSlot);
+                }
+            } else if (shieldSlot >= 0 && mc.level != null) {
+                InventorySwap.INSTANCE.cancelPendingSelectSlot();
+                if (InventorySwap.INSTANCE.serverSelectedSlot() == shieldSlot) {
+                    int raw = InventorySwap.INSTANCE.clientSelectedSlot();
+                    int restore = raw == previousSlot || raw == shieldSlot ? previousSlot : raw;
+                    InventorySwap.INSTANCE.restoreHotbar(restore);
+                }
+            }
         }
         resetState();
     }

@@ -76,7 +76,8 @@ public final class PlayerModelGpuRenderer {
         }
         private GpuBufferSlice lighting() {
             if (lighting == null) lighting = PlayerRigLightingUniforms.upload(
-                    light, snapshot.opacity(), snapshot.hit(), tint);
+                    light, snapshot.opacity(), snapshot.hit(), tint,
+                    snapshot.shaderStyle().shaderId(), snapshot.shaderTime(), snapshot.shaderVariant());
             return lighting;
         }
     }

@@ -192,6 +192,7 @@ final class VisorChatInteraction {
         if (contextMenu.onButton(mouse.screenX(), mouse.screenY(), left, pressed)) return true;
         if (!mouse.valid()) return false;
         if (suggestions.onButton(fx, fy, left, pressed)) return true;
+        if (scroll.onJumpButton(fx, fy, left, pressed)) return true;
         if (scroll.onButton(fx, fy, left, pressed)) return true;
         if (left && input.onSearchButton(fx, fy, pressed)) return true;
         if (left && input.onCaretButton(projection, fx, fy, pressed)) {
@@ -275,6 +276,7 @@ final class VisorChatInteraction {
         if (!projection.warp().inverse(mx, my, local)) return inContext;
         double x = local[0], y = local[1];
         return inContext || input.contains(x, y) || suggestions.isInsideSuggestWindow(x, y)
+                || scroll.isJumpButtonHovered(x, y)
                 || scroll.isScrollbarHovered(x, y)
                 || chatHitW > 0f && x >= chatHitX && x <= chatHitX + chatHitW
                 && y >= chatHitY && y <= chatHitY + chatHitH;

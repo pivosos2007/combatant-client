@@ -147,4 +147,91 @@ class HudDragAnchoringTest {
         assertSame(combatant.client.render.engine.renderer.RenderWarp.IDENTITY, overlay.widgetTransform(widget));
         assertNull(overlay.root());
     }
+
+    @Test
+    void centerAndBottomScreenGuidesSnapToExactGuideCoordinates() throws Exception {
+        Widget center = new Widget("center", 183, 142, 40, 20);
+        widgets().add(center);
+        var centerPreview = DraggableHudElementRegistry.resolveDrop(center, 400, 300, false);
+        assertEquals(180f, centerPreview.x(), 0.001f);
+        assertEquals(200f, centerPreview.guideX(), 0.001f);
+        assertEquals(140f, centerPreview.y(), 0.001f);
+        assertEquals(150f, centerPreview.guideY(), 0.001f);
+
+        Widget bottom = new Widget("bottom", 40, 275, 40, 20);
+        widgets().add(bottom);
+        var bottomPreview = DraggableHudElementRegistry.resolveDrop(bottom, 400, 300, false);
+        assertEquals(280f, bottomPreview.y(), 0.001f);
+        assertEquals(300f, bottomPreview.guideY(), 0.001f);
+    }
+
+    @Test
+    void siblingCenterAndBottomEdgesAlignCorrectly() throws Exception {
+        Widget target = new Widget("target", 100, 80, 60, 40); // centerX=130, bottom=120
+        Widget mover = new Widget("mover", 114, 210, 40, 20); // centerX=134 -> snaps to 130 (x=110)
+        widgets().addAll(List.of(target, mover));
+        var centerSnap = DraggableHudElementRegistry.resolveDrop(mover, 400, 300, false);
+        assertEquals(110f, centerSnap.x(), 0.001f);
+        assertEquals(130f, centerSnap.guideX(), 0.001f);
+
+        Widget bottomMover = new Widget("bmover", 220, 96, 40, 20); // bottom=116 -> snaps to 120 (y=100)
+        widgets().add(bottomMover);
+        var bottomSnap = DraggableHudElementRegistry.resolveDrop(bottomMover, 400, 300, false);
+        assertEquals(100f, bottomSnap.y(), 0.001f);
+        assertEquals(120f, bottomSnap.guideY(), 0.001f);
+    }
+
+    @Test
+    void nudgeAndResetClampToScreenAndDetachParentAnchor() throws Exception {
+        DraggableHudElement root = new DraggableHudElement("reset_root", "reset_root", true) {
+            {
+                this.width = 40;
+                this.height = 20;
+                moveTo(350, 270);
+                setAnchors(HudAnchorX.FREE, HudAnchorY.FREE, 350, 270);
+            }
+            @Override public void applyDefaultPosition(int screenW, int screenH) {
+                moveTo(12, 18);
+            }
+            @Override public boolean usesEngineRenderer() { return true; }
+        };
+        Widget child = new Widget("reset_child", 350, 296, 20, 10);
+        child.setParentAnchor(root.getId(), WidgetAnchorSide.BOTTOM, 0, 0);
+        widgets().addAll(List.of(root, child));
+
+        assertTrue(DraggableHudElementRegistry.nudgeWidget(root, 20, 25, 400, 300));
+        assertEquals(360f, root.getX(), 0.001f);
+        assertEquals(280f, root.getY(), 0.001f);
+
+        root.setParentAnchor("other", WidgetAnchorSide.LEFT, 0, 0);
+        assertTrue(DraggableHudElementRegistry.resetWidgetLayout(root, 400, 300));
+        assertNull(root.getParentId());
+        assertEquals(WidgetAnchorSide.NONE, root.getParentSide());
+        assertEquals(12f, root.getX(), 0.001f);
+        assertEquals(18f, root.getY(), 0.001f);
+        assertEquals(HudAnchorX.FREE, root.getAnchorX());
+        assertEquals(HudAnchorY.FREE, root.getAnchorY());
+    }
+
+    @Test
+    void readoutClearsRippleAboveBelowAndBesideTallWidgets() {
+        var above = HudDragOverlay.readoutBounds(100, 90, 80, 20, 100, 20, 320, 180);
+        assertTrue(above.y() + above.height() < 90 - 6);
+        var below = HudDragOverlay.readoutBounds(0, 0, 80, 20, 100, 20, 320, 180);
+        assertTrue(below.y() > 20 + 6);
+        assertTrue(below.x() >= 0);
+        var side = HudDragOverlay.readoutBounds(210, 0, 100, 180, 100, 20, 320, 180);
+        assertTrue(side.x() + side.width() < 210 - 6);
+        assertNull(HudDragOverlay.readoutBounds(0, 0, 320, 180, 100, 20, 320, 180));
+    }
+
+    @Test
+    void dragOverlayFormatsReadoutAndAnchorSummaries() {
+        assertEquals("Linked", HudDragOverlay.formatAnchorSummary(HudAnchorX.FREE, HudAnchorY.FREE, true));
+        assertEquals("Free", HudDragOverlay.formatAnchorSummary(HudAnchorX.FREE, HudAnchorY.FREE, false));
+        assertEquals("Right/Top", HudDragOverlay.formatAnchorSummary(HudAnchorX.RIGHT, HudAnchorY.TOP, false));
+        assertEquals("Center", HudDragOverlay.formatAnchorSummary(HudAnchorX.CENTER, HudAnchorY.CENTER, false));
+        assertEquals("120, 48 \u2022 Right/Top", HudDragOverlay.formatReadout(120, 48, "Right/Top"));
+        assertEquals("12, 34", HudDragOverlay.formatReadout(12, 34, ""));
+    }
 }

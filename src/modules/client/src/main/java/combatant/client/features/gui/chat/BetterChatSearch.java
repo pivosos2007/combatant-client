@@ -12,8 +12,10 @@ import combatant.client.render.engine.text.RuntimeTextLayout;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.WeakHashMap;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ForkJoinPool;
 
 /** Maintains BetterChat search state and dispatches asynchronous searches. */
 public enum BetterChatSearch {
@@ -24,11 +26,17 @@ public enum BetterChatSearch {
         append(value);
         return true;
     };
-    private static final AtomicLong REQUEST = new AtomicLong(0);
+    private static long requestGeneration;
     private static final int MAX_QUERY_CHARS = 256;
+    private static final WeakHashMap<ChatLine, String> LOWERCASE_CACHE = new WeakHashMap<>();
     private static String text = "";
     private static volatile boolean busy = false;
     private static volatile List<ChatLine> results = null;
+    private static volatile int matchCount = 0;
+    private static volatile String lastCompletedNeedle = "";
+    private static volatile long lastStoreRevision = -1L;
+    private static volatile BetterChatStore lastStore = null;
+    private static volatile List<ChatLine> lastCompletedResults = null;
 
     public static boolean isActive() {
         return active;
@@ -58,15 +66,26 @@ public enum BetterChatSearch {
     }
 
     public static synchronized void setText(String value) {
-        if (value == null || value.isEmpty()) {
-            REQUEST.incrementAndGet();
-            text = "";
-            results = null;
-            busy = false;
-            return;
-        }
-        String cleaned = value.replace("\r", " ").replace("\n", " ");
-        text = cleaned.substring(0, RuntimeTextLayout.safeUtf16End(cleaned, MAX_QUERY_CHARS));
+        String cleaned = value == null ? "" : value.replace("\r", " ").replace("\n", " ");
+        String next = cleaned.substring(0, RuntimeTextLayout.safeUtf16End(cleaned, MAX_QUERY_CHARS));
+        if (next.equals(text)) return;
+        invalidateResults();
+        text = next;
+    }
+
+    private static void invalidateResults() {
+        requestGeneration++;
+        results = null;
+        matchCount = 0;
+        busy = false;
+    }
+
+    public static boolean hasCompletedQuery() {
+        return results != null;
+    }
+
+    static synchronized List<ChatLine> resultsFor(BetterChatStore store) {
+        return store == lastStore ? results : null;
     }
 
     public static boolean hasQuery() {
@@ -77,8 +96,57 @@ public enum BetterChatSearch {
         return busy;
     }
 
+    public static int matchCount() {
+        return matchCount;
+    }
+
     public static List<ChatLine> results() {
         return results;
+    }
+
+    static synchronized void clearCache() {
+        LOWERCASE_CACHE.clear();
+        invalidateResults();
+        text = "";
+        lastCompletedNeedle = "";
+        lastCompletedResults = null;
+        lastStoreRevision = -1L;
+        lastStore = null;
+    }
+
+    static synchronized String cachedLower(ChatLine line) {
+        if (line == null) return "";
+        String cached = LOWERCASE_CACHE.get(line);
+        if (cached != null) return cached;
+        String lower = line.text().getString().toLowerCase(Locale.ROOT);
+        LOWERCASE_CACHE.put(line, lower);
+        return lower;
+    }
+
+    static List<ChatLine> filterLines(List<ChatLine> candidates, String needle) {
+        if (candidates == null || candidates.isEmpty() || needle == null || needle.isEmpty()) return List.of();
+        List<ChatLine> out = new ArrayList<>();
+        for (int i = 0, n = candidates.size(); i < n; i++) {
+            ChatLine line = candidates.get(i);
+            if (cachedLower(line).contains(needle)) {
+                out.add(line);
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    static boolean canNarrow(BetterChatStore currentStore, long currentRevision,
+                             BetterChatStore prevStore, long prevRevision,
+                             String prevNeedle, String nextNeedle,
+                             List<ChatLine> prevResults) {
+        return currentStore != null
+                && currentStore == prevStore
+                && currentRevision == prevRevision
+                && prevResults != null
+                && prevNeedle != null
+                && !prevNeedle.isEmpty()
+                && nextNeedle != null
+                && nextNeedle.startsWith(prevNeedle);
     }
 
     public static void append(int codePoint) {
@@ -87,65 +155,63 @@ public enum BetterChatSearch {
         append(new String(Character.toChars(codePoint)));
     }
 
-    public static void append(String value) {
+    public static synchronized void append(String value) {
         if (value == null || value.isEmpty()) return;
-        String cleaned = value.replace("\r", " ").replace("\n", " ");
-        if (cleaned.isEmpty()) return;
-        if (text.length() >= MAX_QUERY_CHARS) return;
-        String combined = text + cleaned;
-        int end = RuntimeTextLayout.safeUtf16End(combined, MAX_QUERY_CHARS);
-        if (end >= text.length()) text = combined.substring(0, end);
+        if (text.length() < MAX_QUERY_CHARS) setText(text + value);
     }
 
-    public static synchronized void clearText() {
-        REQUEST.incrementAndGet();
-        text = "";
-        results = null;
-        busy = false;
+    public static void clearText() {
+        reset();
     }
 
-    public static void backspace() {
+    public static synchronized void backspace() {
         if (text.isEmpty()) return;
-        text = text.substring(0, RuntimeTextLayout.previousClusterStart(text, text.length()));
+        setText(text.substring(0, RuntimeTextLayout.previousClusterStart(text, text.length())));
     }
 
-    public static synchronized void reset() {
-        REQUEST.incrementAndGet();
-        text = "";
-        busy = false;
-        results = null;
+    public static void reset() {
+        clearCache();
     }
 
-    /**
-     * Start async search across full store.
-     */
-    public static synchronized void startSearch(BetterChatStore store) {
-        if (store == null) {
-            busy = false;
-            return;
-        }
-        if (text.isEmpty()) {
-            busy = false;
-            results = null;
-            return;
-        }
-        final long req = REQUEST.incrementAndGet();
+    /** Narrow a completed search only while the store and its revision still match. */
+    public static void startSearch(BetterChatStore store) {
+        startSearch(store, ForkJoinPool.commonPool());
+    }
+
+    static synchronized void startSearch(BetterChatStore store, Executor executor) {
+        invalidateResults();
+        if (store == null || text.isEmpty()) return;
+        final long req = requestGeneration;
+        final String needle = text.toLowerCase(Locale.ROOT);
+        final long storeRevision = store.revision();
+        final List<ChatLine> narrowedBase = canNarrow(store, storeRevision,
+                lastStore, lastStoreRevision, lastCompletedNeedle, needle, lastCompletedResults)
+                ? lastCompletedResults : null;
         busy = true;
-        String needle = text.toLowerCase(Locale.ROOT);
         CompletableFuture.runAsync(() -> {
-            List<ChatLine> snap = store.snapshot();
-            List<ChatLine> out = new ArrayList<>(snap.size());
-            for (ChatLine line : snap) {
-                if (line.text().getString().toLowerCase(Locale.ROOT).contains(needle)) {
-                    out.add(line);
-                }
-            }
-            publish(req, out);
-        });
+            if (!isCurrent(req)) return;
+            List<ChatLine> source = narrowedBase != null ? narrowedBase : store.snapshot();
+            List<ChatLine> out = filterLines(source, needle);
+            publish(req, store, storeRevision, needle, out);
+        }, executor);
     }
-    private static synchronized void publish(long request, List<ChatLine> matches) {
-        if (REQUEST.get() != request) return;
-        results = List.copyOf(matches);
+
+    private static synchronized boolean isCurrent(long request) {
+        return requestGeneration == request;
+    }
+
+    private static synchronized void publish(long request,
+                                             BetterChatStore store,
+                                             long storeRevision,
+                                             String needle,
+                                             List<ChatLine> matches) {
+        if (!isCurrent(request)) return;
+        results = matches;
+        matchCount = matches.size();
+        lastStore = store;
+        lastStoreRevision = storeRevision;
+        lastCompletedNeedle = needle;
+        lastCompletedResults = matches;
         busy = false;
     }
 }

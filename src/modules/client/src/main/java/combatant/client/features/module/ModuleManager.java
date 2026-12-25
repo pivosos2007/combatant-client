@@ -17,6 +17,7 @@ import combatant.client.runtime.error.FailureIsolation;
 import combatant.client.util.logging.DebugLog;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import java.util.*;
+import java.util.function.BooleanSupplier;
 import net.minecraft.client.Minecraft;
 
 public enum ModuleManager {
@@ -30,6 +31,7 @@ public enum ModuleManager {
     private static final Map<Module, OwnerScope> owners = new IdentityHashMap<>();
     private static Module[] modulesSnapshot = new Module[0];
     private static volatile Module[] tickSubscribers = new Module[0];
+    private static volatile boolean[] tickExtensionHooks = new boolean[0];
     /** Opt-in only. Normal module ticks and addon hooks require a live player. */
     public interface MenuTick {
         void onMenuTick();
@@ -37,6 +39,7 @@ public enum ModuleManager {
 
     private static volatile Module[] menuSubscribers = new Module[0];
     private static volatile Module[] frameSubscribers = new Module[0];
+    private static volatile boolean[] frameExtensionHooks = new boolean[0];
     private static List<String> softPanicEnabledModules = Collections.emptyList();
     private static boolean runtimeReleased = false;
     private static volatile long registrationRevision;
@@ -54,6 +57,21 @@ public enum ModuleManager {
                 return type.getMethod(name, parameters).getDeclaringClass() != Module.class;
             } catch (NoSuchMethodException missing) {
                 return false;
+            }
+        }
+    };
+
+    /**
+     * EventBus already applies ErrorHandler.canRun to ISOLATE subscribers, so lifecycle state is
+     * enough unless a module overrides the public enabled gate (for example Freecam's owner check).
+     */
+    private static final ClassValue<Boolean> OVERRIDES_ENABLED_GATE = new ClassValue<>() {
+        @Override
+        protected Boolean computeValue(Class<?> type) {
+            try {
+                return type.getMethod("isEnabled").getDeclaringClass() != Module.class;
+            } catch (NoSuchMethodException missing) {
+                return true;
             }
         }
     };
@@ -140,7 +158,10 @@ public enum ModuleManager {
             for (String alias : module.getAliases()) byAlias.put(normalizeName(alias), module);
             byType.put(type, module);
             rebuildSnapshots();
-            Events.BUS.register(module, module, module::isEnabled,
+            BooleanSupplier eventGate = OVERRIDES_ENABLED_GATE.get(type)
+                    ? module::isEnabled
+                    : module::isLifecycleEnabled;
+            Events.BUS.register(module, module, eventGate,
                     (phase, cause) -> FailureIsolation.reportModule(module, phase, cause),
                     FailureBoundary.ISOLATE);
         } catch (RuntimeException failure) {
@@ -211,7 +232,17 @@ public enum ModuleManager {
         }
         menuSubscribers = menu.toArray(Module[]::new);
         tickSubscribers = tick.toArray(Module[]::new);
+        tickExtensionHooks = extensionFlags(tickSubscribers);
         frameSubscribers = frame.toArray(Module[]::new);
+        frameExtensionHooks = extensionFlags(frameSubscribers);
+    }
+
+    private static boolean[] extensionFlags(Module[] subscribers) {
+        boolean[] flags = new boolean[subscribers.length];
+        for (int i = 0; i < subscribers.length; i++) {
+            flags[i] = ModuleExtensionManager.hasExtensions(subscribers[i]);
+        }
+        return flags;
     }
 
     /** Rebuilds phase subscriber arrays after addon extension ownership changes. */
@@ -254,42 +285,62 @@ public enum ModuleManager {
         if (m != null) m.setEnabled(!m.isEnabled(), source);
     }
 
-    private static void runModule(Module module, String phase, Runnable action) {
-        if (!module.isEnabled()) return;
-        try {
-            action.run();
-        } catch (RuntimeException e) {
-            FailureIsolation.reportModule(module, phase, e);
-        }
-    }
-
     public static void tickAll() {
         FailureIsolation.drain();
         Minecraft mc = Minecraft.getInstance();
         if (!RuntimeGate.canRunModules()) return;
         if (mc.player == null) {
-            for (Module module : menuSubscribers) {
-                runModule(module, "menu tick", ((MenuTick) module)::onMenuTick);
+            Module[] menu = menuSubscribers;
+            for (int i = 0; i < menu.length; i++) {
+                Module module = menu[i];
+                if (!module.isEnabled()) continue;
+                try {
+                    ((MenuTick) module).onMenuTick();
+                } catch (RuntimeException e) {
+                    FailureIsolation.reportModule(module, "menu tick", e);
+                }
             }
             return;
         }
-        for (Module m : tickSubscribers) runModule(m, "tick", () -> {
-            if (ModuleExtensionManager.beforeTick(m)) {
-                m.onTick();
-                ModuleExtensionManager.afterTick(m);
+        Module[] tick = tickSubscribers;
+        boolean[] tickHooks = tickExtensionHooks;
+        for (int i = 0; i < tick.length; i++) {
+            Module m = tick[i];
+            if (!m.isEnabled()) continue;
+            boolean hasHooks = i < tickHooks.length && tickHooks[i];
+            try {
+                if (!hasHooks) {
+                    m.onTick();
+                } else if (ModuleExtensionManager.beforeTick(m)) {
+                    m.onTick();
+                    ModuleExtensionManager.afterTick(m);
+                }
+            } catch (RuntimeException e) {
+                FailureIsolation.reportModule(m, "tick", e);
             }
-        });
+        }
     }
 
     public static void frameAll(float frameDeltaTicks) {
         FailureIsolation.drain();
         if (!RuntimeGate.canRunModules()) return;
-        for (Module m : frameSubscribers) runModule(m, "frame", () -> {
-            if (ModuleExtensionManager.beforeFrame(m, frameDeltaTicks)) {
-                m.onFrame(frameDeltaTicks);
-                ModuleExtensionManager.afterFrame(m, frameDeltaTicks);
+        Module[] frame = frameSubscribers;
+        boolean[] frameHooks = frameExtensionHooks;
+        for (int i = 0; i < frame.length; i++) {
+            Module m = frame[i];
+            if (!m.isEnabled()) continue;
+            boolean hasHooks = i < frameHooks.length && frameHooks[i];
+            try {
+                if (!hasHooks) {
+                    m.onFrame(frameDeltaTicks);
+                } else if (ModuleExtensionManager.beforeFrame(m, frameDeltaTicks)) {
+                    m.onFrame(frameDeltaTicks);
+                    ModuleExtensionManager.afterFrame(m, frameDeltaTicks);
+                }
+            } catch (RuntimeException e) {
+                FailureIsolation.reportModule(m, "frame", e);
             }
-        });
+        }
     }
 
     public static void tickRuntimeControllers() {
@@ -460,8 +511,10 @@ public enum ModuleManager {
         byType.clear();
         modulesSnapshot = new Module[0];
         tickSubscribers = new Module[0];
+        tickExtensionHooks = new boolean[0];
         menuSubscribers = new Module[0];
         frameSubscribers = new Module[0];
+        frameExtensionHooks = new boolean[0];
         registrationRevision++;
         context.increment("module_references_released", moduleCount);
     }

@@ -337,7 +337,7 @@ public class MinecraftMixin implements MinecraftGameConfigHolder {
 
     @Inject(method = "pick", at = @At("RETURN"))
     private void combatant$dispatchCrosshairTargetEvent(float tickDelta, CallbackInfo ci) {
-        if (!RuntimeGate.canRunClientLogic()) return;
+        if (!Events.BUS.hasListeners(CrosshairTargetUpdateEvent.class)) return;
         Freecam fc = Modules.get(Freecam.class);
         if (fc != null && fc.isCameraActive()) return;
         Minecraft mc = Minecraft.getInstance();

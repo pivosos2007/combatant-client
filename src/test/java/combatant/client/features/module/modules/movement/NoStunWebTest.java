@@ -223,4 +223,64 @@ final class NoStunWebTest {
             module.toggleBind().detach();
         }
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void grimWebTimingGuardTracksActiveTargetAndRecentFinish() throws Exception {
+        ClientRuntimeTestSupport.resetToBootingWithNoOpServices();
+        ClientRuntime.markActive("NoStunWebTest");
+        NoStun module = new NoStun();
+        try {
+            var mode = (EnumValue<NoStun.Mode>) module.getConfigValues().stream()
+                    .filter(v -> v.getName().equals("noStunMode")).findFirst().orElseThrow();
+            var targetField = NoStun.class.getDeclaredField("grimWebTarget");
+            var finishedField = NoStun.class.getDeclaredField("grimWebBreakFinishedTick");
+            targetField.setAccessible(true);
+            finishedField.setAccessible(true);
+            BlockPos web = new BlockPos(1, 64, 1);
+            BlockPos other = new BlockPos(2, 64, 1);
+
+            assertFalse(module.ownsGrimWebBreak(web));
+            assertFalse(module.shouldKeepGrimWebBreakTiming(web, 10));
+
+            mode.set(NoStun.Mode.GRIM);
+            module.setEnabled(true);
+            assertFalse(module.ownsGrimWebBreak(null));
+            assertFalse(module.ownsGrimWebBreak(web));
+
+            targetField.set(module, web);
+            assertTrue(module.ownsGrimWebBreak(web));
+            assertFalse(module.ownsGrimWebBreak(other));
+            assertTrue(module.shouldKeepGrimWebBreakTiming(web, 10));
+            assertTrue(module.shouldKeepGrimWebBreakTiming(other, 10),
+                    "An active Grim web target must keep NoDelay from stripping timing for other positions");
+
+            targetField.set(module, null);
+            finishedField.setInt(module, 100);
+            assertTrue(module.shouldKeepGrimWebBreakTiming(web, 100));
+            assertTrue(module.shouldKeepGrimWebBreakTiming(web, 110));
+            assertFalse(module.shouldKeepGrimWebBreakTiming(web, 111));
+
+            mode.set(NoStun.Mode.NORMAL);
+            assertFalse(module.ownsGrimWebBreak(web));
+            assertFalse(module.shouldKeepGrimWebBreakTiming(web, 100));
+        } finally {
+            module.setEnabled(false);
+            module.toggleBind().detach();
+        }
+    }
+
+    @Test
+    void grimWebDelayProtectionAndFinishDetectionBoundaries() {
+        assertFalse(NoStun.grimWebBreakDelayProtected(Integer.MIN_VALUE, 0));
+        assertFalse(NoStun.grimWebBreakDelayProtected(100, 99));
+        assertTrue(NoStun.grimWebBreakDelayProtected(100, 100));
+        assertTrue(NoStun.grimWebBreakDelayProtected(100, 110));
+        assertFalse(NoStun.grimWebBreakDelayProtected(100, 111));
+
+        assertEquals(Integer.MIN_VALUE, NoStun.grimWebBreakFinishedTickAfterTarget(Integer.MIN_VALUE, false, false, 55));
+        assertEquals(Integer.MIN_VALUE, NoStun.grimWebBreakFinishedTickAfterTarget(Integer.MIN_VALUE, true, true, 55));
+        assertEquals(77, NoStun.grimWebBreakFinishedTickAfterTarget(Integer.MIN_VALUE, true, false, 77));
+        assertEquals(55, NoStun.grimWebBreakFinishedTickAfterTarget(55, false, false, 77));
+    }
 }

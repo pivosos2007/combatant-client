@@ -107,21 +107,61 @@ public final class PacketWindow {
     public boolean windowClickAllowed(boolean movementLocked) {
         LocalPlayer player = mc != null ? mc.player : null;
         if (player == null) return false;
-        if (player.isUsingItem()) return false;
         Input input = player.input != null ? player.input.keyPresses : null;
-        boolean keys = input != null && isMoving(input);
-        return !grimMovingForInventory(movementLocked, player.isSprinting(),
-                player.isSwimming() && player.onGround(), lastInputMoving, lastInputSneaking, keys, player.isUsingItem());
+        return windowClickAllowed(movementLocked, player.isSprinting(), player.isSwimming() && player.onGround(),
+                lastInputMoving, lastInputSneaking, input, player.isUsingItem());
+    }
+
+    static boolean windowClickAllowed(boolean movementLocked, boolean sprinting, boolean swimmingOnGround,
+                                      boolean lastInputMoving, boolean lastInputSneaking, Input input,
+                                      boolean usingItem) {
+        boolean keys = isMovingOrSneaking(input);
+        return !grimMovingForInventory(movementLocked, sprinting, swimmingOnGround,
+                lastInputMoving, lastInputSneaking, keys, usingItem);
+    }
+
+    static boolean windowClickAllowedForTest(boolean movementLocked, boolean sprinting, boolean swimmingOnGround,
+                                             boolean lastInputMoving, boolean lastInputSneaking, Input input,
+                                             boolean usingItem) {
+        return windowClickAllowed(movementLocked, sprinting, swimmingOnGround,
+                lastInputMoving, lastInputSneaking, input, usingItem);
+    }
+
+    /** Player-side half of the click gate: no item use, sprint, movement or sneak keys. */
+    public boolean localPlayerStationaryForClick() {
+        LocalPlayer player = mc != null ? mc.player : null;
+        if (player == null) return false;
+        Input input = player.input != null ? player.input.keyPresses : null;
+        return windowClickAllowed(false, player.isSprinting(), player.isSwimming() && player.onGround(),
+                false, false, input, player.isUsingItem());
+    }
+
+    /** True when the last input packet the server received had neither movement nor sneak. */
+    public boolean serverInputStationary() {
+        return !lastInputMoving && !lastInputSneaking;
     }
 
     /** Shared "stationary for click" check: what any module must test before it plans a window click. */
     public boolean stationaryForClick() {
-        return windowClickAllowed(false);
+        return serverInputStationary() && localPlayerStationaryForClick();
+    }
+
+    public void noteInputForTest(boolean moving, boolean sneaking) {
+        noteInput(moving, sneaking);
+    }
+
+    public void resetForTest() {
+        reset();
     }
 
     /** Grim knownInput.moving(): forward, back, left, right or jump. */
     static boolean isMoving(Input input) {
         return input.forward() || input.backward() || input.left() || input.right() || input.jump();
+    }
+
+    /** Current movement or sneak keys; either one forbids a window click. */
+    static boolean isMovingOrSneaking(Input input) {
+        return input != null && (isMoving(input) || input.shift());
     }
 
     /**

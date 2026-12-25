@@ -20,7 +20,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(BlockItem.class)
-abstract class BlockItemMixin {
+public abstract class BlockItemMixin {
     // Only the success return retains the position resolved by updatePlacementContext.
     @Inject(method = "place", at = @At("TAIL"))
     private void combatant$placed(BlockPlaceContext context, CallbackInfoReturnable<InteractionResult> cir,

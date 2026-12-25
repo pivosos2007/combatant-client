@@ -10,6 +10,7 @@ package combatant.client.util.player.inventory;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import net.minecraft.world.entity.player.Input;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -159,5 +160,33 @@ class PacketWindowTest {
         assertTrue(PacketWindow.grimMovingForInventory(false, false, false, false, false, false, true));
         assertTrue(PacketWindow.grimMovingForInventory(true, false, false, false, false, false, true));
         assertFalse(PacketWindow.grimMovingForInventory(false, false, false, false, false, false, false));
+    }
+
+    @Test
+    void currentSneakKeyBlocksClicksBeforeTheNextInputPacket() {
+        Input sneakOnly = new Input(false, false, false, false, false, true, false);
+        Input idle = new Input(false, false, false, false, false, false, false);
+        assertFalse(PacketWindow.windowClickAllowedForTest(false, false, false, false, false, sneakOnly, false),
+                "Holding sneak must block a window click even before the server receives a new input packet");
+        assertTrue(PacketWindow.windowClickAllowedForTest(false, false, false, false, false, idle, false));
+        assertTrue(PacketWindow.windowClickAllowedForTest(true, false, false, false, false, sneakOnly, false),
+                "A movement lock suppresses the coming tick's sneak keys");
+        assertFalse(PacketWindow.windowClickAllowedForTest(true, false, false, false, true, idle, false),
+                "A lock cannot clear the sneaking input packet the server already holds");
+    }
+
+    @Test
+    void serverInputOnlyAllowsClicksAfterCleanObservedInputPacket() {
+        assertTrue(window.serverInputStationary());
+        window.noteInputForTest(false, true);
+        assertFalse(window.serverInputStationary());
+        window.noteInputForTest(true, false);
+        assertFalse(window.serverInputStationary());
+        window.noteInputForTest(false, false);
+        assertTrue(window.serverInputStationary());
+        window.noteInputForTest(true, true);
+        assertFalse(window.serverInputStationary());
+        window.resetForTest();
+        assertTrue(window.serverInputStationary());
     }
 }

@@ -23,14 +23,18 @@ import combatant.client.render.engine.renderer.RenderWarpStack;
 import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
 import combatant.client.render.engine.renderer.ui.primitive.UiGlowComponent;
 import combatant.client.render.engine.text.BuiltinFontCatalog;
+import combatant.client.render.engine.text.Fonts;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.render.helpers.ScissorFunction;
 import combatant.client.render.helpers.SystemCursor;
 import combatant.client.runtime.error.ErrorHandler;
+import combatant.client.util.FastFps;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
+import java.util.function.ToDoubleFunction;
 
 // TODO: Replace manual card layout, CardHit/BindRect geometry, description wrapping and scrollbar behavior with shared ModuleCard, grid/list and keybind components. Preserve parallax, module status, actions and settings navigation.
 public final class ModuleComponent {
@@ -49,6 +53,7 @@ public final class ModuleComponent {
     private final Map<String, Float> stateAnimById = new HashMap<>();
     private final Map<String, Float> hoverAnimById = new HashMap<>();
     private final Map<String, StatusRender> statusRenderById = new HashMap<>();
+    private final Map<String, CachedDescription> descriptionCacheById = new HashMap<>();
     private String lastHoverSoundCardId;
     private String hoverSoundCardIdThisFrame;
     private float scroll;
@@ -134,11 +139,23 @@ public final class ModuleComponent {
             return;
         }
 
-        int[] offsets = calculateOffsets(entries);
+        int[] offsets = new int[2];
         int column = 0;
-        int maxScroll = 0;
         float columnWidth = 284f;
+        float cardWidth = columnWidth + 80f;
+        DescriptionLayout[] layouts = new DescriptionLayout[entries.size()];
+        for (int i = entries.size() - 1; i >= 0; i--) {
+            CardEntry entry = entries.get(i);
+            DescriptionLayout layout = layoutDescriptionCached(entry.getId(), normalizeDescription(entry.description()), cardWidth);
+            layouts[i] = layout;
+            int componentHeight = Math.round(90f + layout.height() + 18f);
+            offsets[column] += componentHeight;
+            column = (column + 1) % 2;
+        }
+        column = 0;
+        int maxScroll = 0;
         SettingsGuiPalette palette = SettingsGuiPalette.current();
+        float dt = ScalarInterpolation.clampIeee(FastFps.frameTiming().frameDeltaSeconds(), 0.0f, 0.1f);
 
         float scissorX = menuX + 70f - 150f;
         float scissorY = menuY + 71f;
@@ -149,15 +166,16 @@ public final class ModuleComponent {
 
         for (int i = entries.size() - 1; i >= 0; i--) {
             CardEntry entry = entries.get(i);
-            int componentHeight = Math.round(getComponentHeight(entry, columnWidth + 80f) + 18f);
+            DescriptionLayout descLayout = layouts[i];
+            int componentHeight = Math.round(90f + descLayout.height() + 18f);
 
             float x = menuX + 64f + (column * (columnWidth + 96f));
             float y = menuY + 70f + offsets[column] - componentHeight + smoothedScroll;
-            float w = columnWidth + 80f;
+            float w = cardWidth;
             float h = componentHeight - 18f;
 
             if (y + h > scissorY + 2f && scissorBottom - 2f > y) {
-                CardHit hit = drawCard(entry, x, y, w, h, SettingsGuiPalette.at(x + w * 0.5f, y + h * 0.5f));
+                CardHit hit = drawCard(entry, descLayout, x, y, w, h, dt, SettingsGuiPalette.at(x + w * 0.5f, y + h * 0.5f));
                 hits.add(hit);
             }
 
@@ -172,7 +190,8 @@ public final class ModuleComponent {
             scrollToMouse(ClickGuiRenderer.getMouseY());
         }
         scroll = ClickGuiMath.clamp(scroll, -clamped, 0f);
-        smoothedScroll = ScalarInterpolation.lerpClampedNativePrecision(smoothedScroll, scroll, draggingScrollbar ? 0.55f : 0.2f);
+        float scrollRate = draggingScrollbar ? 47.9f : 13.4f;
+        smoothedScroll = ScalarInterpolation.stepByRateIeee(smoothedScroll, scroll, dt, scrollRate);
         smoothedScroll = ScalarInterpolation.snapWithinIeee(smoothedScroll, scroll, draggingScrollbar ? 0.01f : 0.05f);
         if (clipped) ScissorFunction.pop();
 
@@ -214,22 +233,39 @@ public final class ModuleComponent {
         return null;
     }
 
-    private CardHit drawCard(CardEntry entry, float x, float y, float w, float h, SettingsGuiPalette palette) {
-        Module faultModule = ModuleManager.get(entry.getId());
+    private CardHit drawCard(CardEntry entry, DescriptionLayout descLayout, float x, float y, float w, float h, float dt, SettingsGuiPalette palette) {
+        Module faultModule = ErrorHandler.hasActiveFailures() ? ModuleManager.get(entry.getId()) : null;
         boolean failed = entry.failed() || SettingErrorView.hasFailure(faultModule);
         boolean quarantined = ErrorHandler.blocked(faultModule);
-        float enabledAnim = stateAnimById.compute(entry.getId(), (k, v) -> ScalarInterpolation.lerpClampedNativePrecision(v == null ? 0f : v, entry.enabled() ? 1f : 0f, 0.16f));
+        float enabledTarget = entry.enabled() ? 1f : 0f;
+        Float prevEnabled = stateAnimById.get(entry.getId());
+        float enabledAnim = prevEnabled == null ? enabledTarget
+                : ScalarInterpolation.snapWithinIeee(
+                        ScalarInterpolation.stepByRateIeee(prevEnabled, enabledTarget, dt, 10.5f),
+                        enabledTarget, 0.002f);
+        if (prevEnabled == null || prevEnabled != enabledAnim) {
+            stateAnimById.put(entry.getId(), enabledAnim);
+        }
         boolean hovered = ClickGuiMath.insideRect(ClickGuiRenderer.getMouseX(), ClickGuiRenderer.getMouseY(), x, y, w, h);
         if (hovered) {
             hoverSoundCardIdThisFrame = entry.getId();
             if (!entry.getId().equals(lastHoverSoundCardId)) GuiSound.MODULE_HOVER.feedback(0.60);
         }
-        float hoverAnim = hoverAnimById.compute(entry.getId(), (k, v) -> ScalarInterpolation.lerpClampedNativePrecision(v == null ? 0f : v, hovered ? 1f : 0f, 0.18f));
+        float hoverTarget = hovered ? 1f : 0f;
+        Float prevHover = hoverAnimById.get(entry.getId());
+        float hoverAnim = (prevHover == null && !hovered) ? 0f
+                : ScalarInterpolation.snapWithinIeee(
+                        ScalarInterpolation.stepByRateIeee(prevHover == null ? 0f : prevHover, hoverTarget, dt, 11.9f),
+                        hoverTarget, 0.002f);
+        if (!hovered && hoverAnim <= 0.001f) {
+            if (prevHover != null) hoverAnimById.remove(entry.getId());
+        } else if (prevHover == null || prevHover != hoverAnim) {
+            hoverAnimById.put(entry.getId(), hoverAnim);
+        }
         Parallax parallax = computeParallax(ClickGuiRenderer.getMouseX(), ClickGuiRenderer.getMouseY(), x, y, w, h, hoverAnim);
         int brightnessOffset = Math.round(9f * enabledAnim);
         int alphaOffset = 150 + Math.round(105f * enabledAnim);
-        String description = normalizeDescription(entry.description());
-        float descHeight = descriptionHeight(description, w);
+        float descHeight = descLayout.height();
         int cardTopStrong = brightenRgb(palette.moduleCardTopStrong(), brightnessOffset);
         int cardBottomStrong = brightenRgb(palette.moduleCardBottomStrong(), brightnessOffset);
         BindRect bindRect;
@@ -291,7 +327,7 @@ public final class ModuleComponent {
                     false
             );
 
-            drawDescription(description, x, y, w, palette);
+            drawDescription(descLayout, x, y, palette);
             if (!entry.hasSettings()) {
                 drawNoSettingsHint(x, y, descHeight, palette);
             }
@@ -321,8 +357,7 @@ public final class ModuleComponent {
         );
     }
 
-    private void drawDescription(String description, float x, float y, float w, SettingsGuiPalette palette) {
-        DescriptionLayout layout = layoutDescription(description, w);
+    private void drawDescription(DescriptionLayout layout, float x, float y, SettingsGuiPalette palette) {
         if (layout.lines().isEmpty()) return;
 
         float textSize = DESCRIPTION_TEXT_SIZE;
@@ -467,71 +502,96 @@ public final class ModuleComponent {
         scroll = -scrollbarMaxScroll * ScalarInterpolation.clampIeee(ratio, 0f, 1f);
     }
 
-    private float descriptionHeight(String description, float w) {
-        return layoutDescription(description, w).height();
+    DescriptionLayout layoutDescriptionCached(String cardId, String description, float w) {
+        long generation = Fonts.generation();
+        CachedDescription cached = descriptionCacheById.get(cardId);
+        if (cached != null
+                && cached.fontGeneration == generation
+                && Math.abs(cached.width - w) <= 0.5f
+                && cached.description.equals(description)) {
+            return cached.layout;
+        }
+        DescriptionLayout computed = layoutDescription(description, w);
+        descriptionCacheById.put(cardId, new CachedDescription(description, w, generation, computed));
+        return computed;
+    }
+
+    static List<String> wrapDescriptionLines(String raw,
+                                             float maxWidth,
+                                             int maxLines,
+                                             ToDoubleFunction<String> measure,
+                                             Function<String, String> fit) {
+        String normalized = raw == null ? "" : raw.trim();
+        if (normalized.isEmpty()) return List.of();
+        float limit = Math.max(48f, maxWidth);
+        List<String> lines = new ArrayList<>(maxLines);
+        StringBuilder current = new StringBuilder();
+        boolean truncated = false;
+        int len = normalized.length();
+        int i = 0;
+        while (i < len) {
+            while (i < len && Character.isWhitespace(normalized.charAt(i))) i++;
+            if (i >= len) break;
+            int wordStart = i;
+            while (i < len && !Character.isWhitespace(normalized.charAt(i))) i++;
+            String word = normalized.substring(wordStart, i);
+            String candidate = current.isEmpty() ? word : current + " " + word;
+            if (measure.applyAsDouble(candidate) <= limit) {
+                current.setLength(0);
+                current.append(candidate);
+                continue;
+            }
+            if (!current.isEmpty()) {
+                lines.add(current.toString());
+                current.setLength(0);
+                if (lines.size() >= maxLines) {
+                    truncated = true;
+                    break;
+                }
+            }
+            if (measure.applyAsDouble(word) > limit) {
+                current.append(fit.apply(word));
+            } else {
+                current.append(word);
+            }
+        }
+        if (!current.isEmpty() && lines.size() < maxLines) {
+            lines.add(current.toString());
+        } else if (!current.isEmpty()) {
+            truncated = true;
+        }
+        if (lines.isEmpty()) {
+            lines.add(fit.apply(normalized));
+        }
+        if (truncated || (lines.size() == maxLines && joinedLength(lines) < normalized.length())) {
+            int last = lines.size() - 1;
+            String lastLine = lines.get(last);
+            int end = lastLine.length();
+            while (end > 0 && (lastLine.charAt(end - 1) == '.' || lastLine.charAt(end - 1) == '\u2026')) {
+                end--;
+            }
+            lines.set(last, fit.apply(lastLine.substring(0, end) + "…"));
+        }
+        return List.copyOf(lines);
     }
 
     private DescriptionLayout layoutDescription(String description, float w) {
         String normalized = normalizeDescription(description).trim();
         if (normalized.isEmpty()) return new DescriptionLayout(List.of(), 0f);
 
+        TextRenderer font = BuiltinFontCatalog.ONEST_REGULAR.renderer();
         float textSize = DESCRIPTION_TEXT_SIZE;
-        float maxWidth = Math.max(48f,
-                w - (DESCRIPTION_TEXT_LEFT + DESCRIPTION_TEXT_RIGHT));
-        List<String> lines = new ArrayList<>(MAX_DESCRIPTION_LINES);
-        String[] words = normalized.split("\\s+");
-        StringBuilder current = new StringBuilder();
-        boolean truncated = false;
-
-        for (int i = 0; i < words.length; i++) {
-            String word = words[i];
-            if (word.isBlank()) continue;
-            String candidate = current.isEmpty() ? word : current + " " + word;
-            if (LayoutRender2D.textWidth(BuiltinFontCatalog.ONEST_REGULAR.renderer(), candidate, textSize) <= maxWidth) {
-                current.setLength(0);
-                current.append(candidate);
-                continue;
-            }
-
-            if (!current.isEmpty()) {
-                lines.add(current.toString());
-                current.setLength(0);
-                if (lines.size() >= MAX_DESCRIPTION_LINES) {
-                    truncated = true;
-                    break;
-                }
-            }
-
-            if (LayoutRender2D.textWidth(BuiltinFontCatalog.ONEST_REGULAR.renderer(), word, textSize) > maxWidth) {
-                current.append(LayoutRender2D.fitText(
-                        BuiltinFontCatalog.ONEST_REGULAR.renderer(), word, textSize, maxWidth));
-            } else {
-                current.append(word);
-            }
-        }
-
-        if (!current.isEmpty() && lines.size() < MAX_DESCRIPTION_LINES) {
-            lines.add(current.toString());
-        } else if (!current.isEmpty()) {
-            truncated = true;
-        }
-
-        if (lines.isEmpty()) {
-            lines.add(LayoutRender2D.fitText(
-                    BuiltinFontCatalog.ONEST_REGULAR.renderer(), normalized, textSize, maxWidth));
-        }
-
-        if (truncated || lines.size() == MAX_DESCRIPTION_LINES && joinedLength(lines) < normalized.length()) {
-            int last = lines.size() - 1;
-            String withEllipsis = lines.get(last).replaceAll("[.\u2026]+$", "") + "…";
-            lines.set(last, LayoutRender2D.fitText(
-                    BuiltinFontCatalog.ONEST_REGULAR.renderer(), withEllipsis, textSize, maxWidth));
-        }
-
-        float lineHeight = LayoutRender2D.textHeight(BuiltinFontCatalog.ONEST_REGULAR.renderer(), textSize);
-        float height = Math.max(0f,
-                lineHeight - 6f + (lines.size() - 1) * descriptionLineStep());
-        return new DescriptionLayout(List.copyOf(lines), height);
+        float maxWidth = Math.max(48f, w - (DESCRIPTION_TEXT_LEFT + DESCRIPTION_TEXT_RIGHT));
+        List<String> lines = wrapDescriptionLines(
+                normalized,
+                maxWidth,
+                MAX_DESCRIPTION_LINES,
+                text -> LayoutRender2D.textWidth(font, text, textSize),
+                text -> LayoutRender2D.fitText(font, text, textSize, maxWidth)
+        );
+        float lineHeight = LayoutRender2D.textHeight(font, textSize);
+        float height = Math.max(0f, lineHeight - 6f + (lines.size() - 1) * descriptionLineStep());
+        return new DescriptionLayout(lines, height);
     }
 
     private static int joinedLength(List<String> lines) {
@@ -546,22 +606,10 @@ public final class ModuleComponent {
         return Math.max(12f, lineHeight - 5f);
     }
 
-    private int getComponentHeight(CardEntry entry, float w) {
-        return Math.round(90f + descriptionHeight(normalizeDescription(entry.description()), w));
+    static record DescriptionLayout(List<String> lines, float height) {
     }
 
-    private int[] calculateOffsets(List<CardEntry> entries) {
-        int[] offsets = new int[2];
-        int column = 0;
-        for (int i = entries.size() - 1; i >= 0; i--) {
-            int componentHeight = Math.round(getComponentHeight(entries.get(i), 364f) + 18f);
-            offsets[column] += componentHeight;
-            column = (column + 1) % 2;
-        }
-        return offsets;
-    }
-
-    private record DescriptionLayout(List<String> lines, float height) {
+    private record CachedDescription(String description, float width, long fontGeneration, DescriptionLayout layout) {
     }
 
     public record CardEntry(String id,

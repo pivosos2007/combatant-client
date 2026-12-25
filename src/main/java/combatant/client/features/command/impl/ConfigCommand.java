@@ -15,6 +15,7 @@ import combatant.client.features.command.CommandContext;
 import combatant.client.features.command.CommandInfo;
 import combatant.client.features.command.CommandOutput;
 import combatant.client.features.module.ModulePersistence;
+import net.minecraft.client.resources.language.I18n;
 
 import static combatant.client.features.command.Commands.executes;
 import static combatant.client.features.command.Commands.literal;
@@ -38,16 +39,16 @@ public final class ConfigCommand implements ClientCommand {
     private void save() {
         ModulePersistence.saveAll();
         ConfigSerializer.saveAll();
-        CommandOutput.success("Client config saved.");
+        CommandOutput.success(I18n.get("command.config.saved"));
     }
 
     private void load() {
         ConfigSerializer.loadAll();
         ModulePersistence.loadAll();
-        CommandOutput.success("Client config reloaded.");
+        CommandOutput.success(I18n.get("command.config.reloaded"));
     }
 
     private void path() {
-        CommandOutput.send("Config directory: " + ConfigPaths.root().toAbsolutePath());
+        CommandOutput.send(I18n.get("command.config.directory", ConfigPaths.root().toAbsolutePath()));
     }
 }

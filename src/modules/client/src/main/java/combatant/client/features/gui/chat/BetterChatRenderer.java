@@ -20,6 +20,7 @@ import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.render.helpers.SystemCursor;
 import combatant.client.util.screen.ClientScreen;
+import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -45,6 +46,7 @@ public enum BetterChatRenderer {
     static void clearMessageCaches() {
         BetterChatMessageLayout.clear();
         BetterChatRuntimeMessages.clear();
+        BetterChatSearch.clearCache();
         INTERACTION.reset();
     }
 
@@ -122,6 +124,8 @@ public enum BetterChatRenderer {
                 SCROLL.renderScrollbar(paint, VIEW, frame.x(), frame.y(), frame.w(), frame.h(),
                         Math.max(0f, SCROLL.sbTotalLines - SCROLL.sbVisibleLines - SCROLL.smoothScrollOffsetLines),
                         SCROLL.sbVisibleLines, SCROLL.sbTotalLines, mouse.fx(), mouse.fy());
+                SCROLL.renderJumpToBottom(paint, VIEW, frame.x(), frame.y(), frame.w(), frame.h(),
+                        fontSize, mouse.fx(), mouse.fy());
                 hoverTip = INTERACTION.resolveHover(mc, mouse, hoverTip);
                 if (hoverTip != null) TOOLTIP.captureTooltip(hoverTip, mouse.rawX(), mouse.rawY(), ctx);
                 INTERACTION.renderMenu(paint, mouse, fontSize);
@@ -145,8 +149,28 @@ public enum BetterChatRenderer {
             List<FrameLine> lines = frame.lines();
             List<MessageGroup> groups = frame.groups();
             if (!clip.shape()) {
-                lines = lines.stream().filter(line -> line.y0() >= bounds.y() && line.y1() <= bounds.y() + bounds.h()).toList();
-                groups = groups.stream().filter(group -> group.lastLine().y0() >= bounds.y() && group.lastLine().y1() <= bounds.y() + bounds.h()).toList();
+                float minY = bounds.y();
+                float maxY = bounds.y() + bounds.h();
+                ArrayList<FrameLine> visibleLines = new ArrayList<>(lines.size());
+                for (int i = 0, n = lines.size(); i < n; i++) {
+                    FrameLine line = lines.get(i);
+                    if (line.y0() >= minY && line.y1() <= maxY) visibleLines.add(line);
+                }
+                ArrayList<MessageGroup> visibleGroups = new ArrayList<>(groups.size());
+                for (int i = 0, n = groups.size(); i < n; i++) {
+                    MessageGroup group = groups.get(i);
+                    if (group.lastLine().y0() >= minY && group.lastLine().y1() <= maxY) visibleGroups.add(group);
+                }
+                lines = visibleLines;
+                groups = visibleGroups;
+            }
+            if (chatOpen) {
+                VisorChatMessagePainter.drawHoveredMessageHighlight(renderer, groups, VIEW, settings, preview,
+                        mouse.fx(), mouse.fy(), mouse.valid());
+                if (BetterChatSearch.hasQuery()) {
+                    VisorChatMessagePainter.drawSearchHighlights(renderer, lines, VIEW, settings, preview,
+                            lineHeight, bounds, BetterChatSearch.getText());
+                }
             }
             VisorChatMessagePainter.renderGlyphs(renderer, settings, VIEW, preview, lines, fontSize, lineHeight);
             if (showTs && tsRenderer != null) {

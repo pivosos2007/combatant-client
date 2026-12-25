@@ -31,18 +31,23 @@ import net.minecraft.network.protocol.ping.ServerboundPingRequestPacket;
 import net.minecraft.network.protocol.status.ServerboundStatusRequestPacket;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.phys.Vec3;
+import combatant.client.events.EventBus;
 import combatant.client.events.EventHandler;
 import combatant.client.events.Events;
 import combatant.client.events.impl.BlinkPacketEvent;
 import combatant.client.events.impl.GameTickEvent;
 import combatant.client.events.impl.PacketEvent;
 import combatant.client.events.impl.WorldChangeEvent;
+import combatant.client.features.module.Module;
+import combatant.client.features.module.ModuleManager;
+import combatant.client.runtime.error.FailureBoundary;
 import combatant.client.util.combat.SprintController;
 import combatant.client.util.player.inventory.PacketWindow;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
@@ -56,21 +61,67 @@ public final class BlinkManager {
     public static final BlinkManager INSTANCE = new BlinkManager();
 
     private static final ThreadLocal<Boolean> SILENT_PACKET_HANDLING = ThreadLocal.withInitial(() -> false);
+    /*
+     * The former base PacketEvent handler ran after every concrete PacketEvent handler.
+     * Keep the relocated exact handlers below Velocity's (-20003) and below the current
+     * minimum concrete priority (-20002, AttributeSwap) so ordering is unchanged.
+     */
+    private static final int PACKET_EVENT_PRIORITY = -20004;
+    private static final String BLINK_MODULE_ID = "blink";
+    private static final String VELOCITY_MODULE_ID = "velocity";
 
     private final ConcurrentLinkedQueue<PacketSnapshot> packetQueue = new ConcurrentLinkedQueue<>();
+    private final Object packetListener = new PacketEventHandlers();
     private final Consumer<PacketSnapshot> testReplayer;
+    private final BooleanSupplier externalConsumerGate;
     private Connection queueConnection;
 
     private BlinkManager() {
-        this.testReplayer = null;
+        this(null, BlinkManager::isLagConsumerModuleActive);
     }
 
     BlinkManager(Consumer<PacketSnapshot> testReplayer) {
+        this(testReplayer, BlinkManager::isLagConsumerModuleActive);
+    }
+
+    BlinkManager(Consumer<PacketSnapshot> testReplayer, BooleanSupplier externalConsumerGate) {
         this.testReplayer = testReplayer;
+        this.externalConsumerGate = externalConsumerGate != null ? externalConsumerGate : () -> false;
     }
 
     public static BlinkManager createForTesting(Consumer<PacketSnapshot> testReplayer) {
         return new BlinkManager(testReplayer);
+    }
+
+    /**
+     * Registers the packet-lag packet handlers behind a consumer/queue gate. Core tick and
+     * world-change handlers stay registered directly on this instance and remain active.
+     */
+    public void registerPacketHandlers(EventBus bus) {
+        if (bus == null) {
+            return;
+        }
+        bus.register(packetListener, this, this::isPacketInterceptionActive, null, FailureBoundary.ISOLATE);
+    }
+
+    /**
+     * Returns whether any consumer needs packet interception or queued traffic still needs
+     * draining. EventBus evaluates this gate for dispatch and hasListeners.
+     */
+    public boolean isPacketInterceptionActive() {
+        return isLagging()
+                || FakeLagController.INSTANCE.isEnabled()
+                || BacktrackController.INSTANCE.isEnabled()
+                || externalConsumerGate.getAsBoolean();
+    }
+
+    private static boolean isLagConsumerModuleActive() {
+        return isModuleEnabled(BLINK_MODULE_ID) || isModuleEnabled(VELOCITY_MODULE_ID);
+    }
+
+    private static boolean isModuleEnabled(String moduleId) {
+        Module module = ModuleManager.get(moduleId);
+        return module != null && module.isEnabled();
     }
 
     public void enqueueForTesting(PacketSnapshot snapshot) {
@@ -266,12 +317,20 @@ public final class BlinkManager {
         }
     }
 
-    @EventHandler(priority = -10000)
-    public void onPacket(PacketEvent event) {
-        // PacketEvent is also the base class of SendPost/ReceivePost. Those packets
-        // have already been processed and must never be queued or replayed again.
-        if (event == null || event.isCancelled() || !event.isOriginal()
-                || !(event instanceof PacketEvent.Send || event instanceof PacketEvent.Receive)) {
+    private final class PacketEventHandlers {
+        @EventHandler(priority = PACKET_EVENT_PRIORITY)
+        void onPacketSend(PacketEvent.Send event) {
+            handlePacketEvent(event);
+        }
+
+        @EventHandler(priority = PACKET_EVENT_PRIORITY)
+        void onPacketReceive(PacketEvent.Receive event) {
+            handlePacketEvent(event);
+        }
+    }
+
+    private void handlePacketEvent(PacketEvent event) {
+        if (event == null || event.isCancelled() || !event.isOriginal()) {
             return;
         }
         Minecraft mc = Minecraft.getInstance();

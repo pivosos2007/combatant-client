@@ -214,4 +214,27 @@ final class ModulesMenuScreenSettingsClipTest {
         assertEquals(40.0f, resizedTotal);
         assertEquals(30.0f, hits.get(1).y());
     }
+
+    @Test
+    void topOffsetPlacesSettingsBelowPreviewActionsWithoutInflatingSettingTotal() {
+        MutableSetting first = new MutableSetting(10.0f);
+        List<ModulesMenuPanel.SettingHit> hits = new ArrayList<>();
+        float total = ModulesMenuScreen.renderSettingRows(
+                List.of(first),
+                hits,
+                0.0f,
+                100.0f,
+                5.0f,
+                40.0f,
+                0.0f,
+                30.0f,
+                0.0f,
+                0.0f,
+                (setting, x, y, width, mouseX, mouseY) -> {
+                },
+                new RecordingScissor()
+        );
+        assertEquals(10.0f, total);
+        assertEquals(35.0f, hits.getFirst().y(), "settings must start below the preview action block");
+    }
 }

@@ -1,0 +1,9 @@
+/*
+ * This file is part of the Combatant Client distribution.
+ * Copyright (c) 2026 pivosos2007.
+ *
+ * Licensed under the GNU General Public License v3.0.
+ */
+
+// Marker plugin that puts the build-logic Java helpers (including
+// combatant.build.FastJarPacker) on a project's buildscript classpath.

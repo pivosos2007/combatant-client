@@ -53,6 +53,22 @@ def combatantBaseFontOptionalPrefixes = [
         "assets/combatant/font/noto_cjk/"
 ]
 
+def combatantBaseFontOptionalEntries = new LinkedHashSet<String>([
+        "assets/combatant/font/unicode/noto_sans_cjk_sc.ttf"
+])
+
+def combatantIsBaseFontOptionalEntry = { String name ->
+    combatantBaseFontOptionalEntries.contains(name) ||
+            combatantBaseFontOptionalPrefixes.any { name.startsWith(it) }
+}
+
+def combatantFontEntryForProviderFile = { Object file ->
+    if (!(file instanceof CharSequence)) return null
+    String value = file.toString()
+    if (!value.startsWith('combatant:')) return null
+    return combatantBuiltinFontRoot + value.substring('combatant:'.length())
+}
+
 // Confirmed orphaned particle textures: no catalog entry or resource reference remains.
 def combatantDeadReleaseEntries = new LinkedHashSet<String>([
         "assets/combatant/textures/particles/cross.png",
@@ -386,6 +402,8 @@ def registerCombatantReleaseProfile = { String taskName, Map spec ->
 
             long inputBytes = inputJar.length()
             int includedFiles = 0
+            String unicodeFallbackEntry = combatantBuiltinFontRoot + 'unicode_fallback.json'
+            byte[] baseUnicodeFallbackBytes = null
 
             new java.util.zip.ZipFile(inputJar).withCloseable { inputZip ->
                 def entryNames = new LinkedHashSet<String>()
@@ -450,7 +468,7 @@ def registerCombatantReleaseProfile = { String taskName, Map spec ->
 
                 def fontCoverage = resolvedFontCoverage
                 fontCoverage.add('base')
-                if (spec.fontProfile == 'full' && entryNames.any { entry -> combatantBaseFontOptionalPrefixes.any { entry.startsWith(it) } }) {
+                if (spec.fontProfile == 'full' && entryNames.any { entry -> combatantIsBaseFontOptionalEntry(entry) }) {
                     fontCoverage.add('cjk')
                 }
                 if (spec.fontProfile == 'full') fontCoverage.add('full')
@@ -490,74 +508,109 @@ def registerCombatantReleaseProfile = { String taskName, Map spec ->
                 byte[] manifestBytes = (groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(embeddedManifest))
                         + '\n').getBytes(java.nio.charset.StandardCharsets.UTF_8)
 
-                def output = new java.util.zip.ZipOutputStream(new java.io.BufferedOutputStream(new FileOutputStream(tempJar)))
-                try {
-                    def entries = java.util.Collections.list(inputZip.entries())
-                            .findAll { !it.isDirectory() }
-                            .sort { a, b ->
-                                if (a.name == 'META-INF/MANIFEST.MF') return b.name == 'META-INF/MANIFEST.MF' ? 0 : -1
-                                if (b.name == 'META-INF/MANIFEST.MF') return 1
-                                return a.name <=> b.name
-                            }
-
-                    entries.each { entry ->
-                        String name = entry.name
-                        boolean drop = false
-                        if (name == 'META-INF/combatant/distribution.properties'
-                                || name == 'META-INF/combatant/release-manifest.json') {
-                            drop = true
-                        }
-                        if (!drop && combatantDeadReleaseEntries.contains(name)) {
-                            drop = true
-                        }
-                        if (!drop && spec.target != 'universal' && combatantShouldDropPlatformEntry(name, spec.target)) {
-                            drop = true
-                        }
-                        if (!drop && !linuxOnlyDependencyEntries.isEmpty() && linuxOnlyDependencyEntries.contains(name)) {
-                            drop = true
-                        }
-                        if (!drop && spec.target != 'universal' && name.startsWith('javet/natives/')) {
-                            if (!selectedJavetNames.contains(name.substring('javet/natives/'.length()))) drop = true
-                        }
-                        if (!drop && spec.fontProfile == 'base'
-                                && combatantBaseFontOptionalPrefixes.any { name.startsWith(it) }) {
-                            drop = true
-                        }
-                        if (!drop && name.startsWith(combatantBuiltinFontRoot)) {
-                            String relative = name.substring(combatantBuiltinFontRoot.length())
-                            if (!relative.contains('/') && prunedSourceFonts.contains(relative)) drop = true
-                        }
-
-                        if (drop) {
-                            prunedEntries.add(name)
-                            return
-                        }
-
-                        if (name.startsWith('javet/natives/')) {
-                            includedJavetNatives.add(name.tokenize('/').last())
-                        }
-                        def newEntry = new java.util.zip.ZipEntry(name)
-                        newEntry.time = 0L
-                        output.putNextEntry(newEntry)
-                        inputZip.getInputStream(entry).withCloseable { input -> input.transferTo(output) }
-                        output.closeEntry()
-                        includedFiles++
+                if (spec.fontProfile == 'base') {
+                    byte[] originalFallback = combatantZipBytes(inputZip, unicodeFallbackEntry)
+                    if (originalFallback == null) {
+                        throw new GradleException("Base release input is missing ${unicodeFallbackEntry}")
                     }
-
-                    [
-                            'META-INF/combatant/distribution.properties': propertiesBytes,
-                            'META-INF/combatant/release-manifest.json'   : manifestBytes
-                    ].each { name, bytes ->
-                        def entry = new java.util.zip.ZipEntry(name)
-                        entry.time = 0L
-                        output.putNextEntry(entry)
-                        output.write(bytes as byte[])
-                        output.closeEntry()
-                        includedFiles++
+                    def baseFallbackMetadata
+                    try {
+                        baseFallbackMetadata = new groovy.json.JsonSlurper().parseText(
+                                new String(originalFallback, java.nio.charset.StandardCharsets.UTF_8))
+                    } catch (Throwable error) {
+                        throw new GradleException("Invalid ${unicodeFallbackEntry} in release input", error)
                     }
-                } finally {
-                    output.close()
+                    def baseFallbackProviders = baseFallbackMetadata instanceof Map ? baseFallbackMetadata.providers : null
+                    if (!(baseFallbackProviders instanceof List)) {
+                        throw new GradleException("${unicodeFallbackEntry} does not declare a providers list")
+                    }
+                    int providerCount = baseFallbackProviders.size()
+                    def retainedProviders = baseFallbackProviders.findAll { provider ->
+                        if (!(provider instanceof Map)) return true
+                        String providerEntry = combatantFontEntryForProviderFile(provider.file)
+                        return providerEntry == null || !combatantIsBaseFontOptionalEntry(providerEntry)
+                    }
+                    int removedProviders = providerCount - retainedProviders.size()
+                    if (removedProviders < 1) {
+                        throw new GradleException("${unicodeFallbackEntry} did not reference a pruned optional CJK font")
+                    }
+                    if (retainedProviders.size() != 20) {
+                        throw new GradleException("${unicodeFallbackEntry} must retain 20 providers after base CJK pruning, found ${retainedProviders.size()}")
+                    }
+                    baseFallbackMetadata['providers'] = retainedProviders
+                    baseUnicodeFallbackBytes = (groovy.json.JsonOutput.prettyPrint(
+                            groovy.json.JsonOutput.toJson(baseFallbackMetadata)) + '\n')
+                            .getBytes(java.nio.charset.StandardCharsets.UTF_8)
+                    if (baseUnicodeFallbackBytes.length <= 0) {
+                        throw new GradleException("Generated empty ${unicodeFallbackEntry} for base release")
+                    }
                 }
+
+                // Raw-copy already level-9 JAR entries without inflating/re-deflating; only the
+                // replaced unicode fallback and generated release metadata are compressed fresh.
+                Set<String> dropEntries = new LinkedHashSet<>()
+                Map<String, byte[]> replaceEntries = new LinkedHashMap<>()
+                Map<String, byte[]> extraEntries = new LinkedHashMap<>()
+                extraEntries.put('META-INF/combatant/distribution.properties', propertiesBytes)
+                extraEntries.put('META-INF/combatant/release-manifest.json', manifestBytes)
+
+                def entries = java.util.Collections.list(inputZip.entries())
+                        .findAll { !it.isDirectory() }
+                        .sort { a, b ->
+                            if (a.name == 'META-INF/MANIFEST.MF') return b.name == 'META-INF/MANIFEST.MF' ? 0 : -1
+                            if (b.name == 'META-INF/MANIFEST.MF') return 1
+                            return a.name <=> b.name
+                        }
+
+                entries.each { entry ->
+                    String name = entry.name
+                    boolean drop = false
+                    if (name == 'META-INF/combatant/distribution.properties'
+                            || name == 'META-INF/combatant/release-manifest.json') {
+                        drop = true
+                    }
+                    if (!drop && combatantDeadReleaseEntries.contains(name)) {
+                        drop = true
+                    }
+                    if (!drop && (name.startsWith('META-INF/maven/')
+                            || name ==~ /assets\/combatant\/.*\.d\.ts/)) {
+                        drop = true
+                    }
+                    if (!drop && spec.target != 'universal' && combatantShouldDropPlatformEntry(name, spec.target)) {
+                        drop = true
+                    }
+                    if (!drop && !linuxOnlyDependencyEntries.isEmpty() && linuxOnlyDependencyEntries.contains(name)) {
+                        drop = true
+                    }
+                    if (!drop && spec.target != 'universal' && name.startsWith('javet/natives/')) {
+                        if (!selectedJavetNames.contains(name.substring('javet/natives/'.length()))) drop = true
+                    }
+                    if (!drop && spec.fontProfile == 'base'
+                            && combatantIsBaseFontOptionalEntry(name)) {
+                        drop = true
+                    }
+                    if (!drop && name.startsWith(combatantBuiltinFontRoot)) {
+                        String relative = name.substring(combatantBuiltinFontRoot.length())
+                        if (!relative.contains('/') && prunedSourceFonts.contains(relative)) drop = true
+                    }
+
+                    if (drop) {
+                        dropEntries.add(name)
+                        prunedEntries.add(name)
+                        return
+                    }
+
+                    if (name.startsWith('javet/natives/')) {
+                        includedJavetNatives.add(name.tokenize('/').last())
+                    }
+                    if (baseUnicodeFallbackBytes != null && name == unicodeFallbackEntry) {
+                        replaceEntries.put(name, baseUnicodeFallbackBytes)
+                    }
+                }
+
+                includedFiles = rootProject.ext.combatantRepackReleaseJarRaw(
+                        inputJar, tempJar, dropEntries, replaceEntries, extraEntries,
+                        java.util.zip.Deflater.BEST_COMPRESSION)
             }
 
             try {
@@ -567,6 +620,124 @@ def registerCombatantReleaseProfile = { String taskName, Map spec ->
             } catch (java.nio.file.AtomicMoveNotSupportedException ignored) {
                 java.nio.file.Files.move(tempJar.toPath(), outputJar.toPath(),
                         java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            }
+
+            String cjkFontEntry = combatantBuiltinFontRoot + 'unicode/noto_sans_cjk_sc.ttf'
+            new java.util.zip.ZipFile(outputJar).withCloseable { outputZip ->
+                def outputEntries = java.util.Collections.list(outputZip.entries())
+                def outputEntryNames = new LinkedHashSet<String>()
+                outputEntries.each { entry -> if (!entry.isDirectory()) outputEntryNames.add(entry.name) }
+
+                if (outputEntries.isEmpty() || outputEntries[0].name != 'META-INF/MANIFEST.MF') {
+                    throw new GradleException("Release artifact ${outputJar.name} must start with META-INF/MANIFEST.MF")
+                }
+                byte[] releaseManifestBytes = combatantZipBytes(outputZip, 'META-INF/MANIFEST.MF')
+                if (releaseManifestBytes == null) {
+                    throw new GradleException("Release artifact ${outputJar.name} is missing META-INF/MANIFEST.MF")
+                }
+                String releaseManifestText = new String(releaseManifestBytes, java.nio.charset.StandardCharsets.UTF_8)
+                if (!releaseManifestText.contains('Multi-Release: true')) {
+                    throw new GradleException("Release artifact ${outputJar.name} manifest is not Multi-Release: true")
+                }
+                [
+                        'META-INF/combatant/distribution.properties',
+                        'META-INF/combatant/release-manifest.json'
+                ].each { requiredEntry ->
+                    if (!outputEntryNames.contains(requiredEntry)) {
+                        throw new GradleException("Release artifact ${outputJar.name} is missing ${requiredEntry}")
+                    }
+                }
+
+                def leakedDeclarations = outputEntryNames.findAll { name -> name ==~ /assets\/combatant\/.*\.d\.ts/ }
+                if (!leakedDeclarations.isEmpty()) {
+                    throw new GradleException("Release artifact ${outputJar.name} contains TypeScript declarations: ${leakedDeclarations.sort()}")
+                }
+                def leakedMavenMetadata = outputEntryNames.findAll { name -> name.startsWith('META-INF/maven/') }
+                if (!leakedMavenMetadata.isEmpty()) {
+                    throw new GradleException("Release artifact ${outputJar.name} contains Maven metadata: ${leakedMavenMetadata.sort()}")
+                }
+                def leakedDeadEntries = outputEntryNames.findAll { name -> combatantDeadReleaseEntries.contains(name) }
+                if (!leakedDeadEntries.isEmpty()) {
+                    throw new GradleException("Release artifact ${outputJar.name} contains dead release entries: ${leakedDeadEntries.sort()}")
+                }
+
+                if (spec.target != 'universal') {
+                    def javetNativeEntries = outputEntryNames.findAll { name -> name.startsWith('javet/natives/') }
+                    def unexpectedJavetEntries = javetNativeEntries.findAll { name ->
+                        String relative = name.substring('javet/natives/'.length())
+                        return relative != 'README.txt' && !selectedJavetNames.contains(relative)
+                    }
+                    if (!unexpectedJavetEntries.isEmpty()) {
+                        throw new GradleException("Slim release artifact ${outputJar.name} contains unexpected Javet natives: ${unexpectedJavetEntries.sort()}")
+                    }
+                    int javetNativeLibraries = javetNativeEntries.count { name ->
+                        String lower = name.toLowerCase(java.util.Locale.ROOT)
+                        return lower.endsWith('.dll') || lower.endsWith('.so') || lower.endsWith('.dylib')
+                    }
+                    if (javetNativeLibraries < 1) {
+                        throw new GradleException("Slim release artifact ${outputJar.name} contains no Javet native library")
+                    }
+                    def discordNativeEntries = outputEntryNames.findAll { name -> name.startsWith('assets/combatant/discord/natives/') }
+                    String discordPlatform = spec.target.startsWith('macos-') ? 'macos' : spec.target
+                    String allowedDiscordPrefix = "assets/combatant/discord/natives/${discordPlatform}/"
+                    def unexpectedDiscordEntries = discordNativeEntries.findAll { name -> !name.startsWith(allowedDiscordPrefix) }
+                    if (!unexpectedDiscordEntries.isEmpty()) {
+                        throw new GradleException("Slim release artifact ${outputJar.name} contains cross-platform Discord natives: ${unexpectedDiscordEntries.sort()}")
+                    }
+                    if ((spec.target == 'linux-arm64' || spec.target == 'android-arm64') && !discordNativeEntries.isEmpty()) {
+                        throw new GradleException("Slim release artifact ${outputJar.name} must not contain Discord natives for ${spec.target}")
+                    }
+                }
+
+                byte[] releaseFallbackBytes = combatantZipBytes(outputZip, unicodeFallbackEntry)
+                if (releaseFallbackBytes == null) {
+                    throw new GradleException("Release artifact ${outputJar.name} is missing ${unicodeFallbackEntry}")
+                }
+                def releaseFallbackMetadata
+                try {
+                    releaseFallbackMetadata = new groovy.json.JsonSlurper().parseText(
+                            new String(releaseFallbackBytes, java.nio.charset.StandardCharsets.UTF_8))
+                } catch (Throwable error) {
+                    throw new GradleException("Release artifact ${outputJar.name} has invalid ${unicodeFallbackEntry}", error)
+                }
+                def releaseFallbackProviders = releaseFallbackMetadata instanceof Map ? releaseFallbackMetadata.providers : null
+                if (!(releaseFallbackProviders instanceof List) || releaseFallbackProviders.isEmpty()) {
+                    throw new GradleException("Release artifact ${outputJar.name} ${unicodeFallbackEntry} has no providers")
+                }
+                int combatantProviders = 0
+                releaseFallbackProviders.each { provider ->
+                    if (!(provider instanceof Map)) return
+                    String providerEntry = combatantFontEntryForProviderFile(provider.file)
+                    if (providerEntry == null) return
+                    combatantProviders++
+                    if (!outputEntryNames.contains(providerEntry)) {
+                        throw new GradleException("Release artifact ${outputJar.name} font provider ${provider.file} references missing ${providerEntry}")
+                    }
+                }
+                if (combatantProviders < 1) {
+                    throw new GradleException("Release artifact ${outputJar.name} ${unicodeFallbackEntry} declares no combatant font providers")
+                }
+                if (spec.fontProfile == 'base') {
+                    if (outputEntryNames.contains(cjkFontEntry)) {
+                        throw new GradleException("Base release artifact ${outputJar.name} must not contain ${cjkFontEntry}")
+                    }
+                    def cjkProviders = releaseFallbackProviders.findAll { provider ->
+                        provider instanceof Map && combatantFontEntryForProviderFile(provider.file) == cjkFontEntry
+                    }
+                    if (!cjkProviders.isEmpty()) {
+                        throw new GradleException("Base release artifact ${outputJar.name} still references ${cjkFontEntry} in ${unicodeFallbackEntry}")
+                    }
+                    if (releaseFallbackProviders.size() != 20) {
+                        throw new GradleException("Base release artifact ${outputJar.name} must declare 20 font providers, found ${releaseFallbackProviders.size()}")
+                    }
+                } else if (spec.fontProfile == 'full') {
+                    if (!outputEntryNames.contains(cjkFontEntry)) {
+                        throw new GradleException("Full release artifact ${outputJar.name} is missing ${cjkFontEntry}")
+                    }
+                    if (!resolvedFontCoverage.contains('cjk')) {
+                        throw new GradleException("Full release artifact ${outputJar.name} font coverage does not include cjk")
+                    }
+                }
             }
 
             long outputBytes = outputJar.length()
