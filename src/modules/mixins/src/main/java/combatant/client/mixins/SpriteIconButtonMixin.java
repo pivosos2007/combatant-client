@@ -43,12 +43,7 @@ public abstract class SpriteIconButtonMixin {
         int mouseY = ctx.mouseY();
         boolean hovered = widget.isMouseOver(mouseX, mouseY);
         float hover = BetterButtons.updateHover(widget, hovered, mouseX, mouseY);
-        if (displayState == SpriteIconButton.DisplayState.TEXT_ONLY) {
-            BetterButtons.enqueueButton(widget, widget.getMessage(), hover, widget.isActive(), widget.isFocused());
-        } else {
-            boolean iconOnly = displayState == SpriteIconButton.DisplayState.ICON_ONLY;
-            BetterButtons.enqueueTextIconButton(self, iconOnly, hover, widget.isActive(), widget.isFocused());
-        }
+        BetterButtons.enqueueTextIconButton(self, displayState, hover, widget.isActive(), widget.isFocused());
         ci.cancel();
     }
 }

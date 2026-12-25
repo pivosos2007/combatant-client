@@ -44,7 +44,7 @@ final class UiNativeSurfaceEffects {
                         ? AdvancedBlendMode.PREMULTIPLIED_ALPHA : AdvancedBlendMode.ALPHA;
         if (output == null || base.blendMode() != expectedBlend
                 || !base.colorFormats().equals(List.of(GpuFormat.RGBA8_UNORM))
-                || base.depthFormat() != null || base.samples() != 1
+                || base.depthFormat() != null
                 || base.resources().slot(TABLE_SLOT) != null || base.resources().slot(STATE_SLOT) != null)
             throw new IllegalArgumentException("Incompatible native surface response: " + base.label());
         var slots = new ArrayList<>(base.resources().slots());
@@ -56,7 +56,7 @@ final class UiNativeSurfaceEffects {
                 responseStorage ? CombatantShaderSources.nativeStorageSurfaceEffectVariantId(base.fragmentShader(), output)
                         : CombatantShaderSources.surfaceEffectVariantId(base.fragmentShader(), output),
                 base.vertexLayout(), new ShaderResourceLayout(slots), base.blendMode(), base.depthMode(),
-                base.cullMode(), base.colorFormats(), base.depthFormat(), base.samples());
+                base.cullMode(), base.colorFormats(), base.depthFormat());
     }
 
     /** Four lazy descriptor combinations. No specialization is allocated for an inactive chain. */

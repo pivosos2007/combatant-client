@@ -21,12 +21,10 @@ import combatant.client.render.engine.rhi.shader.RhiStorageImage;
 import combatant.client.render.engine.rhi.shader.RhiStorageVolume;
 
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
@@ -34,21 +32,28 @@ import java.util.function.Consumer;
  * Combatant frame graph front-end and physical lifetime owner.
  *
  * <p>Logical resource identity remains stable while the compiler selects reusable physical
- * allocations. Passes execute in registration/phase order; there is no reordering, culling or
- * command replay. {@link #compileFrame()} and execution with declared resources compile the full
- * enabled frame so transient lifetimes and aliases can span phases; a phase execution only invokes
- * its own phase nodes. Physical entries are materialized once per participating phase execution
- * from the current plan, and a changed plan invalidates logical validity when a key moves to a
- * different entry. Transient reads are validated before each pass callback, dependency and alias
- * reuse hazards lower to backend barriers through the active RHI, and writes become valid after
- * the callback returns normally. Callback failure aborts later nodes without marking their writes.
- * External resources are caller-owned and receive no allocation or validity tracking. Physical
- * allocations remain owned by the pool scope until {@link #clear()}, {@link #close()} or a backend
- * change releases that scope; this graph does not itself wait for GPU completion.</p>
+ * allocations. Passes execute in registration/phase order; there is no reordering or command
+ * replay. {@link #compileFrame()} and execution with declared resources compile the full
+ * enabled frame so transient lifetimes and aliases can span phases; a phase execution only
+ * invokes its own phase nodes. Compilations are cached by the registration revision, declaration
+ * revision and enabled-node sequence; predicates are still sampled on every request so changes to
+ * their result invalidate the cache. A successful compilation also precomputes the per-pass
+ * barrier, alias-retirement and read/write schedules once, so execution does not rescan or re-sort
+ * the whole graph per pass. Physical entries are materialized once per participating phase
+ * execution from the current plan, and a changed plan invalidates logical validity when a key
+ * moves to a different entry. Transient reads are validated before each pass callback, dependency
+ * and alias reuse hazards lower to backend barriers through the active RHI, and writes become
+ * valid after the callback returns normally. Callback failure aborts later nodes without marking
+ * their writes. External resources are caller-owned and receive no allocation or validity
+ * tracking. Physical allocations remain owned by the pool scope until {@link #clear()},
+ * {@link #close()} or a backend change releases that scope; this graph does not itself wait for
+ * GPU completion.</p>
  */
 public final class CombatantFrameGraph implements AutoCloseable {
     private final PassScheduler scheduler = new PassScheduler();
     private final FrameGraphResourceRegistry resources = new FrameGraphResourceRegistry();
+    private final EnumMap<RenderPhase, CompilationCache> phaseCompilations = new EnumMap<>(RenderPhase.class);
+    private CompilationCache frameCompilation;
     private CombatantRhi physicalOwner;
     private FrameGraphPhysicalResourceAllocator physicalAllocator;
 
@@ -83,14 +88,15 @@ public final class CombatantFrameGraph implements AutoCloseable {
     }
 
     public CompiledFrameGraph compile(RenderPhase phase) {
-        List<RenderPassNode> nodes = scheduler.enabledNodes(phase);
-        return scheduler.compile(nodes, resources.isEmpty() ? null : resources.snapshot());
+        RenderPhase resolved = phase == null ? RenderPhase.NONE : phase;
+        List<RenderPassNode> nodes = scheduler.enabledNodes(resolved);
+        return compilationFor(false, resolved, nodes).graph;
     }
 
     /** Compiles the complete ordered frame so lifetimes and aliasing can span phase boundaries. */
     public CompiledFrameGraph compileFrame() {
         List<RenderPassNode> nodes = scheduler.enabledFrameNodes();
-        return scheduler.compile(nodes, resources.isEmpty() ? null : resources.snapshot());
+        return compilationFor(true, null, nodes).graph;
     }
 
     public FrameGraphPhysicalResource physicalResource(FrameGraphResourceKey resource) {
@@ -134,8 +140,8 @@ public final class CombatantFrameGraph implements AutoCloseable {
         }
         if (!hasPhaseNode) return;
 
-        CompiledFrameGraph compiled;
-        compiled = scheduler.compile(nodes, framePhysicalPlanning ? resources.snapshot() : null);
+        CompilationCache compilation = compilationFor(framePhysicalPlanning, resolvedPhase, nodes);
+        CompiledFrameGraph compiled = compilation.graph;
         CombatantRhi rhi = CombatantRenderSystem.rhi();
         if (physicalOwner != null && physicalOwner != rhi) {
             try {
@@ -158,18 +164,20 @@ public final class CombatantFrameGraph implements AutoCloseable {
             RenderFrameContext ctx = CombatantRenderSystem.currentContext();
             if (ctx == null && baseContext != null) ctx = baseContext.withPhase(phase);
             if (ctx == null) return;
-            for (int passIndex = 0; passIndex < nodes.size(); passIndex++) {
-                RenderPassNode node = nodes.get(passIndex);
+            for (int passIndex = 0; passIndex < compilation.executionNodes.size(); passIndex++) {
+                RenderPassNode node = compilation.executionNodes.get(passIndex);
                 if (node.phase() != resolvedPhase) continue;
+                FrameGraphExecutionSchedule.PassSchedule passSchedule = physicalPlanning
+                        ? compilation.schedule.pass(passIndex) : null;
                 if (physicalPlanning) {
-                    invalidateRetiredAliases(passIndex, compiled, physicalPool);
-                    validateReads(node.contract(), physicalPool);
-                    lowerBarriers(passIndex, compiled, physicalPool, rhi);
+                    invalidateRetiredAliases(passSchedule, physicalPool);
+                    validateReads(passSchedule, physicalPool);
+                    lowerBarriers(passSchedule, physicalPool, rhi);
                 }
                 try (RenderPhaseScope nodeScope = CombatantRenderSystem.phase(phase)) {
                     node.execute(CombatantRenderSystem.currentContext());
                 }
-                if (physicalPlanning) markWrites(node.contract(), physicalPool);
+                if (physicalPlanning) markWrites(passSchedule, physicalPool);
             }
         }
     }
@@ -177,6 +185,8 @@ public final class CombatantFrameGraph implements AutoCloseable {
     public void clear() {
         scheduler.clear();
         resources.clear();
+        phaseCompilations.clear();
+        frameCompilation = null;
         releasePhysicalResources();
     }
 
@@ -185,144 +195,118 @@ public final class CombatantFrameGraph implements AutoCloseable {
         clear();
     }
 
+    private CompilationCache compilationFor(boolean frameWide,
+                                             RenderPhase phase,
+                                             List<RenderPassNode> nodes) {
+        long schedulerRevision = scheduler.version();
+        CompilationCache cached = frameWide ? frameCompilation : phaseCompilations.get(phase);
+        if (cached != null && cached.schedulerRevision == schedulerRevision && cached.nodes.equals(nodes)) {
+            long currentResourceRevision = resources.version();
+            if (cached.resourceRevision == currentResourceRevision) return cached;
+        }
 
-    private void invalidateRetiredAliases(int consumerIndex,
-                                          CompiledFrameGraph graph,
+        long resourceRevision;
+        Map<FrameGraphResourceKey, FrameGraphResourceDeclaration> declarations = null;
+        synchronized (resources) {
+            resourceRevision = resources.version();
+            if (cached != null && cached.schedulerRevision == schedulerRevision
+                    && cached.resourceRevision == resourceRevision && cached.nodes.equals(nodes)) {
+                return cached;
+            }
+            if (!resources.isEmpty()) declarations = resources.snapshot();
+        }
+
+        CompiledFrameGraph graph = scheduler.compile(nodes, declarations);
+        List<RenderPassNode> executionNodes = liveExecutionNodes(nodes, graph);
+        FrameGraphExecutionSchedule schedule = FrameGraphExecutionSchedule.compile(graph);
+        CompilationCache next = new CompilationCache(
+                schedulerRevision, resourceRevision, nodes, executionNodes, graph, schedule);
+        if (frameWide) frameCompilation = next;
+        else phaseCompilations.put(phase, next);
+        return next;
+    }
+
+    private static List<RenderPassNode> liveExecutionNodes(List<RenderPassNode> nodes,
+                                                           CompiledFrameGraph graph) {
+        int liveCount = graph.orderedPasses().size();
+        if (liveCount == nodes.size()) return nodes;
+        if (liveCount == 0) return List.of();
+        HashSet<String> liveLabels = new HashSet<>(liveCount);
+        for (FrameGraphPassContract pass : graph.orderedPasses()) liveLabels.add(pass.label());
+        ArrayList<RenderPassNode> live = new ArrayList<>(liveCount);
+        for (RenderPassNode node : nodes) {
+            if (liveLabels.contains(node.label())) live.add(node);
+        }
+        return List.copyOf(live);
+    }
+
+    private void invalidateRetiredAliases(FrameGraphExecutionSchedule.PassSchedule pass,
                                           FrameGraphPhysicalResourcePool pool) {
-        for (FrameGraphPhysicalPlan.PhysicalAllocationPlan allocation : graph.physicalPlan().physicalAllocations()) {
-            if (allocation.logicalResources().size() < 2) continue;
-            ArrayList<FrameGraphPhysicalPlan.LogicalResourcePlan> aliases = new ArrayList<>();
-            for (FrameGraphResourceKey key : allocation.logicalResources()) {
-                FrameGraphPhysicalPlan.LogicalResourcePlan logical = graph.physicalPlan().logical(key);
-                if (logical != null) aliases.add(logical);
-            }
-            aliases.sort(java.util.Comparator.comparingInt(FrameGraphPhysicalPlan.LogicalResourcePlan::firstUse));
-            for (int i = 1; i < aliases.size(); i++) {
-                FrameGraphPhysicalPlan.LogicalResourcePlan current = aliases.get(i);
-                if (current.firstUse() == consumerIndex) {
-                    pool.invalidateLogical(this, aliases.get(i - 1).resource());
-                }
-            }
+        for (FrameGraphResourceKey key : pass.retiredAliases()) {
+            pool.invalidateLogical(this, key);
         }
     }
 
-    private void validateReads(FrameGraphPassContract pass, FrameGraphPhysicalResourcePool pool) {
-        for (FrameGraphResourceUse use : pass.resources()) {
-            if (!use.access().reads() || use.resource().lifetime() != FrameGraphResourceLifetime.TRANSIENT) continue;
-            if (!pool.valid(this, use.resource())) {
+    private void validateReads(FrameGraphExecutionSchedule.PassSchedule pass,
+                               FrameGraphPhysicalResourcePool pool) {
+        for (FrameGraphResourceKey key : pass.transientReads()) {
+            if (!pool.valid(this, key)) {
                 throw new IllegalStateException("Enabled pass '" + pass.label() + "' would read transient resource '"
-                        + use.resource().name() + "' before its enabled producer completed");
+                        + key.name() + "' before its enabled producer completed");
             }
         }
     }
 
-    private void markWrites(FrameGraphPassContract pass, FrameGraphPhysicalResourcePool pool) {
-        for (FrameGraphResourceUse use : pass.resources()) {
-            if (use.access().writes() && use.resource().lifetime() != FrameGraphResourceLifetime.EXTERNAL) {
-                pool.markProduced(this, use.resource());
-            }
+    private void markWrites(FrameGraphExecutionSchedule.PassSchedule pass,
+                            FrameGraphPhysicalResourcePool pool) {
+        for (FrameGraphResourceKey key : pass.writes()) {
+            pool.markProduced(this, key);
         }
     }
 
-    private void lowerBarriers(int consumerIndex,
-                               CompiledFrameGraph graph,
+    private void lowerBarriers(FrameGraphExecutionSchedule.PassSchedule pass,
                                FrameGraphPhysicalResourcePool pool,
                                CombatantRhi rhi) {
-        LinkedHashMap<BarrierKey, BarrierResources> grouped = new LinkedHashMap<>();
-        Set<BarrierKey> generic = new HashSet<>();
-        for (CompiledFrameGraph.Dependency dependency : graph.dependencies()) {
-            if (dependency.consumerIndex() != consumerIndex) continue;
-            FrameGraphPassContract producer = graph.orderedPasses().get(dependency.producerIndex());
-            FrameGraphPassContract consumer = graph.orderedPasses().get(dependency.consumerIndex());
-            addBarrier(grouped, generic, dependency.resource(),
-                    stage(producer), access(access(producer, dependency.resource())),
-                    stage(consumer), access(access(consumer, dependency.resource())), pool);
-        }
-        addAliasReuseBarriers(consumerIndex, graph, grouped, generic, pool);
-
-        for (Map.Entry<BarrierKey, BarrierResources> entry : grouped.entrySet()) {
-            BarrierKey key = entry.getKey();
-            BarrierResources values = entry.getValue();
-            rhi.advancedShaders().barrier(new RhiResourceBarrier(
-                    key.sourceStage, key.sourceAccess, key.destinationStage, key.destinationAccess,
-                    values.buffers, values.images, values.volumes));
-        }
-        for (BarrierKey key : generic) {
-            rhi.advancedShaders().barrier(new RhiResourceBarrier(
-                    key.sourceStage, key.sourceAccess, key.destinationStage, key.destinationAccess,
-                    List.of(), List.of(), List.of()));
-        }
-    }
-
-    private void addAliasReuseBarriers(int consumerIndex,
-                                       CompiledFrameGraph graph,
-                                       Map<BarrierKey, BarrierResources> grouped,
-                                       Set<BarrierKey> generic,
-                                       FrameGraphPhysicalResourcePool pool) {
-        for (FrameGraphPhysicalPlan.PhysicalAllocationPlan allocation : graph.physicalPlan().physicalAllocations()) {
-            if (allocation.logicalResources().size() < 2) continue;
-            ArrayList<FrameGraphPhysicalPlan.LogicalResourcePlan> aliases = new ArrayList<>();
-            for (FrameGraphResourceKey key : allocation.logicalResources()) {
-                FrameGraphPhysicalPlan.LogicalResourcePlan logical = graph.physicalPlan().logical(key);
-                if (logical != null) aliases.add(logical);
+        ArrayList<BarrierKey> generic = null;
+        for (FrameGraphExecutionSchedule.BarrierGroup group : pass.barrierGroups()) {
+            ArrayList<RhiStorageBuffer> buffers = new ArrayList<>(0);
+            ArrayList<RhiStorageImage> images = new ArrayList<>(0);
+            ArrayList<RhiStorageVolume> volumes = new ArrayList<>(0);
+            boolean hasGeneric = false;
+            for (FrameGraphResourceKey resource : group.resources()) {
+                FrameGraphPhysicalResource physical = pool.resolve(this, resource);
+                if (physical == null) continue;
+                RhiStorageBuffer buffer = physical.storageBuffer();
+                RhiStorageImage image = physical.storageImage();
+                RhiStorageVolume volume = physical.storageVolume();
+                if (buffer == null && image == null && volume == null) {
+                    hasGeneric = true;
+                    continue;
+                }
+                if (buffer != null && !buffers.contains(buffer)) buffers.add(buffer);
+                if (image != null && !images.contains(image)) images.add(image);
+                if (volume != null && !volumes.contains(volume)) volumes.add(volume);
             }
-            aliases.sort(java.util.Comparator.comparingInt(FrameGraphPhysicalPlan.LogicalResourcePlan::firstUse));
-            for (int i = 1; i < aliases.size(); i++) {
-                FrameGraphPhysicalPlan.LogicalResourcePlan previous = aliases.get(i - 1);
-                FrameGraphPhysicalPlan.LogicalResourcePlan current = aliases.get(i);
-                if (current.firstUse() != consumerIndex) continue;
-                FrameGraphPassContract producer = graph.orderedPasses().get(previous.lastUse());
-                FrameGraphPassContract consumer = graph.orderedPasses().get(current.firstUse());
-                addBarrier(grouped, generic, current.resource(),
-                        stage(producer), access(access(producer, previous.resource())),
-                        stage(consumer), access(access(consumer, current.resource())), pool);
+            if (!buffers.isEmpty() || !images.isEmpty() || !volumes.isEmpty()) {
+                rhi.advancedShaders().barrier(new RhiResourceBarrier(
+                        group.sourceStage(), group.sourceAccess(),
+                        group.destinationStage(), group.destinationAccess(),
+                        buffers, images, volumes));
+            }
+            if (hasGeneric) {
+                if (generic == null) generic = new ArrayList<>();
+                generic.add(new BarrierKey(group.sourceStage(), group.sourceAccess(),
+                        group.destinationStage(), group.destinationAccess()));
             }
         }
-    }
-
-    private void addBarrier(Map<BarrierKey, BarrierResources> grouped,
-                            Set<BarrierKey> generic,
-                            FrameGraphResourceKey resource,
-                            RhiResourceBarrier.Stage sourceStage,
-                            RhiResourceBarrier.Access sourceAccess,
-                            RhiResourceBarrier.Stage destinationStage,
-                            RhiResourceBarrier.Access destinationAccess,
-                            FrameGraphPhysicalResourcePool pool) {
-        FrameGraphPhysicalResource physical = pool.resolve(this, resource);
-        if (physical == null) return;
-        BarrierKey key = new BarrierKey(sourceStage, sourceAccess, destinationStage, destinationAccess);
-        RhiStorageBuffer buffer = physical.storageBuffer();
-        RhiStorageImage image = physical.storageImage();
-        RhiStorageVolume volume = physical.storageVolume();
-        if (buffer == null && image == null && volume == null) {
-            generic.add(key);
-            return;
+        if (generic != null) {
+            for (BarrierKey key : generic) {
+                rhi.advancedShaders().barrier(new RhiResourceBarrier(
+                        key.sourceStage, key.sourceAccess,
+                        key.destinationStage, key.destinationAccess,
+                        List.of(), List.of(), List.of()));
+            }
         }
-        BarrierResources values = grouped.computeIfAbsent(key, ignored -> new BarrierResources());
-        if (buffer != null && !values.buffers.contains(buffer)) values.buffers.add(buffer);
-        if (image != null && !values.images.contains(image)) values.images.add(image);
-        if (volume != null && !values.volumes.contains(volume)) values.volumes.add(volume);
-    }
-
-    private static FrameGraphAccess access(FrameGraphPassContract pass, FrameGraphResourceKey resource) {
-        for (FrameGraphResourceUse use : pass.resources()) if (use.resource().equals(resource)) return use.access();
-        throw new IllegalStateException("Pass '" + pass.label() + "' does not declare " + resource.name());
-    }
-
-    private static RhiResourceBarrier.Stage stage(FrameGraphPassContract pass) {
-        return switch (pass.executionDomain()) {
-            case GRAPHICS -> RhiResourceBarrier.Stage.GRAPHICS;
-            case COMPUTE -> RhiResourceBarrier.Stage.COMPUTE;
-            case TRANSFER -> RhiResourceBarrier.Stage.TRANSFER;
-        };
-    }
-
-    private static RhiResourceBarrier.Access access(FrameGraphAccess access) {
-        return switch (access) {
-            case READ -> RhiResourceBarrier.Access.READ;
-            case WRITE -> RhiResourceBarrier.Access.WRITE;
-            case READ_WRITE -> RhiResourceBarrier.Access.READ_WRITE;
-        };
     }
 
     private void releasePhysicalResources() {
@@ -337,15 +321,32 @@ public final class CombatantFrameGraph implements AutoCloseable {
         }
     }
 
+    private static final class CompilationCache {
+        final long schedulerRevision;
+        final long resourceRevision;
+        final List<RenderPassNode> nodes;
+        final List<RenderPassNode> executionNodes;
+        final CompiledFrameGraph graph;
+        final FrameGraphExecutionSchedule schedule;
+
+        CompilationCache(long schedulerRevision,
+                         long resourceRevision,
+                         List<RenderPassNode> nodes,
+                         List<RenderPassNode> executionNodes,
+                         CompiledFrameGraph graph,
+                         FrameGraphExecutionSchedule schedule) {
+            this.schedulerRevision = schedulerRevision;
+            this.resourceRevision = resourceRevision;
+            this.nodes = nodes;
+            this.executionNodes = executionNodes;
+            this.graph = graph;
+            this.schedule = schedule;
+        }
+    }
+
     private record BarrierKey(RhiResourceBarrier.Stage sourceStage,
                               RhiResourceBarrier.Access sourceAccess,
                               RhiResourceBarrier.Stage destinationStage,
                               RhiResourceBarrier.Access destinationAccess) {
-    }
-
-    private static final class BarrierResources {
-        final ArrayList<RhiStorageBuffer> buffers = new ArrayList<>();
-        final ArrayList<RhiStorageImage> images = new ArrayList<>();
-        final ArrayList<RhiStorageVolume> volumes = new ArrayList<>();
     }
 }

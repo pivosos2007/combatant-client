@@ -7,9 +7,11 @@
 
 /* Google Material 3 preview content. UI Kit is independent from the catalog host. */
 import { GoogleMaterial3 } from './components.js';
+import { placeOverlay } from '../../common/base.js';
+import { galleryField } from '../../common/field-gallery.js';
 const M = GoogleMaterial3;
 const P = M.dark;
-const A = (node,x,y,w,h) => ({...node,style:ui.absolute(x,y,w,h)});
+const A = (node,x,y,w,h) => placeOverlay(node,x,y,w,h);
 const T = (key,label,x,y,w,h,opts={}) => M.text(key,label,x,y,w,h,{
   size:opts.size??16,medium:opts.medium??false,color:opts.color??P.onSurface,
   align:opts.align??'left'
@@ -23,7 +25,7 @@ export function renderGoogleMaterial3Gallery(data,cw,page) {
   const place=(node,x,y,w,h)=>detail.push(A(node,x,y,w,h));
   const action=(id)=>`lab:clicked:${id}`;
   if(page==='buttons'){
-    H('head:buttons','Buttons',20);D('sub:buttons','Material Web • 40dp container • Roboto Medium, label-large 14/20',61);
+    H('head:buttons','Buttons',20);D('sub:buttons','Material Web • 40dp container • Montserrat Medium, label-large 14/20',61);
     const variants=[['filled','Filled',118],['tonal','Filled tonal',156],['elevated','Elevated',124],
       ['outlined','Outlined',130],['text','Text',96]];
     let x=24,y=116;
@@ -80,13 +82,11 @@ export function renderGoogleMaterial3Gallery(data,cw,page) {
         {id:'month',label:'Month',onClick:'lab:segment:month'}]}),24,659,Math.min(480,cw-60),40);
   } else if(page==='inputs'){
     H('inp:head','Text fields and sliders',20);
-    D('inp:sub','Material Web text-field geometry • 56dp • Roboto',61);
-    place(M.textField({key:'lab:field:filled',variant:'filled',width:Math.min(380,cw-55),
-      label:'Nickname',value:data.value||'',caretOffset:data.caretOffset,focused:data.focus==='filled',onClick:'lab:focus:filled'}),
-      24,122,Math.min(380,cw-55),56);
-    place(M.textField({key:'lab:field:outlined',variant:'outlined',width:Math.min(380,cw-55),
-      label:'Nickname',value:data.value||'',caretOffset:data.caretOffset,focused:data.focus==='outlined',onClick:'lab:focus:outlined'}),
-      24,202,Math.min(380,cw-55),56);
+    D('inp:sub','Material Web text-field geometry • 56dp • Montserrat',61);
+    place(M.textField({...galleryField(data,'filled'),key:'lab:field:filled',variant:'filled',
+      width:Math.min(380,cw-55),label:'Nickname'}),24,122,Math.min(380,cw-55),56);
+    place(M.textField({...galleryField(data,'outlined'),key:'lab:field:outlined',variant:'outlined',
+      width:Math.min(380,cw-55),label:'Nickname'}),24,202,Math.min(380,cw-55),56);
     D('inp:keyboard','Text input uses the existing Combatant editor.',280);
     sep('inp:sep',338);
     H('inp:slider-head','Sliders',367);
@@ -167,13 +167,13 @@ export function renderGoogleMaterial3Gallery(data,cw,page) {
     sep('overlay:sep',211);
     H('overlay:search-head','Search',240);
     D('overlay:search-desc','Live input and local suggestions',282);
-    place(M.searchBar({key:'lab:search:field',width:Math.min(490,cw-55),
-      value:data.search||'',focused:data.focus==='search',onClick:'lab:focus:search'}),
+    const searchField=galleryField(data,'search');
+    place(M.searchBar({...searchField,key:'lab:search:field',width:Math.min(490,cw-55)}),
       24,334,Math.min(490,cw-55),56);
-    const q=ui.str(data.search,'').trim().toLowerCase();
+    const q=ui.str(searchField.value,'').trim().toLowerCase();
     const results=['Account','Appearance','Audio','Controls','Language','Notifications','Privacy'];
     const filtered=results.filter(v=>!q||v.toLowerCase().includes(q)).slice(0,5);
-    if(data.focus==='search'||q){
+    if(searchField.focused||q){
       for(let i=0;i<filtered.length;i++){
         const name=filtered[i],y=414+i*52;
         place(M.listItem({key:`lab:result:${name.toLowerCase()}`,width:Math.min(490,cw-55),

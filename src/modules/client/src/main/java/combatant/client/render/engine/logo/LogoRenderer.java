@@ -117,11 +117,11 @@ public final class LogoRenderer {
         var surface=resources.frameTransientHdrOrSdr(key+"-surface",w,h,true,"LogoRenderer");
         boolean hdr=surface.getColorTextureView().texture().getFormat()==GpuFormat.RGBA16_FLOAT;
         var emission=resources.frameTransient(new TransientTargetDescriptor(key+"-emission",w,h,false,
-                hdr?GpuFormat.RGBA16_FLOAT:GpuFormat.RGBA8_UNORM,1,TransientTargetDescriptor.Lifetime.FRAME,"LogoRenderer"));
+                hdr?GpuFormat.RGBA16_FLOAT:GpuFormat.RGBA8_UNORM, TransientTargetDescriptor.Lifetime.FRAME,"LogoRenderer"));
         var blurX=resources.frameTransient(new TransientTargetDescriptor(key+"-blur-x",bloomW,bloomH,false,
-                hdr?GpuFormat.RGBA16_FLOAT:GpuFormat.RGBA8_UNORM,1,TransientTargetDescriptor.Lifetime.FRAME,"LogoRenderer"));
+                hdr?GpuFormat.RGBA16_FLOAT:GpuFormat.RGBA8_UNORM, TransientTargetDescriptor.Lifetime.FRAME,"LogoRenderer"));
         var blurY=resources.frameTransient(new TransientTargetDescriptor(key+"-blur-y",bloomW,bloomH,false,
-                hdr?GpuFormat.RGBA16_FLOAT:GpuFormat.RGBA8_UNORM,1,TransientTargetDescriptor.Lifetime.FRAME,"LogoRenderer"));
+                hdr?GpuFormat.RGBA16_FLOAT:GpuFormat.RGBA8_UNORM, TransientTargetDescriptor.Lifetime.FRAME,"LogoRenderer"));
         var output=resources.frameTransient(TransientTargetDescriptor.frame(key+"-output",outputW,outputH,false,"LogoRenderer"));
         float pitch=frame.tiltX(), yaw=frame.tiltY();
         if (presentation==Presentation.SHOWROOM) {
@@ -155,7 +155,7 @@ public final class LogoRenderer {
         var bloomSource=emission.getColorTextureView();
         if (showroom) {
             var reduced=resources.frameTransient(new TransientTargetDescriptor(key+"-bloom-source",bloomW,bloomH,false,
-                    hdr?GpuFormat.RGBA16_FLOAT:GpuFormat.RGBA8_UNORM,1,TransientTargetDescriptor.Lifetime.FRAME,"LogoRenderer"));
+                    hdr?GpuFormat.RGBA16_FLOAT:GpuFormat.RGBA8_UNORM, TransientTargetDescriptor.Lifetime.FRAME,"LogoRenderer"));
             FullScreenRenderer.draw(reduced,hdr?LogoPipelines.REDUCE_HDR:LogoPipelines.REDUCE_SDR)
                     .sampler("u_Emission",bloomSource,sampler).end();
             bloomSource=reduced.getColorTextureView();

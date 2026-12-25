@@ -14,12 +14,11 @@ import static org.junit.jupiter.api.Assertions.*;
 
 final class UiSurfaceEffectExtentTest {
     @Test
-    void acceptsOnlyMatchingSingleSampleDisplayTargets() {
+    void acceptsOnlyMatchingDisplayTargets() {
         var extent = new UiSurfaceEffectExtent(1920, 1080, 960f, 540f);
-        assertTrue(extent.accepts(1920, 1080, 1, GpuFormat.RGBA8_UNORM));
-        assertFalse(extent.accepts(960, 540, 1, GpuFormat.RGBA8_UNORM));
-        assertFalse(extent.accepts(1920, 1080, 4, GpuFormat.RGBA8_UNORM));
-        assertFalse(extent.accepts(1920, 1080, 1, GpuFormat.RGBA16_FLOAT));
+        assertTrue(extent.accepts(1920, 1080, GpuFormat.RGBA8_UNORM));
+        assertFalse(extent.accepts(960, 540, GpuFormat.RGBA8_UNORM));
+        assertFalse(extent.accepts(1920, 1080, GpuFormat.RGBA16_FLOAT));
         assertFalse(extent.accepts(null));
     }
 

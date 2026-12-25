@@ -47,6 +47,4 @@ public interface NativeGraphicsDescriptor {
     List<GpuFormat> colorFormats();
     /** @return the depth attachment format, or null when no depth format is declared */
     GpuFormat depthFormat();
-    /** @return the requested rasterization sample count per pixel */
-    int samples();
 }

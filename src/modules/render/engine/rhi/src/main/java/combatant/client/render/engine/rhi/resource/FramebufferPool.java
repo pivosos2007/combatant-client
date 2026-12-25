@@ -23,10 +23,10 @@ import java.util.*;
  * them to the backend retirement queue without waiting for GPU completion; accounting moves to
  * RETIRED and is removed only when the retirement callback runs.
  *
- * <p><b>Implementation note:</b> the ordinary temporary-borrow path is independent of the frame
- * transient pool. Its successful release currently updates the registry queue but not the memory
- * ledger, and unknown identities are accepted under a fallback key by the registry; see
- * {@link #borrowTemporary(FramebufferDescriptor)} and {@link #releaseTemporary(TextureTarget, String)}.
+ * <p>The ordinary temporary-borrow path is independent of the frame transient pool. A successful
+ * return moves the target from ACTIVE to REUSABLE in the memory ledger and requeues it under its
+ * original compatibility key; a reusable target returns to ACTIVE on reuse. Foreign or imported
+ * targets are never adopted, queued or destroyed by this pool.
  */
 public final class FramebufferPool implements AutoCloseable {
     /**
@@ -90,8 +90,27 @@ public final class FramebufferPool implements AutoCloseable {
     }
 
     private TextureTarget createTarget(FramebufferDescriptor descriptor) {
-        return targetFactory.create(descriptor.name(), descriptor.width(), descriptor.height(),
+        TextureTarget created = targetFactory.create(descriptor.name(), descriptor.width(), descriptor.height(),
                 descriptor.colorFormat(), descriptor.depth() ? GpuFormat.D32_FLOAT : null);
+        if (created == null) {
+            throw new IllegalStateException("Framebuffer target factory returned null: " + descriptor.name());
+        }
+        return created;
+    }
+
+    private static long estimatePayload(FramebufferDescriptor descriptor) {
+        return FramebufferMemoryLedger.estimateBytes(descriptor.width(), descriptor.height(),
+                descriptor.colorFormat(), descriptor.depth());
+    }
+
+    private static long estimatePayload(TransientTargetDescriptor descriptor) {
+        return FramebufferMemoryLedger.estimateBytes(descriptor.width(), descriptor.height(),
+                descriptor.colorFormat(), descriptor.depth());
+    }
+
+    /** Supplies the current temporary-cache reset generation for lifecycle diagnostics. */
+    long temporaryGeneration() {
+        return temporaryTargets.generation();
     }
 
     /**
@@ -116,18 +135,21 @@ public final class FramebufferPool implements AutoCloseable {
      * @return borrowed persistent target, valid until replacement, invalidation or close
      */
     public TextureTarget persistent(FramebufferDescriptor descriptor) {
+        if (descriptor == null) throw new IllegalArgumentException("descriptor");
         String key = descriptor.poolKey();
         TextureTarget fb = persistent.get(key);
         if (fb == null) {
+            long payloadBytes = estimatePayload(descriptor);
             fb = createTarget(descriptor);
             persistent.put(key, fb);
-            registerTarget(fb, descriptor);
+            registerTarget(fb, payloadBytes);
             creates++;
             return fb;
         }
         if (fb.width != descriptor.width() || fb.height != descriptor.height()) {
+            long payloadBytes = estimatePayload(descriptor);
             TextureTarget replacement = createTarget(descriptor);
-            registerTarget(replacement, descriptor);
+            registerTarget(replacement, payloadBytes);
             persistent.put(key, replacement);
             retireTarget(fb);
             creates++;
@@ -154,34 +176,51 @@ public final class FramebufferPool implements AutoCloseable {
     /**
      * Borrows an available compatible target or allocates one if none is available.
      * Contents are not initialized by the pool. Return each successful borrow exactly once.
-     *
-     * <p><b>Implementation note:</b> a reused target is reactivated in the memory ledger with
-     * {@link FramebufferMemoryLedger#activate(Object)}, which requires the REUSABLE state. The
-     * current release path does not transition an ordinary borrow to REUSABLE, so reacquiring the
-     * same target after a normal return throws {@link IllegalStateException}. Because the lookup
-     * key includes the extent, the extent-mismatch replacement branch is not reachable through
-     * keys produced by {@link FramebufferDescriptor#tempKey()}.</p>
+     * A returned target is reactivated in the memory ledger from REUSABLE to ACTIVE; if
+     * activation fails, the target is restored to its queue without being lost. An extent
+     * mismatch on a queued target replaces it through retirement before returning the new one.
      *
      * @param descriptor requested extent, format, depth and owner
      * @return borrowed target, exclusively removed from the available temporary queue until returned
-     * @throws IllegalStateException if a reacquired target is still ACTIVE in the memory ledger
+     * @throws IllegalArgumentException if the descriptor is null
+     * @throws RuntimeException if allocation or ledger activation fails without publishing a borrow
      */
     public TextureTarget borrowTemporary(FramebufferDescriptor descriptor) {
+        if (descriptor == null) throw new IllegalArgumentException("descriptor");
         String key = descriptor.tempKey();
         TextureTarget fb = temporaryTargets.poll(key);
         if (fb == null) {
-            fb = createTarget(descriptor);
-            registerTarget(fb, descriptor);
+            long payloadBytes = estimatePayload(descriptor);
+            TextureTarget created = createTarget(descriptor);
+            registerTarget(created, payloadBytes);
             creates++;
-            temporaryTargets.recordBorrowed(fb, key);
-        } else if (fb.width != descriptor.width() || fb.height != descriptor.height()) {
+            temporaryTargets.recordBorrowed(created, key);
+            borrows++;
+            return created;
+        }
+        if (fb.width != descriptor.width() || fb.height != descriptor.height()) {
+            TextureTarget replacement;
+            try {
+                long payloadBytes = estimatePayload(descriptor);
+                replacement = createTarget(descriptor);
+                registerTarget(replacement, payloadBytes);
+            } catch (RuntimeException | Error failure) {
+                temporaryTargets.restoreBorrowed(fb);
+                throw failure;
+            }
+            temporaryTargets.discardBorrowed(fb);
             retireTarget(fb);
-            fb = createTarget(descriptor);
-            registerTarget(fb, descriptor);
             creates++;
             resizes++;
-        } else {
+            temporaryTargets.recordBorrowed(replacement, key);
+            borrows++;
+            return replacement;
+        }
+        try {
             memory.activate(fb);
+        } catch (RuntimeException | Error failure) {
+            temporaryTargets.restoreBorrowed(fb);
+            throw failure;
         }
         borrows++;
         return fb;
@@ -192,22 +231,23 @@ public final class FramebufferPool implements AutoCloseable {
      * The return is immediate; this path does not wait on a GPU fence. The caller must finish
      * recording uses of the borrow before returning it and must not use it afterwards.
      *
-     * <p>A non-null target that was not borrowed from this pool is not rejected: the registry
-     * accepts it under an {@code unknown|widthxheight|owner} fallback key, which never matches a
-     * descriptor lookup key. A return after {@link #closeTemporary()} is ignored. A successful
-     * return increments {@link #releases()} but does not call
-     * {@link FramebufferMemoryLedger#releaseBorrow(Object)}, leaving the target ACTIVE in the
-     * memory ledger.</p>
+     * <p>Only a currently borrowed identity accepted by this pool can return: foreign or imported
+     * targets, repeated returns and returns after {@link #closeTemporary()} are ignored without
+     * queueing or destroying the target. A successful return transitions the ledger from ACTIVE
+     * to REUSABLE before requeueing the target and incrementing {@link #releases()}. If the ledger
+     * transition fails, the borrow remains recorded and nothing is queued.</p>
      *
      * @param framebuffer borrowed target; null is ignored
-     * @param owner diagnostic owner label, not checked against the original owner
+     * @param owner diagnostic owner label retained for API compatibility; not used for ownership
      */
     public void releaseTemporary(TextureTarget framebuffer, String owner) {
-        if (framebuffer == null) return;
-        String fallbackKey = "unknown|" + framebuffer.width + "x" + framebuffer.height + "|" + (owner == null ? "unknown" : owner);
-        if (temporaryTargets.release(framebuffer, fallbackKey)) {
-            releases++;
+        if (framebuffer == null || !temporaryTargets.isBorrowed(framebuffer)) return;
+        memory.releaseBorrow(framebuffer);
+        if (!temporaryTargets.release(framebuffer)) {
+            memory.activate(framebuffer);
+            return;
         }
+        releases++;
     }
 
     /**
@@ -233,17 +273,13 @@ public final class FramebufferPool implements AutoCloseable {
      *
      * @param descriptor frame-lifetime target requirements, including logical identity
      * @return pool-owned target, valid for the current logical frame unless invalidated earlier
-     * @throws IllegalArgumentException if the descriptor is null, not FRAME, or not single-sample
+     * @throws IllegalArgumentException if the descriptor is null or not FRAME
      * @throws IllegalStateException if the logical key already has incompatible live requirements
      */
     public TextureTarget acquireFrameTransient(TransientTargetDescriptor descriptor) {
         if (descriptor == null) throw new IllegalArgumentException("descriptor");
         if (descriptor.lifetime() != TransientTargetDescriptor.Lifetime.FRAME) {
             throw new IllegalArgumentException("Frame pool requires FRAME lifetime: " + descriptor.logicalName());
-        }
-        if (descriptor.samples() != 1) {
-            throw new IllegalArgumentException("TextureTarget transient pool supports single-sample targets only: "
-                    + descriptor.logicalName() + " samples=" + descriptor.samples());
         }
 
         String logicalKey = descriptor.logicalKey();
@@ -262,11 +298,13 @@ public final class FramebufferPool implements AutoCloseable {
         );
         TextureTarget target = compatible.poll();
         if (target == null) {
+            long payloadBytes = estimatePayload(descriptor);
             target = targetFactory.create(descriptor.logicalName(), descriptor.width(), descriptor.height(),
                     descriptor.colorFormat(), descriptor.depth() ? GpuFormat.D32_FLOAT : null);
-            memory.register(target, FramebufferMemoryLedger.estimateBytes(descriptor.width(), descriptor.height(),
-                    1, descriptor.colorFormat(), descriptor.depth()));
-            leakTracker.register(target);
+            if (target == null) {
+                throw new IllegalStateException("Framebuffer target factory returned null: " + descriptor.logicalName());
+            }
+            registerTarget(target, payloadBytes);
             creates++;
         } else {
             transientLru.remove(target);
@@ -386,9 +424,8 @@ public final class FramebufferPool implements AutoCloseable {
     /**
      * Registers the estimated attachment payload and diagnostic identity of a newly allocated target.
      */
-    private void registerTarget(TextureTarget target, FramebufferDescriptor descriptor) {
-        memory.register(target, FramebufferMemoryLedger.estimateBytes(descriptor.width(), descriptor.height(),
-                1, descriptor.colorFormat(), descriptor.depth()));
+    private void registerTarget(TextureTarget target, long payloadBytes) {
+        memory.register(target, payloadBytes);
         leakTracker.register(target);
     }
 
@@ -422,8 +459,8 @@ public final class FramebufferPool implements AutoCloseable {
 
     /**
      * Detaches ordinary temporary targets, frame targets, pending/sealed reuse batches and idle
-     * caches into the owning retirement queue. Outstanding ordinary borrows and deleted borrowed
-     * identities are detached here; later returns are ignored rather than returned to the cache.
+     * caches into the owning retirement queue. Outstanding ordinary borrows are detached here;
+     * later returns are ignored rather than returned to the cache.
      */
     public void closeTemporary() {
         temporaryTargets.closeAll(this::retireTarget);
@@ -500,10 +537,11 @@ public final class FramebufferPool implements AutoCloseable {
     }
 
     /**
-     * Returns the number of ordinary borrowed/available and live, fenced or idle frame targets, excluding retired targets.
+     * Returns the number of targets currently counted as borrowed, reusable or pending frame work,
+     * excluding retired targets.
      */
     public int temporaryCount() {
-        int total = temporaryTargets.queuedCount();
+        int total = temporaryTargets.queuedCount() + temporaryTargets.borrowedCount();
         for (Queue<TextureTarget> queue : availableTransient.values()) total += queue.size();
         total += frameTransient.size() + awaitingReuse.size();
         return total;

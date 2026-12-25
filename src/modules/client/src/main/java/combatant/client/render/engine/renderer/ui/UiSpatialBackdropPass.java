@@ -112,7 +112,7 @@ final class UiSpatialBackdropPass {
     /** Distinct from content/energy and all scalar blur/capture slots. */
     static TransientTargetDescriptor descriptor(int width, int height, int slot) {
         return new TransientTargetDescriptor("ui-backdrop-field-" + slot, width, height, false,
-                GpuFormat.RGBA8_UNORM, 1, TransientTargetDescriptor.Lifetime.FRAME, "UiSpatialBackdropPass");
+                GpuFormat.RGBA8_UNORM, TransientTargetDescriptor.Lifetime.FRAME, "UiSpatialBackdropPass");
     }
 
     private static int passCount(UiContentBlur filter, UiContentBlur.Resolved resolved, int width, int height) {

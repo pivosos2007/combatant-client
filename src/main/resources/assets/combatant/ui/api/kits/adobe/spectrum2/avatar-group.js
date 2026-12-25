@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+import { AbstractSurfaceComponent } from '../../common/abstract.js';
 import { ui } from '../../../ui.js';
 import { avatar } from '../../../avatar.js';
 import { SpectrumFoundation } from './foundation.js';
@@ -31,7 +32,7 @@ const Group=avatar.defineGroup('spectrum2:avatar-group',{
         {size:size<30?11:13,strong:true,color:p.text,align:'center'})});
   }
 });
-export class SpectrumAvatarGroup {
+export class SpectrumAvatarGroup extends AbstractSurfaceComponent {
   static render(props={}) {
     const key=ui.str(props.key,'s2:avatar-group'),p=SpectrumFoundation.colors(props.colors);
     const size=Math.max(16,Math.min(40,ui.num(props.size,32)));
@@ -40,7 +41,7 @@ export class SpectrumAvatarGroup {
     const textWidth=label?Math.max(80,ui.num(props.labelWidth,170)):0;
     return Group({key,items:props.items===undefined?[]:props.items,size,overlap:Math.round(size*.26),
       maxVisible:max,context:{palette:p,disabled:!!props.disabled},label:label?ui.text({key:'text',
-        text:label,verticalAlign:'center',interactive:false,class:'font-SourceSans3',style:{width:textWidth,
+        text:label,verticalAlign:'center',interactive:false,style:{fontFamily:'SourceSans3',fontWeight:400,width:textWidth,
           height:size,fontSize:16,lineHeight:22,color:p.muted,whiteSpace:'nowrap',textOverflow:'clip'}}):undefined});
   }
 }

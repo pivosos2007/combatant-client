@@ -4,13 +4,14 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+import { AbstractNavigationComponent } from '../../common/abstract.js';
 import { ui } from '../../../ui.js';
 import { control } from '../../../control.js';
 import { navigation } from '../../../navigation.js';
 import { SpectrumFoundation } from './foundation.js';
 import { expansionHeader, flatQuad, navigationShell } from './navigation-presentation.js';
 
-export class SpectrumDisclosure {
+export class SpectrumDisclosure extends AbstractNavigationComponent {
   static render(props={}) {
     const key=ui.str(props.key,'s2:disclosure'),p=SpectrumFoundation.colors(props.colors);
     const width=Math.max(170,ui.num(props.width,450));

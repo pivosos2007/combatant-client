@@ -256,7 +256,7 @@ public final class HandProjectionRenderer implements AutoCloseable {
 
     private static GpuTextureView temporary(String name, int w, int h, GpuFormat format) {
         return CombatantRenderSystem.resources().frameTransient(new TransientTargetDescriptor("chams-" + name + "-" + w + "x" + h + "-" + format,
-                Math.max(1, w), Math.max(1, h), false, format, 1, TransientTargetDescriptor.Lifetime.FRAME, "Chams")).getColorTextureView();
+                Math.max(1, w), Math.max(1, h), false, format, TransientTargetDescriptor.Lifetime.FRAME, "Chams")).getColorTextureView();
     }
 
     private static RenderPipeline variant(GpuTextureView dst, RenderPipeline sdr, RenderPipeline hdr) {

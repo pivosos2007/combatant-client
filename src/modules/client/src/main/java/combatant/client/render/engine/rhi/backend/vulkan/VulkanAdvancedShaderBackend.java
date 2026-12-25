@@ -18,7 +18,6 @@ import com.mojang.renderpearl.backend.vulkan.VulkanGpuBuffer;
 import com.mojang.renderpearl.backend.vulkan.VulkanGpuSampler;
 import com.mojang.renderpearl.backend.vulkan.VulkanGpuTexture;
 import com.mojang.renderpearl.backend.vulkan.VulkanGpuTextureView;
-import combatant.client.mixininterface.IMsaaTexture;
 import combatant.client.mixininterface.IVulkanBackendInfo;
 import combatant.client.mixininterface.IVulkanCommandEncoderAccess;
 import combatant.client.render.engine.rhi.GpuMeshHandle;
@@ -436,7 +435,7 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
                     .lineWidth(1.0f);
             VkPipelineMultisampleStateCreateInfo multisample = VkPipelineMultisampleStateCreateInfo.calloc(stack)
                     .sType$Default()
-                    .rasterizationSamples(vkSamples(descriptor.samples()));
+                    .rasterizationSamples(VK_SAMPLE_COUNT_1_BIT);
             VkPipelineDepthStencilStateCreateInfo depthStencil = VkPipelineDepthStencilStateCreateInfo.calloc(stack)
                     .sType$Default();
             if (descriptor.depthMode() != AdvancedDepthMode.DISABLED) {
@@ -832,12 +831,11 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
             throw new IllegalArgumentException("Native Vulkan patch pipeline enables depth without a depth format");
         }
         int attachmentCount = colorCount + (depthEnabled ? 1 : 0);
-        int samples = vkSamples(descriptor.samples());
         VkAttachmentDescription.Buffer attachments = VkAttachmentDescription.calloc(attachmentCount, stack);
         for (int i = 0; i < colorCount; i++) {
             attachments.get(i)
                     .format(VulkanConst.toVk(descriptor.colorFormats().get(i)))
-                    .samples(samples)
+                    .samples(VK_SAMPLE_COUNT_1_BIT)
                     .loadOp(VK_ATTACHMENT_LOAD_OP_LOAD)
                     .storeOp(VK_ATTACHMENT_STORE_OP_STORE)
                     .stencilLoadOp(VK_ATTACHMENT_LOAD_OP_DONT_CARE)
@@ -848,7 +846,7 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
         if (depthEnabled) {
             attachments.get(colorCount)
                     .format(VulkanConst.toVk(descriptor.depthFormat()))
-                    .samples(samples)
+                    .samples(VK_SAMPLE_COUNT_1_BIT)
                     .loadOp(VK_ATTACHMENT_LOAD_OP_LOAD)
                     .storeOp(VK_ATTACHMENT_STORE_OP_STORE)
                     .stencilLoadOp(VK_ATTACHMENT_LOAD_OP_DONT_CARE)
@@ -1226,11 +1224,6 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
                 throw new IllegalArgumentException("Patch color format mismatch at attachment " + i + ": expected="
                         + descriptor.colorFormats().get(i) + " actual=" + color.texture().getFormat());
             }
-            int colorSamples = color.texture() instanceof IMsaaTexture msaa ? msaa.combatant$getSamples() : 1;
-            if (colorSamples != descriptor.samples()) {
-                throw new IllegalArgumentException("Patch color sample mismatch at attachment " + i + ": expected="
-                        + descriptor.samples() + " actual=" + colorSamples);
-            }
             if (color.getWidth(0) != color0.getWidth(0) || color.getHeight(0) != color0.getHeight(0)) {
                 throw new IllegalArgumentException("Patch color attachment dimensions differ");
             }
@@ -1241,26 +1234,10 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
                 throw new IllegalArgumentException("Patch depth format mismatch: expected=" + descriptor.depthFormat()
                         + " actual=" + depth.texture().getFormat());
             }
-            int depthSamples = depth.texture() instanceof IMsaaTexture msaa ? msaa.combatant$getSamples() : 1;
-            if (depthSamples != descriptor.samples()) {
-                throw new IllegalArgumentException("Patch depth sample mismatch: expected=" + descriptor.samples()
-                        + " actual=" + depthSamples);
-            }
             if (depth.getWidth(0) != color0.getWidth(0) || depth.getHeight(0) != color0.getHeight(0)) {
                 throw new IllegalArgumentException("Patch color/depth dimensions differ");
             }
         }
-    }
-
-    private static int vkSamples(int samples) {
-        return switch (samples) {
-            case 1 -> VK_SAMPLE_COUNT_1_BIT;
-            case 2 -> VK_SAMPLE_COUNT_2_BIT;
-            case 4 -> VK_SAMPLE_COUNT_4_BIT;
-            case 8 -> VK_SAMPLE_COUNT_8_BIT;
-            case 16 -> VK_SAMPLE_COUNT_16_BIT;
-            default -> throw new IllegalArgumentException("Unsupported sample count: " + samples);
-        };
     }
 
     private static int vkCullMode(AdvancedCullMode mode) {

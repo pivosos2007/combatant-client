@@ -10,14 +10,12 @@ import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import combatant.client.features.module.Modules;
-import combatant.client.features.module.modules.visuals.SeeInvisibles;
-import combatant.client.mixininterface.IMsaaTexture;
 import combatant.client.mixins.accessors.LevelRendererAccessor;
 import combatant.client.render.ViewObstructionFadeState;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.CombatantWorldMatrices;
 import combatant.client.render.engine.renderer.FeatureTargetRenderer;
+import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.util.logging.DebugLog;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
@@ -55,9 +53,9 @@ public final class SeeInvisiblesVisualDepth {
 
     public static void snapshot(List<EntityRenderState> entities) {
         clearPublishedDepth();
-        SeeInvisibles setting = Modules.get(SeeInvisibles.class);
-        if (setting == null || !setting.isEnabled() || setting.getInvisiblePlayerAlpha01() <= 0.0f
-                || entities == null || entities.isEmpty()) {
+        WorldRenderContributions.InvisiblePlayerVisualState invisiblePlayers =
+                WorldRenderContributions.invisiblePlayerVisualState();
+        if (!invisiblePlayers.active() || entities == null || entities.isEmpty()) {
             snapshot = List.of();
             return;
         }
@@ -75,11 +73,6 @@ public final class SeeInvisiblesVisualDepth {
             }
         }
         snapshot = selected.isEmpty() ? List.of() : List.copyOf(selected);
-    }
-
-    /** Late overlay depth must match the color attachment's sample count. */
-    public static boolean needsSingleSampleTarget() {
-        return !snapshot.isEmpty();
     }
 
     /** True only while submitting the auxiliary depth-only silhouettes, never the normal world. */
@@ -135,7 +128,6 @@ public final class SeeInvisiblesVisualDepth {
     private static void capture(Minecraft mc, RenderTarget colorTarget) {
         GpuTextureView sourceDepth = colorTarget.getDepthTextureView();
         GpuTextureView sourcePreDepth = preTranslucentSourceFor(colorTarget);
-        if (samples(colorTarget.getColorTextureView()) != 1) return;
         if (!canCopy(sourceDepth, colorTarget)) sourceDepth = null;
         if (!canCopy(sourcePreDepth, colorTarget)) sourcePreDepth = null;
         if (sourceDepth == null && sourcePreDepth == null) return;
@@ -193,12 +185,11 @@ public final class SeeInvisiblesVisualDepth {
 
     /** Copy the pre-translucent opaque depth to a render-attachment-capable target before drawing silhouettes. */
     private static GpuTextureView preTranslucentSourceFor(RenderTarget colorTarget) {
-        return PreTranslucentDepth.getDepthViewFor(colorTarget.getColorTextureView());
+        return PreTranslucentDepth.getCapturedDepthView();
     }
 
     private static boolean canCopy(GpuTextureView source, RenderTarget colorTarget) {
         return live(source)
-                && samples(source) == 1
                 && source.texture().getWidth(0) == colorTarget.width
                 && source.texture().getHeight(0) == colorTarget.height;
     }
@@ -208,7 +199,7 @@ public final class SeeInvisiblesVisualDepth {
         TextureTarget destination = CombatantRenderSystem.resources().persistentFramebuffer(
                 name, colorTarget.width, colorTarget.height, true, name);
         if (destination == null || !live(destination.getDepthTextureView())
-                || !live(destination.getColorTextureView()) || samples(destination.getDepthTextureView()) != 1
+                || !live(destination.getColorTextureView())
                 || source.texture() == destination.getDepthTexture()) return null;
         if (destination.getDepthTexture().getFormat() != source.texture().getFormat()) {
             DebugLog.warnOnChange("seeinvisibles.visual-depth.format." + name,
@@ -241,7 +232,7 @@ public final class SeeInvisiblesVisualDepth {
     private static GpuTextureView matchingDepth(TextureTarget target, GpuTextureView colorView) {
         if (!live(colorView) || target == null) return null;
         GpuTextureView depth = target.getDepthTextureView();
-        return live(depth) && samples(depth) == samples(colorView)
+        return live(depth)
                 && depth.getWidth(0) == colorView.getWidth(0) && depth.getHeight(0) == colorView.getHeight(0)
                 ? depth : null;
     }
@@ -256,11 +247,5 @@ public final class SeeInvisiblesVisualDepth {
 
     private static boolean live(GpuTextureView view) {
         return view != null && !view.isClosed() && !view.texture().isClosed();
-    }
-
-    private static int samples(GpuTextureView view) {
-        if (view == null || view.texture() == null) return 1;
-        return view.texture() instanceof IMsaaTexture texture && texture.combatant$isMsaa()
-                ? texture.combatant$getSamples() : 1;
     }
 }

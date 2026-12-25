@@ -7,6 +7,7 @@
 
 package combatant.client.render.engine.world;
 
+import com.mojang.blaze3d.pipeline.RenderTarget;
 import combatant.client.render.engine.core.RenderParticipant;
 import com.mojang.blaze3d.systems.RenderSystem;
 import combatant.client.render.engine.renderer.Renderer3D;
@@ -16,6 +17,7 @@ import combatant.client.render.helpers.PlayerPoseCapture;
 import combatant.client.runtime.OwnerScope;
 import combatant.client.runtime.RuntimeGate;
 import net.minecraft.client.Minecraft;
+import org.joml.Matrix4f;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -51,6 +53,39 @@ public final class WorldRenderContributions {
         boolean requiresEntityOnlyDepthCapture();
     }
 
+    /** Supplies invisible-player overlay presentation parameters from their owner. */
+    public interface InvisiblePlayerVisualProvider extends Participant {
+        float invisiblePlayerAlpha01();
+
+        int invisiblePlayerTintArgb();
+    }
+
+    /** Contributes private geometry to the entity-only depth capture pass. */
+    public interface EntityDepthCaptureParticipant extends Participant {
+        void beginEntityDepthCapture(RenderTarget target);
+
+        void finishEntityDepthCapture(RenderTarget target, Matrix4f view, Matrix4f projection);
+
+        void abortEntityDepthCapture();
+    }
+
+    /** Immutable per-query invisible-player presentation decision; alpha zero disables it. */
+    public record InvisiblePlayerVisualState(float alpha01, int tintArgb) {
+        public static final InvisiblePlayerVisualState NONE = new InvisiblePlayerVisualState(0.0f, 0x00FFFFFF);
+
+        public InvisiblePlayerVisualState {
+            alpha01 = Float.isFinite(alpha01) ? Math.max(0.0f, Math.min(1.0f, alpha01)) : 0.0f;
+        }
+
+        public boolean active() {
+            return alpha01 > 0.0f;
+        }
+
+        public boolean translucent() {
+            return alpha01 > 0.0f && alpha01 < 1.0f;
+        }
+    }
+
     private record Entry(OwnerScope owner, Participant participant) { }
 
     private static final Map<OwnerScope, Entry> ENTRIES = new LinkedHashMap<>();
@@ -61,6 +96,8 @@ public final class WorldRenderContributions {
     private static Entry[] poseDemand = new Entry[0];
     private static Entry[] postEffects = new Entry[0];
     private static Entry[] entityOnlyDepth = new Entry[0];
+    private static Entry[] invisiblePlayerVisuals = new Entry[0];
+    private static Entry[] entityDepthCaptures = new Entry[0];
 
     private WorldRenderContributions() { }
 
@@ -110,6 +147,71 @@ public final class WorldRenderContributions {
         entityOnlyDepth = ENTRIES.values().stream()
                 .filter(entry -> entry.participant() instanceof EntityOnlyDepthDemand)
                 .toArray(Entry[]::new);
+        invisiblePlayerVisuals = ENTRIES.values().stream()
+                .filter(entry -> entry.participant() instanceof InvisiblePlayerVisualProvider)
+                .toArray(Entry[]::new);
+        entityDepthCaptures = ENTRIES.values().stream()
+                .filter(entry -> entry.participant() instanceof EntityDepthCaptureParticipant)
+                .toArray(Entry[]::new);
+    }
+
+    /**
+     * Resolves the active invisible-player overlay state from its owning participant. Returns
+     * {@link InvisiblePlayerVisualState#NONE} when the owning module is absent, inactive, disabled
+     * by alpha zero, or fails without hiding other participants.
+     */
+    public static InvisiblePlayerVisualState invisiblePlayerVisualState() {
+        for (Entry entry : invisiblePlayerVisuals) {
+            if (!entry.owner().isActive()) continue;
+            try {
+                InvisiblePlayerVisualProvider provider = (InvisiblePlayerVisualProvider) entry.participant();
+                float alpha = provider.invisiblePlayerAlpha01();
+                if (Float.isFinite(alpha) && alpha > 0.0f) {
+                    return new InvisiblePlayerVisualState(alpha, provider.invisiblePlayerTintArgb());
+                }
+            } catch (RuntimeException failure) {
+                entry.owner().reportFailure("invisible player visuals", failure);
+            }
+        }
+        return InvisiblePlayerVisualState.NONE;
+    }
+
+    /** Notifies active entity-only depth participants before private vanilla submission. */
+    public static void beginEntityDepthCapture(RenderTarget target) {
+        if (target == null) return;
+        for (Entry entry : entityDepthCaptures) {
+            if (!entry.owner().isActive()) continue;
+            try {
+                ((EntityDepthCaptureParticipant) entry.participant()).beginEntityDepthCapture(target);
+            } catch (RuntimeException failure) {
+                entry.owner().reportFailure("entity depth capture begin", failure);
+            }
+        }
+    }
+
+    /** Flushes active entity-only depth participants after private vanilla submission. */
+    public static void finishEntityDepthCapture(RenderTarget target, Matrix4f view, Matrix4f projection) {
+        if (target == null) return;
+        for (Entry entry : entityDepthCaptures) {
+            if (!entry.owner().isActive()) continue;
+            try {
+                ((EntityDepthCaptureParticipant) entry.participant()).finishEntityDepthCapture(target, view, projection);
+            } catch (RuntimeException failure) {
+                entry.owner().reportFailure("entity depth capture finish", failure);
+            }
+        }
+    }
+
+    /** Aborts active entity-only depth participants after a failed private submission. */
+    public static void abortEntityDepthCapture() {
+        for (Entry entry : entityDepthCaptures) {
+            if (!entry.owner().isActive()) continue;
+            try {
+                ((EntityDepthCaptureParticipant) entry.participant()).abortEntityDepthCapture();
+            } catch (RuntimeException failure) {
+                entry.owner().reportFailure("entity depth capture abort", failure);
+            }
+        }
     }
 
     public static boolean requiresPlayerPose() {

@@ -48,7 +48,7 @@ public final class SchematicPipelines {
             "Schematic depth-tested instancing", VERTEX, FRAGMENT,
             VertexLayoutSpec.of("schematic-unit-quad", DefaultVertexFormat.POSITION, PrimitiveTopology.TRIANGLES),
             DRAW_RESOURCES, AdvancedBlendMode.OPAQUE, AdvancedDepthMode.READ_WRITE_GREATER_EQUAL,
-            AdvancedCullMode.NONE, List.of(GpuFormat.RGBA8_UNORM), GpuFormat.D32_FLOAT, 1);
+            AdvancedCullMode.NONE, List.of(GpuFormat.RGBA8_UNORM), GpuFormat.D32_FLOAT);
 
     private SchematicPipelines() {}
 }

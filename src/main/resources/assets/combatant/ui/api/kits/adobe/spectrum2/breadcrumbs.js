@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+import { AbstractNavigationComponent } from '../../common/abstract.js';
 import { ui } from '../../../ui.js';
 import { control } from '../../../control.js';
 import { actionGroup } from '../../../action-group.js';
@@ -15,7 +16,7 @@ import { navigationButton, navigationShell } from './navigation-presentation.js'
 // preferred-width estimate only, not text measurement or native layout.
 const preferred=(item,size)=>Math.max(42,Math.ceil(String(item.label||'').length*size*.54)+22);
 
-export class SpectrumBreadcrumbs {
+export class SpectrumBreadcrumbs extends AbstractNavigationComponent {
   static layout(items,width,size=16,forceCollapse=false) {
     const projection=navigationRoute.path(items,{width,measure:item=>preferred(item,size),forceCollapse});
     // Retain the documented caller-facing shape; the common projection itself

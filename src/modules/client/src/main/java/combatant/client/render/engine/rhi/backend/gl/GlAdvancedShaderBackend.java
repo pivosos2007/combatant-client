@@ -17,7 +17,6 @@ import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.mixininterface.IGlBufferAccess;
 import combatant.client.mixininterface.IGlSamplerAccess;
-import combatant.client.mixininterface.IMsaaTexture;
 import combatant.client.mixininterface.IGlBackendInfo;
 import combatant.client.render.engine.rhi.GpuMeshHandle;
 import combatant.client.render.engine.rhi.RhiCapabilities;
@@ -440,11 +439,6 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
                 throw new IllegalArgumentException("Patch color format mismatch at attachment " + i + ": expected="
                         + pipeline.descriptor.colorFormats().get(i) + " actual=" + colorTexture.getFormat());
             }
-            int colorSamples = colorTexture instanceof IMsaaTexture msaa ? Math.max(1, msaa.combatant$getSamples()) : 1;
-            if (colorSamples != pipeline.descriptor.samples()) {
-                throw new IllegalArgumentException("Patch color sample mismatch at attachment " + i + ": expected="
-                        + pipeline.descriptor.samples() + " actual=" + colorSamples);
-            }
             if (color.getWidth(0) != color0.getWidth(0) || color.getHeight(0) != color0.getHeight(0)) {
                 throw new IllegalArgumentException("Patch color attachments must have identical dimensions");
             }
@@ -462,11 +456,6 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
             if (depthTexture.getFormat() != pipeline.descriptor.depthFormat()) {
                 throw new IllegalArgumentException("Patch depth format mismatch: expected="
                         + pipeline.descriptor.depthFormat() + " actual=" + depthTexture.getFormat());
-            }
-            int depthSamples = depthTexture instanceof IMsaaTexture msaa ? Math.max(1, msaa.combatant$getSamples()) : 1;
-            if (depthSamples != pipeline.descriptor.samples()) {
-                throw new IllegalArgumentException("Patch depth sample mismatch: expected="
-                        + pipeline.descriptor.samples() + " actual=" + depthSamples);
             }
             if (depth.getWidth(0) != color0.getWidth(0) || depth.getHeight(0) != color0.getHeight(0)) {
                 throw new IllegalArgumentException("Patch color/depth dimensions differ");
@@ -875,11 +864,7 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
                         + " sampler=" + className(rawSampler));
             }
             GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + binding.binding());
-            if (isMultisampled(binding)) {
-                GL32C.glBindTexture(GL32C.GL_TEXTURE_2D_MULTISAMPLE, texture.glId());
-            } else {
-                GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, texture.glId());
-            }
+            GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, texture.glId());
             GL33C.glBindSampler(binding.binding(), sampler.combatant$glSamplerId());
         }
     }
@@ -939,9 +924,6 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
         return value == null ? "null" : value.getClass().getName();
     }
 
-    private static boolean isMultisampled(SampledTextureBinding binding) {
-        return binding.texture().texture() instanceof IMsaaTexture msaa && msaa.combatant$getSamples() > 1;
-    }
 
     private static void bindStorageImages(List<StorageImageBinding> bindings) {
         for (StorageImageBinding binding : bindings) {
@@ -1006,7 +988,6 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
         private int sampledPrevActive;
         private int sampledCount;
         private int[] sampledUnit = new int[8];
-        private boolean[] sampledMultisampled = new boolean[8];
         private int[] sampledTexture = new int[8];
         private int[] sampledSampler = new int[8];
 
@@ -1090,7 +1071,6 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
             if (sampledUnit.length >= needed) return;
             int cap = Math.max(needed, sampledUnit.length * 2);
             sampledUnit = Arrays.copyOf(sampledUnit, cap);
-            sampledMultisampled = Arrays.copyOf(sampledMultisampled, cap);
             sampledTexture = Arrays.copyOf(sampledTexture, cap);
             sampledSampler = Arrays.copyOf(sampledSampler, cap);
         }
@@ -1126,12 +1106,8 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
                     SampledTextureBinding binding = bindings.get(i);
                     int unit = binding.binding();
                     GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + unit);
-                    boolean multisampled = isMultisampled(binding);
                     sampledUnit[i] = unit;
-                    sampledMultisampled[i] = multisampled;
-                    sampledTexture[i] = GL11C.glGetInteger(multisampled
-                            ? GL32C.GL_TEXTURE_BINDING_2D_MULTISAMPLE
-                            : GL11C.GL_TEXTURE_BINDING_2D);
+                    sampledTexture[i] = GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D);
                     sampledSampler[i] = GL30C.glGetIntegeri(GL33C.GL_SAMPLER_BINDING, unit);
                     sampledCount = i + 1;
                 }
@@ -1148,11 +1124,7 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
                 for (int i = 0; i < count; i++) {
                     int unit = sampledUnit[i];
                     GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + unit);
-                    if (sampledMultisampled[i]) {
-                        GL32C.glBindTexture(GL32C.GL_TEXTURE_2D_MULTISAMPLE, sampledTexture[i]);
-                    } else {
-                        GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, sampledTexture[i]);
-                    }
+                    GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, sampledTexture[i]);
                     GL33C.glBindSampler(unit, sampledSampler[i]);
                 }
             } finally {

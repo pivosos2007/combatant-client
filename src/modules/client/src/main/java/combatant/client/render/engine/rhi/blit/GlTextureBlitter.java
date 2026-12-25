@@ -14,7 +14,6 @@ import combatant.client.render.engine.rhi.RhiStats;
 import combatant.client.render.engine.rhi.backend.gl.GlValidation;
 import com.mojang.renderpearl.backend.opengl.GlStateManager;
 import org.lwjgl.opengl.GL11C;
-import org.lwjgl.opengl.GL32C;
 import org.lwjgl.opengl.GL43C;
 
 /**
@@ -57,12 +56,9 @@ public final class GlTextureBlitter implements TextureBlitter {
         if (src == null || dst == null || request.scales()) return false;
 
         if (GlValidation.errorsEnabled()) GlStateManager.clearGlErrors();
-        // Multisampled textures must be addressed by GL_TEXTURE_2D_MULTISAMPLE, never GL_TEXTURE_2D.
-        int sourceTarget = request.sourceSamples() > 1 ? GL32C.GL_TEXTURE_2D_MULTISAMPLE : GL11C.GL_TEXTURE_2D;
-        int destinationTarget = request.destinationSamples() > 1 ? GL32C.GL_TEXTURE_2D_MULTISAMPLE : GL11C.GL_TEXTURE_2D;
         GL43C.glCopyImageSubData(
-                sourceGl.combatant$glTextureId(), sourceTarget, request.source().baseMipLevel(), src.x(), src.y(), 0,
-                destinationGl.combatant$glTextureId(), destinationTarget, request.destination().baseMipLevel(), dst.x(), dst.y(), 0,
+                sourceGl.combatant$glTextureId(), GL11C.GL_TEXTURE_2D, request.source().baseMipLevel(), src.x(), src.y(), 0,
+                destinationGl.combatant$glTextureId(), GL11C.GL_TEXTURE_2D, request.destination().baseMipLevel(), dst.x(), dst.y(), 0,
                 src.width(), src.height(), 1
         );
         if (GlValidation.errorsEnabled() && GL11C.glGetError() != 0) return false;

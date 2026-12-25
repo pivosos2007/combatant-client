@@ -16,7 +16,9 @@ import java.util.Objects;
 /**
  * Immutable declaration of a pass's logical resource usage. The caller must declare every
  * relevant access; the compiler cannot inspect the renderer callback. The side-effect flag is
- * metadata: the current compiler neither eliminates passes nor reorders them.
+ * used for dead-pass elimination: the compiler drops a pass that writes no external/persistent
+ * resource, writes no transient resource consumed by a live pass, and has no side effects.
+ * Surviving passes keep their input order.
  *
  * @param phase scheduled render phase; null becomes NONE
  * @param label nonblank pass identity, trimmed; unique within a compilation

@@ -15,7 +15,6 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Minecraft;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
-import combatant.client.mixininterface.IMsaaTexture;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.RenderFrameContext;
 import combatant.client.render.engine.core.policy.DepthProvider;
@@ -73,8 +72,7 @@ public final class WorldPassCompiler {
 
         GpuTextureView colorView = target.getColorTextureView();
         if (colorView == null) return false;
-        if (opaque && (target.getDepthTextureView() == null
-                || samples(target.getDepthTextureView()) != samples(colorView))) return false;
+        if (opaque && target.getDepthTextureView() == null) return false;
 
         Matrix4f transform = matrices != null ? matrices.last().pose() : null;
         Minecraft mc = Minecraft.getInstance();
@@ -182,9 +180,9 @@ public final class WorldPassCompiler {
                     || depthPolicy == DepthPolicy.PRE_TRANSLUCENT)
                     && depthAttachment == null) {
                 DebugLog.warnOnChange("world3d.required-depth.missing",
-                        command.depthMode() + "/" + depthPolicy + "/" + samples(colorView),
-                        "[Renderer3D] required depth unavailable: mode=%s policy=%s samples=%d; skipping draw",
-                        command.depthMode(), depthPolicy, samples(colorView));
+                        command.depthMode() + "/" + depthPolicy,
+                        "[Renderer3D] required depth unavailable: mode=%s policy=%s; skipping draw",
+                        command.depthMode(), depthPolicy);
                 return null;
             }
             uploaded = CombatantRenderSystem.rhi().dynamicMeshes().upload(drawMesh);
@@ -250,11 +248,10 @@ public final class WorldPassCompiler {
             depth = EntityDepthLayer.depthView();
             stats.depthPrePassBinding();
         } else if (policy == DepthPolicy.PRE_TRANSLUCENT) {
-            // Before translucent rendering, the active target contains opaque/player depth
-            // and has exactly the same sample count as color, including MSAA.
+            // Before translucent rendering, the active target contains opaque/player depth.
             if (VanillaBeforeTranslucentPass.renderingEarly()) {
                 GpuTextureView earlyDepth = framebuffer != null ? framebuffer.getDepthTextureView() : null;
-                if (earlyDepth != null && samples(earlyDepth) == samples(colorView)) {
+                if (earlyDepth != null) {
                     stats.depthPrePassBinding();
                     return earlyDepth;
                 }
@@ -263,7 +260,7 @@ public final class WorldPassCompiler {
             // but must still respect the translucent SeeInvisibles player in front.
             // This auxiliary target is based on the opaque snapshot, NOT main depth.
             depth = SeeInvisiblesVisualDepth.preDepthViewFor(colorView);
-            if (depth == null) depth = PreTranslucentDepth.getDepthViewFor(colorView);
+            if (depth == null) depth = PreTranslucentDepth.getCapturedDepthView();
             stats.depthPrePassBinding();
         } else {
             // SeeInvisibles remains normally alpha-blended in the scene. Late 3D visuals
@@ -276,23 +273,12 @@ public final class WorldPassCompiler {
             stats.depthMainBinding();
         }
 
-        int requiredSamples = samples(colorView);
-        if (depth != null && samples(depth) == requiredSamples) {
+        if (depth != null) {
             return depth;
         }
         if (policy == DepthPolicy.PRE_TRANSLUCENT || mode == Renderer3D.DepthMode.ENTITY_ONLY) {
             return null;
         }
-        GpuTextureView framebufferDepth = framebuffer != null ? framebuffer.getDepthTextureView() : null;
-        return framebufferDepth != null && samples(framebufferDepth) == requiredSamples
-                ? framebufferDepth
-                : null;
-    }
-
-    private static int samples(GpuTextureView view) {
-        if (view == null || view.texture() == null) return 1;
-        return view.texture() instanceof IMsaaTexture msaa && msaa.combatant$isMsaa()
-                ? msaa.combatant$getSamples()
-                : 1;
+        return framebuffer != null ? framebuffer.getDepthTextureView() : null;
     }
 }

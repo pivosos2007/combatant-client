@@ -4,11 +4,11 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
-// TODO: Style UiColorWheel using shared color state and input mapping; retain existing wheel assets and appearance.
+import { AbstractFieldComponent } from '../../common/abstract.js';
 import { SpectrumFoundation } from './foundation.js';
 import { color } from '../../../paint.js';
 import { hsvHex,colorHandle } from './color-utils.js';
-export class SpectrumColorWheel {
+export class SpectrumColorWheel extends AbstractFieldComponent {
   static render(props={}){
     const key=ui.str(props.key,'s2:color-wheel'),p=SpectrumFoundation.colors(props.colors);
     const size=Math.max(144,ui.num(props.size,224)),disabled=!!props.disabled;
@@ -21,7 +21,7 @@ export class SpectrumColorWheel {
       ...colorHandle(key,x,y,hsvHex(hue,100,100),p)];
     if(disabled)children.push(ui.shape({key:`${key}:disabled`,shape:'circle',
       style:ui.absolute(0,0,size,size),fill:'#88303030',interactive:false}));
-    return ui.button({key,class:ui.abs(0,0,size,size,SpectrumFoundation.cursor(disabled)),
-      stateValues:{disabled},...(disabled?{}:{onClick:props.onChange||'lab:adobe:color:noop'}),children});
+    return ui.button({key,style:ui.absolute(0,0,size,size,{cursor:SpectrumFoundation.cursor(disabled)}),
+      stateValues:{disabled},...(disabled||typeof props.onChange!=='string'||!props.onChange.trim()?{}:{onClick:props.onChange}),children});
   }
 }

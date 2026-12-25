@@ -144,13 +144,58 @@ bool insideUv(vec2 uv) {
 const float MIN_FOREGROUND_DEPTH_TOLERANCE = 1.0e-6;
 const float FOREGROUND_DEPTH_TOLERANCE_SCALE = 0.008;
 
-bool historyKernelMatches(ivec2 base, ivec2 historySize, float expectedDepth, float tolerance) {
+bool historyKernelMatches(ivec2 base, ivec2 historySize, float expectedDepth, float tolerance,
+                          bool background, float backgroundDepth) {
+    vec2 invSize = 1.0 / vec2(historySize);
+    if (background) {
+        // Background is the constant clear depth; any geometry tap must reject Catmull-Rom.
+        for (int y = 1; y <= 3; y += 2) {
+            for (int x = 1; x <= 3; x += 2) {
+                vec2 uv = vec2(base + ivec2(x, y)) * invSize;
+                vec4 depth = textureGather(u_HistoryDepth, uv);
+                if (any(greaterThan(abs(depth - expectedDepth), vec4(tolerance)))) return false;
+            }
+        }
+        return true;
+    }
+
     // Each gather covers a 2x2 block around a texel boundary, including clamped border taps.
-    for (int y = 1; y <= 3; y += 2) {
-        for (int x = 1; x <= 3; x += 2) {
-            vec2 uv = vec2(base + ivec2(x, y)) / vec2(historySize);
-            vec4 depth = textureGather(u_HistoryDepth, uv);
-            if (any(greaterThan(abs(depth - expectedDepth), vec4(tolerance)))) return false;
+    vec4 g00 = textureGather(u_HistoryDepth, vec2(base + ivec2(1, 1)) * invSize);
+    vec4 g10 = textureGather(u_HistoryDepth, vec2(base + ivec2(3, 1)) * invSize);
+    vec4 g01 = textureGather(u_HistoryDepth, vec2(base + ivec2(1, 3)) * invSize);
+    vec4 g11 = textureGather(u_HistoryDepth, vec2(base + ivec2(3, 3)) * invSize);
+    // textureGather order is (i0,j1), (i1,j1), (i1,j0), (i0,j0).
+    float d[16];
+    d[0] = g00.w; d[1] = g00.z; d[4] = g00.x; d[5] = g00.y;
+    d[2] = g10.w; d[3] = g10.z; d[6] = g10.x; d[7] = g10.y;
+    d[8] = g01.w; d[9] = g01.z; d[12] = g01.x; d[13] = g01.y;
+    d[10] = g11.w; d[11] = g11.z; d[14] = g11.x; d[15] = g11.y;
+
+    // A planar surface can have a strong depth gradient across the kernel; fit the
+    // local plane and reject only discontinuities or curvature beyond the depth tolerance.
+    float sum = 0.0;
+    float sumX = 0.0;
+    float sumY = 0.0;
+    for (int y = 0; y < 4; ++y) {
+        for (int x = 0; x < 4; ++x) {
+            float depth = d[y * 4 + x];
+            if (depth <= backgroundDepth + BACKGROUND_DEPTH_TOLERANCE) return false;
+            float dx = float(x) - 1.5;
+            float dy = float(y) - 1.5;
+            sum += depth;
+            sumX += dx * depth;
+            sumY += dy * depth;
+        }
+    }
+    float mean = sum / 16.0;
+    float slopeX = sumX / 20.0;
+    float slopeY = sumY / 20.0;
+    for (int y = 0; y < 4; ++y) {
+        for (int x = 0; x < 4; ++x) {
+            float dx = float(x) - 1.5;
+            float dy = float(y) - 1.5;
+            float predicted = mean + slopeX * dx + slopeY * dy;
+            if (abs(d[y * 4 + x] - predicted) > tolerance) return false;
         }
     }
     return true;
@@ -159,11 +204,12 @@ bool historyKernelMatches(ivec2 base, ivec2 historySize, float expectedDepth, fl
 // Catmull-Rom has negative lobes and bilinear taps spanning a 4x4 texel footprint.
 // Only reconstruct across history texels proven to belong to the same depth surface;
 // otherwise use the single matching history texel so neighbors cannot bleed in.
-vec4 sampleHistoryDepthAware(vec2 coord, ivec2 centerTexel, float expectedDepth, float tolerance) {
+vec4 sampleHistoryDepthAware(vec2 coord, ivec2 centerTexel, float expectedDepth, float tolerance,
+                             bool background, float backgroundDepth) {
     ivec2 historySize = textureSize(u_HistoryColor, 0);
     vec2 position = vec2(historySize) * coord;
     ivec2 base = ivec2(floor(position - 0.5)) - ivec2(1);
-    if (!historyKernelMatches(base, historySize, expectedDepth, tolerance)) {
+    if (!historyKernelMatches(base, historySize, expectedDepth, tolerance, background, backgroundDepth)) {
         return texelFetch(u_HistoryColor, centerTexel, 0);
     }
     return sampleHistoryCatmullRom(coord);
@@ -233,7 +279,7 @@ void main() {
                 }
                 bool validDepthHistory = depthDelta <= depthTolerance;
                 vec4 history = sampleHistoryDepthAware(previousUv, historyTexel,
-                        expectedHistoryDepth, depthTolerance);
+                        expectedHistoryDepth, depthTolerance, background, u_Taa.depthPolicy.z);
                 history.rgb = max(history.rgb, vec3(0.0));
                 storedAge = max(1.0, texelFetch(u_HistoryColor, historyTexel, 0).a + 1.0);
 

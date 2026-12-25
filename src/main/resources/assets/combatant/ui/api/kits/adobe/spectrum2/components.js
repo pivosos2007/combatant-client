@@ -5,7 +5,6 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
-// TODO: Export migrated components through the existing kit entry point and register their styles against common control contracts; remove redundant exports only after consumers migrate.
 import { SpectrumAccordion } from './accordion.js';
 import { SpectrumActionBar } from './action-bar.js';
 import { SpectrumActionButton } from './action-button.js';
@@ -146,3 +145,6 @@ export {
   SpectrumTooltip,
   SpectrumTreeView
 };
+
+import { defineKitFamily } from '../../common/family.js';
+export const SpectrumKit = defineKitFamily('spectrum2', { palette: SpectrumFoundation.dark });

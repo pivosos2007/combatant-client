@@ -4,11 +4,12 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+import { AbstractSurfaceComponent } from '../../common/abstract.js';
 import { ui } from '../../../ui.js';
 import { progress } from '../../../progress.js';
 import { SpectrumFoundation } from './foundation.js';
 
-export class SpectrumProgressCircle {
+export class SpectrumProgressCircle extends AbstractSurfaceComponent {
   static render(props={}) {
     const key=ui.str(props.key,'s2:progress-circle'),p=SpectrumFoundation.colors(props.colors);
     const sizes={S:24,M:40,L:64},sizeKey=ui.str(props.size,'M');

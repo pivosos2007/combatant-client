@@ -5,18 +5,17 @@
  * Licensed under the GNU General Public License v3.0.
  */
 package combatant.client.features.module.modules.visuals;
-import combatant.client.config.SettingId;
-import java.util.List;
+
 
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.config.values.NumberValue;
+import combatant.client.config.SettingId;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.features.module.Modules;
-import combatant.client.mixininterface.IMsaaTexture;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.RenderPhase;
 import combatant.client.render.engine.hdr.HdrScene;
@@ -227,8 +226,6 @@ public final class MotionBlur extends Module implements PostProcessPass, PostPro
 
     private static boolean sampledExtent(GpuTextureView view, int width, int height) {
         return width > 0 && height > 0 && view != null && !view.isClosed() && !view.texture().isClosed()
-                && (!(view.texture() instanceof IMsaaTexture msaa) || !msaa.combatant$isMsaa()
-                        || msaa.combatant$getSamples() == 1)
                 && view.getWidth(0) == width && view.getHeight(0) == height;
     }
 

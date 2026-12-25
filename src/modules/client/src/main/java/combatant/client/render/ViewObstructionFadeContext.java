@@ -45,7 +45,7 @@ public enum ViewObstructionFadeContext {
      * Custom rig geometry bypasses SubmitNodeCollection.submitModel(), so it must opt into the
      * marker explicitly at submit time.
      */
-    public static int applyToArgb(int argb, boolean msaaActive) {
+    public static int applyToArgb(int argb) {
         // Rig geometry bypasses SubmitNodeCollection.submitModel(), so it applies the
         // view fade here. Keep that fade out of the separate depth-only silhouette.
         if (combatant.client.render.engine.depth.SeeInvisiblesVisualDepth.isCapturing()) {
@@ -54,8 +54,7 @@ public enum ViewObstructionFadeContext {
         State state = current();
         if (!state.active || state.alpha >= 0.99f) return argb;
         int baseColor = argb == -1 ? 0xFFFFFFFF : ((argb & 0x00FFFFFF) | 0xFF000000);
-        int marker = msaaActive ? 0x00010100 : 0x00010001;
-        int rgb = (baseColor & 0x00FEFEFE) | marker;
+        int rgb = (baseColor & 0x00FEFEFE) | 0x00010001;
         int alphaByte = Math.round(255.0f * Math.max(0.0f, Math.min(1.0f, state.alpha)));
         return rgb | ((alphaByte & 0xFF) << 24);
     }

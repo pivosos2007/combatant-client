@@ -5,10 +5,14 @@
  * Licensed under the GNU General Public License v3.0.
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { color, paint } from '../../src/main/resources/assets/combatant/ui/api/paint.js';
 import { clampColor, hsvToRgb, rgbHex, hsvHex, opacityHex, argbToHsv } from '../../src/main/resources/assets/combatant/ui/api/kits/adobe/spectrum2/color-utils.js';
-import { SpectrumColorSlider } from '../../src/main/resources/assets/combatant/ui/api/kits/adobe/spectrum2/color-slider.js';
-import { SpectrumColorWheel } from '../../src/main/resources/assets/combatant/ui/api/kits/adobe/spectrum2/color-wheel.js';
+const api = new URL('../../src/main/resources/assets/combatant/ui/api/', import.meta.url);
+globalThis.__combatant_ui_contract = JSON.parse(readFileSync(new URL('ui.contract.json', api), 'utf8'));
+globalThis.__combatant_ui_validation = process.argv.includes('--strict');
+const { SpectrumColorSlider } = await import(new URL('kits/adobe/spectrum2/color-slider.js', api));
+const { SpectrumColorWheel } = await import(new URL('kits/adobe/spectrum2/color-wheel.js', api));
 
 let checks = 0;
 const eq = (actual, expected) => { assert.deepEqual(actual, expected); checks++; };

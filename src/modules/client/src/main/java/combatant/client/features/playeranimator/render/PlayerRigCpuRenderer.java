@@ -14,7 +14,6 @@ import combatant.client.features.playeranimator.PlayerRigInstance;
 import combatant.client.render.ViewObstructionFadeContext;
 import combatant.client.render.effects.collapse.ModelCollapseCapture;
 import net.minecraft.resources.Identifier;
-import combatant.client.render.engine.msaa.MsaaWorldTarget;
 import combatant.client.render.engine.rig.deform.RigDeformDefinition;
 import combatant.client.render.engine.rig.deform.RigDeformFlags;
 import combatant.client.render.engine.rig.deform.RigDeformState;
@@ -79,7 +78,7 @@ public final class PlayerRigCpuRenderer {
         Predicate<String> visible = name -> playerPartVisible(state, name)
                 && (!hideHat || !"hat".equals(name))
                 && (onlyParts == null || onlyParts.isEmpty() || onlyParts.contains(name));
-        int effectiveTint = ViewObstructionFadeContext.applyToArgb(tint, MsaaWorldTarget.isActive());
+        int effectiveTint = ViewObstructionFadeContext.applyToArgb(tint);
         submitWithOutline(collector, mesh, rig, matrices, renderType, light, overlay, effectiveTint,
                 sprite, outlineColor, visible, headScale, headOffset);
         return true;
@@ -103,7 +102,7 @@ public final class PlayerRigCpuRenderer {
                 drawable(model.leftArm), drawable(model.rightArm),
                 drawable(model.leftLeg), drawable(model.rightLeg)
         );
-        int effectiveTint = ViewObstructionFadeContext.applyToArgb(tint, MsaaWorldTarget.isActive());
+        int effectiveTint = ViewObstructionFadeContext.applyToArgb(tint);
         submitWithOutline(collector, mesh, rig, matrices, renderType, light, overlay, effectiveTint,
                 sprite, outlineColor, visibility::test);
         return true;
@@ -240,7 +239,7 @@ public final class PlayerRigCpuRenderer {
                                          int light, int overlay, int tint, int outlineColor,
                                          Object resourceOwner, ReplacementSkinCache skinCache,
                                          Predicate<String> visiblePart) {
-        int effectiveTint = ViewObstructionFadeContext.applyToArgb(tint, MsaaWorldTarget.isActive());
+        int effectiveTint = ViewObstructionFadeContext.applyToArgb(tint);
         // Retain resource ownership throughout the deferred collector lifetime.
         Predicate<String> residentParts = name -> {
             java.lang.ref.Reference.reachabilityFence(resourceOwner);

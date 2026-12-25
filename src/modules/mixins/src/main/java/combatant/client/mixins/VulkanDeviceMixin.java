@@ -7,9 +7,6 @@
 
 package combatant.client.mixins;
 
-import com.mojang.renderpearl.api.GpuFormat;
-import com.mojang.renderpearl.api.textures.GpuTexture;
-import com.mojang.renderpearl.backend.vulkan.VulkanConst;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import com.mojang.renderpearl.backend.vulkan.VulkanFeatureSets;
 import com.mojang.renderpearl.backend.vulkan.VulkanInstance;
@@ -18,8 +15,6 @@ import com.mojang.renderpearl.backend.vulkan.checkpoints.CheckpointExtension;
 import com.mojang.renderpearl.backend.vulkan.init.FeatureSet;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkDevice;
-import org.lwjgl.vulkan.VkImageFormatProperties;
-import org.lwjgl.vulkan.VkPhysicalDeviceDepthStencilResolvePropertiesKHR;
 import org.lwjgl.vulkan.VkPhysicalDeviceLimits;
 import org.lwjgl.vulkan.VkPhysicalDeviceProperties;
 import org.lwjgl.vulkan.VkPhysicalDeviceProperties2;
@@ -116,7 +111,7 @@ public abstract class VulkanDeviceMixin implements IVulkanBackendInfo {
     // sampler restrictions at creation, including portability subset's samplerMipLodBias and
     // the optional sampler features and cubic extensions enabled by VulkanFeatureSetsMixin.
     @Inject(method = "<init>", at = @At("RETURN"))
-    private void combatant$captureMsaaCapabilities(VulkanInstance instance,
+    private void combatant$captureDeviceState(VulkanInstance instance,
                                                    VulkanPhysicalDevice physicalDevice,
                                                    FeatureSet enabledFeatures,
                                                    VkDevice device,
@@ -142,8 +137,8 @@ public abstract class VulkanDeviceMixin implements IVulkanBackendInfo {
         VulkanRenderStateBridge.configureAdvancedShaderCapabilities(false, false, false, false);
         if (physicalDevice == null) return;
 
-        // RenderPearl has no custom-border quota. Capture the limit only for the enabled feature,
-        // separately from MSAA probing; never retain native-backed properties beyond this stack frame.
+        // RenderPearl exposes no custom-border quota. Capture the limit only for the enabled
+        // feature; never retain native-backed properties beyond this stack frame.
         boolean customBorder = enabledFeatures != null && enabledFeatures.extensions().contains("VK_EXT_custom_border_color")
                 && enabledFeatures.features().stream().anyMatch(feature ->
                         feature.struct().pNextStructClass() == VkPhysicalDeviceCustomBorderColorFeaturesEXT.class
@@ -175,49 +170,18 @@ public abstract class VulkanDeviceMixin implements IVulkanBackendInfo {
                     feature.struct().equals(VulkanFeatureSets.PORTABILITY_SUBSET_FEATURES_STRUCT)
                             && feature.name().equals("samplerMipLodBias"));
             combatant$maxSamplerLodBias = !portability || biasEnabled ? limits.maxSamplerLodBias() : 0f;
-            int framebufferSamples = limits.framebufferColorSampleCounts()
-                    & limits.framebufferDepthSampleCounts();
-
             VulkanRenderStateBridge.configureAdvancedShaderCapabilities(
                     physicalDevice.computeQueueFamilyAndIndex() != null,
                     combatant$featureEnabled(enabledFeatures, "tessellationShader"),
                     combatant$featureEnabled(enabledFeatures, "geometryShader"),
                     combatant$maxStorageBufferRange > 0L
             );
-            int textureUsage = GpuTexture.USAGE_COPY_DST
-                    | GpuTexture.USAGE_COPY_SRC
-                    | GpuTexture.USAGE_TEXTURE_BINDING
-                    | GpuTexture.USAGE_RENDER_ATTACHMENT;
-            framebufferSamples &= combatant$imageSampleCounts(
-                    stack,
-                    physicalDevice,
-                    GpuFormat.RGBA8_UNORM,
-                    VulkanConst.textureUsageToVk(textureUsage, GpuFormat.RGBA8_UNORM)
-            );
-            framebufferSamples &= combatant$imageSampleCounts(
-                    stack,
-                    physicalDevice,
-                    GpuFormat.D32_FLOAT,
-                    VulkanConst.textureUsageToVk(textureUsage, GpuFormat.D32_FLOAT)
-            );
-
-            VkPhysicalDeviceDepthStencilResolvePropertiesKHR resolve =
-                    VkPhysicalDeviceDepthStencilResolvePropertiesKHR.calloc(stack).sType$Default();
-            VkPhysicalDeviceProperties2 properties2 = VkPhysicalDeviceProperties2.calloc(stack)
-                    .sType$Default()
-                    .pNext(resolve);
-            vkGetPhysicalDeviceProperties2(physicalDevice.vkPhysicalDevice(), properties2);
-            VulkanRenderStateBridge.configureMsaaCapabilities(
-                    framebufferSamples,
-                    resolve.supportedDepthResolveModes(),
-                    resolve.independentResolveNone()
-            );
         } catch (Throwable t) {
-            VulkanRenderStateBridge.configureMsaaCapabilities(1, 0, false);
+            VulkanRenderStateBridge.configureAdvancedShaderCapabilities(false, false, false, false);
             DebugLog.warnOnChange(
-                    "msaa.vulkan.capabilities.failed",
+                    "vulkan.shader.capabilities.failed",
                     t.getClass().getSimpleName() + "|" + t.getMessage(),
-                    "[MSAA/Vulkan] capability query failed; MSAA remains disabled: %s: %s",
+                    "[Vulkan/RHI] shader capability query failed: %s: %s",
                     t.getClass().getSimpleName(),
                     t.getMessage()
             );
@@ -229,24 +193,6 @@ public abstract class VulkanDeviceMixin implements IVulkanBackendInfo {
         // Physical-device support does not enable an optional feature on the logical device.
         return enabledFeatures != null && enabledFeatures.features().stream().anyMatch(feature ->
                 feature.struct().equals(VulkanFeatureSets.VK10_FEATURES_STRUCT) && feature.name().equals(name));
-    }
-
-    @Unique
-    private static int combatant$imageSampleCounts(MemoryStack stack,
-                                                   VulkanPhysicalDevice physicalDevice,
-                                                   GpuFormat format,
-                                                   int usage) {
-        VkImageFormatProperties properties = VkImageFormatProperties.calloc(stack);
-        int result = vkGetPhysicalDeviceImageFormatProperties(
-                physicalDevice.vkPhysicalDevice(),
-                VulkanConst.toVk(format),
-                VK_IMAGE_TYPE_2D,
-                VK_IMAGE_TILING_OPTIMAL,
-                usage,
-                0,
-                properties
-        );
-        return result == VK_SUCCESS ? properties.sampleCounts() : VK_SAMPLE_COUNT_1_BIT;
     }
 
 }

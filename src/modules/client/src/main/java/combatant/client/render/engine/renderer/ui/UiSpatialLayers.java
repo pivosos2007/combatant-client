@@ -68,11 +68,11 @@ final class UiSpatialLayers {
     static TransientTargetDescriptor emissionDescriptor(int width, int height, int slot) {
         if (slot < 0 || slot > 1) throw new IllegalArgumentException("Invalid emission scratch slot");
         return new TransientTargetDescriptor("ui-light-emission-" + slot, width, height, false,
-                GpuFormat.RGBA16_FLOAT, 1, TransientTargetDescriptor.Lifetime.FRAME, "UiSpatialLayers");
+                GpuFormat.RGBA16_FLOAT, TransientTargetDescriptor.Lifetime.FRAME, "UiSpatialLayers");
     }
 
     static void requireEmissionLayout(GpuTextureView source, GpuTextureView emission) {
-        if (!UiNativeClip.singleSample(emission) || emission.baseMipLevel() != 0
+        if (!UiSceneResources.isLive(emission) || emission.baseMipLevel() != 0
                 || emission.texture().getFormat() != GpuFormat.RGBA16_FLOAT
                 || emission.getWidth(0) != source.getWidth(0) || emission.getHeight(0) != source.getHeight(0)
                 || !RhiColorReplay.canSample(source, emission))

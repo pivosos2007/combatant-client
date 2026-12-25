@@ -12,16 +12,15 @@ import com.mojang.renderpearl.api.GpuFormat;
 /**
  * Describes logical identity, requested lifetime and physical compatibility of a render target.
  *
- * <p>The current single-sample and MSAA frame pools accept only FRAME lifetime.
- * Physical reuse in those pools requires frame-fence completion, not just a
- * matching compatibility key. The descriptor does not establish backend support.
+ * <p>The frame pool accepts only FRAME lifetime. Physical reuse requires frame-fence
+ * completion, not just a matching compatibility key. The descriptor does not establish
+ * backend support.
  *
  * @param logicalName logical target name; null or blank becomes {@code combatant-transient}
  * @param width width in pixels, clamped to at least one
  * @param height height in pixels, clamped to at least one
  * @param depth whether a depth attachment is required
  * @param colorFormat requested color format; null selects RGBA8_UNORM
- * @param samples requested sample count, clamped to at least one
  * @param lifetime requested logical lifetime; null selects PASS
  * @param owner owner label; null or blank becomes {@code unknown}
  */
@@ -31,7 +30,6 @@ public record TransientTargetDescriptor(
         int height,
         boolean depth,
         GpuFormat colorFormat,
-        int samples,
         Lifetime lifetime,
         String owner
 ) {
@@ -40,15 +38,15 @@ public record TransientTargetDescriptor(
      */
     public enum Lifetime {
         /**
-         * Pass-scoped request; not accepted by the current frame pools.
+         * Pass-scoped request; not accepted by the current frame pool.
          */
         PASS,
         /**
-         * Submission-scoped request; not accepted by the current frame pools.
+         * Submission-scoped request; not accepted by the current frame pool.
          */
         SUBMISSION,
         /**
-         * Frame-scoped request, admitted by the current frame pools subject to compatibility.
+         * Frame-scoped request, admitted by the current frame pool subject to compatibility.
          */
         FRAME
     }
@@ -58,13 +56,12 @@ public record TransientTargetDescriptor(
         width = Math.max(1, width);
         height = Math.max(1, height);
         colorFormat = colorFormat != null ? colorFormat : GpuFormat.RGBA8_UNORM;
-        samples = Math.max(1, samples);
         lifetime = lifetime != null ? lifetime : Lifetime.PASS;
         owner = owner == null || owner.isBlank() ? "unknown" : owner;
     }
 
     /**
-     * Creates a frame-scoped, single-sample RGBA8_UNORM descriptor.
+     * Creates a frame-scoped RGBA8_UNORM descriptor.
      *
      * @param logicalName logical target name
      * @param width width in pixels
@@ -79,7 +76,7 @@ public record TransientTargetDescriptor(
                                                     boolean depth,
                                                     String owner) {
         return new TransientTargetDescriptor(
-                logicalName, width, height, depth, GpuFormat.RGBA8_UNORM, 1, Lifetime.FRAME, owner
+                logicalName, width, height, depth, GpuFormat.RGBA8_UNORM, Lifetime.FRAME, owner
         );
     }
 
@@ -96,9 +93,9 @@ public record TransientTargetDescriptor(
     /**
      * Returns the physical reuse key, independent of name, owner and lifetime.
      *
-     * @return the delimited format, depth, sample count and pixel extent
+     * @return the delimited format, depth and pixel extent
      */
     public String compatibilityKey() {
-        return colorFormat + "|" + depth + "|" + samples + "|" + width + "x" + height;
+        return colorFormat + "|" + depth + "|" + width + "x" + height;
     }
 }

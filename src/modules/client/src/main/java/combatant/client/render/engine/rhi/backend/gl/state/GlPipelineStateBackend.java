@@ -10,23 +10,16 @@ package combatant.client.render.engine.rhi.backend.gl.state;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import combatant.client.mixininterface.IRenderPipeline;
 import combatant.client.render.engine.rhi.backend.gl.GlNativeStateTracker;
-import combatant.client.render.engine.rhi.msaa.MsaaControl;
 import combatant.client.render.engine.rhi.state.PipelineStateBackend;
 
 
 /**
  * GL implementation for out-of-band RenderPipeline state.
  *
- * <p>GL_LINE_SMOOTH and MSAA state are applied through RHI. The command
+ * <p>GL_LINE_SMOOTH and sample alpha-to-coverage state are applied through RHI. The command
  * encoder mixin owns only the hook points, not the GL policy.</p>
  */
 public final class GlPipelineStateBackend implements PipelineStateBackend {
-    private final MsaaControl msaa;
-
-    public GlPipelineStateBackend(MsaaControl msaa) {
-        this.msaa = msaa;
-    }
-
     private static void applyLineSmooth(RenderPipeline pipeline) {
         boolean enabled = pipeline instanceof IRenderPipeline combatantPipeline && combatantPipeline.combatant$getLineSmooth();
         if (enabled) {
@@ -48,8 +41,9 @@ public final class GlPipelineStateBackend implements PipelineStateBackend {
     @Override
     public void applyPipelineState(RenderPipeline pipeline) {
         applyLineSmooth(pipeline);
-        msaa.applyPipelineState(pipeline);
-
+        // Foreign/vanilla pipelines may leave SAMPLE_ALPHA_TO_COVERAGE enabled; keep it off
+        // until a pass-local alpha-to-coverage contract exists.
+        GlNativeStateTracker.sampleAlphaToCoverage(false);
     }
 
     @Override
@@ -60,6 +54,6 @@ public final class GlPipelineStateBackend implements PipelineStateBackend {
     @Override
     public void resetRenderPassState() {
         resetLineSmooth();
-        msaa.resetPipelineState();
+        GlNativeStateTracker.sampleAlphaToCoverage(false);
     }
 }

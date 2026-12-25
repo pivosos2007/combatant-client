@@ -32,7 +32,6 @@ import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.Fonts;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.util.text.SingleLineTextInput;
-import combatant.client.util.text.TextSelection;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayDeque;
@@ -338,8 +337,10 @@ public final class UiComponentLabSection implements ClickGuiSection {
             Map<String, Object> entry = new LinkedHashMap<>();
             entry.put("id", toast.id);
             entry.put("variant", toast.variant);
-            entry.put("progress", toast.progress);
-            entry.put("stackOffset", toast.stackOffset);
+            // Presence/identity drive the cached script tree; live enter/exit geometry is
+            // applied to the retained nodes as cheap bounds/opacity patches per paint.
+            entry.put("progress", 1f);
+            entry.put("stackOffset", 0f);
             entry.put("exiting", toast.exiting);
             result.add(entry);
         }
@@ -395,7 +396,7 @@ public final class UiComponentLabSection implements ClickGuiSection {
     private String tab = "overview", chip = "all", segment = "week", list = "profile";
     private String focus = "";
     private String overlay = "";
-    private String selectValue = "system", rail = "home", searchSelection = "";
+    private String selectValue = "system", rail = "home";
     private int overlayIndex;
     private int submenuIndex = -1;
     private String submenu = "";
@@ -512,13 +513,128 @@ public final class UiComponentLabSection implements ClickGuiSection {
     // The catalog filter is scoped to the active kit; preserve both queries on kit changes.
     private final SingleLineTextInput googleCatalogInput = new SingleLineTextInput(100);
     private final SingleLineTextInput adobeCatalogInput = new SingleLineTextInput(100);
-    // The editor is authoritative. This selection is its paint-only TextSelection snapshot.
-    private final TextSelection catalogPaintSelection = new TextSelection();
     private SingleLineTextInput catalogEditor() {
         return "adobe".equals(kit) ? adobeCatalogInput : googleCatalogInput;
     }
     // Reuse the same editor, selection, clipboard and IME pipeline as the rest of ClickGUI.
-    private final SingleLineTextInput textInput = new SingleLineTextInput(120);
+    private final SingleLineTextInput m3FilledInput = new SingleLineTextInput(120);
+    private final SingleLineTextInput m3OutlinedInput = new SingleLineTextInput(120);
+    private final SingleLineTextInput adobeTextInput = new SingleLineTextInput(120);
+    private final SingleLineTextInput cultInput = new SingleLineTextInput(120);
+    private final SingleLineTextInput cultFilterInput = new SingleLineTextInput(120);
+    private final SingleLineTextInput cultInvalidInput = new SingleLineTextInput(120);
+    private final SingleLineTextInput cultNotesInput = new SingleLineTextInput(120);
+    private final SingleLineTextInput cultEmailInput = new SingleLineTextInput(120);
+    private final SingleLineTextInput cultSearchInput = new SingleLineTextInput(120);
+    {
+        cultInput.setText("Ada Lovelace");
+        cultInput.moveToEnd();
+        cultInvalidInput.setText("not-an-email");
+        cultInvalidInput.moveToEnd();
+        cultNotesInput.setText("A few lines about the release, notes and rollout details.");
+        cultNotesInput.moveToEnd();
+        cultEmailInput.setText("ada@");
+        cultEmailInput.moveToEnd();
+    }
+    private String cultLastAction = "";
+    private boolean cultSwitchOn = true;
+    private String cultSegment = "week";
+    private String cultToggle = "list";
+    private int cultBadgeCount = 3;
+    private String cultTab = "overview";
+    private float cultSwitchFrom = 1f;
+    private float cultSwitchTo = 1f;
+    private long cultSwitchAnimStart;
+    private String cultSegmentFrom = "week";
+    private String cultSegmentTo = "week";
+    private long cultSegmentAnimStart;
+    private String cultToggleFrom = "list";
+    private String cultToggleTo = "list";
+    private long cultToggleAnimStart;
+    private String cultTabFrom = "overview";
+    private String cultTabTo = "overview";
+    private long cultTabAnimStart;
+    private long cultProgressStart;
+    private boolean cultNoticeVisible = true;
+    private long cultNoticeAnimStart;
+    private long cultNoticeExitAt;
+    private int cultNoticeSample;
+    private String cultNoticeSlideFrom = "bottom";
+    private boolean cultSearchLoading;
+    private boolean cultSearchTranslucent;
+    private long cultSearchLoadingUntil;
+    private boolean cultDropDragging;
+    private boolean cultDropSuccess;
+    private long cultDropSuccessUntil;
+    private final UiLabNotificationStack notifications = new UiLabNotificationStack();
+
+    private static final class LabField {
+        final String id;
+        final java.util.function.Supplier<SingleLineTextInput> editor;
+        final String nodeKey;
+        final float left, right, size;
+        final boolean catalogFont;
+        final List<String> hitKeys;
+        final java.util.function.DoubleSupplier dynamicRight;
+        LabField(String id, java.util.function.Supplier<SingleLineTextInput> editor, String nodeKey,
+                 float left, float right, float size, boolean catalogFont, List<String> hitKeys,
+                 java.util.function.DoubleSupplier dynamicRight) {
+            this.id = id;
+            this.editor = editor;
+            this.nodeKey = nodeKey;
+            this.left = left;
+            this.right = right;
+            this.size = size;
+            this.catalogFont = catalogFont;
+            this.hitKeys = hitKeys;
+            this.dynamicRight = dynamicRight;
+        }
+        SingleLineTextInput input() { return editor.get(); }
+        float rightInset() { return dynamicRight == null ? right : (float) dynamicRight.getAsDouble(); }
+    }
+
+    private final Map<String, LabField> labFields = new LinkedHashMap<>();
+    {
+        addField(new LabField("catalog-search", this::catalogEditor, "catalog:search", 32f, 36f, 15f,
+                true, List.of("catalog:search"), null));
+        addField(new LabField("filled", () -> m3FilledInput, "lab:field:filled", 16f, 16f, 18f,
+                false, List.of("lab:field:filled"), null));
+        addField(new LabField("outlined", () -> m3OutlinedInput, "lab:field:outlined", 16f, 16f, 18f,
+                false, List.of("lab:field:outlined"), null));
+        addField(new LabField("search", () -> searchInput, "lab:search:field", 56f, 16f, 16f,
+                false, List.of("lab:search:field"), null));
+        addField(new LabField("adobe-field", () -> adobeTextInput, "s2:field", 13f, 13f, 17f,
+                false, List.of("s2:field"), null));
+        addField(new LabField("adobe-search", () -> adobeSearchInput, "s2:search", 43f, 45f, 17f,
+                false, List.of("s2:search"), null));
+        addField(new LabField("adobe-number", () -> adobeNumberInput, "s2:number:quantity", 14f, 16f, 17f,
+                false, List.of("s2:number:quantity"), null));
+        addField(new LabField("adobe-combo", () -> adobeComboInput, "s2:combo:input", 14f, 47f, 17f,
+                false, List.of(), null));
+        addField(new LabField("adobe-color", () -> adobeColorInput, "s2:color:field", 42f, 16f, 17f,
+                false, List.of("s2:color:field"), null));
+        addField(new LabField("cult-name", () -> cultInput, "cultg:input:value", 38f, 14f, 16f,
+                false, List.of("cultg:input:value"), null));
+        addField(new LabField("cult-filter", () -> cultFilterInput, "cultg:input:empty", 38f, 14f, 16f,
+                false, List.of("cultg:input:empty"), null));
+        addField(new LabField("cult-invalid", () -> cultInvalidInput, "cultg:input:invalid", 38f, 14f, 16f,
+                false, List.of("cultg:input:invalid"), null));
+        addField(new LabField("cult-notes", () -> cultNotesInput, "cultg:textarea:value", 14f, 14f, 16f,
+                false, List.of("cultg:textarea:value"), null));
+        addField(new LabField("cult-email", () -> cultEmailInput, "cultg:field:input", 38f, 14f, 16f,
+                false, List.of("cultg:field:input"), null));
+        addField(new LabField("cult-search", () -> cultSearchInput, "cultg:search:field", 62f, 18f, 16f,
+                false, List.of("cultg:search:field:hit"),
+                () -> cultSearchLoading || !cultSearchInput.text().isEmpty() ? 54d : 18d));
+    }
+
+    private void addField(LabField field) { labFields.put(field.id, field); }
+
+    private LabField labField(String id) { return labFields.get(id); }
+
+    private String kitFont() {
+        return "adobe".equals(kit) ? "SourceSans3" : "cult".equals(kit) ? "Inter" : "Montserrat";
+    }
     private static String comboLabel(String id) {
         for (int i = 0; i < ADOBE_COMBO_IDS.length; i++)
             if (ADOBE_COMBO_IDS[i].equals(id)) return ADOBE_COMBO_LABELS[i];
@@ -626,12 +742,8 @@ public final class UiComponentLabSection implements ClickGuiSection {
             adobeColorInput.setText(adobeColorHex());
             adobeColorLastParsed = adobeColorInput.text();
         }
-        m.put("adobeColorInput", adobeColorInput.text());
         m.put("adobePopoverPlacement", adobePopoverPlacement);
         m.put("adobeStandardDialogSize", adobeStandardDialogSize);
-        m.put("adobeColorFieldFocused", "adobe-color".equals(focus));
-        m.put("adobeColorCaretOffset", "adobe-color".equals(focus)
-                ? adobeEditorCaretOffset(adobeColorInput) : 0f);
         m.put("adobeActionGroupMulti", List.copyOf(adobeActionGroupMulti));
         m.put("adobeCheckboxGroup", List.copyOf(adobeCheckboxGroup));
         m.put("adobeSegmentedView", adobeSegmentedView);
@@ -650,11 +762,7 @@ public final class UiComponentLabSection implements ClickGuiSection {
         m.put("adobeTableDensity", adobeTableDensity);
         m.put("adobeTableQuiet", adobeTableQuiet);
         m.put("adobeNumberValue", editedNumberValue());
-        m.put("adobeNumberText", adobeNumberInput.text());
-        m.put("adobeNumberCaretOffset", "adobe-number".equals(focus) ? adobeEditorCaretOffset(adobeNumberInput) : 0f);
         m.put("adobeComboSelectedLabel", comboLabel(adobeComboSelected));
-        m.put("adobeComboQuery", adobeComboInput.text());
-        m.put("adobeComboCaretOffset", "adobe-combo".equals(focus) ? adobeEditorCaretOffset(adobeComboInput) : 0f);
         m.put("adobeComboMatches", "adobe".equals(kit) && "combo-box".equals(page)
                 && "adobe-combo".equals(overlay) ? adobeComboMatches() : List.of());
         m.put("adobeCalendarYear", adobeCalendarMonth.getYear());
@@ -683,14 +791,14 @@ public final class UiComponentLabSection implements ClickGuiSection {
 
         m.put("adobeToasts", adobeToastModels());
         m.put("adobeToastPlacement", adobeToastPlacement);
-        m.put("adobeTooltipProgress", adobeTooltipProgress);
+        m.put("adobeTooltipProgress", adobeTooltipProgress > .001f ? 1f : 0f);
         m.put("adobeTooltipVariant", adobeTooltipVariant);
         m.put("adobeTooltipX", adobeTooltipX);
         m.put("adobeTooltipY", adobeTooltipY);
         m.put("adobeTooltipW", adobeTooltipW);
         m.put("adobeTooltipH", adobeTooltipH);
         m.put("adobeDialogVariant", adobeDialogVariant);
-        m.put("adobeModalProgress", adobeModalProgress);
+        m.put("adobeModalProgress", "adobe-dialog".equals(overlay) ? 1f : 0f);
         m.put("adobePicker", adobePicker);
         m.put("adobeLastAction", adobeLastAction);
         m.put("adobeCardSelected", adobeCardSelected);
@@ -701,9 +809,7 @@ public final class UiComponentLabSection implements ClickGuiSection {
         m.put("adobeStateSwitchOff", adobeStateSwitchOff);
         m.put("adobeStateSwitchOn", adobeStateSwitchOn);
         m.put("adobeSlider", adobeSlider);
-        m.put("adobeSearch", adobeSearchInput.text());
-        m.put("adobeSearchCaretOffset", "adobe-search".equals(focus) ? adobeSearchCaretOffset() : 0f);
-        putCatalogTextModel(m);
+        m.put("fields", labFieldSnapshots());
         m.put("page", page);
         m.put("tab", tab);
         m.put("chip", chip);
@@ -711,11 +817,21 @@ public final class UiComponentLabSection implements ClickGuiSection {
         m.put("list", list);
         m.put("radio", radio);
         m.put("focus", focus);
-        m.put("value", textInput.text());
-        m.put("caret", textInput.cursor());
-        m.put("caretOffset", "filled".equals(focus) || "outlined".equals(focus)
-                || "adobe-field".equals(focus) ? caretOffset() : 0f);
         m.put("slider", slider);
+        m.put("cultSwitchOn", cultSwitchOn);
+        m.put("cultSegment", cultSegment);
+        m.put("cultToggle", cultToggle);
+        m.put("cultBadgeCount", cultBadgeCount);
+        m.put("cultTab", cultTab);
+        m.put("cultNoticeVisible", cultNoticeVisible);
+        m.put("cultNoticeSample", cultNoticeSample);
+        m.put("cultNoticeSlideFrom", cultNoticeSlideFrom);
+        m.put("cultSearchLoading", cultSearchLoading);
+        m.put("cultSearchTranslucent", cultSearchTranslucent);
+        m.put("cultDropDragging", cultDropDragging);
+        m.put("cultDropSuccess", cultDropSuccess);
+        m.put("notifications", notifications.models());
+        m.put("notificationsExpanded", notifications.expanded());
         m.put("enabled", enabled);
         m.put("checked", checked);
         m.put("clicks", clicks);
@@ -724,8 +840,6 @@ public final class UiComponentLabSection implements ClickGuiSection {
         m.put("overlayIndex", overlayIndex);
         m.put("selectValue", selectValue);
         m.put("rail", rail);
-        m.put("search", searchInput.text());
-        m.put("searchSelection", searchSelection);
         m.put("anchorX", anchorX);
         m.put("anchorY", anchorY);
         m.put("anchorWidth", anchorWidth);
@@ -744,77 +858,58 @@ public final class UiComponentLabSection implements ClickGuiSection {
         return m;
     }
 
-    private float caretOffset() {
-        TextRenderer font = Fonts.renderer("adobe".equals(kit) ? "SourceSans3" : "Roboto");
-        String content = textInput.text();
-        return LayoutRender2D.textWidth(font,
-                content.substring(0, Math.max(0, Math.min(content.length(), textInput.cursor()))),
-                "adobe".equals(kit) ? 17f : 18f);
+    private Map<String, Map<String, Object>> labFieldSnapshots() {
+        Map<String, Map<String, Object>> fields = new LinkedHashMap<>();
+        for (LabField field : labFields.values()) fields.put(field.id, labFieldSnapshot(field));
+        return fields;
     }
 
-    private float adobeEditorCaretOffset(SingleLineTextInput editor) {
-        TextRenderer font = Fonts.renderer("SourceSans3");
+    private Map<String, Object> labFieldSnapshot(LabField field) {
+        SingleLineTextInput editor = field.input();
+        boolean focused = field.id.equals(focus);
         String value = editor.text();
-        return LayoutRender2D.textWidth(font,
-                value.substring(0, Math.max(0, Math.min(value.length(), editor.cursor()))), 17f);
-    }
-
-    private float adobeSearchCaretOffset() {
-        return adobeEditorCaretOffset(adobeSearchInput);
-    }
-
-    private void putCatalogTextModel(Map<String, Object> model) {
-        SingleLineTextInput editor = catalogEditor();
-        String value = editor.text();
-        boolean focused = "catalog-search".equals(focus);
-        if (!focused) {
-            model.put("catalogQuery", value);
-            model.put("catalogDisplay", value);
-            model.put("catalogFocused", false);
-            model.put("catalogScroll", 0f);
-            model.put("catalogTextWidth", 0f);
-            model.put("catalogCaretOffset", 0f);
-            model.put("catalogSelectionStart", 0f);
-            model.put("catalogSelectionEnd", 0f);
-            model.put("catalogHasSelection", false);
-            model.put("catalogCompositionStart", 0f);
-            model.put("catalogCompositionWidth", 0f);
-            return;
-        }
-        TextRenderer font = BuiltinFontCatalog.ONEST_REGULAR.renderer();
-        if (focused && runtime != null) {
-            UiNode node = find(runtime.root(), "catalog:search");
-            if (node != null) {
-                UiBounds bounds = node.bounds();
-                editor.layout(bounds.x() + 32f, Math.max(1f, bounds.width() - 68f), font, 15f);
+        int cursor = Math.max(0, Math.min(value.length(), editor.cursor()));
+        String composition = focused ? editor.compositionText() : "";
+        String display = composition.isEmpty() ? value
+                : value.substring(0, cursor) + composition + value.substring(cursor);
+        TextRenderer font = field.catalogFont ? BuiltinFontCatalog.ONEST_REGULAR.renderer() : Fonts.renderer(kitFont());
+        float size = field.size;
+        float textWidth = field.catalogFont ? LayoutRender2D.textWidth(font, display, size) : 0f;
+        float caretOffset = 0f, selectionStart = 0f, selectionEnd = 0f, scroll = 0f;
+        float compositionStart = 0f, compositionWidth = 0f;
+        boolean hasSelection = false;
+        if (focused) {
+            scroll = editor.viewportOffset();
+            int compCaret = composition.isEmpty() ? 0
+                    : Math.max(0, Math.min(composition.length(), editor.compositionCaret()));
+            String beforeCaret = composition.isEmpty() ? value.substring(0, cursor)
+                    : value.substring(0, cursor) + composition.substring(0, compCaret);
+            caretOffset = LayoutRender2D.textWidth(font, beforeCaret, size);
+            if (editor.hasSelection()) {
+                hasSelection = true;
+                int start = Math.max(0, Math.min(value.length(), editor.selectionStart()));
+                int end = Math.max(0, Math.min(value.length(), editor.selectionEnd()));
+                selectionStart = LayoutRender2D.textWidth(font, value.substring(0, start), size);
+                selectionEnd = LayoutRender2D.textWidth(font, value.substring(0, end), size);
+            }
+            if (!composition.isEmpty()) {
+                compositionStart = LayoutRender2D.textWidth(font, value.substring(0, cursor), size);
+                compositionWidth = LayoutRender2D.textWidth(font, composition, size);
             }
         }
-        float scroll = focused ? editor.viewportOffset() : 0f;
-        float caret = LayoutRender2D.textWidth(font, value.substring(0, editor.cursor()), 15f);
-        String composition = focused ? editor.compositionText() : "";
-        float compositionWidth = LayoutRender2D.textWidth(font, composition, 15f);
-        float compositionCaret = LayoutRender2D.textWidth(font, composition.substring(0,
-                Math.max(0, Math.min(editor.compositionCaret(), composition.length()))), 15f);
-        String painted = composition.isEmpty() ? value
-                : value.substring(0, editor.cursor()) + composition + value.substring(editor.cursor());
-        catalogPaintSelection.clear();
-        if (focused && editor.hasSelection()) {
-            catalogPaintSelection.begin(0, editor.selectionStart());
-            catalogPaintSelection.updateCaret(0, editor.selectionEnd());
-        }
-        model.put("catalogQuery", value);
-        model.put("catalogDisplay", painted);
-        model.put("catalogFocused", focused);
-        model.put("catalogScroll", scroll);
-        model.put("catalogTextWidth", LayoutRender2D.textWidth(font, painted, 15f));
-        model.put("catalogCaretOffset", caret + (composition.isEmpty() ? 0f : compositionCaret));
-        model.put("catalogSelectionStart", catalogPaintSelection.hasRange()
-                ? LayoutRender2D.textWidth(font, value.substring(0, catalogPaintSelection.start()), 15f) : 0f);
-        model.put("catalogSelectionEnd", catalogPaintSelection.hasRange()
-                ? LayoutRender2D.textWidth(font, value.substring(0, catalogPaintSelection.end()), 15f) : 0f);
-        model.put("catalogHasSelection", catalogPaintSelection.hasRange());
-        model.put("catalogCompositionStart", caret);
-        model.put("catalogCompositionWidth", compositionWidth);
+        Map<String, Object> snap = new LinkedHashMap<>();
+        snap.put("value", value);
+        snap.put("display", display);
+        snap.put("focused", focused);
+        snap.put("caretOffset", caretOffset);
+        snap.put("selectionStart", selectionStart);
+        snap.put("selectionEnd", selectionEnd);
+        snap.put("hasSelection", hasSelection);
+        snap.put("scrollOffset", scroll);
+        snap.put("compositionStart", compositionStart);
+        snap.put("compositionWidth", compositionWidth);
+        snap.put("textWidth", textWidth);
+        return snap;
     }
 
     @Override
@@ -872,9 +967,10 @@ public final class UiComponentLabSection implements ClickGuiSection {
         float adobeTarget = switch (adobeTab) {case "activity" -> 1f; case "sharing" -> 2f; default -> 0f;};
         if (!Float.isFinite(animatedAdobeTab)) animatedAdobeTab = adobeTarget;
         animatedAdobeTab += (adobeTarget - animatedAdobeTab) * response;
+        if ("cult".equals(kit)) syncNotifications(mouseX, mouseY);
         Map<String, Object> m = model();
-        TextRenderer font = Fonts.renderer("adobe".equals(kit) ? "SourceSans3" : "Roboto");
-        long signature = CachedUiScriptRuntime.signature(m);
+        TextRenderer font = Fonts.renderer(kitFont());
+        long signature = CachedUiScriptRuntime.signature(signatureModel(m));
         if ("adobe".equals(kit) && "accordion".equals(page)
                 && signature != adobeAccordionLastSignature) {
             Arrays.fill(adobeAccordionPatchedProgress, Float.NaN);
@@ -890,6 +986,11 @@ public final class UiComponentLabSection implements ClickGuiSection {
         runtime.render(new UiRenderContext(CombatantRenderSystem.ui().drawContext(), font, null, 0f, UiProjectionMode.CURRENT, 1f), () -> {
             patchAdobeProgressCircles();
             patchAdobeAccordion();
+            patchAdobeMotion();
+            patchAdobeColor();
+            patchCultGlow();
+            patchCultMotion();
+            patchControls();
             if (runtime != actionsRuntime) {
                 registerActions(runtime);
                 actionsRuntime = runtime;
@@ -913,6 +1014,245 @@ public final class UiComponentLabSection implements ClickGuiSection {
             if (found != null) return found;
         }
         return null;
+    }
+
+    /** Host-driven phase sample for the native halo-glow shader. JS trees are not re-baked.
+     * One unit is one 6 s primary cycle; 2530 cycles is an exact common multiple of the
+     * 6/5/4/5.5/1.15 s layer periods, so the wrap is continuous for every band. */
+    private void patchCultGlow() {
+        if (runtime == null || runtime.root() == null || !"cult".equals(kit)) return;
+        long cycleNanos = 6_000_000_000L;
+        long seamlessPeriod = cycleNanos * 2530L;
+        float phase = (float) (Math.floorMod(System.nanoTime(), seamlessPeriod) / (double) cycleNanos);
+        Map<String, Map<String, ?>> patches = new LinkedHashMap<>();
+        collectCultGlow(runtime.root(), phase, patches);
+        if (!patches.isEmpty()) runtime.patchPropsByKey(patches);
+    }
+
+    private static void collectCultGlow(UiNode node, float phase, Map<String, Map<String, ?>> patches) {
+        if ("halo-glow".equals(node.props().string("shape", ""))
+                && !node.props().bool("reducedMotion", false))
+            patches.put(node.key(), Map.of("phase", phase));
+        for (UiNode child : node.children()) collectCultGlow(child, phase, patches);
+    }
+
+    /** Host-driven control transitions for Cult Halo: retained bounds/props, no JS re-bake per frame. */
+    private void patchCultMotion() {
+        if (runtime == null || runtime.root() == null || !"cult".equals(kit)) return;
+        UiNode root = runtime.root();
+        long now = System.nanoTime();
+        if (cultSearchLoading && cultSearchLoadingUntil != 0 && now >= cultSearchLoadingUntil) {
+            cultSearchLoading = false;
+            cultSearchLoadingUntil = 0;
+        }
+        if (cultDropSuccess && cultDropSuccessUntil != 0 && now >= cultDropSuccessUntil) {
+            cultDropSuccess = false;
+            cultDropSuccessUntil = 0;
+        }
+        Map<String, Map<String, ?>> props = new LinkedHashMap<>();
+
+        if (cultSwitchAnimStart != 0) {
+            float t = Math.min(1f, (now - cultSwitchAnimStart) / 260_000_000f);
+            UiNode swRoot = find(root, "cultg:switch:notify");
+            UiNode swThumb = find(root, "cultg:switch:notify:thumb");
+            UiNode swTrack = find(root, "cultg:switch:notify:track");
+            if (swRoot != null && swThumb != null && swTrack != null) {
+                float eased = t >= 1f ? 1f : cultSpring(t);
+                float mix = cultSwitchFrom + (cultSwitchTo - cultSwitchFrom) * eased;
+                float thumbW = swThumb.bounds().width(), thumbH = swThumb.bounds().height();
+                float travel = swRoot.bounds().width() - 10f - thumbW;
+                placeShape(swThumb,
+                        swRoot.bounds().x() + 5f + travel * mix,
+                        swRoot.bounds().y() + (swRoot.bounds().height() - thumbH) / 2f,
+                        thumbW, thumbH);
+                props.put(swTrack.key(), Map.of("progress", clamp01(mix)));
+                if (t >= 1f) cultSwitchAnimStart = 0;
+            } else {
+                cultSwitchAnimStart = 0;
+            }
+        }
+
+        if (cultSegmentAnimStart != 0) {
+            if (patchCultSegmented(root, "cultg:segmented:period", cultSegmentFrom, cultSegmentTo,
+                    cultSegmentAnimStart, now, props)) cultSegmentAnimStart = 0;
+        }
+        if (cultToggleAnimStart != 0) {
+            if (patchCultSegmented(root, "cultg:toggle:view", cultToggleFrom, cultToggleTo,
+                    cultToggleAnimStart, now, props)) cultToggleAnimStart = 0;
+        }
+        if (cultTabAnimStart != 0) {
+            boolean mainDone = patchCultTabs(root, "cultg:tabs:main", cultTabFrom, cultTabTo,
+                    cultTabAnimStart, now, props);
+            boolean pillDone = patchCultTabs(root, "cultg:tabs:pill", cultTabFrom, cultTabTo,
+                    cultTabAnimStart, now, props);
+            if (mainDone && pillDone) cultTabAnimStart = 0;
+        }
+        if ("display".equals(page)) {
+            patchCultProgress(root, now, props);
+        }
+        if ("overlays".equals(page) && cultNoticeVisible) {
+            patchCultNotice(root, now, props);
+        }
+        if (!props.isEmpty()) runtime.patchPropsByKey(props);
+    }
+
+    private static float cultEaseOut(float t) {
+        float clamped = clamp01(t);
+        return 1f - (1f - clamped) * (1f - clamped) * (1f - clamped);
+    }
+
+    private static float cultEaseInOut(float t) {
+        float clamped = clamp01(t);
+        return clamped * clamped * (3f - 2f * clamped);
+    }
+
+    private void syncNotifications(float mouseX, float mouseY) {
+        long now = System.nanoTime();
+        boolean hovered = false;
+        if (runtime != null && runtime.root() != null && notifications.hasViews()) {
+            UiNode stack = find(runtime.root(), "cult:toasts");
+            if (stack != null) {
+                UiBounds bounds = stack.bounds();
+                hovered = mouseX >= bounds.x() - 6f && mouseX <= bounds.x() + bounds.width() + 6f
+                        && mouseY >= bounds.y() - 6f && mouseY <= bounds.y() + bounds.height() + 6f;
+            }
+        }
+        notifications.sync(now, hovered);
+        syncNotificationActions();
+    }
+
+    private void syncNotificationActions() {
+        if (runtime == null) return;
+        for (long id : notifications.unregisteredIds()) {
+            runtime.actions().register("lab:cult:toast:dismiss:" + id, action -> {
+                notifications.dismiss(id, System.nanoTime());
+                return true;
+            });
+            notifications.markRegistered(id);
+        }
+    }
+
+    private void pushNotification(String kind) {
+        notifications.push(kind);
+        syncNotificationActions();
+    }
+
+    private void dismissNotification(long id) {
+        notifications.dismiss(id, System.nanoTime());
+    }
+
+    private boolean patchCultSegmented(UiNode root, String key, String from, String to, long start,
+                                       long now, Map<String, Map<String, ?>> props) {
+        UiNode thumb = find(root, key + ":thumb");
+        UiNode border = find(root, key + ":thumb-border");
+        UiNode fromItem = find(root, key + ":item:" + from);
+        UiNode toItem = find(root, key + ":item:" + to);
+        if (thumb == null || border == null || fromItem == null || toItem == null) return true;
+        float t = Math.min(1f, (now - start) / 300_000_000f);
+        float eased = t >= 1f ? 1f : cultSpring(t);
+        UiBounds a = fromItem.bounds(), b = toItem.bounds();
+        float x = a.x() + (b.x() - a.x()) * eased;
+        float w = a.width() + (b.width() - a.width()) * eased;
+        float y = b.y(), h = b.height();
+        placeShape(thumb, x, y, w, h);
+        placeShape(border, x, y, w, h);
+        UiNode fromLabel = find(root, key + ":item:" + from + ":label");
+        UiNode toLabel = find(root, key + ":item:" + to + ":label");
+        if (fromLabel != null) props.put(fromLabel.key(), Map.of("color", mixHex("#FFEDEDED", "#FFA1A1A1", clamp01(eased))));
+        if (toLabel != null) props.put(toLabel.key(), Map.of("color", mixHex("#FFA1A1A1", "#FFEDEDED", clamp01(eased))));
+        return t >= 1f;
+    }
+
+    private boolean patchCultTabs(UiNode root, String key, String from, String to, long start,
+                                  long now, Map<String, Map<String, ?>> props) {
+        UiNode fromItem = find(root, key + ":item:" + from);
+        UiNode toItem = find(root, key + ":item:" + to);
+        UiNode indicator = find(root, key + ":indicator");
+        UiNode border = find(root, key + ":indicator:border");
+        if (fromItem == null || toItem == null || indicator == null) return true;
+        float t = Math.min(1f, (now - start) / 300_000_000f);
+        float eased = 1f - (float) Math.pow(1f - t, 3);
+        UiBounds a = fromItem.bounds(), b = toItem.bounds();
+        boolean pill = border != null;
+        float x = a.x() + (b.x() - a.x()) * eased;
+        float w = a.width() + (b.width() - a.width()) * eased;
+        float y = pill ? b.y() : b.y() + 37f;
+        float h = pill ? b.height() : 2f;
+        placeShape(indicator, x, y, w, h);
+        if (pill) placeShape(border, x, y, w, h);
+        UiNode fromLabel = find(root, key + ":item:" + from + ":label");
+        UiNode toLabel = find(root, key + ":item:" + to + ":label");
+        if (fromLabel != null) props.put(fromLabel.key(), Map.of("color", mixHex("#FFEDEDED", "#FFA1A1A1", clamp01(eased))));
+        if (toLabel != null) props.put(toLabel.key(), Map.of("color", mixHex("#FFA1A1A1", "#FFEDEDED", clamp01(eased))));
+        return t >= 1f;
+    }
+
+    private void patchCultProgress(UiNode root, long now, Map<String, Map<String, ?>> props) {
+        UiNode frame = find(root, "cultg:progress:animated:frame");
+        if (frame == null) return;
+        if (cultProgressStart == 0) cultProgressStart = now;
+        float pct = clamp01((now - cultProgressStart) / 6_000_000_000f);
+        UiBounds fb = frame.bounds();
+        float fillW = Math.max(0f, fb.width() - 4f) * pct;
+        placeShape(find(root, "cultg:progress:animated:fill"), fb.x() + 2f, fb.y() + 2f, fillW, 6f);
+        placeShape(find(root, "cultg:progress:animated:fill:highlight"), fb.x() + 2f, fb.y() + 2f, fillW, 1f);
+        UiNode value = find(root, "cultg:progress:animated:value");
+        if (value != null) {
+            String text = Math.round(pct * 100f) + "%";
+            if (!text.equals(value.props().string("text", "")))
+                props.put(value.key(), Map.of("text", text));
+        }
+    }
+
+    private void patchCultNotice(UiNode root, long now, Map<String, Map<String, ?>> props) {
+        if (cultNoticeAnimStart == 0 && cultNoticeExitAt == 0) return;
+        UiNode wrap = find(root, "cultg:notice:wrap");
+        UiNode notice = find(root, "cultg:notice:primary");
+        if (wrap == null || notice == null) {
+            cultNoticeAnimStart = 0;
+            cultNoticeExitAt = 0;
+            return;
+        }
+        float enter = cultNoticeAnimStart == 0 ? 1f
+                : cultEaseOut((now - cultNoticeAnimStart) / 220_000_000f);
+        float exit = cultNoticeExitAt == 0 ? 0f
+                : cultEaseInOut((now - cultNoticeExitAt) / 200_000_000f);
+        float direction = "top".equals(cultNoticeSlideFrom) ? -12f : 12f;
+        float offset = (1f - enter) * direction + exit * direction;
+        translateSubtreeXY(notice,
+                wrap.bounds().x() - notice.bounds().x(),
+                wrap.bounds().y() + offset - notice.bounds().y());
+        props.put(notice.key(), Map.of("runtimeOpacity", clamp01(enter * (1f - exit))));
+        if (enter >= 1f) cultNoticeAnimStart = 0;
+        if (exit >= 1f) {
+            cultNoticeExitAt = 0;
+            cultNoticeAnimStart = 0;
+            cultNoticeVisible = false;
+        }
+    }
+
+    private static float cultSpring(float t) {
+        if (t <= 0f) return 0f;
+        if (t >= 0.98f) return 1f;
+        return 1f - (float) (Math.exp(-7f * t) * (Math.cos(5f * t) + 1.4 * Math.sin(5f * t)));
+    }
+
+    private static int parseArgbHex(String value) {
+        String hex = value.startsWith("#") ? value.substring(1) : value;
+        if (hex.length() == 6) hex = "FF" + hex;
+        return (int) Long.parseLong(hex, 16);
+    }
+
+    private static String mixHex(String first, String second, float t) {
+        float mix = clamp01(t);
+        int a = parseArgbHex(first), b = parseArgbHex(second);
+        int ar = (a >>> 24) & 255, rr = (a >>> 16) & 255, gr = (a >>> 8) & 255, br = a & 255;
+        int ab = (b >>> 24) & 255, rb = (b >>> 16) & 255, gb = (b >>> 8) & 255, bb = b & 255;
+        int alpha = Math.round(ar + (ab - ar) * mix);
+        int red = Math.round(rr + (rb - rr) * mix);
+        int green = Math.round(gr + (gb - gr) * mix);
+        int blue = Math.round(br + (bb - br) * mix);
+        return String.format(Locale.ROOT, "#%02X%02X%02X%02X", alpha, red, green, blue);
     }
 
     /** Reuse the arc nodes allocated by the initial Spectrum template. Angle props are
@@ -1026,6 +1366,284 @@ public final class UiComponentLabSection implements ClickGuiSection {
         if (colors != null) runtime.patchPropsByKey(colors);
     }
 
+    /** Continuous host-driven color values stay out of the cached script signature.
+     * The retained picker/readout nodes are updated in place during dragging. */
+    private Map<String, Object> signatureModel(Map<String, Object> model) {
+        boolean colorPickers = "adobe".equals(kit)
+                && Set.of("color-area", "color-slider", "color-wheel").contains(page);
+        boolean googleSlider = "google".equals(kit) && "inputs".equals(page);
+        boolean spectrumSlider = "adobe".equals(kit) && "slider".equals(page);
+        boolean spectrumRange = "adobe".equals(kit) && "range-slider".equals(page);
+        if (!colorPickers && !googleSlider && !spectrumSlider && !spectrumRange) return model;
+        Map<String, Object> stable = new LinkedHashMap<>(model);
+        if (colorPickers) {
+            stable.put("adobeColorHue", 0);
+            stable.put("adobeColorSaturation", 0);
+            stable.put("adobeColorBrightness", 0);
+            stable.put("adobeColorAlpha", 0);
+            stable.put("adobeColorHex", "");
+            stable.put("adobeColorInput", "");
+            stable.put("adobeColorPreset", "");
+            stable.put("adobeColorCaretOffset", 0f);
+            stable.put("adobeColorFieldFocused", false);
+            stable.put("fields", Map.of());
+        }
+        if (googleSlider) stable.put("slider", 0f);
+        if (spectrumSlider) stable.put("adobeSlider", 0f);
+        if (spectrumRange) {
+            stable.put("adobeRangeStart", 0);
+            stable.put("adobeRangeEnd", 0);
+        }
+        return stable;
+    }
+
+    private static float clamp01(float value) {
+        return Math.max(0f, Math.min(1f, value));
+    }
+
+    private static int clampChannel(int value, int max) {
+        return Math.max(0, Math.min(max, value));
+    }
+
+    /** Resolved alpha-first HSV color matching the kit color helper exactly. */
+    private static String hsvHex(int hue, int saturation, int brightness, int alphaPercent) {
+        int h = Math.floorMod(hue, 360);
+        float s = clampChannel(saturation, 100) / 100f;
+        float v = clampChannel(brightness, 100) / 100f;
+        float chroma = v * s;
+        float x = chroma * (1f - Math.abs((h / 60f) % 2f - 1f));
+        float m = v - chroma;
+        float r, g, b;
+        if (h < 60) { r = chroma; g = x; b = 0f; }
+        else if (h < 120) { r = x; g = chroma; b = 0f; }
+        else if (h < 180) { r = 0f; g = chroma; b = x; }
+        else if (h < 240) { r = 0f; g = x; b = chroma; }
+        else if (h < 300) { r = x; g = 0f; b = chroma; }
+        else { r = chroma; g = 0f; b = x; }
+        int a = Math.round(clampChannel(alphaPercent, 100) * 255f / 100f);
+        return String.format(Locale.ROOT, "#%02X%02X%02X%02X", a,
+                Math.round((r + m) * 255f), Math.round((g + m) * 255f), Math.round((b + m) * 255f));
+    }
+
+    private void translateSubtreeXY(UiNode node, float dx, float dy) {
+        if (node == null || (dx == 0f && dy == 0f)) return;
+        UiBounds old = node.bounds();
+        node.setBounds(new UiBounds(old.x() + dx, old.y() + dy, old.width(), old.height()));
+        for (UiNode child : node.children()) translateSubtreeXY(child, dx, dy);
+    }
+
+    private void moveNodeLocal(UiNode node, float localX, float localY) {
+        if (node == null || runtime == null || runtime.root() == null) return;
+        UiBounds root = runtime.root().bounds();
+        UiBounds old = node.bounds();
+        translateSubtreeXY(node, root.x() + localX - old.x(), root.y() + localY - old.y());
+    }
+
+    private static void placeShape(UiNode node, float x, float y, float w, float h) {
+        if (node == null) return;
+        UiBounds old = node.bounds();
+        if (Math.abs(old.x() - x) > .0001f || Math.abs(old.y() - y) > .0001f
+                || Math.abs(old.width() - w) > .0001f || Math.abs(old.height() - h) > .0001f)
+            node.setBounds(new UiBounds(x, y, Math.max(0f, w), Math.max(0f, h)));
+    }
+
+    /** Overlay enter/exit progress is applied to retained nodes instead of re-baking JS each frame. */
+    private void patchAdobeMotion() {
+        if (runtime == null || runtime.root() == null || !"adobe".equals(kit)) return;
+        UiNode root = runtime.root();
+        float vw = width, vh = height;
+        Map<String, Map<String, ?>> props = new LinkedHashMap<>();
+        if ("adobe-dialog".equals(overlay)) {
+            float progress = clamp01(adobeModalProgress);
+            float ease = 1f - (float) Math.pow(1f - progress, 3);
+            props.put("s2:dialog:shade", Map.of("fill", alphaColor("#FF000000", 154f * ease / 255f)));
+            UiNode dialog = find(root, "s2:dialog");
+            if (dialog != null) {
+                props.put("s2:dialog", Map.of("runtimeOpacity", ease));
+                UiBounds b = dialog.bounds();
+                moveNodeLocal(dialog, (vw - b.width()) / 2f,
+                        (vh - b.height()) / 2f + Math.round((1f - ease) * 18f));
+            }
+        }
+        if (adobeTooltipProgress > .001f && overlay.isEmpty()) {
+            UiNode tip = find(root, "s2:tooltip:motion");
+            if (tip != null) {
+                float t = clamp01(adobeTooltipProgress);
+                float smooth = t * t * (3f - 2f * t);
+                float tipW = Math.min(256f, Math.max(160f, vw - 24f)), tipH = 72f;
+                boolean top = adobeTooltipY - tipH - 6f >= 12f;
+                float x = Math.max(12f, Math.min(vw - 12f - tipW,
+                        adobeTooltipX + adobeTooltipW / 2f - tipW / 2f));
+                float baseY = top ? adobeTooltipY - tipH - 6f : adobeTooltipY + adobeTooltipH + 6f;
+                float shift = (1f - smooth) * (top ? 8f : -8f);
+                moveNodeLocal(tip, x, baseY + shift);
+                props.put("s2:tooltip:motion", Map.of("runtimeOpacity", smooth));
+            }
+        }
+        if (!adobeToasts.isEmpty()) {
+            float toastWidth = Math.max(240f, Math.min(480f, vw - 32f));
+            boolean top = adobeToastPlacement.startsWith("top");
+            boolean end = adobeToastPlacement.endsWith("-end");
+            for (AdobeToastEntry toast : adobeToasts) {
+                UiNode node = find(root, "s2:toast:" + toast.id + ":motion");
+                if (node == null) continue;
+                float h = "negative".equals(toast.variant) && toastWidth < 360f ? 112f : 64f;
+                float t = clamp01(toast.progress);
+                float eased = t * t * (3f - 2f * t);
+                float x = end ? Math.max(16f, vw - toastWidth - 16f)
+                        : Math.round((vw - toastWidth) / 2f);
+                float baseY = top ? 16f + toast.stackOffset
+                        : Math.max(12f, vh - h - 16f - toast.stackOffset);
+                float y = Math.round(baseY + (1f - eased) * (top ? -20f : 20f));
+                moveNodeLocal(node, x, y);
+                props.put("s2:toast:" + toast.id + ":motion", Map.of("runtimeOpacity", eased));
+            }
+        }
+        if (!props.isEmpty()) runtime.patchPropsByKey(props);
+    }
+
+    private void patchColorArea(UiNode root, String key, int hue, int saturation, int brightness,
+                                Map<String, Map<String, ?>> props) {
+        UiNode area = find(root, key);
+        if (area == null) return;
+        UiBounds b = area.bounds();
+        float size = b.height();
+        props.put(key + ":gradient", Map.of("topRightColor", hsvHex(hue, 100, 100, 100)));
+        float x = size * clampChannel(saturation, 100) / 100f;
+        float y = size * (100 - clampChannel(brightness, 100)) / 100f;
+        float d = 20f;
+        placeShape(find(root, key + ":shadow"), b.x() + x - d / 2f - 2f, b.y() + y - d / 2f - 2f, d + 4f, d + 4f);
+        placeShape(find(root, key + ":outline"), b.x() + x - d / 2f, b.y() + y - d / 2f, d, d);
+        placeShape(find(root, key + ":inner"), b.x() + x - d / 2f + 3f, b.y() + y - d / 2f + 3f, d - 6f, d - 6f);
+        props.put(key + ":outline", Map.of("fill", hsvHex(hue, saturation, brightness, 100)));
+    }
+
+    private void patchColorSlider(UiNode root, String key, boolean vertical, boolean alpha,
+                                 int hue, int saturation, int brightness, int alphaPercent,
+                                 Map<String, Map<String, ?>> props) {
+        UiNode slider = find(root, key);
+        if (slider == null) return;
+        UiBounds b = slider.bounds();
+        float length = vertical ? b.height() : b.width();
+        float track = 24f;
+        float x0 = vertical ? 13f : 0f, y0 = vertical ? 0f : 13f;
+        float normalized = alpha ? clampChannel(alphaPercent, 100) / 100f : hue / 360f;
+        float x = vertical ? x0 + track / 2f : x0 + normalized * length;
+        float y = vertical ? y0 + (1f - normalized) * length : y0 + track / 2f;
+        float d = 20f;
+        placeShape(find(root, key + ":shadow"), b.x() + x - d / 2f - 2f, b.y() + y - d / 2f - 2f, d + 4f, d + 4f);
+        placeShape(find(root, key + ":outline"), b.x() + x - d / 2f, b.y() + y - d / 2f, d, d);
+        placeShape(find(root, key + ":inner"), b.x() + x - d / 2f + 3f, b.y() + y - d / 2f + 3f, d - 6f, d - 6f);
+        String fill = alpha ? hsvHex(hue, saturation, brightness, alphaPercent)
+                : hsvHex(hue, 100, 100, 100);
+        props.put(key + ":outline", Map.of("fill", fill));
+        if (alpha) {
+            props.put(key + ":gradient:0",
+                    Map.of("startColor", hsvHex(hue, saturation, brightness, 0), "endColor", fill));
+        }
+    }
+
+    private void patchColorWheel(UiNode root, String key, int hue, Map<String, Map<String, ?>> props) {
+        UiNode wheel = find(root, key);
+        if (wheel == null) return;
+        UiBounds b = wheel.bounds();
+        float size = b.width();
+        float r = size * .416f;
+        double theta = Math.toRadians(hue) - Math.PI / 2d;
+        float x = size / 2f + (float) (r * Math.cos(theta));
+        float y = size / 2f + (float) (r * Math.sin(theta));
+        float d = 20f;
+        placeShape(find(root, key + ":shadow"), b.x() + x - d / 2f - 2f, b.y() + y - d / 2f - 2f, d + 4f, d + 4f);
+        placeShape(find(root, key + ":outline"), b.x() + x - d / 2f, b.y() + y - d / 2f, d, d);
+        placeShape(find(root, key + ":inner"), b.x() + x - d / 2f + 3f, b.y() + y - d / 2f + 3f, d - 6f, d - 6f);
+        props.put(key + ":outline", Map.of("fill", hsvHex(hue, 100, 100, 100)));
+    }
+
+    private void patchAdobeColor() {
+        if (runtime == null || runtime.root() == null || !"adobe".equals(kit)) return;
+        if (!Set.of("color-area", "color-slider", "color-wheel").contains(page)) return;
+        UiNode root = runtime.root();
+        int hue = Math.floorMod(adobeColorHue, 360);
+        int saturation = clampChannel(adobeColorSaturation, 100);
+        int brightness = clampChannel(adobeColorBrightness, 100);
+        int alpha = clampChannel(adobeColorAlpha, 100);
+        Map<String, Map<String, ?>> props = new LinkedHashMap<>();
+        if ("color-area".equals(page)) {
+            patchColorArea(root, "s2:color:area", hue, saturation, brightness, props);
+            patchColorSlider(root, "s2:color:hue", false, false, hue, saturation, brightness, alpha, props);
+            props.put("s2:ca:preview:fill", Map.of("fill", hsvHex(hue, saturation, brightness, 100)));
+            props.put("s2g:ca:value", Map.of("text",
+                    hsvHex(hue, saturation, brightness, 100) + " · H " + hue + "° · S "
+                            + saturation + "% · B " + brightness + "%"));
+        } else if ("color-slider".equals(page)) {
+            patchColorSlider(root, "s2:color:hue", false, false, hue, saturation, brightness, alpha, props);
+            patchColorSlider(root, "s2:color:alpha", false, true, hue, saturation, brightness, alpha, props);
+            patchColorSlider(root, "s2:color:vertical-hue", true, false, hue, saturation, brightness, alpha, props);
+            props.put("s2:cs:result:fill", Map.of("fill", hsvHex(hue, saturation, brightness, alpha)));
+            props.put("s2g:cs:hue:readout", Map.of("text", hue + "°"));
+            props.put("s2g:cs:alpha:readout", Map.of("text", alpha + "%"));
+        } else {
+            patchColorWheel(root, "s2:color:wheel", hue, props);
+            if (find(root, "s2:color:wheel-area") != null)
+                patchColorArea(root, "s2:color:wheel-area", hue, saturation, brightness, props);
+        }
+        if (!props.isEmpty()) runtime.patchPropsByKey(props);
+    }
+
+    /** Slider pointer drags update retained geometry instead of re-baking the lab page. */
+    private void patchControls() {
+        if (runtime == null || runtime.root() == null) return;
+        UiNode root = runtime.root();
+        Map<String, Map<String, ?>> props = new LinkedHashMap<>();
+        if ("google".equals(kit) && "inputs".equals(page)) {
+            int value = Math.max(0, Math.min(100, Math.round(slider)));
+            float t = value / 100f;
+            UiNode slider = find(root, "lab:slider");
+            if (slider != null) {
+                UiBounds b = slider.bounds();
+                placeShape(find(root, "lab:slider:active"), b.x(), b.y() + 17f,
+                        Math.max(1f, b.width() * t), 6f);
+                placeShape(find(root, "lab:slider:handle"),
+                        b.x() + Math.max(0f, Math.min(b.width() - 4f, b.width() * t - 2f)),
+                        b.y() + 7f, 4f, 26f);
+            }
+            UiNode progress = find(root, "lab:progress");
+            if (progress != null) {
+                UiBounds b = progress.bounds();
+                placeShape(find(root, "lab:progress:active"), b.x(), b.y() + 2f, b.width() * t, 4f);
+            }
+            props.put("inp:slider-value", Map.of("text", "Value " + value + " / 100"));
+        } else if ("adobe".equals(kit) && "slider".equals(page)) {
+            int value = Math.max(0, Math.min(100, Math.round(adobeSlider)));
+            float fraction = value / 100f;
+            UiNode slider = find(root, "s2:slider");
+            if (slider != null) {
+                UiBounds b = slider.bounds();
+                float trackWidth = Math.max(1f, b.width() - 24f);
+                float thumbX = 12f + trackWidth * fraction;
+                placeShape(find(root, "s2:slider:fill"), b.x() + 12f, b.y() + 47f, trackWidth * fraction, 5f);
+                placeShape(find(root, "s2:slider:thumb"), b.x() + thumbX - 10f, b.y() + 39f, 20f, 20f);
+            }
+            props.put("s2:slider:value", Map.of("text", value + "%"));
+        } else if ("adobe".equals(kit) && "range-slider".equals(page)) {
+            int start = Math.max(0, Math.min(100, Math.round(adobeRangeStart)));
+            int end = Math.max(start, Math.min(100, Math.round(adobeRangeEnd)));
+            UiNode range = find(root, "s2:range-slider");
+            if (range != null) {
+                UiBounds b = range.bounds();
+                float trackWidth = Math.max(1f, b.width() - 24f);
+                float lo = 12f + trackWidth * start / 100f;
+                float hi = 12f + trackWidth * end / 100f;
+                placeShape(find(root, "s2:range-slider:fill"), b.x() + lo, b.y() + 45f,
+                        Math.max(.01f, hi - lo), 8f);
+                placeShape(find(root, "s2:range-slider:start:thumb"), b.x() + lo - 10f, b.y() + 39f, 20f, 20f);
+                placeShape(find(root, "s2:range-slider:end:thumb"), b.x() + hi - 10f, b.y() + 39f, 20f, 20f);
+            }
+            props.put("s2:range-slider:values", Map.of("text", start + " - " + end));
+        }
+        if (!props.isEmpty()) runtime.patchPropsByKey(props);
+    }
+
     private static String alphaColor(String argb, float progress) {
         int alpha = Math.max(0, Math.min(255, Math.round(255f * progress)));
         return "#" + HEX_DIGITS[alpha >>> 4] + HEX_DIGITS[alpha & 15] + argb.substring(3);
@@ -1114,6 +1732,25 @@ public final class UiComponentLabSection implements ClickGuiSection {
     }
 
     private void registerActions(UiRuntime ui) {
+        for (LabField field : labFields.values()) {
+            String id = field.id;
+            ui.actions().register("lab:input:focus:" + id, action -> {
+                focusField(id, false, 0f);
+                return true;
+            });
+            ui.actions().register("lab:input:clear:" + id, action -> {
+                clearLabField(id);
+                return true;
+            });
+        }
+        notifications.clearRegistered();
+        for (long id : notifications.ids()) {
+            ui.actions().register("lab:cult:toast:dismiss:" + id, action -> {
+                dismissNotification(id);
+                return true;
+            });
+            notifications.markRegistered(id);
+        }
         for (String id : new String[]{"ps", "ai", "pdf"}) {
             ui.actions().register("lab:adobe:list-view:toggle:" + id, action -> {
                 if (!adobeListViewSelected.add(id)) adobeListViewSelected.remove(id);
@@ -1191,9 +1828,6 @@ public final class UiComponentLabSection implements ClickGuiSection {
             });
         }
         adobeNumberInput.setText(Integer.toString(adobeNumberValue));
-        ui.actions().register("lab:adobe:number:focus", action -> {
-            focusTextField("adobe-number", false, 0f); return true;
-        });
         ui.actions().register("lab:adobe:number:inc", action -> {
             stepAdobeNumber(1); return true;
         });
@@ -1268,14 +1902,6 @@ public final class UiComponentLabSection implements ClickGuiSection {
         ui.actions().register("lab:adobe:standard-dialog:confirm", action -> {
             adobeLastAction = "Saved project settings"; finishOverlayClose(); return true;
         });
-        ui.actions().register("lab:catalog:search:focus", action -> {
-            focusTextField("catalog-search", false, 0f);
-            return true;
-        });
-        ui.actions().register("lab:catalog:search:clear", action -> {
-            catalogEditor().clear();
-            return true;
-        });
         ui.actions().register("lab:kit:google", action -> {
             kit = "google";
             page = "buttons";
@@ -1292,6 +1918,130 @@ public final class UiComponentLabSection implements ClickGuiSection {
             finishOverlayClose();
             tooltip = "";
             snackbar = false;
+            return true;
+        });
+        ui.actions().register("lab:kit:cult", action -> {
+            kit = "cult";
+            page = "actions";
+            clearTextFocus();
+            finishOverlayClose();
+            tooltip = "";
+            snackbar = false;
+            return true;
+        });
+        for (String id : new String[]{"continue", "solid", "saved", "hover"}) {
+            ui.actions().register("lab:cult:button:" + id, action -> {
+                cultLastAction = id;
+                return true;
+            });
+        }
+        ui.actions().register("lab:cult:search:run", action -> {
+            cultSearchLoading = true;
+            cultSearchLoadingUntil = System.nanoTime() + 4_800_000_000L;
+            return true;
+        });
+        ui.actions().register("lab:cult:search:fill", action -> {
+            cultSearchTranslucent = !cultSearchTranslucent;
+            return true;
+        });
+        ui.actions().register("lab:cult:drop:files", action -> {
+            cultDropSuccess = true;
+            cultDropDragging = false;
+            cultDropSuccessUntil = System.nanoTime() + 2_400_000_000L;
+            return true;
+        });
+        ui.actions().register("lab:cult:drop:drag", action -> {
+            cultDropDragging = !cultDropDragging;
+            return true;
+        });
+        ui.actions().register("lab:cult:drop:clear", action -> {
+            cultDropSuccess = false;
+            cultDropDragging = false;
+            cultDropSuccessUntil = 0;
+            return true;
+        });
+        ui.actions().register("lab:cult:switch:notify", action -> {
+            boolean before = cultSwitchOn;
+            cultSwitchOn = !cultSwitchOn;
+            cultSwitchFrom = before ? 1f : 0f;
+            cultSwitchTo = cultSwitchOn ? 1f : 0f;
+            cultSwitchAnimStart = System.nanoTime();
+            return true;
+        });
+        for (String id : new String[]{"day", "week", "month"}) {
+            ui.actions().register("lab:cult:segmented:" + id, action -> {
+                if (!id.equals(cultSegment)) {
+                    cultSegmentFrom = cultSegment;
+                    cultSegmentTo = id;
+                    cultSegmentAnimStart = System.nanoTime();
+                    cultSegment = id;
+                }
+                return true;
+            });
+        }
+        for (String id : new String[]{"list", "grid", "board"}) {
+            ui.actions().register("lab:cult:toggle:" + id, action -> {
+                if (!id.equals(cultToggle)) {
+                    cultToggleFrom = cultToggle;
+                    cultToggleTo = id;
+                    cultToggleAnimStart = System.nanoTime();
+                    cultToggle = id;
+                }
+                return true;
+            });
+        }
+        ui.actions().register("lab:cult:badge:bump", action -> {
+            cultBadgeCount = cultBadgeCount >= 99 ? 1 : cultBadgeCount + 7;
+            return true;
+        });
+        for (String id : new String[]{"overview", "activity", "settings"}) {
+            ui.actions().register("lab:cult:tab:" + id, action -> {
+                if (!id.equals(cultTab)) {
+                    cultTabFrom = cultTab;
+                    cultTabTo = id;
+                    cultTabAnimStart = System.nanoTime();
+                    cultTab = id;
+                }
+                return true;
+            });
+        }
+        ui.actions().register("lab:cult:progress:reset", action -> {
+            cultProgressStart = System.nanoTime();
+            return true;
+        });
+        for (String kind : new String[]{"default", "close", "success", "error"}) {
+            ui.actions().register("lab:cult:toast:" + kind, action -> {
+                pushNotification(kind);
+                return true;
+            });
+        }
+        ui.actions().register("lab:cult:toast:clear", action -> {
+            notifications.clear(System.nanoTime());
+            return true;
+        });
+        ui.actions().register("lab:cult:notice:show", action -> {
+            cultNoticeExitAt = 0;
+            cultNoticeVisible = true;
+            cultNoticeAnimStart = System.nanoTime();
+            return true;
+        });
+        ui.actions().register("lab:cult:notice:hide", action -> {
+            if (cultNoticeVisible && cultNoticeExitAt == 0) cultNoticeExitAt = System.nanoTime();
+            return true;
+        });
+        ui.actions().register("lab:cult:notice:next", action -> {
+            cultNoticeSample = (cultNoticeSample + 1) % 3;
+            cultNoticeExitAt = 0;
+            cultNoticeVisible = true;
+            cultNoticeAnimStart = System.nanoTime();
+            return true;
+        });
+        ui.actions().register("lab:cult:notice:slide-toggle", action -> {
+            cultNoticeSlideFrom = "bottom".equals(cultNoticeSlideFrom) ? "top" : "bottom";
+            if (cultNoticeVisible) {
+                cultNoticeExitAt = 0;
+                cultNoticeAnimStart = System.nanoTime();
+            }
             return true;
         });
         for (String variant : new String[]{"accent","primary","secondary","negative",
@@ -1479,15 +2229,6 @@ public final class UiComponentLabSection implements ClickGuiSection {
             adobeLibrariesExpanded = !adobeLibrariesExpanded;
             return true;
         });
-        ui.actions().register("lab:adobe:focus:field", action -> {
-            focusTextField("adobe-field", false, 0f); return true;
-        });
-        ui.actions().register("lab:adobe:focus:search", action -> {
-            focusTextField("adobe-search", false, 0f); return true;
-        });
-        ui.actions().register("lab:adobe:search:clear", action -> {
-            adobeSearchInput.clear(); return true;
-        });
         ui.actions().register("lab:adobe:picker:open", action -> {
             openOverlay("adobe-picker", "s2:picker"); return true;
         });
@@ -1612,10 +2353,6 @@ public final class UiComponentLabSection implements ClickGuiSection {
         });
 
         ui.actions().register("lab:adobe:color:noop", action -> true);
-        ui.actions().register("lab:adobe:color:field:focus", action -> {
-            if (adobeColorInput.text().isBlank()) adobeColorInput.setText(adobeColorHex());
-            focusTextField("adobe-color", false, 0f); return true;
-        });
         for (int i = 0; i < ADOBE_COLOR_PRESETS.length; i++) {
             final int selectedIndex = i;
             ui.actions().register("lab:adobe:color:preset:" + i, action -> {
@@ -1680,9 +2417,15 @@ public final class UiComponentLabSection implements ClickGuiSection {
                 "tabs","side-navigation","text-field","search-field","tags","picker",
                 "slider","progress-bar","meter","cards","status-light","menu",
                 "alert-dialog","links","accordion","breadcrumbs","tree-view","toast","tooltip","inline-alert","skeleton","labeled-value","color-swatch",
-                "badges","avatars","avatar-group","dividers","progress-circle","toggle-button","toggle-button-group","tag-group","select-box-group","disclosure","range-slider","table","number-field","combo-box","calendar","date-picker","color-area","color-slider","color-wheel","color-field","color-swatch-picker","list-view","card-view","radio-group","contextual-help","link-button"}) {
+                "badges","avatars","avatar-group","dividers","progress-circle","toggle-button","toggle-button-group","tag-group","select-box-group","disclosure","range-slider","table","number-field","combo-box","calendar","date-picker","color-area","color-slider","color-wheel","color-field","color-swatch-picker","list-view","card-view","radio-group","contextual-help","link-button",
+                "actions","forms","search","dropzone","selection","display","overlays","navigation"}) {
             ui.actions().register("lab:nav:" + p, action -> {
                 page = p;
+                if ("cult".equals(kit)) {
+                    if ("display".equals(p)) cultProgressStart = 0;
+                    if ("overlays".equals(p) && cultNoticeVisible && cultNoticeExitAt == 0)
+                        cultNoticeAnimStart = System.nanoTime();
+                }
                 clearTextFocus();
                 tooltip = "";
                 finishOverlayClose();
@@ -1711,12 +2454,6 @@ public final class UiComponentLabSection implements ClickGuiSection {
         }
         for (String value : new String[]{"profile","notifications","settings"}) {
             ui.actions().register("lab:list:"+value, action -> {list=value; event("list"); return true;});
-        }
-        for (String value : new String[]{"filled","outlined","search"}) {
-            ui.actions().register("lab:focus:"+value, action -> {
-                focusTextField(value, false, 0f);
-                return true;
-            });
         }
         ui.actions().register("lab:overlay:menu", action -> { openOverlay("menu", "lab:menu-trigger"); return true; });
         ui.actions().register("lab:overlay:select", action -> { openOverlay("select", "lab:select-field"); return true; });
@@ -1762,7 +2499,6 @@ public final class UiComponentLabSection implements ClickGuiSection {
         }
         for (String value : new String[]{"account", "appearance", "audio", "controls", "language", "notifications", "privacy"}) {
             ui.actions().register("lab:result:"+value, action -> {
-                searchSelection=value;
                 clearTextFocus();
                 event("search:"+value);
                 return true;
@@ -1941,86 +2677,83 @@ public final class UiComponentLabSection implements ClickGuiSection {
         }
     }
 
-    private UiNode focusedTextField() {
-        if (runtime == null || runtime.root() == null || focus.isEmpty()) return null;
-        if ("catalog-search".equals(focus)) return find(runtime.root(), "catalog:search");
-        if ("adobe-field".equals(focus) && "adobe".equals(kit) && "text-field".equals(page))
-            return find(runtime.root(), "s2:field");
-        if ("adobe-search".equals(focus) && "adobe".equals(kit) && "search-field".equals(page))
-            return find(runtime.root(), "s2:search");
-        if ("adobe-number".equals(focus) && "adobe".equals(kit) && "number-field".equals(page))
-            return find(runtime.root(), "s2:number:quantity");
-        if ("adobe-color".equals(focus) && "adobe".equals(kit) && "color-field".equals(page))
-            return find(runtime.root(), "s2:color:field");
-        if ("adobe-combo".equals(focus) && "adobe".equals(kit) && "combo-box".equals(page))
-            return find(runtime.root(), "s2:combo:input");
-        if ("search".equals(focus) && "overlays".equals(page))
-            return find(runtime.root(), "lab:search:field");
-        if (!"inputs".equals(page)) return null;
-        return find(runtime.root(), "lab:field:" + focus);
-    }
-
     private void clearTextFocus() {
         if ("adobe-color".equals(focus)) commitAdobeColorField();
         focus = "";
-        textInput.unfocus();
-        searchInput.unfocus();
-        adobeSearchInput.unfocus();
-        adobeNumberInput.unfocus();
-        adobeColorInput.unfocus();
-        adobeComboInput.unfocus();
-        googleCatalogInput.unfocus();
-        adobeCatalogInput.unfocus();
+        for (LabField field : labFields.values()) field.input().unfocus();
+    }
+
+    private LabField fieldForPress(String key) {
+        if (key == null || key.isEmpty()) return null;
+        for (LabField field : labFields.values())
+            if (field.hitKeys.contains(key)) return field;
+        return null;
     }
 
     /** Keep platform text focus and IME area in sync with the actual UiNode layout. */
     private void updateTextInputArea() {
-        UiNode field = focusedTextField();
-        if (field == null) {
+        if (focus.isEmpty()) return;
+        LabField field = labField(focus);
+        if (field == null || runtime == null || runtime.root() == null) {
             if (!focus.isEmpty()) clearTextFocus();
             return;
         }
-        UiBounds bounds = field.bounds();
-        TextRenderer font = "catalog-search".equals(focus)
+        UiNode node = find(runtime.root(), field.nodeKey);
+        if (node == null) {
+            clearTextFocus();
+            return;
+        }
+        UiBounds bounds = node.bounds();
+        TextRenderer font = field.catalogFont
                 ? BuiltinFontCatalog.ONEST_REGULAR.renderer()
-                : Fonts.renderer("adobe".equals(kit) ? "SourceSans3" : "Roboto");
-        SingleLineTextInput editor = focusedEditor();
-        float left = "catalog-search".equals(focus) ? 32f :
-                "search".equals(focus) ? 56f : "adobe-search".equals(focus) ? 43f :
-                "adobe-field".equals(focus) ? 13f : "adobe-number".equals(focus)
-                || "adobe-combo".equals(focus) ? 14f : "adobe-color".equals(focus) ? 42f : 16f;
-        float size = "catalog-search".equals(focus) ? 15f :
-                "search".equals(focus) ? 16f : "adobe-field".equals(focus)
-                || "adobe-search".equals(focus) || "adobe-number".equals(focus)
-                || "adobe-combo".equals(focus) || "adobe-color".equals(focus) ? 17f : 18f;
-        editor.layout(bounds.x() + left, Math.max(1f, bounds.width() - left - 16f), font, size);
+                : Fonts.renderer(kitFont());
+        SingleLineTextInput editor = field.input();
+        float left = field.left, right = field.rightInset();
+        editor.layout(bounds.x() + left, Math.max(1f, bounds.width() - left - right), font, field.size);
         CombatantTextInputBridge.focus(editor,
                 Math.round(bounds.x()), Math.round(bounds.y()),
                 Math.round(bounds.x() + bounds.width()), Math.round(bounds.y() + bounds.height()));
     }
 
     private SingleLineTextInput focusedEditor() {
-        return "catalog-search".equals(focus) ? catalogEditor() :
-                "search".equals(focus) ? searchInput :
-                "adobe-search".equals(focus) ? adobeSearchInput :
-                "adobe-number".equals(focus) ? adobeNumberInput :
-                "adobe-combo".equals(focus) ? adobeComboInput :
-                "adobe-color".equals(focus) ? adobeColorInput : textInput;
+        LabField field = labField(focus);
+        return field == null ? null : field.input();
     }
 
-    private void focusTextField(String field, boolean positionCaret, float mouseX) {
-        if (!"filled".equals(field) && !"outlined".equals(field)
-                && !"search".equals(field) && !"adobe-field".equals(field)
-                && !"adobe-search".equals(field)
-                && !"catalog-search".equals(field) && !"adobe-number".equals(field)
-                && !"adobe-combo".equals(field) && !"adobe-color".equals(field)) return;
+    private void clearLabField(String id) {
+        LabField field = labField(id);
+        if (field == null) return;
+        field.input().clear();
+        if ("adobe-color".equals(id)) adobeColorLastParsed = "";
+        if ("cult-search".equals(id)) {
+            cultSearchLoading = false;
+            cultSearchLoadingUntil = 0;
+        }
+    }
+
+    private void focusField(String field, boolean positionCaret, float mouseX) {
+        LabField target = labField(field);
+        if (target == null) return;
+        if (!focus.equals(field) && "adobe-color".equals(focus)) commitAdobeColorField();
+        if (!focus.equals(field)) {
+            SingleLineTextInput previous = focusedEditor();
+            if (previous != null && previous != target.input()) previous.unfocus();
+        }
+        if ("adobe-color".equals(field) && target.input().text().isBlank()) {
+            target.input().setText(adobeColorHex());
+            target.input().moveToEnd();
+        }
         focus = field;
         updateTextInputArea();
         if (positionCaret) {
             boolean shift = CombatantInput.state().isPressed(InputDevice.KEYBOARD, InputKeys.LEFT_SHIFT)
                     || CombatantInput.state().isPressed(InputDevice.KEYBOARD, InputKeys.RIGHT_SHIFT);
-            focusedEditor().beginDrag(mouseX, shift);
+            target.input().beginDrag(mouseX, shift);
         }
+    }
+
+    private void focusTextField(String field, boolean positionCaret, float mouseX) {
+        focusField(field, positionCaret, mouseX);
     }
 
     private static int runtimePointerButton(int button) {
@@ -2068,21 +2801,13 @@ public final class UiComponentLabSection implements ClickGuiSection {
         UiNode pressed = runtime.input().state().pressedNode();
         if (button == InputKeys.MOUSE_LEFT) {
             String pressedKey = pressed == null ? "" : pressed.key();
-            if ("catalog:search".equals(pressedKey)) focusTextField("catalog-search", true, mouseX);
-            else if ("lab:field:filled".equals(pressedKey)) focusTextField("filled", true, mouseX);
-            else if ("lab:field:outlined".equals(pressedKey)) focusTextField("outlined", true, mouseX);
-            else if ("lab:search:field".equals(pressedKey)) focusTextField("search", true, mouseX);
-            else if ("s2:field".equals(pressedKey)) focusTextField("adobe-field", true, mouseX);
-            else if ("s2:search".equals(pressedKey)) focusTextField("adobe-search", true, mouseX);
-            else if ("s2:number:quantity".equals(pressedKey))
-                focusTextField("adobe-number", true, mouseX);
-            else if ("s2:combo:input".equals(pressedKey))
-                focusTextField("adobe-combo", true, mouseX);
-            else if ("s2:color:field".equals(pressedKey))
-                focusTextField("adobe-color", true, mouseX);
-            else if (!"s2:search:clear".equals(pressedKey)
-                    && !"catalog:search:clear".equals(pressedKey)
-                    && !focus.isEmpty()) clearTextFocus();
+            LabField field = fieldForPress(pressedKey);
+            if (field != null) focusField(field.id, true, mouseX);
+            else {
+                String action = pressed == null ? "" : pressed.events().get("click");
+                if (action == null) action = "";
+                if (!action.startsWith("lab:input:clear:") && !focus.isEmpty()) clearTextFocus();
+            }
         }
         sliderDragging = button == InputKeys.MOUSE_LEFT && pressed != null && "lab:slider".equals(pressed.key());
         if (sliderDragging) adjustSlider(mouseX);
@@ -2280,7 +3005,7 @@ public final class UiComponentLabSection implements ClickGuiSection {
         if (focus.isEmpty()) return false;
         // Committed text is delivered by the input bridge; avoid inserting it twice when the bridge owns this editor.
         SingleLineTextInput editor = focusedEditor();
-        if (!CombatantTextInputBridge.owns(editor)) editor.type(chr);
+        if (editor != null && !CombatantTextInputBridge.owns(editor)) editor.type(chr);
         return true;
     }
 
@@ -2500,7 +3225,8 @@ public final class UiComponentLabSection implements ClickGuiSection {
             }
             // Both physical key codes and shortcut keys are already normalized
             // by ClickGuiRenderer/CombatantInput; do not reinterpret them as platform key codes.
-            focusedEditor().keyPressed(keyCode, shortcutKey, modifiers);
+            SingleLineTextInput editor = focusedEditor();
+            if (editor != null) editor.keyPressed(keyCode, shortcutKey, modifiers);
             return true;
         }
         UiNode focused = runtime != null ? runtime.input().state().focusedNode() : null;

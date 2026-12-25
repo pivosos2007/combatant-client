@@ -77,7 +77,7 @@ public abstract class Setting {
         parent = owner;
         text.attachOwner(owner);
         if (ownerChanged) {
-            text.applyResolvedMetadata(SettingTextResolver.metadataFor(owner, value));
+            text.applyResolvedMetadata(SettingTextResolver.metadataFor(owner, modelValue()));
         }
     }
 

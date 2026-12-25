@@ -4,7 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
-// TODO: Replace the bounded legacy row placement with native intrinsic wrapping when admitted.
+import { AbstractActionComponent } from '../../common/abstract.js';
 import { ui } from '../../../ui.js';
 import { control, guardOwnedButton } from '../../../control.js';
 import { navigationShell } from './navigation-presentation.js';
@@ -37,8 +37,8 @@ function tag(key, row, x, y, w, h, label, size, p, emphasized, reducedMotion) {
   const text = control.decoration(SpectrumFoundation.text(`${tkey}:label`, label, 8, 0,
     Math.max(1, primaryWidth - 16), h, { size: size === 'S' ? 13 : 14, color, align: 'center' }));
   if (selectable) {
-    const select = guardOwnedButton(ui.modify(ui.button({ key: tkey, style: ui.absolute(0, 0, primaryWidth, h),
-      class: SpectrumFoundation.cursor(blocked), disabled: blocked, interactive: true,
+    const select = guardOwnedButton(ui.modify(ui.button({ key: tkey, style: ui.absolute(0, 0, primaryWidth, h, { cursor: SpectrumFoundation.cursor(blocked) }),
+      disabled: blocked, interactive: true,
       stateValues: { selected, disabled: blocked },
       ...(selectionAction === null ? {} : { onClick: selectionAction }),
       children: [text, focusRing(`${tkey}:focus`, primaryWidth, h, p, blocked)] }), motion(reducedMotion)));
@@ -49,8 +49,8 @@ function tag(key, row, x, y, w, h, label, size, p, emphasized, reducedMotion) {
     decorations.push(labelNode); children.push(labelNode);
   }
   if (removable) {
-    const remove = guardOwnedButton(ui.modify(ui.button({ key: rk, style: ui.absolute(primaryWidth, 0, 23, h),
-      class: SpectrumFoundation.cursor(blocked), disabled: blocked, interactive: true,
+    const remove = guardOwnedButton(ui.modify(ui.button({ key: rk, style: ui.absolute(primaryWidth, 0, 23, h, { cursor: SpectrumFoundation.cursor(blocked) }),
+      disabled: blocked, interactive: true,
       stateValues: { disabled: blocked }, ...(removalAction === null ? {} : { onClick: removalAction }),
       children: [control.decoration(ui.svg({ key: `${rk}:icon`, asset: 'x', tint: color,
         interactive: false, style: ui.absolute(5, (h - 13) / 2, 13, 13) })),
@@ -61,7 +61,7 @@ function tag(key, row, x, y, w, h, label, size, p, emphasized, reducedMotion) {
     interactive: false, pointerEvents: 'none', children }), actions, decorations);
 }
 
-export class SpectrumTagGroup {
+export class SpectrumTagGroup extends AbstractActionComponent {
   static render(props = {}) {
     const key = ui.str(props.key, 's2:tag-group'), p = SpectrumFoundation.colors(props.colors);
     const width = Math.max(96, ui.num(props.width, 430));

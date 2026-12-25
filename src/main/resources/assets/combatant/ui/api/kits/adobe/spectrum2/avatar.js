@@ -4,12 +4,13 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+import { AbstractSurfaceComponent } from '../../common/abstract.js';
 import { SpectrumFoundation } from './foundation.js';
 import { ui } from '../../../ui.js';
 import { avatar } from '../../../avatar.js';
 import { assets } from '../../../assets.js';
 const palette=['#FF426A98','#FF745797','#FF2F7E7E','#FF915F45','#FF596D35','#FF866582'];
-export class SpectrumAvatar {
+export class SpectrumAvatar extends AbstractSurfaceComponent {
   static initials(name) {
     const parts=ui.str(name,'').trim().split(/\s+/).filter(Boolean);
     // Adobe's initials style is limited to Latin names; other scripts use a guest fallback.
@@ -28,7 +29,7 @@ export class SpectrumAvatar {
     const fallback=()=>initials?SpectrumFoundation.text(`${key}:initials`,initials,2,0,size-4,size,
       {size:Math.min(27,Math.max(9,size*.39)),color:disabled?p.disabled:'#FFFFFFFF',
         strong:true,align:'center'}):ui.svg({key:`${key}:guest`,asset:'user',
-        tint:disabled?p.disabled:'#FFFFFFFF',class:ui.abs(size*.23,size*.23,size*.54,size*.54),interactive:false});
+        tint:disabled?p.disabled:'#FFFFFFFF',style:ui.absolute(size*.23,size*.23,size*.54,size*.54),interactive:false});
     // Use the original request, never reconstruct one from resolved metadata.
     // A centered inscribed square is intentional until circular asset coverage is admitted.
     const content=props.asset==null?fallback():assets.present(props.asset.request,props.asset.metadata,

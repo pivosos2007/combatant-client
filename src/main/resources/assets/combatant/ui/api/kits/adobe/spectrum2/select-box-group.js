@@ -4,10 +4,11 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+import { AbstractSelectionComponent } from '../../common/abstract.js';
 import { ui } from '../../../ui.js';
 import { SpectrumFoundation } from './foundation.js';
 import { choices, choiceTracks, choiceGrid, fieldSurface } from './selection-group-presentation.js';
-export class SpectrumSelectBoxGroup {
+export class SpectrumSelectBoxGroup extends AbstractSelectionComponent {
   static render(props={}) {
     const key=ui.str(props.key,'s2:select-box-group'),p=SpectrumFoundation.colors(props.colors);
     const width=Math.max(170,ui.num(props.width,550)),cardH=106;
@@ -29,7 +30,7 @@ export class SpectrumSelectBoxGroup {
         SpectrumFoundation.rect(`${nodeKey}:mark`,w-31,11,19,19,9.5,
           chosen?p.accent:'#00000000',chosen?p.accent:border,2),
         ...(chosen?[ui.svg({key:`${nodeKey}:check`,asset:'check',tint:p.onAccent,
-          interactive:false,class:ui.abs(w-28,14,13,13)})]:[]),
+          interactive:false,style:ui.absolute(w-28,14,13,13)})]:[]),
         SpectrumFoundation.text(`${nodeKey}:title`,item.label||id,13,37,w-27,26,
           {size:16,strong:true,color:disabled?p.disabled:p.text}),
         SpectrumFoundation.text(`${nodeKey}:description`,item.description||'',13,65,w-24,32,
@@ -40,7 +41,7 @@ export class SpectrumSelectBoxGroup {
         fill:'#00000000',stroke:p.focus,strokeWidth:2,interactive:false,
         stateSource:'parent',strokeReactive:{base:p.focus,alphaBase:0,
           alphaTerms:disabled?{}:{focusVisible:1}}}));
-      return ui.button({key:nodeKey,class:SpectrumFoundation.cursor(disabled),
+      return ui.button({key:nodeKey,style:{cursor:SpectrumFoundation.cursor(disabled)},
         stateValues:{selected:chosen,disabled},stateMotions:{hover:{durationMs:125,easing:'out-cubic'},
           focusVisible:{durationMs:100,easing:'out-cubic'}},
         ...(disabled?{}:{onClick}),children:childrenCard});

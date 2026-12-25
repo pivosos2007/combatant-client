@@ -38,7 +38,7 @@ the command table.
 | `world-clean` | Singleplayer superflat, noon, clear weather, fixed position and view direction, FOV 90, all Combatant visual modules off, Iris and shaderpacks disabled. | Hold still for 10 seconds or 600 frames. |
 | `world-effects` | Same world and camera as `world-clean`. Run `@toggle reimaginedvisual on`, `@toggle postfx on` and `@toggle targetesp on`; target one nearby entity in view. | Hold still for 10 seconds or 600 frames. |
 | `world-postfx-off` | Same as `world-effects`, then run `@toggle postfx off` and wait one frame. | Hold still for 10 seconds or 600 frames. |
-| `world-tta-modes` | Same world and camera as `world-effects`. Set TAA and FXAA through the existing visual settings: first TAA off, then TAA on with FXAA off and sharpness 0.4, then FXAA on with TAA on; MSAA off throughout. | Hold still for 600 frames in each mode, one capture per mode. |
+| `world-tta-modes` | Same world and camera as `world-effects`. Set TAA and FXAA through the existing visual settings: first TAA off, then TAA on with FXAA off and sharpness 0.4, then FXAA on with TAA on. | Hold still for 600 frames in each mode, one capture per mode. |
 | `world-water` | Same world, camera at a fixed shoreline position looking across water, WorldTweaks configured with the owner comparison settings. | Hold still for 600 frames; repeat just below the surface and after returning above water. |
 | `reload-modules` | Same as `modules-interact`; start the capture before triggering a resource reload. | Trigger F3+T once, wait for reload completion, then hold idle for the remaining frames. |
 | `resize-effects` | Same as `world-effects`; start the capture at 1280x720. | Resize the window to 1920x1080, then 2560x1440, then back to 1280x720, holding each size for about 60 frames. |
@@ -61,7 +61,7 @@ Run these commands in client chat. Command arguments are whitespace-separated in
 | Slow-frame trigger capture | `@profiler arm combatant.client 16 10 5 120 gpu 200000 8 64 0` | Arms a capture when a presented frame interval reaches 16 ms: 10 s pre-trigger history, 5 s post-trigger recording, 120 s arm timeout, GPU capture, 200000 event budget, depth 8, 64 JS profiles and no post-frame limit. Run the scene, or call `@profiler trigger` for a manual trigger. |
 | Capture lifecycle | `@profiler status` | Shows state, active JFR path, transformer/bridge counters, report queue and last export result. |
 | Stop current capture | `@profiler stop` | Stops and finalizes the active capture, restores instrumented classes and queues report export. |
-| Debug HUD counters | Open F3 with `debug: render_thread` | `Combatant Engine` lines for MSAA state, 2D debug-renderer counters, `ui batch` / `ui batch frame` / `ui batch geom` counters and text MSDF counters. Take a screenshot; this scene is not mixed with JFR captures. |
+| Debug HUD counters | Open F3 with `debug: render_thread` | `Combatant Engine` lines for 2D debug-renderer counters, `ui batch` / `ui batch frame` / `ui batch geom` counters and text MSDF counters. Take a screenshot; this scene is not mixed with JFR captures. |
 
 The profiler command is development-only and is not present in release builds. `@profiler trace`
 accepts smaller prefixes when only one subsystem is needed, for example

@@ -23,6 +23,7 @@ import combatant.client.render.engine.postprocess.graph.PostProcessGraph;
 import combatant.client.render.engine.renderer.FullScreenRenderer;
 import combatant.client.render.engine.renderer.MeshRenderer;
 import combatant.client.render.engine.rhi.FullscreenDrawCommand;
+import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
 import combatant.client.runtime.RuntimeGate;
 import java.util.List;
 import java.util.Map;
@@ -39,6 +40,17 @@ public enum PostProcessManager {
                     || !combatant.client.render.engine.world.EarlyShockwavePass.isShockwave(pass);
     private static final Predicate<PostProcessPass> ALL_PASSES_SELECTOR = pass -> true;
     private static final PostProcessGraph GRAPH = new PostProcessGraph();
+    private static final PostProcessGraph.GraphCopy GRAPH_COPY = new PostProcessGraph.GraphCopy() {
+        @Override
+        public void copy(GpuTextureView src, GpuTextureView dst) {
+            PostProcessManager.copy(src, dst);
+        }
+
+        @Override
+        public void copyRegion(GpuTextureView src, GpuTextureView dst, NativeDrawScissor region) {
+            PostProcessManager.copyRegion(src, dst, region);
+        }
+    };
     private static GpuSampler sampler;
 
     private static volatile Map<Class<? extends PostProcessPass>, PostProcessPass> standalonePasses;
@@ -100,6 +112,10 @@ public enum PostProcessManager {
                                             Predicate<? super PostProcessPass> selector,
                                             com.mojang.blaze3d.pipeline.RenderTarget targetOverride) {
         if (!RuntimeGate.canRunRender() || selector == null) return false;
+        if (!GRAPH.hasActivePass(phase, selector)) {
+            GRAPH.releaseUnusedHdr();
+            return false;
+        }
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.gameRenderer == null
                 || (targetOverride == null && mc.gameRenderer.mainRenderTarget() == null)) return false;
@@ -122,7 +138,7 @@ public enum PostProcessManager {
                     phase,
                     tickDelta,
                     CombatantRenderSystem.rhi(),
-                    PostProcessManager::copy,
+                    GRAPH_COPY,
                     selector, targetOverride
             );
         } finally {
@@ -157,7 +173,15 @@ public enum PostProcessManager {
         if (CombatantRenderSystem.rhi().textureBlitter().copyFast(src, dst)) {
             return;
         }
+        drawCopy(src, dst, null);
+    }
 
+    public static void copyRegion(GpuTextureView src, GpuTextureView dst, NativeDrawScissor region) {
+        if (src == null || dst == null || src == dst || region == null || region.empty()) return;
+        drawCopy(src, dst, region);
+    }
+
+    private static void drawCopy(GpuTextureView src, GpuTextureView dst, NativeDrawScissor region) {
         ensureSampler();
         CombatantRenderSystem.rhi().drawFullscreen(
                 FullscreenDrawCommand.builder("Combatant PostProcess Copy")
@@ -166,6 +190,7 @@ public enum PostProcessManager {
                                 ? CopyPipelines.POSTPROCESS_COPY_HDR
                                 : CopyPipelines.POSTPROCESS_COPY)
                         .sampler("u_Texture", src, sampler)
+                        .scissor(region)
                         .build()
         );
         CombatantRenderSystem.rhi().stats().textureShaderCopy();

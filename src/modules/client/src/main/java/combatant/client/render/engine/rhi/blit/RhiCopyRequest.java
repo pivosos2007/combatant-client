@@ -8,20 +8,16 @@
 package combatant.client.render.engine.rhi.blit;
 
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import combatant.client.mixininterface.IMsaaTexture;
 
 /**
  * Describes a texture transfer without acquiring or releasing either view.
- * The request retains the supplied references. The caller must supply valid live textures,
- * matching sample counts for the actual resources, and in-bounds regions for submission;
- * construction does not validate these conditions.
+ * The request retains the supplied references. The caller must supply valid live textures
+ * and in-bounds regions for submission; construction does not validate these conditions.
  *
  * @param source the borrowed source view, or {@code null} for a no-op classification
  * @param destination the borrowed destination view, or {@code null} for a no-op classification
  * @param sourceRegion the source rectangle in texels at the selected mip level
  * @param destinationRegion the destination rectangle in texels at the selected mip level
- * @param sourceSamples the declared source sample count, clamped to at least one
- * @param destinationSamples the declared destination sample count, clamped to at least one
  * @param filter the requested filter; {@code null} selects nearest filtering
  * @param materialConversion whether a material-dependent conversion is required
  */
@@ -30,8 +26,6 @@ public record RhiCopyRequest(
         GpuTextureView destination,
         Region sourceRegion,
         Region destinationRegion,
-        int sourceSamples,
-        int destinationSamples,
         Filter filter,
         boolean materialConversion
 ) {
@@ -54,8 +48,6 @@ public record RhiCopyRequest(
     }
 
     public RhiCopyRequest {
-        sourceSamples = Math.max(1, sourceSamples);
-        destinationSamples = Math.max(1, destinationSamples);
         filter = filter != null ? filter : Filter.NEAREST;
     }
 
@@ -65,7 +57,7 @@ public record RhiCopyRequest(
      *
      * @param source the source view, or {@code null} for a zero-sized source region
      * @param destination the destination view, or {@code null} for a zero-sized destination region
-     * @return the request with sample counts inferred from the texture mixin and no material conversion
+     * @return the request with full-base regions and no material conversion
      */
     public static RhiCopyRequest exact(GpuTextureView source, GpuTextureView destination) {
         int sourceWidth = source != null ? source.getWidth(0) : 0;
@@ -77,17 +69,9 @@ public record RhiCopyRequest(
                 destination,
                 new Region(0, 0, sourceWidth, sourceHeight),
                 new Region(0, 0, destinationWidth, destinationHeight),
-                samples(source),
-                samples(destination),
                 Filter.NEAREST,
                 false
         );
-    }
-
-    /** Returns the reported MSAA sample count, or one when the texture exposes no active MSAA state. */
-    private static int samples(GpuTextureView view) {
-        return view != null && view.texture() instanceof IMsaaTexture msaa && msaa.combatant$isMsaa()
-                ? Math.max(1, msaa.combatant$getSamples()) : 1;
     }
 
     /**

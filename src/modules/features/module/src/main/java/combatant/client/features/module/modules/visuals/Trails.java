@@ -65,8 +65,7 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
-@ModuleInfo(id = "trails", displayName = "Trails", category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.COSMETIC,
-        description = "module.trails.description")
+@ModuleInfo(id = "trails", displayName = "Trails", category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.COSMETIC, description = "module.trails.description")
 public class Trails extends Module implements WorldRenderContributions.Contributor, WorldRenderContributions.PlayerPoseDemand, WorldRenderContributions.PostEffects {
     private static final BooleanGroupValue.Member OPTION_WALK = BooleanGroupValue.Member.of("walk", true);
     private static final BooleanGroupValue.Member OPTION_JUMP = BooleanGroupValue.Member.of("jump", true);
@@ -829,7 +828,7 @@ public class Trails extends Module implements WorldRenderContributions.Contribut
         var target = mc.gameRenderer.mainRenderTarget();
         var color = target != null ? target.getColorTextureView() : null;
         if (color != null && (SeeInvisiblesVisualDepth.preDepthViewFor(color) != null
-                || PreTranslucentDepth.getDepthViewFor(color) != null)) {
+                || PreTranslucentDepth.getCapturedDepthView() != null)) {
             return Renderer3D.DepthMode.PRE_DEPTH;
         }
         return Renderer3D.DepthMode.MAIN;

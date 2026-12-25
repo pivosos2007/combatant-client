@@ -57,10 +57,8 @@ public final class RhiFrameGraphPhysicalResourceAllocator implements FrameGraphP
                 }
             }
             int nativeUsage = texture.usage() & ~RhiTextureUsage.STORAGE_IMAGE;
-            GpuTexture gpuTexture = texture.samples() > 1
-                    ? rhi.msaa().createTexture(label, nativeUsage, texture.format(), texture.width(), texture.height(), texture.samples())
-                    : RenderSystem.getDevice().createTexture(label, nativeUsage, texture.format(),
-                            texture.width(), texture.height(), 1, texture.mipLevels());
+            GpuTexture gpuTexture = RenderSystem.getDevice().createTexture(label, nativeUsage, texture.format(),
+                    texture.width(), texture.height(), 1, texture.mipLevels());
             GpuTextureView view = null;
             try {
                 view = RenderSystem.getDevice().createTextureView(gpuTexture);

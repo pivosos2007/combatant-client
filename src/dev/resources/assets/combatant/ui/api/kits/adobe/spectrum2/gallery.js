@@ -67,10 +67,12 @@ import { SpectrumContextualHelp } from './contextual-help.js';
 import { SpectrumLinkButton } from './link-button.js';
 import { SpectrumPopover } from './popover.js';
 import { SpectrumStandardDialog } from './standard-dialog.js';
+import { placeOverlay } from '../../common/base.js';
+import { galleryField } from '../../common/field-gallery.js';
 
 /* Spectrum 2 component-by-component dev reference. No Material tokens or imports. */
 const SpectrumPalette = SpectrumFoundation.dark;
-const SpectrumAt = (node,x,y,w,h) => ({...node,style:ui.absolute(x,y,w,h)});
+const SpectrumAt = (node,x,y,w,h) => placeOverlay(node,x,y,w,h);
 // A real tree uses persistent child data. Breadcrumbs only visualize the selected ancestry.
 function spectrumFilePath(items,id,ancestors=[]) {
   for(const item of items) {
@@ -460,9 +462,11 @@ export function renderAdobeSpectrum2Gallery(data,width,page) {
       selected:true,disabled:true}),24,385,320,40);
     detail('s2g:switch-tip','Mouse click should never leave a keyboard focus outline.',492);
   } else if(page==='radio') {
-    sub('s2g:radio-default-heading','Default (monochrome)',134);
     const x2=wide?col2:24, y2=wide?200:437;
-    if(wide) sub('s2g:radio-accent-heading','Emphasized',134);
+    nodes.push(SpectrumFoundation.text('s2g:radio-default-heading','Default (monochrome)',24,134,
+      wide?x2-24:width-48,38,{size:26,strong:true}));
+    if(wide) nodes.push(SpectrumFoundation.text('s2g:radio-accent-heading','Emphasized',x2,134,
+      Math.max(80,width-x2-24),38,{size:26,strong:true}));
     for(let i=0;i<3;i++){
       const label=['Original','Edited','Proof'][i];
       place(SpectrumRadio.render({key:`s2:radio:${i}`,label,width:220,
@@ -477,9 +481,8 @@ export function renderAdobeSpectrum2Gallery(data,width,page) {
       selected:true,disabled:true}),24,disabledY+99,240,38);
   } else if(page==='text-field') {
     sub('s2g:field-sub','Default',133);
-    place(SpectrumTextField.render({key:'s2:field',label:'Project name',width:fieldWidth,
-      value:data.value||'',placeholder:'Untitled project',focused:data.focus==='adobe-field',
-      caretOffset:data.caretOffset,onClick:'lab:adobe:focus:field',
+    place(SpectrumTextField.render({...galleryField(data,'adobe-field'),key:'s2:field',
+      label:'Project name',width:fieldWidth,placeholder:'Untitled project',
       description:'The project name appears in exported files.'}),24,203,fieldWidth,100);
     divider('s2g:field-divider',342);
     sub('s2g:quiet-field-heading','Quiet and read-only',361);
@@ -491,10 +494,9 @@ export function renderAdobeSpectrum2Gallery(data,width,page) {
       width:fieldWidth,disabled:true,value:'Unavailable'}),24,646,fieldWidth,74);
   } else if(page==='search-field') {
     sub('s2g:search-sub','Editable search',133);
-    place(SpectrumSearchField.render({key:'s2:search',label:'Search files',width:fieldWidth,
-      value:data.adobeSearch||'',placeholder:'Search documents',
-      caretOffset:data.adobeSearchCaretOffset,focused:data.focus==='adobe-search',
-      onClick:'lab:adobe:focus:search',onClear:'lab:adobe:search:clear'}),24,205,fieldWidth,80);
+    place(SpectrumSearchField.render({...galleryField(data,'adobe-search'),key:'s2:search',
+      label:'Search files',width:fieldWidth,placeholder:'Search documents'}),
+      24,205,fieldWidth,80);
     divider('s2g:search-disabled-divider',339);
     sub('s2g:search-disabled-heading','Disabled',365);
     place(SpectrumSearchField.render({key:'s2:search:disabled',label:'Search unavailable',
@@ -872,11 +874,11 @@ export function renderAdobeSpectrum2Gallery(data,width,page) {
   } else if(page==='number-field') {
     sub('s2g:number:section','Quantity with in-field stepper',133);
     const w=Math.min(320,width-48),value=ui.num(data.adobeNumberValue,50);
-    place(SpectrumNumberField.render({key:'s2:number:quantity',width:w,label:'Copies',
-      value:ui.str(data.adobeNumberText,String(value)),focused:data.focus==='adobe-number',
-      caretOffset:data.adobeNumberCaretOffset,minReached:value<=0,maxReached:value>=100,
-      description:'Enter 0–100 copies.',onIncrement:'lab:adobe:number:inc',
-      onDecrement:'lab:adobe:number:dec',onFocus:'lab:adobe:number:focus'}),24,207,w,110);
+    const numberField=galleryField(data,'adobe-number');
+    place(SpectrumNumberField.render({...numberField,key:'s2:number:quantity',width:w,label:'Copies',
+      value:numberField.value||String(value),minReached:value<=0,maxReached:value>=100,
+      description:'Enter 0-100 copies.',onIncrement:'lab:adobe:number:inc',
+      onDecrement:'lab:adobe:number:dec'}),24,207,w,110);
     divider('s2g:number:divider',350);
     sub('s2g:number:variants','Sizes and validation',375);
     place(SpectrumNumberField.render({key:'s2:number:readonly',width:Math.min(265,width-48),
@@ -889,10 +891,12 @@ export function renderAdobeSpectrum2Gallery(data,width,page) {
       label:'Unavailable',value:10,disabled:true}),24,694,Math.min(310,width-48),76);
   } else if(page==='combo-box') {
     sub('s2g:combo:section','Search a collection',133);
+    const comboField=galleryField(data,'adobe-combo');
     place(SpectrumComboBox.render({key:'s2:combo:input',width:Math.min(370,width-48),
       label:'Asset type',placeholder:'Select an asset type',
-      value:ui.str(data.adobeComboSelectedLabel,''),query:ui.str(data.adobeComboQuery,''),
-      caretOffset:ui.num(data.adobeComboCaretOffset,0),
+      value:ui.str(data.adobeComboSelectedLabel,''),query:comboField.value,
+      caretOffset:comboField.caretOffset,scrollOffset:comboField.scrollOffset,
+      selectionStart:comboField.selectionStart,selectionEnd:comboField.selectionEnd,
       open:data.overlay==='adobe-combo',description:'Start typing to filter the suggestions.',
       onOpen:'lab:adobe:combo:open'}),24,206,Math.min(370,width-48),104);
     divider('s2g:combo:divider',365);
@@ -992,11 +996,10 @@ export function renderAdobeSpectrum2Gallery(data,width,page) {
   } else if(page==='color-field') {
     sub('s2g:cf:title','Hex color value',134);
     const w=Math.min(355,width-48);
-    place(SpectrumColorField.render({key:'s2:color:field',width:w,label:'Color',
-      value:ui.str(data.adobeColorInput,'#7B61FF'),focused:!!data.adobeColorFieldFocused,
-      caretOffset:ui.num(data.adobeColorCaretOffset,0),
-      description:'Type a #RRGGBB value to update the active color.',
-      onFocus:'lab:adobe:color:field:focus'}),24,211,w,104);
+    const colorField=galleryField(data,'adobe-color');
+    place(SpectrumColorField.render({...colorField,key:'s2:color:field',width:w,label:'Color',
+      value:colorField.value||'#7B61FF',
+      description:'Type a #RRGGBB value to update the active color.'}),24,211,w,104);
     divider('s2g:cf:rule',368);
     sub('s2g:cf:variants','Read-only and unavailable',391);
     place(SpectrumColorField.render({key:'s2:cf:readonly',width:w,label:'Read-only',

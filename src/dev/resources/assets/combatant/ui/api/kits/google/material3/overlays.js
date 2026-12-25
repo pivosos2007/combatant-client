@@ -8,9 +8,10 @@
 /* Google Material 3 top-layer examples; the kit owns drawing, the host owns
  * input/focus/lifecycle. Matches the Material Web menu/selection semantics. */
 import { GoogleMaterial3 } from './components.js';
+import { placeOverlay } from '../../common/base.js';
 const M3OverlayKit = GoogleMaterial3;
 const M3OverlayPalette = M3OverlayKit.dark;
-const m3OverlayAt = (node,x,y,w,h) => ({...node,style:ui.absolute(x,y,w,h)});
+const m3OverlayAt = (node,x,y,w,h) => placeOverlay(node,x,y,w,h);
 const m3OverlayRect = (key,x,y,w,h,r,fill) => M3OverlayKit.shape(key,x,y,w,h,r,fill);
 
 // Anchored surfaces stay in the viewport, flip on each axis independently and
@@ -35,7 +36,7 @@ export function renderGoogleMaterial3Overlay(data,viewport) {
     nodes.push(m3OverlayRect('m3:overlay:scrim',0,0,vw,vh,0,
       mode==='dialog'?'#61000000':'#00000000'));
     nodes.push(ui.button({key:'m3:overlay:outside',onClick:'lab:overlay:close',
-      class:ui.abs(0,0,vw,vh,'cursor-pointer'),children:[]}));
+      style:ui.absolute(0,0,vw,vh,{cursor:'pointer'}),children:[]}));
   }
   if(mode==='dialog') {
     const w=Math.min(440,Math.max(280,vw-48)),h=238,x=Math.round((vw-w)/2),y=Math.round((vh-h)/2);
@@ -101,5 +102,5 @@ export function renderGoogleMaterial3Overlay(data,viewport) {
       onAction:'lab:snackbar:undo',onDismiss:'lab:snackbar:dismiss'}),sx,sy,sw,48));
   }
   return ui.stack({key:'m3:overlay:root',interactive:false,
-    class:ui.abs(0,0,vw,vh),children:nodes});
+    style:ui.absolute(0,0,vw,vh),children:nodes});
 }

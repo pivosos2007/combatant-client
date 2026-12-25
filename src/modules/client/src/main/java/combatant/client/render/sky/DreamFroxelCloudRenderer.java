@@ -175,7 +175,7 @@ public final class DreamFroxelCloudRenderer implements AutoCloseable {
             return;
         }
         GpuTextureView depth = PreTranslucentDepth.getCapturedDepthView();
-        // Never draw clouds over terrain without valid opaque depth (including MSAA resolve).
+        // Never draw clouds over terrain without valid opaque depth.
         if (depth == null || !CombatantWorldMatrices.isValid()) {
             historyReady = false;
             return;

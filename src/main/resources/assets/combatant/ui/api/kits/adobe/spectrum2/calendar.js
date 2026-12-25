@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+import { AbstractCollectionComponent } from '../../common/abstract.js';
 import { SpectrumFoundation } from './foundation.js';
 import { calendar } from '../../../calendar.js';
 import { control } from '../../../control.js';
@@ -55,7 +56,7 @@ function gridCell(row, column) {
   return { gridRow: row, gridColumn: column, width: 'fill', height: 'fill' };
 }
 
-export class SpectrumCalendar {
+export class SpectrumCalendar extends AbstractCollectionComponent {
   static render(props={}) {
     const key=ui.str(props.key,'s2:calendar'),p=SpectrumFoundation.colors(props.colors);
     const width=Math.max(268,ui.num(props.width,348));
@@ -80,13 +81,13 @@ export class SpectrumCalendar {
       SpectrumFoundation.text(`${key}:title`,labels.title,54,4,width-108,42,
         {size:19,strong:true,align:'center'}),
       button(`${key}:previous`,previous,previousDisabled,{
-        class:ui.abs(8,7,35,35,SpectrumFoundation.cursor(previousDisabled)),children:[
+        style:ui.absolute(8,7,35,35,{cursor:SpectrumFoundation.cursor(previousDisabled)}),children:[
           ui.svg({key:'icon',asset:'chevron-left',tint:previousDisabled?p.disabled:p.text,
-            interactive:false,class:ui.abs(9,8,18,18)})]},reducedMotion),
+            interactive:false,style:ui.absolute(9,8,18,18)})]},reducedMotion),
       button(`${key}:next`,next,nextDisabled,{
-        class:ui.abs(width-43,7,35,35,SpectrumFoundation.cursor(nextDisabled)),children:[
+        style:ui.absolute(width-43,7,35,35,{cursor:SpectrumFoundation.cursor(nextDisabled)}),children:[
           ui.svg({key:'icon',asset:'chevron-right',tint:nextDisabled?p.disabled:p.text,
-            interactive:false,class:ui.abs(9,8,18,18)})]},reducedMotion)
+            interactive:false,style:ui.absolute(9,8,18,18)})]},reducedMotion)
     ];
     const grid=labels.weekdays.map((name,i)=>ui.stack({key:`weekday:${i}`,style:gridCell(0,i),
       interactive:false,pointerEvents:'none',children:[SpectrumFoundation.text('label',name,0,0,cellW,25,
@@ -95,7 +96,7 @@ export class SpectrumCalendar {
       const action=dayAction(props,cell),unavailable=cell.disabled||action===undefined||!!props.readOnly;
       const isSelected=cell.selected;
       grid.push(button(`${key}:day:${cell.day}`,action,unavailable,{
-        style:gridCell(cell.row+2,cell.column),class:SpectrumFoundation.cursor(unavailable),children:[
+        style:ui.style(gridCell(cell.row+2,cell.column),{cursor:SpectrumFoundation.cursor(unavailable)}),children:[
           ...(cell.inRange?[SpectrumFoundation.rect('range',0,4,cellW,rowH-8,0,p.selected)]:[]),
           ...(isSelected?[SpectrumFoundation.rect('selected',(cellW-32)/2,3,32,32,16,p.accent)]:[]),
           SpectrumFoundation.rect('hover',(cellW-32)/2,3,32,32,16,'#00000000',undefined,0,
@@ -107,8 +108,8 @@ export class SpectrumCalendar {
             '#00000000',p.focus,2)]:[])
         ]},reducedMotion,isSelected));
     }
-    children.push(ui.modify(ui.panel({key:'month-grid',class:ui.abs(pad,53,gridW,257),
+    children.push(ui.modify(ui.panel({key:'month-grid',style:ui.absolute(pad,53,gridW,257),
       interactive:false,pointerEvents:'none',children:grid}),MONTH_GRID));
-    return ui.stack({key,class:ui.abs(0,0,width,314),children});
+    return ui.stack({key,style:ui.absolute(0,0,width,314),children});
   }
 }

@@ -29,7 +29,7 @@ final class NativeMeshPipelineGenerationTest {
                 Identifier.fromNamespaceAndPath("test", "shaders/" + name + ".frag"),
                 VertexLayoutSpec.of("test-generation", CombatantVertexFormats.POS2_LOCAL_COLOR_RECT_PARAMS5,
                         PrimitiveTopology.TRIANGLES), ShaderResourceLayout.EMPTY, AdvancedBlendMode.ALPHA,
-                AdvancedDepthMode.DISABLED, AdvancedCullMode.NONE, List.of(GpuFormat.RGBA8_UNORM), null, 1);
+                AdvancedDepthMode.DISABLED, AdvancedCullMode.NONE, List.of(GpuFormat.RGBA8_UNORM), null);
     }
 
     private static final class Pipeline implements RhiMeshPipeline {

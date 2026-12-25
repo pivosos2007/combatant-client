@@ -9,17 +9,14 @@ package combatant.client.render.effects.mask;
 
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import combatant.client.mixininterface.IMsaaTexture;
 import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.CombatantWorldMatrices;
 import combatant.client.render.engine.core.RenderFrameContext;
-import combatant.client.render.engine.msaa.MsaaFramebuffer;
 import combatant.client.render.engine.pipeline.postprocess.ScreenEffectPipelines;
 import combatant.client.render.engine.pipeline.world.WorldRenderPipelines;
 import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
@@ -53,7 +50,6 @@ import org.joml.Vector3f;
 @PostProcessRegister
 public final class WorldPostProcessMasks implements PostProcessPass {
     private static final String MASK_TARGET_NAME = "combatant-world-post-mask";
-    private static final String MASK_RESOLVE_NAME = "combatant-world-post-mask-resolve";
     private static final String REFLECTION_TARGET_NAME = "combatant-world-reflection-mask";
     private static final String MASK_TARGET_OWNER = "WorldPostProcessMasks";
     /** The mask shader outputs premultiplied RGBA; transparent black is the only valid clear. */
@@ -269,14 +265,13 @@ public final class WorldPostProcessMasks implements PostProcessPass {
 
         int width = execution.context().width();
         int height = execution.context().height();
-        int depthSamples = requests.hasDepthRequests() && depthUsable ? samples(depth) : 1;
         float timeSeconds = (System.nanoTime() & 0x7FFFFFFFFFFFFFFFL) * 1.0e-9f;
         WorldMaskedPostUniforms.update(timeSeconds, width, height, 1.0f);
         GpuTextureView usableSceneDepth = depthUsable ? depth : null;
         GpuTextureView mask = requests.hasDistortion()
-                ? buildMask(requests, usableSceneDepth, width, height, depthSamples, false, camera) : null;
+                ? buildMask(requests, usableSceneDepth, width, height, false, camera) : null;
         GpuTextureView reflection = requests.hasReflection()
-                ? buildMask(requests, usableSceneDepth, width, height, depthSamples, true, camera) : null;
+                ? buildMask(requests, usableSceneDepth, width, height, true, camera) : null;
         if (mask == null && reflection == null) return false;
 
         // Reflection masks have zero blue, so they are a neutral distortion input when used alone.
@@ -293,23 +288,8 @@ public final class WorldPostProcessMasks implements PostProcessPass {
     }
 
     private GpuTextureView buildMask(MaskRequests requests, GpuTextureView depth, int width, int height,
-                                     int depthSamples, boolean reflection, Vec3 camera) {
+                                     boolean reflection, Vec3 camera) {
         String name = reflection ? REFLECTION_TARGET_NAME : MASK_TARGET_NAME;
-        if (depthSamples > 1) {
-            if (!CombatantRenderSystem.rhi().msaa().supported()) return null;
-            MsaaFramebuffer maskMsaa = CombatantRenderSystem.resources().frameTransientMsaa(
-                    new TransientTargetDescriptor(name + "-" + depthSamples + "x", width, height, false,
-                            GpuFormat.RGBA8_UNORM, depthSamples, TransientTargetDescriptor.Lifetime.FRAME,
-                            MASK_TARGET_OWNER));
-            TextureTarget resolved = CombatantRenderSystem.resources().frameTransient(
-                    TransientTargetDescriptor.frame(reflection ? REFLECTION_TARGET_NAME + "-resolve" : MASK_RESOLVE_NAME,
-                            width, height, false, MASK_TARGET_OWNER));
-            if (maskMsaa == null || maskMsaa.getColorTextureView() == null
-                    || resolved == null || resolved.getColorTextureView() == null) return null;
-            if (!renderMask(requests, maskMsaa.getColorTextureView(), depth, reflection, camera)) return null;
-            if (!CombatantRenderSystem.rhi().msaa().resolveTransient(maskMsaa, resolved, true, false)) return null;
-            return resolved.getColorTextureView();
-        }
         TextureTarget target = CombatantRenderSystem.resources().frameTransient(
                 TransientTargetDescriptor.frame(name, width, height, false, MASK_TARGET_OWNER));
         if (target == null || target.getColorTextureView() == null) return null;
@@ -323,7 +303,6 @@ public final class WorldPostProcessMasks implements PostProcessPass {
 
         boolean attachDepth = hasUsage(depth, GpuTexture.USAGE_RENDER_ATTACHMENT);
         boolean sampleDepth = !attachDepth
-                && samples(depth) == 1
                 && hasUsage(depth, GpuTexture.USAGE_TEXTURE_BINDING);
         if (depth != null && !attachDepth && !sampleDepth) depth = null;
         GpuSampler depthSampler = sampleDepth
@@ -530,18 +509,11 @@ public final class WorldPostProcessMasks implements PostProcessPass {
                 && depth.getWidth(0) == width
                 && depth.getHeight(0) == height
                 && (hasUsage(depth, GpuTexture.USAGE_RENDER_ATTACHMENT)
-                || (samples(depth) == 1 && hasUsage(depth, GpuTexture.USAGE_TEXTURE_BINDING)));
+                || hasUsage(depth, GpuTexture.USAGE_TEXTURE_BINDING));
     }
 
     private static boolean hasUsage(GpuTextureView view, int usage) {
         return view != null && view.texture() != null && (view.texture().usage() & usage) != 0;
-    }
-
-    private static int samples(GpuTextureView view) {
-        if (view == null || view.texture() == null) return 1;
-        return view.texture() instanceof IMsaaTexture msaa && msaa.combatant$isMsaa()
-                ? Math.max(1, msaa.combatant$getSamples())
-                : 1;
     }
 
     private static AABB bounds(Vec3 p0, Vec3 p1, Vec3 p2, Vec3 p3) {

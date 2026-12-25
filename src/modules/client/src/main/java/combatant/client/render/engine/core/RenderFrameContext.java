@@ -66,6 +66,15 @@ public record RenderFrameContext(long frameId, float tickProgress, float frameDe
                 depthProvider, fogProvider, lightPolicy, visibilityProvider, sodium, matrices);
     }
 
+    public RenderFrameContext withPhaseAndWorldMatrices(RenderPhase newPhase,
+                                                         @Nullable CombatantWorldMatrices.Snapshot matrices) {
+        RenderPhase resolvedPhase = newPhase == null ? RenderPhase.NONE : newPhase;
+        if (phase == resolvedPhase && worldMatrices == matrices) return this;
+        return new RenderFrameContext(frameId, tickProgress, frameDeltaTicks, fixedDeltaTicks,
+                resolvedPhase, camera, viewport, framebuffer,
+                depthProvider, fogProvider, lightPolicy, visibilityProvider, sodium, matrices);
+    }
+
     public RenderFrameContext withTiming(float newTickProgress,
                                          float newFrameDeltaTicks,
                                          float newFixedDeltaTicks) {

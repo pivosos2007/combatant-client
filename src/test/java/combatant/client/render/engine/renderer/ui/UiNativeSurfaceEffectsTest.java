@@ -78,7 +78,6 @@ final class UiNativeSurfaceEffectsTest {
                     assertEquals(plain.depthMode(), effect.depthMode());
                     assertEquals(plain.cullMode(), effect.cullMode());
                     assertEquals(plain.colorFormats(), effect.colorFormats());
-                    assertEquals(plain.samples(), effect.samples());
                     assertNull(plain.resources().slot(8));
                     assertNull(plain.resources().slot(9));
                     assertEquals(responseStorage ? ShaderResourceKind.STORAGE_BUFFER : ShaderResourceKind.SAMPLED_TEXTURE,

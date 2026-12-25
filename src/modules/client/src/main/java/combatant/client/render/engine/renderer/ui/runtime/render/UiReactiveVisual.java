@@ -46,19 +46,27 @@ public final class UiReactiveVisual {
         return signal(node, name, System.nanoTime());
     }
 
-    static float signal(UiNode node, String name, long nowNanos) {
+    /** Resolved target of a native interaction/custom state signal, before easing. */
+    public static float target(UiNode node, String name) {
         if (node == null || name == null || name.isBlank()) return 0.0f;
         UiNode source = stateSource(node);
         if (source == null) return 0.0f;
-        UiProps props = source.props();
-        float target = switch (name) {
+        return switch (name) {
             case "hover", "hovered" -> source.state().hovered() ? 1.0f : 0.0f;
             case "press", "pressed" -> source.state().active() ? 1.0f : 0.0f;
             case "focus", "focused" -> source.state().focused() ? 1.0f : 0.0f;
             case "focusVisible", "focus-visible" -> source.state().focusVisible() ? 1.0f : 0.0f;
-            default -> stateValue(props.get("stateValues"), name);
+            default -> stateValue(source.props().get("stateValues"), name);
         };
+    }
 
+    /** Interpolated value of a retained interaction/custom state signal at the given time. */
+    public static float signal(UiNode node, String name, long nowNanos) {
+        if (node == null || name == null || name.isBlank()) return 0.0f;
+        UiNode source = stateSource(node);
+        if (source == null) return 0.0f;
+        UiProps props = source.props();
+        float target = target(node, name);
         Object motionSpec = motionSpec(props.get("stateMotions"), name);
         boolean hoverSignal = "hover".equals(name) || "hovered".equals(name);
         long fallbackDuration = hoverSignal ? HOVER_DURATION_MS : DEFAULT_DURATION_MS;
@@ -69,6 +77,25 @@ public final class UiReactiveVisual {
         UiMotionSlot slot = UiMotionSlot.forReactiveName(name);
         if (slot != null) return source.state().motion(slot, target, duration, easing.curve(), nowNanos);
         return source.state().motion(reactiveMotionName(name), target, duration, easing, nowNanos);
+    }
+
+    /**
+     * Retained node opacity composed from optional `opacityReactive` scalar terms:
+     * { base: number, terms: { signal: coefficient } }. Absent descriptors render at 1.
+     */
+    public static float opacity(UiNode node) {
+        if (node == null) return 1.0f;
+        Object raw = node.props().get("opacityReactive");
+        if (!(raw instanceof Map<?, ?> map)) return 1.0f;
+        float value = number(map.get("base"), 0.0f);
+        Object termsRaw = map.get("terms");
+        if (termsRaw instanceof Map<?, ?> terms) {
+            for (Map.Entry<?, ?> entry : terms.entrySet()) {
+                String signal = String.valueOf(entry.getKey());
+                value += number(entry.getValue(), 0.0f) * signal(node, signal);
+            }
+        }
+        return clamp01(value);
     }
 
     public static int color(UiNode node, String propName, int fallback) {

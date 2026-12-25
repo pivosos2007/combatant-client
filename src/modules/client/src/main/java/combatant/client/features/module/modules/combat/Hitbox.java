@@ -334,7 +334,7 @@ public class Hitbox extends Module implements WorldRenderContributions.Contribut
         // terrain while testing only against opaque terrain and player silhouettes.
         // Selecting by color sample count also avoids mixed-sample RHI passes.
         var depthView = SeeInvisiblesVisualDepth.preDepthViewFor(colorView);
-        if (depthView == null) depthView = PreTranslucentDepth.getDepthViewFor(colorView);
+        if (depthView == null) depthView = PreTranslucentDepth.getCapturedDepthView();
         if (depthView == null) return;
 
         if (tris.getIndicesCount() > 0) {

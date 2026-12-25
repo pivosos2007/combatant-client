@@ -13,6 +13,9 @@ import combatant.client.render.engine.renderer.ui.runtime.core.UiBounds;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiVirtualViewport;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiPropLayoutDependency;
+import combatant.client.render.engine.renderer.ui.runtime.animation.UiEasing;
+import combatant.client.runtime.animation.easing.EasingCurve;
+import combatant.client.render.engine.renderer.ui.runtime.render.UiReactiveVisual;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiTextRenderer;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiAlign;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiAlignContent;
@@ -53,6 +56,7 @@ public final class UiLayoutEngine {
     private int previousRootDefiniteAxes;
     private ArrayList<UiNode> unstableInputs;
     private int measuredNodes, assignedNodes, skippedMeasures, skippedAssignments, allocationMeasurements;
+    private long layoutNowNanos;
 
     public int measuredNodes() { return measuredNodes; }
     /** Actual additional container measurements, included in {@link #measuredNodes()}. */
@@ -182,6 +186,7 @@ public final class UiLayoutEngine {
                        float width,
                        float height) {
         measuredNodes = assignedNodes = skippedMeasures = skippedAssignments = allocationMeasurements = 0;
+        layoutNowNanos = System.nanoTime();
         if (root == null) {
             previousRootId = 0;
             previousTextRenderer = null;
@@ -246,6 +251,8 @@ public final class UiLayoutEngine {
                 || !(allocation.width() > 0) || !(allocation.height() > 0)) {
             throw new IllegalArgumentException("Invalid portal allocation");
         }
+        long priorNow = layoutNowNanos;
+        layoutNowNanos = System.nanoTime();
         boolean priorFull = fullPass;
         fullPass = !surface.hasDetachedAppliedSnapshot()
                 || previousFontGeneration != Fonts.generation() || previousTextRenderer != fallback;
@@ -260,6 +267,7 @@ public final class UiLayoutEngine {
                 unstableInputs = null;
             }
             fullPass = priorFull;
+            layoutNowNanos = priorNow;
         }
     }
 
@@ -327,7 +335,11 @@ public final class UiLayoutEngine {
         float innerH = Math.max(0.0f, limitH - style.paddingY());
         float contentW;
         float contentH;
-        if (flow != null) {
+        if (isDepthStack(node)) {
+            long content = measureDepthStack(node, fallbackTextRenderer, innerW, innerH, allocated, axes);
+            contentW = width(content);
+            contentH = height(content);
+        } else if (flow != null) {
             long content = measureChildren(node, fallbackTextRenderer, flow, innerW, innerH, allocated, axes);
             contentW = width(content);
             contentH = height(content);
@@ -667,6 +679,11 @@ public final class UiLayoutEngine {
         UiVirtualViewport virtual = virtualLayout(node);
         if (virtual != null) {
             assignVirtual(node, virtual, fallbackTextRenderer, x + style.paddingLeft(), y + style.paddingTop(), contentW, contentH, axes);
+            node.finishAssignment(axes);
+            return;
+        }
+        if (isDepthStack(node)) {
+            assignDepthStack(node, fallbackTextRenderer, contentX, contentY, contentW, contentH, axes);
             node.finishAssignment(axes);
             return;
         }
@@ -1387,6 +1404,121 @@ public final class UiLayoutEngine {
     private static int nextFlowChild(java.util.List<UiNode> children, int index) {
         while (children.get(index).style().absolute()) index++;
         return index;
+    }
+
+    private static boolean isDepthStack(UiNode node) {
+        return node != null && node.type() == UiNodeType.STACK && node.props().bool("depthStack", false);
+    }
+
+    private static float depthExtent(UiNode node, String key, float fallback) {
+        if (!(node.props().get(key) instanceof Number number)) return fallback;
+        float value = number.floatValue();
+        return Float.isFinite(value) ? Math.max(0.0f, value) : fallback;
+    }
+
+    private void addUnstableLayoutInput(UiNode node) {
+        if (unstableInputs == null) unstableInputs = new ArrayList<>();
+        if (!unstableInputs.contains(node)) unstableInputs.add(node);
+    }
+
+    private void markDepthMotionActive(UiNode node) {
+        node.state().markLayoutMotionActive();
+        addUnstableLayoutInput(node);
+    }
+
+    private static long depthDurationMs(UiNode node) {
+        float value = depthExtent(node, "depthDurationMs", 400.0f);
+        return (long) Math.min(60000.0f, Math.round(value));
+    }
+
+    private static EasingCurve depthCurve(UiNode node) {
+        Object raw = node.props().get("depthEasing");
+        return UiEasing.parse(raw instanceof String value ? value : null).curve();
+    }
+
+    private float depthTopDistance(UiNode stack, UiNode item, float target, long durationMs, EasingCurve curve) {
+        long duration = item.environment(UiEnvironment.REDUCED_MOTION) ? 0L : durationMs;
+        float value = item.state().layoutMotion("depth:top", target, duration, curve, layoutNowNanos);
+        if (Math.abs(value - target) > 1e-4f) markDepthMotionActive(stack);
+        return value;
+    }
+
+    private long measureDepthItem(UiNode child, TextRenderer fallback, float innerW,
+                                  float innerH, boolean allocated, int axes) {
+        return measureChild(child, fallback, Flow.COLUMN, innerW, innerH, false, false, allocated, axes);
+    }
+
+    private static float clamp01Depth(float value) {
+        return Math.max(0.0f, Math.min(1.0f, Float.isFinite(value) ? value : 0.0f));
+    }
+
+    private record DepthMetrics(float[] natural, float[] distances, float totalHeight, float contentWidth) { }
+
+    private DepthMetrics depthMetrics(UiNode node, TextRenderer fallback, float innerW, float innerH,
+                                      boolean allocated, int axes) {
+        int count = node.children().size();
+        float[] natural = new float[count];
+        float[] distances = new float[count];
+        float contentW = 0.0f;
+        for (int i = 0; i < count; i++) {
+            UiNode child = node.children().get(i);
+            long measured = measureDepthItem(child, fallback, innerW, innerH, allocated, axes);
+            natural[i] = height(measured);
+            contentW = Math.max(contentW, width(measured));
+        }
+        float gap = depthExtent(node, "depthGap", 12.0f);
+        float peek = depthExtent(node, "depthPeek", 12.0f);
+        float corner = depthExtent(node, "depthCornerRadius", 0.0f);
+        float expand = clamp01Depth(UiReactiveVisual.target(node, "depthExpanded"));
+        long duration = depthDurationMs(node);
+        EasingCurve curve = depthCurve(node);
+        float targetTotal = 0.0f;
+        if (count > 0) {
+            int last = count - 1;
+            float[] collapsedDistances = new float[count];
+            float[] expandedDistances = new float[count];
+            float[] targetDistances = new float[count];
+            collapsedDistances[last] = natural[last];
+            expandedDistances[last] = natural[last];
+            for (int i = last - 1; i >= 0; i--) {
+                collapsedDistances[i] = Math.max(collapsedDistances[i + 1] + peek, natural[i] + corner);
+                expandedDistances[i] = expandedDistances[i + 1] + natural[i] + gap;
+            }
+            for (int i = 0; i < count; i++) {
+                targetDistances[i] = collapsedDistances[i]
+                        + (expandedDistances[i] - collapsedDistances[i]) * expand;
+            }
+            targetTotal = targetDistances[0];
+            for (int i = 0; i < count; i++) {
+                distances[i] = depthTopDistance(node, node.children().get(i), targetDistances[i], duration, curve);
+            }
+        }
+        return new DepthMetrics(natural, distances, targetTotal, contentW);
+    }
+
+    private long measureDepthStack(UiNode node, TextRenderer fallback, float innerW, float innerH,
+                                   boolean allocated, int axes) {
+        if (node.children().isEmpty()) return size(0.0f, 0.0f);
+        DepthMetrics metrics = depthMetrics(node, fallback, innerW, innerH, allocated, axes);
+        return size(metrics.contentWidth(), metrics.totalHeight());
+    }
+
+    private void assignDepthStack(UiNode node, TextRenderer fallback, float x, float y,
+                                  float viewportW, float viewportH, int axes) {
+        int count = node.children().size();
+        if (count == 0) {
+            node.state().setContentSize(0.0f, 0.0f);
+            return;
+        }
+        DepthMetrics metrics = depthMetrics(node, fallback, viewportW, viewportH, true, axes);
+        float contentBottom = y + viewportH;
+        int childAxes = axes | DEFINITE_X | DEFINITE_Y;
+        for (int i = count - 1; i >= 0; i--) {
+            UiNode child = node.children().get(i);
+            float top = contentBottom - metrics.distances()[i];
+            assign(child, fallback, x, top, viewportW, metrics.natural()[i], childAxes);
+        }
+        node.state().setContentSize(viewportW, metrics.totalHeight());
     }
 
     private void assignStack(UiNode node, TextRenderer fallbackTextRenderer, float x, float y,

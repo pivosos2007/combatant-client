@@ -4,11 +4,11 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
-// TODO: Reuse shared slider input and commit behavior; keep gradient rendering style-specific.
+import { AbstractFieldComponent } from '../../common/abstract.js';
 import { SpectrumFoundation } from './foundation.js';
 import { color } from '../../../paint.js';
 import { clampColor,hsvHex,opacityHex,colorHandle } from './color-utils.js';
-export class SpectrumColorSlider {
+export class SpectrumColorSlider extends AbstractFieldComponent {
   static render(props={}){
     const key=ui.str(props.key,'s2:color-slider'),p=SpectrumFoundation.colors(props.colors);
     const width=Math.max(112,ui.num(props.width,320)),vertical=props.orientation==='vertical';
@@ -55,8 +55,7 @@ export class SpectrumColorSlider {
     children.push(...colorHandle(key,px,py,fill,p));
     if(disabled)children.push(SpectrumFoundation.rect(`${key}:disabled`,x0,y0,
       vertical?track:length,vertical?length:track,4,'#AA303030'));
-    return ui.button({key,class:ui.abs(0,0,vertical?50:length,vertical?length:50,
-      SpectrumFoundation.cursor(disabled)),stateValues:{disabled},
-      ...(disabled?{}:{onClick:props.onChange||'lab:adobe:color:noop'}),children});
+    return ui.button({key,style:ui.absolute(0,0,vertical?50:length,vertical?length:50,{cursor:SpectrumFoundation.cursor(disabled)}),interactive:true,stateValues:{disabled},
+      ...(disabled||typeof props.onChange!=='string'||!props.onChange.trim()?{}:{onClick:props.onChange}),children});
   }
 }

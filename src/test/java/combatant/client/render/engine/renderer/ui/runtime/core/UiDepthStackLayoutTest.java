@@ -1,0 +1,197 @@
+/*
+ * This file is part of the Combatant Client distribution.
+ * Copyright (c) 2026 pivosos2007.
+ *
+ * Licensed under the GNU General Public License v3.0.
+ */
+package combatant.client.render.engine.renderer.ui.runtime.core;
+
+import combatant.client.render.engine.renderer.ui.runtime.render.UiReactiveVisual;
+import combatant.client.render.engine.renderer.ui.runtime.style.UiAlign;
+import combatant.client.render.engine.renderer.ui.runtime.style.UiJustify;
+import combatant.client.render.engine.renderer.ui.runtime.style.UiStyle;
+import org.junit.jupiter.api.Test;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class UiDepthStackLayoutTest {
+    private static final Map<String, Object> FRAME_MOTION =
+            Map.of("durationMs", 400L, "easing", "linear");
+
+    private static final Map<String, Object> LAYER_MOTION =
+            Map.of("durationMs", 400L, "easing", "linear");
+
+    private static UiNodeSpec item(String key, float height, float progress) {
+        Map<String, Object> values = new LinkedHashMap<>();
+        values.put("depthProgress", progress);
+        UiNodeSpec card = new UiNodeSpec("stack:item:" + key + ":card", UiNodeType.PANEL, UiProps.EMPTY,
+                UiStyle.builder().width(200f).height(height).build(), "", List.of());
+        return new UiNodeSpec("stack:item:" + key, UiNodeType.PANEL, new UiProps(Map.of(
+                "stateValues", values,
+                "stateMotions", Map.of("depthProgress", FRAME_MOTION),
+                "opacityReactive", Map.of("base", 0f, "terms", Map.of("depthProgress", 1f)))),
+                UiStyle.builder().width(200f).build(), "",
+                List.of(card));
+    }
+
+    private static UiNodeSpec tree(float expanded, float secondProgress) {
+        Map<String, Object> depth = new LinkedHashMap<>();
+        depth.put("depthExpanded", expanded);
+        UiNodeSpec stack = new UiNodeSpec("stack", UiNodeType.STACK, new UiProps(Map.of(
+                "depthStack", true, "depthGap", 12f, "depthPeek", 12f,
+                "depthDurationMs", 400f, "depthEasing", "linear",
+                "stateValues", depth,
+                "stateMotions", Map.of("depthExpanded", FRAME_MOTION))),
+                UiStyle.builder().width(200f).build(), "",
+                List.of(item("a", 80f, 1f), item("b", 96f, secondProgress)));
+        return new UiNodeSpec("root", UiNodeType.ROOT, UiProps.EMPTY,
+                UiStyle.builder().align(UiAlign.START).justify(UiJustify.START).build(), "", List.of(stack));
+    }
+
+    private static UiNode find(UiNode node, String key) {
+        if (key.equals(node.key())) return node;
+        for (UiNode child : node.children()) {
+            UiNode found = find(child, key);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    @Test
+    void depthStackFansFullHeightLayersThroughNativeMotion() {
+        var runtime = new UiRuntime();
+        try {
+            runtime.setTree(tree(0f, 1f));
+            runtime.layout(null, 0, 0, 720, 400);
+            UiNode stack = find(runtime.root(), "stack");
+            UiNode a = find(runtime.root(), "stack:item:a");
+            UiNode cardA = find(runtime.root(), "stack:item:a:card");
+            UiNode b = find(runtime.root(), "stack:item:b");
+            assertNotNull(stack);
+            assertNotNull(a);
+            assertNotNull(cardA);
+            assertNotNull(b);
+            // Collapsed: underlying card keeps natural height; its layer wrapper exposes
+            // only the 12px band above the front layer.
+            assertBounds(stack, 0f, 0f, 200f, 108f);
+            assertBounds(a, 0f, 0f, 200f, 80f);
+            assertBounds(cardA, 0f, 0f, 200f, 80f);
+            assertBounds(b, 0f, 12f, 200f, 96f);
+            assertTrue(a.bounds().y() + a.bounds().height() > b.bounds().y(),
+                    "back layer overlaps behind the front layer without clipping");
+            assertFalse(a.style().clip());
+            assertFalse(runtime.root().state().takeLayoutMotionActive());
+
+            stack.patchProps(Map.of("stateValues", Map.of("depthExpanded", 1f)));
+            assertTrue(stack.measureDirty(), "state target change invalidates layout");
+            runtime.layout(null, 0, 0, 720, 400);
+            assertTrue(runtime.root().state().takeLayoutMotionActive());
+            assertBounds(stack, 0f, 0f, 200f, 188f);
+            assertTrue(a.bounds().y() > 0f, "back layer translates toward expanded slot: " + a.bounds().y());
+            assertEquals(80f, a.bounds().height(), 0.05f, "back layer keeps full height while translating");
+
+            // Advance retained motion past completion; the next layout samples the settled target.
+            UiReactiveVisual.signal(stack, "depthExpanded", System.nanoTime() + 500_000_000L);
+            runtime.layout(null, 0, 0, 720, 400);
+            assertBounds(stack, 0f, 0f, 200f, 188f);
+            assertBounds(a, 0f, 0f, 200f, 80f);
+            assertBounds(cardA, 0f, 0f, 200f, 80f);
+            assertBounds(b, 0f, 92f, 200f, 96f);
+            assertEquals(12f, b.bounds().y() - (a.bounds().y() + a.bounds().height()), 0.01f,
+                    "expanded layers separate by the authored gap");
+            runtime.layout(null, 0, 0, 720, 400);
+            assertFalse(stack.assignmentDirty(), "settled motion stops relayout");
+            assertFalse(runtime.root().state().takeLayoutMotionActive());
+        } finally {
+            runtime.releaseDocument();
+        }
+    }
+
+    @Test
+    void itemProgressFadesWholeLayerWithoutMovingGeometry() {
+        var runtime = new UiRuntime();
+        try {
+            runtime.setTree(tree(0f, 0f));
+            runtime.layout(null, 0, 0, 720, 400);
+            UiNode stack = find(runtime.root(), "stack");
+            UiNode front = find(runtime.root(), "stack:item:b");
+            assertBounds(stack, 0f, 0f, 200f, 108f);
+            assertBounds(front, 0f, 12f, 200f, 96f);
+            assertEquals(0f, UiReactiveVisual.opacity(front), 1e-6f, "hidden item fades from progress zero");
+
+            long started = System.nanoTime();
+            front.patchProps(Map.of("stateValues", Map.of("depthProgress", 1f)));
+            UiReactiveVisual.signal(front, "depthProgress", started + 1_000_000L);
+            UiReactiveVisual.signal(front, "depthProgress", started + 200_000_000L);
+            runtime.layout(null, 0, 0, 720, 400);
+            assertBounds(stack, 0f, 0f, 200f, 108f);
+            assertBounds(front, 0f, 12f, 200f, 96f);
+            float middleOpacity = UiReactiveVisual.opacity(front);
+            assertTrue(middleOpacity > 0f && middleOpacity < 0.75f,
+                    "entering layer fades opacity without moving: " + middleOpacity);
+
+            UiReactiveVisual.signal(front, "depthProgress", started + 500_000_000L);
+            runtime.layout(null, 0, 0, 720, 400);
+            assertBounds(stack, 0f, 0f, 200f, 108f);
+            assertBounds(front, 0f, 12f, 200f, 96f);
+            assertEquals(1f, UiReactiveVisual.opacity(front), 1e-6f, "finished item is fully opaque");
+        } finally {
+            runtime.releaseDocument();
+        }
+    }
+
+    @Test
+    void anchoredFrontStaysVisibleWithinViewportWithoutVerticalJump() {
+        UiNodeSpec stack = new UiNodeSpec("stack", UiNodeType.STACK, new UiProps(Map.of(
+                "depthStack", true, "depthGap", 12f, "depthPeek", 12f,
+                "depthDurationMs", 400f, "depthEasing", "linear",
+                "stateValues", new LinkedHashMap<>(Map.of("depthExpanded", 0f)),
+                "stateMotions", Map.of("depthExpanded", FRAME_MOTION))),
+                UiStyle.builder().width(200f).absolute(true).offsetX(400f).offsetBottom(24f).build(), "",
+                List.of(item("a", 80f, 1f), item("b", 96f, 0f)));
+        UiNodeSpec rootSpec = new UiNodeSpec("root", UiNodeType.ROOT, UiProps.EMPTY, UiStyle.DEFAULT, "",
+                List.of(stack));
+        var runtime = new UiRuntime();
+        try {
+            runtime.setTree(rootSpec);
+            runtime.layout(null, 0, 0, 720, 400);
+            UiNode stackNode = find(runtime.root(), "stack");
+            UiNode front = find(runtime.root(), "stack:item:b");
+            assertBounds(stackNode, 400f, 268f, 200f, 108f);
+            assertBounds(front, 400f, 280f, 200f, 96f);
+            assertTrue(front.bounds().y() + front.bounds().height() <= 400f,
+                    "front layer remains fully visible inside the viewport");
+            assertEquals(0f, UiReactiveVisual.opacity(front), 1e-6f, "hidden item fades from progress zero");
+
+            long started = System.nanoTime();
+            front.patchProps(Map.of("stateValues", Map.of("depthProgress", 1f)));
+            UiReactiveVisual.signal(front, "depthProgress", started + 1_000_000L);
+            UiReactiveVisual.signal(front, "depthProgress", started + 200_000_000L);
+            runtime.layout(null, 0, 0, 720, 400);
+            assertBounds(front, 400f, 280f, 200f, 96f);
+            float middleOpacity = UiReactiveVisual.opacity(front);
+            assertTrue(middleOpacity > 0f && middleOpacity < 0.75f,
+                    "front fades in place: " + middleOpacity);
+
+            UiReactiveVisual.signal(front, "depthProgress", started + 500_000_000L);
+            runtime.layout(null, 0, 0, 720, 400);
+            assertBounds(stackNode, 400f, 268f, 200f, 108f);
+            assertBounds(front, 400f, 280f, 200f, 96f);
+            assertEquals(1f, UiReactiveVisual.opacity(front), 1e-6f, "finished item is fully opaque");
+        } finally {
+            runtime.releaseDocument();
+        }
+    }
+
+    private static void assertBounds(UiNode node, float x, float y, float width, float height) {
+        assertNotNull(node);
+        assertEquals(x, node.bounds().x(), 0.05f, node.key() + " x");
+        assertEquals(y, node.bounds().y(), 0.05f, node.key() + " y");
+        assertEquals(width, node.bounds().width(), 0.05f, node.key() + " width");
+        assertEquals(height, node.bounds().height(), 0.05f, node.key() + " height");
+    }
+}

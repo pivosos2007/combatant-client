@@ -31,6 +31,7 @@ final class TemporaryTargetRegistry<T> {
     private final Map<T, String> borrowedKeys = new IdentityHashMap<>();
     private final Set<T> pooled = Collections.newSetFromMap(new IdentityHashMap<>());
     private final Set<T> destroyedWhileBorrowed = Collections.newSetFromMap(new IdentityHashMap<>());
+    private int generation;
 
     /**
      * Removes one queued target from the bucket for the exact supplied key and marks it borrowed
@@ -88,6 +89,61 @@ final class TemporaryTargetRegistry<T> {
     }
 
     /**
+     * Returns a borrowed target to its recorded compatibility bucket without adopting unknown
+     * identities. Performs no ledger transitions.
+     *
+     * @param target target to return; null or non-borrowed identities return false
+     * @return true when the borrowed target was newly queued by this call
+     */
+    boolean release(@Nullable T target) {
+        if (target == null) return false;
+        if (destroyedWhileBorrowed.remove(target)) return false;
+        if (pooled.contains(target)) return false;
+        String key = borrowedKeys.remove(target);
+        if (key == null) return false;
+        pooled.add(target);
+        temporary.computeIfAbsent(key, ignored -> new ArrayDeque<>()).add(target);
+        return true;
+    }
+
+    /** @return whether the exact identity is currently recorded as borrowed */
+    boolean isBorrowed(@Nullable T target) {
+        return target != null && borrowedKeys.containsKey(target);
+    }
+
+    /**
+     * Restores a borrowed target to its recorded compatibility bucket after a failed borrow
+     * preparation, keeping the identity available for a later poll without ledger transitions.
+     *
+     * @param target borrowed identity; null or non-borrowed identities are ignored
+     */
+    void restoreBorrowed(@Nullable T target) {
+        if (target == null) return;
+        String key = borrowedKeys.remove(target);
+        if (key == null || pooled.contains(target)) return;
+        pooled.add(target);
+        temporary.computeIfAbsent(key, ignored -> new ArrayDeque<>()).add(target);
+    }
+
+    /**
+     * Detaches a borrowed identity that is being retired without requeueing. Later returns are
+     * rejected as already destroyed while borrowed.
+     *
+     * @param target borrowed identity; null is ignored
+     */
+    void discardBorrowed(@Nullable T target) {
+        if (target == null) return;
+        borrowedKeys.remove(target);
+        pooled.remove(target);
+        destroyedWhileBorrowed.add(target);
+    }
+
+    /** @return number of completed temporary-cache resets */
+    int generation() {
+        return generation;
+    }
+
+    /**
      * Immediately invokes {@code releaser} for every queued and borrowed target, isolating
      * {@link RuntimeException} per target and clearing all registry state even if a releaser
      * throws. Borrowed targets are marked destroyed-while-borrowed before release so a later
@@ -117,6 +173,7 @@ final class TemporaryTargetRegistry<T> {
             temporary.clear();
             pooled.clear();
             borrowedKeys.clear();
+            generation++;
         }
     }
 

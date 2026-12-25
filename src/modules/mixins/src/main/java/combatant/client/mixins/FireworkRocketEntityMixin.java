@@ -26,6 +26,7 @@ import combatant.client.util.aiming.RotationManager;
 import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.combat.ElytraTarget;
 import combatant.client.util.aiming.data.Rotation;
+import combatant.client.util.player.ElytraFlightPhysics;
 
 @Mixin(FireworkRocketEntity.class)
 public abstract class FireworkRocketEntityMixin implements IAttachedFireworkRocket {
@@ -51,39 +52,32 @@ public abstract class FireworkRocketEntityMixin implements IAttachedFireworkRock
         return RotationManager.INSTANCE.getMovementRotation();
     }
 
+    /*
+     * Minecraft 26.4.1 applies the attached-rocket update with addDeltaMovement,
+     * so the hook must replace the resulting velocity rather than a getDeltaMovement
+     * argument: vanilla would otherwise add the boost delta to the unmodified velocity.
+     */
     @WrapOperation(
             method = "tick",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/world/entity/LivingEntity;getLookAngle()Lnet/minecraft/world/phys/Vec3;"
+                    target = "Lnet/minecraft/world/entity/LivingEntity;addDeltaMovement(DDD)V"
             )
     )
-    private Vec3 combatant$fireworkMoveRotation(LivingEntity instance, Operation<Vec3> original) {
+    private void combatant$fireworkBoost(LivingEntity instance, double x, double y, double z, Operation<Void> original) {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || attachedToEntity != mc.player) {
-            return original.call(instance);
+            original.call(instance, x, y, z);
+            return;
         }
 
-        return resolveMoveRotation(mc.player).directionVector();
-    }
-
-    @WrapOperation(
-            method = "tick",
-            at = @At(
-                    value = "INVOKE",
-                    target = "Lnet/minecraft/world/entity/LivingEntity;getDeltaMovement()Lnet/minecraft/world/phys/Vec3;",
-                    ordinal = 0
-            )
-    )
-    private Vec3 combatant$fireworkVelocityHook(LivingEntity instance, Operation<Vec3> original) {
-        Minecraft mc = Minecraft.getInstance();
-        Vec3 velocity = original.call(instance);
-        if (mc == null || attachedToEntity != mc.player || !Events.BUS.hasListeners(FireworkEvent.class)) {
-            return velocity;
+        Vec3 velocity = instance.getDeltaMovement();
+        if (Events.BUS.hasListeners(FireworkEvent.class)) {
+            FireworkEvent event = new FireworkEvent(velocity);
+            Events.BUS.post(event);
+            velocity = event.getVector();
         }
-
-        FireworkEvent event = new FireworkEvent(velocity);
-        Events.BUS.post(event);
-        return event.getVector();
+        Rotation steering = resolveMoveRotation(mc.player);
+        instance.setDeltaMovement(ElytraFlightPhysics.rocket(velocity, steering));
     }
 }

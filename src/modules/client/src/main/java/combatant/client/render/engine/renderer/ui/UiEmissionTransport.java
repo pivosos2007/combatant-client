@@ -28,8 +28,7 @@ final class UiEmissionTransport {
 
     static TransientTargetDescriptor descriptor(int width, int height, boolean merge) {
         return new TransientTargetDescriptor(merge ? "ui-emission-merge" : "ui-emission-transport",
-                width, height, false, GpuFormat.RGBA16_FLOAT, 1,
-                TransientTargetDescriptor.Lifetime.FRAME, "UiEmissionTransport");
+                width, height, false, GpuFormat.RGBA16_FLOAT, TransientTargetDescriptor.Lifetime.FRAME, "UiEmissionTransport");
     }
 
     /** Validate all readers before issuing either pass. No callback between scratch and copy. */

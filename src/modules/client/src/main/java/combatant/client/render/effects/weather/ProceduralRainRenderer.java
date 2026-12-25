@@ -329,7 +329,7 @@ public final class ProceduralRainRenderer implements PostProcessPass, PostProces
                 "Rain native refractive triangle renderer", VERTEX, FRAGMENT,
                 VertexLayoutSpec.of("rain-quad", DefaultVertexFormat.POSITION, PrimitiveTopology.TRIANGLES),
                 RASTER_LAYOUT, AdvancedBlendMode.ALPHA, AdvancedDepthMode.DISABLED,
-                AdvancedCullMode.NONE, List.of(destinationFormat), null, 1));
+                AdvancedCullMode.NONE, List.of(destinationFormat), null));
             rasterTargetFormat = destinationFormat;
         }
     }

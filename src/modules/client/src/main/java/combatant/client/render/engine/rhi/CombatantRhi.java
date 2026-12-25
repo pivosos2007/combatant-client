@@ -9,7 +9,6 @@ package combatant.client.render.engine.rhi;
 
 import combatant.client.render.engine.rhi.blit.TextureBlitter;
 import combatant.client.render.engine.rhi.fullscreen.FullscreenBackend;
-import combatant.client.render.engine.rhi.msaa.MsaaControl;
 import combatant.client.render.engine.rhi.pipeline.RenderPipelineRegistry;
 import combatant.client.render.engine.rhi.resource.RenderResourceManager;
 import combatant.client.render.engine.rhi.resource.ReadOnlyTableArena;
@@ -33,8 +32,6 @@ public interface CombatantRhi extends AutoCloseable {
     FullscreenBackend fullscreen();
 
     TextureBlitter textureBlitter();
-
-    MsaaControl msaa();
 
     PipelineStateBackend pipelineState();
 

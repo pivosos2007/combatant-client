@@ -163,7 +163,8 @@ public final class UiRenderer {
                 UiRenderContext parentContext = depth == 0 ? context : tape.childContexts[depth - 1];
                 UiStyle style = node.style();
                 UiRenderContext nodeContext = parentContext.multiplyAlpha(
-                        style.opacity() * node.props().number("runtimeOpacity", 1f));
+                        style.opacity() * node.props().number("runtimeOpacity", 1f)
+                                * UiReactiveVisual.opacity(node));
                 if (nodeContext.alpha() <= 0.001f) {
                     pc = tape.jump[pc] - 1;
                     continue;

@@ -4,12 +4,13 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+import { AbstractSurfaceComponent } from '../../common/abstract.js';
 import { SpectrumFoundation } from './foundation.js';
 import { ui } from '../../../ui.js';
 import { message } from '../../../message.js';
 import { messageText, messageActions } from './message-presentation.js';
 
-export class SpectrumIllustratedMessage {
+export class SpectrumIllustratedMessage extends AbstractSurfaceComponent {
   static render(props={}) {
     const key=ui.str(props.key,'s2:illustrated-message');
     const p=SpectrumFoundation.colors(props.colors);

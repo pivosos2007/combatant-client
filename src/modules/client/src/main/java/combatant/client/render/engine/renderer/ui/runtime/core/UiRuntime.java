@@ -1262,11 +1262,13 @@ public final class UiRuntime {
         UiNode paintRoot = root;
         UiState motionRoot = paintRoot == null ? null : paintRoot.state();
         if (motionRoot != null) motionRoot.beginMotionFrame(start);
+        boolean layoutMotionActive = motionRoot != null && motionRoot.takeLayoutMotionActive();
         try {
             if (hasLayout) {
                 long fontGeneration = Fonts.generation();
                 boolean scrollChanged = UiScrollRuntime.tick(paintRoot, start);
-                if (scrollChanged || environmentLayoutDirty || fontGeneration != lastLayoutFontGeneration
+                if (scrollChanged || layoutMotionActive || environmentLayoutDirty
+                        || fontGeneration != lastLayoutFontGeneration
                         || paintRoot != null && paintRoot.assignmentDirty()) {
                     if (context != null && context.textRenderer() != null) lastLayoutTextRenderer = context.textRenderer();
                     layoutEngine.layout(paintRoot, lastLayoutTextRenderer, lastLayoutX, lastLayoutY, lastLayoutWidth, lastLayoutHeight);

@@ -9,6 +9,7 @@ import { ui } from '../../../ui.js';
 import { control, guardOwnedButton } from '../../../control.js';
 import { navigationShell } from './navigation-presentation.js';
 import { actionGroup } from '../../../action-group.js';
+import { placeOverlay } from '../../common/base.js';
 
 /** The raw action keys remain stable for the current native gallery router.
  * Share policy and fixed placement while native wrapping/semantic focus ingress
@@ -39,7 +40,7 @@ export function renderGroup({ key, items, mode, selected, disabled, readOnly, wi
         disabled: entry.blocked, selected: entry.selected, onClick: entry.action ?? undefined });
       // The legacy skins emit native buttons. Keep their identities and action
       // refs, but explicitly fence disabled input and make decorations passive.
-      children.push(guardOwnedButton({ ...node, style: ui.absolute(x, row.y, w, height),
+      children.push(guardOwnedButton({ ...placeOverlay(node, x, row.y, w, height),
         props: { ...node.props, disabled: entry.blocked, interactive: true },
         children: node.children.map(control.decoration) }));
       if (connected && !first) decorations.push(control.decoration(ui.shape({

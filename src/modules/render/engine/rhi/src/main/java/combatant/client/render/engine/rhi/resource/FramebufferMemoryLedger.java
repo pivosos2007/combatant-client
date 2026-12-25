@@ -38,22 +38,21 @@ final class FramebufferMemoryLedger<T> {
     private final IdentityHashMap<T, Entry> entries = new IdentityHashMap<>();
 
     /**
-     * Estimates color payload plus four bytes of depth per sample when requested.
+     * Estimates color payload plus four bytes of depth when requested.
      * The formula uses the format block size per pixel; callers must use applicable attachment formats.
-     * It does not include driver overhead, extra attachments or separately allocated resolve images.
+     * It does not include driver overhead or extra attachments.
      *
      * @param width width in pixels
      * @param height height in pixels
-     * @param samples actual sample multiplicity
      * @param colorFormat non-null color attachment format
-     * @param depth whether to include a four-byte depth value per sample
+     * @param depth whether to include a four-byte depth value
      * @return estimated payload in bytes
-     * @throws IllegalArgumentException if extent or samples are nonpositive
+     * @throws IllegalArgumentException if extent is nonpositive
      * @throws ArithmeticException if the multiplication exceeds the long range
      */
-    static long estimateBytes(int width, int height, int samples, GpuFormat colorFormat, boolean depth) {
-        if (width <= 0 || height <= 0 || samples <= 0) throw new IllegalArgumentException("Invalid attachment extent or samples");
-        long pixels = Math.multiplyExact((long) width * height, samples);
+    static long estimateBytes(int width, int height, GpuFormat colorFormat, boolean depth) {
+        if (width <= 0 || height <= 0) throw new IllegalArgumentException("Invalid attachment extent");
+        long pixels = Math.multiplyExact((long) width * height, 1L);
         return Math.multiplyExact(pixels, Math.max(1, colorFormat.blockSize()) + (depth ? 4L : 0L));
     }
 

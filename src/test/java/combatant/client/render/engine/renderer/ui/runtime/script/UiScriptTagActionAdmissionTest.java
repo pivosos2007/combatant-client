@@ -37,7 +37,8 @@ class UiScriptTagActionAdmissionTest {
                 export function render(ctx) { return Owner({key:'owner',...ctx.props}); }
                 """);
         for (String file : new String[]{"control.js", "interaction.js", "collection-actions.js", "collection.js",
-                "kits/adobe/spectrum2/tag-group.js", "kits/adobe/spectrum2/foundation.js",
+                "range.js", "paint.js", "theme.js", "kits/common/base.js", "kits/common/abstract.js",
+                "kits/common/field.js", "kits/adobe/spectrum2/tag-group.js", "kits/adobe/spectrum2/foundation.js",
                 "kits/adobe/spectrum2/navigation-presentation.js"}) {
             try (var stream = Objects.requireNonNull(UiScriptTagActionAdmissionTest.class
                     .getResourceAsStream("/assets/combatant/ui/api/" + file))) {

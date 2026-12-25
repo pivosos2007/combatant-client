@@ -15,14 +15,19 @@ import combatant.client.render.engine.core.CombatantWorldMatrices;
 import combatant.client.render.engine.pipeline.postprocess.ScreenEffectPipelines;
 import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
 import combatant.client.render.engine.postprocess.PostProcessManager;
+import combatant.client.render.engine.postprocess.PostProcessRenderResult;
+import combatant.client.render.engine.postprocess.WorldPostProcessRegion;
 import combatant.client.render.engine.rhi.FullscreenDrawCommand;
+import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
 import combatant.client.render.engine.uniform.ShaderUniformBindings;
 import java.util.List;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 
 public record DistortionRippleBatch(List<Ripple> ripples, Settings settings) {
     private static final Matrix4f INVERSE_VIEW_PROJECTION = new Matrix4f();
+    private static final Matrix4f VIEW_PROJECTION = new Matrix4f();
     public static final int MAX_RIPPLES = 16;
     private static final int VECTORS_PER_RIPPLE = 7;
     private static final ShaderUniformBindings.Block BLOCK = ShaderUniformBindings.block("DistortionRipples");
@@ -46,20 +51,71 @@ public record DistortionRippleBatch(List<Ripple> ripples, Settings settings) {
                          float envelope, float strength, float seed,
                          int color0, int color1, int color2, int color3) {}
 
-    boolean render(PostProcessExecutionContext execution) {
-        if (ripples.isEmpty()) return false;
+    PostProcessRenderResult renderRegioned(PostProcessExecutionContext execution, boolean allowLocalRegion) {
+        if (ripples.isEmpty()) return PostProcessRenderResult.NONE;
         int width = execution.context().width();
         int height = execution.context().height();
-        if (width <= 0 || height <= 0) return false;
+        if (width <= 0 || height <= 0) return PostProcessRenderResult.NONE;
         GpuTextureView depth = execution.context().mainDepth();
         if (!WorldJumpShockwaves.depthSampleable(depth, width, height)) {
             depth = execution.context().preTranslucentDepth();
         }
-        if (settings.depthTest && !WorldJumpShockwaves.depthSampleable(depth, width, height)) return false;
+        if (settings.depthTest && !WorldJumpShockwaves.depthSampleable(depth, width, height)) {
+            return PostProcessRenderResult.NONE;
+        }
         boolean reverseZ = execution.rhi().capabilities().zeroToOneDepth();
         var matrices = execution.context().worldMatrices();
         Vec3 camera = matrices != null ? matrices.cameraPosition() : null;
-        if (camera == null || !matrices.copyInverseViewProjection(CombatantWorldMatrices.Projection.RENDER, INVERSE_VIEW_PROJECTION)) return false;
+        if (camera == null || !matrices.copyInverseViewProjection(CombatantWorldMatrices.Projection.RENDER, INVERSE_VIEW_PROJECTION)) {
+            return PostProcessRenderResult.NONE;
+        }
+        NativeDrawScissor region = null;
+        if (allowLocalRegion && matrices.copyViewProjection(CombatantWorldMatrices.Projection.RENDER, VIEW_PROJECTION)) {
+            boolean bounded = true;
+            NativeDrawScissor union = null;
+            for (Ripple ripple : ripples) {
+                double footprint = ripple.footprint();
+                double envelope = ripple.envelope();
+                double glowWidth = settings.glowWidth();
+                double glowHeight = settings.glowHeight();
+                double halfWidth = Math.max(Math.max(ripple.width(), 1e-4) * 1.6, footprint * 0.10) * glowWidth;
+                double heightExtent = footprint * glowHeight * envelope;
+                double margin = Math.max(0.0, halfWidth) * 2.3 + footprint * 0.07;
+                if (!Double.isFinite(footprint) || !Double.isFinite(envelope) || !Double.isFinite(glowWidth)
+                        || !Double.isFinite(glowHeight) || !Double.isFinite(margin) || !Double.isFinite(heightExtent)) {
+                    bounded = false;
+                    break;
+                }
+                double horizontal = (double) ripple.radius() + Math.max((double) ripple.width(), margin) + 0.05;
+                double safeMargin = Math.max(0.0, margin);
+                double bottom = ripple.center().y - safeMargin - 0.05;
+                double top = ripple.center().y + Math.max(0.0, heightExtent) + safeMargin + 0.05;
+                if (!Double.isFinite(horizontal) || horizontal < 0.0
+                        || !Double.isFinite(bottom) || !Double.isFinite(top)) {
+                    bounded = false;
+                    break;
+                }
+                AABB bounds = new AABB(
+                        ripple.center().x - horizontal, bottom, ripple.center().z - horizontal,
+                        ripple.center().x + horizontal, top, ripple.center().z + horizontal
+                );
+                NativeDrawScissor piece = WorldPostProcessRegion.project(
+                        VIEW_PROJECTION, camera, bounds, width, height, 2.0);
+                if (piece == null) {
+                    bounded = false;
+                    break;
+                }
+                union = union == null ? piece : WorldPostProcessRegion.union(union, piece);
+                if (union == null) {
+                    bounded = false;
+                    break;
+                }
+            }
+            if (bounded && union != null) {
+                if (union.empty()) return PostProcessRenderResult.NONE;
+                if (!WorldPostProcessRegion.coversTarget(union, width, height)) region = union;
+            }
+        }
         float time = (System.nanoTime() % 628_318_530_718L) * 1.0e-9f;
         WRITER.mat4("u_InvViewProj", 0, INVERSE_VIEW_PROJECTION)
                 .vec4("u_Frame", ripples.size(), time, settings.warp, settings.chromatic)
@@ -90,8 +146,9 @@ public record DistortionRippleBatch(List<Ripple> ripples, Settings settings) {
                 .sampler("u_Texture", execution.source(), PostProcessManager.getSampler())
                 .sampler("u_Depth", settings.depthTest ? depth : execution.source(),
                         RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST))
+                .scissor(region)
                 .build());
-        return true;
+        return region != null ? PostProcessRenderResult.region(region) : PostProcessRenderResult.FULL;
     }
 
     private static void putColor(int index, int argb) {

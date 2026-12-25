@@ -10,7 +10,6 @@ package combatant.client.render.engine.depth;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import combatant.client.mixininterface.IMsaaTexture;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.util.logging.DebugLog;
 
@@ -210,30 +209,13 @@ public enum WorldSceneDepth {
                         "WorldSceneDepth:" + stageName
                 );
                 GpuTextureView targetView = target != null ? target.getDepthTextureView() : null;
-                if (!liveExtent(targetView, w, h) || targetView.texture() == sourceView.texture()
-                        || (targetView.texture() instanceof IMsaaTexture msaaTarget && msaaTarget.combatant$isMsaa())) {
+                if (!liveExtent(targetView, w, h) || targetView.texture() == sourceView.texture()) {
                     DebugLog.warnOnce("world-scene-depth.target." + stageName,
-                            "[WorldSceneDepth] {} capture rejected: incompatible resolved target at {}x{}", stageName, w, h);
+                            "[WorldSceneDepth] {} capture rejected: incompatible target at {}x{}", stageName, w, h);
                     return false;
                 }
 
-                boolean captured;
-                boolean msaa = sourceView.texture() instanceof IMsaaTexture texture && texture.combatant$isMsaa();
-                if (msaa) {
-                    if (CombatantRenderSystem.rhi().msaa().supportsDepthSnapshotResolve()) {
-                        captured = CombatantRenderSystem.rhi().msaa().resolveDepthSnapshot(sourceView, targetView);
-                    } else {
-                        captured = CombatantRenderSystem.rhi().msaa().resolve(source, target, false, true);
-                    }
-                } else {
-                    target.copyDepthFrom(source);
-                    captured = true;
-                }
-                if (!captured) {
-                    DebugLog.warnOnce("world-scene-depth.resolve." + stageName,
-                            "[WorldSceneDepth] {} MSAA depth resolve failed at {}x{}", stageName, w, h);
-                    return false;
-                }
+                target.copyDepthFrom(source);
                 depthCopy = target;
                 stamp = new CaptureStamp(frameId, w, h);
                 return true;

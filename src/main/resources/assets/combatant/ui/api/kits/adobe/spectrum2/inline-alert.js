@@ -4,13 +4,13 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
-// TODO: Connect the Notifier HUD through its owner-managed notification lifecycle.
+import { AbstractSurfaceComponent } from '../../common/abstract.js';
 import { SpectrumFoundation } from './foundation.js';
 import { ui } from '../../../ui.js';
 import { message } from '../../../message.js';
 import { messageText, messageActions } from './message-presentation.js';
 
-export class SpectrumInlineAlert {
+export class SpectrumInlineAlert extends AbstractSurfaceComponent {
   static height(props={}) {
     const width=Math.max(230,ui.num(props.width,440));
     return (width<340?154:126)+(props.actionLabel?49:0);
@@ -38,7 +38,7 @@ export class SpectrumInlineAlert {
         SpectrumFoundation.withOpacity(tone,.13)));
     if(variant!=='neutral'){
       children.push(ui.stack({key:`${key}:accent-clip`,
-        class:'clip overflow-hidden',style:ui.absolute(0,0,4,height),interactive:false,
+        style:ui.absolute(0,0,4,height,{clip:true,overflow:'hidden'}),interactive:false,
         children:[SpectrumFoundation.rect(`${key}:accent`,0,0,width,height,radius,
           bold?SpectrumFoundation.withOpacity(foreground,.36):SpectrumFoundation.withOpacity(tone,.96))]}));
     }

@@ -26,7 +26,7 @@ const DirectoryField = control.defineButton('configdir:path', 'action', {
       S2.text(`${key}:path`, value, 11, 7, width - 22, height - 14,
         {size:14, color:disabled?colors.disabled:colors.text, wrap:true, maxLines:3})
     ];
-    return {class:S2.cursor(disabled), style:{width,height}, children};
+    return {style:{width,height,cursor:S2.cursor(disabled)},children};
   }
 });
 

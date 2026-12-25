@@ -4,11 +4,12 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+import { AbstractActionComponent } from '../../common/abstract.js';
 import { ui } from '../../../ui.js';
 import { SpectrumButton } from './button.js';
 import { renderGroup } from './group-presentation.js';
 
-export class SpectrumButtonGroup {
+export class SpectrumButtonGroup extends AbstractActionComponent {
   static render(props={}) {
     const key=ui.str(props.key,'s2:button-group');
     const width=Math.max(100,ui.num(props.width,440));

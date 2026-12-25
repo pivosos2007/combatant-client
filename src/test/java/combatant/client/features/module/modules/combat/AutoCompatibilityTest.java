@@ -65,7 +65,7 @@ class AutoCompatibilityTest {
     @Test
     void steepDownwardAimStillVariesTheYawDelta() {
         Rotation unvaried = Rotation.lookingAt(FLOOR_HIT.getLocation(), EYES).normalize();
-        assertTrue(unvaried.pitch() < -45.0f, "fixture must model the steep downward placement aim");
+        assertTrue(unvaried.pitch() > 45.0f, "fixture must model the steep downward placement aim");
         float lastDelta = Float.NaN;
         for (int placement = 0; placement < 12; placement++) {
             Rotation aim = CombatRotationModeUtil.variedAim(FLOOR_HIT, EYES);

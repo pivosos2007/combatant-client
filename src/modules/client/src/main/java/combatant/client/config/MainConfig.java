@@ -84,14 +84,6 @@ public final class MainConfig implements ConfigAggregate, ConfigNameProvider, Se
         return visual.isMenuClockShowSeconds();
     }
 
-    public int getMsaa3dSamples() {
-        return visual.getMsaa3dSamples();
-    }
-
-    public int getConfiguredMsaa3dSamples() {
-        return visual.getConfiguredMsaa3dSamples();
-    }
-
     public String getAntialiasing3dMode() {
         return visual.getAntialiasing3dMode();
     }

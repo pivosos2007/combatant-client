@@ -8,7 +8,6 @@ package combatant.client.render.engine.renderer.ui;
 
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.renderpearl.api.GpuFormat;
-import combatant.client.mixininterface.IMsaaTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.rhi.RhiColorReplay;
@@ -92,13 +91,11 @@ public final class UiSceneResources {
 
     /**
      * Returns the exact-copy descriptor for a supported source view, or null for a closed,
-     * non-base-mip, multisampled, non-RGBA8 or empty source. No allocation is performed.
+     * non-base-mip, non-RGBA8 or empty source. No allocation is performed.
      */
     static @Nullable TransientTargetDescriptor captureDescriptor(CaptureSlot slot, @Nullable GpuTextureView source) {
         if (!isLive(source) || source.baseMipLevel() != 0
-                || source.texture().getFormat() != GpuFormat.RGBA8_UNORM
-                || source.texture() instanceof IMsaaTexture msaa && msaa.combatant$isMsaa()
-                        && msaa.combatant$getSamples() > 1) return null;
+                || source.texture().getFormat() != GpuFormat.RGBA8_UNORM) return null;
         int width = source.getWidth(0), height = source.getHeight(0);
         return width > 0 && height > 0 ? slot.attachment.descriptor(width, height) : null;
     }

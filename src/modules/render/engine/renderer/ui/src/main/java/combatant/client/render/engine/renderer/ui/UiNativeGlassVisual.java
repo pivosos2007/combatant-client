@@ -81,7 +81,7 @@ enum UiNativeGlassVisual {
         cached = new MeshPipelineDescriptor("UI " + variant + " clip", base.vertexShader(),
                 Identifier.fromNamespaceAndPath("combatant", "shaders/ui/native/clip_" + variant + ".frag"),
                 base.vertexLayout(), new ShaderResourceLayout(slots), base.blendMode(), base.depthMode(),
-                base.cullMode(), base.colorFormats(), base.depthFormat(), base.samples());
+                base.cullMode(), base.colorFormats(), base.depthFormat());
         descriptors[index] = cached;
         return cached;
     }

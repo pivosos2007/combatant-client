@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+import { AbstractSurfaceComponent } from '../../common/abstract.js';
 import { SpectrumFoundation } from './foundation.js';
 import { ui } from '../../../ui.js';
 import { labelSurface, labelText } from './label-presentation.js';
@@ -21,7 +22,7 @@ const tones=Object.freeze({
   brown:'#FFCCAF91',cinnamon:'#FFD4A17D',silver:'#FFC8CFD7'
 });
 const sizes=Object.freeze({S:[24,13,11],M:[28,14,13],L:[32,16,15],XL:[36,17,17]});
-export class SpectrumBadge {
+export class SpectrumBadge extends AbstractSurfaceComponent {
   static render(props={}) {
     const key=ui.str(props.key,'s2:badge'),p=SpectrumFoundation.colors(props.colors);
     const size=ui.str(props.size,'S');

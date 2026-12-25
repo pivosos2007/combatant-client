@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+import { AbstractNavigationComponent } from '../../common/abstract.js';
 
 /* Spectrum 2-inspired implementation; not Adobe source code. */
 import { ui } from '../../../ui.js';
@@ -12,7 +13,7 @@ import { navigationRoute } from '../../../navigation-route.js';
 import { SpectrumFoundation } from './foundation.js';
 import { navigationButton, navigationShell } from './navigation-presentation.js';
 
-export class SpectrumSideNavigation {
+export class SpectrumSideNavigation extends AbstractNavigationComponent {
   static render(props={}) {
     const key=ui.str(props.key,'s2:side-nav'),p=SpectrumFoundation.colors(props.colors);
     const width=Math.max(200,ui.num(props.width,320)),h=42;

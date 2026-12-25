@@ -81,9 +81,9 @@ final class FramebufferPoolLifecycleTest {
         var queue = new FrameResourceRetirementQueue();
         var pool = new FramebufferPool(leaks, queue, targets);
         var firstDescriptor = new TransientTargetDescriptor("sealed", 8, 8, false,
-                GpuFormat.RGBA8_UNORM, 1, TransientTargetDescriptor.Lifetime.FRAME, "owner");
+                GpuFormat.RGBA8_UNORM, TransientTargetDescriptor.Lifetime.FRAME, "owner");
         var secondDescriptor = new TransientTargetDescriptor("live", 4, 4, false,
-                GpuFormat.RGBA8_UNORM, 1, TransientTargetDescriptor.Lifetime.FRAME, "owner");
+                GpuFormat.RGBA8_UNORM, TransientTargetDescriptor.Lifetime.FRAME, "owner");
         FakeTextureTarget sealed = (FakeTextureTarget) pool.acquireFrameTransient(firstDescriptor);
         var sealedGpu = new TestFence();
         Blaze3dFrameFence sealedFence = sealedGpu.wrap();
@@ -124,7 +124,7 @@ final class FramebufferPoolLifecycleTest {
         var queue = new FrameResourceRetirementQueue();
         var pool = new FramebufferPool(leaks, queue, targets);
         var descriptor = new TransientTargetDescriptor("idle", 8, 8, false,
-                GpuFormat.RGBA8_UNORM, 1, TransientTargetDescriptor.Lifetime.FRAME, "owner");
+                GpuFormat.RGBA8_UNORM, TransientTargetDescriptor.Lifetime.FRAME, "owner");
         FakeTextureTarget target = (FakeTextureTarget) pool.acquireFrameTransient(descriptor);
         var gpu = new TestFence();
         gpu.completed = true;
@@ -188,24 +188,19 @@ final class FramebufferPoolLifecycleTest {
     }
 
     @Test
-    void frameTransientRejectsIncompatibleFormatsAndNonSingleSampleRequests() {
+    void frameTransientRejectsIncompatibleFormatsAndNonFrameRequests() {
         var targets = new TargetList();
         var leaks = new ResourceLeakTracker();
         var queue = new FrameResourceRetirementQueue();
         var pool = new FramebufferPool(leaks, queue, targets);
         var descriptor = new TransientTargetDescriptor("scene", 8, 8, false,
-                GpuFormat.RGBA8_UNORM, 1, TransientTargetDescriptor.Lifetime.FRAME, "owner");
+                GpuFormat.RGBA8_UNORM, TransientTargetDescriptor.Lifetime.FRAME, "owner");
         FakeTextureTarget live = (FakeTextureTarget) pool.acquireFrameTransient(descriptor);
         assertSame(live, pool.acquireFrameTransient(descriptor));
         assertThrows(IllegalStateException.class, () -> pool.acquireFrameTransient(
-                new TransientTargetDescriptor("scene", 8, 8, false, GpuFormat.RGBA16_FLOAT, 1,
-                        TransientTargetDescriptor.Lifetime.FRAME, "owner")));
+                new TransientTargetDescriptor("scene", 8, 8, false, GpuFormat.RGBA16_FLOAT, TransientTargetDescriptor.Lifetime.FRAME, "owner")));
         assertThrows(IllegalArgumentException.class, () -> pool.acquireFrameTransient(
-                new TransientTargetDescriptor("msaa", 8, 8, true, GpuFormat.RGBA8_UNORM, 4,
-                        TransientTargetDescriptor.Lifetime.FRAME, "owner")));
-        assertThrows(IllegalArgumentException.class, () -> pool.acquireFrameTransient(
-                new TransientTargetDescriptor("pass", 8, 8, true, GpuFormat.RGBA8_UNORM, 1,
-                        TransientTargetDescriptor.Lifetime.PASS, "owner")));
+                new TransientTargetDescriptor("pass", 8, 8, true, GpuFormat.RGBA8_UNORM, TransientTargetDescriptor.Lifetime.PASS, "owner")));
         assertEquals(1, targets.created.size());
         pool.invalidate();
         pool.invalidate();
@@ -213,6 +208,46 @@ final class FramebufferPoolLifecycleTest {
         assertEquals(0, live.destroys);
         queue.drainAll();
         assertEquals(1, live.destroys);
+        assertEquals(0, pool.memorySnapshot().reservedTargets());
+        assertEquals(0, leaks.liveCount());
+    }
+
+    @Test
+    void frameTransientResizeAndReuseStayFenceGated() {
+        var targets = new TargetList();
+        var leaks = new ResourceLeakTracker();
+        var queue = new FrameResourceRetirementQueue();
+        var pool = new FramebufferPool(leaks, queue, targets);
+        var descriptor = TransientTargetDescriptor.frame("scene", 8, 8, false, "owner");
+        FakeTextureTarget first = (FakeTextureTarget) pool.acquireFrameTransient(descriptor);
+        var gpu = new TestFence();
+        gpu.completed = true;
+        Blaze3dFrameFence fence = gpu.wrap();
+        pool.sealFrameTargets(fence);
+        fence.release();
+        pool.reclaimFrameTransients();
+        assertEquals(1, pool.memorySnapshot().reusable().targets());
+        pool.beginFrame();
+        FakeTextureTarget reused = (FakeTextureTarget) pool.acquireFrameTransient(descriptor);
+        assertSame(first, reused);
+        assertEquals(1, pool.creates());
+        assertEquals(1, pool.transientReuses());
+        var resizedGpu = new TestFence();
+        resizedGpu.completed = true;
+        Blaze3dFrameFence resizedFence = resizedGpu.wrap();
+        pool.sealFrameTargets(resizedFence);
+        resizedFence.release();
+        pool.reclaimFrameTransients();
+        pool.beginFrame();
+        var resized = new TransientTargetDescriptor("scene", 16, 8, false,
+                GpuFormat.RGBA8_UNORM, TransientTargetDescriptor.Lifetime.FRAME, "owner");
+        FakeTextureTarget replacement = (FakeTextureTarget) pool.acquireFrameTransient(resized);
+        assertNotSame(first, replacement);
+        assertEquals(2, pool.creates());
+        pool.close();
+        queue.drainAll();
+        assertEquals(1, first.destroys);
+        assertEquals(1, replacement.destroys);
         assertEquals(0, pool.memorySnapshot().reservedTargets());
         assertEquals(0, leaks.liveCount());
     }

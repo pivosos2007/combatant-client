@@ -10,7 +10,6 @@ package combatant.client.render.engine.text;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.render.engine.renderer.FeatureTargetRenderer;
 import combatant.client.render.engine.rhi.RhiColorReplay;
-import combatant.client.mixininterface.IMsaaTexture;
 import net.minecraft.client.renderer.SubmitNodeStorage;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 
@@ -37,8 +36,7 @@ public final class VanillaFeatureGlyphRun implements AutoCloseable {
         if (storage == null) throw new IllegalStateException("Feature glyph run has been consumed or closed");
         if (!RhiColorReplay.canSample(color, depth)
                 || color.getWidth(0) <= 0 || color.getHeight(0) <= 0
-                || color.getWidth(0) != depth.getWidth(0) || color.getHeight(0) != depth.getHeight(0)
-                || samples(color) != samples(depth)) {
+                || color.getWidth(0) != depth.getWidth(0) || color.getHeight(0) != depth.getHeight(0)) {
             throw new IllegalArgumentException("Feature glyph run requires live matching color and depth attachments");
         }
     }
@@ -50,10 +48,6 @@ public final class VanillaFeatureGlyphRun implements AutoCloseable {
         close();
         FeatureTargetRenderer.render("combatant:prepared-vanilla-text", source.get(), submitted,
                 color, depth, FeatureTargetRenderer.Selection.ALL);
-    }
-
-    private static int samples(GpuTextureView view) {
-        return view.texture() instanceof IMsaaTexture msaa ? msaa.combatant$getSamples() : 1;
     }
 
     @Override public void close() {

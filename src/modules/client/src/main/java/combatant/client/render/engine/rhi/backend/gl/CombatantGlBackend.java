@@ -26,8 +26,6 @@ import combatant.client.render.engine.rhi.blit.GlTextureBlitter;
 import combatant.client.render.engine.rhi.blit.TextureBlitter;
 import combatant.client.render.engine.rhi.fullscreen.Blaze3dFullscreenBackend;
 import combatant.client.render.engine.rhi.fullscreen.FullscreenBackend;
-import combatant.client.render.engine.rhi.msaa.GlMsaaControl;
-import combatant.client.render.engine.rhi.msaa.MsaaControl;
 import combatant.client.render.engine.rhi.pipeline.RenderPipelineRegistry;
 import combatant.client.render.engine.rhi.pipeline.RenderPipelineSpec;
 import combatant.client.render.engine.rhi.resource.RenderResourceManager;
@@ -67,8 +65,7 @@ public final class CombatantGlBackend implements CombatantRhi {
     private final Blaze3dPersistentMeshBackend persistentMeshes = new Blaze3dPersistentMeshBackend(stats);
     private final Blaze3dFullscreenBackend fullscreen = new Blaze3dFullscreenBackend();
     private final GlTextureBlitter blitter = new GlTextureBlitter(stats);
-    private final GlMsaaControl msaa = new GlMsaaControl();
-    private final GlPipelineStateBackend pipelineState = new GlPipelineStateBackend(msaa);
+    private final GlPipelineStateBackend pipelineState = new GlPipelineStateBackend();
     private final GlAdvancedShaderBackend advancedShaders = new GlAdvancedShaderBackend(stats);
     private final RenderPipelineRegistry pipelines = RenderPipelineRegistry.global();
     private final Matrix4f projectionScratch = new Matrix4f();
@@ -111,11 +108,6 @@ public final class CombatantGlBackend implements CombatantRhi {
     @Override
     public TextureBlitter textureBlitter() {
         return blitter;
-    }
-
-    @Override
-    public MsaaControl msaa() {
-        return msaa;
     }
 
     @Override
@@ -426,6 +418,10 @@ public final class CombatantGlBackend implements CombatantRhi {
     @Override
     public void drawFullscreen(FullscreenDrawCommand command) {
         {
+            RhiScissorPlan scissor = new RhiScissorPlan(command.scissor,
+                    command.colorAttachment.getWidth(0), command.colorAttachment.getHeight(0));
+            NativeDrawScissor clip = scissor.effective();
+            if (clip != null && clip.empty()) return;
             fullscreen.ensureInitialized();
 
             // Fullscreen vertices are in clip space. Bind identity projection and model-view transforms,
@@ -459,7 +455,12 @@ public final class CombatantGlBackend implements CombatantRhi {
                 GpuMeshHandle quad = fullscreen.quad();
                 pass.setVertexBuffer(0, quad.vertexBuffer().slice());
                 pass.setIndexBuffer(quad.indexBuffer(), quad.indexType());
-                quad.drawIndexed(pass, command.label + " fullscreen quad");
+                if (clip != null) scissor.apply(pass, clip);
+                try {
+                    quad.drawIndexed(pass, command.label + " fullscreen quad");
+                } finally {
+                    if (clip != null) scissor.restore(pass);
+                }
                 stats.drawCall();
                 stats.fullscreenPass();
             }
@@ -485,7 +486,6 @@ public final class CombatantGlBackend implements CombatantRhi {
         prepareForClose();
         RhiDrawSupport.runAllIsolated("gl-backend",
                 RhiDrawSupport.step("advancedShaders", advancedShaders::close),
-                RhiDrawSupport.step("msaa", msaa::close),
                 RhiDrawSupport.step("persistentMeshes", persistentMeshes::close),
                 RhiDrawSupport.step("dynamicMeshes", dynamicMeshes::close),
                 RhiDrawSupport.step("fullscreen", fullscreen::close),

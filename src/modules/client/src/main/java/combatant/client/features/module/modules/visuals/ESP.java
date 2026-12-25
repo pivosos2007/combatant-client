@@ -906,7 +906,7 @@ public class ESP extends Module implements WorldRenderContributions.Contributor,
         }
 
         // Shader ESP already softens/dilates the silhouette in post. Rendering the auxiliary
-        // mask with world MSAA multiplies the entity pass cost (and forces a resolve) without
+        // Masking the entity pass multiplies its cost without changing its result.
         // producing a meaningful final-quality gain, so keep this mask single-sampled.
         RenderTarget target = shaderMask;
 

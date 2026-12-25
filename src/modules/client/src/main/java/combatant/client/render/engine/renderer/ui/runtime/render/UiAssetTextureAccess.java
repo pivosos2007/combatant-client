@@ -13,7 +13,6 @@ import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import combatant.client.mixininterface.IMsaaTexture;
 import combatant.client.render.engine.renderer.ui.runtime.asset.UiAssetRef;
 import combatant.client.render.engine.renderer.ui.runtime.asset.UiAssetRegistry;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiProps;
@@ -91,8 +90,7 @@ public interface UiAssetTextureAccess {
         int usage = texture.usage();
         if (texture.getFormat() != GpuFormat.RGBA8_UNORM || texture.getDepthOrLayers() != 1
                 || (usage & GpuTexture.USAGE_TEXTURE_BINDING) == 0
-                || (usage & GpuTexture.USAGE_CUBEMAP_COMPATIBLE) != 0
-                || (texture instanceof IMsaaTexture msaa && msaa.combatant$getSamples() != 1)) return false;
+                || (usage & GpuTexture.USAGE_CUBEMAP_COMPATIBLE) != 0) return false;
         int base = view.baseMipLevel(), levels = view.mipLevels(), total = texture.getMipLevels();
         return base >= 0 && base < total && levels > 0 && levels <= total - base
                 && view.getWidth(0) > 0 && view.getHeight(0) > 0;

@@ -8,7 +8,6 @@ package combatant.client.render.engine.renderer.ui.effect;
 
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import combatant.client.mixininterface.IMsaaTexture;
 import combatant.client.render.engine.core.ViewportContext;
 
 /** Immutable screen-space domain shared by ordinary sampled and native table responses. */
@@ -34,8 +33,8 @@ record UiSurfaceEffectExtent(int framebufferWidth, int framebufferHeight, float 
         return Float.isFinite(value) && value > 0f;
     }
 
-    boolean accepts(int width, int height, int samples, GpuFormat format) {
-        return width == framebufferWidth && height == framebufferHeight && samples == 1
+    boolean accepts(int width, int height, GpuFormat format) {
+        return width == framebufferWidth && height == framebufferHeight
                 && format == GpuFormat.RGBA8_UNORM;
     }
 
@@ -43,7 +42,6 @@ record UiSurfaceEffectExtent(int framebufferWidth, int framebufferHeight, float 
         if (view == null || view.isClosed()) return false;
         var texture = view.texture();
         if (texture == null || texture.isClosed()) return false;
-        int samples = texture instanceof IMsaaTexture msaa ? msaa.combatant$getSamples() : 1;
-        return accepts(view.getWidth(0), view.getHeight(0), samples, texture.getFormat());
+        return accepts(view.getWidth(0), view.getHeight(0), texture.getFormat());
     }
 }
