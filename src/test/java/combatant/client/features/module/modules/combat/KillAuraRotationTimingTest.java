@@ -92,28 +92,22 @@ class KillAuraRotationTimingTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void snapTimingAndGrimCatleanHandoffPassGrimAcCompliance() throws Exception {
+    void snapTimingAndCriticalsHandoffPassGrimAcCompliance() throws Exception {
         KillAura aura = new KillAura();
         Criticals criticals = new Criticals();
         try {
             EnumValue<KillAura.RotationTiming> timing = findConfigValue(aura, "killauraRotationTiming", EnumValue.class);
             EnumValue<Criticals.SelectionMode> auraCriticals = findConfigValue(aura, "killauraCriticals", EnumValue.class);
             EnumValue<Criticals.Mode> critMode = findConfigValue(criticals, "mode", EnumValue.class);
-            BooleanValue smartWait = findConfigValue(criticals, "criticals_catlean_smart_wait", BooleanValue.class);
 
             timing.set(KillAura.RotationTiming.SNAP);
             auraCriticals.set(Criticals.SelectionMode.SMART);
-            critMode.set(Criticals.Mode.GRIM_CATLEAN);
+            critMode.set(Criticals.Mode.JUMP);
             aura.setEnabled(true);
             criticals.setEnabled(true);
 
             assertTrue(aura.usesSmartCriticalTiming());
             assertTrue(criticals.usesNaturalKillAuraCrit());
-            assertTrue(criticals.usesApexAirPacketCrit());
-
-            smartWait.set(false);
-            assertFalse(criticals.usesNaturalKillAuraCrit());
-            smartWait.set(true);
 
             // Verify SNAP rotation lock stays active across crit-wait ticks and emits GrimAC-safe PosRot + Attack
             AuditReport report = AntiCheatSuite.of(new GrimAcProfile()).run(session -> {
@@ -139,23 +133,13 @@ class KillAuraRotationTimingTest {
                         Vec3 pos = step.position();
                         session.state().putTarget(VirtualPlayerState.DEFAULT_TARGET_ID,
                                 new AABB(pos.x - 0.3, pos.y, pos.z + 2.0, pos.x + 0.3, pos.y + 1.8, pos.z + 2.6));
-                        EventSync sync = new EventSync(0.0f, 0.0f);
-                        manager.onSync(sync);
-                        float yaw = manager.resolvePacketYaw(sync.getYaw());
-                        float pitch = manager.resolvePacketPitch();
-
-                        ServerboundMovePlayerPacket.PosRot microFall = Criticals.buildGrimMicroFallPacket(
-                                pos.x, pos.y, pos.z, yaw, pitch, session.state().yaw(), false);
-                        session.sendPacket(microFall);
-                        manager.onPacketSend(new PacketEvent.Send(microFall));
-                        session.sendPacket(ServerboundClientTickEndPacket.INSTANCE);
                         session.sendAttack(VirtualPlayerState.DEFAULT_TARGET_ID, true);
                         manager.release(aura, true);
                     }
                     session.advanceTick();
                 }
             });
-            assertTrue(report.passed(), () -> "KillAura SNAP + GRIM_CATLEAN violated GrimAC:\n" + report.summary());
+            assertTrue(report.passed(), () -> "KillAura SNAP + Criticals violated GrimAC:\n" + report.summary());
         } finally {
             aura.setEnabled(false);
             criticals.setEnabled(false);

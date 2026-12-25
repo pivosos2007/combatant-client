@@ -50,7 +50,7 @@ public final class AutoBlock extends Module {
     private InteractionHand hand;
     private KeyMapping heldKey;
 
-    @EventHandler
+    @EventHandler(priority = 900)
     private void onGameTick(GameTickEvent event) {
         LocalPlayer player = mc.player;
         if (player == null || mc.level == null || player.level() != mc.level || mc.gameMode == null
@@ -68,13 +68,16 @@ public final class AutoBlock extends Module {
             return;
         }
         if (player.isUsingItem() || use.isDown() || MinecraftInputAdapter.isPressed(use)) return;
+        boolean mainHandAvailable = !InventorySwap.INSTANCE.isHotbarLeased()
+                && !InventorySwap.INSTANCE.hasPendingActions()
+                && InventorySwap.INSTANCE.effectiveSelectedSlot() == InventorySwap.INSTANCE.clientSelectedSlot();
         InteractionHand shield = usable(player, InteractionHand.OFF_HAND) ? InteractionHand.OFF_HAND
-                : usable(player, InteractionHand.MAIN_HAND) && !InventorySwap.INSTANCE.isHotbarLeased()
+                : usable(player, InteractionHand.MAIN_HAND) && mainHandAvailable
                 ? InteractionHand.MAIN_HAND : null;
         if (shield == null || !threatened(player)) return;
 
         // Start the shield directly so vanilla cannot use the other hand or open a block under the crosshair.
-        if (!mc.gameMode.useItem(player, shield).consumesAction() || !isEnabled()
+        if (!InventorySwap.INSTANCE.useItem(shield).consumesAction() || !isEnabled()
                 || player != mc.player || player.level() != mc.level || !player.isUsingItem()
                 || player.getUsedItemHand() != shield || !player.getUseItem().is(Items.SHIELD)) return;
         owner = player;

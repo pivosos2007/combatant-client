@@ -31,7 +31,6 @@ import net.minecraft.network.protocol.game.ClientboundMountScreenOpenPacket;
 import net.minecraft.network.protocol.game.ServerboundContainerClickPacket;
 import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
 import net.minecraft.world.entity.player.Input;
-import net.minecraft.world.phys.Vec2;
 import combatant.client.config.values.NumberValue;
 import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.player.XCarry;
@@ -55,7 +54,6 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.mixins.accessors.InputAccessor;
 import combatant.client.util.screen.ScreenCatalog;
 
 import java.util.ArrayList;
@@ -119,6 +117,8 @@ public class InventoryMove extends Module {
     public float screenMovementScale() {
         int percent = screenSlowdown.get();
         if (percent <= 0 || mc.player == null || ClientScreen.current() == null) return 1.0F;
+        // Artificial client-side slowdown is not part of vanilla prediction and flags Grim Simulation.
+        if (bufferedMode()) return 1.0F;
         return isMovementAllowed(ClientScreen.current()) ? 1.0F - percent / 100.0F : 1.0F;
     }
 
@@ -253,10 +253,6 @@ public class InventoryMove extends Module {
         event.setJump(false);
         event.setSprint(false);
         event.setSneak(false);
-
-        if (mc.player != null && mc.player.input != null) {
-            ((InputAccessor) mc.player.input).setPlayerInput(new Input(false, false, false, false, false, false, false));
-        }
     }
 
     @EventHandler
@@ -670,12 +666,11 @@ public class InventoryMove extends Module {
     private void holdPendingClicksForFlush() {
         movementBlocked = true;
         pendingClickKeysReleased = true;
+        // Only release the physical key mappings here. The next MovementInputEvent (inside
+        // LocalPlayer.aiStep, before physics and sendChanges) produces the idle input that the
+        // input packet and movement use together. Mutating player.input directly from a packet-send
+        // callback can land between physics and sendChanges and desync Grim's Simulation prediction.
         releaseMovementKeys();
-        if (mc != null && mc.player != null && mc.player.input != null) {
-            InputAccessor accessor = (InputAccessor) mc.player.input;
-            accessor.setPlayerInput(new Input(false, false, false, false, false, false, false));
-            accessor.setMovementVector(Vec2.ZERO);
-        }
     }
 
     private void syncMovementKeysFromPhysical() {

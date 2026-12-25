@@ -430,7 +430,7 @@ public class KillAura extends Module {
                         || !mc.player.onGround())) {
                     return true;
                 }
-                return criticals != null && criticals.isEnabled() && criticals.isWaitingForKillAuraCrit(candidate);
+                return false;
             }
             if (!plan.hasAttackWithin(safeTicks)) {
                 return false;
@@ -945,11 +945,10 @@ public class KillAura extends Module {
     private CombatAttackPlanner.Plan getSmartAttackPlan(LivingEntity target, Criticals criticals,
                                                       boolean jumpRequested) {
         double jumpMotion = criticals != null ? criticals.getPlannedJumpMotion() : Double.NaN;
-        boolean autoJump = smartAutoJump.get() || (criticals != null && criticals.requestsAutoJump());
-        boolean allowApexCrit = criticals != null && criticals.usesApexAirPacketCrit();
+        boolean autoJump = smartAutoJump.get();
         return CombatAttackPlanner.INSTANCE.plan(mc.player, target,
                 getEffectiveAttackRange(target), canPlanNaturalCrit(criticals, target),
-                ignoresSprintForCrit(), jumpRequested, autoJump, jumpMotion, allowApexCrit);
+                ignoresSprintForCrit(), jumpRequested, autoJump, jumpMotion);
     }
 
     private int calculateTicks(Rotation rotation) {

@@ -1078,7 +1078,7 @@ public class ESP extends Module implements WorldRenderContributions.Contributor,
         for (RenderEntry entry : entries) {
             Entity entity = entry.entity();
             AABB box = resolveWorldBox(entity, tickDelta, false);
-            ScreenSpaceOverlay2D.ScreenRect rect = ScreenSpaceOverlay2D.projectBox(box, tickDelta);
+            ScreenSpaceOverlay2D.ScreenRect rect = ScreenSpaceOverlay2D.projectBoxWithWorldEffects(box, tickDelta);
             if (rect == null) continue;
 
             ScreenSpaceOverlay2D.LabelEntry label = createSearchEntityLabel(labelRenderer, entity, entry.name(), entry.color(), rect);
@@ -1172,7 +1172,7 @@ public class ESP extends Module implements WorldRenderContributions.Contributor,
     }
 
     private ScreenBox project(AABB box, float tickDelta) {
-        ScreenSpaceOverlay2D.ScreenRect r = ScreenSpaceOverlay2D.projectBox(box, tickDelta);
+        ScreenSpaceOverlay2D.ScreenRect r = ScreenSpaceOverlay2D.projectBoxWithWorldEffects(box, tickDelta);
         return r == null ? null : new ScreenBox(r.minX(), r.minY(), r.maxX(), r.maxY());
     }
 

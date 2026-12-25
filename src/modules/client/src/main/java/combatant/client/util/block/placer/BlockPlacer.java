@@ -32,9 +32,12 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntSupplier;
@@ -58,7 +61,7 @@ public final class BlockPlacer {
     static final int BACKOFF_TICKS = 20;
     /** Failures older than this are forgotten. */
     static final int FAILURE_MEMORY_TICKS = 200;
-    /** Cells planned per task in NORMAL mode: one click per tick, acknowledgements overlap. */
+    /** Cells planned per task in NORMAL mode: aim/nudge/click cadence, acknowledgements overlap. */
     static final int NORMAL_PIPELINE = 3;
 
     private final Minecraft mc = Minecraft.getInstance();
@@ -73,6 +76,9 @@ public final class BlockPlacer {
     private final BooleanSupplier ignoreOpenInventorySupplier;
     private final BooleanSupplier ignoreUsingItemSupplier;
 
+    /** Enabled placers, consulted so lower-priority modules leave a higher-priority module's cells alone. */
+    private static final Map<BlockPlacer, Boolean> ENABLED = new WeakHashMap<>();
+
     private final LinkedHashSet<BlockPos> queue = new LinkedHashSet<>();
     private final HashSet<BlockPos> inaccessible = new HashSet<>();
     private final PlacementBackoff<BlockPos> backoff =
@@ -83,6 +89,8 @@ public final class BlockPlacer {
     private int ticksToWait;
     private AutomationTask activeTask;
     private PlaceBlockAction activeAction;
+    private long activeGeneration;
+    private long generation;
     private Predicate<BlockPos> allowed;
     private BlockPos lastConfirmed;
 
@@ -132,18 +140,25 @@ public final class BlockPlacer {
     public void enable(Predicate<BlockPos> allowed) {
         this.allowed = allowed;
         enabled = true;
+        synchronized (ENABLED) {
+            ENABLED.put(this, Boolean.TRUE);
+        }
     }
 
     public void disable() {
         enabled = false;
         allowed = null;
         lastConfirmed = null;
+        generation++;
         cancelActive("placer disabled");
         InventorySwap.INSTANCE.releaseHotbar(this);
         queue.clear();
         inaccessible.clear();
         backoff.clear();
         ticksToWait = 0;
+        synchronized (ENABLED) {
+            ENABLED.remove(this);
+        }
     }
 
     public void tick() {
@@ -169,6 +184,12 @@ public final class BlockPlacer {
         if (activeTask != null && activeTask.isDone()) {
             onTaskFinished(activeTask);
         }
+        if (activeAction != null) {
+            activeAction.dropUnsent(this::claimedByHigherPriority);
+            if (activeAction.currentPos() == null && !hasPendingSentEntries()) {
+                cancelActive("claimed by higher priority");
+            }
+        }
         if (activeTask != null) return;
         if (ticksToWait > 0) {
             ticksToWait--;
@@ -183,7 +204,7 @@ public final class BlockPlacer {
         // Obstructions and distances are transient. Only the timed failure backoff spans plans.
         inaccessible.clear();
         for (BlockPos pos : queue) {
-            if (backoff.isBackedOff(pos, tickCounter)) inaccessible.add(pos);
+            if (backoff.isBackedOff(pos, tickCounter) || claimedByHigherPriority(pos)) inaccessible.add(pos);
         }
 
         int placementsPerTick = Math.max(1, blocksPerTickSupplier.getAsInt());
@@ -205,6 +226,7 @@ public final class BlockPlacer {
                 .build();
         activeAction = action;
         activeTask = task;
+        activeGeneration = generation;
         AutomationRuntime.INSTANCE.submit(task);
     }
 
@@ -225,6 +247,7 @@ public final class BlockPlacer {
     /** Forgets every wanted cell. A click already sent keeps its task until the server answered. */
     public void clear() {
         lastConfirmed = null;
+        generation++;
         queue.clear();
         inaccessible.clear();
         backoff.clear();
@@ -266,16 +289,48 @@ public final class BlockPlacer {
         AutomationTask task = activeTask;
         activeTask = null;
         activeAction = null;
+        activeGeneration = 0L;
         if (task != null) task.cancel(reason);
         InventorySwap.INSTANCE.releaseHotbar(this);
+    }
+
+    /** True when another enabled placer with a strictly higher priority currently wants {@code pos}. */
+    private boolean claimedByHigherPriority(BlockPos pos) {
+        if (pos == null) return false;
+        ArrayList<BlockPlacer> others;
+        synchronized (ENABLED) {
+            others = new ArrayList<>(ENABLED.keySet());
+        }
+        for (BlockPlacer other : others) {
+            if (other == this || !other.enabled || other.priority <= priority) continue;
+            if (other.claims(pos)) return true;
+        }
+        return false;
+    }
+
+    private boolean claims(BlockPos pos) {
+        if (queue.contains(pos)) return true;
+        PlaceBlockAction action = activeAction;
+        if (action == null) return false;
+        for (PlaceBlockAction.Entry entry : action.entries()) {
+            if (entry.pos().equals(pos) && entry.outcome() == PlaceBlockAction.Outcome.PENDING) return true;
+        }
+        return false;
     }
 
     private void onTaskFinished(AutomationTask task) {
         if (task != activeTask) return;
         PlaceBlockAction action = activeAction;
+        long actionGeneration = activeGeneration;
         activeTask = null;
         activeAction = null;
+        activeGeneration = 0L;
         if (!enabled || action == null) {
+            InventorySwap.INSTANCE.releaseHotbar(this);
+            return;
+        }
+        if (actionGeneration != generation) {
+            // Cleared or retargeted while a click was in flight: do not revive stale cells or lastConfirmed.
             InventorySwap.INSTANCE.releaseHotbar(this);
             return;
         }

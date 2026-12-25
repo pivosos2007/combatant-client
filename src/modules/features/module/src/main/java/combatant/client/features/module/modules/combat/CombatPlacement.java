@@ -19,7 +19,6 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Predicate;
@@ -116,11 +115,8 @@ final class CombatPlacement {
         Set<Pos> wanted = switch (mode) {
             case FULL -> SurroundPlanner.shell(footprint, false, true, true);
             case TOP -> SurroundPlanner.trap(footprint, false, false);
-            case SIDES -> {
-                Set<Pos> sides = new LinkedHashSet<>();
-                for (Pos side : SurroundPlanner.sides(footprint)) sides.add(side.above());
-                yield sides;
-            }
+            // Walls around the target at feet and head level, without the roof.
+            case SIDES -> SurroundPlanner.shell(footprint, false, true, false);
         };
         return ShellBlocks.toBlockPos(SurroundPlanner.order(wanted, replaceable,
                 SurroundPlanner.bodyCells(footprint), true));

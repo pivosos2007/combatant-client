@@ -308,8 +308,9 @@ public class WindJump extends Module {
         float prevYaw = player.getYRot();
         float prevPitch = player.getXRot();
         try {
-            if (use.hotbarSlot() >= 0) {
-                InventorySwap.INSTANCE.leaseHotbar(this, use.hotbarSlot(), HOTBAR_RESET_TICKS);
+            if (use.hotbarSlot() >= 0
+                    && !InventorySwap.INSTANCE.leaseHotbar(this, use.hotbarSlot(), HOTBAR_RESET_TICKS)) {
+                return;
             }
             if (swapped) {
                 InventorySwap.INSTANCE.swapScreenSlots(use.sourceScreenSlot(), use.targetScreenSlot());

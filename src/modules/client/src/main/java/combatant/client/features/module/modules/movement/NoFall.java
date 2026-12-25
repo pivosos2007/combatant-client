@@ -799,7 +799,7 @@ public class NoFall extends Module {
             previousSlot = ((PlayerInventoryAccessor) player.getInventory()).combatant$getSelectedSlot();
             if (slime && !InventorySwap.INSTANCE.leaseHotbar(this, plan.hotbarSlot(), MLG_HOTBAR_RESET_TICKS)) return false;
             if (previousSlot != plan.hotbarSlot()
-                    && !InventorySwap.INSTANCE.selectHotbar(plan.hotbarSlot())) return false;
+                    && !InventorySwap.INSTANCE.selectHotbar(plan.hotbarSlot(), this)) return false;
         }
 
         boolean success;

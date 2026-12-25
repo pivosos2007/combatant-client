@@ -199,7 +199,9 @@ class InventorySlotTickOrderTest {
         }, true, true));
         assertEquals(1, ran.get());
         assertEquals(List.of("slot:3", "action"), io.timeline);
-        assertEquals(0, swap.clientSelectedSlot(), "silent restore returns the raw client slot immediately");
+        assertEquals(3, swap.clientSelectedSlot(),
+                "silent switch keeps the visible hotbar on the used slot until the restore window");
+        assertTrue(swap.isRestorePending(), "silent restore is deferred like a normal restore");
         assertFalse(swap.itemUseAvailableForTest(), "pending silent restore blocks another one-shot use");
 
         // Restore is sent at the next tick start before movement, and restores the server slot once.
@@ -221,10 +223,12 @@ class InventorySlotTickOrderTest {
         finishMovedTick();
 
         swap.restoreHotbar(0);
-        assertEquals(0, swap.clientSelectedSlot(), "client slot restores immediately");
+        assertEquals(2, swap.clientSelectedSlot(),
+                "visible selection stays on the synced slot until the restore packet is legal");
         assertTrue(swap.isRestorePending());
         assertTrue(io.sent.isEmpty(), "restore must not be sent post-movement");
         assertEquals(2, swap.lastServerSelectedSlot());
+        assertEquals(2, swap.effectiveSelectedSlot());
 
         window.noteTickStart();
         swap.beginClientTickForTest();
@@ -233,7 +237,9 @@ class InventorySlotTickOrderTest {
         assertFalse(io.sent.getFirst().postMovement);
         assertTrue(io.sent.getFirst().legalWindow);
         assertEquals(0, swap.lastServerSelectedSlot());
+        assertEquals(0, swap.clientSelectedSlot(), "visible hotbar restores with the server packet");
         assertFalse(swap.isRestorePending());
+        assertFalse(swap.shouldUseEffectiveSelectedSlotForTest());
         assertEquals(0, io.syncedSlot);
 
         // Repeating the restore is a no-op and must not emit a duplicate consecutive slot packet.
@@ -254,11 +260,13 @@ class InventorySlotTickOrderTest {
         assertEquals(6, swap.lastServerSelectedSlot());
         assertEquals(1, swap.clientSelectedSlot(), "old client slot stays visible until confirmation");
         assertEquals(6, swap.effectiveSelectedSlot());
+        assertEquals(1, swap.deferredSelectOriginSlot(6));
         assertTrue(swap.shouldUseEffectiveSelectedSlotForTest());
 
         // Restoring after confirmation targets the original slot, not the deferred target.
         assertTrue(swap.selectHotbar(6));
         assertEquals(6, swap.clientSelectedSlot());
+        assertEquals(1, swap.deferredSelectOriginSlot(6), "confirmation remembers the original slot this tick");
         swap.restoreHotbar(1);
         assertEquals(1, swap.clientSelectedSlot());
         assertEquals(1, swap.lastServerSelectedSlot());
@@ -279,6 +287,9 @@ class InventorySlotTickOrderTest {
         assertTrue(swap.pendingSelectSentForTest());
         assertEquals(5, swap.effectiveSelectedSlot());
 
+        assertEquals(0, swap.deferredSelectOriginSlot(5), "sent deferred switch exposes its original slot");
+        assertEquals(-1, swap.deferredSelectOriginSlot(4));
+
         // No caller confirmed: on the next tick start the raw client slot follows the already-sent server slot.
         window.noteTickStart();
         swap.beginClientTickForTest();
@@ -288,6 +299,13 @@ class InventorySlotTickOrderTest {
         assertEquals(-1, swap.pendingSelectSlotForTest());
         assertFalse(swap.pendingSelectSentForTest());
         assertFalse(swap.shouldUseEffectiveSelectedSlotForTest());
+        assertEquals(0, swap.deferredSelectOriginSlot(5),
+                "commit tick still exposes the original slot for callers restoring it");
+
+        window.noteTickStart();
+        swap.beginClientTickForTest();
+        assertEquals(1, io.sent.size());
+        assertEquals(-1, swap.deferredSelectOriginSlot(5), "deferred origin expires after its commit tick");
     }
 
     @Test
@@ -382,6 +400,132 @@ class InventorySlotTickOrderTest {
         accepted.add("slot:" + swap.lastServerSelectedSlot());
         assertEquals(List.of("slot:2", "slot:3"), accepted);
         assertEquals(3, swap.lastServerSelectedSlot());
+    }
+
+    @Test
+    void silentHotbarUseMovesVisibleSelectionAndRestoresOnNextLegalTick() {
+        setupSession(1, 1);
+        window.noteTickStart();
+        AtomicInteger ran = new AtomicInteger();
+
+        assertTrue(swap.runHotbarUseForTest(4, () -> {
+            ran.incrementAndGet();
+            io.timeline.add("action");
+        }, true, true));
+        assertEquals(1, ran.get());
+        assertEquals(List.of("slot:4", "action"), io.timeline);
+        assertEquals(4, io.clientSlot, "visible hotbar follows the silent switch");
+        assertEquals(4, swap.clientSelectedSlot());
+        assertEquals(4, swap.effectiveSelectedSlot());
+        assertEquals(4, swap.lastServerSelectedSlot());
+        assertTrue(swap.isRestorePending());
+        assertFalse(swap.itemUseAvailableForTest(), "pending restore blocks a conflicting second use");
+
+        window.noteTickStart();
+        swap.beginClientTickForTest();
+        assertEquals(List.of(4, 1), io.sent.stream().map(SentSlot::slot).toList());
+        assertEquals(1, io.clientSlot, "visible hotbar restores with the server slot");
+        assertEquals(1, swap.clientSelectedSlot());
+        assertEquals(1, swap.effectiveSelectedSlot());
+        assertFalse(swap.isRestorePending());
+        assertTrue(swap.itemUseAvailableForTest());
+    }
+
+    @Test
+    void silentHotbarUseWithoutRestoreKeepsVisibleSelection() {
+        setupSession(1, 1);
+        window.noteTickStart();
+        assertTrue(swap.runHotbarUseForTest(4, () -> { }, true, false));
+        assertEquals(4, io.clientSlot);
+        assertEquals(4, swap.lastServerSelectedSlot());
+        assertFalse(swap.isRestorePending());
+
+        window.noteTickStart();
+        swap.beginClientTickForTest();
+        assertEquals(List.of(4), io.sent.stream().map(SentSlot::slot).toList());
+        assertEquals(4, swap.effectiveSelectedSlot());
+        assertTrue(swap.itemUseAvailableForTest());
+        assertTrue(io.rejectedAttempts.isEmpty());
+    }
+
+    @Test
+    void restoreHotbarSendsAndRestoresVisiblyWhenWindowAllows() {
+        setupSession(2, 2);
+        window.noteTickStart();
+        swap.restoreHotbar(0);
+        assertEquals(0, swap.clientSelectedSlot());
+        assertEquals(0, swap.lastServerSelectedSlot());
+        assertFalse(swap.isRestorePending());
+        assertEquals(List.of(0), io.sent.stream().map(SentSlot::slot).toList());
+        assertFalse(io.sent.getFirst().postMovement);
+        assertTrue(io.sent.getFirst().legalWindow);
+    }
+
+    @Test
+    void fireworkPrepUseAndRestoreShowsSwitchThenRestoresVisibly() {
+        setupSession(1, 1);
+        window.noteTickStart();
+        assertTrue(swap.selectHotbar(4), "prep selects the firework slot visibly");
+        assertEquals(4, io.clientSlot);
+        assertEquals(4, swap.lastServerSelectedSlot());
+
+        // The use packet closes this tick's action window; the restore is deferred but stays visible.
+        window.noteUseItem();
+        assertTrue(swap.runHotbarUseForTest(4, () -> { }, true, true));
+        assertEquals(4, io.clientSlot);
+        swap.restoreHotbar(1);
+        assertEquals(4, io.clientSlot, "hotbar keeps showing the used firework slot until restore is legal");
+        assertTrue(swap.isRestorePending());
+        assertEquals(4, swap.lastServerSelectedSlot());
+        assertEquals(List.of(4), io.sent.stream().map(SentSlot::slot).toList());
+
+        finishMovedTick();
+        window.noteTickStart();
+        swap.beginClientTickForTest();
+        assertEquals(List.of(4, 1), io.sent.stream().map(SentSlot::slot).toList());
+        assertEquals(1, io.clientSlot);
+        assertEquals(1, swap.lastServerSelectedSlot());
+        assertEquals(1, swap.effectiveSelectedSlot());
+        assertFalse(swap.isRestorePending());
+        assertTrue(io.rejectedAttempts.isEmpty());
+    }
+
+    @Test
+    void manualScrollDuringDeferredRestoreWinsAndIsNotSnappedBack() {
+        setupSession(2, 2);
+        finishMovedTick();
+        swap.restoreHotbar(0);
+        assertTrue(swap.isRestorePending());
+        assertEquals(2, swap.clientSelectedSlot());
+
+        io.clientSlot = 4;
+        window.noteTickStart();
+        swap.beginClientTickForTest();
+        assertEquals(List.of(4), io.sent.stream().map(SentSlot::slot).toList(),
+                "manual scroll during restore syncs that slot");
+        assertEquals(4, io.clientSlot);
+        assertEquals(4, swap.lastServerSelectedSlot());
+        assertEquals(4, swap.effectiveSelectedSlot());
+        assertFalse(swap.isRestorePending());
+    }
+
+    @Test
+    void deferredSelectAlreadyAtRequestedSlotStillSyncsServer() {
+        setupSession(0, 0);
+        finishMovedTick();
+        assertFalse(swap.selectHotbar(2));
+        assertEquals(2, swap.pendingSelectSlotForTest());
+
+        io.clientSlot = 2;
+        window.noteTickStart();
+        swap.beginClientTickForTest();
+        assertEquals(List.of(2), io.sent.stream().map(SentSlot::slot).toList(),
+                "raw slot already at the target must still tell the server");
+        assertEquals(2, io.clientSlot);
+        assertEquals(2, swap.lastServerSelectedSlot());
+        assertEquals(2, swap.effectiveSelectedSlot());
+        assertFalse(swap.isRestorePending());
+        assertEquals(-1, swap.pendingSelectSlotForTest());
     }
 
     private record SentSlot(int slot, boolean postMovement, boolean legalWindow) {

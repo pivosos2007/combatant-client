@@ -98,15 +98,24 @@ public final class FireworkUseController {
         }
 
         boolean offhandReady = player.getOffhandItem().is(Items.FIREWORK_ROCKET);
-        boolean mainHandReady = player.getInventory().getItem(inventory.effectiveSelectedSlot())
-                .is(Items.FIREWORK_ROCKET);
+        int effectiveSlot = inventory.effectiveSelectedSlot();
+        boolean mainHandReady = player.getInventory().getItem(effectiveSlot).is(Items.FIREWORK_ROCKET);
         if (syncCombat && !offhandReady && !mainHandReady && isKillAuraAttackWindowBusy()) return false;
 
         boolean used;
         if (offhandReady) {
             used = useHeldRocket(player, yaw, pitch, InteractionHand.OFF_HAND);
         } else if (mainHandReady) {
+            int heldClientSlot = inventory.clientSelectedSlot();
+            int deferredOrigin = inventory.deferredSelectOriginSlot(effectiveSlot);
             used = useHeldRocket(player, yaw, pitch, InteractionHand.MAIN_HAND);
+            if (used && restore) {
+                int previousSlot = heldClientSlot != effectiveSlot ? heldClientSlot : deferredOrigin;
+                if (previousSlot >= 0 && previousSlot != effectiveSlot
+                        && inventory.clientSelectedSlot() == effectiveSlot) {
+                    inventory.restoreHotbar(previousSlot);
+                }
+            }
         } else {
             used = useMainHandRocket(player, yaw, pitch, allowInventory, restore, silent);
         }

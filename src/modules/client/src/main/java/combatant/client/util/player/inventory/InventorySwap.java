@@ -115,11 +115,13 @@ public final class InventorySwap {
     private int lastServerSelectedSlot = -1;
     /** Last outgoing selection for diagnostics. A server correction takes precedence. */
     private int lastOutgoingCarriedSlot = -1;
-    /** Slot a silent use left the server on until the next tick start restores it; wins over leases and client slot. */
+    /** Slot held for the duration of a one-shot use; reconcile restores the server slot once it clears. */
     private int silentSlot = -1;
     /** The server slot is off the desired slot because the restore was not allowed yet (sent at the next safe point). */
     private boolean restorePending;
     private int clientRestoreSlot = -1;
+    /** Raw client slot expected while a deferred restore waits; a different value means the player scrolled manually. */
+    private int restoreExpectedClientSlot = -1;
     /** Slot requested by {@link #selectHotbar} while the packet window was closed; sent at the next legal tick start. */
     private int pendingSelectSlot = -1;
     /** Client slot observed when the deferred request was queued, to detect a manual scroll. */
@@ -127,6 +129,10 @@ public final class InventorySwap {
     /** True once the deferred slot reached the server; the client slot follows on confirmation or next tick start. */
     private boolean pendingSelectSent;
     private int pendingSelectSentSerial = Integer.MIN_VALUE;
+    /** Original slot of a deferred select committed this tick, so callers can still restore their previous slot. */
+    private int lastDeferredSelectTarget = -1;
+    private int lastDeferredSelectOrigin = -1;
+    private int lastDeferredSelectSerial = Integer.MIN_VALUE;
     private int clientTickSerial;
     /** Test-only slot transport; null in production so the live player and connection are used. */
     private SlotIo slotIo;
@@ -446,7 +452,9 @@ public final class InventorySwap {
         silentSlot = -1;
         restorePending = false;
         clientRestoreSlot = -1;
+        restoreExpectedClientSlot = -1;
         clearPendingSelect();
+        clearDeferredSelectOrigin();
         hotbarLease = null;
         inventoryLease = null;
         syntheticInventoryOpen = false;
@@ -540,6 +548,11 @@ public final class InventorySwap {
         event.cancel();
 
         if (isHotbarSlot(packet.getSlot()) && packet.getSlot() != lastServerSelectedSlot) {
+            if (restorePending && isHotbarSlot(clientRestoreSlot)
+                    && clientSelectedSlot() != restoreExpectedClientSlot) {
+                clientRestoreSlot = -1;
+                restoreExpectedClientSlot = -1;
+            }
             restorePending = true;
         }
     }
@@ -1009,7 +1022,10 @@ public final class InventorySwap {
                 inventoryLease = null;
                 silentSlot = -1;
                 restorePending = false;
+                clientRestoreSlot = -1;
+                restoreExpectedClientSlot = -1;
                 clearPendingSelect();
+                clearDeferredSelectOrigin();
                 movementLockTicks = 0;
                 syntheticInventoryOpen = false;
             }
@@ -1130,6 +1146,22 @@ public final class InventorySwap {
         pendingSelectSentSerial = Integer.MIN_VALUE;
     }
 
+    private void rememberDeferredSelectOrigin(int target, int origin) {
+        if (isHotbarSlot(target) && isHotbarSlot(origin) && target != origin) {
+            lastDeferredSelectTarget = target;
+            lastDeferredSelectOrigin = origin;
+            lastDeferredSelectSerial = clientTickSerial;
+        } else {
+            clearDeferredSelectOrigin();
+        }
+    }
+
+    private void clearDeferredSelectOrigin() {
+        lastDeferredSelectTarget = -1;
+        lastDeferredSelectOrigin = -1;
+        lastDeferredSelectSerial = Integer.MIN_VALUE;
+    }
+
     private void queuePendingSelect(int slot) {
         pendingSelectSlot = slot;
         pendingSelectClientSlot = clientSelectedSlot();
@@ -1147,6 +1179,33 @@ public final class InventorySwap {
         boolean pending = isHotbarSlot(pendingSelectSlot);
         clearPendingSelect();
         return pending;
+    }
+
+    /** Slot a deferred {@link #selectHotbar} request is waiting to select, or -1. */
+    public int pendingSelectSlot() {
+        return pendingSelectSlot;
+    }
+
+    /** Cancels a deferred {@link #selectHotbar} request only when it targets {@code slot}. */
+    public boolean cancelPendingSelectSlot(int slot) {
+        return isHotbarSlot(slot) && pendingSelectSlot == slot && cancelPendingSelectSlot();
+    }
+
+    /**
+     * Original client slot a deferred {@link #selectHotbar} for {@code slot} switched away from, available while
+     * the server switch awaits confirmation and for the tick it is committed; -1 when none.
+     */
+    public int deferredSelectOriginSlot(int slot) {
+        if (!isHotbarSlot(slot)) return -1;
+        if (pendingSelectSent && isHotbarSlot(pendingSelectSlot) && pendingSelectSlot == slot
+                && isHotbarSlot(pendingSelectClientSlot)) {
+            return pendingSelectClientSlot;
+        }
+        if (lastDeferredSelectTarget == slot && lastDeferredSelectSerial == clientTickSerial
+                && isHotbarSlot(lastDeferredSelectOrigin)) {
+            return lastDeferredSelectOrigin;
+        }
+        return -1;
     }
 
     public boolean isHotbarLeased() {
@@ -1167,25 +1226,44 @@ public final class InventorySwap {
         if (mc == null) return false;
         LocalPlayer player = mc.player;
         if (player == null || mc.getConnection() == null || owner == null || !isHotbarSlot(slot)) return false;
-        if (!inventoryAccessAllowed(owner) || oneShotDepth > 0 || isHotbarSlot(silentSlot) || restorePending) return false;
+        if (!inventoryAccessAllowed(owner) || oneShotDepth > 0) return false;
 
         // An unrelated mining/placement transaction cannot replace another owner's active tool lease.
         HotbarLease active = activeLease();
+        if (isHotbarSlot(silentSlot) || restorePending) return false;
         if (active != null && active.owner != owner) return false;
         clearPendingSelect();
 
+        int raw = clientSelectedSlot();
+        int restoreSlot;
+        if (active != null && active.slot == slot) {
+            restoreSlot = active.restoreClientSlot;
+            // A manual scroll while the lease is pending or held becomes the slot to restore on release.
+            if (raw != slot && raw != restoreSlot) restoreSlot = raw;
+        } else if (active != null) {
+            // Switching leases keeps the player's original slot when the previous lease was applied.
+            restoreSlot = raw == active.slot ? active.restoreClientSlot : raw;
+        } else {
+            restoreSlot = raw;
+        }
+        if (!isHotbarSlot(restoreSlot)) restoreSlot = raw;
+
         int resetAfterAge = player.tickCount + Math.max(0, ticksUntilReset) + 1;
         hotbarLease = new HotbarLease(player.getUUID(), player, mc.level, owner, slot,
-                player.tickCount, resetAfterAge);
+                restoreSlot, player.tickCount, resetAfterAge);
+        silentSlot = -1;
+        restorePending = false;
+        clientRestoreSlot = -1;
+        restoreExpectedClientSlot = -1;
         if (lastServerSelectedSlot == slot) {
-            silentSlot = -1;
-            restorePending = false;
+            if (raw != slot) setClientSelectedSlot(slot);
             return true;
         }
         if (!carriedSlotAllowed()) return false;
-        silentSlot = -1;
-        restorePending = false;
-        return sendCarriedSlot(slot);
+        if (!sendCarriedSlot(slot)) return false;
+        // The visible hotbar selection follows the leased held item.
+        setClientSelectedSlot(slot);
+        return true;
     }
 
     public void releaseHotbar(Object owner) {
@@ -1247,7 +1325,10 @@ public final class InventorySwap {
                 return false;
             }
         }
+        int deferredOrigin = pendingSelectSent && isHotbarSlot(pendingSelectSlot) && pendingSelectSlot == slot
+                ? pendingSelectClientSlot : -1;
         clearPendingSelect();
+        if (deferredOrigin >= 0) rememberDeferredSelectOrigin(slot, deferredOrigin);
         setClientSelectedSlot(slot);
         restorePending = false;
         return true;
@@ -1260,21 +1341,40 @@ public final class InventorySwap {
     }
 
     /**
-     * Puts the player's own selection back on {@code slot}. The client moves at once; the server follows now when
-     * that is allowed, otherwise at the start of the next tick (the server keeps its slot until then and vanilla's
-     * carried-item sync is held back so it cannot send the change in a conflicting window).
+     * Puts the player's own selection back on {@code slot}. Both the visible client selection and the server follow
+     * immediately when the packet window allows it; otherwise they move together at the next legal tick start so
+     * the hotbar never displays a slot the server is not holding.
      */
     public void restoreHotbar(int slot) {
         if (!slotSessionAvailable() || !isHotbarSlot(slot)) return;
 
         clearPendingSelect();
-        setClientSelectedSlot(slot);
-        clientRestoreSlot = -1;
-        if (activeLease() != null || isHotbarSlot(silentSlot) || lastServerSelectedSlot == slot) {
+        clearDeferredSelectOrigin();
+        if (hotbarLease != null) {
+            // An explicit restore supersedes a leased slot.
+            hotbarLease = null;
+        }
+        if (oneShotDepth == 0) silentSlot = -1;
+        int raw = clientSelectedSlot();
+        if (lastServerSelectedSlot == slot) {
             restorePending = false;
+            clientRestoreSlot = -1;
+            restoreExpectedClientSlot = -1;
+            if (raw != slot) setClientSelectedSlot(slot);
             return;
         }
-        restorePending = !carriedSlotAllowed() || !sendCarriedSlot(slot);
+        if (carriedSlotAllowed() && sendCarriedSlot(slot)) {
+            restorePending = false;
+            clientRestoreSlot = -1;
+            restoreExpectedClientSlot = -1;
+            if (raw != slot) setClientSelectedSlot(slot);
+            return;
+        }
+        // Keep the visible selection on the currently synced slot until the restore packet can legally leave;
+        // otherwise the hotbar would show one slot while the server still uses another.
+        restorePending = true;
+        clientRestoreSlot = slot;
+        restoreExpectedClientSlot = raw;
     }
 
     private void setClientSelectedSlot(int slot) {
@@ -1314,11 +1414,16 @@ public final class InventorySwap {
         lastServerSelectedSlot = slot;
         // A delayed restore must not undo the authoritative selection.
         clientRestoreSlot = -1;
+        restoreExpectedClientSlot = -1;
         silentSlot = -1;
         restorePending = false;
         clearPendingSelect();
+        clearDeferredSelectOrigin();
         hotbarLease = null;
-        if (mc != null) syncInteractionManagerSlot(slot);
+        if (mc != null) {
+            setClientSelectedSlot(slot);
+            syncInteractionManagerSlot(slot);
+        }
     }
 
     private void syncInteractionManagerSlot(int slot) {
@@ -1364,12 +1469,19 @@ public final class InventorySwap {
             int raw = clientSelectedSlot();
             if (raw == pendingSelectSlot) {
                 clearPendingSelect();
+                if (isHotbarSlot(lastServerSelectedSlot) && lastServerSelectedSlot != raw) {
+                    // The visible slot is already the requested one; make sure the server still follows it.
+                    restorePending = true;
+                    clientRestoreSlot = -1;
+                    restoreExpectedClientSlot = -1;
+                }
             } else if (raw != pendingSelectClientSlot) {
                 // The player selected another slot while the request was pending; the manual selection wins.
                 clearPendingSelect();
-                if (lastServerSelectedSlot != raw) {
-                    clientRestoreSlot = raw;
+                if (isHotbarSlot(lastServerSelectedSlot) && lastServerSelectedSlot != raw) {
                     restorePending = true;
+                    clientRestoreSlot = -1;
+                    restoreExpectedClientSlot = -1;
                 }
             } else if (pendingSelectSent) {
                 if (lastServerSelectedSlot != pendingSelectSlot) {
@@ -1377,56 +1489,118 @@ public final class InventorySwap {
                 } else if (clientTickSerial != pendingSelectSentSerial) {
                     // The caller had a full tick to confirm; commit the deferred switch to the raw client slot.
                     int target = pendingSelectSlot;
+                    int origin = pendingSelectClientSlot;
                     clearPendingSelect();
+                    rememberDeferredSelectOrigin(target, origin);
                     setClientSelectedSlot(target);
                 }
             }
         }
         if (hotbarLease != null) clearPendingSelect();
 
+        int raw = clientSelectedSlot();
+        // A manual scroll during a deferred restore wins over the automatic restore target.
+        if (restorePending && isHotbarSlot(clientRestoreSlot) && raw != restoreExpectedClientSlot) {
+            clientRestoreSlot = -1;
+            restoreExpectedClientSlot = -1;
+        }
+
         HotbarLease lease = hotbarLease;
         boolean pending = isHotbarSlot(pendingSelectSlot);
         boolean managed = isHotbarSlot(silentSlot) || restorePending || lease != null || pending;
         if (!managed) return;
 
-        int desired;
-        if (lease != null) desired = lease.slot;
-        else if (isHotbarSlot(clientRestoreSlot)) desired = clientRestoreSlot;
-        else if (pending) desired = pendingSelectSlot;
-        else if (restorePending) desired = clientSelectedSlot();
-        else desired = clientSelectedSlot();
-        if (lastServerSelectedSlot == desired
-                || lastServerSelectedSlot < 0 && lease == null && !pending) {
+        if (lease != null) {
+            int desired = lease.slot;
+            if (lastServerSelectedSlot == desired) {
+                silentSlot = -1;
+                restorePending = false;
+                clientRestoreSlot = -1;
+                restoreExpectedClientSlot = -1;
+                return;
+            }
+            if (!carriedSlotAllowed()) return;
+            int restoreSlot = lease.restoreClientSlot;
+            if (raw != desired && raw != restoreSlot) {
+                // Keep a manual selection made while the lease was pending or applied as the restore target.
+                restoreSlot = raw;
+                hotbarLease = lease = new HotbarLease(lease.playerUuid, lease.player, lease.level, lease.owner,
+                        lease.slot, restoreSlot, lease.grantedTick, lease.resetAfterAge);
+            }
+            if (!sendCarriedSlot(desired)) return;
             silentSlot = -1;
             restorePending = false;
+            clientRestoreSlot = -1;
+            restoreExpectedClientSlot = -1;
+            setClientSelectedSlot(desired);
+            return;
+        }
+
+        int desired;
+        boolean visibleRestore;
+        if (pending) {
+            desired = pendingSelectSlot;
+            visibleRestore = false;
+        } else if (restorePending) {
+            if (isHotbarSlot(clientRestoreSlot)) {
+                desired = clientRestoreSlot;
+                visibleRestore = true;
+            } else {
+                desired = raw;
+                visibleRestore = false;
+            }
+        } else {
+            // Legacy silent hold: the server returns to the visible client slot.
+            desired = raw;
+            visibleRestore = false;
+        }
+
+        if (lastServerSelectedSlot == desired
+                || lastServerSelectedSlot < 0 && !pending) {
+            silentSlot = -1;
             if (pending) {
-                if (clientSelectedSlot() == pendingSelectSlot) {
+                if (raw == pendingSelectSlot) {
                     clearPendingSelect();
                 } else {
                     pendingSelectSent = true;
                     pendingSelectSentSerial = clientTickSerial;
                 }
+                restorePending = false;
+                clientRestoreSlot = -1;
+                restoreExpectedClientSlot = -1;
+                return;
             }
-            if (isHotbarSlot(clientRestoreSlot)) setClientSelectedSlot(clientRestoreSlot);
-            clientRestoreSlot = -1;
+            if (restorePending) {
+                if (visibleRestore && raw == restoreExpectedClientSlot) {
+                    setClientSelectedSlot(desired);
+                }
+                restorePending = false;
+                clientRestoreSlot = -1;
+                restoreExpectedClientSlot = -1;
+            }
             return;
         }
         if (!carriedSlotAllowed()) return;
         if (!sendCarriedSlot(desired)) return;
         silentSlot = -1;
-        restorePending = false;
-        if (pending && desired == pendingSelectSlot) {
-            if (clientSelectedSlot() == pendingSelectSlot) {
+        if (pending) {
+            if (raw == pendingSelectSlot) {
                 clearPendingSelect();
             } else {
                 pendingSelectSent = true;
                 pendingSelectSentSerial = clientTickSerial;
             }
-        } else if (pendingSelectSent) {
-            clearPendingSelect();
+            restorePending = false;
+            clientRestoreSlot = -1;
+            restoreExpectedClientSlot = -1;
+            return;
         }
-        if (isHotbarSlot(clientRestoreSlot)) setClientSelectedSlot(clientRestoreSlot);
+        if (restorePending && visibleRestore && raw == restoreExpectedClientSlot) {
+            setClientSelectedSlot(desired);
+        }
+        restorePending = false;
         clientRestoreSlot = -1;
+        restoreExpectedClientSlot = -1;
     }
 
     private HotbarLease activeLease() {
@@ -1445,6 +1619,7 @@ public final class InventorySwap {
             silentSlot = -1;
             restorePending = false;
             clientRestoreSlot = -1;
+            restoreExpectedClientSlot = -1;
             return null;
         }
         if (player.tickCount >= current.resetAfterAge) {
@@ -1455,12 +1630,31 @@ public final class InventorySwap {
     }
 
     private void clearLease() {
+        HotbarLease lease = hotbarLease;
         hotbarLease = null;
-        if (lastServerSelectedSlot != clientSelectedSlot() && isHotbarSlot(lastServerSelectedSlot)) {
-            // The restore is a held-slot change: sent now only if allowed, else at the next tick start.
-            restorePending = true;
-            reconcileServerSlot();
+        if (lease == null) return;
+        int raw = clientSelectedSlot();
+        int desired;
+        if (raw != lease.slot) {
+            // A manual selection during the lease wins; a lease that never reached the server keeps the raw slot.
+            desired = raw;
+        } else {
+            desired = isHotbarSlot(lease.restoreClientSlot) ? lease.restoreClientSlot : raw;
         }
+        if (desired != raw) {
+            restorePending = true;
+            clientRestoreSlot = desired;
+            restoreExpectedClientSlot = raw;
+        } else if (isHotbarSlot(lastServerSelectedSlot) && lastServerSelectedSlot != raw) {
+            restorePending = true;
+            clientRestoreSlot = -1;
+            restoreExpectedClientSlot = -1;
+        } else {
+            restorePending = false;
+            clientRestoreSlot = -1;
+            restoreExpectedClientSlot = -1;
+        }
+        if (restorePending) reconcileServerSlot();
     }
 
     private InventoryLease activeInventoryLease() {
@@ -1973,8 +2167,10 @@ public final class InventorySwap {
             return false;
         }
         clearPendingSelect();
+        clearDeferredSelectOrigin();
         // The raw client slot moves too: setItemInHand writes through Inventory.selected, so a bucket fill or
-        // similar result stack must land in the swapped slot, not the one the player is looking at.
+        // similar result stack must land in the swapped slot, not the one the player is looking at. The visible
+        // hotbar follows every switch, including silent ones, and the restore is applied at the next legal window.
         oneShotDepth++;
         silentSlot = slot;
         setClientSelectedSlot(slot);
@@ -1985,13 +2181,9 @@ public final class InventorySwap {
             oneShotDepth--;
             silentSlot = -1;
             if (restore && previousClientSlot != slot) {
-                if (silent) {
-                    setClientSelectedSlot(previousClientSlot);
-                    silentSlot = lastServerSelectedSlot;
-                } else {
-                    clientRestoreSlot = previousClientSlot;
-                    restorePending = true;
-                }
+                restorePending = true;
+                clientRestoreSlot = previousClientSlot;
+                restoreExpectedClientSlot = slot;
             }
         }
     }
@@ -2098,7 +2290,7 @@ public final class InventorySwap {
     }
 
     private record HotbarLease(UUID playerUuid, LocalPlayer player, ClientLevel level, Object owner, int slot,
-                               int grantedTick, int resetAfterAge) {
+                               int restoreClientSlot, int grantedTick, int resetAfterAge) {
     }
 
     private record InventoryLease(UUID playerUuid, LocalPlayer player, ClientLevel level, Object owner,

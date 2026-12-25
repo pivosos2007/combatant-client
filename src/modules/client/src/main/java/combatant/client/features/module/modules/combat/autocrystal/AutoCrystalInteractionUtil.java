@@ -37,6 +37,7 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.IntPredicate;
 
@@ -117,6 +118,56 @@ public final class AutoCrystalInteractionUtil {
 
     public static Vec3 crystalVec(BlockPos pos) {
         return new Vec3(pos.getX() + 0.5, pos.getY() + 1.0, pos.getZ() + 0.5);
+    }
+
+    private static final double[] FACE_AIM_OFFSETS = {
+            0.05, -0.05, 0.12, -0.12, 0.2, -0.2, 0.28, -0.28, 0.35, -0.35
+    };
+
+    /**
+     * Candidate aim points on the clicked block face around its center. Shifting the aim point
+     * changes the yaw of the placement rotation slightly while still clicking the same face;
+     * AutoCrystal uses it to avoid repeating the yaw delta of the previous block placement
+     * (GrimAC DuplicateRotPlace).
+     */
+    public static List<Vec3> alternativeFaceAims(BlockPos pos, Direction face, Vec3 hitVec) {
+        List<Vec3> aims = new ArrayList<>();
+        if (pos == null || face == null || !isFinite(hitVec)) {
+            return aims;
+        }
+        Vec3 center = faceCenter(pos, face);
+        Direction.Axis axis = face.getAxis();
+        Vec3 tangentA;
+        Vec3 tangentB;
+        if (axis == Direction.Axis.X) {
+            tangentA = new Vec3(0.0, 1.0, 0.0);
+            tangentB = new Vec3(0.0, 0.0, 1.0);
+        } else if (axis == Direction.Axis.Y) {
+            tangentA = new Vec3(1.0, 0.0, 0.0);
+            tangentB = new Vec3(0.0, 0.0, 1.0);
+        } else {
+            tangentA = new Vec3(1.0, 0.0, 0.0);
+            tangentB = new Vec3(0.0, 1.0, 0.0);
+        }
+        for (double offset : FACE_AIM_OFFSETS) {
+            addFaceAim(aims, pos, face, center.add(tangentA.scale(offset)));
+            addFaceAim(aims, pos, face, center.add(tangentB.scale(offset)));
+            addFaceAim(aims, pos, face, center.add(tangentA.scale(offset * 0.75)).add(tangentB.scale(offset * 0.75)));
+            addFaceAim(aims, pos, face, center.add(tangentA.scale(offset * 0.75)).add(tangentB.scale(-offset * 0.75)));
+        }
+        return aims;
+    }
+
+    private static void addFaceAim(List<Vec3> aims, BlockPos pos, Direction face, Vec3 point) {
+        if (!isFinite(point) || !isValidHitVecOnFace(pos, face, point)) {
+            return;
+        }
+        for (Vec3 existing : aims) {
+            if (existing.distanceToSqr(point) < 1.0E-10) {
+                return;
+            }
+        }
+        aims.add(point);
     }
 
     public static float effectiveRange(float configuredRange, double vanillaInteractionRange, boolean strict) {

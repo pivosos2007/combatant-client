@@ -63,54 +63,6 @@ final class CombatAttackPlannerTest {
     }
 
     @Test
-    void apexSnapshotRequiresAllowApexCritFlagAndClearEnvironment() {
-        AABB box = new AABB(-0.3, 65.0, -0.3, 0.3, 66.8, 0.3);
-        PlayerActorState.Motion apexMotion = new PlayerActorState.Motion(
-                new Vec3(0.0, 65.0, 0.0),
-                new Vec3(0.0, -0.02, 0.0),
-                box,
-                0.0,
-                false,
-                false,
-                false,
-                false,
-                false,
-                0.0,
-                0.0,
-                false,
-                false,
-                0,
-                PlayerActorState.GroundSupport.AIRBORNE
-        );
-        PlayerSimulationCache.SimulatedPlayerSnapshot apexSnapshot =
-                new PlayerSimulationCache.SimulatedPlayerSnapshot(apexMotion);
-
-        assertFalse(CombatAttackPlanner.isCriticalSnapshot(apexSnapshot));
-        assertFalse(CombatAttackPlanner.isCriticalSnapshot(apexSnapshot, false));
-        assertTrue(CombatAttackPlanner.isCriticalSnapshot(apexSnapshot, true));
-
-        PlayerActorState.Motion waterApex = new PlayerActorState.Motion(
-                new Vec3(0.0, 65.0, 0.0),
-                new Vec3(0.0, -0.02, 0.0),
-                box,
-                0.0,
-                false,
-                false,
-                false,
-                true,
-                false,
-                0.5,
-                0.0,
-                false,
-                false,
-                0,
-                PlayerActorState.GroundSupport.AIRBORNE
-        );
-        assertFalse(CombatAttackPlanner.isCriticalSnapshot(
-                new PlayerSimulationCache.SimulatedPlayerSnapshot(waterApex), true));
-    }
-
-    @Test
     void finisherAndSmashStrikeImmediatelyWithoutWaitingForCrit() {
         CombatAttackPlanner.Opportunity finisherNow = new CombatAttackPlanner.Opportunity(
                 StrikeReadiness.FINISHER, false, true, true);

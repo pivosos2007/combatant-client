@@ -19,6 +19,8 @@ import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
+import combatant.client.events.impl.GameTickEvent;
+import combatant.client.events.impl.PacketEvent;
 import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.features.gui.hud.actions.HudAction;
 import combatant.client.features.gui.hud.actions.HudActionRegistry;
@@ -30,6 +32,7 @@ import combatant.client.features.module.modules.player.offhand.InventoryLeaseKee
 import combatant.client.features.module.modules.player.offhand.MainhandSwitcher;
 import combatant.client.features.module.modules.player.offhand.OffhandConsumer;
 import combatant.client.features.module.modules.player.offhand.OffhandItems;
+import combatant.client.features.module.modules.player.offhand.OffhandPacketOrder;
 import combatant.client.features.module.modules.player.offhand.OffhandRefillSession;
 import combatant.client.features.module.modules.player.offhand.OffhandSettings;
 import combatant.client.features.module.modules.player.offhand.OffhandSettings.CombatConsume;
@@ -147,12 +150,13 @@ public final class Offhand extends Module {
     private final OffhandThreats dangers = new OffhandThreats(settings);
     private final OffhandItems items = new OffhandItems(settings, dangers);
     private final InventoryLeaseKeeper lease = new InventoryLeaseKeeper(this);
+    private final OffhandPacketOrder packetOrder = new OffhandPacketOrder();
     private final OffhandSwapper swapper = new OffhandSwapper(this, this::isEnabled, dangers, items, lease,
             this::onSwapTimedOut);
     private final MainhandSwitcher switcher = new MainhandSwitcher(this, settings, items, lease);
     @SettingId(ACTION_CONSUME) @BindSetting private final combatant.client.config.values.ActionBind consumeBind = new ActionBind(new KeyBindValue(ACTION_CONSUME, "V"), BindMode.PRESS);
     private final OffhandConsumer consumer = new OffhandConsumer(this, settings, this::isEnabled,
-            consumeBind::isPressedOnce, dangers, items, swapper, switcher);
+            consumeBind::isPressedOnce, dangers, items, swapper, switcher, packetOrder);
     private final OffhandRefillSession refill = new OffhandRefillSession(this, settings, this::isEnabled,
             swapper, dangers, items, switcher::isInventoryBusy);
     /** Owner-thread identity bound to the tick-domain state of every component above. */
@@ -173,8 +177,10 @@ public final class Offhand extends Module {
         return "autototem";
     }
 
-    @Override
-    public void onTick() {
+    // Runs at the start of the client tick (after PacketWindow/InventorySwap tick, before vanilla input and
+    // movement), so every slot, use and cancel action stays in the pre-move window.
+    @EventHandler(priority = Integer.MAX_VALUE - 2)
+    private void onGameTick(GameTickEvent event) {
         if (!isEnabled()) return;
         if (!bindCombatContext()) return;
         if (mc.isPaused()) {
@@ -185,6 +191,12 @@ public final class Offhand extends Module {
         // only one path owns the offhand slot per tick.
         refill.tick();
         tickOffhand();
+    }
+
+    @EventHandler(priority = -20000)
+    private void onPacketSend(PacketEvent.Send event) {
+        if (event.isCancelled()) return;
+        packetOrder.onOutgoingPacket(event.getPacket());
     }
 
     @EventHandler
@@ -221,6 +233,7 @@ public final class Offhand extends Module {
         lease.reset();
         dangers.resetForcedTotem();
         consumer.resetPaused();
+        packetOrder.reset();
     }
 
     private void resetForContextChange() {
@@ -231,6 +244,7 @@ public final class Offhand extends Module {
         dangers.resetSession();
         consumer.resetForContext();
         InventorySlotLocks.release(this);
+        packetOrder.reset();
         contextPlayer = null;
         contextLevel = null;
     }
@@ -260,6 +274,7 @@ public final class Offhand extends Module {
         lease.tick(player);
         swapper.yieldToEmergency(player);
         switcher.tick(player);
+        consumer.flushRelease(player);
         if (swapper.update(player)) return;
 
         consumer.observeUse(player);
@@ -284,11 +299,13 @@ public final class Offhand extends Module {
         consumer.shutdown(mc.player);
         dangers.resetSession();
         lease.reset();
+        packetOrder.reset();
     }
 
     @Override
     public void onEnable() {
         refill.resetAll();
+        packetOrder.reset();
     }
 
     private void onSwapTimedOut() {

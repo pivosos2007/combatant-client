@@ -97,4 +97,12 @@ class PlacementExecutorTest {
         assertNull(PlacementPlanner.findSupport(null, FLOOR.above(),
                 net.minecraft.world.item.ItemStack.EMPTY, strict));
     }
+
+    @Test
+    void nudgeHelpersFailClosedWithoutPlayerOrWorld() {
+        assertNull(PlacementExecutor.nudgeRotation(null, null, null, null));
+        assertNull(PlacementExecutor.aimRotation(null, null, null));
+        assertFalse(PlacementExecutor.rotationHits(null, null, null, null));
+        assertFalse(PlacementExecutor.aimValidFor(null, null, null, null));
+    }
 }

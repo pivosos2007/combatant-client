@@ -35,6 +35,9 @@ import combatant.client.util.aiming.RotationManager;
 import combatant.client.util.aiming.RotationTarget;
 import combatant.client.util.aiming.data.Rotation;
 import combatant.client.util.aiming.features.MovementCorrection;
+import combatant.client.util.block.interaction.BlockInteractionPipeline;
+import combatant.client.util.block.interaction.FaceVisibility;
+import combatant.client.util.combat.CombatBlockUseUtil;
 import combatant.client.util.combat.CombatRotationModeUtil;
 import combatant.client.util.combat.CombatEntityQuery;
 import combatant.client.util.combat.ExplosionDamageRules;
@@ -194,6 +197,7 @@ public class AutoBed extends Module implements WorldRenderContributions.PostEffe
     public void onDisable() {
         resetState();
         RotationManager.INSTANCE.clear(this);
+        InventorySwap.INSTANCE.releaseHotbar(this);
         TargetManager.clear(this);
     }
 
@@ -295,6 +299,7 @@ public class AutoBed extends Module implements WorldRenderContributions.PostEffe
     private void resetCombatContext() {
         resetState();
         RotationManager.INSTANCE.clear(this);
+        InventorySwap.INSTANCE.releaseHotbar(this);
         TargetManager.clear(this);
     }
 
@@ -418,9 +423,26 @@ public class AutoBed extends Module implements WorldRenderContributions.PostEffe
         Vec3 point = hit != null ? hit.getLocation() : data.explosionVec();
         Rotation look = Rotation.lookingAt(point, mc.player.getEyePosition());
         if (placing) {
-            return new Rotation(AutoBedInteractionUtil.yawForFacing(data.facing()), look.pitch()).normalize();
+            Rotation base = new Rotation(AutoBedInteractionUtil.yawForFacing(data.facing()), look.pitch());
+            Rotation varied = CombatRotationModeUtil.varyAimRotation(base).normalize();
+            return keepsPlacementAim(data, hit, varied) ? varied : base.normalize();
         }
-        return look.normalize();
+        Rotation varied = CombatRotationModeUtil.varyAimRotation(look).normalize();
+        return keepsBlockAim(hit, varied) ? varied : look.normalize();
+    }
+
+    /** The varied yaw must still map to the planned bed facing and hit the clicked block. */
+    private boolean keepsPlacementAim(AutoBedData data, BlockHitResult hit, Rotation rotation) {
+        if (data == null || data.facing() == null || hit == null || rotation == null) return false;
+        if (Direction.fromYRot(rotation.yaw()) != data.facing()) return false;
+        return BlockInteractionPipeline.rayMeetsCube(FaceVisibility.serverEyePosition(mc.player), rotation,
+                hit.getBlockPos(), effPlaceRange());
+    }
+
+    private boolean keepsBlockAim(BlockHitResult hit, Rotation rotation) {
+        if (hit == null || rotation == null) return false;
+        return BlockInteractionPipeline.rayMeetsCube(FaceVisibility.serverEyePosition(mc.player), rotation,
+                hit.getBlockPos(), effPlaceRange());
     }
 
     private void placeBed(AutoBedData data) {
@@ -606,6 +628,7 @@ public class AutoBed extends Module implements WorldRenderContributions.PostEffe
 
             if (placing && !AutoBedInteractionUtil.validPlacementContext(combatPlayer, hand, hit,
                     planned.footPos(), planned.headPos(), planned.facing(), trackedPlacementFacing())) return false;
+            if (!CombatBlockUseUtil.admitBlockInteraction(mc)) return false;
 
             lastInteractionTick = combatPlayer.tickCount;
             long admittedAt = nowMs();
@@ -741,6 +764,7 @@ public class AutoBed extends Module implements WorldRenderContributions.PostEffe
 
     private boolean shouldPause() {
         if (mc.player == null || mc.level == null || mc.gameMode == null) return true;
+        if (CombatBlockUseUtil.containerBusy(mc)) return true;
         if (!isExplosiveBedDimension(mc.level)) {
             disabledReason = "Wrong dimension";
             return true;

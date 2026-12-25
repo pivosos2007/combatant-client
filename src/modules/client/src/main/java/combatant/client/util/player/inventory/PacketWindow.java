@@ -291,7 +291,7 @@ public final class PacketWindow {
         } else if (packet instanceof ServerboundPlayerActionPacket action) {
             switch (action.getAction()) {
                 case START_DESTROY_BLOCK, ABORT_DESTROY_BLOCK, STOP_DESTROY_BLOCK -> noteDigging();
-                case RELEASE_USE_ITEM -> noteRelease();
+                case RELEASE_USE_ITEM, CANCEL_USE_ITEM -> noteRelease();
                 default -> {
                 }
             }

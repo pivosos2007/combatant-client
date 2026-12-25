@@ -272,6 +272,62 @@ class CombatPlacementTest {
         }
     }
 
+    @Test
+    void autoTrapSidesWallsFeetAndHeadCellsWithoutARoof() {
+        BlockPos feet = new BlockPos(4, 64, -2);
+        List<BlockPos> path = CombatPlacement.trap(feet, AutoTrap.TrapMode.SIDES, pos -> pos.y() >= 64);
+        assertTrue(path.contains(feet.north()));
+        assertTrue(path.contains(feet.east()));
+        assertTrue(path.contains(feet.south()));
+        assertTrue(path.contains(feet.west()));
+        assertTrue(path.contains(feet.north().above()));
+        assertTrue(path.contains(feet.west().above()));
+        assertFalse(path.contains(feet.above(2)), "SIDES must not add the roof");
+        assertFalse(path.contains(feet), "never place inside the target's feet");
+        assertFalse(path.contains(feet.above()), "never place inside the target's head");
+    }
+
+    @Test
+    void higherPriorityPlacerClaimsSharedCellsAndReleasesThemOnDisable() throws Exception {
+        AutoWeb owner = new AutoWeb();
+        BlockPlacer lower = new BlockPlacer(owner, ActionPriority.COMBAT + 1,
+                pos -> null,
+                () -> new PlacementConstraints(4.5, 3.0, PlacementRotationMode.NORMAL,
+                        MovementCorrection.SILENT, true, 1, 0, 0, true, 0, true),
+                () -> 0, () -> 0, () -> 1, () -> false, () -> false);
+        BlockPlacer higher = new BlockPlacer(owner, ActionPriority.COMBAT + 2,
+                pos -> null,
+                () -> new PlacementConstraints(4.5, 3.0, PlacementRotationMode.NORMAL,
+                        MovementCorrection.SILENT, true, 1, 0, 0, true, 0, true),
+                () -> 0, () -> 0, () -> 1, () -> false, () -> false);
+        try {
+            lower.enable();
+            higher.enable();
+            Method claimed = BlockPlacer.class.getDeclaredMethod("claimedByHigherPriority", BlockPos.class);
+            claimed.setAccessible(true);
+            BlockPos cell = new BlockPos(3, 64, -1);
+            lower.update(List.of(cell));
+            higher.update(List.of(cell));
+            assertTrue((Boolean) claimed.invoke(lower, cell),
+                    "lower-priority AutoTrap must leave a cell higher-priority AutoWeb wants alone");
+            assertFalse((Boolean) claimed.invoke(higher, cell),
+                    "higher-priority placement is never blocked by a lower-priority claim");
+            higher.update(List.of());
+            assertFalse((Boolean) claimed.invoke(lower, cell),
+                    "an empty higher-priority queue releases the claim");
+            higher.update(List.of(cell));
+            assertTrue((Boolean) claimed.invoke(lower, cell));
+            higher.disable();
+            assertFalse((Boolean) claimed.invoke(lower, cell),
+                    "disabling the higher-priority module releases its claims");
+            assertFalse((Boolean) claimed.invoke(lower, new BlockPos(4, 64, -1)));
+        } finally {
+            lower.disable();
+            higher.disable();
+            owner.toggleBind().detach();
+        }
+    }
+
     private static <T> T readField(Object target, String name, Class<T> type) throws Exception {
         Field field = target.getClass().getDeclaredField(name);
         field.setAccessible(true);

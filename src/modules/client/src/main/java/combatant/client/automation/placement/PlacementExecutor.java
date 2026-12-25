@@ -10,9 +10,11 @@ package combatant.client.automation.placement;
 import combatant.client.mixins.accessors.BlockItemInvoker;
 import combatant.client.util.aiming.RotationManager;
 import combatant.client.util.aiming.data.Rotation;
+import combatant.client.util.aiming.RotationUtil;
 import combatant.client.util.block.interaction.BlockInteractionPipeline;
 import combatant.client.util.block.interaction.FaceVisibility;
 import combatant.client.util.block.scaffold.ScaffoldPlacementTarget;
+import combatant.client.util.combat.CombatBlockUseUtil;
 import combatant.client.util.player.inventory.InventoryActionKind;
 import combatant.client.util.player.inventory.PacketWindow;
 import net.minecraft.client.Minecraft;
@@ -33,6 +35,8 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.BooleanSupplier;
 
 /**
@@ -99,6 +103,10 @@ public final class PlacementExecutor {
                     || !player.level().isUnobstructed(placed, pos, CollisionContext.placementContext(player))) {
                 return Attempt.BLOCKED;
             }
+        }
+
+        if (!CombatBlockUseUtil.admitBlockInteraction(Minecraft.getInstance())) {
+            return Attempt.NOT_READY;
         }
 
         int slotResetTicks = constraints.randomSlotResetTicks();
@@ -242,6 +250,183 @@ public final class PlacementExecutor {
                 entity -> EntitySelector.CAN_BE_PICKED.test(entity)
                         && (overlap == null || !overlap.intersects(entity.getBoundingBox())),
                 eyes.distanceToSqr(end)) == null;
+    }
+
+    /**
+     * Maximum yaw change of a nudge rotation. Grim's DuplicateRotPlace compares yaw deltas only when
+     * they exceed 2 degrees, so a step at or below this limit always takes the rewarded branch.
+     */
+    private static final float MAX_NUDGE_YAW = 1.9f;
+    /** Smallest yaw change a candidate may use; the preferred pitch-only step keeps the yaw identical. */
+    private static final float MIN_NUDGE_YAW = 0.05f;
+    /** A rotation packet must actually carry a rotation change, otherwise the previous delta stays stored. */
+    private static final float MIN_PITCH_CHANGE = 0.02f;
+    private static final float MAX_NUDGE_PITCH = 2.0f;
+    private static final int MAX_NUDGE_CANDIDATES = 16;
+
+    /**
+     * Live aim at the support hit point from the eye position the click is judged from. Falls back
+     * to the planned rotation when the hit point does not resolve to the support right now.
+     */
+    public static Rotation aimRotation(LocalPlayer player, ScaffoldPlacementTarget support,
+                                       PlacementConstraints constraints) {
+        if (support == null) return null;
+        if (player == null || player.level() == null || support.getHitVec() == null) return support.getRotation();
+        Vec3 origin = constraints != null && constraints.rotate() == PlacementRotationMode.NORMAL
+                ? FaceVisibility.serverEyePosition(player) : player.getEyePosition();
+        Rotation aimed = Rotation.lookingAt(support.getHitVec(), origin);
+        if (rotationHits(player, support, constraints, aimed)) return aimed;
+        Rotation fallback = support.getRotation();
+        if (fallback != null && rotationHits(player, support, constraints, fallback)) return fallback;
+        return aimed;
+    }
+
+    /** Whether {@code look} is a legal click aim for {@code support} right now. */
+    public static boolean rotationHits(LocalPlayer player, ScaffoldPlacementTarget support,
+                                       PlacementConstraints constraints, Rotation look) {
+        return tracedClick(player, support, constraints, look) != null;
+    }
+
+    /**
+     * Full pre-click validation for an alternative aim rotation: the same raycast, strict dual-eye,
+     * visibility, clear-ray, module click check and vanilla placement context as {@link #place}.
+     */
+    public static boolean aimValidFor(LocalPlayer player, PlacementTarget target,
+                                      PlacementConstraints constraints, Rotation look) {
+        if (player == null || player.level() == null || target == null || look == null) return false;
+        ScaffoldPlacementTarget support = target.support();
+        BlockHitResult hit = tracedClick(player, support, constraints, look);
+        if (hit == null) return false;
+        if (target.check() != null && !target.check().accepts(player, look, hit)) return false;
+        PlacementSlot slot = target.slot();
+        if (slot == null || !slot.stillHolds(player)) return false;
+        ItemStack stack = slot.hand() == InteractionHand.OFF_HAND
+                ? player.getOffhandItem() : player.getInventory().getItem(slot.hotbarSlot());
+        if (stack.isEmpty()) return false;
+        if (stack.getItem() instanceof BlockItem item) {
+            BlockPlaceContext context = new BlockPlaceContext(player, slot.hand(), stack, hit);
+            if (!target.pos().equals(context.getClickedPos()) || !context.canPlace()) return false;
+            BlockState placed = ((BlockItemInvoker) item).combatant$getPlacementState(context);
+            if (placed == null || !placed.canSurvive(player.level(), target.pos())
+                    || !player.level().isUnobstructed(placed, target.pos(), CollisionContext.placementContext(player))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Finds a legal rotation for the cell that changes the yaw the server already holds by at most
+     * {@link #MAX_NUDGE_YAW} degrees, or not at all by nudging only the pitch. The move packet that
+     * carries it therefore never reaches Grim's DuplicateRotPlace comparison for the placement it
+     * delivers. Returns null when no nudged rotation resolves to the support right now.
+     */
+    public static Rotation nudgeRotation(LocalPlayer player, PlacementTarget target,
+                                         PlacementConstraints constraints, Rotation serverRotation) {
+        if (player == null || target == null || constraints == null || serverRotation == null) return null;
+        if (constraints.rotate() != PlacementRotationMode.NORMAL) return null;
+        if (!Float.isFinite(serverRotation.yaw()) || !Float.isFinite(serverRotation.pitch())) return null;
+        ScaffoldPlacementTarget support = target.support();
+        if (support == null) return null;
+        Rotation base = aimRotation(player, support, constraints);
+        if (base == null || !Float.isFinite(base.yaw()) || !Float.isFinite(base.pitch())) return null;
+
+        // 1) Pitch-only change: yaw stays exactly what the server holds, so the delivered yaw delta is 0.
+        for (float pitch : candidatePitches(serverRotation.pitch(), base.pitch(), RotationUtil.gcd())) {
+            if (Math.abs(pitch - serverRotation.pitch()) < MIN_PITCH_CHANGE) continue;
+            Rotation candidate = new Rotation(serverRotation.yaw(), pitch, true);
+            if (aimValidFor(player, target, constraints, candidate)) return candidate;
+        }
+
+        // 2) Small yaw step (<= MAX_NUDGE_YAW) towards the live aim, with the live base pitch.
+        float clampedPitch = Math.clamp(base.pitch(), -90.0f, 90.0f);
+        for (float delta : candidateYawDeltas(serverRotation.yaw(), base.yaw(), RotationUtil.gcd())) {
+            Rotation candidate = new Rotation(serverRotation.yaw() + delta, clampedPitch, true);
+            if (aimValidFor(player, target, constraints, candidate)) return candidate;
+        }
+        return null;
+    }
+
+    /** Pitch values near {@code serverPitch} (grid aligned when a mouse quantum exists), closest to base first. */
+    static List<Float> candidatePitches(float serverPitch, float basePitch, double gcd) {
+        List<Float> out = new ArrayList<>();
+        if (!Float.isFinite(serverPitch) || !Float.isFinite(basePitch)) return out;
+        if (Double.isFinite(gcd) && gcd > 1.0E-3) {
+            float g = (float) gcd;
+            int maxK = Math.max(1, Math.min(10, (int) Math.floor(MAX_NUDGE_PITCH / g)));
+            List<Integer> steps = new ArrayList<>();
+            for (int k = -maxK; k <= maxK; k++) if (k != 0) steps.add(k);
+            steps.sort((a, b) -> Float.compare(
+                    Math.abs(serverPitch + a * g - basePitch),
+                    Math.abs(serverPitch + b * g - basePitch)));
+            for (int k : steps) addPitchCandidate(out, serverPitch + k * g, serverPitch);
+        }
+        addPitchCandidate(out, basePitch, serverPitch);
+        float[] fallbacks = {0.25f, -0.25f, 0.5f, -0.5f, 0.1f, -0.1f, 1.0f, -1.0f};
+        for (float offset : fallbacks) addPitchCandidate(out, serverPitch + offset, serverPitch);
+        return out;
+    }
+
+    private static void addPitchCandidate(List<Float> out, float pitch, float serverPitch) {
+        if (!Float.isFinite(pitch)) return;
+        float clamped = Math.clamp(pitch, -90.0f, 90.0f);
+        if (Math.abs(clamped - serverPitch) < MIN_PITCH_CHANGE) return;
+        for (float existing : out) {
+            if (Math.abs(existing - clamped) < 1.0E-3f) return;
+        }
+        if (out.size() < MAX_NUDGE_CANDIDATES) out.add(clamped);
+    }
+
+    /**
+     * Yaw changes from the server's current yaw towards {@code baseYaw}, all strictly inside
+     * (0, MAX_NUDGE_YAW]. Values on the mouse quantum grid are preferred, ordered by closeness to the
+     * live aim, and exact half-degree steps are only used as a last resort.
+     */
+    static List<Float> candidateYawDeltas(float serverYaw, float baseYaw, double gcd) {
+        List<Float> out = new ArrayList<>();
+        if (!Float.isFinite(serverYaw) || !Float.isFinite(baseYaw)) return out;
+        float desired = RotationUtil.angleDifference(baseYaw, serverYaw);
+        boolean grid = Double.isFinite(gcd) && gcd > 1.0E-3;
+        int maxK = grid ? Math.min(64, (int) Math.floor(MAX_NUDGE_YAW / (float) gcd)) : 0;
+        if (grid && maxK > 0) {
+            float g = (float) gcd;
+            List<Integer> steps = new ArrayList<>();
+            for (int k = -maxK; k <= maxK; k++) {
+                if (k == 0) continue;
+                float delta = k * g;
+                if (Math.abs(delta) < MIN_NUDGE_YAW || Math.abs(delta) > MAX_NUDGE_YAW) continue;
+                steps.add(k);
+            }
+            steps.sort((a, b) -> Float.compare(
+                    Math.abs(a * g - desired), Math.abs(b * g - desired)));
+            for (int pass = 0; pass < 2; pass++) {
+                for (int k : steps) {
+                    float delta = k * g;
+                    boolean halfDegree = isHalfDegreeStep(delta);
+                    if (pass == 0 ? halfDegree : !halfDegree) continue;
+                    addDeltaCandidate(out, delta);
+                }
+            }
+        }
+        if (out.isEmpty()) {
+            float[] options = {desired, 0.25f, -0.25f, 0.5f, -0.5f, 0.75f, -0.75f, 1.0f, -1.0f, 1.5f, -1.5f};
+            for (float delta : options) addDeltaCandidate(out, delta);
+        }
+        return out;
+    }
+
+    private static boolean isHalfDegreeStep(float delta) {
+        float abs = Math.abs(delta);
+        return Math.abs(abs - Math.round(abs * 2.0f) / 2.0f) < 1.0E-3f;
+    }
+
+    private static void addDeltaCandidate(List<Float> out, float delta) {
+        if (!Float.isFinite(delta)) return;
+        if (Math.abs(delta) < MIN_NUDGE_YAW || Math.abs(delta) > MAX_NUDGE_YAW) return;
+        for (float existing : out) {
+            if (Math.abs(existing - delta) < 1.0E-3f) return;
+        }
+        if (out.size() < MAX_NUDGE_CANDIDATES) out.add(delta);
     }
 
     public static boolean validHit(ScaffoldPlacementTarget support, BlockHitResult hit, Vec3 eyes, Vec3 sent,

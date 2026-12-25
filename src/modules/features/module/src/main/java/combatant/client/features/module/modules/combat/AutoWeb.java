@@ -120,12 +120,16 @@ public final class AutoWeb extends Module implements WorldRenderContributions.Co
 
     private void updateTargets() {
         if (mc.level == null || mc.player == null) {
-            suspend(State.IDLE);
+            if (currentTarget != null || !currentTargets.isEmpty() || state != State.IDLE) {
+                suspend(State.IDLE);
+            }
             return;
         }
         Player target = CombatPlacement.target(mc, enemyRange.get(), targetFilters);
         if (target == null) {
-            suspend(State.SEEKING);
+            if (currentTarget != null || !currentTargets.isEmpty() || state != State.SEEKING) {
+                suspend(State.SEEKING);
+            }
             return;
         }
         if (target != currentTarget) blockPlacer.clear();

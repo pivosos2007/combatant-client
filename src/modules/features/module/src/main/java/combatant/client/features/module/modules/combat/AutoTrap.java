@@ -119,9 +119,11 @@ public final class AutoTrap extends Module implements WorldRenderContributions.C
         Player previousTarget = currentTarget;
         currentTarget = CombatPlacement.target(mc, enemyRange.get(), targetFilters);
         if (currentTarget == null || mc.level == null) {
-            currentTargets = List.of();
-            plannedFeet = null;
-            blockPlacer.clear();
+            if (previousTarget != null || plannedFeet != null || !currentTargets.isEmpty()) {
+                currentTargets = List.of();
+                plannedFeet = null;
+                blockPlacer.clear();
+            }
             return;
         }
         if (currentTarget != previousTarget) {

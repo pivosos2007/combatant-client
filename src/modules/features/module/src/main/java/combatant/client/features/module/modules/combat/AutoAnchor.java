@@ -33,6 +33,7 @@ import combatant.client.util.aiming.RotationManager;
 import combatant.client.util.aiming.RotationTarget;
 import combatant.client.util.aiming.data.Rotation;
 import combatant.client.util.aiming.features.MovementCorrection;
+import combatant.client.util.combat.CombatBlockUseUtil;
 import combatant.client.util.combat.CombatRotationModeUtil;
 import combatant.client.util.combat.CombatEntityQuery;
 import combatant.client.util.combat.ExplosionDamageRules;
@@ -351,7 +352,7 @@ public class AutoAnchor extends Module implements WorldRenderContributions.PostE
         }
 
         RotationTarget rotationTarget = new RotationTarget(
-                Rotation.lookingAt(data.hitResult().getLocation(), mc.player.getEyePosition()).normalize(),
+                CombatRotationModeUtil.variedAim(data.hitResult(), mc.player.getEyePosition()),
                 target,
                 List.of(),
                 rotationResetTicks.get(),
@@ -385,6 +386,7 @@ public class AutoAnchor extends Module implements WorldRenderContributions.PostE
         if (placing ? !placeEnabled.get() || !hasPlaceDelayElapsed()
                 : !explodeEnabled.get() || !hasExplodeDelayElapsed()) return false;
         if (!cycleLevel.getBlockState(pos).equals(expectedState) || !canInteractThisTick(hit)) return false;
+        if (!CombatBlockUseUtil.admitBlockInteraction(mc)) return false;
         lastInteractionTick = cyclePlayer.tickCount;
         long now = nowMs();
         if (placing) lastPlaceMs = now;
@@ -611,6 +613,7 @@ public class AutoAnchor extends Module implements WorldRenderContributions.PostE
 
     private boolean shouldPause() {
         if (mc.player == null || mc.level == null || mc.gameMode == null) return true;
+        if (CombatBlockUseUtil.containerBusy(mc)) return true;
         if (unsafeDimensionOnly.get() && mc.level.dimension() == Level.NETHER) return true;
         if (pauseMining.get() && mc.gameMode.isDestroying()) return true;
         if (mc.player.isUsingItem() && !RubberHandUseUtil.canBypassCurrentUse(mc)) return true;

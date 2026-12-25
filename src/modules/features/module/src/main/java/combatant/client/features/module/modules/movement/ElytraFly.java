@@ -223,6 +223,7 @@ public class ElytraFly extends Module {
     private Mode queuedFireworkMode;
     private boolean pendingFireworkSlotPrep;
     private int pendingFireworkSlotPrepTicks;
+    private int fireworkPendingSelectTarget = -1;
     private int preFireworkClientSlot = -1;
     private int preparedFireworkSlot = -1;
     private int lastPacketStartTick = Integer.MIN_VALUE;
@@ -302,9 +303,9 @@ public class ElytraFly extends Module {
             cancelPendingFireworkSlotPrep();
             return;
         }
-        if (action == FireworkPrepAction.WAIT) return;
 
-        int targetSlot = player.getOffhandItem().is(Items.FIREWORK_ROCKET)
+        boolean offhandRocket = player.getOffhandItem().is(Items.FIREWORK_ROCKET);
+        int targetSlot = offhandRocket
                 ? InventorySwap.INSTANCE.clientSelectedSlot()
                 : findHotbarFireworkSlot(player);
         if (targetSlot < 0) {
@@ -312,14 +313,34 @@ public class ElytraFly extends Module {
             return;
         }
 
+        // A deferred firework switch may already have reached the server while the raw client slot is still old;
+        // remember the original slot before anything confirms or consumes the deferred request.
+        int deferredOrigin = offhandRocket ? -1 : InventorySwap.INSTANCE.deferredSelectOriginSlot(targetSlot);
+        if (!offhandRocket && preFireworkClientSlot < 0 && deferredOrigin >= 0 && deferredOrigin != targetSlot) {
+            preFireworkClientSlot = deferredOrigin;
+            preparedFireworkSlot = targetSlot;
+        }
+        if (action == FireworkPrepAction.WAIT) {
+            if (!offhandRocket && InventorySwap.INSTANCE.pendingSelectSlot() == targetSlot) {
+                fireworkPendingSelectTarget = targetSlot;
+            }
+            return;
+        }
+
         int currentClientSlot = InventorySwap.INSTANCE.clientSelectedSlot();
         if (InventorySwap.INSTANCE.selectHotbar(targetSlot, this)) {
-            if (preFireworkClientSlot < 0 && currentClientSlot != targetSlot) {
-                preFireworkClientSlot = currentClientSlot;
+            int restoreFrom = offhandRocket ? -1
+                    : currentClientSlot != targetSlot ? currentClientSlot : deferredOrigin;
+            if (!offhandRocket && preFireworkClientSlot < 0
+                    && restoreFrom >= 0 && restoreFrom != targetSlot) {
+                preFireworkClientSlot = restoreFrom;
                 preparedFireworkSlot = targetSlot;
             }
+            if (!offhandRocket) fireworkPendingSelectTarget = -1;
             pendingFireworkSlotPrep = false;
             pendingFireworkSlotPrepTicks = 0;
+        } else if (!offhandRocket && InventorySwap.INSTANCE.pendingSelectSlot() == targetSlot) {
+            fireworkPendingSelectTarget = targetSlot;
         }
     }
 
@@ -1123,14 +1144,25 @@ public class ElytraFly extends Module {
     }
 
     private void restorePreFireworkSlot() {
-        if (preFireworkClientSlot < 0) return;
-        int slotToRestore = preFireworkClientSlot;
-        int prepared = preparedFireworkSlot;
-        preFireworkClientSlot = -1;
-        preparedFireworkSlot = -1;
-        if (mc != null && mc.player != null && mc.getConnection() != null
-                && shouldRestoreSlot(slotToRestore, prepared, InventorySwap.INSTANCE.clientSelectedSlot())) {
-            InventorySwap.INSTANCE.restoreHotbar(slotToRestore);
+        int pendingSelectTarget = fireworkPendingSelectTarget;
+        fireworkPendingSelectTarget = -1;
+        if (preFireworkClientSlot >= 0) {
+            int slotToRestore = preFireworkClientSlot;
+            int prepared = preparedFireworkSlot;
+            preFireworkClientSlot = -1;
+            preparedFireworkSlot = -1;
+            if (mc != null && mc.player != null && mc.getConnection() != null
+                    && shouldRestoreSlot(slotToRestore, prepared, InventorySwap.INSTANCE.effectiveSelectedSlot())) {
+                InventorySwap.INSTANCE.restoreHotbar(slotToRestore);
+            }
+        }
+        if (pendingSelectTarget >= 0 && InventorySwap.INSTANCE.pendingSelectSlot() == pendingSelectTarget) {
+            int origin = InventorySwap.INSTANCE.deferredSelectOriginSlot(pendingSelectTarget);
+            if (origin >= 0 && InventorySwap.INSTANCE.effectiveSelectedSlot() == pendingSelectTarget) {
+                InventorySwap.INSTANCE.restoreHotbar(origin);
+            } else {
+                InventorySwap.INSTANCE.cancelPendingSelectSlot(pendingSelectTarget);
+            }
         }
     }
 
@@ -1805,6 +1837,7 @@ public class ElytraFly extends Module {
         fireworkSkipTicks = 0;
         pendingFireworkSlotPrep = false;
         pendingFireworkSlotPrepTicks = 0;
+        fireworkPendingSelectTarget = -1;
         preFireworkClientSlot = -1;
         preparedFireworkSlot = -1;
         lastPacketStartTick = Integer.MIN_VALUE;

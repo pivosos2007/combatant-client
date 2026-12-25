@@ -269,7 +269,7 @@ public class DropESP extends Module implements WorldRenderContributions.Billboar
                 double dx = pos.x - item.getX();
                 double dy = pos.y - item.getY();
                 double dz = pos.z - item.getZ();
-                ScreenSpaceOverlay2D.ScreenRect rect = ScreenSpaceOverlay2D.projectBox(
+                ScreenSpaceOverlay2D.ScreenRect rect = ScreenSpaceOverlay2D.projectBoxWithWorldEffects(
                         bb.minX + dx - 0.1, bb.minY + dy - 0.1, bb.minZ + dz - 0.1,
                         bb.maxX + dx + 0.1, bb.maxY + dy + 0.1, bb.maxZ + dz + 0.1);
                 if (rect == null) continue;
@@ -291,7 +291,7 @@ public class DropESP extends Module implements WorldRenderContributions.Billboar
                 double dx = pos.x - item.getX();
                 double dy = pos.y - item.getY();
                 double dz = pos.z - item.getZ();
-                if (!ScreenProjection.project(
+                if (!ScreenProjection.projectWithWorldEffects(
                         (box.minX + box.maxX) * 0.5 + dx,
                         box.minY + dy + (box.maxY - box.minY) * 0.6,
                         (box.minZ + box.maxZ) * 0.5 + dz,
