@@ -1,0 +1,106 @@
+/*
+ * This file is part of the Combatant Client distribution.
+ * Copyright (c) 2026 pivosos2007.
+ *
+ * Licensed under the GNU General Public License v3.0.
+ */
+
+package combatant.client.render.engine.rhi.backend;
+
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.pipeline.IndexType;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import combatant.client.render.engine.rhi.GpuMeshHandle;
+import combatant.client.render.engine.rhi.RhiColorAttachment;
+import combatant.client.render.engine.rhi.RhiSamplerBinding;
+import combatant.client.render.engine.rhi.RhiUniformBinding;
+import combatant.client.render.engine.rhi.RenderPassCompatibility;
+import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
+import org.jetbrains.annotations.Nullable;
+import org.joml.Matrix4fc;
+
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * Common pass-grouping and multi-draw compatibility decisions shared by backend implementations.
+ *
+ * <p>Inputs are narrow draw facts, not concrete draw commands or driver handles. The planner
+ * never reorders, culls or combines commands: it only reports whether adjacent commands may
+ * share a render pass or participate in one hardware multi-draw group. Pipeline-specific
+ * exclusions (for example rig pipelines) stay at the runtime boundary.</p>
+ */
+public final class RhiDrawBatchPlanner {
+    private RhiDrawBatchPlanner() {
+    }
+
+    /** Returns whether a draw command has a mesh with at least one index. */
+    public static boolean drawable(@Nullable GpuMeshHandle mesh) {
+        return mesh != null && mesh.indexCount() > 0;
+    }
+
+    /** Returns whether adjacent ordinary draws may continue the current render pass. */
+    public static boolean sharesRenderPass(List<RhiColorAttachment> firstColors,
+                                           @Nullable GpuTextureView firstDepth,
+                                           @Nullable GpuMeshHandle nextMesh,
+                                           List<RhiColorAttachment> nextColors,
+                                           @Nullable GpuTextureView nextDepth,
+                                           boolean nextClearsDepth) {
+        return drawable(nextMesh)
+                && RenderPassCompatibility.canContinue(firstColors, firstDepth, nextColors, nextDepth, nextClearsDepth);
+    }
+
+    /**
+     * Immutable compatibility key for one multi-draw candidate. Buffers and views are compared
+     * by identity where the underlying backend does; value equality is used for descriptors.
+     * The key retains no resources.
+     */
+    public record MultiDrawKey(RenderPipeline pipeline,
+                               @Nullable GpuBuffer vertexBuffer,
+                               @Nullable GpuBuffer indexBuffer,
+                               @Nullable IndexType indexType,
+                               float lineWidth,
+                               @Nullable Matrix4fc transform,
+                               @Nullable NativeDrawScissor scissor,
+                               List<RhiUniformBinding> uniforms,
+                               List<RhiSamplerBinding> samplers,
+                               int instanceCount,
+                               int indexCount) {
+        public MultiDrawKey {
+            uniforms = uniforms == null ? List.of() : List.copyOf(uniforms);
+            samplers = samplers == null ? List.of() : List.copyOf(samplers);
+        }
+
+        /** Builds a narrow key from borrowable mesh fields without retaining them. */
+        public static MultiDrawKey of(GpuMeshHandle mesh, RenderPipeline pipeline, float lineWidth,
+                                      @Nullable Matrix4fc transform, @Nullable NativeDrawScissor scissor,
+                                      List<RhiUniformBinding> uniforms, List<RhiSamplerBinding> samplers,
+                                      int instanceCount) {
+            Objects.requireNonNull(mesh, "mesh");
+            return new MultiDrawKey(pipeline, mesh.vertexBuffer(), mesh.indexBuffer(), mesh.indexType(),
+                    lineWidth, transform, scissor, uniforms, samplers, instanceCount, mesh.indexCount());
+        }
+
+        /** Returns whether this draw is eligible for the backend's single-instance multi-draw path. */
+        public boolean multiDrawCandidate() {
+            return instanceCount == 1 && indexCount > 0;
+        }
+
+        /** Tests all descriptor/state equality rules required to merge with {@code next}. */
+        public boolean compatibleWith(MultiDrawKey next) {
+            return next != null
+                    && pipeline == next.pipeline
+                    && vertexBuffer == next.vertexBuffer
+                    && indexBuffer == next.indexBuffer
+                    && indexType == next.indexType
+                    && indexCount > 0
+                    && Float.compare(lineWidth, next.lineWidth) == 0
+                    && Objects.equals(transform, next.transform)
+                    && Objects.equals(scissor, next.scissor)
+                    && uniforms.equals(next.uniforms)
+                    && samplers.equals(next.samplers)
+                    && next.multiDrawCandidate();
+        }
+    }
+}

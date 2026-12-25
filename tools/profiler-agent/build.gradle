@@ -1,0 +1,44 @@
+/*
+ * This file is part of the Combatant Client distribution.
+ * Copyright (c) 2026 pivosos2007.
+ *
+ * Licensed under the GNU General Public License v3.0.
+ */
+
+plugins { id 'java-library' }
+repositories { mavenCentral() }
+java { toolchain.languageVersion = JavaLanguageVersion.of(25) }
+base { archivesName = 'combatant-profiler-agent' }
+configurations { agentLibraries }
+dependencies {
+    implementation 'org.ow2.asm:asm:9.9'
+    implementation 'org.ow2.asm:asm-commons:9.9'
+    implementation 'org.ow2.asm:asm-tree:9.9'
+    agentLibraries 'org.ow2.asm:asm:9.9'
+    agentLibraries 'org.ow2.asm:asm-commons:9.9'
+    agentLibraries 'org.ow2.asm:asm-tree:9.9'
+    testImplementation platform('org.junit:junit-bom:5.12.2')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+tasks.named('test') { useJUnitPlatform() }
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release.set(25)
+}
+def bootstrapJar = tasks.register('bootstrapJar', Jar) {
+    dependsOn tasks.named('classes')
+    archiveFileName = 'trace-bootstrap.jar'
+    destinationDirectory = layout.buildDirectory.dir('agent-bootstrap')
+    from(sourceSets.main.output.classesDirs) {
+        include 'combatant/profiling/agent/TraceBridge*.class'
+    }
+}
+tasks.named('jar', Jar) {
+    dependsOn bootstrapJar
+    archiveFileName = 'combatant-profiler-agent.jar'
+    from(bootstrapJar.flatMap { it.archiveFile }) { into 'agent-libs' }
+    from(configurations.agentLibraries) { into 'agent-libs' }
+    manifest.attributes('Premain-Class': 'combatant.profiling.agent.ProfilerAgent',
+            'Can-Retransform-Classes': 'true')
+}
