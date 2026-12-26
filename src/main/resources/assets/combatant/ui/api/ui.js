@@ -8,6 +8,45 @@
 // TODO: Expose composable semantic controls, bindings, modifiers, content slots and viewport authoring through the existing API. Lower to common runtime contracts and preserve documented existing functions during migration.
 const UI_FRAGMENT = Object.freeze({ __combatantUiFragment: true });
 
+const UI_CANONICAL_NODE_TYPE_CACHE = new Map();
+const UI_STYLE_KEY_CACHE = new Map();
+const UI_CANONICAL_STYLE_CACHE = new Map();
+const UI_STYLE_KEY_MISSING = Symbol("style-key-missing");
+const UI_PARSE_ARGB_CACHE = new Map();
+const UI_HEX_BYTES = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, "0").toUpperCase());
+
+function parseArgbHex(src) {
+  if (typeof src !== "string" || src.length !== 9 || src.charCodeAt(0) !== 35) return null;
+  const cached = UI_PARSE_ARGB_CACHE.get(src);
+  if (cached !== undefined) return cached === false ? null : cached;
+  const raw = Number.parseInt(src.slice(1), 16);
+  if (!Number.isFinite(raw)) {
+    if (UI_PARSE_ARGB_CACHE.size < 2048) UI_PARSE_ARGB_CACHE.set(src, false);
+    return null;
+  }
+  const value = raw >>> 0;
+  if (UI_PARSE_ARGB_CACHE.size < 2048) UI_PARSE_ARGB_CACHE.set(src, value);
+  return value;
+}
+
+function formatArgbHex(argb) {
+  return "#" + UI_HEX_BYTES[(argb >>> 24) & 255] + UI_HEX_BYTES[(argb >>> 16) & 255] +
+    UI_HEX_BYTES[(argb >>> 8) & 255] + UI_HEX_BYTES[argb & 255];
+}
+
+function hasOwnEnumerableKey(object) {
+  for (const key in object) {
+    if (Object.prototype.hasOwnProperty.call(object, key)) return true;
+  }
+  return false;
+}
+
+function normalizeWithChildren(type, init, children) {
+  return children && children.length > 0
+    ? normalize(type, init, normalizeChildren(children))
+    : normalize(type, init);
+}
+
 const UI_CONTRACT = globalThis.__combatant_ui_contract;
 if (!UI_CONTRACT || !Array.isArray(UI_CONTRACT.nodeTypes) || !Array.isArray(UI_CONTRACT.styleKeys)) {
   throw new Error("Combatant UI API was loaded without ui.contract.json bootstrap.");
@@ -24,10 +63,28 @@ for (const [alias, target] of Object.entries(UI_STYLE_ALIASES)) {
   UI_STYLE_KEYS_BY_NORMALIZED.set(normalizeStyleKey(alias), target);
 }
 const UI_EVENT_ALIASES = Object.freeze({ ...(UI_CONTRACT.eventAliases ?? {}) });
-const UI_PROMOTED_STYLE_ENTRIES = Object.entries(UI_PROMOTED_STYLES).map(
-  ([source, style]) => [source, canonicalStyleKey(style) ?? style, style]
-);
 const UI_EVENT_ALIAS_ENTRIES = Object.entries(UI_EVENT_ALIASES);
+const UI_PROMOTED_STYLE_MAP = Object.create(null);
+const UI_PROMOTED_STYLE_ENTRIES = Object.entries(UI_PROMOTED_STYLES).map(
+  ([source, style], order) => {
+    const canonical = canonicalStyleKey(style) ?? style;
+    UI_PROMOTED_STYLE_MAP[source] = { canonicalKey: canonical, promotedKey: style, order };
+    return [source, canonical, style];
+  }
+);
+const UI_STYLE_VALUE_SETS = new Map();
+const UI_STYLE_VALUE_LISTS = new Map();
+for (const [key, list] of Object.entries(UI_CONTRACT.styleValues ?? {})) {
+  if (!Array.isArray(list)) continue;
+  UI_STYLE_VALUE_SETS.set(key, new Set(list));
+  UI_STYLE_VALUE_LISTS.set(key, list.join(", "));
+}
+const UI_STYLE_VALUE_ALIAS_LOOKUP = Object.create(null);
+for (const [key, aliases] of Object.entries(UI_STYLE_VALUE_ALIASES)) {
+  const lookup = Object.create(null);
+  for (const [alias, target] of Object.entries(aliases)) lookup[alias] = target;
+  UI_STYLE_VALUE_ALIAS_LOOKUP[key] = lookup;
+}
 const UI_STRUCTURAL_NODE_KEYS = new Set(UI_CONTRACT.structuralNodeKeys ?? []);
 const UI_RESERVED_NODE_KEYS = new Set([
   ...UI_STRUCTURAL_NODE_KEYS,
@@ -71,13 +128,13 @@ export const ui = {
     return condition ? child : null;
   },
   node(type, init = {}, ...children) {
-    return normalize(type, withChildren(init, children));
+    return normalizeWithChildren(type, init, children);
   },
-  root(init = {}, ...children) { return normalize("root", withChildren(init, children)); },
-  panel(init = {}, ...children) { return normalize("panel", withChildren(init, children)); },
-  row(init = {}, ...children) { return normalize("row", withChildren(init, children)); },
-  column(init = {}, ...children) { return normalize("column", withChildren(init, children)); },
-  stack(init = {}, ...children) { return normalize("stack", withChildren(init, children)); },
+  root(init = {}, ...children) { return normalizeWithChildren("root", init, children); },
+  panel(init = {}, ...children) { return normalizeWithChildren("panel", init, children); },
+  row(init = {}, ...children) { return normalizeWithChildren("row", init, children); },
+  column(init = {}, ...children) { return normalizeWithChildren("column", init, children); },
+  stack(init = {}, ...children) { return normalizeWithChildren("stack", init, children); },
   vector(init = {}, ...children) {
     const source = withChildren(init, children);
     return normalize("vector", { overflow: source.overflow ?? "hidden", ...source });
@@ -98,16 +155,19 @@ export const ui = {
     if ((typeof init === "string" || typeof init === "number") && children.length === 0) {
       return normalize("text", { text: String(init) });
     }
-    const source = withChildren(init, children);
-    const explicit = source?.text;
-    const lowered = explicit == null ? lowerTextChildren(source?.children, children.length > 0) : undefined;
+    const hasChildArgs = children.length > 0;
+    const source = init && typeof init === "object" && !Array.isArray(init) ? init : {};
+    const explicit = source.text;
+    const lowered = explicit == null
+      ? lowerTextChildren(hasChildArgs ? children : source.children, hasChildArgs)
+      : undefined;
     const text = explicit ?? (typeof lowered === "string" ? lowered : undefined);
-    if (children.length > 0 && text === undefined) {
+    if (hasChildArgs && text === undefined) {
       throw new TypeError("ui.text(...children) accepts only string/number text children.");
     }
     return text !== undefined
-      ? normalize("text", { ...source, text }, [])
-      : normalize("text", { ...source }, lowered);
+      ? normalize("text", source, [], text)
+      : normalize("text", source, lowered);
   },
   image(init = {}) {
     if (typeof init === "string") return normalize("image", { asset: init });
@@ -169,14 +229,14 @@ export const ui = {
   spline(init = {}) { return normalize("path", { ...init, curve: "spline", strokeWidth: init.strokeWidth ?? 1 }); },
   area(init = {}) { return normalize("path", { ...init, curve: init.curve ?? "linear", area: init.area ?? true, strokeWidth: init.strokeWidth ?? 1 }); },
   item(init = {}) { return normalize("item", init); },
-  button(init = {}, ...children) { return normalize("button", withChildren(init, children)); },
-  scroll(init = {}, ...children) { return normalize("scroll", withChildren(init, children)); },
+  button(init = {}, ...children) { return normalizeWithChildren("button", init, children); },
+  scroll(init = {}, ...children) { return normalizeWithChildren("scroll", init, children); },
   spacer(init = {}) { return normalize("spacer", init); },
-  inputText(init = {}, ...children) { return normalize("input_text", withChildren(init, children)); },
-  checkbox(init = {}, ...children) { return normalize("checkbox", withChildren(init, children)); },
-  slider(init = {}, ...children) { return normalize("slider", withChildren(init, children)); },
+  inputText(init = {}, ...children) { return normalizeWithChildren("input_text", init, children); },
+  checkbox(init = {}, ...children) { return normalizeWithChildren("checkbox", init, children); },
+  slider(init = {}, ...children) { return normalizeWithChildren("slider", init, children); },
   divider(init = {}) { return normalize("divider", init); },
-  canvas(init = {}, ...children) { return normalize("canvas", withChildren(init, children)); },
+  canvas(init = {}, ...children) { return normalizeWithChildren("canvas", init, children); },
 
   num(value, fallback = 0) {
     return typeof value === "number" && Number.isFinite(value) ? value : fallback;
@@ -195,14 +255,22 @@ export const ui = {
     return Number.isFinite(value) ? value.toFixed(digits) : fallback;
   },
   cls(...parts) {
-    return parts.filter(Boolean).join(" ");
+    let out = "";
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      if (!part) continue;
+      out = out ? out + " " + part : String(part);
+    }
+    return out;
   },
   style(...parts) {
     const result = {};
-    for (const part of parts) {
-      if (part && typeof part === "object" && !Array.isArray(part)) {
-        overlayStyleLayer(result, normalizeInlineStyle(part, "style layer"));
-      }
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      if (!part || typeof part !== "object" || Array.isArray(part)) continue;
+      const layer = normalizeInlineStyle(part, "style layer");
+      if (!hasOwnEnumerableKey(layer)) continue;
+      overlayStyleLayer(result, layer);
     }
     return result;
   },
@@ -219,7 +287,21 @@ export const ui = {
   children(...parts) {
     return normalizeChildren(parts);
   },
-  absolute(x = 0, y = 0, w = 0, h = 0, extra = {}) {
+  absolute(x = 0, y = 0, w = 0, h = 0, extra) {
+    if (!UI_VALIDATION && typeof x === "number" && typeof y === "number" &&
+        Number.isFinite(x) && Number.isFinite(y) &&
+        typeof w === "number" && w >= 0 && Number.isFinite(Math.fround(w)) &&
+        typeof h === "number" && h >= 0 && Number.isFinite(Math.fround(h)) &&
+        (extra === undefined ||
+         (extra !== null && typeof extra === "object" && !hasOwnEnumerableKey(extra)))) {
+      return {
+        position: "absolute",
+        left: x,
+        top: y,
+        width: w === 0 ? 0 : w,
+        height: h === 0 ? 0 : h,
+      };
+    }
     return ui.style({ position: "absolute", left: x, top: y, width: w, height: h }, extra);
   },
   inset({ left = 0, top = 0, right, bottom, width, height, ...extra } = {}) {
@@ -227,20 +309,22 @@ export const ui = {
   },
   /** @deprecated Utility-class positioning is retained for legacy scripts. Prefer style: ui.absolute(...). */
   abs(x = 0, y = 0, w = 0, h = 0, extra = "") {
-    return ui.cls("absolute", `x-${ui.fmt(x)}`, `y-${ui.fmt(y)}`, `w-${ui.fmt(w)}`, `h-${ui.fmt(h)}`, extra);
+    const base = "absolute x-" + ui.fmt(x) + " y-" + ui.fmt(y) +
+      " w-" + ui.fmt(w) + " h-" + ui.fmt(h);
+    return extra ? base + " " + extra : base;
   },
   /** @deprecated ctx.props is deep-converted to plain JS objects. Prefer value?.[key] ?? fallback. */
   prop(value, key, fallback = undefined) {
     if (value === null || value === undefined) return fallback;
     try {
       const direct = value[key];
-      if (direct !== undefined && direct !== null) return direct;
+      if (direct != null) return direct;
     } catch (_) {
     }
     try {
       if (typeof value.get === "function") {
         const resolved = value.get(key);
-        if (resolved !== undefined && resolved !== null) return resolved;
+        if (resolved != null) return resolved;
       }
     } catch (_) {
     }
@@ -465,21 +549,35 @@ export const ui = {
   },
   color: {
     get(value, key, fallback = "#00000000") {
-      return ui.str(ui.prop(value, key, fallback), fallback);
+      if (value === null || value === undefined) return fallback;
+      let direct;
+      try {
+        direct = value[key];
+      } catch (_) {
+        direct = undefined;
+      }
+      if (direct != null) return typeof direct === "string" && direct.length > 0 ? direct : fallback;
+      try {
+        if (typeof value.get === "function") {
+          const resolved = value.get(key);
+          if (resolved != null) return typeof resolved === "string" && resolved.length > 0 ? resolved : fallback;
+        }
+      } catch (_) {
+      }
+      return fallback;
     },
     alpha(hex, alpha = 1, fallback = "#00000000") {
       const src = ui.str(hex, fallback);
-      if (!src.startsWith("#") || src.length !== 9) return src;
-      const raw = Number.parseInt(src.slice(1), 16);
-      if (!Number.isFinite(raw)) return src;
-      const nextA = Math.max(0, Math.min(255, Math.round(((raw >>> 24) & 255) * ui.clamp(alpha, 0, 1))));
-      return "#" + (((nextA << 24) | (raw & 0x00ffffff)) >>> 0).toString(16).padStart(8, "0").toUpperCase();
+      const raw = parseArgbHex(src);
+      if (raw === null) return src;
+      const amount = Math.max(0, Math.min(1, ui.num(alpha, 0)));
+      const nextA = Math.max(0, Math.min(255, Math.round(((raw >>> 24) & 255) * amount)));
+      return formatArgbHex(((nextA << 24) | (raw & 0x00ffffff)) >>> 0);
     },
     opacity(hex, fallback = 1) {
       const src = ui.str(hex, "#FFFFFFFF");
-      if (!src.startsWith("#") || src.length !== 9) return fallback;
-      const raw = Number.parseInt(src.slice(1), 16);
-      if (!Number.isFinite(raw)) return fallback;
+      const raw = parseArgbHex(src);
+      if (raw === null) return fallback;
       return ((raw >>> 24) & 255) / 255;
     },
   },
@@ -498,66 +596,116 @@ export const ui = {
   },
 };
 
-function normalize(type, init, preparedChildren) {
+function normalize(type, init, preparedChildren, textOverride) {
   const canonicalType = assertNodeType(type);
   const source = init && typeof init === "object" && !Array.isArray(init) ? init : {};
   const layoutStyle = {};
+  let layoutKeys = 0;
 
-  for (const [sourceKey, canonicalKey, promotedKey] of UI_PROMOTED_STYLE_ENTRIES) {
-    if (!Object.prototype.hasOwnProperty.call(source, sourceKey)) continue;
-    const value = source[sourceKey];
-    let styleKey = canonicalKey;
-    if (sourceKey === "align" && canonicalType === "text" && typeof value === "string") {
-      const alignment = value.toLowerCase();
-      if (alignment === "left" || alignment === "right" || alignment === "center" || alignment === "end") {
-        styleKey = "textAlign";
+  // Only inspect the authored own keys instead of probing all promoted style
+  // entries. Contract order is restored before reading values so getter order
+  // and validation diagnostics match the full contract scan.
+  let firstPromotedKey = null;
+  let firstPromotedEntry = null;
+  let promotedList = null;
+  const ownNames = Object.getOwnPropertyNames(source);
+  for (let i = 0; i < ownNames.length; i++) {
+    const sourceKey = ownNames[i];
+    const entry = UI_PROMOTED_STYLE_MAP[sourceKey];
+    if (entry === undefined) continue;
+    if (firstPromotedKey === null) {
+      firstPromotedKey = sourceKey;
+      firstPromotedEntry = entry;
+    } else if (promotedList === null) {
+      promotedList = [[firstPromotedKey, firstPromotedEntry], [sourceKey, entry]];
+    } else {
+      promotedList.push([sourceKey, entry]);
+    }
+  }
+  if (promotedList !== null) {
+    promotedList.sort(UI_PROMOTED_STYLE_ORDER);
+  } else if (firstPromotedKey !== null) {
+    promotedList = [[firstPromotedKey, firstPromotedEntry]];
+  }
+  if (promotedList !== null) {
+    for (let i = 0; i < promotedList.length; i++) {
+      const sourceKey = promotedList[i][0];
+      const entry = promotedList[i][1];
+      const value = source[sourceKey];
+      let styleKey = entry.canonicalKey;
+      if (sourceKey === "align" && canonicalType === "text" && typeof value === "string") {
+        const alignment = value.toLowerCase();
+        if (alignment === "left" || alignment === "right" || alignment === "center" || alignment === "end") {
+          styleKey = "textAlign";
+        }
       }
+      if (UI_VALIDATION && Object.prototype.hasOwnProperty.call(layoutStyle, styleKey)) {
+        throw new TypeError(`UI node '${canonicalType}' defines '${styleKey}' more than once through top-level style props.`);
+      }
+      if (!UI_VALIDATION && styleKey !== entry.promotedKey && styleKey === entry.canonicalKey &&
+          Object.prototype.hasOwnProperty.call(source, styleKey)) continue;
+      const normalized = normalizeStyleValue(styleKey, value);
+      if (UI_VALIDATION) validateStyleValue(styleKey, value, normalized, canonicalType);
+      layoutStyle[styleKey] = normalized;
+      layoutKeys++;
     }
-    if (UI_VALIDATION && Object.prototype.hasOwnProperty.call(layoutStyle, styleKey)) {
-      throw new TypeError(`UI node '${canonicalType}' defines '${styleKey}' more than once through top-level style props.`);
-    }
-    if (!UI_VALIDATION && styleKey !== promotedKey && styleKey === canonicalKey &&
-        Object.prototype.hasOwnProperty.call(source, styleKey)) continue;
-    const normalized = normalizeStyleValue(styleKey, value);
-    if (UI_VALIDATION) validateStyleValue(styleKey, value, normalized, canonicalType);
-    layoutStyle[styleKey] = normalized;
   }
 
-  const explicitStyleSource = isPlainObject(source.style) ? source.style : {};
-  if (UI_VALIDATION && source.style !== undefined && source.style !== null && !isPlainObject(source.style)) {
+  const hasExplicitStyleSource = isPlainObject(source.style);
+  if (UI_VALIDATION && source.style !== undefined && source.style !== null && !hasExplicitStyleSource) {
     throw new TypeError(`UI node '${canonicalType}' field 'style' must be an object.`);
   }
-  const explicitStyle = normalizeInlineStyle(explicitStyleSource, canonicalType);
-  if (UI_VALIDATION) {
-    for (const key of Object.keys(explicitStyle)) {
-      if (Object.prototype.hasOwnProperty.call(layoutStyle, key)) {
-        throw new TypeError(
-          `UI node '${canonicalType}' defines '${key}' twice: as a top-level layout prop and inside style. Keep the canonical style.${key} declaration only.`
-        );
+  let explicitStyle = null;
+  let explicitHasKeys = false;
+  if (hasExplicitStyleSource) {
+    explicitStyle = normalizeInlineStyle(source.style, canonicalType);
+    for (const key in explicitStyle) {
+      if (Object.prototype.hasOwnProperty.call(explicitStyle, key)) { explicitHasKeys = true; break; }
+    }
+    if (UI_VALIDATION && explicitHasKeys) {
+      for (const key in explicitStyle) {
+        if (!Object.prototype.hasOwnProperty.call(explicitStyle, key)) continue;
+        if (Object.prototype.hasOwnProperty.call(layoutStyle, key)) {
+          throw new TypeError(
+            `UI node '${canonicalType}' defines '${key}' twice: as a top-level layout prop and inside style. Keep the canonical style.${key} declaration only.`
+          );
+        }
       }
     }
   }
   // Promoted and inline fields are separate ordered layers, just like recipes.
   validateGridStyle(layoutStyle);
-  const resolvedStyle = overlayStyleLayer(overlayStyleLayer({}, layoutStyle), explicitStyle);
+  let resolvedStyle;
+  if (layoutKeys === 0) {
+    resolvedStyle = explicitHasKeys ? overlayStyleLayer({}, explicitStyle) : {};
+  } else if (!explicitHasKeys) {
+    resolvedStyle = overlayStyleLayer({}, layoutStyle);
+  } else {
+    resolvedStyle = overlayStyleLayer(overlayStyleLayer({}, layoutStyle), explicitStyle);
+  }
   if (UI_VALIDATION) validateLayerStyle(resolvedStyle, canonicalType);
 
   const normalizedEvents = isPlainObject(source.events) ? { ...source.events } : {};
   if (UI_VALIDATION && source.events !== undefined && source.events !== null && !isPlainObject(source.events)) {
     throw new TypeError(`UI node '${canonicalType}' field 'events' must be an object.`);
   }
-  for (const [sourceKey, eventName] of UI_EVENT_ALIAS_ENTRIES) {
-    if (source[sourceKey] !== undefined && source[sourceKey] !== null) {
-      normalizedEvents[eventName] = source[sourceKey];
+  for (let i = 0; i < UI_EVENT_ALIAS_ENTRIES.length; i++) {
+    const sourceKey = UI_EVENT_ALIAS_ENTRIES[i][0];
+    const value = source[sourceKey];
+    if (value !== undefined && value !== null) {
+      normalizedEvents[UI_EVENT_ALIAS_ENTRIES[i][1]] = value;
     }
   }
   if (UI_VALIDATION) validateEvents(normalizedEvents, canonicalType);
 
   const props = {};
-  for (const [key, value] of Object.entries(source)) {
+  for (const key in source) {
+    if (!Object.prototype.hasOwnProperty.call(source, key)) continue;
+    const value = source[key];
     if (UI_RESERVED_NODE_KEYS.has(key)) continue;
     props[key] = value;
   }
+  if (textOverride !== undefined) props.text = textOverride;
   if (isPlainObject(source.props)) {
     Object.assign(props, source.props);
   } else if (UI_VALIDATION && source.props !== undefined && source.props !== null) {
@@ -575,13 +723,13 @@ function normalize(type, init, preparedChildren) {
     throw new TypeError(`UI node '${canonicalType}' field 'meta' must be an object.`);
   }
 
+  const className = typeof source.className === "string" ? source.className : "";
+  const classProp = typeof source.class === "string" ? source.class : "";
+
   return {
     type: canonicalType,
     key: typeof source.key === "string" ? source.key : "",
-    class: ui.cls(
-      typeof source.className === "string" ? source.className : "",
-      typeof source.class === "string" ? source.class : ""
-    ),
+    class: className && classProp ? className + " " + classProp : (className || classProp),
     style: resolvedStyle,
     props,
     events: normalizedEvents,
@@ -590,7 +738,10 @@ function normalize(type, init, preparedChildren) {
   };
 }
 
+const UI_PROMOTED_STYLE_ORDER = (a, b) => a[1].order - b[1].order;
+
 function assertNodeType(type) {
+  if (typeof type === "string" && UI_NODE_TYPES.has(type)) return type;
   const canonical = canonicalNodeType(type);
   if (UI_NODE_TYPES.has(canonical)) return canonical;
   const suggestion = closest(canonical, UI_NODE_TYPES);
@@ -599,14 +750,37 @@ function assertNodeType(type) {
 }
 
 function canonicalNodeType(type) {
+  if (typeof type === "string") {
+    const cached = UI_CANONICAL_NODE_TYPE_CACHE.get(type);
+    if (cached !== undefined) return cached;
+    const canonical = type.trim().replace(/-/g, "_").toLowerCase();
+    if (UI_CANONICAL_NODE_TYPE_CACHE.size < 512) UI_CANONICAL_NODE_TYPE_CACHE.set(type, canonical);
+    return canonical;
+  }
   return String(type ?? "").trim().replace(/-/g, "_").toLowerCase();
 }
 
 function normalizeStyleKey(key) {
+  if (typeof key === "string") {
+    const cached = UI_STYLE_KEY_CACHE.get(key);
+    if (cached !== undefined) return cached;
+    const normalized = key.trim().replace(/[-_\s]/g, "").toLowerCase();
+    if (UI_STYLE_KEY_CACHE.size < 4096) UI_STYLE_KEY_CACHE.set(key, normalized);
+    return normalized;
+  }
   return String(key ?? "").trim().replace(/[-_\s]/g, "").toLowerCase();
 }
 
 function canonicalStyleKey(key) {
+  if (typeof key === "string") {
+    const cached = UI_CANONICAL_STYLE_CACHE.get(key);
+    if (cached !== undefined) return cached === UI_STYLE_KEY_MISSING ? undefined : cached;
+    const canonical = UI_STYLE_KEYS_BY_NORMALIZED.get(normalizeStyleKey(key));
+    if (UI_CANONICAL_STYLE_CACHE.size < 4096) {
+      UI_CANONICAL_STYLE_CACHE.set(key, canonical === undefined ? UI_STYLE_KEY_MISSING : canonical);
+    }
+    return canonical;
+  }
   return UI_STYLE_KEYS_BY_NORMALIZED.get(normalizeStyleKey(key));
 }
 
@@ -753,12 +927,11 @@ function normalizeStyleValue(key, value) {
   }
   if (typeof value !== "string") return value;
   const normalized = value.trim().toLowerCase();
-  const aliases = UI_STYLE_VALUE_ALIASES[key];
-  const canonical = aliases && Object.prototype.hasOwnProperty.call(aliases, normalized)
-    ? aliases[normalized]
-    : normalized;
-  const accepted = UI_CONTRACT.styleValues?.[key];
-  return Array.isArray(accepted) && accepted.includes(canonical) ? canonical : (canonical !== normalized ? canonical : value);
+  const aliases = UI_STYLE_VALUE_ALIAS_LOOKUP[key];
+  const alias = aliases !== undefined ? aliases[normalized] : undefined;
+  const canonical = alias !== undefined ? alias : normalized;
+  const accepted = UI_STYLE_VALUE_SETS.get(key);
+  return accepted !== undefined && accepted.has(canonical) ? canonical : (canonical !== normalized ? canonical : value);
 }
 
 function normalizeInlineStyle(style, nodeType, validate = UI_VALIDATION) {
@@ -767,14 +940,16 @@ function normalizeInlineStyle(style, nodeType, validate = UI_VALIDATION) {
   // Capture enumerable values once, before validation, including getter side effects.
   const entries = Object.entries(style);
   for (let i = 0; i < entries.length; i++) {
-    const [rawKey, rawValue] = entries[i];
+    const rawKey = entries[i][0];
+    const rawValue = entries[i][1];
     const key = canonicalStyleKey(rawKey);
     if (!key) {
       if (!validate) {
         out[rawKey] = rawValue;
         continue;
       }
-      const suggestion = closest(normalizeStyleKey(rawKey), UI_STYLE_KEYS_BY_NORMALIZED.keys(), normalizeStyleKey);
+      const normalizedRaw = normalizeStyleKey(rawKey);
+      const suggestion = closest(normalizedRaw, UI_STYLE_KEYS_BY_NORMALIZED.keys(), normalizeStyleKey);
       const suffix = suggestion ? ` Did you mean '${UI_STYLE_KEYS_BY_NORMALIZED.get(normalizeStyleKey(suggestion)) ?? suggestion}'?` : "";
       throw new TypeError(`Unknown UI style property '${rawKey}' on '${nodeType}'.${suffix}`);
     }
@@ -794,16 +969,18 @@ function normalizeInlineStyle(style, nodeType, validate = UI_VALIDATION) {
 
     // Native firstNumber/firstText/firstColor prefer the canonical field even
     // when an alias appears later or the canonical value is null.
-    if (!validate && Object.prototype.hasOwnProperty.call(out, key) &&
-        normalizeStyleKey(rawKey) !== normalizeStyleKey(key)) {
-      let canonicalPresent = false;
-      for (let j = 0; j < i; j++) {
-        if (normalizeStyleKey(entries[j][0]) === normalizeStyleKey(key)) {
-          canonicalPresent = true;
-          break;
+    if (!validate && Object.prototype.hasOwnProperty.call(out, key)) {
+      const normalizedKey = normalizeStyleKey(key);
+      if (normalizeStyleKey(rawKey) !== normalizedKey) {
+        let canonicalPresent = false;
+        for (let j = 0; j < i; j++) {
+          if (normalizeStyleKey(entries[j][0]) === normalizedKey) {
+            canonicalPresent = true;
+            break;
+          }
         }
+        if (canonicalPresent) continue;
       }
-      if (canonicalPresent) continue;
     }
     const value = normalizeStyleValue(key, rawValue);
     if (validate) validateStyleValue(key, rawValue, value, nodeType);
@@ -852,11 +1029,11 @@ function validateLayerStyle(style, nodeType) {
 }
 
 function validateStyleValue(key, rawValue, value, nodeType) {
-  const accepted = UI_CONTRACT.styleValues?.[key];
-  if (Array.isArray(accepted) && value != null &&
-      (typeof value !== "string" || !accepted.includes(value.trim().toLowerCase()))) {
+  const accepted = UI_STYLE_VALUE_SETS.get(key);
+  if (accepted !== undefined && value != null &&
+      (typeof value !== "string" || !accepted.has(value.trim().toLowerCase()))) {
     throw new TypeError(
-      `Invalid UI style value '${String(rawValue)}' for '${key}' on '${nodeType}'. Expected one of: ${accepted.join(", ")}.`
+      `Invalid UI style value '${String(rawValue)}' for '${key}' on '${nodeType}'. Expected one of: ${UI_STYLE_VALUE_LISTS.get(key)}.`
     );
   }
   if (key === "layer" && typeof value !== "boolean") {
@@ -1010,20 +1187,30 @@ function overlayStyleLayer(target, layer) {
   const previousShadow = target.boxShadow;
   let fontSize, fontScale, textScale, textOverflow, ellipsis;
   let boxShadow, shadowColor, shadowBlur, shadowInnerAlpha;
-  for (const key of Object.keys(layer)) {
+  for (const key in layer) {
+    if (!hasOwn(layer, key)) continue;
     const value = layer[key];
+    if (value == null) continue;
     switch (key) {
-      case "fontSize": fontSize = value; break;
-      case "fontScale": fontScale = value; break;
-      case "textScale": textScale = value; break;
-      case "textOverflow": textOverflow = value; break;
-      case "ellipsis": ellipsis = value; break;
-      case "boxShadow": boxShadow = value; break;
+      case "fontSize": fontSize = value; target.fontSize = value; continue;
+      case "fontScale": fontScale = value; target.fontScale = value; continue;
+      case "textScale": textScale = value; continue;
+      case "textOverflow": textOverflow = value; target.textOverflow = value; continue;
+      case "ellipsis": ellipsis = value; target.ellipsis = value; continue;
+      case "boxShadow": boxShadow = value; target.boxShadow = value; continue;
       case "shadowColor": shadowColor = value; continue;
       case "shadowBlur": shadowBlur = value; continue;
       case "shadowInnerAlpha": shadowInnerAlpha = value; continue;
+      case "padding":
+      case "paddingX":
+      case "paddingY":
+      case "margin":
+      case "marginX":
+      case "marginY":
+      case "absolute":
+        continue;
     }
-    if (value != null && !STYLE_SHORTHANDS.has(key)) target[key] = value;
+    target[key] = value;
   }
   for (const [all, x, y, left, top, right, bottom] of STYLE_INSETS) {
     const horizontal = layer[x] ?? layer[all];
@@ -1542,6 +1729,21 @@ function appendChildren(out, child, parent, ancestors) {
 }
 
 function normalizeChildren(value) {
+  if (Array.isArray(value) && !COMPONENT_CONTENT.has(value)) {
+    const out = [];
+    let flat = true;
+    for (let i = 0; i < value.length; i++) {
+      const child = value[i];
+      if (child === null || child === undefined || typeof child === "boolean") continue;
+      if (typeof child !== "object") { flat = false; break; }
+      if (Array.isArray(child) || typeof child[Symbol.iterator] === "function") { flat = false; break; }
+      out.push(child);
+    }
+    if (flat) {
+      validateComponentSiblingKeys(out);
+      return out;
+    }
+  }
   const out = [];
   appendChildren(out, value);
   validateComponentSiblingKeys(out);

@@ -21,6 +21,7 @@ import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.SetValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.RotationUpdateEvent;
+import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -114,6 +115,12 @@ public final class AutoPotion extends Module {
     @Override
     public void onDisable() {
         resetState(true);
+    }
+
+    @EventHandler
+    private void onWorldChange(WorldChangeEvent event) {
+        resetState(false);
+        RotationManager.INSTANCE.release(this, false);
     }
 
     @Override
@@ -575,6 +582,7 @@ public final class AutoPotion extends Module {
     }
 
     private void resetState(boolean releaseRotation) {
+        semiKey.discardPending();
         cooldown = 0;
         manualRequestTicks = 0;
         pendingRotation = false;

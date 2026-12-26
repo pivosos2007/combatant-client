@@ -72,6 +72,17 @@ public final class DepthOfFieldComputeBackend implements AutoCloseable {
             new ShaderResourceSlot(9, ShaderResourceKind.STORAGE_BUFFER, StorageAccess.READ_ONLY)
     ));
 
+    private static final RhiResourceBarrier PRE_DOF_BARRIER = new RhiResourceBarrier(
+            RhiResourceBarrier.Stage.ALL,
+            RhiResourceBarrier.Access.WRITE,
+            RhiResourceBarrier.Stage.COMPUTE,
+            RhiResourceBarrier.Access.READ,
+            List.of(),
+            List.of()
+    );
+
+    private final Std430Writer paramsWriter = new Std430Writer(PARAMS_LAYOUT, 1);
+
     private CombatantRhi owner;
     private RhiComputePipeline pipeline;
     private RhiComputePipeline focusPipeline;
@@ -120,7 +131,7 @@ public final class DepthOfFieldComputeBackend implements AutoCloseable {
         ensureOwner(rhi);
         boolean focusTextureReady = mainAvailable || translucentAvailable || itemEntityAvailable
                 || particlesAvailable || weatherAvailable || cloudsAvailable;
-        Std430Writer writer = new Std430Writer(PARAMS_LAYOUT, 1)
+        Std430Writer writer = paramsWriter
                 .putMat4(0, "projection", projection)
                 .putVec4(0, "screen",
                         width > 0 ? 1.0f / width : 0.0f,
@@ -139,16 +150,9 @@ public final class DepthOfFieldComputeBackend implements AutoCloseable {
                         cloudsAvailable ? 1.0f : 0.0f,
                         0.0f, 0.0f);
         RhiStorageBuffer data = params();
-        data.upload(writer.buffer(), 0L);
+        data.upload(writer.readView(), 0L);
 
-        owner.advancedShaders().barrier(new RhiResourceBarrier(
-                RhiResourceBarrier.Stage.ALL,
-                RhiResourceBarrier.Access.WRITE,
-                RhiResourceBarrier.Stage.COMPUTE,
-                RhiResourceBarrier.Access.READ,
-                List.of(),
-                List.of()
-        ));
+        owner.advancedShaders().barrier(PRE_DOF_BARRIER);
 
         GpuTextureView focusTexture = source;
         if (focusTextureReady) {

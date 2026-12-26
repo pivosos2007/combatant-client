@@ -16,6 +16,7 @@ import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.MovementInputEvent;
+import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -52,6 +53,11 @@ public final class SafeWalk extends Module {
         edgeRecovery.reset();
     }
 
+    @EventHandler
+    private void onWorldChange(WorldChangeEvent event) {
+        edgeRecovery.reset();
+    }
+
     public boolean handleExternalOnEdge(LocalPlayer player, MovementInputEvent event) {
         if (player == null || event == null || player.getAbilities().flying) {
             edgeRecovery.reset();
@@ -63,7 +69,7 @@ public final class SafeWalk extends Module {
             return false;
         }
 
-        return edgeRecovery.handleOnEdge(
+        boolean applied = edgeRecovery.handleOnEdge(
                 player,
                 event,
                 edgeDistance.get(),
@@ -72,6 +78,16 @@ public final class SafeWalk extends Module {
                 sneakTicks.get(),
                 jump.get()
         );
+        if (event.isSneak()) {
+            event.setSprint(false);
+        }
+        return applied;
+    }
+
+    static void applySafeSneak(MovementInputEvent event) {
+        if (event == null) return;
+        event.setSneak(true);
+        event.setSprint(false);
     }
 
     @EventHandler
@@ -102,7 +118,7 @@ public final class SafeWalk extends Module {
                     event.setRight(false);
                     event.setSprint(false);
                 } else {
-                    event.setSneak(true);
+                    applySafeSneak(event);
                 }
             }
             return;

@@ -61,6 +61,15 @@ final class MixinConfigAndPluginTest {
     }
 
     @Test
+    void rendererPackagesRequireTheirOwnModEvenInMixedPacks() {
+        for (String id : java.util.List.of("sodium", "moreculling")) {
+            String mixin = "combatant.client.mixins." + id + ".gui.OptionalHook";
+            assertFalse(CombatantMixinPlugin.shouldApplyMixin(mixin, mod -> !id.equals(mod)));
+            assertTrue(CombatantMixinPlugin.shouldApplyMixin(mixin, id::equals));
+        }
+    }
+
+    @Test
     void mixinConfigsHaveExistingClassesAndZeroDuplicatesAndClientOnlySplit() throws IOException {
         MixinConfigEntries mainCfg = readConfig(Path.of("src/main/resources/combatant.mixins.json"));
         MixinConfigEntries devCfg = readConfig(Path.of("src/dev/resources/combatant-dev.mixins.json"));

@@ -3,12 +3,14 @@
  */
 package combatant.client.features.gui.hud.draggable;
 
+import combatant.client.features.gui.hud.HudAnchorX;
+import combatant.client.features.gui.hud.HudAnchorY;
 import combatant.client.features.gui.hud.HudRenderUtil;
 import combatant.client.features.gui.hud.WidgetAnchorSide;
 import combatant.client.render.engine.color.RenderColor;
-import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.renderer.RenderWarp;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
 import combatant.client.render.engine.renderer.ui.primitive.UiDragOverlayComponent;
 import combatant.client.render.engine.renderer.ui.primitive.UiGlassComponent;
 import combatant.client.render.engine.text.BuiltinFontCatalog;
@@ -19,18 +21,31 @@ import net.minecraft.client.resources.language.I18n;
 
 final class HudDragOverlay {
     private static final float HINT_FONT_SIZE = 18.0f;
+    private static final float READOUT_FONT_SIZE = 16.0f;
     private static final float HINT_PADDING_X = 8.0f;
     private static final float HINT_PADDING_Y = 4.0f;
+    private static final RenderColor SCRATCH_COLOR = new RenderColor(0xFFFFFFFF);
     private float originX, originY, originWidth, originHeight;
     private float landingX, landingY, width, height;
     private float targetX, targetY;
     private float alpha;
     private float displayX, displayY;
     private DraggableHudElement root;
-    private long jitterFrame = Long.MIN_VALUE;
-    private float jitterX, jitterY;
     private long lastUpdate;
     private boolean active;
+    private String lastCancelRaw = "";
+    private String lastResetRaw = "";
+    private String lastNudgeRaw = "";
+    private String cachedHintLine = "";
+    private float cachedHintWidth = -1f;
+    private TextRenderer cachedHintRenderer;
+    private String cachedReadoutText = "";
+    private int cachedReadoutX = Integer.MIN_VALUE;
+    private int cachedReadoutY = Integer.MIN_VALUE;
+    private String cachedReadoutAnchor = "";
+    private float cachedReadoutWidth = -1f;
+    private TextRenderer cachedReadoutRenderer;
+    private String anchorLabel = "";
 
     void begin(DraggableHudElement widget) {
         root = widget;
@@ -42,15 +57,21 @@ final class HudDragOverlay {
         originHeight = height = widget.getHeight();
         alpha = 0;
         active = true;
-        jitterFrame = Long.MIN_VALUE;
+        anchorLabel = "";
+        cachedReadoutWidth = -1f;
         lastUpdate = System.nanoTime();
     }
 
     void target(float x, float y, float width, float height) {
+        target(x, y, width, height, "");
+    }
+
+    void target(float x, float y, float width, float height, String anchorLabel) {
         targetX = x;
         targetY = y;
         this.width = width;
         this.height = height;
+        this.anchorLabel = anchorLabel != null ? anchorLabel : "";
     }
 
     void finish(float x, float y) {
@@ -69,6 +90,7 @@ final class HudDragOverlay {
         alpha = 0;
         lastUpdate = 0;
         root = null;
+        anchorLabel = "";
     }
 
     DraggableHudElement root() {
@@ -78,8 +100,8 @@ final class HudDragOverlay {
     RenderWarp widgetTransform(DraggableHudElement widget) {
         advance();
         if (root == null) return RenderWarp.IDENTITY;
-        updateJitter();
-        float dx = displayX + jitterX - root.getX(), dy = displayY + jitterY - root.getY();
+        float dx = displayX - root.getX(), dy = displayY - root.getY();
+        if (dx == 0f && dy == 0f) return RenderWarp.IDENTITY;
         return RenderWarp.corners(widget.getX(), widget.getY(), Math.max(1, widget.getWidth()),
                 Math.max(1, widget.getHeight()), dx, dy, dx, dy, dx, dy, dx, dy);
     }
@@ -88,25 +110,6 @@ final class HudDragOverlay {
         RenderWarp transform = widgetTransform(widget);
         return UiRect.of(transform.mapX(widget.getX(), widget.getY()), transform.mapY(widget.getX(), widget.getY()),
                 widget.getWidth(), widget.getHeight());
-    }
-
-    private void updateJitter() {
-        if (!active) {
-            jitterX = jitterY = 0;
-            return;
-        }
-        var context = CombatantRenderSystem.currentContext();
-        long frame = context != null ? context.frameId() : CombatantRenderSystem.resources().frameId();
-        if (frame == jitterFrame) return;
-        jitterFrame = frame;
-        float phase = (System.currentTimeMillis() % 500L) / 500f;
-        float triangle = 2 * Math.min(phase, 1 - phase);
-        float eased = triangle < 0.5f ? 4 * triangle * triangle * triangle
-                : 1 - (float) Math.pow(-2 * triangle + 2, 3) * 0.5f;
-        float reach = 2 * eased * eased;
-        var random = java.util.concurrent.ThreadLocalRandom.current();
-        jitterX = (random.nextFloat() * 2 - 1) * reach;
-        jitterY = (random.nextFloat() * 2 - 1) * reach;
     }
 
     private void advance() {
@@ -131,7 +134,7 @@ final class HudDragOverlay {
     void render(UiDrawContext renderer, TextRenderer fallback, int screenW, int screenH,
                 float guideX, float guideY) {
         advance();
-        if (alpha <= 0.1f) {
+        if (alpha <= 0.01f) {
             return;
         }
         int color = white(alpha);
@@ -141,7 +144,10 @@ final class HudDragOverlay {
                 originX + originWidth, originY + originHeight, color);
         dash(renderer, landingX - 1.5f, landingY + height + 1.5f, originX, originY + originHeight, color);
         ripple(renderer, landingX, landingY, width, height, alpha);
-        if (active) hint(renderer, fallback, screenW, screenH);
+        if (active) {
+            readout(renderer, fallback, screenW, screenH);
+            hint(renderer, fallback, screenW, screenH);
+        }
         if (Float.isFinite(guideX)) renderer.submit(UiDragOverlayComponent.line(guideX, 0, guideX, screenH, 1, false, color));
         if (Float.isFinite(guideY)) renderer.submit(UiDragOverlayComponent.line(0, guideY, screenW, guideY, 1, false, color));
     }
@@ -191,22 +197,137 @@ final class HudDragOverlay {
         return Math.round(Math.clamp(alpha, 0, 1) * 255) << 24 | 0xFFFFFF;
     }
 
+    static String formatAnchorSummary(HudAnchorX anchorX, HudAnchorY anchorY, boolean linked) {
+        if (linked) return translate("hud.drag.anchor.linked", "Linked");
+        String xLabel = switch (anchorX != null ? anchorX : HudAnchorX.FREE) {
+            case LEFT -> translate("hud.drag.anchor.left", "Left");
+            case CENTER -> translate("hud.drag.anchor.center", "Center");
+            case RIGHT -> translate("hud.drag.anchor.right", "Right");
+            case FREE -> translate("hud.drag.anchor.free", "Free");
+        };
+        String yLabel = switch (anchorY != null ? anchorY : HudAnchorY.FREE) {
+            case TOP -> translate("hud.drag.anchor.top", "Top");
+            case CENTER -> translate("hud.drag.anchor.center", "Center");
+            case BOTTOM -> translate("hud.drag.anchor.bottom", "Bottom");
+            case FREE -> translate("hud.drag.anchor.free", "Free");
+        };
+        return xLabel.equals(yLabel) ? xLabel : xLabel + "/" + yLabel;
+    }
+
+    static String formatReadout(int x, int y, String anchorSummary) {
+        if (anchorSummary == null || anchorSummary.isEmpty()) return x + ", " + y;
+        return x + ", " + y + " \u2022 " + anchorSummary;
+    }
+
+    private static String translate(String key, String fallback) {
+        String value = I18n.get(key);
+        return value == null || value.equals(key) ? fallback : value;
+    }
+
+    private void ensureHintText(TextRenderer text) {
+        String cancel = translate("hud.drag.cancel_hint", "RMB — cancel dragging");
+        String reset = translate("hud.drag.reset_hint", "R — reset position");
+        String nudge = translate("hud.drag.nudge_hint", "Arrows — nudge (Shift \u00d710)");
+        if (cachedHintLine.isEmpty()
+                || !cancel.equals(lastCancelRaw)
+                || !reset.equals(lastResetRaw)
+                || !nudge.equals(lastNudgeRaw)) {
+            lastCancelRaw = cancel;
+            lastResetRaw = reset;
+            lastNudgeRaw = nudge;
+            cachedHintLine = cancel + "  \u2022  " + reset + "  \u2022  " + nudge;
+            cachedHintWidth = -1f;
+            cachedReadoutWidth = -1f;
+        }
+        if (cachedHintWidth < 0f || cachedHintRenderer != text) {
+            cachedHintRenderer = text;
+            cachedHintWidth = (float) text.getWidth(cachedHintLine, false);
+        }
+    }
+
+    private void ensureReadoutText(TextRenderer text) {
+        int rx = Math.round(targetX);
+        int ry = Math.round(targetY);
+        String anchor = anchorLabel != null ? anchorLabel : "";
+        if (rx != cachedReadoutX || ry != cachedReadoutY || !anchor.equals(cachedReadoutAnchor)) {
+            cachedReadoutX = rx;
+            cachedReadoutY = ry;
+            cachedReadoutAnchor = anchor;
+            cachedReadoutText = formatReadout(rx, ry, anchor);
+            cachedReadoutWidth = -1f;
+        }
+        if (cachedReadoutWidth < 0f || cachedReadoutRenderer != text) {
+            cachedReadoutRenderer = text;
+            cachedReadoutWidth = (float) text.getWidth(cachedReadoutText, false);
+        }
+    }
+
+    private static void setScratchWhite(float alpha) {
+        SCRATCH_COLOR.a = Math.round(Math.clamp(alpha, 0, 1) * 255);
+        SCRATCH_COLOR.r = 255;
+        SCRATCH_COLOR.g = 255;
+        SCRATCH_COLOR.b = 255;
+    }
+
+    static UiRect readoutBounds(float left, float top, float width, float height,
+                                float boxWidth, float boxHeight, int screenW, int screenH) {
+        // The outer ripple extends five units past the widget.
+        float gap = 12f, margin = 4f;
+        float maxX = screenW - margin - boxWidth, maxY = screenH - margin - boxHeight;
+        if (maxX < margin || maxY < margin) return null;
+        float x = Math.clamp(left + (width - boxWidth) * 0.5f, margin, maxX);
+        float y = top - gap - boxHeight;
+        if (y < margin) y = top + height + gap;
+        if (y > maxY) {
+            y = Math.clamp(top + (height - boxHeight) * 0.5f, margin, maxY);
+            x = left + width + gap;
+            if (x > maxX) x = left - gap - boxWidth;
+            if (x < margin) return null;
+        }
+        return UiRect.of(x, y, boxWidth, boxHeight);
+    }
+
+    private void readout(UiDrawContext renderer, TextRenderer fallback, int screenW, int screenH) {
+        TextRenderer text = BuiltinFontCatalog.MONTSERRAT_MEDIUM.renderer(fallback != null ? fallback : TextRenderer.get());
+        if (text == null) return;
+        text.beginSize(READOUT_FONT_SIZE);
+        try {
+            ensureReadoutText(text);
+            float boxWidth = cachedReadoutWidth + HINT_PADDING_X * 2;
+            float boxHeight = (float) text.getHeight(false) + HINT_PADDING_Y * 2;
+            UiRect box = readoutBounds(landingX, landingY, width, height, boxWidth, boxHeight, screenW, screenH);
+            if (box == null) return;
+            float x = box.x(), y = box.y();
+            renderer.submit(UiGlassComponent.liquidGlassRect(x, y, boxWidth, boxHeight, 5,
+                    0x10141C, alpha, LiquidGlassPreset.HUD_SURFACE_SMALL));
+            renderer.submit(UiBoxComponent.roundedRect(x, y, boxWidth, boxHeight, 5f,
+                    HudRenderUtil.setAlpha(0x10141C, Math.round(205f * alpha))));
+            renderer.submit(UiDragOverlayComponent.outline(x, y, boxWidth, boxHeight, 5f, 0.8f, white(0.24f * alpha)));
+            setScratchWhite(alpha);
+            text.render(cachedReadoutText, x + HINT_PADDING_X, y + HINT_PADDING_Y, SCRATCH_COLOR, false);
+        } finally {
+            text.end();
+        }
+    }
+
     private void hint(UiDrawContext renderer, TextRenderer fallback, int screenW, int screenH) {
         TextRenderer text = BuiltinFontCatalog.MONTSERRAT_MEDIUM.renderer(fallback != null ? fallback : TextRenderer.get());
         if (text == null) return;
-        String hint = I18n.get("hud.drag.cancel_hint");
         text.beginSize(HINT_FONT_SIZE);
         try {
-            float textWidth = (float) text.getWidth(hint, false);
-            float boxWidth = textWidth + HINT_PADDING_X * 2;
+            ensureHintText(text);
+            float boxWidth = cachedHintWidth + HINT_PADDING_X * 2;
             float boxHeight = (float) text.getHeight(false) + HINT_PADDING_Y * 2;
-            float x = Math.clamp(landingX + (width - boxWidth) * 0.5f, 5, Math.max(5, screenW - boxWidth - 5));
-            float y = landingY + height + 12;
-            if (y + boxHeight > screenH - 2) y = landingY - boxHeight - 12;
+            float x = Math.clamp((screenW - boxWidth) * 0.5f, 5, Math.max(5, screenW - boxWidth - 5));
+            float y = screenH - boxHeight - 10;
+            if (landingY + height + 4 > y && landingY < y + boxHeight + 4) {
+                y = 10;
+            }
             y = Math.clamp(y, 2, Math.max(2, screenH - boxHeight - 2));
             renderer.submit(UiGlassComponent.liquidGlassRect(x, y, boxWidth, boxHeight, 6,
                     HudRenderUtil.glassBackgroundRgb(), alpha, LiquidGlassPreset.HUD_SURFACE_SMALL));
-            text.render(hint, x + HINT_PADDING_X, y + HINT_PADDING_Y, new RenderColor(white(alpha)), false);
+            setScratchWhite(alpha);
+            text.render(cachedHintLine, x + HINT_PADDING_X, y + HINT_PADDING_Y, SCRATCH_COLOR, false);
         } finally {
             text.end();
         }

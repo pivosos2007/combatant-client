@@ -13,9 +13,13 @@ import combatant.client.features.module.modules.player.offhand.OffhandItems.Item
 import combatant.client.features.module.modules.player.offhand.OffhandSettings.CombatConsume;
 import combatant.client.features.module.modules.player.offhand.OffhandSettings.ConsumeControl;
 import combatant.client.features.module.modules.player.offhand.OffhandSettings.ConsumeHand;
+import combatant.client.input.minecraft.MinecraftInputAdapter;
 import combatant.client.util.item.FoodUtil;
 import combatant.client.util.player.inventory.InventoryActionKind;
 import combatant.client.util.player.inventory.InventorySwap;
+import combatant.client.util.player.inventory.PacketWindow;
+import combatant.client.util.screen.ClientScreen;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.InteractionHand;
@@ -24,6 +28,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
 import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 
 /**
  * The eat/gapple lifecycle: offer a suggestion, bring the item to a hand, start the use, watch it finish, lock out
@@ -62,10 +67,23 @@ public final class OffhandConsumer {
     private boolean gappleConsumption;
     private boolean gappleWasEnchanted;
     private boolean useQueued;
+    private final OffhandPacketOrder packetOrder;
+    /** Synthesized Use key press that keeps vanilla handleKeybinds from releasing our automated use. */
+    private KeyMapping syntheticUseKey;
+    private int useStartedTick = -1;
+    private boolean pendingRelease;
 
     public OffhandConsumer(Object owner, OffhandSettings settings, BooleanSupplier enabled,
                            BooleanSupplier actionPressed, OffhandThreats threats, OffhandItems items,
                            OffhandSwapper swapper, MainhandSwitcher switcher) {
+        this(owner, settings, enabled, actionPressed, threats, items, swapper, switcher,
+                new OffhandPacketOrder());
+    }
+
+    public OffhandConsumer(Object owner, OffhandSettings settings, BooleanSupplier enabled,
+                           BooleanSupplier actionPressed, OffhandThreats threats, OffhandItems items,
+                           OffhandSwapper swapper, MainhandSwitcher switcher,
+                           OffhandPacketOrder packetOrder) {
         this.owner = owner;
         this.settings = settings;
         this.enabled = enabled;
@@ -74,11 +92,12 @@ public final class OffhandConsumer {
         this.items = items;
         this.swapper = swapper;
         this.switcher = switcher;
+        this.packetOrder = packetOrder != null ? packetOrder : new OffhandPacketOrder();
     }
 
     public HudActionRegistry.State hudState(LocalPlayer player, boolean moduleEnabled) {
         boolean ready = player != null && moduleEnabled && suggestedReady;
-        boolean inProgress = player != null && (forcingUse || offhandActive || useQueued || switcher.isRestoring()
+        boolean inProgress = player != null && (forcingUse || offhandActive || useQueued || pendingRelease || switcher.isRestoring()
                 || semiArmed && player.tickCount <= semiDeadlineTick);
         ItemStack display = inProgress && !consumingStack.isEmpty() ? consumingStack : suggestedStack;
         boolean linger = player != null && player.tickCount < displayUntilTick;
@@ -121,18 +140,94 @@ public final class OffhandConsumer {
      * hand is only requested here; the switcher performs it at the start of a later tick, never in this window.
      */
     public void yieldToDanger(LocalPlayer player) {
-        if (offhandActive) stop(player);
-        if (player.isUsingItem() && player.getUsedItemHand() == InteractionHand.OFF_HAND) {
-            player.releaseUsingItem();
+        if (player == null) return;
+        boolean totemInOffhand = items.isTotemInOffhand(player);
+        // Any offhand use, and a main-hand use while no totem is held, keeps the protective swap from going out.
+        if (player.isUsingItem() && blocksDangerTotem(true, player.getUsedItemHand(), totemInOffhand)) {
+            if (!ensureUseCancelled(player)) return;
         }
-        if (forcingUse && !items.isTotemInOffhand(player)) {
-            if (player.isUsingItem()) player.releaseUsingItem();
+        if (offhandActive && !player.isUsingItem()) {
             stop(player);
+        }
+        if (forcingUse && !totemInOffhand) {
+            if (player.isUsingItem() && !ensureUseCancelled(player)) return;
+            stop(player);
+        }
+        if (offhandActive) stop(player);
+    }
+
+    static boolean blocksDangerTotem(boolean usingItem, InteractionHand usedHand, boolean totemInOffhand) {
+        return usingItem && (usedHand == InteractionHand.OFF_HAND || !totemInOffhand);
+    }
+
+    /**
+     * Retries a deferred stop-use at the pre-move tick start. Runs before any other Offhand consumer work so a
+     * blocked window cannot leave the synthetic Use key or the server-side use active.
+     */
+    public void flushRelease(LocalPlayer player) {
+        if (player == null || !player.isUsingItem()) {
+            if (pendingRelease || syntheticUseKey != null) {
+                pendingRelease = false;
+                useStartedTick = -1;
+                releaseSyntheticUseKey();
+            }
+            return;
+        }
+        if (!pendingRelease) return;
+        if (tryCancelUse(player)) {
+            pendingRelease = false;
+        }
+    }
+
+    private boolean ensureUseCancelled(LocalPlayer player) {
+        if (player == null || !player.isUsingItem()) return true;
+        if (tryCancelUse(player)) {
+            pendingRelease = false;
+            return true;
+        }
+        pendingRelease = true;
+        return false;
+    }
+
+    /**
+     * Cancels the active use at a legal pre-move window. CANCEL_USE_ITEM stops the vanilla use server-side (and is
+     * treated as an input-tick release by Grim) without the RELEASE_USE_ITEM ordering conflicts against later
+     * actions of the same tick. Never called without a matching active use or in the use's own tick.
+     */
+    private boolean tryCancelUse(LocalPlayer player) {
+        if (player == null || !player.isUsingItem()) return false;
+        if (!packetOrder.canRelease(player.isUsingItem(), player.tickCount, useStartedTick,
+                PacketWindow.INSTANCE.isPostMovement())) return false;
+        player.cancelUsingItem();
+        releaseSyntheticUseKey();
+        pendingRelease = false;
+        useStartedTick = -1;
+        return !player.isUsingItem();
+    }
+
+    private void holdSyntheticUseKey() {
+        if (mc.options == null) return;
+        KeyMapping use = mc.options.keyUse;
+        if (use == null || use.isDown() || MinecraftInputAdapter.isPressed(use)) return;
+        use.setDown(true);
+        syntheticUseKey = use;
+    }
+
+    private void releaseSyntheticUseKey() {
+        KeyMapping key = syntheticUseKey;
+        syntheticUseKey = null;
+        if (key != null && !MinecraftInputAdapter.isPressed(key)) {
+            key.setDown(false);
         }
     }
 
     public boolean holdsOffhandTurn() {
         return offhandActive;
+    }
+
+    /** True while an automated use or its hand-swap preparation owns the hands. */
+    public boolean isBusy() {
+        return forcingUse || offhandActive || useQueued || pendingRelease || syntheticUseKey != null;
     }
 
     /** The offhand swap this meal waited for never happened. */
@@ -188,10 +283,12 @@ public final class OffhandConsumer {
 
     private boolean canOfferConsumption(LocalPlayer player, boolean danger) {
         if (player == null || mc.level == null || mc.gameMode == null || mc.isPaused()
+                || ClientScreen.current() != null
                 || player.isSpectator() || player.getAbilities().instabuild
                 || danger && settings.consumeHand().get() != ConsumeHand.MAIN_HAND
                 || player.tickCount < lockedUntilTick || player.isUsingItem()
-                || swapper.isPending() || switcher.isInventoryBusy()) return false;
+                || pendingRelease || swapper.isPending() || switcher.isInventoryBusy()
+                || PacketWindow.INSTANCE.isPostMovement()) return false;
         if (combatBlocksConsumption(player)) return false;
         return items.selectConsumable(player, appleGuardUntilTick) != null;
     }
@@ -213,6 +310,14 @@ public final class OffhandConsumer {
                 useObserved = true;
                 lastUseObservedTick = player.tickCount;
                 return;
+            }
+            if (forcingUse) stop(player);
+            return;
+        }
+        if (ClientScreen.current() != null) {
+            if (useQueued) {
+                InventorySwap.INSTANCE.cancelQueuedInventoryActions(owner, InventoryActionKind.USE_ITEM);
+                useQueued = false;
             }
             if (forcingUse) stop(player);
             return;
@@ -284,15 +389,18 @@ public final class OffhandConsumer {
                 false,
                 () -> {
                     LocalPlayer player = mc.player;
-                    return enabled.getAsBoolean() && player != null && !player.isUsingItem()
-                            && player.tickCount >= lockedUntilTick
-                            && settings.autoConsume().get()
-                            && settings.consumeControl().get() != ConsumeControl.DISABLED
-                            && (settings.consumeControl().get() == ConsumeControl.AUTO || semiArmed)
-                            && !swapper.isPending() && !switcher.isSwapInFlight()
-                            && ItemStack.isSameItemSameComponents(
-                                    hand == InteractionHand.OFF_HAND ? player.getOffhandItem() : player.getMainHandItem(),
-                                    display)
+                    if (!enabled.getAsBoolean() || player == null || !player.isAlive() || player.isDeadOrDying()
+                            || player.isUsingItem() || player.tickCount < lockedUntilTick
+                            || ClientScreen.current() != null
+                            || pendingRelease
+                            || PacketWindow.INSTANCE.isPostMovement()
+                            || !settings.autoConsume().get()
+                            || settings.consumeControl().get() == ConsumeControl.DISABLED
+                            || (settings.consumeControl().get() != ConsumeControl.AUTO && !semiArmed)
+                            || swapper.isPending() || switcher.isSwapInFlight()) return false;
+                    ItemStack held = hand == InteractionHand.OFF_HAND
+                            ? player.getOffhandItem() : player.getMainHandItem();
+                    return matchesUsableQueuedItem(held, display, stack -> items.isItemUsable(player, stack))
                             && (!threats.shouldHoldTotem(player) || hand == InteractionHand.MAIN_HAND);
                 },
                 () -> {
@@ -304,8 +412,19 @@ public final class OffhandConsumer {
         if (!accepted) useQueued = false;
     }
 
+    static boolean matchesUsableQueuedItem(ItemStack held, ItemStack display, Predicate<ItemStack> usable) {
+        if (held == null || display == null || display.isEmpty() || usable == null) return false;
+        return ItemStack.isSameItemSameComponents(held, display) && usable.test(held);
+    }
+
     private void startUse(LocalPlayer player, ItemStack display, InteractionHand hand) {
         if (requestTick >= 0 && player.tickCount - requestTick <= REQUEST_TIMEOUT_TICKS) return;
+        ItemStack held = player.getItemInHand(hand);
+        if (player.isUsingItem()
+                || !matchesUsableQueuedItem(held, display, stack -> items.isItemUsable(player, stack))) {
+            stop(player);
+            return;
+        }
         forcingUse = true;
         lastUseObservedTick = player.tickCount;
         InteractionResult result = InventorySwap.INSTANCE.useItem(hand);
@@ -313,27 +432,40 @@ public final class OffhandConsumer {
             requestTick = player.tickCount;
             consumingStack = display.copy();
             displayUntilTick = player.tickCount + 16;
-            player.swing(hand, player.getItemInHand(hand).getInteractAnimation(), false);
+            InventorySwap.INSTANCE.swingHand(hand);
             gappleConsumption = OffhandItems.isGapple(display);
             gappleWasEnchanted = display.is(Items.ENCHANTED_GOLDEN_APPLE);
             if (gappleConsumption) appleGuardUntilTick = Math.max(
                     appleGuardUntilTick, player.tickCount + (gappleWasEnchanted ? 160 : 80));
             Itemizer.showAutoEat(display);
+            if (player.isUsingItem() && player.getUsedItemHand() == hand) {
+                useStartedTick = player.tickCount;
+                useObserved = true;
+                holdSyntheticUseKey();
+            }
         } else {
             stop(player);
         }
     }
 
     /**
-     * Ends the automatic use: forgets the queued use and asks the switcher to put the hands back. Nothing is sent
-     * here; the restore happens at the start of a later tick, after any release of this tick's window.
+     * Ends the automatic use: cancels an owned active use at the next legal pre-move window, forgets the queued use
+     * and asks the switcher to put the hands back. The restore happens at the start of a later tick, after the
+     * cancellation window.
      */
     private void stop(LocalPlayer player) {
+        boolean wasForcingUse = forcingUse;
         forcingUse = false;
         offhandActive = false;
         if (useQueued) {
             InventorySwap.INSTANCE.cancelQueuedInventoryActions(owner, InventoryActionKind.USE_ITEM);
             useQueued = false;
+        }
+        if ((wasForcingUse || syntheticUseKey != null) && player != null && player.isUsingItem()) {
+            ensureUseCancelled(player);
+        } else if (player == null || !player.isUsingItem()) {
+            releaseSyntheticUseKey();
+            useStartedTick = -1;
         }
         switcher.requestRestore(lastUseObservedTick >= 0 ? lastUseObservedTick + 2 : 0);
         lastUseObservedTick = -1;
@@ -345,6 +477,9 @@ public final class OffhandConsumer {
         forcingUse = false;
         offhandActive = false;
         useQueued = false;
+        pendingRelease = false;
+        useStartedTick = -1;
+        releaseSyntheticUseKey();
         InventorySwap.INSTANCE.cancelQueuedInventoryActions(owner);
         switcher.shutdown(player);
         reset();
@@ -357,6 +492,9 @@ public final class OffhandConsumer {
         forcingUse = false;
         offhandActive = false;
         useQueued = false;
+        pendingRelease = false;
+        useStartedTick = -1;
+        releaseSyntheticUseKey();
         lastUseObservedTick = -1;
         requestTick = -1;
         consumingStack = ItemStack.EMPTY;
@@ -376,6 +514,9 @@ public final class OffhandConsumer {
         forcingUse = false;
         offhandActive = false;
         useQueued = false;
+        pendingRelease = false;
+        useStartedTick = -1;
+        releaseSyntheticUseKey();
         useObserved = false;
         gappleConsumption = false;
         gappleWasEnchanted = false;

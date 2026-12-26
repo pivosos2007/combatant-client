@@ -19,7 +19,6 @@ import net.minecraft.world.phys.Vec3;
 
 /** Evaluates a hypothetical obsidian support against the current client-world observation. */
 public final class AutoCrystalBaseEvaluator {
-    private static final double CRYSTAL_MAX_DISTANCE_SQ = 144.0;
     private static final float BASE_MIN_DAMAGE = 1.5f;
 
     private AutoCrystalBaseEvaluator() {
@@ -33,7 +32,7 @@ public final class AutoCrystalBaseEvaluator {
      * @return whether the position qualifies for further evaluation
      */
     public static boolean canEvaluateBaseAt(ClientLevel level, BlockPos pos) {
-        if (level == null || pos == null || !level.isInWorldBounds(pos) || !level.isInWorldBounds(pos.above())) {
+        if (!AutoCrystalInteractionUtil.usableCell(level, pos) || !AutoCrystalInteractionUtil.usableCell(level, pos.above())) {
             return false;
         }
 
@@ -67,11 +66,13 @@ public final class AutoCrystalBaseEvaluator {
         }
 
         Vec3 crystalVec = AutoCrystalInteractionUtil.crystalVec(pos);
-        if (context.resolvePredictedPosition(currentTarget, context.predictTicks()).distanceToSqr(crystalVec) > CRYSTAL_MAX_DISTANCE_SQ) {
+        if (!AutoCrystalDamageRules.inBlastRange(
+                context.resolvePredictedPosition(currentTarget, context.predictTicks()), crystalVec)) {
             return null;
         }
 
-        BlockHitResult interactResult = AutoCrystalInteractionUtil.getObsidianInteractResult(level, player, pos, context.placeRange());
+        BlockHitResult interactResult = AutoCrystalInteractionUtil.getObsidianInteractResult(
+                level, player, pos, context.placeRange(), context.wallRange(), context.strictInteractions());
         if (interactResult == null) {
             return null;
         }
@@ -102,6 +103,14 @@ public final class AutoCrystalBaseEvaluator {
 
         /** Effective block interaction reach in blocks. */
         float placeRange();
+
+        default float wallRange() {
+            return 0.0f;
+        }
+
+        default boolean strictInteractions() {
+            return true;
+        }
 
         float maxSelfDamage();
 

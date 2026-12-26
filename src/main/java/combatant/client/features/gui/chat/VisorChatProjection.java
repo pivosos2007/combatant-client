@@ -80,9 +80,12 @@ record VisorChatProjection(RenderWarp warp, UiRect logicalBounds, UiRect project
         RenderWarp warp = RenderWarpStack.current();
         double[] p = corners(warp, x, y, w, h);
         UiRect b = bounds(p);
-        boolean scissor = ScissorFunction.pushRaw(b.x() - 1f, b.y() - 1f, b.width() + 2f, b.height() + 2f);
+        boolean scissor = false;
         boolean shape;
         try (var ignored = RenderWarpStack.push(RenderWarp.IDENTITY)) {
+            // The bounds are already projected; projecting them again under the active warp
+            // would shift the scissor right and cut off the leading characters of clipped text.
+            scissor = ScissorFunction.pushRaw(b.x() - 1f, b.y() - 1f, b.width() + 2f, b.height() + 2f);
             UiShape geometry = warp.active() ? UiShape.polyline(p, 4, true) : UiShape.rect(x, y, w, h);
             shape = ClipFunction.pushAnalyticRequired(geometry);
             if (!shape) shape = ClipFunction.push(geometry);

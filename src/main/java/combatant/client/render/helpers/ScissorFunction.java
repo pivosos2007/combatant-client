@@ -6,8 +6,11 @@
  */
 
 package combatant.client.render.helpers;
+import combatant.client.render.engine.renderer.RenderWarpStack;
 import combatant.client.render.engine.renderer.ui.UiRenderDispatcher;
 import combatant.client.render.engine.renderer.ui.context.UiFlushReason;
+import combatant.client.render.engine.renderer.ui.draw.impl.UiProjectedRaster;
+import combatant.client.render.engine.ui.geometry.UiRect;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
 import combatant.client.mixininterface.IGpuDevice;
@@ -42,7 +45,7 @@ public enum ScissorFunction {
     ) {
         if (mc == null || mc.getWindow() == null) return false;
 
-        ScissorRect raw = framebufferRect(x, y, width, height, ViewportContext.getUiScale(),
+        ScissorRect raw = projectedFramebufferRect(x, y, width, height, ViewportContext.getUiScale(),
                 mc.getWindow().getWidth(), mc.getWindow().getHeight());
         if (raw.isEmpty()) return false;
         ScissorRect clipped = intersectParent(raw);
@@ -214,6 +217,15 @@ public enum ScissorFunction {
         long id = nextSnapshotId++;
         if (id == 0L) id = nextSnapshotId++;
         return id;
+    }
+
+    static ScissorRect projectedFramebufferRect(float x, float y, float width, float height,
+                                                float scale, int fbw, int fbh) {
+        if (RenderWarpStack.active() && width > 0 && height > 0) {
+            UiRect projected = UiProjectedRaster.projected(UiRect.of(x, y, width, height));
+            return framebufferRect(projected.x(), projected.y(), projected.width(), projected.height(), scale, fbw, fbh);
+        }
+        return framebufferRect(x, y, width, height, scale, fbw, fbh);
     }
 
     /**

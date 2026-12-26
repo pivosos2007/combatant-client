@@ -13,6 +13,7 @@ uniform sampler2D u_Texture;
 layout(std140) uniform RigPlayerLighting {
     vec4 u_LightCoord;
     vec4 u_EntityTint;
+    vec4 u_StyleParams;
 };
 layout(location = 0) in vec2 v_TexCoord;
 layout(location = 2) in vec4 v_Color;

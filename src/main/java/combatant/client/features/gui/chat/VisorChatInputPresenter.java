@@ -63,8 +63,22 @@ final class VisorChatInputPresenter {
     String passwordInputSnapshot = "";
     boolean searchHit = false;
     float searchRectX = 0f, searchRectY = 0f, searchRectW = 0f, searchRectH = 0f;
+    boolean searchClearHit = false;
+    float searchClearX = 0f, searchClearY = 0f, searchClearW = 0f, searchClearH = 0f;
     boolean searchHotkeyDown = false;
     float searchHover;
+
+    private static String tr(String key, String fallback, Object... args) {
+        String value = args.length == 0 ? I18n.get(key) : I18n.get(key, args);
+        return value == null || value.equals(key) ? (args.length == 0 ? fallback : String.format(fallback, args)) : value;
+    }
+
+    static String formatSearchChipLabel(boolean busy, boolean completed, int matches) {
+        if (busy) return tr("better_chat.search.searching", "Searching...");
+        if (!completed) return tr("better_chat.search.label", "Search");
+        if (matches <= 0) return tr("better_chat.search.no_matches", "No matches");
+        return tr("better_chat.search.matches", "%d matches", matches);
+    }
 
     void updateSearchHotkey(Minecraft mc, boolean chatOpen) {
         if (!chatOpen || mc == null || mc.getWindow() == null) {
@@ -141,7 +155,7 @@ final class VisorChatInputPresenter {
         boolean search = BetterChatSearch.isActive();
         String text = search ? BetterChatSearch.getText() : field.getValue();
         float reserve = (!search && text.length() >= MAX_MESSAGE_CHARS - 20 ? 34f : 0f)
-                + (search || BetterChatSearch.hasQuery() ? 74f : 0f);
+                + (search || BetterChatSearch.hasQuery() ? (BetterChatSearch.hasQuery() || BetterChatSearch.isBusy() ? 114f : 74f) : 0f);
         float width = Math.max(32f, boxW - 24f - SEARCH_ICON_WIDTH - 8f - reserve);
         return Math.max(36f, Math.max(1, wrap(text, fontSize, width, sensitiveRange(text, search), false).size()) * (fontSize + 2f) + 14f);
     }
@@ -159,6 +173,7 @@ final class VisorChatInputPresenter {
         int selEnd = searchMode ? cursor : selectionEnd(field, cursor);
 
         BetterChat cfg = BetterChat.get();
+        float blurOpacity = cfg != null ? cfg.blurOpacity() : 1f;
         ChatPasswordHeuristics.SensitiveRange sensitiveRange = sensitiveRange(fieldText, searchMode);
 
         float padX = 12f;
@@ -168,7 +183,8 @@ final class VisorChatInputPresenter {
         float searchBoxW = SEARCH_ICON_WIDTH;
         float searchBoxH = SEARCH_ICON_HEIGHT;
         float counterReserve = (!searchMode && text.length() >= MAX_MESSAGE_CHARS - 20) ? 34f : 0f;
-        float modeReserve = (searchMode || BetterChatSearch.hasQuery()) ? 74f : 0f;
+        float modeReserve = (searchMode || BetterChatSearch.hasQuery())
+                ? (BetterChatSearch.hasQuery() || BetterChatSearch.isBusy() ? 114f : 74f) : 0f;
         float rightReserve = counterReserve + modeReserve;
 
         if (!searchMode && text.length() > MAX_MESSAGE_CHARS) {
@@ -192,7 +208,7 @@ final class VisorChatInputPresenter {
         inputBoxH = h;
         hasInputBox = true;
 
-        paint.drawBlurredPanel(x, inputY, boxW, h, 1f, cfg.blurOpacity(), false);
+        paint.drawBlurredPanel(x, inputY, boxW, h, 1f, blurOpacity, false);
 
         float searchX = x + padX;
         float searchY = inputY + (h - searchBoxH) * 0.5f;
@@ -231,7 +247,7 @@ final class VisorChatInputPresenter {
                     line.selection(selA, selB, (left, right) -> {
                         float selX = textX + left;
                         float selW = right - left;
-                        paint.drawBlur(selX, sy, selW, lineHeight, cfg.blurOpacity());
+                        paint.drawBlur(selX, sy, selW, lineHeight, blurOpacity);
                         paint.drawRect(selX, sy, selW, lineHeight, withAlpha(theme().accent(), 0x72));
                     });
                 }
@@ -245,7 +261,10 @@ final class VisorChatInputPresenter {
             float textYOffset = (lineHeight - textH) * 0.5f;
             float lineY = inputY + padY + textYOffset;
             if (text.isEmpty()) {
-                paint.drawText(tr, searchMode ? "Search chat..." : "Message...", textX, lineY, fontSize, theme().textMuted(), true);
+                paint.drawText(tr, searchMode
+                                ? tr("better_chat.search.placeholder", "Search chat...")
+                                : tr("better_chat.input.placeholder", "Message..."),
+                        textX, lineY, fontSize, theme().textMuted(), true);
             } else {
                 for (InputLine line : lines) {
                     renderInputLine(paint, tr, line, textX, lineY, fontSize, lineHeight);
@@ -279,16 +298,41 @@ final class VisorChatInputPresenter {
         }
 
         if (BetterChatSearch.isActive() || BetterChatSearch.hasQuery()) {
-            String q = BetterChatSearch.isActive() ? "Search" : BetterChatSearch.getText();
+            boolean busy = BetterChatSearch.isBusy();
+            boolean hasQuery = BetterChatSearch.hasQuery();
+            String q = formatSearchChipLabel(busy, BetterChatSearch.hasCompletedQuery(), BetterChatSearch.matchCount());
+            TextRenderer chipRenderer = BetterChatTextSupport.interRegular();
             float chipFont = Math.max(10f, fontSize * 0.72f);
-            String chipText = fitText(BetterChatTextSupport.interRegular(), q, chipFont, Math.max(36f, boxW * 0.28f));
-            float chipW = BetterChatTextSupport.width(BetterChatTextSupport.interRegular(), chipText, chipFont) + 14f;
+            float clearSize = hasQuery ? 14f : 0f;
+            float clearGap = hasQuery ? 4f : 0f;
+            String chipText = fitText(chipRenderer, q, chipFont, Math.max(36f, boxW * 0.30f));
+            float textW = BetterChatTextSupport.width(chipRenderer, chipText, chipFont);
+            float textH = BetterChatTextSupport.height(chipRenderer, chipFont);
+            float chipW = textW + 14f + clearGap + clearSize;
             float chipH = Math.min(22f, h - 8f);
             float chipX = x + boxW - padX - chipW - counterReserve;
             float chipY = inputY + (h - chipH) * 0.5f;
-            paint.drawRect(chipX, chipY, chipW, chipH, withAlpha(theme().accentSoft(), BetterChatSearch.isActive() ? 0x66 : 0x40));
-            paint.drawText(BetterChatTextSupport.interRegular(), chipText, chipX + 7f, chipY + (chipH - BetterChatTextSupport.height(BetterChatTextSupport.interRegular(), chipFont)) * 0.5f, chipFont,
-                    BetterChatSearch.hasQuery() ? theme().textPrimary() : theme().textMuted(), false);
+            paint.drawRect(chipX, chipY, chipW, chipH,
+                    withAlpha(theme().accentSoft(), BetterChatSearch.isActive() ? 0x66 : 0x40));
+            paint.drawRect(chipX, chipY + chipH - 1f, chipW, 1f,
+                    withAlpha(theme().accent(), hasQuery && BetterChatSearch.matchCount() == 0 && !busy ? 0x99 : 0x66));
+            paint.drawText(chipRenderer, chipText, chipX + 7f, chipY + (chipH - textH) * 0.5f, chipFont,
+                    hasQuery ? theme().textPrimary() : theme().textMuted(), false);
+            if (hasQuery) {
+                float cx = chipX + 7f + textW + clearGap;
+                float cy = chipY + (chipH - clearSize) * 0.5f;
+                searchClearX = cx;
+                searchClearY = cy;
+                searchClearW = clearSize;
+                searchClearH = clearSize;
+                searchClearHit = true;
+                boolean clearHot = mouse.valid() && mouse.fx() >= cx && mouse.fx() <= cx + clearSize
+                        && mouse.fy() >= cy && mouse.fy() <= cy + clearSize;
+                if (clearHot) paint.drawRect(cx, cy, clearSize, clearSize, withAlpha(theme().accent(), 0x44));
+                float xW = BetterChatTextSupport.width(chipRenderer, "\u00d7", chipFont);
+                paint.drawText(chipRenderer, "\u00d7", cx + (clearSize - xW) * 0.5f, chipY + (chipH - textH) * 0.5f,
+                        chipFont, clearHot ? theme().textPrimary() : theme().textMuted(), false);
+            }
         }
 
         if (!searchMode && remaining <= 20) {
@@ -436,6 +480,7 @@ final class VisorChatInputPresenter {
     void resetFrame() {
         hasInputBox = false;
         searchHit = false;
+        searchClearHit = false;
     }
 
     void close() {
@@ -465,7 +510,16 @@ final class VisorChatInputPresenter {
                 && y >= searchRectY && y <= searchRectY + searchRectH;
     }
 
+    boolean searchClearContains(double x, double y) {
+        return searchClearHit && x >= searchClearX && x <= searchClearX + searchClearW
+                && y >= searchClearY && y <= searchClearY + searchClearH;
+    }
+
     boolean onSearchButton(double x, double y, boolean pressed) {
+        if (searchClearContains(x, y)) {
+            if (pressed) BetterChatSearch.clearText();
+            return true;
+        }
         if (searchContains(x, y)) {
             if (pressed) toggleSearchMode();
             return true;

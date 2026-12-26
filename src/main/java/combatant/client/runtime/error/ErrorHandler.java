@@ -24,6 +24,7 @@ public final class ErrorHandler {
     private static final ThreadLocal<Object> RECOVERING_OWNER = new ThreadLocal<>();
     private ErrorHandler() { }
 
+    public static boolean hasActiveFailures() { return REGISTRY.hasActiveFailures(); }
     public static Failure failure(Object key) { return key == null ? null : REGISTRY.snapshot(key); }
     public static Failure byId(long id) { return REGISTRY.byId(id); }
     public static List<Failure> history() { return REGISTRY.history(); }

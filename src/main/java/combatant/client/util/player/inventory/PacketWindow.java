@@ -10,9 +10,12 @@ package combatant.client.util.player.inventory;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.GameTickEvent;
 import combatant.client.events.impl.PacketEvent;
+import combatant.client.events.impl.WorldChangeEvent;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundLoginPacket;
+import net.minecraft.network.protocol.game.ClientboundRespawnPacket;
 import net.minecraft.network.protocol.game.ServerboundAttackPacket;
 import net.minecraft.network.protocol.game.ServerboundClientTickEndPacket;
 import net.minecraft.network.protocol.game.ServerboundInteractPacket;
@@ -85,7 +88,7 @@ public final class PacketWindow {
 
     /** Same-window ordering of a non-slot action. Held-slot changes are gated by {@link #slotChangeAllowed()}. */
     public boolean actionAllowed(InventoryActionKind kind) {
-        LocalPlayer player = mc.player;
+        LocalPlayer player = mc != null ? mc.player : null;
         if (player == null) return false;
         return actionAllowed(kind, player.isUsingItem());
     }
@@ -101,25 +104,75 @@ public final class PacketWindow {
         };
     }
 
+    /** Automatic offhand exchanges and consumables must not interrupt another hand action. */
+    boolean handActionAllowed(boolean usingItem, boolean mining) {
+        return !usingItem && !mining && !movementSent && !entityAction && !blockAction && !useItemAction;
+    }
+
+    /** A protective swap may follow a cancellation, but a fresh use waits for the next window. */
+    boolean canStartHandUse(boolean usingItem, boolean mining) {
+        return !released && handActionAllowed(usingItem, mining);
+    }
+
     /** Window click / close gate: the server must see a stationary, non-sneaking, non-sprinting, non-using player. */
     public boolean windowClickAllowed(boolean movementLocked) {
-        LocalPlayer player = mc.player;
+        LocalPlayer player = mc != null ? mc.player : null;
         if (player == null) return false;
-        if (player.isUsingItem()) return false;
         Input input = player.input != null ? player.input.keyPresses : null;
-        boolean keys = input != null && isMoving(input);
-        return !grimMovingForInventory(movementLocked, player.isSprinting(),
-                player.isSwimming() && player.onGround(), lastInputMoving, lastInputSneaking, keys, player.isUsingItem());
+        return windowClickAllowed(movementLocked, player.isSprinting(), player.isSwimming() && player.onGround(),
+                lastInputMoving, lastInputSneaking, input, player.isUsingItem());
+    }
+
+    static boolean windowClickAllowed(boolean movementLocked, boolean sprinting, boolean swimmingOnGround,
+                                      boolean lastInputMoving, boolean lastInputSneaking, Input input,
+                                      boolean usingItem) {
+        boolean keys = isMovingOrSneaking(input);
+        return !grimMovingForInventory(movementLocked, sprinting, swimmingOnGround,
+                lastInputMoving, lastInputSneaking, keys, usingItem);
+    }
+
+    static boolean windowClickAllowedForTest(boolean movementLocked, boolean sprinting, boolean swimmingOnGround,
+                                             boolean lastInputMoving, boolean lastInputSneaking, Input input,
+                                             boolean usingItem) {
+        return windowClickAllowed(movementLocked, sprinting, swimmingOnGround,
+                lastInputMoving, lastInputSneaking, input, usingItem);
+    }
+
+    /** Player-side half of the click gate: no item use, sprint, movement or sneak keys. */
+    public boolean localPlayerStationaryForClick() {
+        LocalPlayer player = mc != null ? mc.player : null;
+        if (player == null) return false;
+        Input input = player.input != null ? player.input.keyPresses : null;
+        return windowClickAllowed(false, player.isSprinting(), player.isSwimming() && player.onGround(),
+                false, false, input, player.isUsingItem());
+    }
+
+    /** True when the last input packet the server received had neither movement nor sneak. */
+    public boolean serverInputStationary() {
+        return !lastInputMoving && !lastInputSneaking;
     }
 
     /** Shared "stationary for click" check: what any module must test before it plans a window click. */
     public boolean stationaryForClick() {
-        return windowClickAllowed(false);
+        return serverInputStationary() && localPlayerStationaryForClick();
+    }
+
+    public void noteInputForTest(boolean moving, boolean sneaking) {
+        noteInput(moving, sneaking);
+    }
+
+    public void resetForTest() {
+        reset();
     }
 
     /** Grim knownInput.moving(): forward, back, left, right or jump. */
     static boolean isMoving(Input input) {
         return input.forward() || input.backward() || input.left() || input.right() || input.jump();
+    }
+
+    /** Current movement or sneak keys; either one forbids a window click. */
+    static boolean isMovingOrSneaking(Input input) {
+        return input != null && (isMoving(input) || input.shift());
     }
 
     /**
@@ -160,6 +213,35 @@ public final class PacketWindow {
     /** Blink/FakeLag replays outgoing movement without dispatching PacketEvent.Send. */
     public void noteReplayedMovement() {
         noteMovement();
+    }
+
+    /** Records an outgoing packet that was sent or replayed without passing through {@link #onPacketSend}. */
+    public void noteReplayedOutgoing(Packet<?> packet) {
+        if (packet instanceof ServerboundMovePlayerPacket) {
+            noteMovement();
+        } else if (packet instanceof ServerboundClientTickEndPacket) {
+            noteTickEnd();
+        } else if (packet instanceof ServerboundAttackPacket) {
+            noteAttack();
+        } else if (packet instanceof ServerboundInteractPacket) {
+            noteEntityInteract();
+        } else if (packet instanceof ServerboundUseItemPacket) {
+            noteUseItem();
+        } else if (packet instanceof ServerboundUseItemOnPacket) {
+            noteUseItemOn();
+        } else if (packet instanceof ServerboundPlayerActionPacket action) {
+            switch (action.getAction()) {
+                case START_DESTROY_BLOCK, ABORT_DESTROY_BLOCK, STOP_DESTROY_BLOCK -> noteDigging();
+                case RELEASE_USE_ITEM, CANCEL_USE_ITEM -> noteRelease();
+                default -> {
+                }
+            }
+        } else if (packet instanceof ServerboundPlayerCommandPacket command) {
+            // OPEN_INVENTORY, sprint, leave-bed, glide start and mount jump are all PacketOrderE conflicts.
+            if (command.getAction() != null) noteStateChange();
+        } else if (packet instanceof ServerboundPlayerInputPacket(Input input)) {
+            noteInput(isMoving(input), input.shift());
+        }
     }
 
     void noteTickEnd() {
@@ -229,42 +311,24 @@ public final class PacketWindow {
         noteTickStart();
     }
 
-    /** Runs after every filter that may cancel a packet, so only packets that really leave are recorded. */
-    @EventHandler(priority = -20000)
+    /** Runs after every filter that may cancel or queue a packet (including Velocity -20003 and BlinkManager -20004). */
+    @EventHandler(priority = -21000)
     private void onPacketSend(PacketEvent.Send event) {
         if (event.isCancelled()) return;
-        Object packet = event.getPacket();
-        if (packet instanceof ServerboundMovePlayerPacket) {
-            noteMovement();
-        } else if (packet instanceof ServerboundClientTickEndPacket) {
-            noteTickEnd();
-        } else if (packet instanceof ServerboundAttackPacket) {
-            noteAttack();
-        } else if (packet instanceof ServerboundInteractPacket) {
-            noteEntityInteract();
-        } else if (packet instanceof ServerboundUseItemPacket) {
-            noteUseItem();
-        } else if (packet instanceof ServerboundUseItemOnPacket) {
-            noteUseItemOn();
-        } else if (packet instanceof ServerboundPlayerActionPacket action) {
-            switch (action.getAction()) {
-                case START_DESTROY_BLOCK, ABORT_DESTROY_BLOCK, STOP_DESTROY_BLOCK -> noteDigging();
-                case RELEASE_USE_ITEM -> noteRelease();
-                default -> {
-                }
-            }
-        } else if (packet instanceof ServerboundPlayerCommandPacket command) {
-            // OPEN_INVENTORY, sprint, leave-bed, glide start and mount jump are all PacketOrderE conflicts.
-            if (command.getAction() != null) noteStateChange();
-        } else if (packet instanceof ServerboundPlayerInputPacket(Input input)) {
-            noteInput(isMoving(input), input.shift());
-        }
+        noteReplayedOutgoing(event.getPacket());
     }
 
     @EventHandler
     private void onPacketReceive(PacketEvent.Receive event) {
-        if (event.getPacket() instanceof ClientboundLoginPacket) {
-            mc.execute(this::reset);
+        Object packet = event.getPacket();
+        if (packet instanceof ClientboundLoginPacket || packet instanceof ClientboundRespawnPacket) {
+            if (mc != null && !mc.isSameThread()) mc.execute(this::reset);
+            else reset();
         }
+    }
+
+    @EventHandler(priority = Integer.MAX_VALUE)
+    private void onWorldChange(WorldChangeEvent event) {
+        reset();
     }
 }

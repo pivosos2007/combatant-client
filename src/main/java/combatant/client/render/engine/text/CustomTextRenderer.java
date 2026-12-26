@@ -32,6 +32,83 @@ public class CustomTextRenderer implements TextRenderer {
     public final FontFace fontFace;
     private final MeshBuilder mesh = new MeshBuilder(UiTextPipelines.UI_TEXT);
     private final MeshBuilder outlineMesh = new MeshBuilder(UiTextPipelines.UI_TEXT_OUTLINE_FAST);
+    private int effectDepth;
+    private final int[] effectGradientPair = new int[2];
+    private int solidEffectArgb;
+    private final Font.GlyphQuadGradient solidEffectGradient = (index, cp, x0, y0, x1, y1, colors) -> {
+        int argb = solidEffectArgb;
+        colors[0] = argb;
+        colors[1] = argb;
+        colors[2] = argb;
+        colors[3] = argb;
+    };
+    private Font.GlyphGradient activeEffectPairGradient;
+    private final Font.GlyphQuadGradient pairToQuadGradient = (index, cp, x0, y0, x1, y1, colors) -> {
+        activeEffectPairGradient.colors(index, cp, x0, effectGradientPair);
+        colors[0] = effectGradientPair[0];
+        colors[1] = effectGradientPair[0];
+        colors[2] = effectGradientPair[1];
+        colors[3] = effectGradientPair[1];
+    };
+    private final EffectConsumer effectConsumer = new EffectConsumer();
+
+    private Font.GlyphQuadGradient solidGradient(int argb) {
+        if (effectDepth != 0) {
+            return (index, cp, x0, y0, x1, y1, colors) -> java.util.Arrays.fill(colors, argb);
+        }
+        solidEffectArgb = argb;
+        return solidEffectGradient;
+    }
+
+    private final class EffectConsumer implements GlyphFont.GlyphConsumer {
+        private final int[] effectColors = new int[4];
+        private Font.GlyphQuadGradient activeEffectGradient;
+        private float activeEffectRadius;
+        private float activeEffectOpacity;
+        private float activeEffectMode;
+
+        @Override
+        public void accept(double x0, double y0, double x1, double y1, float u0, float v0, float u1, float v1) {
+            accept(0, 0, x0, y0, x1, y1, u0, v0, u1, v1);
+        }
+
+        @Override
+        public void accept(int index, int codePoint, double x0, double y0, double x1, double y1,
+                           float u0, float v0, float u1, float v1) {
+            if (x1 <= x0 || y1 <= y0) return;
+            GlyphFont source = font;
+            try {
+                activeEffectGradient.colors(index, codePoint, x0, y0, x1, y1, effectColors);
+            } finally {
+                // A gradient callback can draw ordinary text or switch to another atlas.
+                if (font != source || !outlineStarted) {
+                    flushActiveMesh();
+                    font = source;
+                    fontScale = source.height() / 27.0;
+                    scale = requestedScale / fontScale;
+                    outlineMesh.begin();
+                    outlineStarted = true;
+                }
+            }
+            float du = (float) ((u1 - u0) / (x1 - x0));
+            float dv = (float) ((v1 - v0) / (y1 - y0));
+            double padding = activeEffectRadius + 1.0 / Math.max(1.0, FontRasterSelection.activePixelDensity());
+            outlineMesh.ensureCapacity(4, 6);
+            int a = outlineVertex(x0 - padding, y0 - padding, u0 - du * padding, v0 - dv * padding,
+                    effectColors[0], u0, v0, u1, v1, du * activeEffectRadius, dv * activeEffectRadius,
+                    activeEffectOpacity, activeEffectMode);
+            int b = outlineVertex(x0 - padding, y1 + padding, u0 - du * padding, v1 + dv * padding,
+                    effectColors[1], u0, v0, u1, v1, du * activeEffectRadius, dv * activeEffectRadius,
+                    activeEffectOpacity, activeEffectMode);
+            int c = outlineVertex(x1 + padding, y1 + padding, u1 + du * padding, v1 + dv * padding,
+                    effectColors[2], u0, v0, u1, v1, du * activeEffectRadius, dv * activeEffectRadius,
+                    activeEffectOpacity, activeEffectMode);
+            int d = outlineVertex(x1 + padding, y0 - padding, u1 + du * padding, v0 - dv * padding,
+                    effectColors[3], u0, v0, u1, v1, du * activeEffectRadius, dv * activeEffectRadius,
+                    activeEffectOpacity, activeEffectMode);
+            outlineMesh.quad(a, b, c, d);
+        }
+    }
     private boolean outlineStarted;
     private GlyphFont[] fonts;
     private int failedRasterSlots;
@@ -425,6 +502,10 @@ public class CustomTextRenderer implements TextRenderer {
         return source.caretLayout(text, glyphScale);
     }
 
+    double shadowOffset() {
+        return (building ? requestedScale : 1.0) / 1.5;
+    }
+
     @Override
     public double getHeight(boolean shadow) {
         return (28 + (shadow ? 1 : 0)) * (building ? requestedScale : 1.0) / 1.5;
@@ -439,8 +520,7 @@ public class CustomTextRenderer implements TextRenderer {
     @Override
     public double render(String text, double x, double y, RenderColor color, boolean shadow) {
         if (shadow) {
-            return renderGlyphEffectQuadGradient(text, x, y,
-                    (index, cp, x0, y0, x1, y1, colors) -> java.util.Arrays.fill(colors, color.argb()),
+            return renderGlyphEffectQuadGradient(text, x, y, solidGradient(color.argb()),
                     -1.0f, -(SHADOW_COLOR.a / 255.0f));
         }
         boolean wasBuilding = building;
@@ -552,8 +632,7 @@ public class CustomTextRenderer implements TextRenderer {
         if (RenderWarpStack.active() || !supportsFastGlyphEffects()) {
             return TextRenderer.super.renderGlow(text, x, y, color, radius, strength);
         }
-        return renderGlyphEffectQuadGradient(text, x, y,
-                (index, cp, x0, y0, x1, y1, colors) -> java.util.Arrays.fill(colors, color.argb()),
+        return renderGlyphEffectQuadGradient(text, x, y, solidGradient(color.argb()),
                 radius, Math.min(1.0f, strength), true);
     }
 
@@ -565,8 +644,7 @@ public class CustomTextRenderer implements TextRenderer {
 
     @Override
     public double renderOutlined(String text, double x, double y, RenderColor color, float radius, float opacity) {
-        return renderOutlinedQuadGradient(text, x, y,
-                (index, cp, x0, y0, x1, y1, colors) -> java.util.Arrays.fill(colors, color.argb()), radius, opacity);
+        return renderOutlinedQuadGradient(text, x, y, solidGradient(color.argb()), radius, opacity);
     }
 
     @Override
@@ -588,66 +666,44 @@ public class CustomTextRenderer implements TextRenderer {
                                                   Font.GlyphQuadGradient gradient,
                                                   float radius, float signedOpacity, boolean glow) {
         if (text == null || text.isEmpty() || gradient == null) return x;
-        if (!supportsFastGlyphEffects()) {
-            // The effect pipeline accepts only logical or scaled UI coordinates.
-            boolean implicitBegin = !building;
-            if (implicitBegin) begin();
-            prepareTextSource(text, x, y, signedOpacity < 0.0f);
-            ensureMeshStarted();
-            if (signedOpacity < 0.0f) {
-                int originalAlpha = SHADOW_COLOR.a;
-                SHADOW_COLOR.a = (int) (originalAlpha * mesh.alpha);
-                double offset = fontScale * scale / 1.5;
-                font.render(mesh, text, x + offset, y + offset, SHADOW_COLOR, scale / 1.5);
-                SHADOW_COLOR.a = originalAlpha;
-            }
-            double width = font.renderQuadGradient(mesh, text, x, y, scale / 1.5, gradient);
-            if (implicitBegin) end();
-            return width;
-        }
         boolean implicitBegin = !building;
         if (implicitBegin) begin();
+        EffectConsumer consumer = effectDepth == 0 ? effectConsumer : new EffectConsumer();
+        effectDepth++;
         try {
+            if (!supportsFastGlyphEffects()) {
+                // The effect pipeline accepts only logical or scaled UI coordinates.
+                prepareTextSource(text, x, y, signedOpacity < 0.0f);
+                ensureMeshStarted();
+                if (signedOpacity < 0.0f) {
+                    int originalAlpha = SHADOW_COLOR.a;
+                    try {
+                        SHADOW_COLOR.a = (int) (originalAlpha * mesh.alpha);
+                        double offset = fontScale * scale / 1.5;
+                        font.render(mesh, text, x + offset, y + offset, SHADOW_COLOR, scale / 1.5);
+                    } finally {
+                        SHADOW_COLOR.a = originalAlpha;
+                    }
+                }
+                return font.renderQuadGradient(mesh, text, x, y, scale / 1.5, gradient);
+            }
             prepareTextSource(text, x, y, false);
             if (meshStarted) flushActiveMesh();
             if (!outlineStarted) {
                 outlineMesh.begin();
                 outlineStarted = true;
             }
-            float effectRadius = radius < 0.0f ? (float) (fontScale * scale / 1.5)
+            consumer.activeEffectRadius = radius < 0.0f ? (float) (fontScale * scale / 1.5)
                     : Float.isFinite(radius) ? Math.max(0.0f, radius) : 0.0f;
             // The existing effect vertex layout reserves z > 1 for glow-only coverage.
-            float effectOpacity = glow ? 1.0f + signedOpacity : Float.isFinite(signedOpacity)
+            consumer.activeEffectOpacity = glow ? 1.0f + signedOpacity : Float.isFinite(signedOpacity)
                     ? Math.copySign(Math.min(1.0f, Math.abs(signedOpacity)), signedOpacity) : 0.0f;
-            float mode = font instanceof GlyphMaskFont ? -1 : font.isMsdf() ? font.getPxRange() : 0;
-            int[] colors = new int[4];
-            return font.emitGlyphs(text, x, y, scale / 1.5, new GlyphFont.GlyphConsumer() {
-                @Override
-                public void accept(double x0, double y0, double x1, double y1, float u0, float v0, float u1, float v1) {
-                    accept(0, 0, x0, y0, x1, y1, u0, v0, u1, v1);
-                }
-
-                @Override
-                public void accept(int index, int codePoint, double x0, double y0, double x1, double y1,
-                                   float u0, float v0, float u1, float v1) {
-                    if (x1 <= x0 || y1 <= y0) return;
-                    gradient.colors(index, codePoint, x0, y0, x1, y1, colors);
-                    float du = (float) ((u1 - u0) / (x1 - x0));
-                    float dv = (float) ((v1 - v0) / (y1 - y0));
-                    double padding = effectRadius + 1.0 / Math.max(1.0, FontRasterSelection.activePixelDensity());
-                    outlineMesh.ensureCapacity(4, 6);
-                    int a = outlineVertex(x0 - padding, y0 - padding, u0 - du * padding, v0 - dv * padding,
-                            colors[0], u0, v0, u1, v1, du * effectRadius, dv * effectRadius, effectOpacity, mode);
-                    int b = outlineVertex(x0 - padding, y1 + padding, u0 - du * padding, v1 + dv * padding,
-                            colors[1], u0, v0, u1, v1, du * effectRadius, dv * effectRadius, effectOpacity, mode);
-                    int c = outlineVertex(x1 + padding, y1 + padding, u1 + du * padding, v1 + dv * padding,
-                            colors[2], u0, v0, u1, v1, du * effectRadius, dv * effectRadius, effectOpacity, mode);
-                    int d = outlineVertex(x1 + padding, y0 - padding, u1 + du * padding, v0 - dv * padding,
-                            colors[3], u0, v0, u1, v1, du * effectRadius, dv * effectRadius, effectOpacity, mode);
-                    outlineMesh.quad(a, b, c, d);
-                }
-            });
+            consumer.activeEffectMode = font instanceof GlyphMaskFont ? -1 : font.isMsdf() ? font.getPxRange() : 0;
+            consumer.activeEffectGradient = gradient;
+            return font.emitGlyphs(text, x, y, scale / 1.5, consumer);
         } finally {
+            consumer.activeEffectGradient = null;
+            effectDepth--;
             if (implicitBegin) end();
         }
     }
@@ -663,12 +719,22 @@ public class CustomTextRenderer implements TextRenderer {
 
     public double renderGradient(String text, double x, double y, Font.GlyphGradient gradient, boolean shadow) {
         if (shadow) {
-            int[] pair = new int[2];
-            return renderGlyphEffectQuadGradient(text, x, y, (index, cp, x0, y0, x1, y1, colors) -> {
-                gradient.colors(index, cp, x0, pair);
-                colors[0] = colors[1] = pair[0];
-                colors[2] = colors[3] = pair[1];
-            }, -1.0f, -(SHADOW_COLOR.a / 255.0f));
+            if (effectDepth != 0) {
+                int[] pair = new int[2];
+                return renderGlyphEffectQuadGradient(text, x, y, (index, cp, x0, y0, x1, y1, colors) -> {
+                    gradient.colors(index, cp, x0, pair);
+                    colors[0] = colors[1] = pair[0];
+                    colors[2] = colors[3] = pair[1];
+                }, -1.0f, -(SHADOW_COLOR.a / 255.0f));
+            }
+            Font.GlyphGradient previous = activeEffectPairGradient;
+            activeEffectPairGradient = gradient;
+            try {
+                return renderGlyphEffectQuadGradient(text, x, y, pairToQuadGradient,
+                        -1.0f, -(SHADOW_COLOR.a / 255.0f));
+            } finally {
+                activeEffectPairGradient = previous;
+            }
         }
         boolean wasBuilding = building;
         if (!wasBuilding) begin();
@@ -711,13 +777,7 @@ public class CustomTextRenderer implements TextRenderer {
             Font.GlyphGradient gradient = horizontalFadeGradient(
                     color, clipLeft, clipRight, fadeLeft, fadeRight, glyphScale);
             if (shadow) {
-                int[] pair = new int[2];
-                return renderGlyphEffectQuadGradient(text, x, y,
-                        (index, cp, x0, y0, x1, y1, colors) -> {
-                            gradient.colors(index, cp, x0, pair);
-                            colors[0] = colors[1] = pair[0];
-                            colors[2] = colors[3] = pair[1];
-                        }, -1.0f, -(SHADOW_COLOR.a / 255.0f));
+                return renderGradient(text, x, y, gradient, true);
             }
             ensureMeshStarted();
             return font.renderGradient(mesh, text, x, y, glyphScale, gradient);
@@ -784,6 +844,9 @@ public class CustomTextRenderer implements TextRenderer {
     }
 
     private double glyphAdvance(int codePoint) {
+        double advance = font.getAdvance(codePoint);
+        if (advance > 0.0 || !Character.isValidCodePoint(codePoint)) return advance;
+        // Dynamically packed SDFs have no nominal advance. Apply the fade's glyph scale only once.
         String glyph = new String(Character.toChars(codePoint));
         return font.getWidth(glyph, glyph.length());
     }

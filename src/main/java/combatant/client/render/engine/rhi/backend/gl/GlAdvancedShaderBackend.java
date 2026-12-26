@@ -33,8 +33,8 @@ import org.lwjgl.system.MemoryStack;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumSet;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.IntConsumer;
@@ -73,6 +73,9 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
     private int storageBindingPoints;
     private int fragmentSampledTextures = -1;
     private int combinedTextureUnits;
+    private int maxCombinedTextureUnits = -1;
+    private int maxImageUnits = -1;
+    private final DispatchScratch dispatchScratch = new DispatchScratch();
 
     @Override
     public boolean supportsFragmentSampledTextures(int highestBinding, int count) {
@@ -387,9 +390,10 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
 
         validateImageUnitBindings(command.storageImages(), command.storageVolumes());
         validateSampledBindings(command.sampledTextures(), command.sampledVolumes());
-        SampledTextureState sampledTextureState = captureSampledTextureState(command.sampledTextures());
-        SampledVolumeState sampledVolumeState = captureSampledVolumeState(command.sampledVolumes());
-        List<ImageUnitState> imageUnitState = captureImageUnitState(command.storageImages(), command.storageVolumes());
+        dispatchScratch.captureSampledTextures(command.sampledTextures());
+        dispatchScratch.captureSampledVolumes(command.sampledVolumes());
+        dispatchScratch.captureImageUnits(command.storageImages(), command.storageVolumes());
+        dispatchScratch.captureStorage(command.storageBindings());
         try {
             GL20C.glUseProgram(pipeline.program);
             int bound = bindStorage(command.storageBindings());
@@ -400,10 +404,10 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
             GL43C.glDispatchCompute(command.groupsX(), command.groupsY(), command.groupsZ());
             stats.computeDispatch(command.groupsX(), command.groupsY(), command.groupsZ(), bound);
         } finally {
-            unbindStorage(command.storageBindings());
-            restoreSampledVolumeState(sampledVolumeState);
-            restoreSampledTextureState(sampledTextureState);
-            restoreImageUnitState(imageUnitState);
+            dispatchScratch.restoreStorage();
+            dispatchScratch.restoreSampledVolumes();
+            dispatchScratch.restoreSampledTextures();
+            dispatchScratch.restoreImageUnits();
             GlNativeStateTracker.restoreBlaze3dProgram();
         }
     }
@@ -532,9 +536,9 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
 
         validateImageUnitBindings(command.storageImages(), List.of());
         validateSampledBindings(sampled, command.sampledVolumes());
-        SampledTextureState sampledTextureState = captureSampledTextureState(sampled);
-        SampledVolumeState sampledVolumeState = captureSampledVolumeState(command.sampledVolumes());
-        List<ImageUnitState> imageUnitState = captureImageUnitState(command.storageImages(), List.of());
+        dispatchScratch.captureSampledTextures(sampled);
+        dispatchScratch.captureSampledVolumes(command.sampledVolumes());
+        dispatchScratch.captureImageUnits(command.storageImages(), List.of());
 
         GlStateManager state = stateManager();
         int previousReadFbo = state.getFrameBuffer(GlConst.GL_READ_FRAMEBUFFER);
@@ -543,7 +547,10 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
                 ? GL11C.glGetInteger(GL11C.GL_CULL_FACE_MODE)
                 : 0;
         boolean scissorWasEnabled = GL11C.glIsEnabled(GL11C.GL_SCISSOR_TEST);
-        try (GlNativeDrawState drawState = GlNativeDrawState.capture(scissor, ordered);
+        dispatchScratch.captureStorage(storage);
+        dispatchScratch.capturePatchState(pipeline.controlPoints() > 0);
+        try (GlNativeDrawState drawState = GlNativeDrawState.capture(
+                scissor, ordered, pipeline.descriptor.colorFormats().size());
              GlUniformState uniformState = captureUniformState(command.uniformBindings())) {
             state._glBindFramebuffer(GL30C.GL_FRAMEBUFFER, fbo);
             GL11C.glViewport(0, 0, color0.getWidth(0), color0.getHeight(0));
@@ -622,10 +629,11 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
                 GL15C.glBindBuffer(GL15C.GL_ARRAY_BUFFER, previousArrayBuffer);
             }
         } finally {
-            unbindStorage(storage);
-            restoreSampledVolumeState(sampledVolumeState);
-            restoreSampledTextureState(sampledTextureState);
-            restoreImageUnitState(imageUnitState);
+            dispatchScratch.restorePatchState();
+            dispatchScratch.restoreStorage();
+            dispatchScratch.restoreSampledVolumes();
+            dispatchScratch.restoreSampledTextures();
+            dispatchScratch.restoreImageUnits();
             if (previousCullFace != 0) GL11C.glCullFace(previousCullFace);
             if (scissorWasEnabled) state._enableScissorTest();
             GlNativeStateTracker.restoreBlaze3dProgram();
@@ -728,30 +736,47 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
     private record GlNativeDrawState(MemoryStack stack, java.nio.IntBuffer scissorBox,
                                      boolean scissorEnabled, boolean ordered,
                                      boolean stencilEnabled, boolean alphaToCoverage,
-                                     int colorMask, int blendRgb, int blendAlpha,
+                                     int colorAttachmentCount, int[] colorMasks,
+                                     int[] blendRgbs, int[] blendAlphas,
                                      boolean indexedBlend) implements AutoCloseable {
-        static GlNativeDrawState capture(NativeDrawScissor scissor, boolean ordered) {
+        static GlNativeDrawState capture(NativeDrawScissor scissor, boolean ordered, int colorAttachmentCount) {
             MemoryStack stack = MemoryStack.stackPush();
             try {
                 boolean enabled = GL11C.glIsEnabled(GL11C.GL_SCISSOR_TEST);
                 java.nio.IntBuffer box = scissor != null ? stack.mallocInt(4) : null;
                 if (box != null) GL11C.glGetIntegerv(GL11C.GL_SCISSOR_BOX, box);
-                boolean indexed = ordered && GL.getCapabilities().OpenGL40;
-                int mask = 15, rgb = 0, alpha = 0;
+                boolean indexedBlend = ordered && GL.getCapabilities().OpenGL40;
+                boolean indexedColorMask = ordered && GL.getCapabilities().OpenGL30;
+                int count = Math.max(1, colorAttachmentCount);
+                int[] masks = ordered ? new int[count] : null;
+                int[] rgbs = ordered ? new int[count] : null;
+                int[] alphas = ordered ? new int[count] : null;
                 if (ordered) {
                     var color = stack.malloc(4);
-                    GL11C.glGetBooleanv(GL11C.GL_COLOR_WRITEMASK, color);
-                    mask = 0;
-                    for (int i = 0; i < 4; i++) if (color.get(i) != 0) mask |= 1 << i;
-                    rgb = indexed ? GL30C.glGetIntegeri(GL20C.GL_BLEND_EQUATION_RGB, 0)
-                            : GL11C.glGetInteger(GL20C.GL_BLEND_EQUATION_RGB);
-                    alpha = indexed ? GL30C.glGetIntegeri(GL20C.GL_BLEND_EQUATION_ALPHA, 0)
-                            : GL11C.glGetInteger(GL20C.GL_BLEND_EQUATION_ALPHA);
+                    for (int i = 0; i < count; i++) {
+                        if (indexedColorMask) {
+                            GL30C.glGetBooleani_v(GL11C.GL_COLOR_WRITEMASK, i, color);
+                        } else {
+                            GL11C.glGetBooleanv(GL11C.GL_COLOR_WRITEMASK, color);
+                        }
+                        int mask = 0;
+                        for (int c = 0; c < 4; c++) if (color.get(c) != 0) mask |= 1 << c;
+                        masks[i] = mask;
+                        if (indexedBlend || i == 0) {
+                            rgbs[i] = indexedBlend ? GL30C.glGetIntegeri(GL20C.GL_BLEND_EQUATION_RGB, i)
+                                    : GL11C.glGetInteger(GL20C.GL_BLEND_EQUATION_RGB);
+                            alphas[i] = indexedBlend ? GL30C.glGetIntegeri(GL20C.GL_BLEND_EQUATION_ALPHA, i)
+                                    : GL11C.glGetInteger(GL20C.GL_BLEND_EQUATION_ALPHA);
+                        } else {
+                            rgbs[i] = rgbs[0];
+                            alphas[i] = alphas[0];
+                        }
+                    }
                 }
                 return new GlNativeDrawState(stack, box, enabled, ordered,
                         ordered && GL11C.glIsEnabled(GL11C.GL_STENCIL_TEST),
                         ordered && GL11C.glIsEnabled(GL13C.GL_SAMPLE_ALPHA_TO_COVERAGE),
-                        mask, rgb, alpha, indexed);
+                        count, masks, rgbs, alphas, indexedBlend);
             } catch (RuntimeException | Error failure) {
                 stack.close();
                 throw failure;
@@ -770,14 +795,17 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
                 // Foreign renderers may have left stencil testing enabled. This draw owns no stencil attachment.
                 if (stencilEnabled) GL11C.glDisable(GL11C.GL_STENCIL_TEST);
                 GlNativeStateTracker.sampleAlphaToCoverage(false);
-                state._colorMask(0, 15);
-                blendEquation(GL14C.GL_FUNC_ADD, GL14C.GL_FUNC_ADD);
+                for (int i = 0; i < colorAttachmentCount; i++) {
+                    state._colorMask(i, 15);
+                }
+                if (indexedBlend) {
+                    for (int i = 0; i < colorAttachmentCount; i++) {
+                        GL40C.glBlendEquationSeparatei(i, GL14C.GL_FUNC_ADD, GL14C.GL_FUNC_ADD);
+                    }
+                } else {
+                    GL20C.glBlendEquationSeparate(GL14C.GL_FUNC_ADD, GL14C.GL_FUNC_ADD);
+                }
             }
-        }
-
-        private void blendEquation(int rgb, int alpha) {
-            if (indexedBlend) GL40C.glBlendEquationSeparatei(0, rgb, alpha);
-            else GL20C.glBlendEquationSeparate(rgb, alpha);
         }
 
         @Override public void close() {
@@ -788,8 +816,16 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
                 if (scissorEnabled) state._enableScissorTest();
                 else state._disableScissorTest();
                 if (ordered) {
-                    state._colorMask(0, colorMask);
-                    blendEquation(blendRgb, blendAlpha);
+                    for (int i = 0; i < colorAttachmentCount; i++) {
+                        state._colorMask(i, colorMasks[i]);
+                    }
+                    if (indexedBlend) {
+                        for (int i = 0; i < colorAttachmentCount; i++) {
+                            GL40C.glBlendEquationSeparatei(i, blendRgbs[i], blendAlphas[i]);
+                        }
+                    } else {
+                        GL20C.glBlendEquationSeparate(blendRgbs[0], blendAlphas[0]);
+                    }
                     if (stencilEnabled) GL11C.glEnable(GL11C.GL_STENCIL_TEST);
                     GlNativeStateTracker.sampleAlphaToCoverage(alphaToCoverage);
                 }
@@ -863,7 +899,8 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
 
     private static int bindStorage(List<StorageBinding> bindings) {
         int count = 0;
-        for (StorageBinding binding : bindings) {
+        for (int i = 0; i < bindings.size(); i++) {
+            StorageBinding binding = bindings.get(i);
             if (!(binding.buffer() instanceof GlStorageBuffer buffer) || buffer.closed) {
                 throw new IllegalArgumentException("Storage binding does not belong to the active OpenGL backend");
             }
@@ -873,12 +910,6 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
             count++;
         }
         return count;
-    }
-
-    private static void unbindStorage(List<StorageBinding> bindings) {
-        for (StorageBinding binding : bindings) {
-            GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, binding.binding(), 0);
-        }
     }
 
     private static void bindSampledTextures(List<SampledTextureBinding> bindings) {
@@ -921,47 +952,33 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
         }
     }
 
-    private static SampledVolumeState captureSampledVolumeState(List<SampledVolumeBinding> bindings) {
-        int previousActiveTexture = GL11C.glGetInteger(GL13C.GL_ACTIVE_TEXTURE);
-        List<SampledVolumeUnitState> units = new ArrayList<>(bindings.size());
-        try {
-            for (SampledVolumeBinding binding : bindings) {
-                GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + binding.binding());
-                int texture = GL11C.glGetInteger(GL12C.GL_TEXTURE_BINDING_3D);
-                int sampler = GL30C.glGetIntegeri(GL33C.GL_SAMPLER_BINDING, binding.binding());
-                units.add(new SampledVolumeUnitState(binding.binding(), texture, sampler));
-            }
-        } finally {
-            GL13C.glActiveTexture(previousActiveTexture);
+    private int maxCombinedTextureUnits() {
+        if (maxCombinedTextureUnits < 0) {
+            maxCombinedTextureUnits = GL11C.glGetInteger(GL20C.GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS);
         }
-        return new SampledVolumeState(previousActiveTexture, units);
+        return maxCombinedTextureUnits;
     }
 
-    private static void restoreSampledVolumeState(SampledVolumeState state) {
-        try {
-            for (SampledVolumeUnitState unit : state.units) {
-                GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + unit.unit);
-                GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, unit.texture);
-                GL33C.glBindSampler(unit.unit, unit.sampler);
-            }
-        } finally {
-            GL13C.glActiveTexture(state.activeTexture);
+    private int maxImageUnits() {
+        if (maxImageUnits < 0) {
+            maxImageUnits = GL11C.glGetInteger(GL42C.GL_MAX_IMAGE_UNITS);
         }
+        return maxImageUnits;
     }
 
-    private record SampledVolumeState(int activeTexture, List<SampledVolumeUnitState> units) {}
-    private record SampledVolumeUnitState(int unit, int texture, int sampler) {}
-
-    private static void validateSampledBindings(List<SampledTextureBinding> sampled,
-                                                List<SampledVolumeBinding> sampledVolumes) {
-        int maxUnits = GL11C.glGetInteger(GL20C.GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS);
-        for (SampledTextureBinding binding : sampled) {
+    private void validateSampledBindings(List<SampledTextureBinding> sampled,
+                                         List<SampledVolumeBinding> sampledVolumes) {
+        if (sampled.isEmpty() && sampledVolumes.isEmpty()) return;
+        int maxUnits = maxCombinedTextureUnits();
+        for (int i = 0, count = sampled.size(); i < count; i++) {
+            SampledTextureBinding binding = sampled.get(i);
             if (binding.binding() >= maxUnits) {
                 throw new IllegalArgumentException("Sampled texture binding " + binding.binding()
                         + " exceeds GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS=" + maxUnits);
             }
         }
-        for (SampledVolumeBinding binding : sampledVolumes) {
+        for (int i = 0, count = sampledVolumes.size(); i < count; i++) {
+            SampledVolumeBinding binding = sampledVolumes.get(i);
             if (binding.binding() >= maxUnits) {
                 throw new IllegalArgumentException("Sampled volume binding " + binding.binding()
                         + " exceeds GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS=" + maxUnits);
@@ -973,36 +990,6 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
         return value == null ? "null" : value.getClass().getName();
     }
 
-    private static SampledTextureState captureSampledTextureState(List<SampledTextureBinding> bindings) {
-        int previousActiveTexture = GL11C.glGetInteger(GL13C.GL_ACTIVE_TEXTURE);
-        List<SampledTextureUnitState> units = new ArrayList<>(bindings.size());
-        try {
-            for (SampledTextureBinding binding : bindings) {
-                GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + binding.binding());
-                int texture = GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D);
-                int sampler = GL30C.glGetIntegeri(GL33C.GL_SAMPLER_BINDING, binding.binding());
-                units.add(new SampledTextureUnitState(binding.binding(), texture, sampler));
-            }
-        } finally {
-            GL13C.glActiveTexture(previousActiveTexture);
-        }
-        return new SampledTextureState(previousActiveTexture, units);
-    }
-
-    private static void restoreSampledTextureState(SampledTextureState state) {
-        try {
-            for (SampledTextureUnitState unit : state.units) {
-                GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + unit.unit);
-                GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, unit.texture);
-                GL33C.glBindSampler(unit.unit, unit.sampler);
-            }
-        } finally {
-            GL13C.glActiveTexture(state.activeTexture);
-        }
-    }
-
-    private record SampledTextureState(int activeTexture, List<SampledTextureUnitState> units) {}
-    private record SampledTextureUnitState(int unit, int texture, int sampler) {}
 
     private static void bindStorageImages(List<StorageImageBinding> bindings) {
         for (StorageImageBinding binding : bindings) {
@@ -1029,55 +1016,263 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
         }
     }
 
-    private static void validateImageUnitBindings(List<StorageImageBinding> images,
-                                                  List<StorageVolumeBinding> volumes) {
+    private void validateImageUnitBindings(List<StorageImageBinding> images,
+                                           List<StorageVolumeBinding> volumes) {
         if (images.isEmpty() && volumes.isEmpty()) return;
-        int maxImageUnits = GL11C.glGetInteger(GL42C.GL_MAX_IMAGE_UNITS);
-        for (StorageImageBinding binding : images) {
-            if (binding.binding() >= maxImageUnits) {
+        int maxUnits = maxImageUnits();
+        for (int i = 0, count = images.size(); i < count; i++) {
+            StorageImageBinding binding = images.get(i);
+            if (binding.binding() >= maxUnits) {
                 throw new IllegalArgumentException("Storage image binding " + binding.binding()
-                        + " exceeds GL_MAX_IMAGE_UNITS=" + maxImageUnits);
+                        + " exceeds GL_MAX_IMAGE_UNITS=" + maxUnits);
             }
         }
-        for (StorageVolumeBinding binding : volumes) {
-            if (binding.binding() >= maxImageUnits) {
+        for (int i = 0, count = volumes.size(); i < count; i++) {
+            StorageVolumeBinding binding = volumes.get(i);
+            if (binding.binding() >= maxUnits) {
                 throw new IllegalArgumentException("Storage volume binding " + binding.binding()
-                        + " exceeds GL_MAX_IMAGE_UNITS=" + maxImageUnits);
+                        + " exceeds GL_MAX_IMAGE_UNITS=" + maxUnits);
             }
         }
     }
 
-    private static List<ImageUnitState> captureImageUnitState(List<StorageImageBinding> images,
-                                                               List<StorageVolumeBinding> volumes) {
-        Set<Integer> units = new LinkedHashSet<>();
-        for (StorageImageBinding binding : images) units.add(binding.binding());
-        for (StorageVolumeBinding binding : volumes) units.add(binding.binding());
-        List<ImageUnitState> states = new ArrayList<>(units.size());
-        for (int unit : units) {
-            states.add(new ImageUnitState(
-                    unit,
-                    GL30C.glGetIntegeri(GL42C.GL_IMAGE_BINDING_NAME, unit),
-                    GL30C.glGetIntegeri(GL42C.GL_IMAGE_BINDING_LEVEL, unit),
-                    GL30C.glGetIntegeri(GL42C.GL_IMAGE_BINDING_LAYERED, unit) != 0,
-                    GL30C.glGetIntegeri(GL42C.GL_IMAGE_BINDING_LAYER, unit),
-                    GL30C.glGetIntegeri(GL42C.GL_IMAGE_BINDING_ACCESS, unit),
-                    GL30C.glGetIntegeri(GL42C.GL_IMAGE_BINDING_FORMAT, unit)));
-        }
-        return states;
-    }
+    /**
+     * Reusable primitive state-capture scratch for OpenGL compute dispatches and native patch draws.
+     * Avoids allocating sets, lists, and per-unit record wrappers on every dispatch while preserving
+     * exact save/restore semantics for Blaze3D/Sodium interoperability.
+     */
+    static final class DispatchScratch {
+        private final int[] viewport = new int[4];
+        private int previousPatchVertices;
+        private int genericStorage;
+        private int storageCount;
+        private int[] storageUnit = new int[8];
+        private int[] storageBuffer = new int[8];
+        private long[] storageOffset = new long[8];
+        private long[] storageLength = new long[8];
 
-    private static void restoreImageUnitState(List<ImageUnitState> states) {
-        for (ImageUnitState state : states) {
-            if (state.texture == 0) {
-                GL42C.glBindImageTexture(state.unit, 0, 0, false, 0, GlConst.GL_READ_ONLY, GlConst.GL_RGBA8);
-            } else {
-                GL42C.glBindImageTexture(state.unit, state.texture, state.level, state.layered, state.layer,
-                        state.access, state.format);
+        private int sampledPrevActive;
+        private int sampledCount;
+        private int[] sampledUnit = new int[8];
+        private int[] sampledTexture = new int[8];
+        private int[] sampledSampler = new int[8];
+
+        private int volumePrevActive;
+        private int volumeCount;
+        private int[] volumeUnit = new int[4];
+        private int[] volumeTexture = new int[4];
+        private int[] volumeSampler = new int[4];
+
+        private int imageCount;
+        private int[] imageUnit = new int[8];
+        private int[] imageTexture = new int[8];
+        private int[] imageLevel = new int[8];
+        private boolean[] imageLayered = new boolean[8];
+        private int[] imageLayer = new int[8];
+        private int[] imageAccess = new int[8];
+        private int[] imageFormat = new int[8];
+
+        static int appendUniqueUnit(int[] units, int count, int unit) {
+            for (int i = 0; i < count; i++) {
+                if (units[i] == unit) return count;
+            }
+            units[count] = unit;
+            return count + 1;
+        }
+
+        void capturePatchState(boolean tessellated) {
+            GL11C.glGetIntegerv(GL11C.GL_VIEWPORT, viewport);
+            previousPatchVertices = tessellated ? GL11C.glGetInteger(GL40C.GL_PATCH_VERTICES) : 0;
+        }
+
+        void restorePatchState() {
+            if (previousPatchVertices > 0) GL40C.glPatchParameteri(GL40C.GL_PATCH_VERTICES, previousPatchVertices);
+            GL11C.glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+        }
+
+        void captureStorage(List<StorageBinding> bindings) {
+            storageCount = 0;
+            int size = bindings.size();
+            if (size == 0) return;
+            if (size > storageUnit.length) {
+                int capacity = Math.max(size, storageUnit.length * 2);
+                storageUnit = new int[capacity];
+                storageBuffer = new int[capacity];
+                storageOffset = new long[capacity];
+                storageLength = new long[capacity];
+            }
+            genericStorage = GL11C.glGetInteger(GL43C.GL_SHADER_STORAGE_BUFFER_BINDING);
+            for (int i = 0; i < size; i++) {
+                StorageBinding binding = bindings.get(i);
+                if (binding.size() > 0L) storageCount = appendUniqueUnit(storageUnit, storageCount, binding.binding());
+            }
+            for (int i = 0; i < storageCount; i++) {
+                int slot = storageUnit[i];
+                storageBuffer[i] = GL30C.glGetIntegeri(GL43C.GL_SHADER_STORAGE_BUFFER_BINDING, slot);
+                storageOffset[i] = GL32C.glGetInteger64i(GL43C.GL_SHADER_STORAGE_BUFFER_START, slot);
+                storageLength[i] = GL32C.glGetInteger64i(GL43C.GL_SHADER_STORAGE_BUFFER_SIZE, slot);
+            }
+        }
+
+        void restoreStorage() {
+            if (storageCount == 0) return;
+            try {
+                for (int i = 0; i < storageCount; i++) {
+                    int slot = storageUnit[i], id = storageBuffer[i];
+                    long length = storageLength[i];
+                    if (id == 0 || length == 0L) {
+                        GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, slot, id);
+                    } else {
+                        GL30C.glBindBufferRange(GL43C.GL_SHADER_STORAGE_BUFFER, slot, id, storageOffset[i], length);
+                    }
+                }
+            } finally {
+                storageCount = 0;
+                // Restoring an indexed binding also changes the generic target.
+                GL15C.glBindBuffer(GL43C.GL_SHADER_STORAGE_BUFFER, genericStorage);
+            }
+        }
+
+        private void ensureSampledCapacity(int needed) {
+            if (sampledUnit.length >= needed) return;
+            int cap = Math.max(needed, sampledUnit.length * 2);
+            sampledUnit = Arrays.copyOf(sampledUnit, cap);
+            sampledTexture = Arrays.copyOf(sampledTexture, cap);
+            sampledSampler = Arrays.copyOf(sampledSampler, cap);
+        }
+
+        private void ensureVolumeCapacity(int needed) {
+            if (volumeUnit.length >= needed) return;
+            int cap = Math.max(needed, volumeUnit.length * 2);
+            volumeUnit = Arrays.copyOf(volumeUnit, cap);
+            volumeTexture = Arrays.copyOf(volumeTexture, cap);
+            volumeSampler = Arrays.copyOf(volumeSampler, cap);
+        }
+
+        private void ensureImageCapacity(int needed) {
+            if (imageUnit.length >= needed) return;
+            int cap = Math.max(needed, imageUnit.length * 2);
+            imageUnit = Arrays.copyOf(imageUnit, cap);
+            imageTexture = Arrays.copyOf(imageTexture, cap);
+            imageLevel = Arrays.copyOf(imageLevel, cap);
+            imageLayered = Arrays.copyOf(imageLayered, cap);
+            imageLayer = Arrays.copyOf(imageLayer, cap);
+            imageAccess = Arrays.copyOf(imageAccess, cap);
+            imageFormat = Arrays.copyOf(imageFormat, cap);
+        }
+
+        void captureSampledTextures(List<SampledTextureBinding> bindings) {
+            int size = bindings.size();
+            sampledCount = 0;
+            if (size == 0) return;
+            ensureSampledCapacity(size);
+            sampledPrevActive = GL11C.glGetInteger(GL13C.GL_ACTIVE_TEXTURE);
+            try {
+                for (int i = 0; i < size; i++) {
+                    SampledTextureBinding binding = bindings.get(i);
+                    int unit = binding.binding();
+                    GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + unit);
+                    sampledUnit[i] = unit;
+                    sampledTexture[i] = GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D);
+                    sampledSampler[i] = GL30C.glGetIntegeri(GL33C.GL_SAMPLER_BINDING, unit);
+                    sampledCount = i + 1;
+                }
+            } finally {
+                GL13C.glActiveTexture(sampledPrevActive);
+            }
+        }
+
+        void restoreSampledTextures() {
+            int count = sampledCount;
+            if (count == 0) return;
+            sampledCount = 0;
+            try {
+                for (int i = 0; i < count; i++) {
+                    int unit = sampledUnit[i];
+                    GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + unit);
+                    GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, sampledTexture[i]);
+                    GL33C.glBindSampler(unit, sampledSampler[i]);
+                }
+            } finally {
+                GL13C.glActiveTexture(sampledPrevActive);
+            }
+        }
+
+        void captureSampledVolumes(List<SampledVolumeBinding> bindings) {
+            int size = bindings.size();
+            volumeCount = 0;
+            if (size == 0) return;
+            ensureVolumeCapacity(size);
+            volumePrevActive = GL11C.glGetInteger(GL13C.GL_ACTIVE_TEXTURE);
+            try {
+                for (int i = 0; i < size; i++) {
+                    int unit = bindings.get(i).binding();
+                    GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + unit);
+                    volumeUnit[i] = unit;
+                    volumeTexture[i] = GL11C.glGetInteger(GL12C.GL_TEXTURE_BINDING_3D);
+                    volumeSampler[i] = GL30C.glGetIntegeri(GL33C.GL_SAMPLER_BINDING, unit);
+                    volumeCount = i + 1;
+                }
+            } finally {
+                GL13C.glActiveTexture(volumePrevActive);
+            }
+        }
+
+        void restoreSampledVolumes() {
+            int count = volumeCount;
+            if (count == 0) return;
+            volumeCount = 0;
+            try {
+                for (int i = 0; i < count; i++) {
+                    int unit = volumeUnit[i];
+                    GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + unit);
+                    GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, volumeTexture[i]);
+                    GL33C.glBindSampler(unit, volumeSampler[i]);
+                }
+            } finally {
+                GL13C.glActiveTexture(volumePrevActive);
+            }
+        }
+
+        void captureImageUnits(List<StorageImageBinding> images, List<StorageVolumeBinding> volumes) {
+            int maxNeeded = images.size() + volumes.size();
+            imageCount = 0;
+            if (maxNeeded == 0) return;
+            ensureImageCapacity(maxNeeded);
+            int unique = 0;
+            for (int i = 0, size = images.size(); i < size; i++) {
+                unique = appendUniqueUnit(imageUnit, unique, images.get(i).binding());
+            }
+            for (int i = 0, size = volumes.size(); i < size; i++) {
+                unique = appendUniqueUnit(imageUnit, unique, volumes.get(i).binding());
+            }
+            for (int i = 0; i < unique; i++) {
+                int unit = imageUnit[i];
+                imageTexture[i] = GL30C.glGetIntegeri(GL42C.GL_IMAGE_BINDING_NAME, unit);
+                imageLevel[i] = GL30C.glGetIntegeri(GL42C.GL_IMAGE_BINDING_LEVEL, unit);
+                imageLayered[i] = GL30C.glGetIntegeri(GL42C.GL_IMAGE_BINDING_LAYERED, unit) != 0;
+                imageLayer[i] = GL30C.glGetIntegeri(GL42C.GL_IMAGE_BINDING_LAYER, unit);
+                imageAccess[i] = GL30C.glGetIntegeri(GL42C.GL_IMAGE_BINDING_ACCESS, unit);
+                imageFormat[i] = GL30C.glGetIntegeri(GL42C.GL_IMAGE_BINDING_FORMAT, unit);
+                imageCount = i + 1;
+            }
+        }
+
+        void restoreImageUnits() {
+            int count = imageCount;
+            if (count == 0) return;
+            imageCount = 0;
+            for (int i = 0; i < count; i++) {
+                int texture = imageTexture[i];
+                if (texture == 0) {
+                    GL42C.glBindImageTexture(imageUnit[i], 0, 0, false, 0, GlConst.GL_READ_ONLY, GlConst.GL_RGBA8);
+                } else {
+                    GL42C.glBindImageTexture(imageUnit[i], texture, imageLevel[i], imageLayered[i], imageLayer[i],
+                            imageAccess[i], imageFormat[i]);
+                }
             }
         }
     }
-
-    private record ImageUnitState(int unit, int texture, int level, boolean layered, int layer, int access, int format) {}
 
     private static int glImageAccess(StorageAccess access) {
         return switch (access) {
@@ -1245,24 +1440,27 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
             }
         }
 
+        int colorAttachmentCount = Math.max(1, descriptor.colorFormats().size());
         switch (descriptor.blendMode()) {
-            case OPAQUE -> state._disableBlend(0);
+            case OPAQUE -> {
+                for (int i = 0; i < colorAttachmentCount; i++) state._disableBlend(i);
+            }
             case ALPHA -> {
-                state._enableBlend(0);
+                for (int i = 0; i < colorAttachmentCount; i++) state._enableBlend(i);
                 state._blendFuncSeparate(GL11C.GL_SRC_ALPHA, GL11C.GL_ONE_MINUS_SRC_ALPHA,
                         GL11C.GL_ONE, GL11C.GL_ONE_MINUS_SRC_ALPHA);
             }
             case PREMULTIPLIED_ALPHA -> {
-                state._enableBlend(0);
+                for (int i = 0; i < colorAttachmentCount; i++) state._enableBlend(i);
                 state._blendFuncSeparate(GL11C.GL_ONE, GL11C.GL_ONE_MINUS_SRC_ALPHA,
                         GL11C.GL_ONE, GL11C.GL_ONE_MINUS_SRC_ALPHA);
             }
             case ADDITIVE -> {
-                state._enableBlend(0);
+                for (int i = 0; i < colorAttachmentCount; i++) state._enableBlend(i);
                 state._blendFuncSeparate(GL11C.GL_ONE, GL11C.GL_ONE, GL11C.GL_ONE, GL11C.GL_ONE);
             }
             case ALPHA_ADDITIVE -> {
-                state._enableBlend(0);
+                for (int i = 0; i < colorAttachmentCount; i++) state._enableBlend(i);
                 state._blendFuncSeparate(GL11C.GL_SRC_ALPHA, GL11C.GL_ONE,
                         GL11C.GL_SRC_ALPHA, GL11C.GL_ONE);
             }

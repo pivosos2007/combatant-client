@@ -57,6 +57,7 @@ import combatant.client.util.network.BacktrackController;
 import combatant.client.util.network.BlinkManager;
 import combatant.client.util.network.FakeLagController;
 import combatant.client.util.player.inventory.InventorySwap;
+import combatant.client.util.player.inventory.PacketWindow;
 import combatant.client.util.player.simulation.PlayerSimulationCache;
 import combatant.client.util.proxy.ProxyBackend;
 import combatant.client.util.pvp.PvpTargetTracker;
@@ -326,6 +327,7 @@ public class Combatant implements ClientModInitializer {
         Events.BUS.register(I18nPreflightContributors.INSTANCE);
         Events.BUS.register(RotationManager.INSTANCE);
         Events.BUS.register(AttackPressing.INSTANCE);
+        Events.BUS.register(PacketWindow.INSTANCE);
         Events.BUS.register(InventorySwap.INSTANCE);
         Events.BUS.register(SprintController.INSTANCE);
         Events.BUS.register(AntiBotTracker.INSTANCE);
@@ -344,6 +346,7 @@ public class Combatant implements ClientModInitializer {
         Events.BUS.register(BoatSimulationCache.INSTANCE);
         Events.BUS.register(PlayerSimulationCache.INSTANCE);
         Events.BUS.register(BlinkManager.INSTANCE);
+        BlinkManager.INSTANCE.registerPacketHandlers(Events.BUS);
         Events.BUS.register(FakeLagController.INSTANCE);
         Events.BUS.register(BacktrackController.INSTANCE);
         Events.BUS.register(TimerController.INSTANCE);

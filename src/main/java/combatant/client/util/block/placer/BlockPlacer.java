@@ -32,12 +32,16 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntSupplier;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
@@ -57,7 +61,7 @@ public final class BlockPlacer {
     static final int BACKOFF_TICKS = 20;
     /** Failures older than this are forgotten. */
     static final int FAILURE_MEMORY_TICKS = 200;
-    /** Cells planned per task in NORMAL mode: one click per tick, acknowledgements overlap. */
+    /** Cells planned per task in NORMAL mode: aim/nudge/click cadence, acknowledgements overlap. */
     static final int NORMAL_PIPELINE = 3;
 
     private final Minecraft mc = Minecraft.getInstance();
@@ -72,6 +76,9 @@ public final class BlockPlacer {
     private final BooleanSupplier ignoreOpenInventorySupplier;
     private final BooleanSupplier ignoreUsingItemSupplier;
 
+    /** Enabled placers, consulted so lower-priority modules leave a higher-priority module's cells alone. */
+    private static final Map<BlockPlacer, Boolean> ENABLED = new WeakHashMap<>();
+
     private final LinkedHashSet<BlockPos> queue = new LinkedHashSet<>();
     private final HashSet<BlockPos> inaccessible = new HashSet<>();
     private final PlacementBackoff<BlockPos> backoff =
@@ -82,6 +89,10 @@ public final class BlockPlacer {
     private int ticksToWait;
     private AutomationTask activeTask;
     private PlaceBlockAction activeAction;
+    private long activeGeneration;
+    private long generation;
+    private Predicate<BlockPos> allowed;
+    private BlockPos lastConfirmed;
 
     /**
      * @param owner                 module owning the tasks; they end when it is disabled
@@ -122,17 +133,32 @@ public final class BlockPlacer {
     }
 
     public void enable() {
+        enable(null);
+    }
+
+    /** A module can recheck its moving target both when planning and immediately before use. */
+    public void enable(Predicate<BlockPos> allowed) {
+        this.allowed = allowed;
         enabled = true;
+        synchronized (ENABLED) {
+            ENABLED.put(this, Boolean.TRUE);
+        }
     }
 
     public void disable() {
         enabled = false;
+        allowed = null;
+        lastConfirmed = null;
+        generation++;
         cancelActive("placer disabled");
         InventorySwap.INSTANCE.releaseHotbar(this);
         queue.clear();
         inaccessible.clear();
         backoff.clear();
         ticksToWait = 0;
+        synchronized (ENABLED) {
+            ENABLED.remove(this);
+        }
     }
 
     public void tick() {
@@ -140,7 +166,7 @@ public final class BlockPlacer {
         InventorySwap.INSTANCE.tick();
         tickCounter++;
 
-        LocalPlayer player = mc.player;
+        LocalPlayer player = mc != null ? mc.player : null;
         if (player == null || mc.level == null || mc.gameMode == null) {
             cancelActive("no world");
             InventorySwap.INSTANCE.releaseHotbar(this);
@@ -155,6 +181,15 @@ public final class BlockPlacer {
             return;
         }
 
+        if (activeTask != null && activeTask.isDone()) {
+            onTaskFinished(activeTask);
+        }
+        if (activeAction != null) {
+            activeAction.dropUnsent(this::claimedByHigherPriority);
+            if (activeAction.currentPos() == null && !hasPendingSentEntries()) {
+                cancelActive("claimed by higher priority");
+            }
+        }
         if (activeTask != null) return;
         if (ticksToWait > 0) {
             ticksToWait--;
@@ -166,8 +201,10 @@ public final class BlockPlacer {
         if (slot == null || slot.stack().isEmpty()) return;
 
         PlacementConstraints constraints = constraintsSupplier.get();
+        // Obstructions and distances are transient. Only the timed failure backoff spans plans.
+        inaccessible.clear();
         for (BlockPos pos : queue) {
-            if (backoff.isBackedOff(pos, tickCounter)) inaccessible.add(pos);
+            if (backoff.isBackedOff(pos, tickCounter) || claimedByHigherPriority(pos)) inaccessible.add(pos);
         }
 
         int placementsPerTick = Math.max(1, blocksPerTickSupplier.getAsInt());
@@ -179,7 +216,7 @@ public final class BlockPlacer {
             batch = cooldownMaxSupplier.getAsInt() > 0 || cooldownMinSupplier.getAsInt() > 0 ? 1 : NORMAL_PIPELINE;
         }
 
-        List<PlacementTarget> targets = PlacementPlanner.plan(player, queue, inaccessible, slot, constraints, batch);
+        List<PlacementTarget> targets = PlacementPlanner.plan(player, queue, inaccessible, slot, constraints, batch, allowed);
         if (targets.isEmpty()) return;
 
         PlaceBlockAction action = new PlaceBlockAction(this, targets, constraints, placementsPerTick);
@@ -189,32 +226,47 @@ public final class BlockPlacer {
                 .build();
         activeAction = action;
         activeTask = task;
+        activeGeneration = generation;
         AutomationRuntime.INSTANCE.submit(task);
     }
 
     /** Replaces the wanted cells. Cells already clicked and awaiting the server stay under the running task. */
     public void update(Iterable<BlockPos> positions) {
-        LinkedHashSet<BlockPos> next = new LinkedHashSet<>();
+        queue.clear();
         for (BlockPos pos : positions) {
-            if (pos != null) next.add(pos.immutable());
+            if (pos != null) queue.add(pos.immutable());
         }
-
-        queue.retainAll(next);
-        queue.addAll(next);
-
-        if (activeAction != null) activeAction.dropUnsent(pos -> !next.contains(pos));
+        if (activeAction != null) {
+            activeAction.dropUnsent(pos -> !queue.contains(pos) || allowed != null && !allowed.test(pos));
+            if (activeAction.currentPos() == null && !hasPendingSentEntries()) {
+                cancelActive("targets updated");
+            }
+        }
     }
 
     /** Forgets every wanted cell. A click already sent keeps its task until the server answered. */
     public void clear() {
+        lastConfirmed = null;
+        generation++;
         queue.clear();
         inaccessible.clear();
         backoff.clear();
-        if (activeAction != null) activeAction.dropUnsent(pos -> true);
+        if (activeAction != null) {
+            activeAction.dropUnsent(pos -> true);
+            if (!hasPendingSentEntries()) {
+                cancelActive("cleared");
+            }
+        } else {
+            InventorySwap.INSTANCE.releaseHotbar(this);
+        }
     }
 
     public boolean isDone() {
-        return queue.isEmpty();
+        return queue.isEmpty() && activeTask == null;
+    }
+
+    public BlockPos getLastConfirmedPos() {
+        return lastConfirmed;
     }
 
     public List<BlockPos> getQueuedPositions() {
@@ -225,25 +277,70 @@ public final class BlockPlacer {
         return activeAction == null ? null : activeAction.currentPos();
     }
 
+    private boolean hasPendingSentEntries() {
+        if (activeAction == null) return false;
+        for (PlaceBlockAction.Entry entry : activeAction.entries()) {
+            if (entry.isSent() && entry.outcome() == PlaceBlockAction.Outcome.PENDING) return true;
+        }
+        return false;
+    }
+
     private void cancelActive(String reason) {
         AutomationTask task = activeTask;
         activeTask = null;
         activeAction = null;
+        activeGeneration = 0L;
         if (task != null) task.cancel(reason);
+        InventorySwap.INSTANCE.releaseHotbar(this);
+    }
+
+    /** True when another enabled placer with a strictly higher priority currently wants {@code pos}. */
+    private boolean claimedByHigherPriority(BlockPos pos) {
+        if (pos == null) return false;
+        ArrayList<BlockPlacer> others;
+        synchronized (ENABLED) {
+            others = new ArrayList<>(ENABLED.keySet());
+        }
+        for (BlockPlacer other : others) {
+            if (other == this || !other.enabled || other.priority <= priority) continue;
+            if (other.claims(pos)) return true;
+        }
+        return false;
+    }
+
+    private boolean claims(BlockPos pos) {
+        if (queue.contains(pos)) return true;
+        PlaceBlockAction action = activeAction;
+        if (action == null) return false;
+        for (PlaceBlockAction.Entry entry : action.entries()) {
+            if (entry.pos().equals(pos) && entry.outcome() == PlaceBlockAction.Outcome.PENDING) return true;
+        }
+        return false;
     }
 
     private void onTaskFinished(AutomationTask task) {
         if (task != activeTask) return;
         PlaceBlockAction action = activeAction;
+        long actionGeneration = activeGeneration;
         activeTask = null;
         activeAction = null;
-        if (!enabled || action == null) return;
+        activeGeneration = 0L;
+        if (!enabled || action == null) {
+            InventorySwap.INSTANCE.releaseHotbar(this);
+            return;
+        }
+        if (actionGeneration != generation) {
+            // Cleared or retargeted while a click was in flight: do not revive stale cells or lastConfirmed.
+            InventorySwap.INSTANCE.releaseHotbar(this);
+            return;
+        }
 
         boolean confirmed = false;
         for (PlaceBlockAction.Entry entry : action.entries()) {
             switch (entry.outcome()) {
                 case CONFIRMED -> {
                     queue.remove(entry.pos());
+                    lastConfirmed = entry.pos();
                     backoff.recordSuccess(entry.pos());
                     confirmed = true;
                 }
@@ -252,6 +349,10 @@ public final class BlockPlacer {
                 }
             }
         }
-        if (confirmed) ticksToWait = randomBetween(cooldownMinSupplier.getAsInt(), cooldownMaxSupplier.getAsInt());
+        if (confirmed) {
+            ticksToWait = randomBetween(cooldownMinSupplier.getAsInt(), cooldownMaxSupplier.getAsInt());
+        } else if (task.result().isFailure()) {
+            InventorySwap.INSTANCE.releaseHotbar(this);
+        }
     }
 }

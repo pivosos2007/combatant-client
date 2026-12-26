@@ -24,6 +24,31 @@ import java.util.IdentityHashMap;
  * @param dynamicTransforms whether DynamicTransforms must be supplied when not explicitly bound
  */
 public record RhiDrawBindingPlan(boolean meshData, boolean uiBatch, boolean dynamicTransforms) {
+    /** Bit flag indicating {@code MeshData} must be supplied. */
+    public static final int MESH_DATA = 1;
+    /** Bit flag indicating {@code UIBatch} must be supplied. */
+    public static final int UI_BATCH = 1 << 1;
+    /** Bit flag indicating {@code DynamicTransforms} must be supplied. */
+    public static final int DYNAMIC_TRANSFORMS = 1 << 2;
+
+    /**
+     * Zero-allocation counterpart to {@link #resolve}, returning a bitmask of
+     * {@link #MESH_DATA}, {@link #UI_BATCH}, and {@link #DYNAMIC_TRANSFORMS}.
+     */
+    public static int resolveMask(@Nullable PipelineMetadata metadata,
+                                  @Nullable RenderPipeline pipeline,
+                                  boolean explicitUiBatch,
+                                  boolean explicitDynamicTransforms,
+                                  @Nullable IdentityHashMap<RenderPipeline, Boolean> transformCache) {
+        int mask = 0;
+        if (RhiDrawSupport.requiresUniform(metadata, "MeshData")) mask |= MESH_DATA;
+        if (RhiDrawSupport.requiresUniform(metadata, "UIBatch") && !explicitUiBatch) mask |= UI_BATCH;
+        if (RhiDrawSupport.pipelineUsesDynamicTransforms(transformCache, pipeline) && !explicitDynamicTransforms) {
+            mask |= DYNAMIC_TRANSFORMS;
+        }
+        return mask;
+    }
+
     /**
      * Computes runtime uniform requirements for one draw.
      *
@@ -39,10 +64,7 @@ public record RhiDrawBindingPlan(boolean meshData, boolean uiBatch, boolean dyna
                                              boolean explicitUiBatch,
                                              boolean explicitDynamicTransforms,
                                              @Nullable IdentityHashMap<RenderPipeline, Boolean> transformCache) {
-        boolean meshData = RhiDrawSupport.requiresUniform(metadata, "MeshData");
-        boolean uiBatch = RhiDrawSupport.requiresUniform(metadata, "UIBatch") && !explicitUiBatch;
-        boolean dynamicTransforms = RhiDrawSupport.pipelineUsesDynamicTransforms(transformCache, pipeline)
-                && !explicitDynamicTransforms;
-        return new RhiDrawBindingPlan(meshData, uiBatch, dynamicTransforms);
+        int mask = resolveMask(metadata, pipeline, explicitUiBatch, explicitDynamicTransforms, transformCache);
+        return new RhiDrawBindingPlan((mask & MESH_DATA) != 0, (mask & UI_BATCH) != 0, (mask & DYNAMIC_TRANSFORMS) != 0);
     }
 }

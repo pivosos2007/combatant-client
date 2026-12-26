@@ -6,7 +6,6 @@
  */
 package combatant.client.features.gui.mainmenu;
 
-import combatant.client.config.ConfigSingleton;
 import combatant.client.config.subsystem.VisualConfig;
 import combatant.client.features.gui.hud.HudRenderUtil;
 import combatant.client.features.theme.Theme;
@@ -18,7 +17,6 @@ import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
 import combatant.client.render.engine.ui.material.UiHoneycombMaterialSpec;
 import java.awt.Color;
 
-@ConfigSingleton
 final class MainMenuBackdrop {
     static final float MENU_SCALE = 1.22f;
     static final float SQRT_3 = 1.7320508f;
@@ -27,8 +25,15 @@ final class MainMenuBackdrop {
     static final float HONEYCOMB_RIM_WIDTH = 0.92f * MENU_SCALE;
     private static final MainMenuHexTrail HEX_TRAIL = new MainMenuHexTrail();
     private static final MainMenuSmoke SMOKE = new MainMenuSmoke();
-    private static final VisualConfig OPTIONS = VisualConfig.get();
     private static final AmbientClusterField AMBIENT = new AmbientClusterField();
+    private static final float[] HSB_SCRATCH = new float[3];
+    private static boolean hasCachedWarm;
+    private static int cachedWarmAccent;
+    private static int cachedWarmResult;
+    private static boolean hasCachedCold;
+    private static int cachedColdAccent;
+    private static int cachedColdResult;
+    private static long lastFrameNanos;
 
     private MainMenuBackdrop() {
     }
@@ -46,7 +51,7 @@ final class MainMenuBackdrop {
                        GridLayout grid, Cutout exclusion) {
         renderBase(width, height);
         renderCrystal(width, height, opacity, mouseX, mouseY, grid, exclusion);
-        renderSmoke(width, height, opacity, mouseX, mouseY, false);
+        renderSmoke(width, height, opacity, mouseX, mouseY, grid, false);
         renderHoneycomb(width, height, opacity, mouseX, mouseY, grid, exclusion);
     }
 
@@ -60,15 +65,21 @@ final class MainMenuBackdrop {
 
     static void renderSmoke(float width, float height, float opacity, float mouseX, float mouseY,
                             boolean fluidPointerDown) {
-        GridLayout grid = layout(width, height);
+        renderSmoke(width, height, opacity, mouseX, mouseY, layout(width, height), fluidPointerDown);
+    }
+
+    static void renderSmoke(float width, float height, float opacity, float mouseX, float mouseY,
+                            GridLayout grid, boolean fluidPointerDown) {
+        if (grid == null) grid = layout(width, height);
         long now = System.nanoTime();
+        lastFrameNanos = now;
         HEX_TRAIL.advance(width, height, mouseX, mouseY, grid, now,
-                !OPTIONS.menuCursorGlowEnabled(), fluidPointerDown);
-        if (OPTIONS.menuAmbientGlowEnabled()) {
+                !VisualConfig.get().menuCursorGlowEnabled(), fluidPointerDown);
+        if (VisualConfig.get().menuAmbientGlowEnabled()) {
             AMBIENT.advance(width, height, now, grid);
-            if (OPTIONS.menuFluidEnabled()) AMBIENT.emitFluid(now, HEX_TRAIL);
+            if (VisualConfig.get().menuFluidEnabled()) AMBIENT.emitFluid(now, HEX_TRAIL);
         }
-        if (OPTIONS.menuFluidEnabled() && SMOKE.canAttemptCompute()) SMOKE.render(width, height, opacity, HEX_TRAIL, grid);
+        if (VisualConfig.get().menuFluidEnabled() && SMOKE.canAttemptCompute()) SMOKE.render(width, height, opacity, HEX_TRAIL, grid);
     }
 
     static boolean computeSupported() { return SMOKE.computeSupported(); }
@@ -85,20 +96,20 @@ final class MainMenuBackdrop {
 
     static void renderCrystal(float width, float height, float opacity, float mouseX, float mouseY,
                               GridLayout grid, Cutout exclusion) {
-        if (grid == null || opacity <= 0.001f || !OPTIONS.menuCrystalBackgroundEnabled()) return;
+        if (grid == null || opacity <= 0.001f || !VisualConfig.get().menuCrystalBackgroundEnabled()) return;
         Themes.Theme theme = Theme.theme();
         int accent = theme != null ? theme.accent() : 0xFF85B4FF;
         int secondary = theme != null ? theme.accentSoft() : 0xFF6285A0;
-        if (OPTIONS.menuCustomColors()) {
-            accent = OPTIONS.menuGlowColorValue().getArgb();
-            secondary = OPTIONS.menuGridColorValue().getArgb();
+        if (VisualConfig.get().menuCustomColors()) {
+            accent = VisualConfig.get().menuGlowColorValue().getArgb();
+            secondary = VisualConfig.get().menuGridColorValue().getArgb();
         }
         int interiorColor = HudRenderUtil.mixColor(accent, secondary, 0.28f);
         UiHoneycombMaterialSpec material = new UiHoneycombMaterialSpec(
                 UiHoneycombMaterialSpec.HEX_PATH.cellRadiusPx(),
                 UiHoneycombMaterialSpec.HEX_PATH.lineWidthPx(),
                 0f, 0f, 0f, UiHoneycombMaterialSpec.HEX_PATH.motionSpeed(),
-                OPTIONS.menuCrystalIntensity(), OPTIONS.menuCrystalGloss());
+                VisualConfig.get().menuCrystalIntensity(), VisualConfig.get().menuCrystalGloss());
         Cutout cutout = exclusion != null ? exclusion : Cutout.NONE;
         if (cutout.enabled) {
             CombatantRenderSystem.ui().drawContext().submit(UiHoneycombComponent.honeycombAreaCutout(0, 0, width, height,
@@ -120,23 +131,23 @@ final class MainMenuBackdrop {
         Themes.Theme theme = Theme.theme();
         int accent = theme != null ? theme.accent() : 0xFF85B4FF;
         int base = theme != null ? (theme.accentSoft() | 0xFF000000) : 0xFF895A30;
-        if (OPTIONS.menuCustomColors()) {
-            accent = OPTIONS.menuGlowColorValue().getArgb();
-            base = OPTIONS.menuGridColorValue().getArgb();
+        if (VisualConfig.get().menuCustomColors()) {
+            accent = VisualConfig.get().menuGlowColorValue().getArgb();
+            base = VisualConfig.get().menuGridColorValue().getArgb();
         }
         Cutout cutout = exclusion != null ? exclusion : Cutout.NONE;
-        boolean sharedFluid = OPTIONS.menuFluidEnabled() && OPTIONS.menuCursorGlowEnabled() && SMOKE.computeSupported();
+        boolean sharedFluid = VisualConfig.get().menuFluidEnabled() && VisualConfig.get().menuCursorGlowEnabled() && SMOKE.computeSupported();
         float glowShare = sharedFluid ? 0.58f : 1f;
         UiHoneycombMaterialSpec material = new UiHoneycombMaterialSpec(
                 UiHoneycombMaterialSpec.HEX_PATH.cellRadiusPx(),
                 UiHoneycombMaterialSpec.HEX_PATH.lineWidthPx(),
-                0.17f * OPTIONS.menuGridIntensity(),
-                0.85f * OPTIONS.menuCursorIntensity() * glowShare,
-                0.62f * OPTIONS.menuHoneycombBloom() * glowShare,
+                0.17f * VisualConfig.get().menuGridIntensity(),
+                0.85f * VisualConfig.get().menuCursorIntensity() * glowShare,
+                0.62f * VisualConfig.get().menuHoneycombBloom() * glowShare,
                 UiHoneycombMaterialSpec.HEX_PATH.motionSpeed(),
-                OPTIONS.menuCrystalBackgroundEnabled() ? OPTIONS.menuCrystalIntensity() : 0f,
-                OPTIONS.menuCrystalGloss());
-        if (OPTIONS.menuGridEnabled()) {
+                VisualConfig.get().menuCrystalBackgroundEnabled() ? VisualConfig.get().menuCrystalIntensity() : 0f,
+                VisualConfig.get().menuCrystalGloss());
+        if (VisualConfig.get().menuGridEnabled()) {
             UiHoneycombMaterialSpec baseMaterial = new UiHoneycombMaterialSpec(
                     material.cellRadiusPx(), material.lineWidthPx(), material.lineOpacity(),
                     material.emission(), material.glow(), material.motionSpeed(),
@@ -154,30 +165,42 @@ final class MainMenuBackdrop {
                         base, baseMaterial));
             }
         }
-        if (OPTIONS.menuAmbientGlowEnabled()) {
-            AMBIENT.render(width, height, opacity * OPTIONS.menuAmbientIntensity() * (sharedFluid ? 0.56f : 1f),
-                    grid, cutout, accent, coldColor(accent), material);
+        int cold = coldColor(accent);
+        if (VisualConfig.get().menuAmbientGlowEnabled()) {
+            long frameNow = lastFrameNanos != 0L ? lastFrameNanos : System.nanoTime();
+            AMBIENT.render(width, height, opacity * VisualConfig.get().menuAmbientIntensity() * (sharedFluid ? 0.56f : 1f),
+                    grid, cutout, accent, cold, material, frameNow);
         }
-        if (OPTIONS.menuCursorGlowEnabled()) {
+        if (VisualConfig.get().menuCursorGlowEnabled()) {
             HEX_TRAIL.render(width, height, opacity, grid,
-                    cutout, accent, coldColor(accent), material);
+                    cutout, accent, cold, material);
         }
     }
 
     static int warmColor(int accent) {
-        float[] hsv = Color.RGBtoHSB((accent >>> 16) & 255, (accent >>> 8) & 255, accent & 255, null);
-        float hue = (hsv[0] + 0.865f) % 1.0f;
-        return Color.HSBtoRGB(hue,
-                Math.max(0.55f, hsv[1] * 0.90f),
-                Math.max(0.80f, hsv[2]));
+        if (hasCachedWarm && cachedWarmAccent == accent) return cachedWarmResult;
+        Color.RGBtoHSB((accent >>> 16) & 255, (accent >>> 8) & 255, accent & 255, HSB_SCRATCH);
+        float hue = (HSB_SCRATCH[0] + 0.865f) % 1.0f;
+        int result = Color.HSBtoRGB(hue,
+                Math.max(0.55f, HSB_SCRATCH[1] * 0.90f),
+                Math.max(0.80f, HSB_SCRATCH[2]));
+        hasCachedWarm = true;
+        cachedWarmAccent = accent;
+        cachedWarmResult = result;
+        return result;
     }
 
     static int coldColor(int accent) {
-        float[] hsv = Color.RGBtoHSB((accent >>> 16) & 255, (accent >>> 8) & 255, accent & 255, null);
-        float hue = (hsv[0] + 0.095f) % 1.0f;
-        return Color.HSBtoRGB(hue,
-                Math.max(0.42f, hsv[1] * 0.88f),
-                Math.max(0.73f, hsv[2]));
+        if (hasCachedCold && cachedColdAccent == accent) return cachedColdResult;
+        Color.RGBtoHSB((accent >>> 16) & 255, (accent >>> 8) & 255, accent & 255, HSB_SCRATCH);
+        float hue = (HSB_SCRATCH[0] + 0.095f) % 1.0f;
+        int result = Color.HSBtoRGB(hue,
+                Math.max(0.42f, HSB_SCRATCH[1] * 0.88f),
+                Math.max(0.73f, HSB_SCRATCH[2]));
+        hasCachedCold = true;
+        cachedColdAccent = accent;
+        cachedColdResult = result;
+        return result;
     }
 
     private static final class AmbientClusterField {
@@ -207,13 +230,14 @@ final class MainMenuBackdrop {
                 float phase = time * 0.55f + cluster.phaseOffset;
                 float waveAge = (phase / 6.2831853f - (float)Math.floor(phase / 6.2831853f)) * 3.6f;
                 trail.emitAmbient(cluster.x, cluster.y, phase,
-                        cluster.strength(time) * 1.45f * OPTIONS.menuAmbientIntensity(), waveAge);
+                        cluster.strength(time) * 1.45f * VisualConfig.get().menuAmbientIntensity(), waveAge);
             }
         }
 
         void render(float width, float height, float opacity, GridLayout grid, Cutout cutout,
-                    int hotColor, int coldColor, UiHoneycombMaterialSpec material) {
-            float time = (float) ((System.nanoTime() * 1.0e-9) % 8192.0);
+                    int hotColor, int coldColor, UiHoneycombMaterialSpec material, long now) {
+            if (opacity <= 0.001f) return;
+            float time = (float) ((now * 1.0e-9) % 8192.0);
             for (int i = 0; i < COUNT; i++) {
                 Cluster cluster = clusters[i];
                 float strength = cluster.strength(time) * opacity * 0.84f;

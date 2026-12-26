@@ -25,7 +25,6 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -112,13 +111,9 @@ public class MinecraftMixin implements MinecraftGameConfigHolder {
     }
 
     @Unique
-    private static BlockHitResult combatant$miss(Vec3 pos) {
-        return new BlockHitResult(
-                pos,
-                Direction.UP,
-                BlockPos.ZERO,
-                false
-        );
+    private static boolean combatant$freecamBlocksInput() {
+        Freecam fc = Modules.get(Freecam.class);
+        return fc != null && fc.isCameraActive() && !fc.allowInteract();
     }
 
     @Unique
@@ -141,6 +136,10 @@ public class MinecraftMixin implements MinecraftGameConfigHolder {
         int clicks = combatant$useClickCount;
         combatant$useClickCount = 0;
         if (!RuntimeGate.canRunClientLogic()) return;
+        if (combatant$freecamBlocksInput()) {
+            ci.cancel();
+            return;
+        }
         Minecraft mc = Minecraft.getInstance();
         if (mc == null) return;
         if (Events.BUS.hasListeners(BlockPlacementInputEvent.class)) {
@@ -237,6 +236,12 @@ public class MinecraftMixin implements MinecraftGameConfigHolder {
         LocalPlayer player = client.player;
         if (player == null) return;
 
+        if (combatant$freecamBlocksInput()) {
+            if (client.gameMode != null) client.gameMode.stopDestroyBlock();
+            ci.cancel();
+            return;
+        }
+
         if (breaking && client.options.keyAttack.isDown()) {
             LiquidInteract liquidInteract = Modules.get(LiquidInteract.class);
             if (liquidInteract != null) liquidInteract.restoreVanillaAttackTarget();
@@ -270,6 +275,10 @@ public class MinecraftMixin implements MinecraftGameConfigHolder {
     @Inject(method = "startAttack", at = @At("HEAD"), cancellable = true)
     private void onDoAttack(CallbackInfoReturnable<Boolean> cir) {
         if (!RuntimeGate.canRunClientLogic()) return;
+        if (combatant$freecamBlocksInput()) {
+            cir.setReturnValue(false);
+            return;
+        }
         LiquidInteract liquidInteract = Modules.get(LiquidInteract.class);
         if (liquidInteract != null) liquidInteract.restoreVanillaAttackTarget();
         if (!Events.BUS.hasListeners(ManualAttackEvent.class)) return;
@@ -303,65 +312,15 @@ public class MinecraftMixin implements MinecraftGameConfigHolder {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.player == null || mc.level == null) return;
 
-        var fc = Modules.get(Freecam.class);
-
-        // FREECAM
-        if (fc != null && fc.isEnabled()) {
-
-            Vec3 start = new Vec3(
-                    Mth.lerp(tickDelta, fc.camPosPrev.x, fc.camPos.x),
-                    Mth.lerp(tickDelta, fc.camPosPrev.y, fc.camPos.y),
-                    Mth.lerp(tickDelta, fc.camPosPrev.z, fc.camPos.z)
-            );
-
-            float yawRad = -fc.camYaw * ((float) Math.PI / 180F);
-            float pitchRad = -fc.camPitch * ((float) Math.PI / 180F);
-
-            Vec3 dir = new Vec3(
-                    Mth.sin(yawRad) * Mth.cos(pitchRad),
-                    Mth.sin(pitchRad),
-                    Mth.cos(yawRad) * Mth.cos(pitchRad)
-            );
-
-            // FREECAM + NO INTERACT
+        Freecam fc = Modules.get(Freecam.class);
+        if (fc != null && fc.isCameraActive()) {
+            // With interactions enabled, leave picking to the real player's vanilla ray.
             if (!fc.allowInteract()) {
-                mc.hitResult = combatant$miss(start);
+                Vec3 eye = mc.player.getEyePosition();
+                mc.hitResult = BlockHitResult.miss(eye, Direction.UP, BlockPos.containing(eye));
                 mc.crosshairPickEntity = null;
                 ci.cancel();
-                return;
             }
-
-            // FREECAM + INTERACT
-
-            // Reach (FREECAM)
-            Reach reachModule = Modules.get(Reach.class);
-            if (reachModule != null && reachModule.isEnabled()) {
-                EntityHitResult hit = reachModule.raycastEntities(
-                        mc.player, start, dir
-                );
-
-                if (hit != null && hit.getEntity() instanceof LivingEntity target && target.isAlive()) {
-                    mc.hitResult = hit;
-                    mc.crosshairPickEntity = target;
-                    ci.cancel();
-                    return;
-                }
-            }
-
-            // Blocks (FREECAM)
-            double reach = mc.player.blockInteractionRange();
-            Vec3 end = start.add(dir.scale(reach));
-
-            BlockHitResult bhr = mc.level.clip(new net.minecraft.world.level.ClipContext(
-                    start, end,
-                    net.minecraft.world.level.ClipContext.Block.OUTLINE,
-                    net.minecraft.world.level.ClipContext.Fluid.NONE,
-                    mc.player
-            ));
-
-            mc.hitResult = bhr;
-            mc.crosshairPickEntity = null;
-            ci.cancel();
             return;
         }
 
@@ -378,7 +337,9 @@ public class MinecraftMixin implements MinecraftGameConfigHolder {
 
     @Inject(method = "pick", at = @At("RETURN"))
     private void combatant$dispatchCrosshairTargetEvent(float tickDelta, CallbackInfo ci) {
-        if (!RuntimeGate.canRunClientLogic()) return;
+        if (!Events.BUS.hasListeners(CrosshairTargetUpdateEvent.class)) return;
+        Freecam fc = Modules.get(Freecam.class);
+        if (fc != null && fc.isCameraActive()) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.player == null || mc.level == null) return;
 
@@ -397,8 +358,8 @@ public class MinecraftMixin implements MinecraftGameConfigHolder {
     @Inject(method = "disconnect", at = @At("HEAD"))
     private void freecam$onDisconnect(CallbackInfo ci) {
         Freecam fc = Modules.get(Freecam.class);
-        if (fc != null && fc.isEnabled()) {
-            fc.toggle();
+        if (fc != null && fc.isLifecycleEnabled()) {
+            fc.setEnabled(false);
         }
         combatant.client.config.ConfigSerializer.flushPending();
         Events.BUS.post(new WorldChangeEvent(WorldChangeEvent.Reason.DISCONNECT, null));
@@ -407,8 +368,8 @@ public class MinecraftMixin implements MinecraftGameConfigHolder {
     @Inject(method = "setLevel", at = @At("HEAD"))
     private void freecam$onJoinWorld(ClientLevel world, CallbackInfo ci) {
         Freecam fc = Modules.get(Freecam.class);
-        if (fc != null && fc.isEnabled()) {
-            fc.toggle();
+        if (fc != null && fc.isLifecycleEnabled()) {
+            fc.setEnabled(false);
         }
         Events.BUS.post(new WorldChangeEvent(WorldChangeEvent.Reason.LEVEL_CHANGE, world));
     }

@@ -447,6 +447,9 @@ public final class Renderer3D {
         }
 
         private BatchBindings appendSampler(SamplerBinding binding) {
+            if (samplers.isEmpty()) {
+                return new BatchBindings(List.of(binding), uniforms);
+            }
             ArrayList<SamplerBinding> next = new ArrayList<>(samplers.size() + 1);
             next.addAll(samplers);
             next.add(binding);
@@ -454,6 +457,9 @@ public final class Renderer3D {
         }
 
         private BatchBindings appendUniform(UniformBinding binding) {
+            if (uniforms.isEmpty()) {
+                return new BatchBindings(samplers, List.of(binding));
+            }
             ArrayList<UniformBinding> next = new ArrayList<>(uniforms.size() + 1);
             next.addAll(uniforms);
             next.add(binding);

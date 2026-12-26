@@ -12,7 +12,8 @@ import combatant.client.features.gui.clickgui.settings.ModuleSettings;
 
 import combatant.client.features.gui.clickgui.ClickGuiRenderer;
 import combatant.client.features.gui.clickgui.sound.GuiModuleToggle;
-import combatant.client.features.gui.clickgui.layout.screen.settings.implement.module.ModuleComponent;
+import combatant.client.features.gui.clickgui.ClickGuiSearch;
+import net.minecraft.locale.Language;
 import combatant.client.features.gui.clickgui.settings.Setting;
 import combatant.client.features.gui.clickgui.settings.SettingErrorView;
 import combatant.client.runtime.error.ErrorHandler;
@@ -24,44 +25,90 @@ import combatant.client.features.gui.preview.VisualPreviewRegistry;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 
 // TODO: Keep module discovery, category mapping, filtering and ordering as data/model resolution for shared module collection components.
 enum ModulesMenuResolver {
     ;
 
-    static List<ModuleComponent.CardEntry> buildCards(ModulesMenuCategory category) {
-        return buildCards(category, null);
+    static boolean isModuleBound(Module module) {
+        if (module == null || module.toggleBind() == null) return false;
+        String serialized = module.toggleBind().serialized();
+        return serialized != null && !serialized.isBlank() && !"NONE".equalsIgnoreCase(serialized);
     }
 
-    static List<ModuleComponent.CardEntry> buildCards(ModulesMenuCategory category, ModuleSubcategoryDefinition subcategory) {
-        List<ModuleComponent.CardEntry> out = new ArrayList<>();
-        if (category == null) return out;
+    /** Cache membership, ordering and matched aliases. Enabled, bound and failure states are read live. */
+    static final class Rows {
+        private static final String NO_ALIAS = "";
 
-        for (Module module : ModuleManager.getModules()) {
-            if (module == null) continue;
-            if (!module.isListedInModulesTab()) continue;
-            if (!category.matches(module.getCategory())) continue;
-            ModuleSubcategoryDefinition resolvedSubcategory = ModuleSubcategoryRegistry.resolve(module);
-            if (subcategory != null
-                    && (resolvedSubcategory == null || !resolvedSubcategory.key().equals(subcategory.key()))) continue;
-            String bind = module.toggleBind() != null ? module.toggleBind().serialized() : "";
-            out.add(new ModuleComponent.CardEntry(
-                    module.name(),
-                    module.getDisplayName(),
-                    SettingErrorView.description(module),
-                    bind == null ? "" : bind,
-                    !ModuleSettings.get(module).isEmpty() || VisualPreviewRegistry.supports(module) || SettingErrorView.hasFailure(module),
-                    module.isEnabled(),
-                    !ErrorHandler.blocked(module),
-                    SettingErrorView.hasFailure(module),
-                    module.isShownInModuleList(),
-                    module.getAliases()
-            ));
+        private final ModulesMenuCategory category;
+        private final List<Module> results = new ArrayList<>();
+        private final List<Module> filteredResults = new ArrayList<>();
+        private final Map<Module, String> aliasCache = new IdentityHashMap<>();
+        private long registration;
+        private long assignments;
+        private Language language;
+        private long queryVersion = Long.MIN_VALUE;
+        private long aliasQueryVersion = Long.MIN_VALUE;
+        private ModuleSubcategoryDefinition filter;
+
+        Rows(ModulesMenuCategory category) {
+            this.category = category;
         }
 
-        out.sort(Comparator.comparing(ModuleComponent.CardEntry::title, String.CASE_INSENSITIVE_ORDER));
-        return out;
+        List<Module> resolve(ModuleSubcategoryDefinition filter) {
+            return resolve(ModuleManager.getModules(), ModuleManager.registrationRevision(), filter);
+        }
+
+        List<Module> resolve(List<Module> modules, long registration, ModuleSubcategoryDefinition filter) {
+            long assignments = ModuleSubcategoryRegistry.revision();
+            Language language = Language.getInstance();
+            long queryVersion = ClickGuiSearch.queryVersion();
+            if (this.registration != registration || this.assignments != assignments
+                    || this.language != language || this.filter != filter || this.queryVersion != queryVersion) {
+                results.clear();
+                for (Module module : modules) {
+                    if (!module.isListedInModulesTab() || !category.matches(module.getCategory())) continue;
+                    if (filter != null && !filter.equals(ModuleSubcategoryRegistry.resolve(module))) continue;
+                    if (ClickGuiSearch.matches(module.getDisplayName(), module.getAliases())) results.add(module);
+                }
+                results.sort(Comparator.comparing(Module::getDisplayName, String.CASE_INSENSITIVE_ORDER));
+                this.registration = registration;
+                this.assignments = assignments;
+                this.language = language;
+                this.filter = filter;
+                this.queryVersion = queryVersion;
+            }
+
+            if (ClickGuiSearch.filterMode() == ClickGuiSearch.FilterMode.ALL) {
+                return results;
+            }
+            filteredResults.clear();
+            for (Module module : results) {
+                if (ClickGuiSearch.matchesState(module.isEnabled(), isModuleBound(module))) {
+                    filteredResults.add(module);
+                }
+            }
+            return filteredResults;
+        }
+
+        /** Cached alias explanation for the current query version (zero alloc on repeat frames). */
+        String matchedAlias(Module module) {
+            if (module == null) return null;
+            if (!ClickGuiSearch.hasQuery()) return null;
+            long version = ClickGuiSearch.queryVersion();
+            if (aliasQueryVersion != version) {
+                aliasCache.clear();
+                aliasQueryVersion = version;
+            }
+            String cached = aliasCache.get(module);
+            if (cached != null) return cached == NO_ALIAS ? null : cached;
+            String resolved = ClickGuiSearch.matchingAlias(module.getAliases());
+            aliasCache.put(module, resolved == null || resolved.isBlank() ? NO_ALIAS : resolved);
+            return resolved == null || resolved.isBlank() ? null : resolved;
+        }
     }
 
     static void toggleEntry(String id) {

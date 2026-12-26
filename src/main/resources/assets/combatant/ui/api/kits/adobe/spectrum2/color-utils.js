@@ -37,7 +37,10 @@ export function colorHandle(key,x,y,fill,p,large=false){
 /** Config text can be an incomplete draft. White is the existing presentation fallback. */
 export function argbToHsv(value) {
   if (typeof value !== 'string') return color.toHsv('#FFFFFFFF');
-  const hex = value.startsWith('#') ? value : /^0x/i.test(value) ? '#' + value.slice(2) : '#' + value;
+  let hex;
+  if (value.startsWith('#')) hex = value;
+  else if (value.length > 1 && value.charCodeAt(0) === 48 && (value.charCodeAt(1) | 32) === 120) hex = '#' + value.slice(2);
+  else hex = '#' + value;
   try {
     return color.toHsv(hex);
   } catch (error) {

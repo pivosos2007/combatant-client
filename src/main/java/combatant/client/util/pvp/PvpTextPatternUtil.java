@@ -9,6 +9,9 @@ package combatant.client.util.pvp;
 
 import combatant.client.util.text.LegacyTextUtil;
 
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -17,6 +20,29 @@ import java.util.regex.PatternSyntaxException;
 enum PvpTextPatternUtil {
     ;
 
+    static final int MAX_CACHED_PATTERNS = 256;
+
+    private static final Map<String, CompiledPattern> PATTERN_CACHE = Collections.synchronizedMap(
+            new LinkedHashMap<String, CompiledPattern>(64, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, CompiledPattern> eldest) {
+                    return size() > MAX_CACHED_PATTERNS;
+                }
+            });
+
+    private static final Match EMPTY_MATCH = new Match(null, null, null);
+
+    private record CompiledPattern(Pattern pattern, int opponent, int seconds, int time, int hp, int health) {
+        private static final CompiledPattern INVALID = new CompiledPattern(null, 0, 0, 0, 0, 0);
+
+        Match extract(Matcher matcher) {
+            if (matcher.groupCount() == 0) return EMPTY_MATCH;
+            return new Match(firstGroup(matcher, opponent, 1),
+                    parseFloat(firstGroup(matcher, seconds, time)),
+                    parseInt(firstGroup(matcher, hp, health)));
+        }
+    }
+
     static String normalize(String raw) {
         if (raw == null) return "";
         String msg = LegacyTextUtil.stripLegacy(raw);
@@ -24,36 +50,55 @@ enum PvpTextPatternUtil {
     }
 
     static boolean matchesAny(String raw, Iterable<String> patterns) {
-        return match(raw, patterns) != null;
+        return matchesAnyNormalized(normalize(raw), patterns);
     }
 
     static Match match(String raw, Iterable<String> patterns) {
-        String msg = normalize(raw);
-        if (msg.isBlank() || patterns == null) return null;
+        return matchNormalized(normalize(raw), patterns);
+    }
+
+    static boolean matchesAnyNormalized(String normalized, Iterable<String> patterns) {
+        return matchNormalized(normalized, patterns, false) != null;
+    }
+
+    static Match matchNormalized(String normalized, Iterable<String> patterns) {
+        return matchNormalized(normalized, patterns, true);
+    }
+
+    private static Match matchNormalized(String normalized, Iterable<String> patterns, boolean extract) {
+        if (normalized == null || normalized.isBlank() || patterns == null) return null;
 
         for (String line : patterns) {
             String pattern = normalizePattern(line);
             if (pattern == null) continue;
-            Matcher matcher = compile(pattern);
-            if (matcher == null) continue;
-            matcher.reset(msg);
-            if (!matcher.find()) continue;
-
-            String opponent = firstNonBlank(group(matcher, "opponent"), group(matcher, 1));
-            Float seconds = parseFloat(firstNonBlank(group(matcher, "seconds"), group(matcher, "time")));
-            Integer health = parseInt(firstNonBlank(group(matcher, "hp"), group(matcher, "health")));
-            return new Match(opponent, seconds, health);
+            CompiledPattern compiled = PATTERN_CACHE.computeIfAbsent(pattern, PvpTextPatternUtil::compileUncached);
+            if (compiled == CompiledPattern.INVALID) continue;
+            Matcher matcher = compiled.pattern().matcher(normalized);
+            if (matcher.find()) return extract ? compiled.extract(matcher) : EMPTY_MATCH;
         }
 
         return null;
     }
 
-    private static Matcher compile(String pattern) {
+    private static CompiledPattern compileUncached(String pattern) {
         try {
-            return Pattern.compile(pattern, Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE).matcher("");
+            Pattern compiled = Pattern.compile(pattern, Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+            // Group zero is the entire match, so it can mark an absent named capture.
+            Map<String, Integer> groups = compiled.namedGroups();
+            return new CompiledPattern(compiled, groups.getOrDefault("opponent", 0),
+                    groups.getOrDefault("seconds", 0), groups.getOrDefault("time", 0),
+                    groups.getOrDefault("hp", 0), groups.getOrDefault("health", 0));
         } catch (PatternSyntaxException ignored) {
-            return null;
+            return CompiledPattern.INVALID;
         }
+    }
+
+    static int cachedPatternCount() {
+        return PATTERN_CACHE.size();
+    }
+
+    static void clearPatternCache() {
+        PATTERN_CACHE.clear();
     }
 
     private static String normalizePattern(String raw) {
@@ -63,49 +108,32 @@ enum PvpTextPatternUtil {
         return s;
     }
 
-    private static String group(Matcher matcher, String name) {
-        if (matcher == null || name == null) return null;
-        try {
-            String value = matcher.group(name);
-            return value == null ? null : value.trim();
-        } catch (IllegalArgumentException | IllegalStateException ignored) {
-            return null;
-        }
+    private static String firstGroup(Matcher matcher, int primary, int fallback) {
+        String value = group(matcher, primary);
+        return value != null || primary == fallback ? value : group(matcher, fallback);
     }
 
     private static String group(Matcher matcher, int index) {
-        if (matcher == null || index <= 0) return null;
-        try {
-            if (matcher.groupCount() < index) return null;
-            String value = matcher.group(index);
-            return value == null ? null : value.trim();
-        } catch (IllegalArgumentException | IllegalStateException ignored) {
-            return null;
-        }
-    }
-
-    private static String firstNonBlank(String... values) {
-        if (values == null) return null;
-        for (String value : values) {
-            if (value != null && !value.isBlank()) return value.trim();
-        }
-        return null;
+        if (index == 0) return null;
+        String value = matcher.group(index);
+        if (value == null) return null;
+        value = value.trim();
+        return value.isBlank() ? null : value;
     }
 
     private static Float parseFloat(String raw) {
-        if (raw == null || raw.isBlank()) return null;
-        String norm = raw.trim().replace(',', '.');
+        if (raw == null) return null;
         try {
-            return Float.parseFloat(norm);
+            return Float.parseFloat(raw.replace(',', '.'));
         } catch (NumberFormatException ignored) {
             return null;
         }
     }
 
     private static Integer parseInt(String raw) {
-        if (raw == null || raw.isBlank()) return null;
+        if (raw == null) return null;
         try {
-            return Integer.parseInt(raw.trim());
+            return Integer.parseInt(raw);
         } catch (NumberFormatException ignored) {
             return null;
         }

@@ -50,8 +50,6 @@ class StatisticsPanelLayout extends HudPanelLayout {
     const label = c(row?.label ?? "", "");
     const value = c(row?.value ?? "", "");
     const valueColor = c(row?.valueColor ?? color(this.pal, "text", "#FFFFFFFF"), color(this.pal, "text", "#FFFFFFFF"));
-    const progress = Math.max(0, Math.min(1, n(row?.animation ?? 1, 1)));
-    const slideX = (1 - progress) * 5;
     const rowLeft = 7;
     const contentRight = this.p.showPlayTime === true ? this.w() - 62 : this.w() - 6;
     const rowWidth = Math.max(0, contentRight - rowLeft);
@@ -67,17 +65,16 @@ class StatisticsPanelLayout extends HudPanelLayout {
       ui.shape({
         key: `stat:${key}:dot`,
         shape: "circle",
-        fill: alpha(color(this.pal, "counter", "#FFFFFFFF"), progress),
+        fill: color(this.pal, "counter", "#FFFFFFFF"),
         style: {
           width: 3,
           height: 3,
-          marginLeft: slideX,
           flexShrink: 0,
         },
       }),
       ui.text({
         key: `stat:${key}:label`,
-        color: alpha(color(this.pal, "muted", "#FFA5A5A5"), progress),
+        color: color(this.pal, "muted", "#FFA5A5A5"),
         style: {
           fontRole: "label",
           fontSize: this.fontSize(0.92),
@@ -89,12 +86,11 @@ class StatisticsPanelLayout extends HudPanelLayout {
       }, label),
       ui.text({
         key: `stat:${key}:value`,
-        color: alpha(valueColor, progress),
+        color: valueColor,
         style: {
           fontRole: "numeric",
           fontSize: this.fontSize(0.94),
           flexShrink: 0,
-          marginRight: slideX,
           textAlign: "right",
         },
       }, value)
@@ -107,9 +103,8 @@ class StatisticsPanelLayout extends HudPanelLayout {
     const rows = Array.isArray(this.p.rows) ? this.p.rows : [];
     let rowY = 23;
     for (let i = 0; i < rows.length; i++) {
-      const progress = Math.max(0, Math.min(1, n(rows[i]?.animation ?? 1, 1)));
       nodes.push(...this.statRow(rows[i], i, rowY));
-      rowY += 12 * progress;
+      rowY += 12;
     }
 
     if (this.p.showPlayTime !== true) return nodes;

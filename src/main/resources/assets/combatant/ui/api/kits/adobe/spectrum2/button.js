@@ -19,6 +19,8 @@ const SIZE_MAP = Object.freeze({
 const BUTTON_MOTIONS = Object.freeze({
   hover: kitMotions.hover, press: kitMotions.press, focus: kitMotions.focus,
 });
+const EMPTY_PROPS = Object.freeze({});
+const BUTTON_STATES = [Object.freeze({ disabled: false }), Object.freeze({ disabled: true })];
 
 function buttonView(props, semantic) {
   const key = ui.str(props.key, 's2:button');
@@ -79,14 +81,14 @@ export const SpectrumSemanticButton = control.defineButton('spectrum2:button', '
 });
 
 export class SpectrumButton extends AbstractActionComponent {
-  static render(props = {}) {
+  static render(props = EMPTY_PROPS) {
     const view = buttonView(props, false);
     return ui.button({
       key: view.key,
       style: { width: view.width, height: view.height, flexShrink: 0, cursor: view.cursor },
       interactive: true, disabled: view.disabled,
-      stateValues: { disabled: view.disabled },
-      stateMotions: { hover: kitMotions.hover, press: kitMotions.press, focus: kitMotions.focus },
+      stateValues: BUTTON_STATES[view.disabled ? 1 : 0],
+      stateMotions: BUTTON_MOTIONS,
       ...(!view.disabled && typeof props.onClick === 'string' && props.onClick.trim()
         ? { onClick: props.onClick } : {}),
       children: view.children,

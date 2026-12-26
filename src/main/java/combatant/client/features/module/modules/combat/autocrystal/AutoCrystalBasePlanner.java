@@ -7,6 +7,8 @@
 
 package combatant.client.features.module.modules.combat.autocrystal;
 
+import combatant.client.util.combat.ExplosionDamageCandidate;
+import combatant.client.util.combat.ExplosionDamageRules;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.BlockHitResult;
@@ -62,37 +64,21 @@ public final class AutoCrystalBasePlanner {
                         if (!context.canEvaluateBaseAt(pos)) continue;
 
                         BaseData data = context.getBaseData(pos, target);
-                        if (data == null) continue;
+                        if (data == null || !AutoCrystalDamageRules.validEstimate(data.damage(), data.selfDamage())) continue;
                         lastCandidates++;
                         if (!context.isSafe(data.selfDamage())) continue;
                         lastSafeCandidates++;
+                        if (!context.isWorthBaseDamage(data.damage())) continue;
+                        lastWorthCandidates++;
+                        if (!context.isEnoughBaseDamageDelta(data.damage(), minDamageDelta)) continue;
+                        lastDeltaCandidates++;
                         candidates.add(data);
                     }
                 }
             }
         }
 
-        return filter(context, minDamageDelta, candidates);
-    }
-
-    private BaseData filter(Context context, float minDamageDelta, List<BaseData> candidates) {
-        BaseData best = null;
-        float bestDamage = 0.0f;
-
-        for (BaseData data : candidates) {
-            if (!context.isWorthBaseDamage(data.damage())) continue;
-            lastWorthCandidates++;
-
-            if (!context.isEnoughBaseDamageDelta(data.damage(), minDamageDelta)) continue;
-            lastDeltaCandidates++;
-
-            if (isBetter(data, best, bestDamage)) {
-                best = data;
-                bestDamage = data.damage();
-            }
-        }
-
-        return best;
+        return AutoCrystalSelectionUtil.rank(candidates, data -> true, 0f, ExplosionDamageRules.health(target));
     }
 
     public int lastScanned() {
@@ -113,20 +99,6 @@ public final class AutoCrystalBasePlanner {
 
     public int lastDeltaCandidates() {
         return lastDeltaCandidates;
-    }
-
-    /**
-     * Prefers a lower self-damage candidate within one health point of the current target damage;
-     * otherwise a strictly higher target-damage candidate wins. The scan order breaks remaining ties.
-     */
-    private boolean isBetter(BaseData candidate, BaseData current, float currentDamage) {
-        if (candidate == null) return false;
-        if (current != null
-                && Math.abs(current.damage() - candidate.damage()) < 1.0f
-                && current.selfDamage() > candidate.selfDamage()) {
-            return true;
-        }
-        return candidate.damage() > currentDamage;
     }
 
     /** Evaluation and thresholds for a single scan; callers must preserve a coherent target and world. */
@@ -158,6 +130,6 @@ public final class AutoCrystalBasePlanner {
             BlockHitResult hitResult,
             float damage,
             float selfDamage
-    ) {
+    ) implements ExplosionDamageCandidate {
     }
 }

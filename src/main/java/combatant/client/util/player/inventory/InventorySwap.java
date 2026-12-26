@@ -21,6 +21,8 @@ import combatant.client.mixins.accessors.PlayerInventoryAccessor;
 import combatant.client.util.network.BlinkManager;
 import combatant.client.util.screen.ClientScreen;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.MultiPlayerGameMode;
 import net.minecraft.client.player.LocalPlayer;
@@ -47,8 +49,10 @@ import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
@@ -66,8 +70,23 @@ public final class InventorySwap {
     public static final InventorySwap INSTANCE = new InventorySwap();
 
     private static final int OFFHAND_SWAP_BUTTON = 40;
-    /** Ticks the inputs stay cleared before a blocked window click is retried. */
-    private static final int MOVEMENT_LOCK_TICKS = 2;
+
+    /** Safe bounds shared with the settings UI; all tick settings are clamped to these ranges. */
+    public static final int MIN_POLICY_TICKS = 1;
+    public static final int MAX_POLICY_TICKS = 10;
+    public static final int MIN_QUEUE_DELAY_TICKS = 0;
+    public static final int MAX_QUEUE_DELAY_TICKS = 10;
+    public static final int MIN_QUEUE_CAPACITY = 0;
+    public static final int MAX_QUEUE_CAPACITY = 16;
+    public static final int MIN_ACTION_TIMEOUT_TICKS = 10;
+    public static final int MAX_ACTION_TIMEOUT_TICKS = 60;
+    public static final int DEFAULT_LEGIT_WAIT_TICKS = 2;
+    public static final int DEFAULT_STRICT_INVENTORY_WAIT_TICKS = 2;
+    public static final int DEFAULT_STRICT_MOVEMENT_LOCK_TICKS = 2;
+    public static final int DEFAULT_QUEUE_MIN_TICKS = 1;
+    public static final int DEFAULT_QUEUE_MAX_TICKS = 3;
+    public static final int DEFAULT_QUEUE_CAPACITY = 8;
+    public static final int DEFAULT_ACTION_TIMEOUT_TICKS = 30;
 
     private Minecraft mc = Minecraft.getInstance();
     private final PacketWindow window = PacketWindow.INSTANCE;
@@ -79,12 +98,15 @@ public final class InventorySwap {
     private InventorySwapVisibility defaultVisibility = InventorySwapVisibility.SILENT;
     private boolean restoreByDefault = true;
     private boolean preferHotbar = true;
-    private int legitWaitTicks = 2;
-    private int strictInventoryWaitTicks = 1;
-    private int strictMovementLockTicks = 2;
+    private boolean multitask = false;
+    private int legitWaitTicks = DEFAULT_LEGIT_WAIT_TICKS;
+    private int strictInventoryWaitTicks = DEFAULT_STRICT_INVENTORY_WAIT_TICKS;
+    private int strictMovementLockTicks = DEFAULT_STRICT_MOVEMENT_LOCK_TICKS;
     private int lastPolicyActionTick = Integer.MIN_VALUE;
-    private int queuedMinTicks = 1;
-    private int queuedMaxTicks = 4;
+    private int queuedMinTicks = DEFAULT_QUEUE_MIN_TICKS;
+    private int queuedMaxTicks = DEFAULT_QUEUE_MAX_TICKS;
+    private int maxQueuedActions = DEFAULT_QUEUE_CAPACITY;
+    private int actionTimeoutTicks = DEFAULT_ACTION_TIMEOUT_TICKS;
     private UUID queuedPlayerUuid;
     private LocalPlayer queuedPlayer;
     private ClientLevel queuedLevel;
@@ -93,11 +115,27 @@ public final class InventorySwap {
     private int lastServerSelectedSlot = -1;
     /** Last outgoing selection for diagnostics. A server correction takes precedence. */
     private int lastOutgoingCarriedSlot = -1;
-    /** Slot a silent use left the server on until the next tick start restores it; wins over leases and client slot. */
+    /** Slot held for the duration of a one-shot use; reconcile restores the server slot once it clears. */
     private int silentSlot = -1;
     /** The server slot is off the desired slot because the restore was not allowed yet (sent at the next safe point). */
     private boolean restorePending;
     private int clientRestoreSlot = -1;
+    /** Raw client slot expected while a deferred restore waits; a different value means the player scrolled manually. */
+    private int restoreExpectedClientSlot = -1;
+    /** Slot requested by {@link #selectHotbar} while the packet window was closed; sent at the next legal tick start. */
+    private int pendingSelectSlot = -1;
+    /** Client slot observed when the deferred request was queued, to detect a manual scroll. */
+    private int pendingSelectClientSlot = -1;
+    /** True once the deferred slot reached the server; the client slot follows on confirmation or next tick start. */
+    private boolean pendingSelectSent;
+    private int pendingSelectSentSerial = Integer.MIN_VALUE;
+    /** Original slot of a deferred select committed this tick, so callers can still restore their previous slot. */
+    private int lastDeferredSelectTarget = -1;
+    private int lastDeferredSelectOrigin = -1;
+    private int lastDeferredSelectSerial = Integer.MIN_VALUE;
+    private int clientTickSerial;
+    /** Test-only slot transport; null in production so the live player and connection are used. */
+    private SlotIo slotIo;
     private int oneShotDepth;
     private int internalSwapDepth;
     private int clientViewDepth;
@@ -110,7 +148,10 @@ public final class InventorySwap {
     private long manualInputRevision;
     private int trackedContainerId;
     private int lastContainerStateId;
+    private int playerInventoryStateId;
     private boolean syntheticInventoryOpen;
+    private boolean screenOpenOverrideForTest;
+    private boolean screenOpenForTest;
 
     private InventorySwap() {
     }
@@ -119,12 +160,84 @@ public final class InventorySwap {
         this.mc = testMc != null ? testMc : Minecraft.getInstance();
     }
 
+    interface SlotIo {
+        boolean available();
+
+        int clientSlot();
+
+        void setClientSlot(int slot);
+
+        void sendCarriedItem(int slot);
+
+        void syncGameModeSlot(int slot);
+    }
+
+    void installSlotIoForTest(SlotIo io) {
+        this.slotIo = io;
+    }
+
+    int pendingSelectSlotForTest() {
+        return pendingSelectSlot;
+    }
+
+    boolean pendingSelectSentForTest() {
+        return pendingSelectSent;
+    }
+
+    boolean itemUseAvailableForTest() {
+        return itemUseAvailable(null);
+    }
+
+    void beginClientTickForTest() {
+        clientTickSerial++;
+        tick();
+    }
+
+    boolean runHotbarUseForTest(int slot, Runnable action, boolean silent, boolean restore) {
+        Object previousOwner = inventoryActionOwner;
+        inventoryActionOwner = null;
+        beginInternalSwap();
+        try {
+            return runHotbarUse(slot, action, silent, restore);
+        } finally {
+            endInternalSwap();
+            inventoryActionOwner = previousOwner;
+        }
+    }
+
     int trackedContainerId() {
         return trackedContainerId;
     }
 
     int lastContainerStateId() {
         return lastContainerStateId;
+    }
+
+    int playerInventoryStateId() {
+        return playerInventoryStateId;
+    }
+
+    void setScreenOpenForTest(boolean open) {
+        this.screenOpenOverrideForTest = true;
+        this.screenOpenForTest = open;
+    }
+
+    void clearScreenOpenOverrideForTest() {
+        this.screenOpenOverrideForTest = false;
+        this.screenOpenForTest = false;
+    }
+
+    void setLeaseOrSilentForTest(int slot, boolean restore) {
+        this.silentSlot = slot;
+        this.restorePending = restore;
+    }
+
+    boolean shouldUseEffectiveSelectedSlotForTest() {
+        return shouldUseEffectiveSelectedSlot();
+    }
+
+    boolean isServerSyncedMenuForTest(AbstractContainerMenu handler, LocalPlayer player) {
+        return isServerSyncedMenu(handler, player);
     }
 
     boolean isSyntheticInventoryOpen() {
@@ -145,6 +258,7 @@ public final class InventorySwap {
 
     void resetForTest() {
         resetSessionState();
+        clientTickSerial = 0;
         movementLockTicks = 0;
         sendingLockedInput = false;
         sentWindowClicks = 0L;
@@ -157,6 +271,43 @@ public final class InventorySwap {
         defaultVisibility = InventorySwapVisibility.SILENT;
         restoreByDefault = true;
         preferHotbar = true;
+        multitask = false;
+        legitWaitTicks = DEFAULT_LEGIT_WAIT_TICKS;
+        strictInventoryWaitTicks = DEFAULT_STRICT_INVENTORY_WAIT_TICKS;
+        strictMovementLockTicks = DEFAULT_STRICT_MOVEMENT_LOCK_TICKS;
+        queuedMinTicks = DEFAULT_QUEUE_MIN_TICKS;
+        queuedMaxTicks = DEFAULT_QUEUE_MAX_TICKS;
+        maxQueuedActions = DEFAULT_QUEUE_CAPACITY;
+        actionTimeoutTicks = DEFAULT_ACTION_TIMEOUT_TICKS;
+        lastPolicyActionTick = Integer.MIN_VALUE;
+    }
+
+    int movementLockTicksForTest() {
+        return movementLockTicks;
+    }
+
+    int legitWaitTicks() {
+        return legitWaitTicks;
+    }
+
+    int strictInventoryWaitTicks() {
+        return strictInventoryWaitTicks;
+    }
+
+    int strictMovementLockTicks() {
+        return strictMovementLockTicks;
+    }
+
+    int queuedActionCount() {
+        return queue.size();
+    }
+
+    void requestPolicyMovementLockForTest() {
+        requestPolicyMovementLock();
+    }
+
+    void ageAndExpireQueueForTest() {
+        expireTimedOutActions();
     }
 
     void guardOutgoingCarriedSlotForTest(PacketEvent.Send event) {
@@ -174,17 +325,27 @@ public final class InventorySwap {
             resetSessionState();
         } else if (packet instanceof ClientboundOpenScreenPacket open) {
             trackedContainerId = open.getContainerId();
+            lastContainerStateId = 0;
             syntheticInventoryOpen = false;
         } else if (packet instanceof ClientboundContainerClosePacket close) {
             if (close.getContainerId() == trackedContainerId) {
                 trackedContainerId = 0;
+                lastContainerStateId = playerInventoryStateId;
+                syntheticInventoryOpen = false;
+            } else if (close.getContainerId() == 0) {
                 syntheticInventoryOpen = false;
             }
         } else if (packet instanceof ClientboundContainerSetContentPacket content) {
+            if (content.containerId() == 0) {
+                playerInventoryStateId = content.stateId();
+            }
             if (content.containerId() == trackedContainerId) {
                 lastContainerStateId = content.stateId();
             }
         } else if (packet instanceof ClientboundContainerSetSlotPacket slotPacket) {
+            if (slotPacket.getContainerId() == 0) {
+                playerInventoryStateId = slotPacket.getStateId();
+            }
             if (slotPacket.getContainerId() == trackedContainerId) {
                 lastContainerStateId = slotPacket.getStateId();
             }
@@ -212,9 +373,11 @@ public final class InventorySwap {
         return true;
     }
 
-    void enqueueForTest(Object owner, InventoryActionKind kind, int expectedContainerId,
-                        BooleanSupplier valid, Runnable action, Runnable onCancel) {
+    boolean enqueueForTest(Object owner, InventoryActionKind kind, int expectedContainerId,
+                           BooleanSupplier valid, Runnable action, Runnable onCancel) {
+        if (!hasQueueCapacity()) return false;
         queue.addLast(new QueuedAction(owner, kind, false, valid, action, onCancel, 0, expectedContainerId));
+        return true;
     }
 
     void resetSessionStateForTest() {
@@ -289,11 +452,19 @@ public final class InventorySwap {
         silentSlot = -1;
         restorePending = false;
         clientRestoreSlot = -1;
+        restoreExpectedClientSlot = -1;
+        clearPendingSelect();
+        clearDeferredSelectOrigin();
         hotbarLease = null;
         inventoryLease = null;
         syntheticInventoryOpen = false;
         trackedContainerId = 0;
         lastContainerStateId = 0;
+        playerInventoryStateId = 0;
+        movementLockTicks = 0;
+        sendingLockedInput = false;
+        screenOpenOverrideForTest = false;
+        screenOpenForTest = false;
         clearQueue();
     }
 
@@ -352,10 +523,11 @@ public final class InventorySwap {
 
     @EventHandler
     private void onPacketSend(PacketEvent.Send event) {
+        if (event.isCancelled()) return;
         Object packet = event.getPacket();
         if (packet instanceof ServerboundPlayerInputPacket(Input input)) {
-            boolean moving = input.forward() || input.backward() || input.left() || input.right();
-            if (isMovementLocked() && !sendingLockedInput && (moving || input.shift()) && mc.getConnection() != null) {
+            if (isMovementLocked() && !sendingLockedInput && PacketWindow.isMovingOrSneaking(input)
+                    && mc.getConnection() != null) {
                 event.cancel();
                 sendingLockedInput = true;
                 try {
@@ -377,6 +549,11 @@ public final class InventorySwap {
         event.cancel();
 
         if (isHotbarSlot(packet.getSlot()) && packet.getSlot() != lastServerSelectedSlot) {
+            if (restorePending && isHotbarSlot(clientRestoreSlot)
+                    && clientSelectedSlot() != restoreExpectedClientSlot) {
+                clientRestoreSlot = -1;
+                restoreExpectedClientSlot = -1;
+            }
             restorePending = true;
         }
     }
@@ -393,10 +570,19 @@ public final class InventorySwap {
         if (event.getPacket() instanceof ServerboundSetCarriedItemPacket packet) {
             lastServerSelectedSlot = packet.getSlot();
             lastOutgoingCarriedSlot = packet.getSlot();
+            if (packet.getSlot() != lastDeferredSelectTarget) clearDeferredSelectOrigin();
+            if (pendingSelectSent && isHotbarSlot(pendingSelectSlot)
+                    && packet.getSlot() != pendingSelectSlot) {
+                clearPendingSelect();
+            }
         } else if (event.getPacket() instanceof ServerboundContainerClickPacket click) {
             sentWindowClicks++;
-            if (click.containerId() == 0 && isInternalSwap() && ClientScreen.current() == null) {
-                syntheticInventoryOpen = true;
+            if (click.containerId() == 0) {
+                if (isInternalSwap() && !isAnyScreenOpen()) {
+                    syntheticInventoryOpen = true;
+                } else {
+                    syntheticInventoryOpen = false;
+                }
             }
         } else if (event.getPacket() instanceof ServerboundContainerClosePacket close) {
             if (close.getContainerId() == 0) {
@@ -404,8 +590,15 @@ public final class InventorySwap {
             }
             if (close.getContainerId() == trackedContainerId) {
                 trackedContainerId = 0;
+                lastContainerStateId = playerInventoryStateId;
             }
         }
+    }
+
+    @EventHandler(priority = Integer.MAX_VALUE)
+    private void onWorldChange(WorldChangeEvent event) {
+        resetSessionState();
+        InventorySlotLocks.clearAll();
     }
 
     @EventHandler
@@ -417,11 +610,15 @@ public final class InventorySwap {
         if (packet instanceof ClientboundSetHeldSlotPacket(int slot)) {
             mc.execute(() -> acceptServerSelection(slot));
         } else if (packet instanceof ClientboundLoginPacket || packet instanceof ClientboundRespawnPacket) {
-            mc.execute(this::resetSessionState);
+            mc.execute(() -> {
+                resetSessionState();
+                InventorySlotLocks.clearAll();
+            });
         } else if (packet instanceof ClientboundOpenScreenPacket open) {
             int cid = open.getContainerId();
             mc.execute(() -> {
                 trackedContainerId = cid;
+                lastContainerStateId = 0;
                 syntheticInventoryOpen = false;
             });
         } else if (packet instanceof ClientboundContainerClosePacket close) {
@@ -429,6 +626,9 @@ public final class InventorySwap {
             mc.execute(() -> {
                 if (cid == trackedContainerId) {
                     trackedContainerId = 0;
+                    lastContainerStateId = playerInventoryStateId;
+                    syntheticInventoryOpen = false;
+                } else if (cid == 0) {
                     syntheticInventoryOpen = false;
                 }
             });
@@ -437,6 +637,9 @@ public final class InventorySwap {
             int sid = content.stateId();
             if (DebugLog.isEnabled()) DebugLog.debug("[Inventory] full sync menu={} state={}", cid, sid);
             mc.execute(() -> {
+                if (cid == 0) {
+                    playerInventoryStateId = sid;
+                }
                 if (cid == trackedContainerId) {
                     lastContainerStateId = sid;
                 }
@@ -446,6 +649,9 @@ public final class InventorySwap {
             int sid = slotPacket.getStateId();
             if (DebugLog.isEnabled()) DebugLog.debug("[Inventory] slot sync menu={} state={} slot={}", cid, sid, slotPacket.getSlot());
             mc.execute(() -> {
+                if (cid == 0) {
+                    playerInventoryStateId = sid;
+                }
                 if (cid == trackedContainerId) {
                     lastContainerStateId = sid;
                 }
@@ -456,16 +662,12 @@ public final class InventorySwap {
     /** Retries restores at tick start; the packet window also checks the preceding movement timestamp. */
     @EventHandler(priority = Integer.MAX_VALUE - 1)
     private void onGameTick(GameTickEvent event) {
+        clientTickSerial++;
         tick();
         if (movementLockTicks > 0) {
             movementLockTicks--;
         }
         tickQueue();
-    }
-
-    @EventHandler
-    private void onWorldChange(WorldChangeEvent event) {
-        resetSessionState();
     }
 
     @EventHandler(priority = -10000)
@@ -490,6 +692,8 @@ public final class InventorySwap {
 
     /** Expires leases and sends any pending held-slot restore that is allowed right now. Safe to call every tick. */
     public void tick() {
+        // tickQueue drops a dead player's pending work later in this tick, after reconciliation would send it.
+        if (mc != null && mc.player != null && (mc.isPaused() || mc.player.isDeadOrDying())) return;
         activeLease();
         activeInventoryLease();
         reconcileServerSlot();
@@ -530,7 +734,11 @@ public final class InventorySwap {
                                           BooleanSupplier valid, Runnable action, Runnable onCancel) {
         if (owner == null || action == null) return false;
         if (!inventoryAccessAllowed(owner)) return false;
+        if (isWindowKind(kind) && (mc == null || mc.player == null || !isServerSyncedMenu(mc.player.containerMenu, mc.player))) {
+            return false;
+        }
         if (hasQueuedInventoryAction(owner, kind)) return false;
+        if (!hasQueueCapacity()) return false;
         return enqueue(new QueuedAction(owner, kind, priority, valid, action, onCancel, randomQueuedDelay(),
                 captureExpectedContainerId(kind)));
     }
@@ -550,15 +758,16 @@ public final class InventorySwap {
         manualInputRevision++;
         if (queue.isEmpty()) return;
         // A manual edit invalidates slot snapshots even when the menu ID stays the same.
-        Deque<QueuedAction> cancelled = new ArrayDeque<>();
+        List<QueuedAction> cancelled = null;
         for (Iterator<QueuedAction> it = queue.iterator(); it.hasNext();) {
             QueuedAction pending = it.next();
             if (pending.expectedContainerId == containerId && isWindowKind(pending.kind)) {
                 it.remove();
-                cancelled.addLast(pending);
+                if (cancelled == null) cancelled = new ArrayList<>();
+                cancelled.add(pending);
             }
         }
-        cancelled.forEach(QueuedAction::cancel);
+        cancelAllSafely(cancelled);
     }
 
     public void cancelQueuedInventoryActions(Object owner) {
@@ -566,17 +775,25 @@ public final class InventorySwap {
     }
 
     public void cancelQueuedInventoryActions(Object owner, InventoryActionKind kind) {
-        if (owner == null) return;
+        if (owner == null || queue.isEmpty()) return;
+        List<QueuedAction> cancelled = null;
         for (Iterator<QueuedAction> it = queue.iterator(); it.hasNext();) {
             QueuedAction pending = it.next();
             if (pending.owner != owner || kind != null && pending.kind != kind) continue;
             it.remove();
-            pending.cancel();
+            if (cancelled == null) cancelled = new ArrayList<>();
+            cancelled.add(pending);
         }
+        cancelAllSafely(cancelled);
     }
 
     public void setDefaultPolicy(InventorySwapPolicy policy) {
-        defaultPolicy = policy != null ? policy : InventorySwapPolicy.NONE;
+        InventorySwapPolicy next = policy != null ? policy : InventorySwapPolicy.NONE;
+        if (next != defaultPolicy) {
+            // A new policy must not inherit the previous policy's pacing deadline.
+            lastPolicyActionTick = Integer.MIN_VALUE;
+        }
+        defaultPolicy = next;
     }
 
     public void setDefaultScope(InventorySearchScope scope) {
@@ -595,22 +812,54 @@ public final class InventorySwap {
         preferHotbar = prefer;
     }
 
+    public void setMultitask(boolean enabled) {
+        multitask = enabled;
+    }
+
+    public boolean isMultitask() {
+        return multitask;
+    }
+
     public void setLegitWaitTicks(int ticks) {
-        legitWaitTicks = Math.max(0, Math.min(20, ticks));
+        legitWaitTicks = clamp(ticks, MIN_POLICY_TICKS, MAX_POLICY_TICKS);
     }
 
     public void setStrictInventoryWaitTicks(int ticks) {
-        strictInventoryWaitTicks = Math.max(0, Math.min(20, ticks));
+        strictInventoryWaitTicks = clamp(ticks, MIN_POLICY_TICKS, MAX_POLICY_TICKS);
     }
 
     public void setStrictMovementLockTicks(int ticks) {
-        strictMovementLockTicks = Math.max(0, Math.min(20, ticks));
+        strictMovementLockTicks = clamp(ticks, MIN_POLICY_TICKS, MAX_POLICY_TICKS);
+    }
+
+    public void setMaxQueuedActions(int max) {
+        maxQueuedActions = clamp(max, MIN_QUEUE_CAPACITY, MAX_QUEUE_CAPACITY);
+    }
+
+    public int maxQueuedActions() {
+        return maxQueuedActions;
+    }
+
+    public void setActionTimeoutTicks(int ticks) {
+        actionTimeoutTicks = clamp(ticks, MIN_ACTION_TIMEOUT_TICKS, MAX_ACTION_TIMEOUT_TICKS);
+    }
+
+    public int actionTimeoutTicks() {
+        return actionTimeoutTicks;
+    }
+
+    public int queuedMinTicks() {
+        return queuedMinTicks;
     }
 
     public String diagnosticState() {
-        LocalPlayer player = mc.player;
+        LocalPlayer player = mc != null ? mc.player : null;
         return "policy=" + defaultPolicy + " scope=" + defaultScope + " preferHotbar=" + preferHotbar
                 + " visibility=" + defaultVisibility + " restoreDefault=" + restoreByDefault
+                + " legitWaitTicks=" + legitWaitTicks + " strictInventoryWaitTicks=" + strictInventoryWaitTicks
+                + " strictMovementLockTicks=" + strictMovementLockTicks
+                + " queueRange=" + queuedMinTicks + "-" + queuedMaxTicks + " queueLimit=" + maxQueuedActions
+                + " queueTimeout=" + actionTimeoutTicks + " multitask=" + multitask
                 + " clientSlot=" + clientSelectedSlot() + " serverSlot=" + lastServerSelectedSlot
                 + " silentSlot=" + silentSlot + " restorePending=" + restorePending
                 + " inventoryLease=" + (activeInventoryLease() != null) + " hotbarLease=" + (activeLease() != null)
@@ -628,8 +877,12 @@ public final class InventorySwap {
         return defaultPolicy == InventorySwapPolicy.GRIM_STRICT;
     }
 
+    /**
+     * Only NONE skips the packet-window movement gate. VULCAN uses the same stationary/movement lock gate
+     * as LEGIT and GRIM_STRICT but applies no extra inter-action delay.
+     */
     public boolean allowsDirectCombatSwap() {
-        return defaultPolicy == InventorySwapPolicy.NONE || defaultPolicy == InventorySwapPolicy.VULCAN;
+        return defaultPolicy == InventorySwapPolicy.NONE;
     }
 
     private boolean windowClickAllowed() {
@@ -655,8 +908,10 @@ public final class InventorySwap {
 
     private void maybeCloseSyntheticInventory() {
         if (!syntheticInventoryOpen) return;
-        if (mc.player == null || mc.getConnection() == null) return;
-        if (ClientScreen.current() != null) {
+        if (mc == null || mc.player == null || mc.getConnection() == null) return;
+        if (isAnyScreenOpen()
+                || mc.player.containerMenu != mc.player.inventoryMenu
+                || (mc.player.containerMenu != null && !mc.player.containerMenu.getCarried().isEmpty())) {
             syntheticInventoryOpen = false;
             return;
         }
@@ -665,6 +920,17 @@ public final class InventorySwap {
         if (!windowClickAllowed()) return;
         mc.getConnection().send(new ServerboundContainerClosePacket(0));
         syntheticInventoryOpen = false;
+    }
+
+    private boolean isAnyScreenOpen() {
+        if (screenOpenOverrideForTest) return screenOpenForTest;
+        return ClientScreen.current(mc) != null;
+    }
+
+    private boolean isServerSyncedMenu(AbstractContainerMenu handler, LocalPlayer player) {
+        if (handler == null || player == null) return false;
+        if (ClientScreen.current(mc) instanceof CreativeModeInventoryScreen) return false;
+        return handler.containerId != 0 || handler == player.inventoryMenu;
     }
 
     /** Routes {@code player.closeContainer()} through the serialized queue with containerId verification. */
@@ -682,7 +948,7 @@ public final class InventorySwap {
         });
     }
 
-    private int policyWaitTicks() {
+    int policyWaitTicks() {
         return switch (defaultPolicy) {
             case NONE, VULCAN -> 0;
             case LEGIT -> legitWaitTicks;
@@ -691,7 +957,7 @@ public final class InventorySwap {
     }
 
     private boolean policyReady() {
-        LocalPlayer player = mc.player;
+        LocalPlayer player = mc != null ? mc.player : null;
         if (player == null) return false;
         int delay = policyWaitTicks();
         if (lastPolicyActionTick > player.tickCount) lastPolicyActionTick = Integer.MIN_VALUE;
@@ -708,18 +974,29 @@ public final class InventorySwap {
     }
 
     public void setQueuedDelayRange(int minimum, int maximum) {
-        queuedMinTicks = Math.max(0, Math.min(20, Math.min(minimum, maximum)));
-        queuedMaxTicks = Math.max(queuedMinTicks, Math.min(20, Math.max(minimum, maximum)));
+        int low = clamp(Math.min(minimum, maximum), MIN_QUEUE_DELAY_TICKS, MAX_QUEUE_DELAY_TICKS);
+        int high = clamp(Math.max(minimum, maximum), MIN_QUEUE_DELAY_TICKS, MAX_QUEUE_DELAY_TICKS);
+        queuedMinTicks = low;
+        queuedMaxTicks = Math.max(low, high);
     }
 
-    private int randomQueuedDelay() {
+    int randomQueuedDelay() {
         return queuedMinTicks == queuedMaxTicks ? queuedMinTicks
                 : ThreadLocalRandom.current().nextInt(queuedMinTicks, queuedMaxTicks + 1);
+    }
+
+    private boolean hasQueueCapacity() {
+        return maxQueuedActions > 0 && queue.size() < maxQueuedActions;
+    }
+
+    private static int clamp(int value, int min, int max) {
+        return Math.max(min, Math.min(max, value));
     }
 
     private boolean enqueue(QueuedAction queued) {
         LocalPlayer player = mc.player;
         if (player == null || mc.getConnection() == null) return false;
+        if (!hasQueueCapacity()) return false;
         UUID uuid = player.getUUID();
         if (queuedPlayerUuid != null
                 && !sessionMatches(queuedPlayerUuid, queuedPlayer, queuedLevel, uuid, player, mc.level)) {
@@ -743,24 +1020,42 @@ public final class InventorySwap {
     }
 
     private void tickQueue() {
-        LocalPlayer player = mc.player;
+        LocalPlayer player = mc != null ? mc.player : null;
         if (player == null || mc.level == null || mc.getConnection() == null || mc.isPaused()
                 || player.isDeadOrDying()
                 || queuedPlayerUuid != null && !sessionMatches(queuedPlayerUuid, queuedPlayer, queuedLevel,
                         player.getUUID(), player, mc.level)) {
+            if (player != null && player.isDeadOrDying()) {
+                hotbarLease = null;
+                inventoryLease = null;
+                silentSlot = -1;
+                restorePending = false;
+                clientRestoreSlot = -1;
+                restoreExpectedClientSlot = -1;
+                clearPendingSelect();
+                clearDeferredSelectOrigin();
+                movementLockTicks = 0;
+                syntheticInventoryOpen = false;
+            }
             clearQueue();
             return;
         }
+        expireTimedOutActions();
         QueuedAction queued = queue.peekFirst();
         if (queued == null) {
             maybeCloseSyntheticInventory();
             return;
         }
         if (!queued.isValid() || (isWindowKind(queued.kind)
-                && (player.containerMenu == null || player.containerMenu.containerId != queued.expectedContainerId))) {
+                && (player.containerMenu == null || player.containerMenu.containerId != queued.expectedContainerId
+                || !isServerSyncedMenu(player.containerMenu, player)))) {
             queue.removeFirst();
             queued.cancel();
             maybeCloseSyntheticInventory();
+            return;
+        }
+        if (isWindowKind(queued.kind) && player.containerMenu != null && !player.containerMenu.getCarried().isEmpty()) {
+            // Never run an automated click on top of a player's manual cursor stack.
             return;
         }
         if (queued.waitTicks > 0) {
@@ -771,7 +1066,11 @@ public final class InventorySwap {
         if (isWindowKind(queued.kind)) {
             if (!inventoryAccessAllowed(queued.owner)) return;
             if (!windowClickAllowed()) {
-                if (!allowsDirectCombatSwap()) requestMovementLock(defaultPolicy == InventorySwapPolicy.NONE ? MOVEMENT_LOCK_TICKS : strictMovementLockTicks);
+                requestPolicyMovementLock();
+                return;
+            }
+        } else if (queued.kind == InventoryActionKind.USE_ITEM) {
+            if (mc.gameMode == null || !queuedUseReady(queued.owner, player.isUsingItem(), mc.gameMode.isDestroying())) {
                 return;
             }
         } else if (!window.actionAllowed(queued.kind)) {
@@ -783,17 +1082,66 @@ public final class InventorySwap {
         maybeCloseSyntheticInventory();
     }
 
+    /** A queued consume can outlive its original slot or lease. Wait for vanilla to finish a manual scroll. */
+    boolean queuedUseReady(Object owner, boolean usingItem, boolean mining) {
+        return window.canStartHandUse(usingItem, mining) && inventoryAccessAllowed(owner)
+                && activeLease() == null && oneShotDepth == 0 && !restorePending
+                && !isHotbarSlot(silentSlot) && !isHotbarSlot(pendingSelectSlot)
+                && (isHotbarSlot(lastServerSelectedSlot)
+                    ? lastServerSelectedSlot == clientSelectedSlot() : vanillaSlotSyncAllowed());
+    }
+
+    private void expireTimedOutActions() {
+        if (queue.isEmpty()) return;
+        List<QueuedAction> expired = null;
+        for (Iterator<QueuedAction> it = queue.iterator(); it.hasNext();) {
+            QueuedAction pending = it.next();
+            pending.ageTicks++;
+            if (actionTimeoutTicks > 0 && pending.ageTicks > actionTimeoutTicks) {
+                it.remove();
+                if (expired == null) expired = new ArrayList<>();
+                expired.add(pending);
+            }
+        }
+        cancelAllSafely(expired);
+    }
+
     private void clearQueue() {
-        while (!queue.isEmpty()) queue.removeFirst().cancel();
+        List<QueuedAction> cancelled = queue.isEmpty() ? null : new ArrayList<>(queue);
+        queue.clear();
         queuedPlayerUuid = null;
         queuedPlayer = null;
         queuedLevel = null;
+        cancelAllSafely(cancelled);
+    }
+
+    private static void cancelAllSafely(List<QueuedAction> cancelled) {
+        if (cancelled == null) return;
+        for (QueuedAction pending : cancelled) {
+            try {
+                pending.cancel();
+            } catch (RuntimeException ignored) {
+                // Isolate callback failures so remaining actions are still cancelled.
+            }
+        }
     }
 
     /** Last transmitted or server-corrected selection, falling back to the client before the first update. */
     public int serverSelectedSlot() {
         if (isHotbarSlot(lastServerSelectedSlot)) return lastServerSelectedSlot;
         return clientSelectedSlot();
+    }
+
+    /**
+     * True only when {@code PlayerInventoryMixin} / {@code ensureHasSentCarriedItem} should observe a spoofed
+     * silent/leased slot rather than the real client selection. Manual UI screens outside an active internal or
+     * one-shot swap must always observe the player's real selected slot.
+     */
+    public boolean shouldUseEffectiveSelectedSlot() {
+        if (isClientView()) return false;
+        if (isAnyScreenOpen() && !isInternalSwap() && oneShotDepth == 0) return false;
+        return isHotbarSlot(silentSlot) || activeLease() != null || restorePending
+                || pendingSelectSent && isHotbarSlot(pendingSelectSlot);
     }
 
     /**
@@ -804,14 +1152,100 @@ public final class InventorySwap {
         if (isHotbarSlot(silentSlot)) return serverSelectedSlot();
         HotbarLease active = activeLease();
         if (active != null) return isHotbarSlot(lastServerSelectedSlot) ? lastServerSelectedSlot : active.slot;
+        if (pendingSelectSent && isHotbarSlot(pendingSelectSlot)) {
+            return isHotbarSlot(lastServerSelectedSlot) ? lastServerSelectedSlot : pendingSelectSlot;
+        }
         if (restorePending && isHotbarSlot(lastServerSelectedSlot)) return lastServerSelectedSlot;
         return clientSelectedSlot();
     }
 
     public int clientSelectedSlot() {
-        LocalPlayer player = mc.player;
+        if (slotIo != null) return slotIo.clientSlot();
+        LocalPlayer player = mc != null ? mc.player : null;
         if (player == null) return 0;
         return ((PlayerInventoryAccessor) player.getInventory()).combatant$getSelectedSlot();
+    }
+
+    private boolean slotSessionAvailable() {
+        return slotIo != null ? slotIo.available()
+                : mc != null && mc.player != null && mc.getConnection() != null;
+    }
+
+    private void clearPendingSelect() {
+        pendingSelectSlot = -1;
+        pendingSelectClientSlot = -1;
+        pendingSelectSent = false;
+        pendingSelectSentSerial = Integer.MIN_VALUE;
+    }
+
+    private void rememberDeferredSelectOrigin(int target, int origin) {
+        if (isHotbarSlot(target) && isHotbarSlot(origin) && target != origin) {
+            lastDeferredSelectTarget = target;
+            lastDeferredSelectOrigin = origin;
+            lastDeferredSelectSerial = clientTickSerial;
+        } else {
+            clearDeferredSelectOrigin();
+        }
+    }
+
+    private void clearDeferredSelectOrigin() {
+        lastDeferredSelectTarget = -1;
+        lastDeferredSelectOrigin = -1;
+        lastDeferredSelectSerial = Integer.MIN_VALUE;
+    }
+
+    private void queuePendingSelect(int slot) {
+        pendingSelectSlot = slot;
+        pendingSelectClientSlot = clientSelectedSlot();
+        pendingSelectSent = false;
+        pendingSelectSentSerial = Integer.MIN_VALUE;
+    }
+
+    private boolean canQueuePendingSelect() {
+        return oneShotDepth == 0 && activeLease() == null
+                && !isHotbarSlot(silentSlot) && !restorePending;
+    }
+
+    /** Cancels a deferred {@link #selectHotbar} request; returns whether one was pending. */
+    public boolean cancelPendingSelectSlot() {
+        boolean pending = isHotbarSlot(pendingSelectSlot);
+        // The client still shows the origin during the confirmation tick. Keep vanilla on the
+        // transmitted slot until reconciliation can safely sync the latest manual selection.
+        if (pendingSelectSent && lastServerSelectedSlot == pendingSelectSlot && slotSessionAvailable()
+                && clientSelectedSlot() != pendingSelectSlot) {
+            restorePending = true;
+            clientRestoreSlot = -1;
+            restoreExpectedClientSlot = -1;
+        }
+        clearPendingSelect();
+        return pending;
+    }
+
+    /** Slot a deferred {@link #selectHotbar} request is waiting to select, or -1. */
+    public int pendingSelectSlot() {
+        return pendingSelectSlot;
+    }
+
+    /** Cancels a deferred {@link #selectHotbar} request only when it targets {@code slot}. */
+    public boolean cancelPendingSelectSlot(int slot) {
+        return isHotbarSlot(slot) && pendingSelectSlot == slot && cancelPendingSelectSlot();
+    }
+
+    /**
+     * Original client slot a deferred {@link #selectHotbar} for {@code slot} switched away from, available while
+     * the server switch awaits confirmation and for the tick it is committed; -1 when none.
+     */
+    public int deferredSelectOriginSlot(int slot) {
+        if (!isHotbarSlot(slot)) return -1;
+        if (pendingSelectSent && isHotbarSlot(pendingSelectSlot) && pendingSelectSlot == slot
+                && isHotbarSlot(pendingSelectClientSlot)) {
+            return pendingSelectClientSlot;
+        }
+        if (lastDeferredSelectTarget == slot && lastDeferredSelectSerial == clientTickSerial
+                && isHotbarSlot(lastDeferredSelectOrigin)) {
+            return lastDeferredSelectOrigin;
+        }
+        return -1;
     }
 
     public boolean isHotbarLeased() {
@@ -829,26 +1263,47 @@ public final class InventorySwap {
      * allowed point; {@code false} is returned until then.
      */
     public boolean leaseHotbar(Object owner, int slot, int ticksUntilReset) {
+        if (mc == null) return false;
         LocalPlayer player = mc.player;
         if (player == null || mc.getConnection() == null || owner == null || !isHotbarSlot(slot)) return false;
-        if (!inventoryAccessAllowed(owner) || oneShotDepth > 0 || isHotbarSlot(silentSlot) || restorePending) return false;
+        if (!inventoryAccessAllowed(owner) || oneShotDepth > 0) return false;
 
         // An unrelated mining/placement transaction cannot replace another owner's active tool lease.
         HotbarLease active = activeLease();
+        if (isHotbarSlot(silentSlot) || restorePending) return false;
         if (active != null && active.owner != owner) return false;
+        clearPendingSelect();
+
+        int raw = clientSelectedSlot();
+        int restoreSlot;
+        if (active != null && active.slot == slot) {
+            restoreSlot = active.restoreClientSlot;
+            // A manual scroll while the lease is pending or held becomes the slot to restore on release.
+            if (raw != slot && raw != restoreSlot) restoreSlot = raw;
+        } else if (active != null) {
+            // Switching leases keeps the player's original slot when the previous lease was applied.
+            restoreSlot = raw == active.slot ? active.restoreClientSlot : raw;
+        } else {
+            restoreSlot = raw;
+        }
+        if (!isHotbarSlot(restoreSlot)) restoreSlot = raw;
 
         int resetAfterAge = player.tickCount + Math.max(0, ticksUntilReset) + 1;
         hotbarLease = new HotbarLease(player.getUUID(), player, mc.level, owner, slot,
-                player.tickCount, resetAfterAge);
+                restoreSlot, player.tickCount, resetAfterAge);
+        silentSlot = -1;
+        restorePending = false;
+        clientRestoreSlot = -1;
+        restoreExpectedClientSlot = -1;
         if (lastServerSelectedSlot == slot) {
-            silentSlot = -1;
-            restorePending = false;
+            if (raw != slot) setClientSelectedSlot(slot);
             return true;
         }
         if (!carriedSlotAllowed()) return false;
-        silentSlot = -1;
-        restorePending = false;
-        return sendCarriedSlot(slot);
+        if (!sendCarriedSlot(slot)) return false;
+        // The visible hotbar selection follows the leased held item.
+        setClientSelectedSlot(slot);
+        return true;
     }
 
     public void releaseHotbar(Object owner) {
@@ -887,22 +1342,33 @@ public final class InventorySwap {
 
     /**
      * Selects {@code slot} on the client and the server so an action may use it right now. Returns {@code false}
-     * and changes nothing when the server cannot be told yet (conflicting action in the Grim window, after this
-     * tick's movement packet, or a lease/silent hold elsewhere); the caller retries on a later tick. To go back to
-     * a slot afterwards use {@link #restoreHotbar}.
+     * when the server cannot be told yet (conflicting action in the Grim window, after this tick's movement
+     * packet, inside the movement gap, or a lease/silent hold elsewhere); the request is then queued and sent at
+     * the start of the next legal tick, and the caller retries on a later tick. To go back to a slot afterwards
+     * use {@link #restoreHotbar}.
      */
     public boolean selectHotbar(int slot) {
-        LocalPlayer player = mc.player;
-        if (player == null || mc.getConnection() == null || !isHotbarSlot(slot)) return false;
+        if (!slotSessionAvailable() || !isHotbarSlot(slot)) return false;
         if (!inventoryAccessAllowed(inventoryActionOwner)) return false;
         if (oneShotDepth > 0 || restorePending || isHotbarSlot(silentSlot)) return false;
         HotbarLease lease = activeLease();
         if (lease != null && lease.owner != inventoryActionOwner) return false;
 
         if (lastServerSelectedSlot != slot) {
-            if (activeLease() != null || isHotbarSlot(silentSlot) || !carriedSlotAllowed()) return false;
-            if (!sendCarriedSlot(slot)) return false;
+            if (activeLease() != null || isHotbarSlot(silentSlot)) return false;
+            if (!carriedSlotAllowed()) {
+                queuePendingSelect(slot);
+                return false;
+            }
+            if (!sendCarriedSlot(slot)) {
+                queuePendingSelect(slot);
+                return false;
+            }
         }
+        int deferredOrigin = pendingSelectSent && isHotbarSlot(pendingSelectSlot) && pendingSelectSlot == slot
+                ? pendingSelectClientSlot : -1;
+        clearPendingSelect();
+        if (deferredOrigin >= 0) rememberDeferredSelectOrigin(slot, deferredOrigin);
         setClientSelectedSlot(slot);
         restorePending = false;
         return true;
@@ -915,25 +1381,48 @@ public final class InventorySwap {
     }
 
     /**
-     * Puts the player's own selection back on {@code slot}. The client moves at once; the server follows now when
-     * that is allowed, otherwise at the start of the next tick (the server keeps its slot until then and vanilla's
-     * carried-item sync is held back so it cannot send the change in a conflicting window).
+     * Puts the player's own selection back on {@code slot}. Both the visible client selection and the server follow
+     * immediately when the packet window allows it; otherwise they move together at the next legal tick start so
+     * the hotbar never displays a slot the server is not holding.
      */
     public void restoreHotbar(int slot) {
-        LocalPlayer player = mc.player;
-        if (player == null || mc.getConnection() == null || !isHotbarSlot(slot)) return;
+        if (!slotSessionAvailable() || !isHotbarSlot(slot)) return;
 
-        setClientSelectedSlot(slot);
-        clientRestoreSlot = -1;
-        if (activeLease() != null || isHotbarSlot(silentSlot) || lastServerSelectedSlot == slot) {
+        clearPendingSelect();
+        clearDeferredSelectOrigin();
+        if (hotbarLease != null) {
+            // An explicit restore supersedes a leased slot.
+            hotbarLease = null;
+        }
+        if (oneShotDepth == 0) silentSlot = -1;
+        int raw = clientSelectedSlot();
+        if (lastServerSelectedSlot == slot) {
             restorePending = false;
+            clientRestoreSlot = -1;
+            restoreExpectedClientSlot = -1;
+            if (raw != slot) setClientSelectedSlot(slot);
             return;
         }
-        restorePending = !carriedSlotAllowed() || !sendCarriedSlot(slot);
+        if (carriedSlotAllowed() && sendCarriedSlot(slot)) {
+            restorePending = false;
+            clientRestoreSlot = -1;
+            restoreExpectedClientSlot = -1;
+            if (raw != slot) setClientSelectedSlot(slot);
+            return;
+        }
+        // Keep the visible selection on the currently synced slot until the restore packet can legally leave;
+        // otherwise the hotbar would show one slot while the server still uses another.
+        restorePending = true;
+        clientRestoreSlot = slot;
+        restoreExpectedClientSlot = raw;
     }
 
     private void setClientSelectedSlot(int slot) {
-        LocalPlayer player = mc.player;
+        if (slotIo != null) {
+            if (slotIo.clientSlot() != slot) slotIo.setClientSlot(slot);
+            return;
+        }
+        LocalPlayer player = mc != null ? mc.player : null;
         if (player != null && clientSelectedSlot() != slot) {
             ((PlayerInventoryAccessor) player.getInventory()).combatant$setSelectedSlot(slot);
         }
@@ -941,10 +1430,14 @@ public final class InventorySwap {
 
     /** Sends the carried slot (deduplicated: Grim BadPacketsA flags the same slot twice in a row). */
     private boolean sendCarriedSlot(int slot) {
-        LocalPlayer player = mc.player;
+        LocalPlayer player = mc != null ? mc.player : null;
         boolean changed = lastServerSelectedSlot != slot;
         if (changed) {
-            mc.getConnection().send(new ServerboundSetCarriedItemPacket(slot));
+            if (slotIo != null) {
+                slotIo.sendCarriedItem(slot);
+            } else {
+                mc.getConnection().send(new ServerboundSetCarriedItemPacket(slot));
+            }
             if (lastServerSelectedSlot != slot) return false;
         }
         syncInteractionManagerSlot(slot);
@@ -961,14 +1454,22 @@ public final class InventorySwap {
         lastServerSelectedSlot = slot;
         // A delayed restore must not undo the authoritative selection.
         clientRestoreSlot = -1;
+        restoreExpectedClientSlot = -1;
         silentSlot = -1;
         restorePending = false;
+        clearPendingSelect();
+        clearDeferredSelectOrigin();
         hotbarLease = null;
-        if (mc != null) syncInteractionManagerSlot(slot);
+        setClientSelectedSlot(slot);
+        syncInteractionManagerSlot(slot);
     }
 
     private void syncInteractionManagerSlot(int slot) {
-        if (mc.gameMode instanceof MultiPlayerGameModeAccessor accessor) {
+        if (slotIo != null) {
+            slotIo.syncGameModeSlot(slot);
+            return;
+        }
+        if (mc != null && mc.gameMode instanceof MultiPlayerGameModeAccessor accessor) {
             accessor.combatant$setLastSelectedSlot(slot);
         }
     }
@@ -979,9 +1480,16 @@ public final class InventorySwap {
 
     /** Called by the vanilla selected-slot sync before it can emit a held-item packet. */
     public boolean vanillaSlotSyncAllowed() {
-        if (mc.player == null) return false;
-        if (mc.gameMode instanceof MultiPlayerGameModeAccessor accessor
-                && accessor.combatant$getLastSelectedSlot() == effectiveSelectedSlot()) return true;
+        if (!slotSessionAvailable()) return false;
+        // Server corrections also update vanilla's cache. A scroll back to the last outgoing
+        // slot is a real change after a correction, subject to the ordinary packet window.
+        int targetSlot = shouldUseEffectiveSelectedSlot() ? effectiveSelectedSlot() : clientSelectedSlot();
+        if (mc != null && mc.gameMode instanceof MultiPlayerGameModeAccessor accessor
+                && accessor.combatant$getLastSelectedSlot() == targetSlot) return true;
+        if (isAnyScreenOpen() && !isInternalSwap() && oneShotDepth == 0
+                && !isHotbarSlot(silentSlot) && activeLease() == null) {
+            return true;
+        }
         return carriedSlotAllowed();
     }
 
@@ -991,34 +1499,151 @@ public final class InventorySwap {
      * scroll: a client slot the server has not been told about yet is vanilla's to sync.
      */
     private void reconcileServerSlot() {
-        LocalPlayer player = mc.player;
-        if (oneShotDepth > 0 || player == null || mc.getConnection() == null) return;
+        if (oneShotDepth > 0 || !slotSessionAvailable()) return;
+
+        if (isHotbarSlot(pendingSelectSlot)) {
+            int raw = clientSelectedSlot();
+            if (raw == pendingSelectSlot) {
+                clearPendingSelect();
+                if (isHotbarSlot(lastServerSelectedSlot) && lastServerSelectedSlot != raw) {
+                    // The visible slot is already the requested one; make sure the server still follows it.
+                    restorePending = true;
+                    clientRestoreSlot = -1;
+                    restoreExpectedClientSlot = -1;
+                }
+            } else if (raw != pendingSelectClientSlot) {
+                // The player selected another slot while the request was pending; the manual selection wins.
+                clearPendingSelect();
+                if (isHotbarSlot(lastServerSelectedSlot) && lastServerSelectedSlot != raw) {
+                    restorePending = true;
+                    clientRestoreSlot = -1;
+                    restoreExpectedClientSlot = -1;
+                }
+            } else if (pendingSelectSent) {
+                if (lastServerSelectedSlot != pendingSelectSlot) {
+                    clearPendingSelect();
+                } else if (clientTickSerial != pendingSelectSentSerial) {
+                    // The caller had a full tick to confirm; commit the deferred switch to the raw client slot.
+                    int target = pendingSelectSlot;
+                    int origin = pendingSelectClientSlot;
+                    clearPendingSelect();
+                    rememberDeferredSelectOrigin(target, origin);
+                    setClientSelectedSlot(target);
+                }
+            }
+        }
+        if (hotbarLease != null) clearPendingSelect();
+
+        int raw = clientSelectedSlot();
+        // A manual scroll during a deferred restore wins over the automatic restore target.
+        if (restorePending && isHotbarSlot(clientRestoreSlot) && raw != restoreExpectedClientSlot) {
+            clientRestoreSlot = -1;
+            restoreExpectedClientSlot = -1;
+        }
+
         HotbarLease lease = hotbarLease;
-        boolean managed = isHotbarSlot(silentSlot) || restorePending || lease != null;
+        boolean pending = isHotbarSlot(pendingSelectSlot);
+        boolean managed = isHotbarSlot(silentSlot) || restorePending || lease != null || pending;
         if (!managed) return;
 
-        int desired = lease != null ? lease.slot
-                : isHotbarSlot(clientRestoreSlot) ? clientRestoreSlot : clientSelectedSlot();
-        if (lastServerSelectedSlot < 0 && lease == null || lastServerSelectedSlot == desired) {
+        if (lease != null) {
+            int desired = lease.slot;
+            if (lastServerSelectedSlot == desired) {
+                silentSlot = -1;
+                restorePending = false;
+                clientRestoreSlot = -1;
+                restoreExpectedClientSlot = -1;
+                return;
+            }
+            if (!carriedSlotAllowed()) return;
+            int restoreSlot = lease.restoreClientSlot;
+            if (raw != desired && raw != restoreSlot) {
+                // Keep a manual selection made while the lease was pending or applied as the restore target.
+                restoreSlot = raw;
+                hotbarLease = lease = new HotbarLease(lease.playerUuid, lease.player, lease.level, lease.owner,
+                        lease.slot, restoreSlot, lease.grantedTick, lease.resetAfterAge);
+            }
+            if (!sendCarriedSlot(desired)) return;
             silentSlot = -1;
             restorePending = false;
-            if (isHotbarSlot(clientRestoreSlot)) setClientSelectedSlot(clientRestoreSlot);
             clientRestoreSlot = -1;
+            restoreExpectedClientSlot = -1;
+            setClientSelectedSlot(desired);
+            return;
+        }
+
+        int desired;
+        boolean visibleRestore;
+        if (pending) {
+            desired = pendingSelectSlot;
+            visibleRestore = false;
+        } else if (restorePending) {
+            if (isHotbarSlot(clientRestoreSlot)) {
+                desired = clientRestoreSlot;
+                visibleRestore = true;
+            } else {
+                desired = raw;
+                visibleRestore = false;
+            }
+        } else {
+            // Legacy silent hold: the server returns to the visible client slot.
+            desired = raw;
+            visibleRestore = false;
+        }
+
+        if (lastServerSelectedSlot == desired
+                || lastServerSelectedSlot < 0 && !pending) {
+            silentSlot = -1;
+            if (pending) {
+                if (raw == pendingSelectSlot) {
+                    clearPendingSelect();
+                } else {
+                    pendingSelectSent = true;
+                    pendingSelectSentSerial = clientTickSerial;
+                }
+                restorePending = false;
+                clientRestoreSlot = -1;
+                restoreExpectedClientSlot = -1;
+                return;
+            }
+            if (restorePending) {
+                if (visibleRestore && raw == restoreExpectedClientSlot) {
+                    setClientSelectedSlot(desired);
+                }
+                restorePending = false;
+                clientRestoreSlot = -1;
+                restoreExpectedClientSlot = -1;
+            }
             return;
         }
         if (!carriedSlotAllowed()) return;
         if (!sendCarriedSlot(desired)) return;
         silentSlot = -1;
+        if (pending) {
+            if (raw == pendingSelectSlot) {
+                clearPendingSelect();
+            } else {
+                pendingSelectSent = true;
+                pendingSelectSentSerial = clientTickSerial;
+            }
+            restorePending = false;
+            clientRestoreSlot = -1;
+            restoreExpectedClientSlot = -1;
+            return;
+        }
+        if (restorePending && visibleRestore && raw == restoreExpectedClientSlot) {
+            setClientSelectedSlot(desired);
+        }
         restorePending = false;
-        if (isHotbarSlot(clientRestoreSlot)) setClientSelectedSlot(clientRestoreSlot);
         clientRestoreSlot = -1;
+        restoreExpectedClientSlot = -1;
     }
 
     private HotbarLease activeLease() {
         HotbarLease current = hotbarLease;
         if (current == null) return null;
 
-        LocalPlayer player = mc.player;
+        LocalPlayer player = mc != null ? mc.player : null;
         if (player == null) {
             hotbarLease = null;
             return null;
@@ -1030,6 +1655,7 @@ public final class InventorySwap {
             silentSlot = -1;
             restorePending = false;
             clientRestoreSlot = -1;
+            restoreExpectedClientSlot = -1;
             return null;
         }
         if (player.tickCount >= current.resetAfterAge) {
@@ -1040,19 +1666,38 @@ public final class InventorySwap {
     }
 
     private void clearLease() {
+        HotbarLease lease = hotbarLease;
         hotbarLease = null;
-        if (lastServerSelectedSlot != clientSelectedSlot() && isHotbarSlot(lastServerSelectedSlot)) {
-            // The restore is a held-slot change: sent now only if allowed, else at the next tick start.
-            restorePending = true;
-            reconcileServerSlot();
+        if (lease == null) return;
+        int raw = clientSelectedSlot();
+        int desired;
+        if (raw != lease.slot) {
+            // A manual selection during the lease wins; a lease that never reached the server keeps the raw slot.
+            desired = raw;
+        } else {
+            desired = isHotbarSlot(lease.restoreClientSlot) ? lease.restoreClientSlot : raw;
         }
+        if (desired != raw) {
+            restorePending = true;
+            clientRestoreSlot = desired;
+            restoreExpectedClientSlot = raw;
+        } else if (isHotbarSlot(lastServerSelectedSlot) && lastServerSelectedSlot != raw) {
+            restorePending = true;
+            clientRestoreSlot = -1;
+            restoreExpectedClientSlot = -1;
+        } else {
+            restorePending = false;
+            clientRestoreSlot = -1;
+            restoreExpectedClientSlot = -1;
+        }
+        if (restorePending) reconcileServerSlot();
     }
 
     private InventoryLease activeInventoryLease() {
         InventoryLease current = inventoryLease;
         if (current == null) return null;
 
-        LocalPlayer player = mc.player;
+        LocalPlayer player = mc != null ? mc.player : null;
         if (player == null
                 || !sessionMatches(current.playerUuid, current.player, current.level,
                         player.getUUID(), player, mc.level)
@@ -1070,13 +1715,20 @@ public final class InventorySwap {
 
     /** Sends one SWAP click and verifies the local prediction and emitted packet; not server acknowledgement. */
     public boolean clickSwap(int containerSlot, int hotbarButton) {
+        if (mc == null || mc.player == null || mc.isPaused() || !mc.player.isAlive() || mc.player.isDeadOrDying()) {
+            return false;
+        }
         if (!inventoryAccessAllowed(inventoryActionOwner)) return false;
         LocalPlayer player = mc.player;
         MultiPlayerGameMode interaction = mc.gameMode;
         AbstractContainerMenu handler = player != null ? player.containerMenu : null;
-        if (player == null || interaction == null || handler == null) return false;
+        if (player == null || interaction == null || !isServerSyncedMenu(handler, player)) return false;
         if (!handler.getCarried().isEmpty()) return false;
         if (!isSwapButton(hotbarButton) || containerSlot < 0 || containerSlot >= handler.slots.size()) return false;
+        // Either endpoint may be the offhand. Recheck at execution even for direct-policy clicks.
+        if ((hotbarButton == OFFHAND_SWAP_BUTTON
+                || InventoryComponentMap.playerInventoryIndex(handler, containerSlot, player) == OFFHAND_SWAP_BUTTON)
+                && !window.handActionAllowed(player.isUsingItem(), interaction.isDestroying())) return false;
         if (InventorySlotLocks.blocks(handler, containerSlot, hotbarButton,
                 ContainerInput.SWAP, player, executingActionOwner())) return false;
 
@@ -1101,7 +1753,7 @@ public final class InventorySwap {
         LocalPlayer player = mc.player;
         MultiPlayerGameMode interaction = mc.gameMode;
         AbstractContainerMenu handler = player != null ? player.containerMenu : null;
-        if (player == null || interaction == null || handler == null) return false;
+        if (player == null || interaction == null || !isServerSyncedMenu(handler, player)) return false;
         if (slotA < 0 || slotB < 0 || slotA == slotB) return false;
         if (slotA >= handler.slots.size() || slotB >= handler.slots.size() || !handler.getCarried().isEmpty()) return false;
         Slot first = handler.getSlot(slotA);
@@ -1166,7 +1818,7 @@ public final class InventorySwap {
         LocalPlayer player = mc.player;
         MultiPlayerGameMode interaction = mc.gameMode;
         AbstractContainerMenu handler = player != null ? player.containerMenu : null;
-        if (player == null || interaction == null || handler == null) return false;
+        if (player == null || interaction == null || !isServerSyncedMenu(handler, player)) return false;
         if (!handler.getCarried().isEmpty()) return false;
         if (slotId < 0 || slotId >= handler.slots.size()) return false;
         if (InventorySlotLocks.blocks(handler, slotId, 1, ContainerInput.THROW,
@@ -1188,7 +1840,7 @@ public final class InventorySwap {
         LocalPlayer player = mc.player;
         MultiPlayerGameMode interaction = mc.gameMode;
         AbstractContainerMenu handler = player != null ? player.containerMenu : null;
-        if (player == null || interaction == null || handler == null) return false;
+        if (player == null || interaction == null || !isServerSyncedMenu(handler, player)) return false;
         if (!handler.getCarried().isEmpty()) return false;
         if (slotId < 0 || slotId >= handler.slots.size()) return false;
         if (InventorySlotLocks.blocks(handler, slotId, 0, ContainerInput.QUICK_MOVE,
@@ -1220,7 +1872,7 @@ public final class InventorySwap {
         LocalPlayer player = mc.player;
         MultiPlayerGameMode interaction = mc.gameMode;
         AbstractContainerMenu handler = player != null ? player.containerMenu : null;
-        if (player == null || interaction == null || handler == null) return false;
+        if (player == null || interaction == null || !isServerSyncedMenu(handler, player)) return false;
         if (requireEmptyCarried && !handler.getCarried().isEmpty()) return false;
         if (slotId < 0 || slotId >= handler.slots.size() || (button != 0 && button != 1)) return false;
         if (InventorySlotLocks.blocks(handler, slotId, button, ContainerInput.PICKUP,
@@ -1273,7 +1925,8 @@ public final class InventorySwap {
         LocalPlayer player = mc.player;
         if (player == null || owner == null || completion == null || !inventoryAccessAllowed(owner)) return false;
         AbstractContainerMenu menu = player.containerMenu;
-        if (menu == null || slotA < 0 || slotB < 0 || slotA == slotB
+        if (!isServerSyncedMenu(menu, player) || !menu.getCarried().isEmpty()
+                || slotA < 0 || slotB < 0 || slotA == slotB
                 || slotA >= menu.slots.size() || slotB >= menu.slots.size()) return false;
         ItemStack first = menu.getSlot(slotA).getItem().copy();
         ItemStack second = menu.getSlot(slotB).getItem().copy();
@@ -1291,9 +1944,10 @@ public final class InventorySwap {
             notePolicyAction();
             return true;
         }
-        if (!allowsDirectCombatSwap()) requestMovementLock(defaultPolicy == InventorySwapPolicy.NONE ? MOVEMENT_LOCK_TICKS : strictMovementLockTicks);
+        if (!hasQueueCapacity()) return false;
+        requestPolicyMovementLock();
         return enqueue(new QueuedAction(owner, InventoryActionKind.INVENTORY_CLICK, false, stillValid,
-                action, () -> completion.accept(false), policyWaitTicks(), menu.containerId));
+                action, () -> completion.accept(false), randomQueuedDelay(), menu.containerId));
     }
 
     public boolean swapInventoryToHotbar(int inventorySlot, int hotbarSlot) {
@@ -1385,15 +2039,19 @@ public final class InventorySwap {
         return command(owner, InventoryActionKind.INVENTORY_CLICK, () -> {
             LocalPlayer player = mc.player;
             if (player == null || player.containerMenu == null || !player.containerMenu.getCarried().isEmpty()) return;
+            if (!itemUseAvailable(owner)) return;
+            if (lastServerSelectedSlot != targetHotbar && !carriedSlotAllowed()) return;
             ItemStack stack = player.getInventory().getItem(inventorySlot);
             if (stack.isEmpty() || (stillValid != null && !stillValid.test(stack))) return;
             int screenSlot = mapInventoryToScreenSlot(inventorySlot);
             if (screenSlot < 0) return;
             if (!clickSwap(screenSlot, targetHotbar)) return;
+            boolean ran = false;
             try {
-                runHotbarUse(targetHotbar, action, true, restoreSlot);
+                ran = runHotbarUse(targetHotbar, action, true, restoreSlot);
             } finally {
-                if (restoreSwap) {
+                if (!ran && pendingSelectSlot == targetHotbar) clearPendingSelect();
+                if (restoreSwap || !ran) {
                     clickSwap(screenSlot, targetHotbar);
                 }
             }
@@ -1407,6 +2065,7 @@ public final class InventorySwap {
      */
     public boolean command(Object owner, InventoryActionKind actionKind, Runnable action) {
         if (action == null || mc == null || mc.player == null || mc.getConnection() == null) return false;
+        if (mc.isPaused() || !mc.player.isAlive() || mc.player.isDeadOrDying()) return false;
         InventoryActionKind kind = actionKind != null ? actionKind : InventoryActionKind.GENERIC;
         if (!isWindowKind(kind)) {
             if (!window.actionAllowed(kind) || !policyReady()) return false;
@@ -1416,13 +2075,16 @@ public final class InventorySwap {
         }
 
         if (!inventoryAccessAllowed(owner)) return false;
-        if (queue.isEmpty() && policyReady() && windowClickAllowed()) {
+        if (isWindowKind(kind) && !isServerSyncedMenu(mc.player.containerMenu, mc.player)) return false;
+        if (queue.isEmpty() && policyReady() && windowClickAllowed()
+                && (mc.player.containerMenu == null || mc.player.containerMenu.getCarried().isEmpty())) {
             runGuarded(owner, action);
             notePolicyAction();
             return true;
         }
-        if (!allowsDirectCombatSwap()) requestMovementLock(defaultPolicy == InventorySwapPolicy.NONE ? MOVEMENT_LOCK_TICKS : strictMovementLockTicks);
-        return enqueue(new QueuedAction(owner, kind, false, null, action, null, policyWaitTicks(),
+        if (!hasQueueCapacity()) return false;
+        requestPolicyMovementLock();
+        return enqueue(new QueuedAction(owner, kind, false, null, action, null, randomQueuedDelay(),
                 captureExpectedContainerId(kind)));
     }
 
@@ -1443,6 +2105,7 @@ public final class InventorySwap {
     private boolean executeOwned(InventorySwapRequest request, Object owner) {
         LocalPlayer player = mc.player;
         if (request == null || player == null || mc.getConnection() == null || mc.gameMode == null) return false;
+        if (window.isPostMovement()) return false;
         if (!window.actionAllowed(request.actionKind()) || !policyReady()) {
 
             return false;
@@ -1478,16 +2141,19 @@ public final class InventorySwap {
     }
 
     public InteractionResult useItem(InteractionHand hand) {
-        LocalPlayer player = mc.player;
-        MultiPlayerGameMode interaction = mc.gameMode;
-        if (player == null || interaction == null || hand == null) return InteractionResult.FAIL;
+        LocalPlayer player = mc != null ? mc.player : null;
+        MultiPlayerGameMode interaction = mc != null ? mc.gameMode : null;
+        if (player == null || interaction == null || hand == null || window.isPostMovement()) {
+            return InteractionResult.FAIL;
+        }
         return interaction.useItem(player, hand);
     }
 
     /** Swings {@code hand}; {@code false} if the swing is not allowed right now (using an item). */
     public boolean swingHand(InteractionHand hand) {
-        LocalPlayer player = mc.player;
-        if (player == null || hand == null || !window.actionAllowed(InventoryActionKind.SWING)) return false;
+        LocalPlayer player = mc != null ? mc.player : null;
+        if (player == null || hand == null || window.isPostMovement()
+                || !window.actionAllowed(InventoryActionKind.SWING)) return false;
         runGuarded(null, () -> player.swing(hand, player.getItemInHand(hand).getInteractAnimation(), false));
         return true;
     }
@@ -1531,14 +2197,27 @@ public final class InventorySwap {
     }
 
     private boolean runHotbarUse(int slot, Runnable action, boolean silent, boolean restore) {
-        LocalPlayer player = mc.player;
-        if (player == null || mc.getConnection() == null || !isHotbarSlot(slot)) return false;
-        if (lastServerSelectedSlot != slot && !carriedSlotAllowed()) return false;
+        if (!slotSessionAvailable() || !isHotbarSlot(slot)) return false;
+        if (window.isPostMovement()) {
+            if (lastServerSelectedSlot != slot && canQueuePendingSelect()) queuePendingSelect(slot);
+            return false;
+        }
+        if (lastServerSelectedSlot != slot && !carriedSlotAllowed()) {
+            if (canQueuePendingSelect()) queuePendingSelect(slot);
+            return false;
+        }
 
         int previousClientSlot = clientSelectedSlot();
-        if (!sendCarriedSlot(slot)) return false;
+        int origin = previousClientSlot == slot ? deferredSelectOriginSlot(slot) : previousClientSlot;
+        if (!sendCarriedSlot(slot)) {
+            if (lastServerSelectedSlot != slot && canQueuePendingSelect()) queuePendingSelect(slot);
+            return false;
+        }
+        clearPendingSelect();
+        clearDeferredSelectOrigin();
         // The raw client slot moves too: setItemInHand writes through Inventory.selected, so a bucket fill or
-        // similar result stack must land in the swapped slot, not the one the player is looking at.
+        // similar result stack must land in the swapped slot, not the one the player is looking at. The visible
+        // hotbar follows every switch, including silent ones, and the restore is applied at the next legal window.
         oneShotDepth++;
         silentSlot = slot;
         setClientSelectedSlot(slot);
@@ -1547,21 +2226,19 @@ public final class InventorySwap {
             return true;
         } finally {
             oneShotDepth--;
+            // A server correction or session reset during the callback revokes the one-shot hold.
+            boolean stillHeld = silentSlot == slot;
             silentSlot = -1;
-            if (restore && previousClientSlot != slot) {
-                if (silent) {
-                    setClientSelectedSlot(previousClientSlot);
-                    silentSlot = lastServerSelectedSlot;
-                } else {
-                    clientRestoreSlot = previousClientSlot;
-                    restorePending = true;
-                }
+            if (stillHeld && restore && isHotbarSlot(origin) && origin != slot) {
+                restorePending = true;
+                clientRestoreSlot = origin;
+                restoreExpectedClientSlot = slot;
             }
         }
     }
 
     private boolean runInventoryUse(int inventorySlot, Runnable action, boolean restore) {
-        if (mc.player == null || mc.player.containerMenu != mc.player.inventoryMenu) return false;
+        if (mc.player == null || !isServerSyncedMenu(mc.player.containerMenu, mc.player)) return false;
         if (!inventoryClickReady()) return false;
         if (!selectHotbar(clientSelectedSlot())) return false;
         int screenSlot = mapInventoryToScreenSlot(inventorySlot);
@@ -1570,15 +2247,30 @@ public final class InventorySwap {
         int hotbarButton = effectiveSelectedSlot();
         if (!clickSwap(screenSlot, hotbarButton)) return false;
 
+        Object owner = inventoryActionOwner;
+        boolean deferRestore = false;
         oneShotDepth++;
         try {
             action.run();
+            deferRestore = restore && (mc.player == null
+                    || !window.handActionAllowed(mc.player.isUsingItem(),
+                            mc.gameMode != null && mc.gameMode.isDestroying()));
             return true;
         } finally {
-            try {
-                if (restore) clickSwap(screenSlot, hotbarButton);
-            } finally {
-                oneShotDepth--;
+            oneShotDepth--;
+            if (restore) {
+                if (deferRestore) {
+                    // Defer restore SWAP to the next safe tick instead of swapping in the same tick as a hand/use action.
+                    int restoreScreenSlot = screenSlot;
+                    int restoreHotbarButton = hotbarButton;
+                    requestPolicyMovementLock();
+                    enqueue(new QueuedAction(owner, InventoryActionKind.INVENTORY_CLICK, false, null,
+                            () -> clickSwap(restoreScreenSlot, restoreHotbarButton), null,
+                            Math.max(1, randomQueuedDelay()),
+                            captureExpectedContainerId(InventoryActionKind.INVENTORY_CLICK)));
+                } else {
+                    clickSwap(screenSlot, hotbarButton);
+                }
             }
         }
     }
@@ -1587,7 +2279,7 @@ public final class InventorySwap {
         if (!inventoryAccessAllowed(inventoryActionOwner)) return false;
         if (!queue.isEmpty()) return false;
         if (windowClickAllowed()) return true;
-        if (!allowsDirectCombatSwap()) requestMovementLock(defaultPolicy == InventorySwapPolicy.NONE ? MOVEMENT_LOCK_TICKS : strictMovementLockTicks);
+        requestPolicyMovementLock();
         return false;
     }
 
@@ -1597,10 +2289,11 @@ public final class InventorySwap {
 
     private boolean itemUseAvailable(Object owner) {
         return oneShotDepth == 0 && activeLease() == null && inventoryAccessAllowed(owner) && queue.isEmpty()
-                && !isHotbarSlot(silentSlot) && !restorePending;
+                && !isHotbarSlot(silentSlot) && !restorePending && !window.isPostMovement();
     }
 
     public boolean attackSlotReady() {
+        if (window.isPostMovement()) return false;
         HotbarLease lease = activeLease();
         return (oneShotDepth > 0 || !isHotbarSlot(silentSlot)) && !restorePending
                 && (lease == null || lastServerSelectedSlot == lease.slot)
@@ -1610,9 +2303,9 @@ public final class InventorySwap {
 
     /** Uses an already held item without allowing vanilla to synchronize an unrelated client selection. */
     public boolean withHeldItem(InteractionHand hand, Runnable action) {
-        if (mc.player == null || hand == null || action == null || !itemUseAvailable()
+        if (mc == null || mc.player == null || hand == null || action == null || !itemUseAvailable()
                 || !window.actionAllowed(InventoryActionKind.USE_ITEM)) return false;
-        return withOneShotHotbar(null, clientSelectedSlot(), InventoryActionKind.USE_ITEM, false, false, action);
+        return withOneShotHotbar(null, effectiveSelectedSlot(), InventoryActionKind.USE_ITEM, false, false, action);
     }
 
     private void runGuarded(Object owner, Runnable action) {
@@ -1632,9 +2325,18 @@ public final class InventorySwap {
         return active == null || active.owner == owner;
     }
 
+    /**
+     * Pauses movement for a blocked window action so the packet window can open. Multitask keeps movement
+     * unlocked and lets the queued action wait for the player to stand still (or time out) instead.
+     */
+    private void requestPolicyMovementLock() {
+        if (multitask || allowsDirectCombatSwap()) return;
+        requestMovementLock(strictMovementLockTicks);
+    }
+
     private void requestMovementLock(int ticks) {
         movementLockTicks = Math.max(movementLockTicks, Math.max(0, ticks));
-        if (mc.player != null && mc.player.isSprinting()) {
+        if (mc != null && mc.player != null && mc.player.isSprinting()) {
             mc.player.setSprinting(false);
         }
     }
@@ -1652,7 +2354,7 @@ public final class InventorySwap {
     }
 
     private record HotbarLease(UUID playerUuid, LocalPlayer player, ClientLevel level, Object owner, int slot,
-                               int grantedTick, int resetAfterAge) {
+                               int restoreClientSlot, int grantedTick, int resetAfterAge) {
     }
 
     private record InventoryLease(UUID playerUuid, LocalPlayer player, ClientLevel level, Object owner,
@@ -1668,6 +2370,7 @@ public final class InventorySwap {
         private final Runnable onCancel;
         private final int expectedContainerId;
         private int waitTicks;
+        private int ageTicks;
 
         private QueuedAction(Object owner, InventoryActionKind kind, boolean priority, BooleanSupplier valid,
                              Runnable action, Runnable onCancel, int waitTicks, int expectedContainerId) {

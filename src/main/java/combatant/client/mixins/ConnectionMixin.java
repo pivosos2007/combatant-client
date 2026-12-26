@@ -15,6 +15,8 @@ import net.minecraft.network.PacketListener;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundBundlePacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerInputPacket;
+import net.minecraft.world.entity.player.Input;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -25,6 +27,7 @@ import combatant.client.events.Events;
 import combatant.client.events.impl.PacketEvent;
 import combatant.client.runtime.RuntimeGate;
 import combatant.client.util.network.BlinkManager;
+import combatant.client.util.player.SentPlayerInputAccess;
 import combatant.client.util.proxy.ProxyNettyInstaller;
 
 /**
@@ -46,12 +49,14 @@ public class ConnectionMixin {
         // This hook runs for both the client connection and the integrated server.
         // Client packet events must never be dispatched for server-side listeners.
         if (!RuntimeGate.shouldInterceptClientPackets(listener instanceof ClientPacketListener, BlinkManager.isSilentlyHandlingPackets())) {
-            combatant$drainBlinkQueueWhileInactive(listener instanceof ClientPacketListener);
+            combatant$drainBlinkQueueWhileInactive(listener instanceof ClientPacketListener, packet);
             return;
         }
 
         boolean hasPreListeners = Events.BUS.hasListeners(PacketEvent.Receive.class);
-        boolean hasPostListeners = Events.BUS.hasListeners(PacketEvent.ReceivePost.class);
+        // For this intercept/schedule decision, post listeners only matter when no pre listener
+        // already forces interception; the TAIL hook still re-checks post listeners before posting.
+        boolean hasPostListeners = !hasPreListeners && Events.BUS.hasListeners(PacketEvent.ReceivePost.class);
         if (!hasPreListeners && !hasPostListeners) return;
 
         // Connection.genericsFtw is invoked by Netty before vanilla's
@@ -60,6 +65,10 @@ public class ConnectionMixin {
         // thread *before* applying the packet, so cancellation remains effective.
         Minecraft client = Minecraft.getInstance();
         if (client == null) return;
+        if (listener instanceof ClientPacketListener) {
+            ClientPacketListener active = client.getConnection();
+            if (active != null && active != listener) return;
+        }
         if (!client.isSameThread()) {
             ClientPacketListener playListener = (ClientPacketListener) listener;
             Connection packetConnection = playListener.getConnection();
@@ -98,7 +107,7 @@ public class ConnectionMixin {
      * before the current packet is handled or sent.
      */
     @Unique
-    private static void combatant$drainBlinkQueueWhileInactive(boolean clientPacketContext) {
+    private static void combatant$drainBlinkQueueWhileInactive(boolean clientPacketContext, Packet<?> packet) {
         if (!clientPacketContext || RuntimeGate.canRunClientLogic() || BlinkManager.isSilentlyHandlingPackets()) {
             return;
         }
@@ -106,7 +115,7 @@ public class ConnectionMixin {
         if (client == null || !client.isSameThread() || !BlinkManager.INSTANCE.isLagging()) {
             return;
         }
-        BlinkManager.INSTANCE.flush(snapshot -> true);
+        BlinkManager.INSTANCE.flushWhileInactive(packet);
     }
 
     @Unique
@@ -125,6 +134,10 @@ public class ConnectionMixin {
         // change while an unsubscribed packet is being processed there.
         Minecraft client = Minecraft.getInstance();
         if (client == null || !client.isSameThread()) return;
+        if (listener instanceof ClientPacketListener) {
+            ClientPacketListener active = client.getConnection();
+            if (active != null && active != listener) return;
+        }
         if (!Events.BUS.hasListeners(PacketEvent.ReceivePost.class)) return;
         if (packet instanceof ClientboundBundlePacket packs) {
             for (Packet<?> p : packs.subPackets()) {
@@ -137,12 +150,20 @@ public class ConnectionMixin {
         }
     }
 
+    @Unique
+    private boolean combatant$foreignConnection() {
+        Minecraft client = Minecraft.getInstance();
+        ClientPacketListener active = client != null ? client.getConnection() : null;
+        return active != null && active.getConnection() != (Connection) (Object) this;
+    }
+
     @Inject(method = "send(Lnet/minecraft/network/protocol/Packet;)V", at = @At("HEAD"), cancellable = true)
     private void combatant$onSendPacketPre(Packet<?> packet, CallbackInfo ci) {
+        if (combatant$foreignConnection()) return;
         if (!RuntimeGate.shouldInterceptClientPackets(
                 ((Connection) (Object) this).getReceiving() == PacketFlow.CLIENTBOUND,
                 BlinkManager.isSilentlyHandlingPackets())) {
-            combatant$drainBlinkQueueWhileInactive(((Connection) (Object) this).getReceiving() == PacketFlow.CLIENTBOUND);
+            combatant$drainBlinkQueueWhileInactive(((Connection) (Object) this).getReceiving() == PacketFlow.CLIENTBOUND, packet);
             return;
         }
         if (!Events.BUS.hasListeners(PacketEvent.Send.class)) return;
@@ -155,6 +176,13 @@ public class ConnectionMixin {
 
     @Inject(method = "send(Lnet/minecraft/network/protocol/Packet;)V", at = @At("RETURN"))
     private void combatant$onSendPacketPost(Packet<?> packet, CallbackInfo ci) {
+        if (combatant$foreignConnection()) return;
+        if (packet instanceof ServerboundPlayerInputPacket(Input input)) {
+            Minecraft client = Minecraft.getInstance();
+            if (client != null && client.player instanceof SentPlayerInputAccess access) {
+                access.combatant$noteDeliveredInput(input);
+            }
+        }
         if (!RuntimeGate.shouldInterceptClientPackets(
                 ((Connection) (Object) this).getReceiving() == PacketFlow.CLIENTBOUND,
                 BlinkManager.isSilentlyHandlingPackets())) {

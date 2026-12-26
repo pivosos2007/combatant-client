@@ -56,5 +56,7 @@ void main() {
     // Non-uniform model fitting stretches triangle normals unless the inverse
     // transpose is applied. The skeletal pose contributes primarily rotations.
     mat3 normalView = transpose(inverse(mat3(u_ModelView)));
-    v_Normal = normalize(normalView * (mat3(skin) * Normal));
+    vec3 rawNormal = normalView * (mat3(skin) * Normal);
+    float nLenSq = dot(rawNormal, rawNormal);
+    v_Normal = nLenSq > 1e-8 ? rawNormal * inversesqrt(nLenSq) : vec3(0.0, 0.0, 1.0);
 }

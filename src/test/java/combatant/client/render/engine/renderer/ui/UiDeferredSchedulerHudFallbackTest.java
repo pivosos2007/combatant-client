@@ -21,26 +21,27 @@ final class UiDeferredSchedulerHudFallbackTest {
     }
 
     @Test
-    void beginExtractFrameResetsHudExtractionAndMarkHudExtractedSetsIt() {
+    void fallbackIsReadyAgainOnTheNextFrame() {
         UiDeferredScheduler.beginExtractFrame();
-        assertFalse(UiDeferredScheduler.hadHudExtractionThisFrame());
+        assertTrue(UiDeferredScheduler.needsHudFallback(true));
 
         UiDeferredScheduler.markHudExtracted();
-        assertTrue(UiDeferredScheduler.hadHudExtractionThisFrame());
+        assertFalse(UiDeferredScheduler.needsHudFallback(true));
 
         UiDeferredScheduler.endExtractFrame();
-        assertTrue(UiDeferredScheduler.hadHudExtractionThisFrame());
+        assertFalse(UiDeferredScheduler.needsHudFallback(true));
 
         UiDeferredScheduler.beginExtractFrame();
-        assertFalse(UiDeferredScheduler.hadHudExtractionThisFrame());
+        assertTrue(UiDeferredScheduler.needsHudFallback(true));
     }
 
     @Test
-    void skippedHudExtractionLeavesFlagFalseAfterEndExtractFrameForFallbackDrain() {
+    void fallbackRequiresThatVanillaIntendedToExtractTheHud() {
         UiDeferredScheduler.beginExtractFrame();
-        assertFalse(UiDeferredScheduler.hadHudExtractionThisFrame());
+        assertFalse(UiDeferredScheduler.needsHudFallback(false));
 
         UiDeferredScheduler.endExtractFrame();
-        assertFalse(UiDeferredScheduler.hadHudExtractionThisFrame());
+        assertFalse(UiDeferredScheduler.needsHudFallback(false));
+        assertTrue(UiDeferredScheduler.needsHudFallback(true));
     }
 }

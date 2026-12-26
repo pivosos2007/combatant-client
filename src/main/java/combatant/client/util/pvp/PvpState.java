@@ -59,6 +59,24 @@ public enum PvpState {
         }
     }
 
+    /**
+     * Resets all tracked PvP state and shared cooldown state. Safe to call when already inactive.
+     */
+    public static void reset() {
+        synchronized (LOCK) {
+            active = false;
+            opponentName = null;
+            secondsLeft = null;
+            maxSeconds = null;
+            opponentHealth = null;
+            tagSource = PvpTagSource.UNKNOWN;
+            lastUpdateMs = 0L;
+        }
+        CooldownsState.MANAGER.clear();
+        CooldownsState.PENDING.clear();
+        ItemUseCooldowns.clearAll();
+    }
+
     static void applyOverlay(PvpOverlayParser.Result result, long timeMs) {
         if (result == null) return;
         boolean changed;

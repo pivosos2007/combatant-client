@@ -9,6 +9,7 @@ package combatant.client.config.profile;
 
 import org.junit.jupiter.api.Test;
 
+import java.math.BigInteger;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -49,6 +50,37 @@ final class ConfigProfileDiffAndChangeSetTest {
                 snapshot(ConfigProfileType.MODULES, right));
         assertTrue(diff.isEmpty(), "Numerically equal values must not produce diff entries");
         assertFalse(ConfigProfileChangeSet.hasChanges(left, right));
+    }
+
+    @Test
+    void numericFastPathsPreserveExactIntegersAndCrossTypeDecimalSemantics() {
+        assertTrue(ConfigProfileChangeSet.valuesEqual(1234567, 1234567L));
+        assertFalse(ConfigProfileChangeSet.valuesEqual(Long.MAX_VALUE, Long.MAX_VALUE - 1));
+        assertTrue(ConfigProfileChangeSet.valuesEqual(Long.MIN_VALUE, BigInteger.valueOf(Long.MIN_VALUE)));
+        assertFalse(ConfigProfileChangeSet.valuesEqual(BigInteger.ONE.shiftLeft(64), 0L));
+        assertTrue(ConfigProfileChangeSet.valuesEqual(-0.0f, 0.0f));
+        assertTrue(ConfigProfileChangeSet.valuesEqual(Double.NaN, Double.NaN));
+        assertFalse(ConfigProfileChangeSet.valuesEqual(Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY));
+        assertTrue(ConfigProfileChangeSet.valuesEqual(0.1f, 0.1d));
+        assertFalse(ConfigProfileChangeSet.valuesEqual(0.1d, Math.nextUp(0.1d)));
+    }
+
+    @Test
+    void mergeCopiesOnlyChangedOwnersAndKeepsStoredOverridesAndMissingOwners() {
+        var unchanged = new ConfigProfileEntry("keep", "Saved", Map.of("value", 999));
+        var edited = new ConfigProfileEntry("edit", "Saved", Map.of("unknown", true, "unchanged", 7));
+        var before = List.of(new ConfigProfileEntry("keep", "Keep", Map.of("value", 1)),
+                new ConfigProfileEntry("edit", "Edit", Map.of("unchanged", 2, "changed", 3)),
+                new ConfigProfileEntry("missing", "Missing", Map.of("value", 4, "other", 5)));
+        var current = List.of(new ConfigProfileEntry("keep", "Keep", Map.of("value", 1L)),
+                new ConfigProfileEntry("edit", "Edit", Map.of("unchanged", 2L, "changed", 6, "new", 8)),
+                new ConfigProfileEntry("missing", "Missing", Map.of("value", 4, "other", 9)));
+        var merged = ConfigProfileChangeSet.merge(List.of(unchanged, edited), before, current);
+        assertSame(unchanged, merged.getFirst());
+        assertEquals(Map.of("unknown", true, "unchanged", 7, "changed", 6, "new", 8), merged.get(1).values());
+        assertEquals(current.get(2), merged.get(2));
+        assertEquals(Map.of("unknown", true, "unchanged", 7), edited.values());
+        assertTrue(ConfigProfileChangeSet.merge(List.of(), before, before).isEmpty());
     }
 
     @Test

@@ -41,15 +41,21 @@ public record TemporalMotionState(
                                          TransformCompleteness transformCompleteness,
                                          DeformationHistory deformationHistory,
                                          Source source) {
+        // The canonical constructor owns the single defensive copy of each matrix.
         return new TemporalMotionState(
-                current == null ? null : new Matrix4f(current),
-                previous == null ? null : new Matrix4f(previous),
+                toMatrix4f(current),
+                toMatrix4f(previous),
                 previous != null,
                 coordinateSpace,
                 transformCompleteness,
                 deformationHistory,
                 source
         );
+    }
+
+    private static @Nullable Matrix4f toMatrix4f(@Nullable Matrix4fc matrix) {
+        if (matrix == null) return null;
+        return matrix instanceof Matrix4f existing ? existing : new Matrix4f(matrix);
     }
 
     public boolean objectMotionAvailable() {

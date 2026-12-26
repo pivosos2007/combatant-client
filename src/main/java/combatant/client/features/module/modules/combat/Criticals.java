@@ -12,6 +12,7 @@ import combatant.client.config.CommonSetting;
 import java.util.List;
 
 import combatant.client.util.combat.AttackUtil;
+import combatant.client.util.combat.CombatAttackPlanner;
 import combatant.client.util.combat.SprintController;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
@@ -21,6 +22,8 @@ import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.vehicle.boat.Boat;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -48,6 +51,7 @@ import combatant.client.util.target.TargetManager;
 import combatant.client.util.aiming.RotationManager;
 import combatant.client.util.aiming.RotationUtil;
 import combatant.client.util.aiming.data.Rotation;
+import combatant.client.util.player.inventory.PacketWindow;
 import net.minecraft.util.Mth;
 
 import java.util.LinkedHashMap;
@@ -61,6 +65,8 @@ import java.util.Map;
 public final class Criticals extends Module {
 
     private static final float VANILLA_JUMP_MOTION = 0.42f;
+    private static final double GRIM_MICRO_FALL_OFFSET = -1.0E-6;
+    private static final double GRIM_APEX_MAX_ABS_DELTA_Y = 0.08;
     private static final int JUMP_CRIT_LEAD_TICKS = 4;
     private static final int VULCAN_297_JUMP_RECOVERY_TICKS = 8;
     private static final int VULCAN_297_LANDING_RECOVERY_TICKS = 2;
@@ -80,12 +86,13 @@ public final class Criticals extends Module {
     @SettingId("jump_height") private final NumberValue<Float> jumpHeight =
             new NumberValue<Float>("jump_height", 0.42f, 0.1f, 0.42f).visibleWhen(() -> mode.get() == Mode.JUMP);
     @CommonSetting({"combat.range", "target_range", "range"}) @SettingId("range") private final NumberValue<Float> jumpRange =
-            new NumberValue<Float>("jump_range", 4.0f, 1.0f, 6.0f).visibleWhen(() -> mode.get() == Mode.JUMP || mode.get() == Mode.NO_GROUND || usesSprintStopTargeting());
+            new NumberValue<Float>("jump_range", 4.0f, 1.0f, 6.0f).visibleWhen(() -> mode.get() == Mode.JUMP
+                    || mode.get() == Mode.NO_GROUND || usesSprintStopTargeting());
     @SettingId("optimize_for_cooldown") private final BooleanValue optimizeForCooldown =
             new BooleanValue("optimize_for_cooldown", true).visibleWhen(() -> mode.get() == Mode.JUMP);
     @SettingId("can_be_seen") private final BooleanValue canBeSeen =
             new BooleanValue("can_be_seen", true).visibleWhen(() -> mode.get() == Mode.JUMP || mode.get() == Mode.TIMER
-                    || mode.get() == Mode.NO_GROUND || usesSprintStopTargeting());
+                     || mode.get() == Mode.NO_GROUND || usesSprintStopTargeting());
     @SettingId private final EnumValue<PacketMode> packetMode =
             new EnumValue<>("packet_mode", PacketMode.NO_CHEAT_PLUS, PacketMode.values()).visibleWhen(() -> mode.get() == Mode.PACKET);
     @SettingId private final EnumValue<PacketType> packetType =
@@ -113,6 +120,7 @@ public final class Criticals extends Module {
     private int lineOfSightAge = -1;
     private int lineOfSightTargetId = Integer.MIN_VALUE;
     private boolean lineOfSightResult;
+    private int lastGrimMicroFallTick = Integer.MIN_VALUE;
 
     @Override
     public void onEnable() {
@@ -121,6 +129,7 @@ public final class Criticals extends Module {
         lastJumpInputAge = -1;
         resetVulcan297State();
         resetPreparedAttack();
+        lastGrimMicroFallTick = Integer.MIN_VALUE;
         TimerController.clear(Criticals.class);
     }
 
@@ -131,6 +140,7 @@ public final class Criticals extends Module {
         lastJumpInputAge = -1;
         resetVulcan297State();
         resetPreparedAttack();
+        lastGrimMicroFallTick = Integer.MIN_VALUE;
         TimerController.clear(Criticals.class);
     }
 
@@ -285,7 +295,7 @@ public final class Criticals extends Module {
         if (usesNaturalCriticalState() && getSelectionMode() != SelectionMode.IGNORE && canUseJumpCriticalState(target)) {
             if (player.onGround()) return false;
             if (player.getDeltaMovement().y > 0.0) return false;
-            if (clicker != null && !clicker.willClickAt(2) && player.fallDistance <= 0.0f) return false;
+            if (clicker != null && !clicker.willClickAt(2) && player.fallDistance <= 0.0) return false;
         }
 
         return isCriticalHitInternal(target, ignoreEnabledState);
@@ -296,6 +306,27 @@ public final class Criticals extends Module {
                                            Entity target,
                                            SelectionMode selectionOverride,
                                            boolean ignoreSprintAfterReset) {
+        return canAttackForKillAura(clicker, target, selectionOverride, ignoreSprintAfterReset,
+                canPredictNaturalCrit(target), null, true);
+    }
+
+    public boolean shouldAttackForKillAura(ClickScheduler clicker,
+                                           Entity target,
+                                           SelectionMode selectionOverride,
+                                           boolean ignoreSprintAfterReset,
+                                           boolean canPlanNaturalCrit,
+                                           CombatAttackPlanner.Plan smartPlan) {
+        return canAttackForKillAura(clicker, target, selectionOverride, ignoreSprintAfterReset,
+                canPlanNaturalCrit, smartPlan, true);
+    }
+
+    public boolean canAttackForKillAura(ClickScheduler clicker,
+                                        Entity target,
+                                        SelectionMode selectionOverride,
+                                        boolean ignoreSprintAfterReset,
+                                        boolean canPlanNaturalCrit,
+                                        CombatAttackPlanner.Plan smartPlan,
+                                        boolean advanceWaitState) {
         if (!isEnabled()) return true;
         if (target == null) return false;
         LocalPlayer player = currentPlayer();
@@ -307,6 +338,11 @@ public final class Criticals extends Module {
         }
 
         boolean ignoreSprint = ignoreSprintAfterReset || shouldAttemptCritWhileSprinting();
+
+        if (selection == SelectionMode.SMART && canPlanNaturalCrit && smartPlan != null) {
+            return smartPlan.attackNow();
+        }
+
         if (canUseKillAuraJumpCriticalState(target)) {
             if (selection == SelectionMode.ALWAYS) return isNaturalCriticalReady(ignoreSprint);
             if (selection == SelectionMode.SMART) {
@@ -333,7 +369,8 @@ public final class Criticals extends Module {
     }
 
     public boolean usesNaturalKillAuraCrit() {
-        return !isEnabled() || usesNaturalCriticalState();
+        if (!isEnabled()) return true;
+        return usesNaturalCriticalState();
     }
 
     public boolean canPredictNaturalCrit(Entity target) {
@@ -372,14 +409,18 @@ public final class Criticals extends Module {
         if (isAttackAlreadyPrepared(player, target)) return;
         markAttackPrepared(player, target);
 
-        if (stopSprintingMode.get() == StopSprintingMode.ON_ATTACK
+        boolean stoppedAttackSprint = stopSprintingMode.get() == StopSprintingMode.ON_ATTACK
                 && whenSprinting.get()
                 && getSelectionMode() != SelectionMode.IGNORE
-                && canAttemptCriticalAttack(target)) {
-            AttackUtil.sendStopSprinting(mc, player);
+                && canAttemptCriticalAttack(target);
+        if (stoppedAttackSprint) {
+            AttackUtil.sendStopSprintingIfNeeded(mc, player);
         }
 
-        if (getMode() == Mode.PACKET && canDoCriticalHit(true, shouldAttemptCritWhileSprinting())) {
+        boolean ignoreSprintInAttack = stoppedAttackSprint
+                || shouldAttemptCritWhileSprinting()
+                || !SprintController.INSTANCE.isWireServerSprinting();
+        if (getMode() == Mode.PACKET && canDoCriticalHit(true, ignoreSprintInAttack)) {
             performPacketCritical(mc, player, target);
         } else if (getMode() == Mode.VULCAN_297
                 && canPerformVulcan297Critical(player)) {
@@ -482,7 +523,14 @@ public final class Criticals extends Module {
 
     private boolean canDoModeCriticalHit(boolean ignoreSprint) {
         if (!canDoCriticalHit(true, ignoreSprint)) return false;
-        return getMode() != Mode.VULCAN_297 || canPerformVulcan297Critical(currentPlayer());
+        if (getMode() == Mode.VULCAN_297) {
+            return canPerformVulcan297Critical(currentPlayer());
+        }
+        if (getMode() == Mode.PACKET && packetMode.get() == PacketMode.GRIM) {
+            LocalPlayer player = currentPlayer();
+            return isNaturalCriticalReady(ignoreSprint) || isGrimApexReady(player, ignoreSprint);
+        }
+        return true;
     }
 
     public boolean wouldDoCriticalHit(boolean ignoreSprint) {
@@ -499,6 +547,12 @@ public final class Criticals extends Module {
         return canDoCriticalHit(false, ignoreSprint)
                 && player.fallDistance > 0.0f
                 && player.getDeltaMovement().y <= 0.0;
+    }
+
+    private boolean isGrimApexReady(LocalPlayer player, boolean ignoreSprint) {
+        if (!canPerformGrimAirbornePacket(player)) return false;
+        return AttackPressing.isChargedAt(player, 0)
+                && (ignoreSprint || !player.isSprinting() || !SprintController.INSTANCE.isWireServerSprinting());
     }
 
     private boolean shouldHoldKillAuraForNaturalCrit(LocalPlayer player, boolean ignoreSprint) {
@@ -564,7 +618,9 @@ public final class Criticals extends Module {
     }
 
     private boolean usesNaturalCriticalState() {
-        return getMode() == Mode.JUMP || getMode() == Mode.TIMER || getMode() == Mode.NO_GROUND;
+        return getMode() == Mode.JUMP
+                || getMode() == Mode.TIMER
+                || getMode() == Mode.NO_GROUND;
     }
 
     private boolean shouldForceJumpCrit(Entity target) {
@@ -586,7 +642,10 @@ public final class Criticals extends Module {
         if (target == null) return false;
         boolean ignoreSprint = shouldAttemptCritWhileSprinting();
         return switch (getMode()) {
-            case PACKET, VULCAN_297 -> canDoCriticalHit(true, ignoreSprint);
+            case PACKET -> packetMode.get() == PacketMode.GRIM
+                    ? canDoModeCriticalHit(ignoreSprint)
+                    : canDoCriticalHit(true, ignoreSprint);
+            case VULCAN_297 -> canDoCriticalHit(true, ignoreSprint);
             case JUMP, TIMER, NO_GROUND -> getTargetInRange(naturalCriticalRange()) != null;
             case OFF -> false;
         };
@@ -665,8 +724,7 @@ public final class Criticals extends Module {
                 sendCriticalPacket(player, 0.0, false);
             }
             case DOWN -> sendCriticalPacket(player, -1.0E-9, false);
-            case GRIM -> {
-            }
+            case GRIM -> sendGrimAirborneMicroFall(mc, player);
             case BLOCKSMC -> {
                 if (player.tickCount % 4 == 0) {
                     sendCriticalPacket(player, 0.0011, true);
@@ -748,16 +806,14 @@ public final class Criticals extends Module {
             case FULL -> {
                 Rotation sent = sentRotation(player);
                 Rotation server = RotationManager.INSTANCE.getServerRotation();
-                float yaw = sent.yaw();
-                if (server != null && server != Rotation.ZERO) {
-                    yaw = RotationUtil.withFixedYaw(yaw, server.yaw());
-                }
-                yield new ServerboundMovePlayerPacket.PosRot(
+                float serverYaw = (server != null && server != Rotation.ZERO) ? server.yaw() : sent.yaw();
+                yield buildMicroFallPosRotPacket(
                         player.getX(),
                         player.getY() + yOffset,
                         player.getZ(),
-                        yaw,
-                        Math.clamp(sent.pitch(), -90.0f, 90.0f),
+                        sent.yaw(),
+                        sent.pitch(),
+                        serverYaw,
                         onGround,
                         player.horizontalCollision
                 );
@@ -765,6 +821,88 @@ public final class Criticals extends Module {
         };
 
         mc.getConnection().send(packet);
+    }
+
+    static ServerboundMovePlayerPacket.PosRot buildGrimMicroFallPacket(
+            double x,
+            double y,
+            double z,
+            float yaw,
+            float pitch,
+            float serverYaw,
+            boolean horizontalCollision) {
+        return buildMicroFallPosRotPacket(
+                x,
+                y + GRIM_MICRO_FALL_OFFSET,
+                z,
+                yaw,
+                pitch,
+                serverYaw,
+                false,
+                horizontalCollision
+        );
+    }
+
+    private static ServerboundMovePlayerPacket.PosRot buildMicroFallPosRotPacket(
+            double x,
+            double y,
+            double z,
+            float yaw,
+            float pitch,
+            float serverYaw,
+            boolean onGround,
+            boolean horizontalCollision) {
+        float fixedYaw = RotationUtil.withFixedYaw(yaw, serverYaw);
+        float clampedPitch = Math.clamp(pitch, -90.0f, 90.0f);
+        return new ServerboundMovePlayerPacket.PosRot(
+                x,
+                y,
+                z,
+                fixedYaw,
+                clampedPitch,
+                onGround,
+                horizontalCollision
+        );
+    }
+
+    static boolean isGrimAirbornePacketEligible(boolean allowsEnvCritical,
+                                                boolean onGround,
+                                                double deltaY,
+                                                double fallDistance) {
+        return allowsEnvCritical
+                && !onGround
+                && deltaY <= 0.0
+                && fallDistance == 0.0;
+    }
+
+    private boolean canPerformGrimAirbornePacket(LocalPlayer player) {
+        if (player == null) return false;
+        return isGrimAirbornePacketEligible(
+                allowsCriticalHit(false),
+                player.onGround(),
+                player.getDeltaMovement().y,
+                player.fallDistance
+        );
+    }
+
+    boolean canSendGrimMicroFallNow(boolean postMovement, int tickCount, double deltaY) {
+        return !postMovement
+                && tickCount != lastGrimMicroFallTick
+                && Double.isFinite(deltaY)
+                && deltaY <= 0.0
+                && Math.abs(deltaY) <= GRIM_APEX_MAX_ABS_DELTA_Y;
+    }
+
+    private boolean sendGrimAirborneMicroFall(Minecraft mc, LocalPlayer player) {
+        if (mc == null || mc.getConnection() == null || !canPerformGrimAirbornePacket(player)) {
+            return false;
+        }
+        if (!canSendGrimMicroFallNow(PacketWindow.INSTANCE.isPostMovement(), player.tickCount, player.getDeltaMovement().y)) {
+            return false;
+        }
+        lastGrimMicroFallTick = player.tickCount;
+        sendCriticalPacket(player, GRIM_MICRO_FALL_OFFSET, false, PacketType.FULL);
+        return true;
     }
 
     private Rotation sentRotation(LocalPlayer player) {
@@ -795,7 +933,7 @@ public final class Criticals extends Module {
         vulcan297WasAirborne = false;
     }
 
-    public enum Mode {
+    public enum Mode implements EnumValue.AliasProvider {
         OFF,
         JUMP,
         PACKET,

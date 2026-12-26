@@ -41,6 +41,7 @@ import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.IntSupplier;
 
 import static org.lwjgl.util.shaderc.Shaderc.*;
 import static org.lwjgl.vulkan.VK12.*;
@@ -77,7 +78,7 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
     }
 
     private record GraphicsLimits(ReadOnlyTableLimits tables, long uniformAlignment, long maxUniformRange,
-                                  long fragmentStorageTables, long fragmentSampledTextures) {}
+                                  long fragmentStorageTables, long fragmentSampledTextures, int maxPatchSize) {}
 
     static long descriptorLimit(int perStage, int perSet) {
         // Both limits are uint32_t. LWJGL exposes UINT32_MAX as a Java -1.
@@ -105,7 +106,8 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
                     storageSupported ? descriptorLimit(limits.maxPerStageDescriptorStorageBuffers(),
                             limits.maxDescriptorSetStorageBuffers()) : 0,
                     Math.min(descriptorLimit(limits.maxPerStageDescriptorSamplers(), limits.maxDescriptorSetSamplers()),
-                            descriptorLimit(limits.maxPerStageDescriptorSampledImages(), limits.maxDescriptorSetSampledImages())));
+                            descriptorLimit(limits.maxPerStageDescriptorSampledImages(), limits.maxDescriptorSetSampledImages())),
+                    limits.maxTessellationPatchSize());
             return graphicsLimits;
         }
     }
@@ -340,6 +342,15 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
         return createNativeGraphicsPipeline(descriptor);
     }
 
+    static void validatePatchSize(int controlPoints, IntSupplier deviceLimit) {
+        if (controlPoints == 0) return; // Mesh pipelines do not use tessellation.
+        int maxPatchSize = deviceLimit.getAsInt();
+        if (controlPoints > maxPatchSize) {
+            throw new IllegalArgumentException("Patch control-point count exceeds Vulkan device limit: requested="
+                    + controlPoints + " max=" + maxPatchSize);
+        }
+    }
+
     private VulkanPatchPipeline createNativeGraphicsPipeline(NativeGraphicsDescriptor descriptor) {
         requireOpen();
         if (descriptor == null) throw new IllegalArgumentException("descriptor");
@@ -353,12 +364,7 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
         validateResourceLayout(descriptor.resources(), "Vulkan patch");
 
         IVulkanBackendInfo backend = requireBackend();
-        int maxPatchSize = backend.combatant$physicalDevice()
-                .vkPhysicalDeviceProperties().limits().maxTessellationPatchSize();
-        if (descriptor.controlPoints() > maxPatchSize) {
-            throw new IllegalArgumentException("Patch control-point count exceeds Vulkan device limit: requested="
-                    + descriptor.controlPoints() + " max=" + maxPatchSize);
-        }
+        validatePatchSize(descriptor.controlPoints(), () -> graphicsLimits().maxPatchSize());
         VulkanDevice ownerDevice = requireMojangDevice(backend);
         VkDevice device = backend.combatant$vkDevice();
         var resourceManager = Minecraft.getInstance().getResourceManager();

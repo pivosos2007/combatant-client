@@ -26,6 +26,7 @@ import org.gradle.work.InputChanges
 plugins {
     id 'net.fabricmc.fabric-loom' version '1.20.2'
     id 'maven-publish'
+    id 'combatant.jar-packer'
 }
 
 abstract class UniformCodegenTask extends DefaultTask {
@@ -397,16 +398,22 @@ tasks.register("verifyGeneratedUniformPacking", JavaExec) {
     javaLauncher.set(javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(targetJavaVersion) })
 }
 
+def uniformSourceBoundaryStamp = layout.buildDirectory.file("generated/verification/uniformSourceBoundary.ok")
+
 tasks.register("verifyUniformSourceBoundary") {
     group = "verification"
     description = "Rejects direct main-source dependencies on verification-only generated uniform classes."
     inputs.files(clientSources)
+    outputs.file(uniformSourceBoundaryStamp)
     doLast {
         def offenders = clientSources.files.findAll { it.getText("UTF-8").contains("combatant.client.render.engine.uniform.generated") }
         if (!offenders.isEmpty()) {
             throw new GradleException("Main sources import generated uniform classes: " +
                     offenders.collect { project.relativePath(it) }.join(", "))
         }
+        File stamp = uniformSourceBoundaryStamp.get().asFile
+        stamp.parentFile.mkdirs()
+        stamp.setText("verified\n", "UTF-8")
     }
 }
 
@@ -515,7 +522,7 @@ def validateMixinStructure = tasks.register("validateMixinStructure") {
                     if (stringTarget.find()) target = stringTarget.group(1)
                 }
                 if (target == null) failures.add("${source}: cannot resolve @Mixin target")
-                def injectionOwner = (text =~ /@(Inject|Redirect|ModifyVariable|ModifyArg|ModifyArgs|ModifyConstant|WrapOperation|WrapMethod|Overwrite)\b/).find()
+                def injectionOwner = (text =~ /@(Inject|Redirect|ModifyVariable|ModifyArg|ModifyArgs|ModifyConstant|ModifyExpressionValue|ModifyReturnValue|WrapOperation|WrapMethod|Overwrite)\b/).find()
                 allSources[mixinClass] = [file: source, target: target, kind: typeMatch.group(1), text: text,
                                           injectionOwner: injectionOwner, root: root.source.absolutePath]
             }
@@ -1177,6 +1184,7 @@ tasks.register("generateIndexManifest") {
 processResources {
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     exclude "assets/combatant/**/README.md"
+    exclude "assets/combatant/**/*.d.ts"
     dependsOn tasks.named("generateIndexManifest")
     dependsOn tasks.named("generateSvgMsdf")
     dependsOn tasks.named("unpackJavetNatives")
@@ -1337,6 +1345,7 @@ jar {
     }
     exclude "com/google/gson/**"
     exclude "org/slf4j/**"
+    exclude "META-INF/maven/**"
     exclude "META-INF/*.RSA", "META-INF/*.SF", "META-INF/*.DSA"
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 
@@ -1344,15 +1353,33 @@ jar {
         dependsOn tasks.named("compileDevJava"), tasks.named("processDevResources")
         from(sourceSets.dev.output)
     }
-}
+
+    // Gradle's Jar/Zip packaging deflates at level 6 single-threaded. FastJarPacker rewrites the
+    // finished archive with parallel, content-cached level-9 deflate while preserving entry order,
+    // directory entries, timestamps, sizes and CRCs. The cache survives `clean` so incremental builds
+    // only deflate changed entries; output is fully revalidated before atomic replacement.
+    doLast {
+        File archive = archiveFile.get().asFile
+        if (!archive.isFile() || archive.length() <= 0L) {
+            throw new GradleException("Expected a non-empty JAR archive before recompression: ${archive}")
+        }
+        File cacheDir = layout.projectDirectory.dir(".gradle/combatant/jar-packer-cache").asFile
+        def stats = combatant.build.FastJarPacker.recompressJarParallel(
+                archive, cacheDir, java.util.zip.Deflater.BEST_COMPRESSION)
+        logger.info("FastJarPacker recompressed ${archive.name}: ${stats.fileEntries()} entries " +
+                "(${stats.largeCacheHits()}/${stats.largeEntries()} cached) in ${stats.elapsedMillis()} ms")
+    }}
 
 // A jar-in-jar library is only useful when Fabric can discover and load it.
 // Validate the actual unmapped Minecraft 26.3 distributable, not the compile/runtime classpaths.
+def bundledGeckoLibStamp = layout.buildDirectory.file("generated/verification/bundledGeckoLib.ok")
+
 tasks.register("verifyBundledGeckoLib") {
     group = "verification"
     description = "Ensures GeckoLib is a complete nested Fabric mod in the distributable jar."
     dependsOn tasks.named("jar")
     inputs.file(tasks.named("jar").flatMap { it.archiveFile })
+    outputs.file(bundledGeckoLibStamp)
     doLast {
         def archive = tasks.named("jar").get().archiveFile.get().asFile
         new java.util.zip.ZipFile(archive).withCloseable { rootJar ->
@@ -1407,12 +1434,17 @@ tasks.register("verifyBundledGeckoLib") {
                 throw new GradleException("GeckoLib was not bundled by Fabric Loom include into ${archive.name}")
             }
         }
+        File stamp = bundledGeckoLibStamp.get().asFile
+        stamp.parentFile.mkdirs()
+        stamp.setText("verified\n", "UTF-8")
     }
 }
 
+def componentDeclarationsStamp = layout.buildDirectory.file("generated/verification/componentDeclarations.ok")
 def verifyComponentDeclarations = tasks.register("verifyComponentDeclarations") {
     group = "verification"
     description = "Verifies component index membership and rejects duplicate module and command IDs and aliases."
+    outputs.file(componentDeclarationsStamp)
     inputs.files(sourceSets.main.output.classesDirs)
     if (combatantDevEnabled.get()) {
         inputs.files(sourceSets.dev.output.classesDirs)
@@ -1515,12 +1547,17 @@ def verifyComponentDeclarations = tasks.register("verifyComponentDeclarations") 
             failures.sort().each { logger.error("[Component declarations] ${it}") }
             throw new GradleException("Component declaration validation failed with ${failures.size()} error(s)")
         }
+        File stamp = componentDeclarationsStamp.get().asFile
+        stamp.parentFile.mkdirs()
+        stamp.setText("verified\n", "UTF-8")
     }
 }
 
+def resourcePackagingStamp = layout.buildDirectory.file("generated/verification/resourcePackaging.ok")
 def verifyResourcePackaging = tasks.register("verifyResourcePackaging") {
     group = "verification"
     description = "Verifies resource inputs/outputs, path collisions, required metadata, natives, licenses, nested mods and dev isolation."
+    outputs.file(resourcePackagingStamp)
     dependsOn tasks.named("jar")
     def bundle = tasks.named("jar").flatMap { it.archiveFile }
     inputs.file(bundle)
@@ -1572,6 +1609,7 @@ def verifyResourcePackaging = tasks.register("verifyResourcePackaging") {
         }
         def rootSource = collectFiles(file("src/main/resources")) { String rel ->
             if (rel ==~ /assets\/combatant\/.*\/README\.md/) return false
+            if (rel ==~ /assets\/combatant\/.*\.d\.ts/) return false
             if (rel.startsWith('javet/natives/') && rel ==~ /.*\.(dll|so|dylib)$/) return false
             return true
         }
@@ -1659,6 +1697,7 @@ def verifyResourcePackaging = tasks.register("verifyResourcePackaging") {
                         String name = entry.name
                         if (name == 'META-INF/MANIFEST.MF' || name == 'pbr.vert' || name == 'pbr.frag') return
                         if (name.startsWith('com/google/gson/') || name.startsWith('org/slf4j/')) return
+                        if (name.startsWith('META-INF/maven/')) return
                         if (name ==~ /META-INF\/[^\/]+\.(SF|RSA|DSA)$/) return
                         bundledEntryNames.add(name)
                     }
@@ -1855,11 +1894,18 @@ def verifyResourcePackaging = tasks.register("verifyResourcePackaging") {
                 }
                 packagedRoot.keySet().findAll { it.startsWith('META-INF/') && !it.endsWith('.class') }.each { name ->
                     if (name == 'META-INF/MANIFEST.MF' || name == 'META-INF/jars/geckolib-bundled.jar') return
+                    if (name.startsWith('META-INF/maven/')) {
+                        addFailure("Packaged archive must not contain Maven metadata '${name}'")
+                        return
+                    }
                     if (name.startsWith('META-INF/combatant/index/')) return
                     if (bundledEntryNames.contains(name)) return
                     if (rootExpected.containsKey(name)) return
                     if (combatantDevEnabled.get() && devOwnedPaths.contains(name)) return
                     addFailure("Unexpected META-INF entry '${name}'")
+                }
+                packagedRoot.keySet().findAll { it ==~ /assets\/combatant\/.*\.d\.ts/ }.each { name ->
+                    addFailure("TypeScript declaration leaked into packaged archive '${name}'")
                 }
 
                 def devClassPaths = new TreeSet<String>()
@@ -1938,12 +1984,17 @@ def verifyResourcePackaging = tasks.register("verifyResourcePackaging") {
             unique.each { logger.error("[Resource packaging] ${it}") }
             throw new GradleException("Resource packaging validation failed with ${unique.size()} error(s)")
         }
+        File stamp = resourcePackagingStamp.get().asFile
+        stamp.parentFile.mkdirs()
+        stamp.setText("verified\n", "UTF-8")
     }
 }
 
+def bundledModulesStamp = layout.buildDirectory.file("generated/verification/bundledModules.ok")
 tasks.register("verifyBundledModules") {
     group = "verification"
     description = "Checks the packaged jar, component index manifest and loading from jar and split classpath."
+    outputs.file(bundledModulesStamp)
     dependsOn verifyComponentDeclarations, verifyResourcePackaging
     def bundle = tasks.named("jar").flatMap { it.archiveFile }
     inputs.file(bundle)
@@ -2078,6 +2129,9 @@ tasks.register("verifyBundledModules") {
         if (combatantDevEnabled.get() && !registry.any { it.startsWith("MODULE\tcombatant.client.features.module.modules.misc.DevErrorProbe") }) {
             throw new GradleException("Development component index was not discovered in the development distribution")
         }
+        File stamp = bundledModulesStamp.get().asFile
+        stamp.parentFile.mkdirs()
+        stamp.setText("verified\n", "UTF-8")
     }
 }
 
@@ -2118,9 +2172,11 @@ tasks.named('check') {
     dependsOn tasks.named('verifySvgMsdfToolIsolation')
 }
 
+def svgMsdfToolIsolationStamp = layout.buildDirectory.file("generated/verification/svgMsdfToolIsolation.ok")
 tasks.register("verifySvgMsdfToolIsolation") {
     group = "verification"
     description = "Ensures the SVG MSDF preprocessor compiles only its shared SVG sources."
+    outputs.file(svgMsdfToolIsolationStamp)
     def svgTool = sourceSets.svgMsdfTool
     dependsOn tasks.named("compileSvgMsdfToolJava")
     inputs.files(svgTool.output.classesDirs)
@@ -2144,12 +2200,17 @@ tasks.register("verifySvgMsdfToolIsolation") {
         if (!svgTool.java.srcDirs.contains(file("src/main/java"))) {
             throw new GradleException("SVG MSDF tool does not share runtime SVG sources")
         }
+        File stamp = svgMsdfToolIsolationStamp.get().asFile
+        stamp.parentFile.mkdirs()
+        stamp.setText("verified\n", "UTF-8")
     }
 }
 
+def moduleBoundariesStamp = layout.buildDirectory.file("generated/verification/moduleBoundaries.ok")
 tasks.register('verifyModuleBoundaries') {
     group = 'verification'
     description = 'Rejects forbidden dependencies in the standalone runtime package.'
+    outputs.file(moduleBoundariesStamp)
     def runtimeSources = files(
             fileTree("src/main/java/combatant/client/runtime/animation") { include '**/*.java' },
             fileTree("src/main/java/combatant/client/runtime/time") { include '**/*.java' })
@@ -2174,6 +2235,9 @@ tasks.register('verifyModuleBoundaries') {
         if (!failures.isEmpty()) {
             throw new GradleException('Runtime boundary violation:\n' + failures.join('\n'))
         }
+        File stamp = moduleBoundariesStamp.get().asFile
+        stamp.parentFile.mkdirs()
+        stamp.setText("verified\n", "UTF-8")
     }
 }
 
@@ -2201,4 +2265,11 @@ publishing {
 
 // Release profile packaging lives separately from the ordinary Loom build.
 ext.combatantJavetVersion = javetVersion
+// Applied scripts compile in their own classloader; bridge the build-logic FastJarPacker class from the root plugin.
+ext.combatantRepackReleaseJarRaw = { File inputJar, File outputTempJar, Set<String> dropEntries,
+                                       Map<String, byte[]> replaceEntries, Map<String, byte[]> extraEntries,
+                                       int compressionLevel ->
+    combatant.build.FastJarPacker.repackReleaseJarRaw(inputJar, outputTempJar, dropEntries,
+            replaceEntries, extraEntries, compressionLevel)
+}
 apply from: rootProject.file("gradle/release-distributions.gradle")

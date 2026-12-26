@@ -18,6 +18,7 @@ import combatant.client.render.engine.renderer.ui.batch.UiBatchDescriptors;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
 import combatant.client.render.engine.renderer.ui.draw.UiBlurQuality;
+import combatant.client.render.engine.renderer.ui.draw.impl.UiProjectedRaster;
 import combatant.client.render.engine.ui.geometry.UiRect;
 import combatant.client.render.engine.ui.geometry.impl.UiBoxShape;
 import combatant.client.render.engine.ui.geometry.impl.UiCompoundSdf;
@@ -67,8 +68,9 @@ public final class UiGlassEncoder {
                 ? context.backdrop().liquidGlassBlurQualityOverride : UiBackdropState.DEFAULT_LIQUID_GLASS_BLUR_QUALITY;
         float preparedBlurOffset = Float.isFinite(context.backdrop().liquidGlassBlurOffsetOverridePx)
                 ? Math.max(0.0f, context.backdrop().liquidGlassBlurOffsetOverridePx) : UiBackdropState.LIQUID_GLASS_KAWASE_OFFSET_PX;
+        UiRect glassBounds = UiProjectedRaster.projected(bounds);
         UiBackdropRequest backdrop = liquidGlassBackdrop(
-                bounds, preparedBlurQuality, preparedBlurOffset,
+                glassBounds, preparedBlurQuality, preparedBlurOffset,
                 safe.thicknessPx, effectiveDistort, 0.0f);
         context.record(UiCommandKind.EFFECT_REGION);
 
@@ -118,40 +120,42 @@ public final class UiGlassEncoder {
         }
 
         boolean auto = context.beginAutoBatch();
-        DrawBatch batch = context.batches().getOrCreateBlur(UiBatchDescriptors.LIQUID_GLASS, src, sampler,
-                preparedBlurQuality, preparedBlurOffset, backdrop,
-                context.backdrop().backdropBlend, context.backdrop().liquidGlassMaterial.visual());
-        if (batch != null) batch.includeGlassBounds(bounds);
-        if (batch == null) {
+        try {
+            DrawBatch batch = context.batches().getOrCreateBlur(UiBatchDescriptors.LIQUID_GLASS, src, sampler,
+                    preparedBlurQuality, preparedBlurOffset, backdrop,
+                    context.backdrop().backdropBlend, context.backdrop().liquidGlassMaterial.visual());
+            if (batch != null) batch.includeGlassBounds(glassBounds);
+            if (batch == null) {
+                return;
+            }
+            MeshBuilder mesh = batch.mesh;
+            mesh.alpha = drawOpacity();
+            mesh.ensureQuadCapacity();
+
+            int tintedGlass = combatant.client.render.engine.renderer.ui.draw.LiquidGlassTheme.tint(
+                    tintArgb, materialOptics(context.backdrop().liquidGlassMaterial).themeBlend());
+            int a = (tintArgb >>> 24) & 0xFF;
+            int r = (tintedGlass >>> 16) & 0xFF;
+            int g = (tintedGlass >>> 8) & 0xFF;
+            int b = tintedGlass & 0xFF;
+            UiGlassOpticsSpec optics = materialOptics(context.backdrop().liquidGlassMaterial);
+            int finalA = Math.round(255.0f * clamp01(glassAlpha));
+            float alphaPayload = materialTintStrength(context.backdrop().liquidGlassMaterial);
+            float mix = 0.0f;
+            float packedDistort = packLiquidGlassPayload(effectiveDistort, 2.0f, clamp01(blurAlpha), false);
+
+            int i1 = appendLiquidGlassCompoundVertex(mesh, x, y, mix, packedDistort, r, g, b, finalA, bounds,
+                    payload, sourceCount, compound.smoothing(), shapeMode, safe, alphaPayload, context.backdrop().liquidGlassMaterial);
+            int i2 = appendLiquidGlassCompoundVertex(mesh, x, y + h, mix, packedDistort, r, g, b, finalA, bounds,
+                    payload, sourceCount, compound.smoothing(), shapeMode, safe, alphaPayload, context.backdrop().liquidGlassMaterial);
+            int i3 = appendLiquidGlassCompoundVertex(mesh, x + w, y + h, mix, packedDistort, r, g, b, finalA, bounds,
+                    payload, sourceCount, compound.smoothing(), shapeMode, safe, alphaPayload, context.backdrop().liquidGlassMaterial);
+            int i4 = appendLiquidGlassCompoundVertex(mesh, x + w, y, mix, packedDistort, r, g, b, finalA, bounds,
+                    payload, sourceCount, compound.smoothing(), shapeMode, safe, alphaPayload, context.backdrop().liquidGlassMaterial);
+            mesh.quad(i1, i2, i3, i4);
+        } finally {
             context.endAutoBatch(auto);
-            return;
         }
-        MeshBuilder mesh = batch.mesh;
-        mesh.alpha = drawOpacity();
-        mesh.ensureQuadCapacity();
-
-        int tintedGlass = combatant.client.render.engine.renderer.ui.draw.LiquidGlassTheme.tint(
-                tintArgb, materialOptics(context.backdrop().liquidGlassMaterial).themeBlend());
-        int a = (tintArgb >>> 24) & 0xFF;
-        int r = (tintedGlass >>> 16) & 0xFF;
-        int g = (tintedGlass >>> 8) & 0xFF;
-        int b = tintedGlass & 0xFF;
-        UiGlassOpticsSpec optics = materialOptics(context.backdrop().liquidGlassMaterial);
-        int finalA = Math.round(255.0f * clamp01(glassAlpha));
-        float alphaPayload = materialTintStrength(context.backdrop().liquidGlassMaterial);
-        float mix = 0.0f;
-        float packedDistort = packLiquidGlassPayload(effectiveDistort, 2.0f, clamp01(blurAlpha), false);
-
-        int i1 = appendLiquidGlassCompoundVertex(mesh, x, y, mix, packedDistort, r, g, b, finalA, bounds,
-                payload, sourceCount, compound.smoothing(), shapeMode, safe, alphaPayload, context.backdrop().liquidGlassMaterial);
-        int i2 = appendLiquidGlassCompoundVertex(mesh, x, y + h, mix, packedDistort, r, g, b, finalA, bounds,
-                payload, sourceCount, compound.smoothing(), shapeMode, safe, alphaPayload, context.backdrop().liquidGlassMaterial);
-        int i3 = appendLiquidGlassCompoundVertex(mesh, x + w, y + h, mix, packedDistort, r, g, b, finalA, bounds,
-                payload, sourceCount, compound.smoothing(), shapeMode, safe, alphaPayload, context.backdrop().liquidGlassMaterial);
-        int i4 = appendLiquidGlassCompoundVertex(mesh, x + w, y, mix, packedDistort, r, g, b, finalA, bounds,
-                payload, sourceCount, compound.smoothing(), shapeMode, safe, alphaPayload, context.backdrop().liquidGlassMaterial);
-        mesh.quad(i1, i2, i3, i4);
-        context.endAutoBatch(auto);
     }
 
     private static int appendLiquidGlassCompoundVertex(MeshBuilder mesh,
@@ -385,8 +389,9 @@ public final class UiGlassEncoder {
         float preparedBlurOffset = Float.isFinite(blurOffsetPx)
                 ? Math.max(0.0f, blurOffsetPx)
                 : UiBackdropState.LIQUID_GLASS_KAWASE_OFFSET_PX;
+        UiRect glassBounds = UiProjectedRaster.projected(bounds);
         UiBackdropRequest backdrop = liquidGlassBackdrop(
-                bounds, preparedBlurQuality, preparedBlurOffset,
+                glassBounds, preparedBlurQuality, preparedBlurOffset,
                 thickness, distortPx, prismStrength);
         context.record(UiCommandKind.EFFECT_REGION);
         Minecraft mc = Minecraft.getInstance();
@@ -405,41 +410,43 @@ public final class UiGlassEncoder {
         }
 
         boolean auto = context.beginAutoBatch();
-        DrawBatch batch = context.batches().getOrCreateBlur(UiBatchDescriptors.LIQUID_GLASS, src, sampler,
-                preparedBlurQuality, preparedBlurOffset, backdrop, context.backdrop().backdropBlend, context.backdrop().liquidGlassMaterial.visual());
-        if (batch != null) batch.includeGlassBounds(new UiRect((float)x, (float)y, (float)w, (float)h));
-        if (batch == null) {
+        try {
+            DrawBatch batch = context.batches().getOrCreateBlur(UiBatchDescriptors.LIQUID_GLASS, src, sampler,
+                    preparedBlurQuality, preparedBlurOffset, backdrop, context.backdrop().backdropBlend, context.backdrop().liquidGlassMaterial.visual());
+            if (batch != null) batch.includeGlassBounds(glassBounds);
+            if (batch == null) {
+                return;
+            }
+            MeshBuilder mesh = batch.mesh;
+            mesh.alpha = drawOpacity();
+            mesh.ensureQuadCapacity();
+
+            int tintedGlass = combatant.client.render.engine.renderer.ui.draw.LiquidGlassTheme.tint(
+                    tintArgb, materialOptics(context.backdrop().liquidGlassMaterial).themeBlend());
+            int a = (tintArgb >>> 24) & 0xFF;
+            int r = (tintedGlass >>> 16) & 0xFF;
+            int g = (tintedGlass >>> 8) & 0xFF;
+            int b = tintedGlass & 0xFF;
+            UiGlassOpticsSpec optics = materialOptics(context.backdrop().liquidGlassMaterial);
+            int finalA = Math.round(255.0f * clamp01(glassAlpha));
+            float mix = 0.0f;
+            float packedDistort = packLiquidGlassPayload(distortPx, 2.0f, clamp01(blurAlpha), false);
+            float fa = clamp01(fresnelAlpha);
+            float ba = materialTintStrength(context.backdrop().liquidGlassMaterial);
+            float rounding = Math.min(primitive.rounding(), (float) Math.min(w, h) * 0.45f);
+
+            int i1 = appendLiquidGlassPrimitiveVertex(mesh, x, y, mix, packedDistort, r, g, b, finalA,
+                    bounds, primitivePointsTmp, primitive.pointCount(), rounding, thickness, fresnelPower, fa, ba, context.backdrop().liquidGlassMaterial);
+            int i2 = appendLiquidGlassPrimitiveVertex(mesh, x, y + h, mix, packedDistort, r, g, b, finalA,
+                    bounds, primitivePointsTmp, primitive.pointCount(), rounding, thickness, fresnelPower, fa, ba, context.backdrop().liquidGlassMaterial);
+            int i3 = appendLiquidGlassPrimitiveVertex(mesh, x + w, y + h, mix, packedDistort, r, g, b, finalA,
+                    bounds, primitivePointsTmp, primitive.pointCount(), rounding, thickness, fresnelPower, fa, ba, context.backdrop().liquidGlassMaterial);
+            int i4 = appendLiquidGlassPrimitiveVertex(mesh, x + w, y, mix, packedDistort, r, g, b, finalA,
+                    bounds, primitivePointsTmp, primitive.pointCount(), rounding, thickness, fresnelPower, fa, ba, context.backdrop().liquidGlassMaterial);
+            mesh.quad(i1, i2, i3, i4);
+        } finally {
             context.endAutoBatch(auto);
-            return;
         }
-        MeshBuilder mesh = batch.mesh;
-        mesh.alpha = drawOpacity();
-        mesh.ensureQuadCapacity();
-
-        int tintedGlass = combatant.client.render.engine.renderer.ui.draw.LiquidGlassTheme.tint(
-                tintArgb, materialOptics(context.backdrop().liquidGlassMaterial).themeBlend());
-        int a = (tintArgb >>> 24) & 0xFF;
-        int r = (tintedGlass >>> 16) & 0xFF;
-        int g = (tintedGlass >>> 8) & 0xFF;
-        int b = tintedGlass & 0xFF;
-        UiGlassOpticsSpec optics = materialOptics(context.backdrop().liquidGlassMaterial);
-        int finalA = Math.round(255.0f * clamp01(glassAlpha));
-        float mix = 0.0f;
-        float packedDistort = packLiquidGlassPayload(distortPx, 2.0f, clamp01(blurAlpha), false);
-        float fa = clamp01(fresnelAlpha);
-        float ba = materialTintStrength(context.backdrop().liquidGlassMaterial);
-        float rounding = Math.min(primitive.rounding(), (float) Math.min(w, h) * 0.45f);
-
-        int i1 = appendLiquidGlassPrimitiveVertex(mesh, x, y, mix, packedDistort, r, g, b, finalA,
-                bounds, primitivePointsTmp, primitive.pointCount(), rounding, thickness, fresnelPower, fa, ba, context.backdrop().liquidGlassMaterial);
-        int i2 = appendLiquidGlassPrimitiveVertex(mesh, x, y + h, mix, packedDistort, r, g, b, finalA,
-                bounds, primitivePointsTmp, primitive.pointCount(), rounding, thickness, fresnelPower, fa, ba, context.backdrop().liquidGlassMaterial);
-        int i3 = appendLiquidGlassPrimitiveVertex(mesh, x + w, y + h, mix, packedDistort, r, g, b, finalA,
-                bounds, primitivePointsTmp, primitive.pointCount(), rounding, thickness, fresnelPower, fa, ba, context.backdrop().liquidGlassMaterial);
-        int i4 = appendLiquidGlassPrimitiveVertex(mesh, x + w, y, mix, packedDistort, r, g, b, finalA,
-                bounds, primitivePointsTmp, primitive.pointCount(), rounding, thickness, fresnelPower, fa, ba, context.backdrop().liquidGlassMaterial);
-        mesh.quad(i1, i2, i3, i4);
-        context.endAutoBatch(auto);
     }
 
     private static int appendLiquidGlassPrimitiveVertex(MeshBuilder mesh,
@@ -893,7 +900,7 @@ public final class UiGlassEncoder {
 
         boolean wholeBoxSquircle = squirclePower <= -1.5f;
         float shapePower = Math.abs(squirclePower);
-        UiRect glassBounds = UiRect.of(x, y, w, h);
+        UiRect glassBounds = UiProjectedRaster.projected(UiRect.of(x, y, w, h));
         UiBlurQuality preparedBlurQuality = context.backdrop().liquidGlassBlurQualityOverride != null
                 ? context.backdrop().liquidGlassBlurQualityOverride
                 : UiBackdropState.DEFAULT_LIQUID_GLASS_BLUR_QUALITY;
@@ -914,106 +921,107 @@ public final class UiGlassEncoder {
         if (sampler == null) return;
 
         boolean auto = context.beginAutoBatch();
-        DrawBatch batch = context.batches().getOrCreateBlur(UiBatchDescriptors.LIQUID_GLASS, src, sampler,
-                preparedBlurQuality, preparedBlurOffset, backdrop, context.backdrop().backdropBlend, context.backdrop().liquidGlassMaterial.visual());
-        if (batch != null) batch.includeGlassBounds(new UiRect((float)x, (float)y, (float)w, (float)h));
-        if (batch == null) {
+        try {
+            DrawBatch batch = context.batches().getOrCreateBlur(UiBatchDescriptors.LIQUID_GLASS, src, sampler,
+                    preparedBlurQuality, preparedBlurOffset, backdrop, context.backdrop().backdropBlend, context.backdrop().liquidGlassMaterial.visual());
+            if (batch != null) batch.includeGlassBounds(glassBounds);
+            if (batch == null) {
+                return;
+            }
+            MeshBuilder mesh = batch.mesh;
+            mesh.alpha = drawOpacity();
+
+            mesh.ensureQuadCapacity();
+
+            int tintedGlass = combatant.client.render.engine.renderer.ui.draw.LiquidGlassTheme.tint(
+                    tintArgb, materialOptics(context.backdrop().liquidGlassMaterial).themeBlend());
+            int a = (tintArgb >>> 24) & 0xFF;
+            int r = (tintedGlass >>> 16) & 0xFF;
+            int g = (tintedGlass >>> 8) & 0xFF;
+            int b = tintedGlass & 0xFF;
+
+            float clampedGlassAlpha = clamp01(glassAlpha);
+            float clampedBlurAlpha = clamp01(blurAlpha);
+            UiGlassOpticsSpec optics = materialOptics(context.backdrop().liquidGlassMaterial);
+            int finalA = Math.round(255.0f * clampedGlassAlpha);
+
+            normalizeQuadrantCircular(w, h, radiusTL, radiusTR, radiusBR, radiusBL, cornerRadiiTmp);
+
+            float thickness = Math.max(0.0f, softness);
+            float mix = 0.0f;
+            float fa = clamp01(fresnelAlpha);
+            float ba = materialTintStrength(context.backdrop().liquidGlassMaterial);
+            float packedDistort = packLiquidGlassPayload(distortPx, shapePower, clampedBlurAlpha, wholeBoxSquircle);
+
+            int i1 = mesh.vec2(x, y).raw2(mix, packedDistort).local2(x, y).color(r, g, b, finalA)
+                    .vec4(x, y, w, h)
+                    .vec4(cornerRadiiTmp[0], cornerRadiiTmp[1], cornerRadiiTmp[2], cornerRadiiTmp[3])
+                    .vec4(optics.opticalThickness(), optics.refractiveIndex(), optics.surfaceRoughness(), ba)
+                    .vec4(0f, 0f, 0f, 0f).vec4(0f, 0f, 0f, 0f)
+                    .vec4(0f, 0f, 0f, 0f).vec4(0f, 0f, packGlassOpticalFlags(optics), 0f)
+                    .vec4(optics.chromaticAberration(), materialGlassFrost(context.backdrop().liquidGlassMaterial),
+                            optics.filmThicknessNm(), optics.filmStrength())
+                    .vec4(optics.mode().shaderId(), optics.refraction(), optics.bevelWidth(), optics.bevelDepth())
+                    .vec4(optics.interactionStrength(), optics.interactionRadius(),
+                            optics.interactionViscosity(), optics.cleanReveal())
+                    .vec4(materialInteraction(context.backdrop().liquidGlassMaterial).x(), materialInteraction(context.backdrop().liquidGlassMaterial).y(),
+                            materialInteraction(context.backdrop().liquidGlassMaterial).dx(), materialInteraction(context.backdrop().liquidGlassMaterial).dy())
+                    .vec4(materialInteraction(context.backdrop().liquidGlassMaterial).activity(), materialInteraction(context.backdrop().liquidGlassMaterial).press(),
+                            materialInteraction(context.backdrop().liquidGlassMaterial).open(), glassMagnificationFlag(optics, materialInteraction(context.backdrop().liquidGlassMaterial)))
+                    .next();
+            int i2 = mesh.vec2(x, y + h).raw2(mix, packedDistort).local2(x, y + h).color(r, g, b, finalA)
+                    .vec4(x, y, w, h)
+                    .vec4(cornerRadiiTmp[0], cornerRadiiTmp[1], cornerRadiiTmp[2], cornerRadiiTmp[3])
+                    .vec4(optics.opticalThickness(), optics.refractiveIndex(), optics.surfaceRoughness(), ba)
+                    .vec4(0f, 0f, 0f, 0f).vec4(0f, 0f, 0f, 0f)
+                    .vec4(0f, 0f, 0f, 0f).vec4(0f, 0f, packGlassOpticalFlags(optics), 0f)
+                    .vec4(optics.chromaticAberration(), materialGlassFrost(context.backdrop().liquidGlassMaterial),
+                            optics.filmThicknessNm(), optics.filmStrength())
+                    .vec4(optics.mode().shaderId(), optics.refraction(), optics.bevelWidth(), optics.bevelDepth())
+                    .vec4(optics.interactionStrength(), optics.interactionRadius(),
+                            optics.interactionViscosity(), optics.cleanReveal())
+                    .vec4(materialInteraction(context.backdrop().liquidGlassMaterial).x(), materialInteraction(context.backdrop().liquidGlassMaterial).y(),
+                            materialInteraction(context.backdrop().liquidGlassMaterial).dx(), materialInteraction(context.backdrop().liquidGlassMaterial).dy())
+                    .vec4(materialInteraction(context.backdrop().liquidGlassMaterial).activity(), materialInteraction(context.backdrop().liquidGlassMaterial).press(),
+                            materialInteraction(context.backdrop().liquidGlassMaterial).open(), glassMagnificationFlag(optics, materialInteraction(context.backdrop().liquidGlassMaterial)))
+                    .next();
+            int i3 = mesh.vec2(x + w, y + h).raw2(mix, packedDistort).local2(x + w, y + h).color(r, g, b, finalA)
+                    .vec4(x, y, w, h)
+                    .vec4(cornerRadiiTmp[0], cornerRadiiTmp[1], cornerRadiiTmp[2], cornerRadiiTmp[3])
+                    .vec4(optics.opticalThickness(), optics.refractiveIndex(), optics.surfaceRoughness(), ba)
+                    .vec4(0f, 0f, 0f, 0f).vec4(0f, 0f, 0f, 0f)
+                    .vec4(0f, 0f, 0f, 0f).vec4(0f, 0f, packGlassOpticalFlags(optics), 0f)
+                    .vec4(optics.chromaticAberration(), materialGlassFrost(context.backdrop().liquidGlassMaterial),
+                            optics.filmThicknessNm(), optics.filmStrength())
+                    .vec4(optics.mode().shaderId(), optics.refraction(), optics.bevelWidth(), optics.bevelDepth())
+                    .vec4(optics.interactionStrength(), optics.interactionRadius(),
+                            optics.interactionViscosity(), optics.cleanReveal())
+                    .vec4(materialInteraction(context.backdrop().liquidGlassMaterial).x(), materialInteraction(context.backdrop().liquidGlassMaterial).y(),
+                            materialInteraction(context.backdrop().liquidGlassMaterial).dx(), materialInteraction(context.backdrop().liquidGlassMaterial).dy())
+                    .vec4(materialInteraction(context.backdrop().liquidGlassMaterial).activity(), materialInteraction(context.backdrop().liquidGlassMaterial).press(),
+                            materialInteraction(context.backdrop().liquidGlassMaterial).open(), glassMagnificationFlag(optics, materialInteraction(context.backdrop().liquidGlassMaterial)))
+                    .next();
+            int i4 = mesh.vec2(x + w, y).raw2(mix, packedDistort).local2(x + w, y).color(r, g, b, finalA)
+                    .vec4(x, y, w, h)
+                    .vec4(cornerRadiiTmp[0], cornerRadiiTmp[1], cornerRadiiTmp[2], cornerRadiiTmp[3])
+                    .vec4(optics.opticalThickness(), optics.refractiveIndex(), optics.surfaceRoughness(), ba)
+                    .vec4(0f, 0f, 0f, 0f).vec4(0f, 0f, 0f, 0f)
+                    .vec4(0f, 0f, 0f, 0f).vec4(0f, 0f, packGlassOpticalFlags(optics), 0f)
+                    .vec4(optics.chromaticAberration(), materialGlassFrost(context.backdrop().liquidGlassMaterial),
+                            optics.filmThicknessNm(), optics.filmStrength())
+                    .vec4(optics.mode().shaderId(), optics.refraction(), optics.bevelWidth(), optics.bevelDepth())
+                    .vec4(optics.interactionStrength(), optics.interactionRadius(),
+                            optics.interactionViscosity(), optics.cleanReveal())
+                    .vec4(materialInteraction(context.backdrop().liquidGlassMaterial).x(), materialInteraction(context.backdrop().liquidGlassMaterial).y(),
+                            materialInteraction(context.backdrop().liquidGlassMaterial).dx(), materialInteraction(context.backdrop().liquidGlassMaterial).dy())
+                    .vec4(materialInteraction(context.backdrop().liquidGlassMaterial).activity(), materialInteraction(context.backdrop().liquidGlassMaterial).press(),
+                            materialInteraction(context.backdrop().liquidGlassMaterial).open(), glassMagnificationFlag(optics, materialInteraction(context.backdrop().liquidGlassMaterial)))
+                    .next();
+
+            mesh.quad(i1, i2, i3, i4);
+        } finally {
             context.endAutoBatch(auto);
-            return;
         }
-        MeshBuilder mesh = batch.mesh;
-        mesh.alpha = drawOpacity();
-
-        mesh.ensureQuadCapacity();
-
-        int tintedGlass = combatant.client.render.engine.renderer.ui.draw.LiquidGlassTheme.tint(
-                tintArgb, materialOptics(context.backdrop().liquidGlassMaterial).themeBlend());
-        int a = (tintArgb >>> 24) & 0xFF;
-        int r = (tintedGlass >>> 16) & 0xFF;
-        int g = (tintedGlass >>> 8) & 0xFF;
-        int b = tintedGlass & 0xFF;
-
-        float clampedGlassAlpha = clamp01(glassAlpha);
-        float clampedBlurAlpha = clamp01(blurAlpha);
-        UiGlassOpticsSpec optics = materialOptics(context.backdrop().liquidGlassMaterial);
-        int finalA = Math.round(255.0f * clampedGlassAlpha);
-
-        normalizeQuadrantCircular(w, h, radiusTL, radiusTR, radiusBR, radiusBL, cornerRadiiTmp);
-
-        float thickness = Math.max(0.0f, softness);
-        float mix = 0.0f;
-        float fa = clamp01(fresnelAlpha);
-        float ba = materialTintStrength(context.backdrop().liquidGlassMaterial);
-        float packedDistort = packLiquidGlassPayload(distortPx, shapePower, clampedBlurAlpha, wholeBoxSquircle);
-
-        int i1 = mesh.vec2(x, y).raw2(mix, packedDistort).local2(x, y).color(r, g, b, finalA)
-                .vec4(x, y, w, h)
-                .vec4(cornerRadiiTmp[0], cornerRadiiTmp[1], cornerRadiiTmp[2], cornerRadiiTmp[3])
-                .vec4(optics.opticalThickness(), optics.refractiveIndex(), optics.surfaceRoughness(), ba)
-                .vec4(0f, 0f, 0f, 0f).vec4(0f, 0f, 0f, 0f)
-                .vec4(0f, 0f, 0f, 0f).vec4(0f, 0f, packGlassOpticalFlags(optics), 0f)
-                .vec4(optics.chromaticAberration(), materialGlassFrost(context.backdrop().liquidGlassMaterial),
-                        optics.filmThicknessNm(), optics.filmStrength())
-                .vec4(optics.mode().shaderId(), optics.refraction(), optics.bevelWidth(), optics.bevelDepth())
-                .vec4(optics.interactionStrength(), optics.interactionRadius(),
-                        optics.interactionViscosity(), optics.cleanReveal())
-                .vec4(materialInteraction(context.backdrop().liquidGlassMaterial).x(), materialInteraction(context.backdrop().liquidGlassMaterial).y(),
-                        materialInteraction(context.backdrop().liquidGlassMaterial).dx(), materialInteraction(context.backdrop().liquidGlassMaterial).dy())
-                .vec4(materialInteraction(context.backdrop().liquidGlassMaterial).activity(), materialInteraction(context.backdrop().liquidGlassMaterial).press(),
-                        materialInteraction(context.backdrop().liquidGlassMaterial).open(), glassMagnificationFlag(optics, materialInteraction(context.backdrop().liquidGlassMaterial)))
-                .next();
-        int i2 = mesh.vec2(x, y + h).raw2(mix, packedDistort).local2(x, y + h).color(r, g, b, finalA)
-                .vec4(x, y, w, h)
-                .vec4(cornerRadiiTmp[0], cornerRadiiTmp[1], cornerRadiiTmp[2], cornerRadiiTmp[3])
-                .vec4(optics.opticalThickness(), optics.refractiveIndex(), optics.surfaceRoughness(), ba)
-                .vec4(0f, 0f, 0f, 0f).vec4(0f, 0f, 0f, 0f)
-                .vec4(0f, 0f, 0f, 0f).vec4(0f, 0f, packGlassOpticalFlags(optics), 0f)
-                .vec4(optics.chromaticAberration(), materialGlassFrost(context.backdrop().liquidGlassMaterial),
-                        optics.filmThicknessNm(), optics.filmStrength())
-                .vec4(optics.mode().shaderId(), optics.refraction(), optics.bevelWidth(), optics.bevelDepth())
-                .vec4(optics.interactionStrength(), optics.interactionRadius(),
-                        optics.interactionViscosity(), optics.cleanReveal())
-                .vec4(materialInteraction(context.backdrop().liquidGlassMaterial).x(), materialInteraction(context.backdrop().liquidGlassMaterial).y(),
-                        materialInteraction(context.backdrop().liquidGlassMaterial).dx(), materialInteraction(context.backdrop().liquidGlassMaterial).dy())
-                .vec4(materialInteraction(context.backdrop().liquidGlassMaterial).activity(), materialInteraction(context.backdrop().liquidGlassMaterial).press(),
-                        materialInteraction(context.backdrop().liquidGlassMaterial).open(), glassMagnificationFlag(optics, materialInteraction(context.backdrop().liquidGlassMaterial)))
-                .next();
-        int i3 = mesh.vec2(x + w, y + h).raw2(mix, packedDistort).local2(x + w, y + h).color(r, g, b, finalA)
-                .vec4(x, y, w, h)
-                .vec4(cornerRadiiTmp[0], cornerRadiiTmp[1], cornerRadiiTmp[2], cornerRadiiTmp[3])
-                .vec4(optics.opticalThickness(), optics.refractiveIndex(), optics.surfaceRoughness(), ba)
-                .vec4(0f, 0f, 0f, 0f).vec4(0f, 0f, 0f, 0f)
-                .vec4(0f, 0f, 0f, 0f).vec4(0f, 0f, packGlassOpticalFlags(optics), 0f)
-                .vec4(optics.chromaticAberration(), materialGlassFrost(context.backdrop().liquidGlassMaterial),
-                        optics.filmThicknessNm(), optics.filmStrength())
-                .vec4(optics.mode().shaderId(), optics.refraction(), optics.bevelWidth(), optics.bevelDepth())
-                .vec4(optics.interactionStrength(), optics.interactionRadius(),
-                        optics.interactionViscosity(), optics.cleanReveal())
-                .vec4(materialInteraction(context.backdrop().liquidGlassMaterial).x(), materialInteraction(context.backdrop().liquidGlassMaterial).y(),
-                        materialInteraction(context.backdrop().liquidGlassMaterial).dx(), materialInteraction(context.backdrop().liquidGlassMaterial).dy())
-                .vec4(materialInteraction(context.backdrop().liquidGlassMaterial).activity(), materialInteraction(context.backdrop().liquidGlassMaterial).press(),
-                        materialInteraction(context.backdrop().liquidGlassMaterial).open(), glassMagnificationFlag(optics, materialInteraction(context.backdrop().liquidGlassMaterial)))
-                .next();
-        int i4 = mesh.vec2(x + w, y).raw2(mix, packedDistort).local2(x + w, y).color(r, g, b, finalA)
-                .vec4(x, y, w, h)
-                .vec4(cornerRadiiTmp[0], cornerRadiiTmp[1], cornerRadiiTmp[2], cornerRadiiTmp[3])
-                .vec4(optics.opticalThickness(), optics.refractiveIndex(), optics.surfaceRoughness(), ba)
-                .vec4(0f, 0f, 0f, 0f).vec4(0f, 0f, 0f, 0f)
-                .vec4(0f, 0f, 0f, 0f).vec4(0f, 0f, packGlassOpticalFlags(optics), 0f)
-                .vec4(optics.chromaticAberration(), materialGlassFrost(context.backdrop().liquidGlassMaterial),
-                        optics.filmThicknessNm(), optics.filmStrength())
-                .vec4(optics.mode().shaderId(), optics.refraction(), optics.bevelWidth(), optics.bevelDepth())
-                .vec4(optics.interactionStrength(), optics.interactionRadius(),
-                        optics.interactionViscosity(), optics.cleanReveal())
-                .vec4(materialInteraction(context.backdrop().liquidGlassMaterial).x(), materialInteraction(context.backdrop().liquidGlassMaterial).y(),
-                        materialInteraction(context.backdrop().liquidGlassMaterial).dx(), materialInteraction(context.backdrop().liquidGlassMaterial).dy())
-                .vec4(materialInteraction(context.backdrop().liquidGlassMaterial).activity(), materialInteraction(context.backdrop().liquidGlassMaterial).press(),
-                        materialInteraction(context.backdrop().liquidGlassMaterial).open(), glassMagnificationFlag(optics, materialInteraction(context.backdrop().liquidGlassMaterial)))
-                .next();
-
-        mesh.quad(i1, i2, i3, i4);
-
-        context.endAutoBatch(auto);
     }
 
     private static float packGlassOpticalFlags(UiGlassOpticsSpec optics) {

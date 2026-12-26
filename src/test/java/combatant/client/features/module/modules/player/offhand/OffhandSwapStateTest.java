@@ -130,6 +130,20 @@ class OffhandSwapStateTest {
     }
 
     @Test
+    void swapClickedAtTickStartCannotConfirmInTheRequestTick() {
+        OffhandSwapState state = new OffhandSwapState(CONFIRM, TIMEOUT);
+        Object player = new Object();
+        Object level = new Object();
+        UUID uuid = UUID.randomUUID();
+        int token = state.begin(player, level, uuid, 100);
+        assertTrue(state.markIssued(token, 100), "click issued at the pre-move tick start");
+
+        assertSame(WAIT, state.update(true, 100, false, true));
+        assertSame(WAIT, state.update(true, 100 + CONFIRM - 1, false, true));
+        assertSame(CONFIRMED, state.update(true, 100 + CONFIRM, false, true));
+    }
+
+    @Test
     void deadlineArithmeticDoesNotWrapNearIntegerMaximum() {
         OffhandSwapState awaiting = new OffhandSwapState(CONFIRM, TIMEOUT);
         Object player = new Object();

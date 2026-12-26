@@ -19,6 +19,7 @@ import combatant.client.features.command.CommandManager;
 import combatant.client.features.command.CommandMetadata;
 import combatant.client.features.command.CommandOutput;
 import combatant.client.features.command.CommandSuggestions;
+import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
@@ -52,13 +53,13 @@ public final class HelpCommand implements ClientCommand {
             String raw = reader.getRemaining();
             reader.setCursor(reader.getTotalLength());
             String value = raw.trim();
-            if (value.isEmpty()) throw CommandArguments.error("Command not found: @");
+            if (value.isEmpty()) throw CommandArguments.error(I18n.get("command.help.not_found", "@"));
             try {
                 return new HelpTarget(Integer.parseInt(value), null);
             } catch (NumberFormatException ignored) {
                 ClientCommand command = CommandManager.find(value.toLowerCase(Locale.ROOT));
                 if (command == null || !command.isAvailable()) {
-                    throw CommandArguments.error("Command not found: @" + value);
+                    throw CommandArguments.error(I18n.get("command.help.not_found", "@" + value));
                 }
                 return new HelpTarget(null, command);
             }
@@ -96,9 +97,9 @@ public final class HelpCommand implements ClientCommand {
         int to = Math.min(commands.size(), from + PAGE_SIZE);
 
         MutableComponent message = Component.empty();
-        message.append(Component.literal("Client commands " + commands.size())
+        message.append(Component.literal(I18n.get("command.help.header", commands.size()))
                 .withStyle(style -> style.withBold(true).withColor(TITLE_COLOR)));
-        message.append(Component.literal("  -  page " + page + "/" + pages)
+        message.append(Component.literal("  -  " + I18n.get("command.help.page", page, pages))
                 .withStyle(style -> style.withColor(MUTED_COLOR)));
 
         for (int i = from; i < to; i++) {
@@ -110,16 +111,18 @@ public final class HelpCommand implements ClientCommand {
         }
 
         message.append(Component.literal("\n"));
+        String previousLabel = I18n.get("command.help.previous");
+        String nextLabel = I18n.get("command.help.next");
         if (page > 1) {
-            message.append(pageButton("< previous", page - 1));
+            message.append(pageButton(previousLabel, page - 1));
         } else {
-            message.append(Component.literal("< previous").withStyle(style -> style.withColor(0xFF59616B)));
+            message.append(Component.literal(previousLabel).withStyle(style -> style.withColor(0xFF59616B)));
         }
         message.append(Component.literal("    "));
         if (page < pages) {
-            message.append(pageButton("next >", page + 1));
+            message.append(pageButton(nextLabel, page + 1));
         } else {
-            message.append(Component.literal("next >").withStyle(style -> style.withColor(0xFF59616B)));
+            message.append(Component.literal(nextLabel).withStyle(style -> style.withColor(0xFF59616B)));
         }
         CommandOutput.send(message);
     }
@@ -127,11 +130,13 @@ public final class HelpCommand implements ClientCommand {
     private static MutableComponent commandLink(ClientCommand command) {
         CommandMetadata metadata = command.metadata();
         String insert = "@" + metadata.id() + " ";
-        String aliases = metadata.aliases().isEmpty() ? "none" : String.join(", ", metadata.aliases());
+        String aliases = metadata.aliases().isEmpty()
+                ? I18n.get("command.help.aliases_none")
+                : String.join(", ", metadata.aliases());
         Component hover = Component.literal(metadata.description()
-                + "\nUsage: " + CommandManager.usage(command)
-                + "\nAliases: " + aliases
-                + "\nClick to insert");
+                + "\n" + I18n.get("command.help.usage", CommandManager.usage(command))
+                + "\n" + I18n.get("command.help.aliases", aliases)
+                + "\n" + I18n.get("command.help.click_to_insert"));
         return Component.literal("@" + metadata.id())
                 .withStyle(style -> style
                         .withColor(COMMAND_COLOR)
@@ -146,7 +151,7 @@ public final class HelpCommand implements ClientCommand {
                         .withBold(true)
                         .withColor(ACTIVE_COLOR)
                         .withClickEvent(new ClickEvent.RunCommand("@help " + page))
-                        .withHoverEvent(new HoverEvent.ShowText(Component.literal("Open help page " + page))));
+                        .withHoverEvent(new HoverEvent.ShowText(Component.literal(I18n.get("command.help.open_page", page)))));
     }
 
     private static void showDetails(ClientCommand command) {
@@ -154,9 +159,9 @@ public final class HelpCommand implements ClientCommand {
         MutableComponent message = Component.literal("@" + metadata.id())
                 .withStyle(style -> style.withBold(true).withColor(TITLE_COLOR));
         message.append(Component.literal("\n" + metadata.description()).withStyle(style -> style.withColor(COMMAND_COLOR)));
-        message.append(Component.literal("\nUsage: " + CommandManager.usage(command)).withStyle(style -> style.withColor(MUTED_COLOR)));
+        message.append(Component.literal("\n" + I18n.get("command.help.usage", CommandManager.usage(command))).withStyle(style -> style.withColor(MUTED_COLOR)));
         if (!metadata.aliases().isEmpty()) {
-            message.append(Component.literal("\nAliases: " + String.join(", ", metadata.aliases()))
+            message.append(Component.literal("\n" + I18n.get("command.help.aliases", String.join(", ", metadata.aliases())))
                     .withStyle(style -> style.withColor(MUTED_COLOR)));
         }
         CommandOutput.send(message);

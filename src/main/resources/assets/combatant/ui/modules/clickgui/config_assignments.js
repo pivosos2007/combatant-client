@@ -18,6 +18,27 @@ const content = (node, w, h) => ui.stack({
   key: `${node.key}:content`, style: {width: Math.max(1, w), height: Math.max(1, h), shrink: 0}, children: [node]
 });
 
+const labelOf = (labels, key) => typeof labels[key] === 'string' ? labels[key] : '';
+const textNode = (colors, id, value, x, y, width, height, size = 18, strong = false, wrap = false) =>
+  SpectrumFoundation.text(`assignments:${id}`, value ?? '', x, y, Math.max(1, width), Math.max(1, height),
+    {size, strong, color: colors.text, ...(wrap ? {wrap: true, maxLines: 3} : {ellipsis: true})});
+const buttonNode = (colors, id, label, x, y, width, height = 42, fontSize = 17, enabled = true) => {
+  const safeWidth = Math.max(32, width);
+  const disabled = !enabled;
+  const rendered = SpectrumActionButton.render({
+    key: `assignments:${id}`, label: label ?? '', width: safeWidth, height, fontSize,
+    size: 'L', colors, disabled, onClick: action(id)
+  });
+  // ConfigBindingsView patches retained button nodes in place; keep the action
+  // reference present and let native disabled state fence focus and dispatch.
+  const node = {
+    ...rendered,
+    props: {...rendered.props, disabled, interactive: true},
+    events: {...rendered.events, click: action(id)}
+  };
+  return at(node, x, y, safeWidth, height);
+};
+
 // A bindings editor is scoped to the config card which opened it. No profile picker.
 export function render(ctx) {
   const p = ctx.props || {};
@@ -26,15 +47,19 @@ export function render(ctx) {
   const f = SpectrumFoundation;
   const colors = f.colors(p.colors || {});
   const labels = p.labels && typeof p.labels === 'object' ? p.labels : {};
-  const t = k => typeof labels[k] === 'string' ? labels[k] : '';
-  const rows = Array.isArray(p.rows) ? p.rows.map(row => {
-    const context = ui.str(row && row.context, '');
-    return {
-      context,
-      label: ui.str(row && row.label, context),
-      description: ui.str(row && row.description, '')
-    };
-  }).filter(row => row.context.length > 0) : [];
+  const rows = [];
+  if (Array.isArray(p.rows)) {
+    for (let i = 0; i < p.rows.length; i++) {
+      const row = p.rows[i];
+      const context = ui.str(row && row.context, '');
+      if (!context.length) continue;
+      rows.push({
+        context,
+        label: ui.str(row && row.label, context),
+        description: ui.str(row && row.description, '')
+      });
+    }
+  }
   const local = p.local === true;
   const pendingRemoval = p.pendingRemoval === true;
   const fieldDisabled = p.fieldDisabled === true || pendingRemoval;
@@ -43,27 +68,13 @@ export function render(ctx) {
   const canCancel = p.canCancel === true;
   const canRemove = p.canRemove === true;
   const currentAvailable = p.currentAvailable === true;
-  const selectedIds = rows.some(row => row.context === p.context) ? [p.context] : [];
-
-  const text = (id, value, x, y, width, height, size = 18, strong = false, wrap = false) =>
-    f.text(`assignments:${id}`, value ?? '', x, y, Math.max(1, width), Math.max(1, height),
-      {size, strong, color: colors.text, ...(wrap ? {wrap: true, maxLines: 3} : {ellipsis: true})});
-  const button = (id, label, x, y, width, height = 42, fontSize = 17, enabled = true) => {
-    const safeWidth = Math.max(32, width);
-    const disabled = !enabled;
-    const rendered = SpectrumActionButton.render({
-      key: `assignments:${id}`, label: label ?? '', width: safeWidth, height, fontSize,
-      size: 'L', colors, disabled, onClick: action(id)
-    });
-    // ConfigBindingsView patches retained button nodes in place; keep the action
-    // reference present and let native disabled state fence focus and dispatch.
-    const node = {
-      ...rendered,
-      props: {...rendered.props, disabled, interactive: true},
-      events: {...rendered.events, click: action(id)}
-    };
-    return at(node, x, y, safeWidth, height);
-  };
+  const selectedIds = [];
+  for (let i = 0; i < rows.length; i++) {
+    if (rows[i].context === p.context) {
+      selectedIds.push(p.context);
+      break;
+    }
+  }
 
   const compact = w < 620 || h < 390;
   let left, right, rx, fieldY, quickY, statusY, footerY, third, listY, listH, editY, editH, kindX, kindW, labelY, labelH;
@@ -115,19 +126,28 @@ export function render(ctx) {
   const editModeW = compact ? Math.max(1, Math.min(w, Math.floor((w - 8) * .58))) : right;
   const kindWidth = compact ? kindW : right;
   const listContentH = Math.max(76, 12 + rows.length * 75);
+  const listItems = [];
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    listItems.push({
+      id: row.context, label: row.label, description: row.description,
+      onClick: action(`edit:${row.context}`)
+    });
+  }
   const listView = SpectrumListView.render({
     key: 'assignments:rows', width: Math.max(1, left - 8), quiet: true,
     density: 'spacious', titleSize: 19, descriptionSize: 16,
     selectionMode: 'single', selectedIds, colors, allowReservedKeys: true,
-    items: rows.map(row => ({
-      id: row.context, label: row.label, description: row.description,
-      onClick: action(`edit:${row.context}`)
-    }))
+    items: listItems
   });
-  const emptyBase = text('empty', t('empty_profile'), 8, 12, left - 16, 70, 17, false, true);
+  const emptyVisible = rows.length === 0 ? 1 : 0;
+  const emptySurface = f.rect('assignments:empty:surface', 0, 0, Math.max(1, left - 8), 82, 10,
+    f.withOpacity(colors.surface, 0.55), f.withOpacity(colors.border, 0.35), 0.8,
+    {style: {opacity: emptyVisible}});
+  const emptyBase = textNode(colors, 'empty', labelOf(labels, 'empty_profile'), 8, 12, left - 16, 70, 17, false, true);
   const empty = {
     ...emptyBase,
-    style: {...emptyBase.style, opacity: rows.length === 0 ? 1 : 0},
+    style: {...emptyBase.style, opacity: emptyVisible},
     props: {...emptyBase.props, interactive: false, pointerEvents: 'none'}
   };
   const fieldH = compact ? 46 : 50;
@@ -141,34 +161,35 @@ export function render(ctx) {
   const quickFont = compact ? 15 : 16;
 
   const children = [
-    button('back', t('back'), 0, 0, backW, 42),
-    text('title', t('title'), titleX, 0, titleW, 42, compact ? 20 : 21, true, true),
-    text('profile_name', p.profileName, 0, profileY, w, profileH, compact ? 19 : 21, true, true),
-    text('connections', t('connections'), 0, connectionsY, left, connectionsH, compact ? 16 : 18, true, true),
+    buttonNode(colors, 'back', labelOf(labels, 'back'), 0, 0, backW, 42),
+    textNode(colors, 'title', labelOf(labels, 'title'), titleX, 0, titleW, 42, compact ? 20 : 21, true, true),
+    textNode(colors, 'profile_name', p.profileName, 0, profileY, w, profileH, compact ? 19 : 21, true, true),
+    textNode(colors, 'connections', labelOf(labels, 'connections'), 0, connectionsY, left, connectionsH, compact ? 16 : 18, true, true),
     ui.scroll({key:'assignments:list', style:ui.absolute(0,listY,left,listH,{overflow:'scroll-y'}),
       wheelStep:48,children:[
+        emptySurface,
         content(listView, Math.max(1, left - 8), Math.max(listContentH, compact ? listH : 0)),
         empty
       ]}),
-    text('edit_mode', pendingRemoval ? t('deleting_assignment') :
-      p.editingExisting === true ? t('editing_assignment') : t('new_assignment'),
+    textNode(colors, 'edit_mode', pendingRemoval ? labelOf(labels, 'deleting_assignment') :
+      p.editingExisting === true ? labelOf(labels, 'editing_assignment') : labelOf(labels, 'new_assignment'),
       rx, editY, editModeW, editH, compact ? 16 : 18, true, true),
-    text('kind', t(local ? 'local' : 'server'), compact ? kindX : rx,
+    textNode(colors, 'kind', labelOf(labels, local ? 'local' : 'server'), compact ? kindX : rx,
       compact ? editY : 117, compact ? kindWidth : right, compact ? editH : 23, 17),
-    text('address_label', t(local ? 'world_folder' : 'server_address'), rx, labelY, right, labelH,
+    textNode(colors, 'address_label', labelOf(labels, local ? 'world_folder' : 'server_address'), rx, labelY, right, labelH,
       compact ? 16 : 17, true, true),
     at(SpectrumTextField.render({key:'assignments:address',width:right,labelHidden:true,
       fontSize:fieldFontSize,fieldHeight:fieldH,disabled:fieldDisabled,focused:fieldEditing,
       value:fieldEditing?'':ui.str(p.value,''),
-      placeholder:fieldEditing?'':t(local?'world_hint':'server_hint'),
+      placeholder:fieldEditing?'':labelOf(labels,local?'world_hint':'server_hint'),
       colors,onClick:action('address')}),rx,fieldY,right,fieldH),
-    button('current_world', ui.str(p.currentLabel, t(local ? 'current_world' : 'current_server')),
+    buttonNode(colors, 'current_world', ui.str(p.currentLabel, labelOf(labels, local ? 'current_world' : 'current_server')),
       rx, quickY, currentW, quickH, quickFont, currentAvailable),
-    button('new_server', t('new_server'), newServerX, quickY, newServerW, quickH, quickFont),
-    text('assigned', p.assignedSummary, rx, statusY, right, compact ? 28 : 34, compact ? 15 : 16, false, true),
-    button('remove', t('remove'), rx, footerY, third, footerH, footerFont, canRemove),
-    button('cancel', t('cancel'), rx + third + 8, footerY, third, footerH, footerFont, canCancel),
-    button('save', ui.str(p.saveLabel, t('save')), rx + 2 * (third + 8), footerY, third, footerH, footerFont, canSave)
+    buttonNode(colors, 'new_server', labelOf(labels, 'new_server'), newServerX, quickY, newServerW, quickH, quickFont),
+    textNode(colors, 'assigned', p.assignedSummary, rx, statusY, right, compact ? 28 : 34, compact ? 15 : 16, false, true),
+    buttonNode(colors, 'remove', labelOf(labels, 'remove'), rx, footerY, third, footerH, footerFont, canRemove),
+    buttonNode(colors, 'cancel', labelOf(labels, 'cancel'), rx + third + 8, footerY, third, footerH, footerFont, canCancel),
+    buttonNode(colors, 'save', ui.str(p.saveLabel, labelOf(labels, 'save')), rx + 2 * (third + 8), footerY, third, footerH, footerFont, canSave)
   ];
   return ui.stack({key:'assignments:root',style:ui.absolute(0,0,w,h,{overflow:'hidden'}),children});
 }

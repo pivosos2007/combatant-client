@@ -51,6 +51,8 @@ public final class MainhandSwitcher {
     private int autoSelectedSlot = -1;
     /** Hotbar slot to select once the inventory swap click is out; -1 when none. */
     private int selectSlot = -1;
+    /** Tick at which the deferred hotbar selection may run; one tick after the swap click's tick. */
+    private int selectSlotNotBeforeTick = -1;
 
     // The borrowed hotbar slot: item came from restoreInventorySlot, goes back there.
     private int restoreInventorySlot = -1;
@@ -99,7 +101,11 @@ public final class MainhandSwitcher {
     }
 
     public boolean isQuiet(LocalPlayer player) {
-        return player.tickCount <= quietUntilTick;
+        return player != null && isQuietAtTick(player.tickCount);
+    }
+
+    boolean isQuietAtTick(int tick) {
+        return tick <= quietUntilTick;
     }
 
 
@@ -126,7 +132,7 @@ public final class MainhandSwitcher {
         int selected = InventorySwap.INSTANCE.clientSelectedSlot();
         if (slot < 9) {
             rememberSelection(selected, slot);
-            if (!InventorySwap.INSTANCE.selectHotbar(slot)) return State.PENDING;
+            if (!InventorySwap.INSTANCE.selectHotbar(slot, owner)) return State.PENDING;
             autoSelectedSlot = slot;
             expect(player, wanted, OffhandSwapper.CONFIRM_TICKS, OffhandSwapper.TIMEOUT_TICKS);
             return State.PENDING;
@@ -184,6 +190,8 @@ public final class MainhandSwitcher {
         forwardInFlight = false;
         restoreInventoryPending = true;
         selectSlot = hotbar;
+        LocalPlayer player = mc != null ? mc.player : null;
+        selectSlotNotBeforeTick = player != null ? player.tickCount + 1 : -1;
     }
 
     private void dropForward() {
@@ -191,6 +199,7 @@ public final class MainhandSwitcher {
         restoreInventorySlot = -1;
         restoreHotbarSlot = -1;
         selectSlot = -1;
+        selectSlotNotBeforeTick = -1;
         clearExpectation();
     }
 
@@ -210,24 +219,36 @@ public final class MainhandSwitcher {
 
     /** Start-of-tick work: selects the swapped slot, drops lost clicks, carries out a requested restore. */
     public void tick(LocalPlayer player) {
+        if (player == null) return;
         expireLostClicks(player);
+        // Slot changes and inventory restores must not interrupt an active hand use.
+        if (player.isUsingItem()) return;
         if (restoreRequested) {
             if (player.tickCount >= restoreNotBeforeTick) restoreStep(player);
-        } else if (selectSlot >= 0 && !forwardInFlight && InventorySwap.INSTANCE.selectHotbar(selectSlot)) {
+        } else if (selectSlot >= 0 && !forwardInFlight
+                && selectionAllowedAt(player.tickCount, selectSlotNotBeforeTick)
+                && InventorySwap.INSTANCE.selectHotbar(selectSlot, owner)) {
             autoSelectedSlot = selectSlot;
             selectSlot = -1;
+            selectSlotNotBeforeTick = -1;
             expect(player, expectedMainhand, OffhandSwapper.CONFIRM_TICKS, OffhandSwapper.TIMEOUT_TICKS);
         }
+    }
+
+    /** A swapped hotbar slot is selected on a later tick than the window click, never in its own tick. */
+    static boolean selectionAllowedAt(int tick, int notBeforeTick) {
+        return notBeforeTick < 0 || tick >= notBeforeTick;
     }
 
     private void restoreStep(LocalPlayer player) {
         if (forwardInFlight || backInFlight) return;
         selectSlot = -1;
+        selectSlotNotBeforeTick = -1;
         if (restoreInventoryPending) {
             sendSwapBack(player);
             return;
         }
-        restoreSelection();
+        if (!restoreSelection()) return;
         restoreRequested = false;
         restoreNotBeforeTick = 0;
     }
@@ -256,16 +277,36 @@ public final class MainhandSwitcher {
         }
     }
 
-    private void restoreSelection() {
+    /** Restores the player's selection unless they scrolled elsewhere or another module leased the hands. */
+    private boolean restoreSelection() {
         if (restoreSelected) {
             int current = InventorySwap.INSTANCE.clientSelectedSlot();
-            if (previousSelectedSlot >= 0 && (autoSelectedSlot < 0 || current == autoSelectedSlot)) {
+            if (shouldRestoreSelection(current, previousSelectedSlot, autoSelectedSlot)) {
+                if (waitsForOtherLease()) return false;
                 InventorySwap.INSTANCE.restoreHotbar(previousSelectedSlot);
             }
             restoreSelected = false;
             previousSelectedSlot = -1;
         }
         autoSelectedSlot = -1;
+        return true;
+    }
+
+    static boolean shouldRestoreSelection(int currentSlot, int previousSlot, int autoSelectedSlot) {
+        if (previousSlot < 0) return false;
+        int expected = autoSelectedSlot >= 0 ? autoSelectedSlot : previousSlot;
+        return currentSlot == expected;
+    }
+
+    static boolean leaseBlocksRestore(boolean hotbarLeased, boolean hotbarLeasedByOwner,
+                                      boolean inventoryLeased, boolean inventoryLeasedByOwner) {
+        return hotbarLeased && !hotbarLeasedByOwner || inventoryLeased && !inventoryLeasedByOwner;
+    }
+
+    private boolean waitsForOtherLease() {
+        return leaseBlocksRestore(
+                InventorySwap.INSTANCE.isHotbarLeased(), InventorySwap.INSTANCE.isHotbarLeasedBy(owner),
+                InventorySwap.INSTANCE.isInventoryLeased(), InventorySwap.INSTANCE.isInventoryLeasedBy(owner));
     }
 
     /**
@@ -273,8 +314,10 @@ public final class MainhandSwitcher {
      * a tick later); the player's own selection comes back at once (the server follows when its window allows).
      */
     public void shutdown(LocalPlayer player) {
-        if (player != null) {
-            if (restoreInventoryPending && !backInFlight && !forwardInFlight) {
+        if (player != null && player.isAlive() && !player.isDeadOrDying()) {
+            // Cancelling queued owner actions before shutdown may drop our swap-back click; re-issue it.
+            if (restoreInventoryPending && !forwardInFlight
+                    && !InventorySwap.INSTANCE.hasQueuedInventoryAction(owner, InventoryActionKind.INVENTORY_CLICK)) {
                 InventoryMover.exchangeWithHotbar(owner, restoreHotbarSlot, restoreInventorySlot, null);
             }
             restoreSelection();
@@ -310,5 +353,7 @@ public final class MainhandSwitcher {
         flightTick = -1;
         restoreRequested = false;
         restoreNotBeforeTick = 0;
+        selectSlotNotBeforeTick = -1;
+        quietUntilTick = -1;
     }
 }

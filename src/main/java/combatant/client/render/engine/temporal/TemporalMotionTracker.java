@@ -31,16 +31,14 @@ final class TemporalMotionTracker {
     }
 
     TemporalMotionState captureEntity(Entity entity, EntityRenderState state) {
-        Matrix4f current = translation(state.x, state.y, state.z);
-        return capture(entities, entity, current, TemporalMotionState.Source.ENTITY,
+        return capture(entities, entity, state.x, state.y, state.z, TemporalMotionState.Source.ENTITY,
                 TemporalMotionState.TransformCompleteness.TRANSLATION_ONLY,
                 TemporalMotionState.DeformationHistory.UNAVAILABLE);
     }
 
     TemporalMotionState captureBlockEntity(BlockEntity blockEntity, BlockEntityRenderState state) {
         var pos = state.blockPos != null ? state.blockPos : blockEntity.getBlockPos();
-        Matrix4f current = translation(pos.getX(), pos.getY(), pos.getZ());
-        return capture(blockEntities, blockEntity, current, TemporalMotionState.Source.BLOCK_ENTITY,
+        return capture(blockEntities, blockEntity, pos.getX(), pos.getY(), pos.getZ(), TemporalMotionState.Source.BLOCK_ENTITY,
                 TemporalMotionState.TransformCompleteness.TRANSLATION_ONLY,
                 TemporalMotionState.DeformationHistory.UNAVAILABLE);
     }
@@ -52,12 +50,15 @@ final class TemporalMotionTracker {
         epoch = Long.MIN_VALUE;
     }
 
-    private <T> TemporalMotionState capture(WeakHashMap<T, Entry> map,
-                                            T key,
-                                            Matrix4f current,
-                                            TemporalMotionState.Source source,
-                                            TemporalMotionState.TransformCompleteness completeness,
-                                            TemporalMotionState.DeformationHistory deformationHistory) {
+    /** Package-visible for tests; translation coordinates are written into the entry's reusable scratch matrix. */
+    <T> TemporalMotionState capture(WeakHashMap<T, Entry> map,
+                                    T key,
+                                    double x,
+                                    double y,
+                                    double z,
+                                    TemporalMotionState.Source source,
+                                    TemporalMotionState.TransformCompleteness completeness,
+                                    TemporalMotionState.DeformationHistory deformationHistory) {
         Entry entry = map.computeIfAbsent(key, ignored -> new Entry());
         if (entry.frameId == frameId && entry.frameState != null) return entry.frameState;
 
@@ -65,23 +66,24 @@ final class TemporalMotionTracker {
                 && entry.frameId != Long.MIN_VALUE
                 && entry.frameId == frameId - 1
                 && entry.current != null;
-        Matrix4f previous = previousAvailable ? new Matrix4f(entry.current) : null;
+        Matrix4f current = entry.scratch;
+        if (current == null) current = new Matrix4f();
+        current.identity().translation((float) x, (float) y, (float) z);
+        // of() copies both matrices defensively, so the older matrix can be recycled as next frame's scratch.
         TemporalMotionState result = TemporalMotionState.of(
-                current, previous, TemporalMotionState.CoordinateSpace.WORLD, completeness, deformationHistory, source);
-
-        entry.current = new Matrix4f(current);
+                current, previousAvailable ? entry.current : null,
+                TemporalMotionState.CoordinateSpace.WORLD, completeness, deformationHistory, source);
+        entry.scratch = entry.current;
+        entry.current = current;
         entry.frameId = frameId;
         entry.epoch = epoch;
         entry.frameState = result;
         return result;
     }
 
-    private static Matrix4f translation(double x, double y, double z) {
-        return new Matrix4f().translation((float) x, (float) y, (float) z);
-    }
-
-    private static final class Entry {
+    static final class Entry {
         Matrix4f current;
+        Matrix4f scratch;
         long frameId = Long.MIN_VALUE;
         long epoch = Long.MIN_VALUE;
         TemporalMotionState frameState;

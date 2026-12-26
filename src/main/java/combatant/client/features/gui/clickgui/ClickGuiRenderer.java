@@ -68,16 +68,7 @@ public enum ClickGuiRenderer {
     ;
 
     private static final Minecraft MC = Minecraft.getInstance();
-    private static final CombatantTextInputTarget TEXT_INPUT_TARGET = text -> {
-        if (text == null || text.isEmpty()) return false;
-        boolean handled = false;
-        for (int offset = 0; offset < text.length(); ) {
-            int codePoint = text.codePointAt(offset);
-            offset += Character.charCount(codePoint);
-            if (Character.isBmpCodePoint(codePoint)) handled |= onCharTyped((char) codePoint);
-        }
-        return handled;
-    };
+    private static final CombatantTextInputTarget TEXT_INPUT_TARGET = ClickGuiRenderer::onText;
     private static final String MODULES_TAB_ID = "combatant:modules";
     private static final String SETTINGS_TAB_ID = "combatant:settings";
     private static final String MAP_TAB_ID = "combatant:map";
@@ -128,6 +119,8 @@ public enum ClickGuiRenderer {
     // A return screen is navigation state, not an alternative to the ClickGui module lifecycle.
     // The module owns enable/disable for both entry points.
     private static Screen menuReturnScreen;
+    private static List<ClickGuiTabEntry> frameTabsCache;
+    private static boolean frameTabsCacheActive = false;
 
     public static float mouseX() { return mouseX; }
     public static float mouseY() { return mouseY; }
@@ -326,11 +319,15 @@ public enum ClickGuiRenderer {
             if (DraggableHudElementRegistry.isForceVisible()) {
                 DraggableHudElementRegistry.editorMouseButton(mouseX, mouseY, button, false);
             }
-            getActiveSection().mouseReleased(mouseX, mouseY, button);
+            ClickGuiSection section = getActiveSection();
+            if (section != null) {
+                section.mouseReleased(mouseX, mouseY, button);
+            }
             return;
         }
 
         ClickGuiSection section = getActiveSection();
+        if (section == null) return;
         if (DraggableHudElementRegistry.isForceVisible()
                 && section.allowsHudPreviewPointer(mouseX, mouseY)
                 && DraggableHudElementRegistry.editorMouseButton(mouseX, mouseY, button, true)) {
@@ -360,7 +357,10 @@ public enum ClickGuiRenderer {
             return;
         }
 
-        getActiveSection().mouseScrolled(mouseX, mouseY, delta);
+        ClickGuiSection section = getActiveSection();
+        if (section != null) {
+            section.mouseScrolled(mouseX, mouseY, delta);
+        }
     }
 
     private static void updateMouse(double x, double y, boolean fromScaledCoords) {
@@ -400,6 +400,35 @@ public enum ClickGuiRenderer {
     }
 
     //  API for MIXIN KEYBOARD
+    static boolean onText(String text) {
+        if (!isGuiSessionActive() || text == null || text.isEmpty()) return false;
+        boolean handled = false;
+        for (int i = 0; i < text.length();) {
+            int cp = text.codePointAt(i);
+            i += Character.charCount(cp);
+            if (cp >= Character.MIN_SURROGATE && cp <= Character.MAX_SURROGATE) continue;
+            if (Character.isBmpCodePoint(cp)) {
+                handled |= onCharTyped((char) cp);
+            } else if (textEditor != null) {
+                textEditor.insertCodePoint(cp);
+                handled = true;
+            } else if (inlineTextBuffer != null && inlineTextOwner != null) {
+                if (StringUtil.isAllowedChatCharacter(cp)) {
+                    inlineTextBuffer.appendCodePoint(cp);
+                    handled = true;
+                }
+            } else if (ClickGuiSearch.isActive() && picker == null && protocolHeuristicsEditor == null) {
+                ClickGuiSearch.appendCodePoint(cp);
+                handled = true;
+            } else {
+                // Legacy section callbacks accept UTF-16 units.
+                handled |= onCharTyped(Character.highSurrogate(cp));
+                handled |= onCharTyped(Character.lowSurrogate(cp));
+            }
+        }
+        return handled;
+    }
+
     public static boolean onCharTyped(char c) {
         if (!isGuiSessionActive()) return false;
         if (textEditor != null) {
@@ -423,13 +452,15 @@ public enum ClickGuiRenderer {
             }
             return false;
         }
-        return getActiveSection().charTyped(c, 0);
+        ClickGuiSection section = getActiveSection();
+        return section != null && section.charTyped(c, 0);
     }
 
     public static boolean onFilesDrop(List<Path> paths) {
         if (!isGuiSessionActive()) return false;
         if (textEditor != null || picker != null || protocolHeuristicsEditor != null) return false;
-        return getActiveSection().onFilesDrop(paths);
+        ClickGuiSection section = getActiveSection();
+        return section != null && section.onFilesDrop(paths);
     }
 
     public static boolean onKey(InputKey inputKey, InputAction action, InputModifiers modifiers) {
@@ -471,10 +502,12 @@ public enum ClickGuiRenderer {
         if (picker != null) {
             if (action.isDown()) {
                 switch (key) {
-                    case InputKeys.ESCAPE -> closePicker();
+                    case InputKeys.ESCAPE -> {
+                        if (!picker.handleEscape()) closePicker();
+                    }
                     case InputKeys.ENTER, InputKeys.KP_ENTER -> picker.stopListening();
                     default -> {
-                        if (shortcutKey == 'f' && modifiers.shortcut()) picker.toggleListening();
+                        if (shortcutKey == 'f' && modifiers.shortcut()) picker.focusSearch();
                         else picker.keyPressed(key, shortcutKey, modifiersMask);
                     }
                 }
@@ -521,7 +554,15 @@ public enum ClickGuiRenderer {
             ClickGuiSection active = getActiveSection();
             if (active == null) return false;
             if (key == InputKeys.ESCAPE && active.onCancel()) return true;
-            return active.keyPressed(key, shortcutKey, modifiersMask);
+            if (action == InputAction.REPEAT) {
+                if (modifiers.shortcut() && key == InputKeys.S) return true;
+                if (MODULES_TAB_ID.equals(activeTabId)
+                        && (key == InputKeys.ENTER || key == InputKeys.KP_ENTER || key == InputKeys.SPACE)) return true;
+            }
+            if (active.keyPressed(key, shortcutKey, modifiersMask)) return true;
+            return DraggableHudElementRegistry.isForceVisible() && !ClickGuiSearch.isActive()
+                    && (!CombatantTextInputBridge.hasOwner() || CombatantTextInputBridge.owns(TEXT_INPUT_TARGET))
+                    && ClickGuiInputEvents.hudKey(key, action, modifiers);
         }
         return false;
     }
@@ -530,6 +571,8 @@ public enum ClickGuiRenderer {
     public static void init() {
         if (init) return;
         init = true;
+        frameTabsCacheActive = false;
+        frameTabsCache = null;
         Events.BUS.register(ClickGuiInputEvents.INSTANCE);
         activeTabId = MODULES_TAB_ID;
         for (ClickGuiTabEntry tab : currentTabs()) {
@@ -692,6 +735,8 @@ public enum ClickGuiRenderer {
             pickerIcons.clear();
 
             SystemCursor.beginFrame(ctx);
+            frameTabsCache = null;
+            frameTabsCacheActive = true;
             try {
                 if (enabled && !closingForExit && !cursorShown) {
                     MC.mouseHandler.releaseMouse();
@@ -737,6 +782,8 @@ public enum ClickGuiRenderer {
                     completeCloseAnimation();
                 }
             } finally {
+                frameTabsCacheActive = false;
+                frameTabsCache = null;
                 SystemCursor.endFrame();
             }
         }
@@ -794,6 +841,8 @@ public enum ClickGuiRenderer {
         ViewportContext.beginUnscaledLogical(ctx);
         try (RenderPhaseScope phaseScope = CombatantRenderSystem.phase(RenderPhase.SCREEN_TOP)) {
             SystemCursor.beginFrame(ctx);
+            frameTabsCache = null;
+            frameTabsCacheActive = true;
             try {
                 CombatantRenderSystem.ui().drawContext().beginLayer();
                 if (hasMenuReturnScreen()) {
@@ -824,6 +873,8 @@ public enum ClickGuiRenderer {
                     processPickerIcons(ctx);
                 }
             } finally {
+                frameTabsCacheActive = false;
+                frameTabsCache = null;
                 SystemCursor.endFrame();
             }
         }
@@ -903,15 +954,20 @@ public enum ClickGuiRenderer {
             cx += tabW[t] + TAB_GAP;
         }
 
-        int activeIdx = 0;
-        for (int t = 0; t < tabs.size(); t++) {
-            if (tabs.get(t).id().equals(activeTabId)) {
-                activeIdx = t;
-                break;
+        if (!tabs.isEmpty()) {
+            int activeIdx = 0;
+            for (int t = 0; t < tabs.size(); t++) {
+                if (tabs.get(t).id().equals(activeTabId)) {
+                    activeIdx = t;
+                    break;
+                }
             }
+            tabTargetX = tabX[activeIdx];
+            tabTargetW = tabW[activeIdx];
+        } else {
+            tabTargetX = tabBarX;
+            tabTargetW = 0f;
         }
-        tabTargetX = tabX[activeIdx];
-        tabTargetW = tabW[activeIdx];
         if (!tabAnimInit) {
             tabAnimX = tabTargetX;
             tabAnimW = tabTargetW;
@@ -941,7 +997,8 @@ public enum ClickGuiRenderer {
     }
 
     private static boolean sectionsClosed() {
-        return !getActiveSection().isVisible();
+        ClickGuiSection active = getActiveSection();
+        return active == null || !active.isVisible();
     }
 
     private static void completeCloseAnimation() {
@@ -1117,10 +1174,16 @@ public enum ClickGuiRenderer {
     }
 
     private static List<ClickGuiTabEntry> currentTabs() {
+        if (frameTabsCacheActive && frameTabsCache != null) {
+            return frameTabsCache;
+        }
         List<ClickGuiSectionManager.Entry> sections = ClickGuiSectionManager.sections();
         ArrayList<ClickGuiTabEntry> out = new ArrayList<>(sections.size());
         for (ClickGuiSectionManager.Entry entry : sections) {
             out.add(new ClickGuiTabEntry(entry.id(), entry.label(), entry.section()));
+        }
+        if (frameTabsCacheActive) {
+            frameTabsCache = out;
         }
         return out;
     }
@@ -1357,7 +1420,7 @@ public enum ClickGuiRenderer {
         if (inlineTextBuffer == null) return;
         int len = inlineTextBuffer.length();
         if (len <= 0) return;
-        inlineTextBuffer.deleteCharAt(len - 1);
+        inlineTextBuffer.delete(inlineTextBuffer.offsetByCodePoints(len, -1), len);
     }
 
     private static String normalizeInlineText(String text) {
@@ -1580,6 +1643,8 @@ public enum ClickGuiRenderer {
         keyBindOwner = null;
         renderer = null;
         init = false;
+        frameTabsCacheActive = false;
+        frameTabsCache = null;
         SettingErrorView.clearSession();
         ModuleSettings.clearSession();
     }

@@ -7,11 +7,44 @@
 
 package combatant.client.render.effects.particle;
 
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 final class AmbientParticleMathTest {
+    @Test
+    void spriteGradientPreservesCornerWeightsAcrossAngles() {
+        for (int angle = -180; angle <= 180; angle++) {
+            double gx = Math.cos(Math.toRadians(angle));
+            double gy = Math.sin(Math.toRadians(angle));
+            double denom = Math.abs(gx) + Math.abs(gy);
+            var weights = AmbientParticleMath.spriteGradient(angle);
+            assertEquals((float) (0.5 + 0.5 * (-gx - gy) / denom), weights.bottomLeft());
+            assertEquals((float) (0.5 + 0.5 * (gx - gy) / denom), weights.bottomRight());
+            assertEquals((float) (0.5 + 0.5 * (gx + gy) / denom), weights.topRight());
+            assertEquals((float) (0.5 + 0.5 * (-gx + gy) / denom), weights.topLeft());
+        }
+    }
+
+    @Test
+    void spriteBasisAgreesWithIndividualCameraRotations() {
+        Quaternionf camera = new Quaternionf().rotationXYZ(0.71f, -1.12f, 0.27f);
+        Vector3f cameraRight = new Vector3f(1, 0, 0).rotate(camera);
+        Vector3f cameraUp = new Vector3f(0, 1, 0).rotate(camera);
+        Vector3f right = new Vector3f();
+        Vector3f up = new Vector3f();
+        float halfSize = 0.9f;
+        for (int i = 0; i <= 360; i++) {
+            float c = (float) Math.cos(Math.toRadians(i));
+            float s = (float) Math.sin(Math.toRadians(i));
+            AmbientParticleMath.spriteBasis(cameraRight, cameraUp, c, s, halfSize, right, up);
+            assertTrue(right.equals(new Vector3f(c, s, 0).rotate(camera).mul(halfSize), 1e-6f));
+            assertTrue(up.equals(new Vector3f(-s, c, 0).rotate(camera).mul(halfSize), 1e-6f));
+        }
+    }
+
     @Test
     void spriteFadeIsSymmetricAndBounded() {
         assertEquals(0f, AmbientParticleMath.spriteAlpha(-1), 0f);

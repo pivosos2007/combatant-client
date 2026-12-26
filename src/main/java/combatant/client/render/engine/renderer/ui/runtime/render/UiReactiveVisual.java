@@ -26,6 +26,12 @@ import java.util.Map;
  */
 // TODO: Resolve visual reactions from common component state and semantic style tokens; retain dynamic prop updates without requiring feature-specific animation maps.
 public final class UiReactiveVisual {
+    private static final long DEFAULT_DURATION_MS = 160L;
+    private static final long HOVER_DURATION_MS = 300L;
+    private static final UiEasing DEFAULT_EASING = UiEasing.EASE_OUT_CUBIC;
+    private static final int MOTION_KEY_SLOTS = 64;
+    private static final MotionKey[] MOTION_KEYS = new MotionKey[MOTION_KEY_SLOTS];
+
     private UiReactiveVisual() {
     }
 
@@ -61,12 +67,16 @@ public final class UiReactiveVisual {
         if (source == null) return 0.0f;
         UiProps props = source.props();
         float target = target(node, name);
-        Motion motion = motion(props.get("stateMotions"), name);
+        Object motionSpec = motionSpec(props.get("stateMotions"), name);
+        boolean hoverSignal = "hover".equals(name) || "hovered".equals(name);
+        long fallbackDuration = hoverSignal ? HOVER_DURATION_MS : DEFAULT_DURATION_MS;
+        long durationMs = motionDurationMs(motionSpec, fallbackDuration);
+        UiEasing easing = motionEasing(motionSpec, DEFAULT_EASING);
         // The source owns the shared signal and its inherited motion policy.
-        long duration = source.environment(UiEnvironment.REDUCED_MOTION) ? 0L : motion.durationMs();
+        long duration = source.environment(UiEnvironment.REDUCED_MOTION) ? 0L : durationMs;
         UiMotionSlot slot = UiMotionSlot.forReactiveName(name);
-        if (slot != null) return source.state().motion(slot, target, duration, motion.easing().curve(), nowNanos);
-        return source.state().motion("reactive:" + name, target, duration, motion.easing(), nowNanos);
+        if (slot != null) return source.state().motion(slot, target, duration, easing.curve(), nowNanos);
+        return source.state().motion(reactiveMotionName(name), target, duration, easing, nowNanos);
     }
 
     /**
@@ -90,34 +100,41 @@ public final class UiReactiveVisual {
 
     public static int color(UiNode node, String propName, int fallback) {
         if (node == null || propName == null || propName.isBlank()) return fallback;
-        Object reactive = node.props().get(propName + "Reactive");
+        UiProps props = node.props();
+        Object rawProp = props.get(propName);
+        Object reactive = props.get(reactiveKey(propName));
         if (!(reactive instanceof Map<?, ?> map)) {
-            return rawColor(node.props().get(propName), fallback);
+            return rawColor(rawProp, fallback);
         }
 
-        int base = rawColor(map.get("base"), rawColor(node.props().get(propName), fallback));
+        int base = rawColor(map.get("base"), rawColor(rawProp, fallback));
         int mixed = base;
         Object mixRaw = map.get("mix");
         if (mixRaw != null) {
-            int mix = rawColor(mixRaw, base);
             float amount = number(map.get("mixBase"), 0.0f);
             Object termsRaw = map.get("mixTerms");
-            if (termsRaw instanceof Map<?, ?> terms) {
+            if (termsRaw instanceof Map<?, ?> terms && !terms.isEmpty()) {
                 for (Map.Entry<?, ?> entry : terms.entrySet()) {
-                    String signal = String.valueOf(entry.getKey());
+                    Object key = entry.getKey();
+                    String signal = key instanceof String s ? s : String.valueOf(key);
                     amount += number(entry.getValue(), 0.0f) * signal(node, signal);
                 }
             }
-            mixed = mixRgbPreserveAlpha(base, mix, clamp01(amount));
+            float clampedAmount = clamp01(amount);
+            if (clampedAmount > 0.0f) {
+                int mix = rawColor(mixRaw, base);
+                mixed = mixRgbPreserveAlpha(base, mix, clampedAmount);
+            }
         }
 
         boolean hasAlpha = map.containsKey("alphaBase") || map.get("alphaTerms") instanceof Map<?, ?>;
         if (hasAlpha) {
             float alpha = number(map.get("alphaBase"), ((mixed >>> 24) & 0xFF) / 255.0f);
             Object alphaTermsRaw = map.get("alphaTerms");
-            if (alphaTermsRaw instanceof Map<?, ?> terms) {
+            if (alphaTermsRaw instanceof Map<?, ?> terms && !terms.isEmpty()) {
                 for (Map.Entry<?, ?> entry : terms.entrySet()) {
-                    String signal = String.valueOf(entry.getKey());
+                    Object key = entry.getKey();
+                    String signal = key instanceof String s ? s : String.valueOf(key);
                     alpha += number(entry.getValue(), 0.0f) * signal(node, signal);
                 }
             }
@@ -142,18 +159,70 @@ public final class UiReactiveVisual {
         return clamp01(number(value, 0.0f));
     }
 
-    private static Motion motion(Object raw, String name) {
-        long duration = "hover".equals(name) || "hovered".equals(name) ? 300L : 160L;
-        UiEasing easing = UiEasing.EASE_OUT_CUBIC;
-        if (!(raw instanceof Map<?, ?> map)) return new Motion(duration, easing);
-        Object value = map.get(name);
-        if (value instanceof Number n) return new Motion(Math.max(0L, n.longValue()), easing);
-        if (value instanceof Map<?, ?> spec) {
-            duration = Math.max(0L, Math.round(number(spec.get("durationMs"), number(spec.get("duration"), duration))));
-            Object easingRaw = spec.get("easing");
-            if (easingRaw != null) easing = UiEasing.parse(String.valueOf(easingRaw));
+    private static Object motionSpec(Object raw, String name) {
+        return raw instanceof Map<?, ?> map ? map.get(name) : null;
+    }
+
+    private static long motionDurationMs(Object value, long fallbackDuration) {
+        if (value instanceof Number n) {
+            return Math.max(0L, n.longValue());
         }
-        return new Motion(duration, easing);
+        if (value instanceof Map<?, ?> spec) {
+            return Math.max(0L, Math.round(number(spec.get("durationMs"),
+                    number(spec.get("duration"), fallbackDuration))));
+        }
+        return fallbackDuration;
+    }
+
+    private static UiEasing motionEasing(Object value, UiEasing fallbackEasing) {
+        if (value instanceof Map<?, ?> spec) {
+            Object easingRaw = spec.get("easing");
+            if (easingRaw != null) {
+                return UiEasing.parse(easingRaw instanceof String s ? s : String.valueOf(easingRaw));
+            }
+        }
+        return fallbackEasing;
+    }
+
+    private static String reactiveKey(String propName) {
+        return switch (propName) {
+            case "color" -> "colorReactive";
+            case "tint" -> "tintReactive";
+            case "fill" -> "fillReactive";
+            case "stroke" -> "strokeReactive";
+            case "rippleColor" -> "rippleColorReactive";
+            case "shadowColor" -> "shadowColorReactive";
+            case "textGlowColor" -> "textGlowColorReactive";
+            case "backgroundColor" -> "backgroundColorReactive";
+            case "borderColor" -> "borderColorReactive";
+            case "textColor" -> "textColorReactive";
+            case "iconColor" -> "iconColorReactive";
+            case "gradientStartColor" -> "gradientStartColorReactive";
+            case "gradientEndColor" -> "gradientEndColorReactive";
+            default -> propName + "Reactive";
+        };
+    }
+
+    private static String reactiveMotionName(String name) {
+        return switch (name) {
+            case "selected" -> "reactive:selected";
+            case "checked" -> "reactive:checked";
+            case "active" -> "reactive:active";
+            case "disabled" -> "reactive:disabled";
+            case "expanded" -> "reactive:expanded";
+            case "open" -> "reactive:open";
+            default -> cachedReactiveMotionName(name);
+        };
+    }
+
+    private static String cachedReactiveMotionName(String name) {
+        int hash = name.hashCode();
+        int slot = (hash ^ (hash >>> 16)) & (MOTION_KEY_SLOTS - 1);
+        MotionKey cached = MOTION_KEYS[slot];
+        if (cached != null && (cached.name == name || cached.name.equals(name))) return cached.reactive;
+        String reactive = "reactive:" + name;
+        MOTION_KEYS[slot] = new MotionKey(name, reactive);
+        return reactive;
     }
 
     private static int mixRgbPreserveAlpha(int base, int target, float amount) {
@@ -185,6 +254,6 @@ public final class UiReactiveVisual {
         return Math.max(0.0f, Math.min(1.0f, value));
     }
 
-    private record Motion(long durationMs, UiEasing easing) {
+    private record MotionKey(String name, String reactive) {
     }
 }

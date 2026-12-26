@@ -34,7 +34,8 @@ public final class BlockAimResolver {
         if (player == null || aim == null || player.level() == null) return false;
         Vec3 eyes = player.getEyePosition();
         if (!MiningPolicy.withinReach(eyes.distanceToSqr(aim.point()), range)) return false;
-        return hitsBlock(player, aim.block(), aim.point(), range) != null;
+        BlockHitResult hit = hitsBlock(player, aim.block(), aim.point(), range);
+        return hit != null && hit.getDirection() == aim.face();
     }
 
     public static Aim resolve(LocalPlayer player, ClientLevel level, BlockPos pos,
@@ -55,20 +56,23 @@ public final class BlockAimResolver {
         for (AABB aabb : shape.toAabbs()) {
             // A non-full cube may expose surfaces through its interior or edges.
             for (Direction face : Direction.values()) {
+                // Faces behind the eyes (per the unit-cube rule) cannot be clicked legitimately.
+                if (!isFaceVisibleForAim(eyes, pos, face)) continue;
+                MiningSurfaceSamples.Face sampledFace = surfaceFace(face);
                 for (double u : SAMPLES) for (double v : SAMPLES) {
-                    Vec3 point = surface(pos, aabb, face, u, v);
+                    Vec3 point = surface(pos, aabb, sampledFace, u, v);
                     if (!MiningPolicy.withinReach(eyes.distanceToSqr(point), range)) continue;
                     BlockHitResult hit = hitsBlock(player, pos, point, range);
-                    if (hit == null) continue;
+                    if (hit == null || hit.getDirection() != face) continue;
                     Rotation desired = Rotation.lookingAt(point, eyes);
                     double score = view.angleTo(desired)
                             + eyes.distanceTo(point) * 0.15
-                            + (preferredFace != null && hit.getDirection() != preferredFace ? 3.0 : 0.0);
+                            + (preferredFace != null && face != preferredFace ? 3.0 : 0.0);
                     // Prefer the face center over corners at equal angles.
                     score += (Math.abs(u - 0.5) + Math.abs(v - 0.5)) * 0.03;
                     if (score < bestScore) {
                         bestScore = score;
-                        best = new Aim(pos.immutable(), hit.getDirection(), point);
+                        best = new Aim(pos.immutable(), face, point);
                     }
                 }
             }
@@ -76,11 +80,41 @@ public final class BlockAimResolver {
         return best;
     }
 
-    private static Vec3 surface(BlockPos pos, AABB aabb, Direction face, double u, double v) {
+    private static Vec3 surface(BlockPos pos, AABB aabb, MiningSurfaceSamples.Face face, double u, double v) {
         MiningSurfaceSamples.Point sample = MiningSurfaceSamples.onFace(
                 aabb.minX, aabb.minY, aabb.minZ, aabb.maxX, aabb.maxY, aabb.maxZ,
-                MiningSurfaceSamples.Face.valueOf(face.name()), u, v);
+                face, u, v);
         return new Vec3(pos.getX() + sample.x(), pos.getY() + sample.y(), pos.getZ() + sample.z());
+    }
+
+    /** Maps the block face to its surface sampler without a per-sample enum name lookup. */
+    static MiningSurfaceSamples.Face surfaceFace(Direction face) {
+        return switch (face) {
+            case DOWN -> MiningSurfaceSamples.Face.DOWN;
+            case UP -> MiningSurfaceSamples.Face.UP;
+            case NORTH -> MiningSurfaceSamples.Face.NORTH;
+            case SOUTH -> MiningSurfaceSamples.Face.SOUTH;
+            case WEST -> MiningSurfaceSamples.Face.WEST;
+            case EAST -> MiningSurfaceSamples.Face.EAST;
+        };
+    }
+
+    /**
+     * Whether eyes strictly inside the block's unit cube may sample every face. In that degenerate
+     * case (e.g. a cobweb around the player) no face plane is behind the eyes.
+     */
+    static boolean isEyeInsideCube(Vec3 eye, BlockPos pos) {
+        return eye.x > pos.getX() && eye.x < pos.getX() + 1.0
+                && eye.y > pos.getY() && eye.y < pos.getY() + 1.0
+                && eye.z > pos.getZ() && eye.z < pos.getZ() + 1.0;
+    }
+
+    /**
+     * Hidden faces are skipped outside the block so samples behind the eyes can never win;
+     * inside the block every face stays eligible so existing behavior is preserved.
+     */
+    static boolean isFaceVisibleForAim(Vec3 eyes, BlockPos pos, Direction face) {
+        return isEyeInsideCube(eyes, pos) || FaceVisibility.isVisibleFrom(eyes, pos, face);
     }
 
     private static BlockHitResult hitsBlock(LocalPlayer player, BlockPos pos, Vec3 point, double range) {

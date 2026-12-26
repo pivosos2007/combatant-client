@@ -20,6 +20,7 @@ const TEXT_ROLES = ['display', 'heading', 'body', 'action', 'label', 'identity',
 const TEXT_FIELDS = ['fontSize', 'lineHeight', 'fontFamily', 'fontWeight', 'fontStyle'];
 const TEXT_REQUIRED = ['fontSize', 'lineHeight'];
 const DENSITIES = ['compact', 'regular', 'comfortable'];
+const DENSITY_SET = new Set(DENSITIES);
 const METRICS = ['controlHeight', 'rowHeight', 'controlPaddingX', 'controlGap'];
 const INTERACTION = ['hoverAlpha', 'pressAlpha', 'disabledOpacity', 'focusRingWidth'];
 const GROUPS = ['colors', 'spacing', 'radii', 'typography', 'densities', 'interaction', 'variables', 'motions'];
@@ -37,6 +38,16 @@ const REFERENCE_GROUPS = Object.freeze({ colors: COLORS, spacing: SPACING,
 const EMPTY = Object.freeze({});
 const own = (record, key) => Object.prototype.hasOwnProperty.call(record, key);
 const field = (record, key) => own(record, key) ? record[key] : undefined;
+const FIELD_SETS = new WeakMap();
+
+function allowedFields(fields) {
+  let set = FIELD_SETS.get(fields);
+  if (set === undefined) {
+    set = new Set(fields);
+    FIELD_SETS.set(fields, set);
+  }
+  return set;
+}
 
 function record(value, label) {
   if (value === null || typeof value !== 'object' ||
@@ -47,8 +58,10 @@ function record(value, label) {
 }
 
 function checkFields(value, fields, label) {
-  for (const key of Object.keys(record(value, label))) {
-    if (!fields.includes(key)) throw new TypeError(`Unknown ${label} field: ${key}`);
+  const source = record(value, label);
+  const allowed = allowedFields(fields);
+  for (const key in source) {
+    if (own(source, key) && !allowed.has(key)) throw new TypeError(`Unknown ${label} field: ${key}`);
   }
 }
 
@@ -62,7 +75,8 @@ function mergeFields(base, patch, fields, read, label, required = fields) {
   if (patch === undefined && base !== undefined) return base;
   checkFields(patch, fields, label);
   let out = base;
-  for (const key of Object.keys(patch)) {
+  for (const key in patch) {
+    if (!own(patch, key)) continue;
     const raw = patch[key];
     if (raw === undefined) continue;
     const value = read(raw, key, base?.[key]);
@@ -72,7 +86,8 @@ function mergeFields(base, patch, fields, read, label, required = fields) {
     else out[key] = value;
   }
   if (out === undefined) out = {};
-  for (const key of required) {
+  for (let i = 0; i < required.length; i++) {
+    const key = required[i];
     if (!own(out, key)) throw new TypeError(`Missing ${label} field: ${key}`);
   }
   return out === base ? base : Object.freeze(out);
@@ -201,7 +216,8 @@ function variableDefinitions(base, patch) {
 function resolveVariables(base, definitions, groups) {
   const prior = base?.variables ?? EMPTY_VARIABLES;
   let out = prior;
-  for (const name of Object.keys(definitions)) {
+  for (const name in definitions) {
+    if (!own(definitions, name)) continue;
     const raw = definitions[name], reference = REFERENCES.get(raw);
     const value = reference === undefined ? raw : reference.group === 'typography'
       ? groups.typography[reference.key][reference.metric] : groups[reference.group][reference.key];
@@ -258,7 +274,7 @@ function motionTokens(base, patch) {
  */
 function assemble(base, patch, density) {
   checkFields(patch, GROUPS, 'Theme');
-  if (!DENSITIES.includes(density)) throw new TypeError(`Unknown density: ${density}`);
+  if (!DENSITY_SET.has(density)) throw new TypeError(`Unknown density: ${density}`);
   const colors = mergeFields(base?.colors, field(patch, 'colors'), COLORS, color.normalize, 'Colors');
   const spacing = mergeFields(base?.spacing, field(patch, 'spacing'), SPACING, size, 'Spacing');
   const radii = mergeFields(base?.radii, field(patch, 'radii'), RADII, size, 'Radii');

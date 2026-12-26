@@ -95,6 +95,7 @@ public final class AutoWalk extends Module {
     private void onMovementInput(MovementInputEvent event) {
         LocalPlayer player = mc.player;
         if (!isEnabled() || player == null) return;
+        if (level == null || level != mc.level) return;
 
         switch (heading.get()) {
             case FORWARD -> event.setForward(true);
@@ -102,8 +103,17 @@ public final class AutoWalk extends Module {
             case LEFT -> event.setLeft(true);
             case RIGHT -> event.setRight(true);
         }
-        if (sprint.get() && heading.get() == Heading.FORWARD) event.setSprint(true);
+        boolean sneaking = event.isSneak() || player.isShiftKeyDown()
+                || player.isCrouching() || player.isVisuallyCrawling();
+        if (canAutoSprint(heading.get(), sprint.get(), sneaking, player.isUsingItem())) {
+            event.setSprint(true);
+        }
         if (jumpObstacles.get() && player.horizontalCollision && player.onGround()) event.setJump(true);
+    }
+
+    static boolean canAutoSprint(Heading heading, boolean sprintEnabled, boolean sneaking, boolean usingItem) {
+        return sprintEnabled && heading == Heading.FORWARD
+                && MovementInputRules.canSprint(sneaking, usingItem);
     }
 
     private void stop(String messageKey) {

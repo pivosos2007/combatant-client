@@ -14,12 +14,10 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import combatant.client.config.ConfigPaths;
+import combatant.client.config.ConfigSerializer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ServerData;
 
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -143,9 +141,10 @@ public final class WaypointStore {
 
     private void load(String key) {
         Path file = fileFor(key);
-        if (!Files.isRegularFile(file)) return;
         try {
-            JsonElement root = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8));
+            String text = ConfigSerializer.readJsonRecovering(file);
+            if (text == null) return;
+            JsonElement root = JsonParser.parseString(text);
             if (!root.isJsonObject()) return;
             JsonArray array = root.getAsJsonObject().getAsJsonArray("waypoints");
             if (array == null) return;
@@ -162,8 +161,8 @@ public final class WaypointStore {
                         o.has("color") ? o.get("color").getAsInt() : DEFAULT_COLOR,
                         o.has("createdAt") ? o.get("createdAt").getAsLong() : 0L));
             }
-        } catch (IOException | RuntimeException ignored) {
-            // Corrupt or unreadable file: start empty; the next save rewrites it.
+        } catch (RuntimeException ignored) {
+            // Unparseable or structurally invalid file: start empty; the next save rewrites it.
             waypoints.clear();
         }
     }
@@ -185,11 +184,7 @@ public final class WaypointStore {
             array.add(o);
         }
         root.add("waypoints", array);
-        try {
-            Files.createDirectories(file.getParent());
-            Files.writeString(file, GSON.toJson(root), StandardCharsets.UTF_8);
-        } catch (IOException ignored) {
-            // Persistence is best effort; in-memory state stays authoritative for the session.
-        }
+        // Debounced atomic write; in-memory state stays authoritative for the session.
+        ConfigSerializer.requestJsonWrite(file, GSON.toJson(root));
     }
 }

@@ -16,6 +16,7 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
+import combatant.client.features.playermodel.PlayerModelShaderStyle;
 import combatant.client.features.playermodel.PlayerModels;
 import combatant.client.features.playermodel.PlayerModelGpuRenderer;
 import combatant.client.features.relations.CategoryRules;
@@ -38,6 +39,7 @@ public final class PlayerModel extends Module implements SettingTextMetadataProv
     // Profile-specific model values are declared dynamically in TargetProfile; text metadata is supplied below.
     @SettingId public final ModeValue textureResolution = createTextureResolutionValue();
     @SettingId public final ModeValue textureFiltering = new ModeValue("texture_filtering", "Linear", "Nearest", "Linear");
+    @SettingId public final ModeValue shaderStyle = createShaderStyleValue();
     @SettingId public final BooleanValue replacement = new BooleanValue("replacement", true);
     @SettingId public final BooleanValue firstPersonHands = new BooleanValue("first_person_hands", false).visibleWhen(replacement::get);
     @SettingId public final ModeValue previewPose = new ModeValue("preview_pose", "Live", "Live", "Idle", "Walk", "Sneak", "Swim");
@@ -202,6 +204,21 @@ public final class PlayerModel extends Module implements SettingTextMetadataProv
                         default -> old;
                     };
                 }
+                return super.fromJson(json);
+            }
+        };
+    }
+
+    public PlayerModelShaderStyle shaderStyle() {
+        return PlayerModelShaderStyle.fromOption(this.shaderStyle.get());
+    }
+
+    private static ModeValue createShaderStyleValue() {
+        String[] options = PlayerModelShaderStyle.options().toArray(String[]::new);
+        return new ModeValue(PlayerModelShaderStyle.SETTING_ID, PlayerModelShaderStyle.VANILLA.option(), options) {
+            @Override public LoadResult fromJson(Object json) {
+                // Missing keys keep the default; legacy or hand-edited aliases map to a stable option.
+                if (json instanceof String raw) json = PlayerModelShaderStyle.fromOption(raw).option();
                 return super.fromJson(json);
             }
         };

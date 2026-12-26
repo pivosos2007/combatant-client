@@ -68,7 +68,11 @@ public final class OpenTypeShaper {
     }
 
     public synchronized int glyphId(int codePoint) {
-        return ShapingFrameCache.glyphId(this, codePoint, () -> resolveGlyphId(codePoint));
+        int cached = ShapingFrameCache.cachedGlyphId(this, codePoint);
+        if (cached != Integer.MIN_VALUE) return cached;
+        int resolved = resolveGlyphId(codePoint);
+        ShapingFrameCache.putGlyphId(this, codePoint, resolved);
+        return resolved;
     }
 
     private int resolveGlyphId(int codePoint) {
@@ -92,19 +96,28 @@ public final class OpenTypeShaper {
         if (text.isEmpty()) return new Layout(text, MemorySegment.NULL, 0, 0, metrics);
         char[] chars = text.toCharArray();
         long ordinalBytes = Math.multiplyExact((long) chars.length + 1, Integer.BYTES);
-        try (MemoryStack stack = MemoryStack.stackPush(); Arena scratch = Arena.ofConfined()) {
+        try (MemoryStack stack = MemoryStack.stackPush()) {
             // Large inputs spill into a scoped native allocation rather than overflowing the LWJGL stack.
-            MemorySegment cpOrdinal = ordinalBytes + 8 <= stack.getPointer()
-                    ? MemorySegment.ofBuffer(stack.mallocInt(chars.length + 1))
-                    : scratch.allocate(ordinalBytes, Integer.BYTES);
-            for (int i = 0, cpIndex = 0; i < chars.length; ) {
-                int size = Character.charCount(Character.codePointAt(chars, i));
-                for (int k = 0; k < size; k++) cpOrdinal.setAtIndex(ValueLayout.JAVA_INT, i + k, cpIndex);
-                i += size;
-                cpIndex++;
-                cpOrdinal.setAtIndex(ValueLayout.JAVA_INT, i, cpIndex);
+            if (ordinalBytes + 8 <= stack.getPointer()) {
+                MemorySegment cpOrdinal = MemorySegment.ofBuffer(stack.mallocInt(chars.length + 1));
+                fillCodePointOrdinals(chars, cpOrdinal);
+                return layout(text, chars, cpOrdinal, allocate);
             }
-            return layout(text, chars, cpOrdinal, allocate);
+            try (Arena scratch = Arena.ofConfined()) {
+                MemorySegment cpOrdinal = scratch.allocate(ordinalBytes, Integer.BYTES);
+                fillCodePointOrdinals(chars, cpOrdinal);
+                return layout(text, chars, cpOrdinal, allocate);
+            }
+        }
+    }
+
+    private static void fillCodePointOrdinals(char[] chars, MemorySegment cpOrdinal) {
+        for (int i = 0, cpIndex = 0; i < chars.length; ) {
+            int size = Character.charCount(Character.codePointAt(chars, i));
+            for (int k = 0; k < size; k++) cpOrdinal.setAtIndex(ValueLayout.JAVA_INT, i + k, cpIndex);
+            i += size;
+            cpIndex++;
+            cpOrdinal.setAtIndex(ValueLayout.JAVA_INT, i, cpIndex);
         }
     }
 

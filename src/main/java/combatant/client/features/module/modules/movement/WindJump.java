@@ -13,6 +13,7 @@ import combatant.client.config.BindSetting;
 import combatant.client.config.values.ActionBind;
 import combatant.client.config.SettingId;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.MultiPlayerGameMode;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.util.Mth;
@@ -27,6 +28,7 @@ import combatant.client.events.EventHandler;
 import combatant.client.events.impl.EventSync;
 import combatant.client.events.impl.MovementInputEvent;
 import combatant.client.events.impl.PlayerJumpEvent;
+import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -83,6 +85,8 @@ public class WindJump extends Module {
     private PendingUse pendingUse = null;
     private int nextAllowedUseTick = 0;
     private int lastJumpAge = Integer.MIN_VALUE;
+    private LocalPlayer trackedPlayer;
+    private ClientLevel trackedLevel;
 
     @SettingId(ACTION_WINDJUMP) @BindSetting private final combatant.client.config.values.ActionBind windJumpBind =
             new ActionBind(new KeyBindValue(ACTION_WINDJUMP, "LEFT_ALT"), BindMode.PRESS);
@@ -127,9 +131,24 @@ public class WindJump extends Module {
 
     @Override
     public void onDisable() {
+        clearState();
+        trackedPlayer = null;
+        trackedLevel = null;
+    }
+
+    private void clearState() {
+        InventorySwap.INSTANCE.cancelQueuedInventoryActions(this);
+        InventorySwap.INSTANCE.releaseHotbar(this);
         pendingUse = null;
         nextAllowedUseTick = 0;
         lastJumpAge = Integer.MIN_VALUE;
+    }
+
+    @EventHandler
+    private void onWorldChange(WorldChangeEvent event) {
+        clearState();
+        trackedPlayer = null;
+        trackedLevel = null;
     }
 
     @Override
@@ -138,13 +157,18 @@ public class WindJump extends Module {
 
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.gameMode == null) {
-            pendingUse = null;
-            nextAllowedUseTick = 0;
-            lastJumpAge = Integer.MIN_VALUE;
+            clearState();
+            trackedPlayer = null;
+            trackedLevel = null;
             return;
         }
 
         LocalPlayer player = mc.player;
+        if (trackedPlayer != player || trackedLevel != mc.level) {
+            clearState();
+            trackedPlayer = player;
+            trackedLevel = mc.level;
+        }
         boolean windthrowHeld = windThrowBind.isHeld();
 
         if (processHeldWindJump(player)) {
@@ -227,18 +251,22 @@ public class WindJump extends Module {
         if (player == null || !windJumpBind.isHeld()) {
             return false;
         }
+        return queueHeldWindJumpIfPossible(player);
+    }
 
-        if (player.isFallFlying()
-                || player.isSwimming()
-                || player.isInWater()
-                || player.isInLava()) {
+    /**
+     * Queues the held-jump wind charge during the movement-input phase so
+     * EventSync can submit the use and its matching rotation later in the same
+     * tick as the jump instead of one tick late from onTick().
+     */
+    private boolean queueHeldWindJumpIfPossible(LocalPlayer player) {
+        if (player == null || player.isFallFlying() || player.isSwimming()
+                || player.isInWater() || player.isInLava()) {
             return false;
         }
-
         if (!findCollision(player)) {
             return false;
         }
-
         return queueHeldWindJumpUse(player);
     }
 
@@ -256,6 +284,7 @@ public class WindJump extends Module {
         LocalPlayer player = Minecraft.getInstance().player;
         if (canStartHeldWindJump(player)) {
             event.setJump(true);
+            queueHeldWindJumpIfPossible(player);
         }
     }
 
@@ -276,56 +305,88 @@ public class WindJump extends Module {
         if (player == null || manager == null || pendingUse == null) return;
 
         PendingUse use = pendingUse;
-        if (player.tickCount > use.expireAge()) {
-            pendingUse = null;
-            return;
-        }
-        if (player.tickCount < nextAllowedUseTick) {
-            pendingUse = null;
-            return;
-        }
-        if (player.getCooldowns().isOnCooldown(Items.WIND_CHARGE.getDefaultInstance())) {
+        if (!canExecutePendingUse(player.tickCount, use.expireAge(), nextAllowedUseTick,
+                player.getCooldowns().isOnCooldown(Items.WIND_CHARGE.getDefaultInstance()))) {
             pendingUse = null;
             return;
         }
 
         pendingUse = null;
 
-        event.setRotation(use.yaw(), use.pitch(), true);
-        executePendingUse(use);
+        if (executePendingUse(use)) {
+            event.setRotation(use.yaw(), use.pitch(), true);
+        }
     }
 
-    private void executePendingUse(PendingUse use) {
+    private boolean executePendingUse(PendingUse use) {
         LocalPlayer player = Minecraft.getInstance().player;
         MultiPlayerGameMode manager = Minecraft.getInstance().gameMode;
-        if (player == null || manager == null || use == null) return;
+        if (player == null || manager == null || use == null) return false;
 
         float yaw = use.yaw();
         float pitch = use.pitch();
-        int syncId = player.inventoryMenu != null ? player.inventoryMenu.containerId : -1;
-        boolean swapped = use.sourceScreenSlot() >= 0 && use.targetScreenSlot() >= 0 && syncId >= 0;
+        boolean swapped = use.inventorySlot() >= 0 && use.targetHotbarSlot() >= 0;
+
+        if (swapped) {
+            boolean[] executed = {false};
+            InventorySwap.INSTANCE.executeAfterInventorySwap(
+                    this,
+                    use.inventorySlot(),
+                    use.targetHotbarSlot(),
+                    true,
+                    true,
+                    this::isWindCharge,
+                    () -> {
+                        LocalPlayer current = Minecraft.getInstance().player;
+                        MultiPlayerGameMode currentManager = Minecraft.getInstance().gameMode;
+                        if (!isEnabled() || current == null || currentManager == null) return;
+                        if (current.tickCount < nextAllowedUseTick
+                                || current.getCooldowns().isOnCooldown(Items.WIND_CHARGE.getDefaultInstance())) {
+                            return;
+                        }
+                        if (!isWindCharge(current.getItemInHand(use.hand()))) return;
+                        float prevYaw = current.getYRot();
+                        float prevPitch = current.getXRot();
+                        try {
+                            current.setYRot(yaw);
+                            current.setXRot(pitch);
+                            InteractionResult result = InventorySwap.INSTANCE.useItem(use.hand());
+                            if (result == null || !result.consumesAction()) return;
+                            current.swing(use.hand(), current.getItemInHand(use.hand()).getInteractAnimation(), false);
+                            nextAllowedUseTick = current.tickCount + WIND_CHARGE_COOLDOWN_TICKS;
+                            executed[0] = true;
+                        } finally {
+                            current.setYRot(prevYaw);
+                            current.setXRot(prevPitch);
+                        }
+                    }
+            );
+            return executed[0];
+        }
+
+        if (use.hotbarSlot() >= 0) {
+            if (!isWindCharge(player.getInventory().getItem(use.hotbarSlot()))) return false;
+            if (!InventorySwap.INSTANCE.leaseHotbar(this, use.hotbarSlot(), HOTBAR_RESET_TICKS)) {
+                return false;
+            }
+        }
+        if (!isWindCharge(player.getItemInHand(use.hand()))) {
+            return false;
+        }
 
         float prevYaw = player.getYRot();
         float prevPitch = player.getXRot();
         try {
-            if (use.hotbarSlot() >= 0) {
-                InventorySwap.INSTANCE.leaseHotbar(this, use.hotbarSlot(), HOTBAR_RESET_TICKS);
-            }
-            if (swapped) {
-                InventorySwap.INSTANCE.swapScreenSlots(use.sourceScreenSlot(), use.targetScreenSlot());
-            }
             player.setYRot(yaw);
             player.setXRot(pitch);
             InteractionResult result = InventorySwap.INSTANCE.useItem(use.hand());
-            if (!result.consumesAction()) return;
+            if (result == null || !result.consumesAction()) return false;
             player.swing(use.hand(), player.getItemInHand(use.hand()).getInteractAnimation(), false);
             nextAllowedUseTick = player.tickCount + WIND_CHARGE_COOLDOWN_TICKS;
+            return true;
         } finally {
             player.setYRot(prevYaw);
             player.setXRot(prevPitch);
-            if (swapped) {
-                InventorySwap.INSTANCE.swapScreenSlots(use.sourceScreenSlot(), use.targetScreenSlot());
-            }
         }
     }
 
@@ -385,8 +446,8 @@ public class WindJump extends Module {
                 source.hand(),
                 rotation.yaw(),
                 rotation.pitch(),
-                source.sourceScreenSlot(),
-                source.targetScreenSlot(),
+                source.inventorySlot(),
+                source.targetHotbarSlot(),
                 source.hotbarSlot(),
                 player.tickCount + USE_EXPIRE_TICKS
         );
@@ -442,8 +503,8 @@ public class WindJump extends Module {
                 source.hand(),
                 rotation.yaw(),
                 rotation.pitch(),
-                source.sourceScreenSlot(),
-                source.targetScreenSlot(),
+                source.inventorySlot(),
+                source.targetHotbarSlot(),
                 source.hotbarSlot(),
                 expireAge
         );
@@ -470,8 +531,8 @@ public class WindJump extends Module {
 
         return new UseSource(
                 InteractionHand.MAIN_HAND,
-                InventorySwap.mapInventoryToScreenSlot(windSlot),
-                InventorySwap.mapHotbarToScreenSlot(selectedSlot),
+                windSlot,
+                selectedSlot,
                 -1
         );
     }
@@ -698,10 +759,15 @@ public class WindJump extends Module {
         return WIND_CHARGE_SPEED * serverTickDelta();
     }
 
-    private record UseSource(InteractionHand hand, int sourceScreenSlot, int targetScreenSlot, int hotbarSlot) {
+    /** A queued use may execute only before expiry, after cooldown, and without an active item cooldown. */
+    static boolean canExecutePendingUse(int tickCount, int expireAge, int nextAllowedUseTick, boolean onCooldown) {
+        return tickCount <= expireAge && tickCount >= nextAllowedUseTick && !onCooldown;
     }
 
-    private record PendingUse(InteractionHand hand, float yaw, float pitch, int sourceScreenSlot, int targetScreenSlot,
+    private record UseSource(InteractionHand hand, int inventorySlot, int targetHotbarSlot, int hotbarSlot) {
+    }
+
+    private record PendingUse(InteractionHand hand, float yaw, float pitch, int inventorySlot, int targetHotbarSlot,
                               int hotbarSlot, int expireAge) {
     }
 }

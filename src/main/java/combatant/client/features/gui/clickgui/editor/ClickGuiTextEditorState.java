@@ -9,6 +9,7 @@ package combatant.client.features.gui.clickgui.editor;
 
 import combatant.client.features.gui.clickgui.ClickGuiRenderer;
 import combatant.client.features.gui.clickgui.settings.TextEditorOwner;
+import combatant.client.features.gui.clickgui.util.ClickGuiI18n;
 import combatant.client.runtime.animation.clock.FrameAnimationClock.VisualSource;
 import combatant.client.util.FastFps;
 import combatant.client.render.engine.core.CombatantRenderSystem;
@@ -39,6 +40,11 @@ public final class ClickGuiTextEditorState {
     private final TextEditorOwner owner;
     private final String title;
     private final StringBuilder buffer;
+    private int bufferRevision = 1;
+    private int cachedLinesRevision = -1;
+    private String[] cachedLines = new String[0];
+    private int[] cachedLineStarts = new int[0];
+    private static final String[] ASCII_CHAR_STRINGS = buildAsciiCharStrings();
     private final boolean singleLine;
     private final float anchorX;
     private final float anchorY;
@@ -56,7 +62,7 @@ public final class ClickGuiTextEditorState {
 
     public ClickGuiTextEditorState(TextEditorOwner owner, String title, String seed, float anchorX, float anchorY, float anchorW) {
         this.owner = owner;
-        this.title = title == null ? "Edit list" : title;
+        this.title = title == null ? ClickGuiI18n.tr("clickgui.text_editor.title", "Edit list") : title;
         this.singleLine = owner != null && owner.isSingleLine();
         String normalizedSeed = singleLine ? normalizeSingleLine(seed) : seed;
         this.buffer = new StringBuilder(normalizedSeed == null ? "" : normalizedSeed);
@@ -97,6 +103,50 @@ public final class ClickGuiTextEditorState {
             if (i < lines.length - 1) remaining -= 1;
         }
         return new int[]{Math.max(0, lines.length - 1), lines.length == 0 ? 0 : lines[lines.length - 1].length()};
+    }
+
+    private static String[] buildAsciiCharStrings() {
+        String[] table = new String[128];
+        for (int i = 0; i < table.length; i++) {
+            table[i] = String.valueOf((char) i);
+        }
+        return table;
+    }
+
+    /** Splits {@code text} on '\n' preserving trailing empty lines without regex allocation. */
+    static String[] splitLinesFast(String text) {
+        if (text == null || text.isEmpty()) return new String[]{""};
+        int count = 1;
+        int len = text.length();
+        for (int i = 0; i < len; i++) {
+            if (text.charAt(i) == '\n') count++;
+        }
+        String[] out = new String[count];
+        int start = 0;
+        int idx = 0;
+        for (int i = 0; i < len; i++) {
+            if (text.charAt(i) == '\n') {
+                out[idx++] = text.substring(start, i);
+                start = i + 1;
+            }
+        }
+        out[idx] = text.substring(start);
+        return out;
+    }
+
+    private String[] lines() {
+        if (cachedLinesRevision != bufferRevision) {
+            cachedLines = splitLinesFast(buffer.toString());
+            cachedLineStarts = new int[cachedLines.length];
+            int offset = 0;
+            for (int i = 0; i < cachedLines.length; i++) {
+                cachedLineStarts[i] = offset;
+                offset += cachedLines[i].length();
+                if (i < cachedLines.length - 1) offset++;
+            }
+            cachedLinesRevision = bufferRevision;
+        }
+        return cachedLines;
     }
 
     private static String safeSubstring(String s, int from, int to) {
@@ -159,20 +209,20 @@ public final class ClickGuiTextEditorState {
     }
 
     public void insertChar(char c) {
-        if (Character.isISOControl(c)) return;
-        deleteSelection();
-        buffer.insert(caret, c);
-        caret++;
-        selection.clear();
-        preferredColumn = -1;
-        ensureCaretVisible();
-        dragging = false;
+        insertCodePoint(c);
+    }
+
+    public void insertCodePoint(int codePoint) {
+        if (!Character.isValidCodePoint(codePoint) || Character.isISOControl(codePoint)
+                || codePoint >= Character.MIN_SURROGATE && codePoint <= Character.MAX_SURROGATE) return;
+        insertText(Character.toString(codePoint));
     }
 
     public void insertNewline() {
         if (singleLine) return;
         deleteSelection();
         buffer.insert(caret, '\n');
+        bufferRevision++;
         caret++;
         selection.clear();
         preferredColumn = -1;
@@ -195,8 +245,10 @@ public final class ClickGuiTextEditorState {
             return;
         }
         if (caret == 0) return;
-        buffer.deleteCharAt(caret - 1);
-        caret--;
+        int start = buffer.offsetByCodePoints(caret, -1);
+        buffer.delete(start, caret);
+        bufferRevision++;
+        caret = start;
         selection.clear();
         preferredColumn = -1;
         ensureCaretVisible();
@@ -210,7 +262,8 @@ public final class ClickGuiTextEditorState {
             return;
         }
         if (caret >= buffer.length()) return;
-        buffer.deleteCharAt(caret);
+        buffer.delete(caret, buffer.offsetByCodePoints(caret, 1));
+        bufferRevision++;
         selection.clear();
         preferredColumn = -1;
         ensureCaretVisible();
@@ -218,7 +271,15 @@ public final class ClickGuiTextEditorState {
     }
 
     public void moveCaret(int delta, boolean extend) {
-        int target = clamp(caret + delta, 0, buffer.length());
+        int target = caret;
+        while (delta < 0 && target > 0) {
+            target = buffer.offsetByCodePoints(target, -1);
+            delta++;
+        }
+        while (delta > 0 && target < buffer.length()) {
+            target = buffer.offsetByCodePoints(target, 1);
+            delta--;
+        }
         updateSelectionForMove(target, extend);
         caret = target;
         preferredColumn = -1;
@@ -241,12 +302,13 @@ public final class ClickGuiTextEditorState {
     }
 
     public void moveCaretVertical(int dir, boolean extend) {
-        String[] lines = buffer.toString().split("\\n", -1);
+        String[] lines = lines();
         int[] pos = caretLineAndColumn(lines, caret);
-        int currentCol = pos[1];
+        int currentCol = lines[pos[0]].codePointCount(0, pos[1]);
         if (preferredColumn < 0) preferredColumn = currentCol;
         int targetLine = clamp(pos[0] + dir, 0, Math.max(0, lines.length - 1));
-        int targetCol = Math.min(preferredColumn, lines[targetLine].length());
+        String line = lines[targetLine];
+        int targetCol = line.offsetByCodePoints(0, Math.min(preferredColumn, line.codePointCount(0, line.length())));
         int targetIndex = indexForLineColumn(lines, targetLine, targetCol);
         updateSelectionForMove(targetIndex, extend);
         caret = targetIndex;
@@ -285,7 +347,7 @@ public final class ClickGuiTextEditorState {
     }
 
     public void scroll(double delta) {
-        String[] lines = buffer.toString().split("\\n", -1);
+        String[] lines = lines();
         float visible = textH - TEXT_PADDING * 2f;
         float content = lines.length * LINE_H;
         float minScroll = Math.min(0f, visible - content);
@@ -322,11 +384,15 @@ public final class ClickGuiTextEditorState {
         LayoutRender2D.drawText(titleFont, title, modalX + PADDING + icon + 8f, modalY + 12f,
                 titleSize, theme().textPrimary(), false);
 
-        String[] lines = buffer.toString().split("\n", -1);
+        String[] lines = lines();
         int entryCount = 0;
         for (String line : lines) if (!line.isBlank()) entryCount++;
-        String subtitle = singleLine ? "Single-line value"
-                : entryCount + (entryCount == 1 ? " entry" : " entries") + "  ·  one entry per line";
+        String subtitle = singleLine
+                ? ClickGuiI18n.tr("clickgui.text_editor.single_line", "Single-line value")
+                : ClickGuiI18n.tr(
+                        entryCount == 1 ? "clickgui.text_editor.entries_one" : "clickgui.text_editor.entries_many",
+                        entryCount == 1 ? "%d entry  ·  one entry per line" : "%d entries  ·  one entry per line",
+                        entryCount);
         LayoutRender2D.drawText(BuiltinFontCatalog.ONEST_REGULAR.renderer(), subtitle, modalX + PADDING, modalY + 34f,
                 11.5f, LayoutRender2D.alpha(theme().textMuted(), 0.88f), false);
 
@@ -431,8 +497,10 @@ public final class ClickGuiTextEditorState {
         if (hoverCancel || hoverSave) SystemCursor.set(SystemCursor.CursorType.HAND);
         else if (inside(mx, my, textX, textY, textW, textH)) SystemCursor.set(SystemCursor.CursorType.TEXT);
 
-        renderFooterButton(cancelX, cancelY, cancelW, cancelH, "x", "Cancel", hoverCancel, false);
-        renderFooterButton(saveX, saveY, saveW, saveH, "save", "Save", hoverSave, true);
+        renderFooterButton(cancelX, cancelY, cancelW, cancelH, "x",
+                ClickGuiI18n.tr("clickgui.text_editor.cancel", "Cancel"), hoverCancel, false);
+        renderFooterButton(saveX, saveY, saveW, saveH, "save",
+                ClickGuiI18n.tr("clickgui.text_editor.save", "Save"), hoverSave, true);
     }
 
     private void renderFooterButton(float x, float y, float w, float h, String iconName, String label,
@@ -496,14 +564,10 @@ public final class ClickGuiTextEditorState {
     }
 
     private int caretFromPoint(float mx, float my) {
-        String[] lines = buffer.toString().split("\\n", -1);
+        String[] lines = lines();
         float localY = my - (textY + TEXT_PADDING) - scroll;
         int lineIdx = clamp((int) Math.floor(localY / LINE_H), 0, Math.max(0, lines.length - 1));
-        int lineStart = 0;
-        for (int i = 0; i < lineIdx; i++) {
-            lineStart += lines[i].length();
-            if (i < lines.length - 1) lineStart++;
-        }
+        int lineStart = cachedLineStarts.length > lineIdx ? cachedLineStarts[lineIdx] : 0;
         String line = lines.length > 0 ? lines[lineIdx] : "";
         float relX = mx - (textX + TEXT_PADDING + gutterWidth()) + scrollX;
         if (relX < 0f) relX = 0f;
@@ -516,11 +580,13 @@ public final class ClickGuiTextEditorState {
         TextRenderer tr = BuiltinFontCatalog.ONEST_MEDIUM.renderer();
         float size = 15f;
         float acc = 0f;
-        for (int i = 0; i < line.length(); i++) {
-            String ch = String.valueOf(line.charAt(i));
+        for (int i = 0; i < line.length();) {
+            int c = line.codePointAt(i);
+            String ch = c < ASCII_CHAR_STRINGS.length ? ASCII_CHAR_STRINGS[c] : Character.toString(c);
             float w = LayoutRender2D.textWidth(tr, ch, size);
             if (acc + w * 0.5f >= relX) return i;
             acc += w;
+            i += Character.charCount(c);
         }
         return line.length();
     }
@@ -530,6 +596,7 @@ public final class ClickGuiTextEditorState {
         String insert = singleLine ? normalizeSingleLine(text) : text;
         deleteSelection();
         buffer.insert(caret, insert);
+        bufferRevision++;
         caret += insert.length();
         selection.clear();
         preferredColumn = -1;
@@ -569,13 +636,15 @@ public final class ClickGuiTextEditorState {
             return false;
         }
         buffer.delete(start, end);
+        bufferRevision++;
         caret = start;
         selection.clear();
         return true;
     }
 
     private void ensureCaretVisible() {
-        String[] lines = buffer.toString().split("\\n", -1);
+        if (textW <= 0f || textH <= 0f) return;
+        String[] lines = lines();
         float visibleY = textH - TEXT_PADDING * 2f;
         float contentY = lines.length * LINE_H;
         float minScrollY = Math.min(0f, visibleY - contentY);

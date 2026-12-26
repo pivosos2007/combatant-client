@@ -10,6 +10,7 @@ import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
+import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.Map;
@@ -60,20 +61,51 @@ final class ShapingFrameCache {
         return storage.shape(face, text);
     }
 
+    static int cachedGlyphId(OpenTypeShaper face, int codePoint) {
+        if (frameOwner != Thread.currentThread() || !TextCacheScope.sharedCachesAllowed()) {
+            return Integer.MIN_VALUE;
+        }
+        var map = storage.currentGlyphIds.get(face);
+        if (map != null) {
+            int found = map.get(codePoint);
+            if (found != Integer.MIN_VALUE) return found;
+        }
+        var old = storage.previousGlyphIds.get(face);
+        if (old != null) {
+            int found = old.get(codePoint);
+            if (found != Integer.MIN_VALUE) {
+                currentGlyphMap(face).put(codePoint, found);
+                return found;
+            }
+        }
+        return Integer.MIN_VALUE;
+    }
+
+    static void putGlyphId(OpenTypeShaper face, int codePoint, int glyphId) {
+        if (frameOwner != Thread.currentThread() || !TextCacheScope.sharedCachesAllowed()) return;
+        currentGlyphMap(face).put(codePoint, glyphId);
+    }
+
+    private static Int2IntOpenHashMap currentGlyphMap(OpenTypeShaper face) {
+        var map = storage.currentGlyphIds.get(face);
+        if (map == null) {
+            map = storage.glyphMapPool.pollFirst();
+            if (map == null) {
+                map = new Int2IntOpenHashMap();
+                map.defaultReturnValue(Integer.MIN_VALUE);
+            }
+            storage.currentGlyphIds.put(face, map);
+        }
+        return map;
+    }
+
     static int glyphId(OpenTypeShaper face, int codePoint, IntSupplier resolve) {
         if (frameOwner != Thread.currentThread() || !TextCacheScope.sharedCachesAllowed()) return resolve.getAsInt();
-        var map = storage.currentGlyphIds.computeIfAbsent(face, ignored -> {
-            var ids = new Int2IntOpenHashMap();
-            ids.defaultReturnValue(Integer.MIN_VALUE);
-            return ids;
-        });
-        int found = map.get(codePoint);
-        if (found != Integer.MIN_VALUE) return found;
-        var old = storage.previousGlyphIds.get(face);
-        found = old == null ? Integer.MIN_VALUE : old.get(codePoint);
-        if (found == Integer.MIN_VALUE) found = resolve.getAsInt();
-        map.put(codePoint, found);
-        return found;
+        int cached = cachedGlyphId(face, codePoint);
+        if (cached != Integer.MIN_VALUE) return cached;
+        int resolved = resolve.getAsInt();
+        currentGlyphMap(face).put(codePoint, resolved);
+        return resolved;
     }
 
     static TextCommandStatsSnapshot.ShapingMemory snapshot() {
@@ -85,6 +117,8 @@ final class ShapingFrameCache {
     }
 
     private static final class Storage {
+        private static final int GLYPH_MAP_POOL_LIMIT = 16;
+        final ArrayDeque<Int2IntOpenHashMap> glyphMapPool = new ArrayDeque<>(GLYPH_MAP_POOL_LIMIT);
         final Thread owner = Thread.currentThread();
         final NativePageArena arena = new NativePageArena();
         final Map<OpenTypeShaper, Map<String, Entry>> layouts = new IdentityHashMap<>();
@@ -111,6 +145,11 @@ final class ShapingFrameCache {
             var recycle = previousGlyphIds;
             previousGlyphIds = currentGlyphIds;
             currentGlyphIds = recycle;
+            for (var ids : currentGlyphIds.values()) {
+                if (glyphMapPool.size() == GLYPH_MAP_POOL_LIMIT) break;
+                ids.clear();
+                glyphMapPool.addLast(ids);
+            }
             currentGlyphIds.clear();
             requestedBytes = hits = misses = promotions = spillBytes = 0;
         }
@@ -176,6 +215,7 @@ final class ShapingFrameCache {
             while (oldest != null) evict(oldest);
             currentGlyphIds.clear();
             previousGlyphIds.clear();
+            glyphMapPool.clear();
             previousRetainedBytes = requestedBytes = hits = misses = promotions = spillBytes = budget = 0;
             trimReleased();
         }

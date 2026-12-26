@@ -27,7 +27,6 @@ import combatant.client.util.network.TransferOrigin;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.protocol.Packet;
-import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.network.protocol.game.ServerboundClientTickEndPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.world.phys.AABB;
@@ -112,9 +111,16 @@ public final class Blink extends Module implements WorldRenderContributions.Cont
         }
 
         long queued = countOutgoing();
-        if (!draining && queued >= limit.get()) {
+        if (queued >= limit.get()) {
             if (limitAction.get() == LimitAction.DISABLE) {
                 setEnabled(false);
+                return;
+            }
+            if (draining) {
+                BlinkManager.INSTANCE.flush(TransferOrigin.OUTGOING);
+                draining = false;
+                startPos = player.position();
+                lastPulseTime = System.currentTimeMillis();
                 return;
             }
             draining = true;
@@ -128,29 +134,13 @@ public final class Blink extends Module implements WorldRenderContributions.Cont
         }
 
         if (draining) {
-            // flushMovePackets replays snapshots of both origins, so it must not
-            // run while another consumer (e.g. Backtrack) holds incoming packets
-            // in the shared queue; fall back to an origin-filtered flush there.
-            if (hasIncomingQueued()) {
-                BlinkManager.INSTANCE.flush(TransferOrigin.OUTGOING);
-            } else {
-                BlinkManager.INSTANCE.flushMovePackets(DRAIN_MOVES_PER_TICK);
-            }
+            BlinkManager.INSTANCE.flushOutgoingMovePackets(DRAIN_MOVES_PER_TICK);
             if (countOutgoing() == 0) {
                 draining = false;
                 startPos = player.position();
                 lastPulseTime = System.currentTimeMillis();
             }
         }
-    }
-
-    private boolean hasIncomingQueued() {
-        for (var snapshot : BlinkManager.INSTANCE.getPacketQueue()) {
-            if (snapshot.origin() == TransferOrigin.INCOMING) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private long countOutgoing() {
@@ -170,8 +160,15 @@ public final class Blink extends Module implements WorldRenderContributions.Cont
         // BlinkManager flushes the queue whenever a packet or the per-tick poll (packet == null) comes back FLUSH.
         // The client sends a tick-end packet every tick, so in movement-only mode it has to be held with the
         // movement packets, and the poll has to answer QUEUE, or nothing is ever held back.
-        if (packet != null && packetMode.get() == PacketMode.MOVEMENT_ONLY && !isMovementTraffic(packet)) return;
+        if (!shouldQueueOutgoing(packetMode.get(), packet)) return;
         event.setAction(BlinkManager.Action.QUEUE);
+    }
+
+    static boolean shouldQueueOutgoing(PacketMode mode, Packet<?> packet) {
+        if (packet == null) return true;
+        if (isMovementTraffic(packet)) return true;
+        if (mode == PacketMode.MOVEMENT_ONLY) return false;
+        return !BlinkManager.isOrderingSensitiveOutgoingPacket(packet);
     }
 
     private static boolean isMovementTraffic(Packet<?> packet) {
@@ -181,7 +178,7 @@ public final class Blink extends Module implements WorldRenderContributions.Cont
     @EventHandler(priority = 100)
     public void onPacketReceive(PacketEvent.Receive event) {
         if (!isEnabled()) return;
-        if (event.getPacket() instanceof ClientboundPlayerPositionPacket) {
+        if (BlinkManager.isCorrection(event.getPacket())) {
             correctionShutdown = true;
             setEnabled(false);
         }

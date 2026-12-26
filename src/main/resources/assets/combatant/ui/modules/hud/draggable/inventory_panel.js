@@ -11,6 +11,21 @@ class HudInventoryPanelLayout extends HudPanelLayout {
   constructor(ctx) {
     super(ctx);
     this.base.bodyY = 18.4;
+    this._gx = prop(this.p, "gridStartX", null) == null
+      ? this.contentInsetX()
+      : n(this.p.gridStartX, this.base.leftInsetX);
+    this._gy = n(this.p.gridStartY, 20.0);
+    this._step = n(this.p.gridStep, 13.0);
+    this._colsRaw = n(this.p.cols, 9);
+    this._rowsRaw = n(this.p.rowsCount, 3);
+    this._cols = Math.max(1, Math.round(this._colsRaw));
+    this._rows = Math.max(1, Math.round(this._rowsRaw));
+    this._lineT = n(this.p.gridLineThickness, 0.5);
+    this._lineLen = n(this.p.gridLineLength, 9.0);
+    this._lineOffsetX = n(this.p.gridLineOffsetX, 11.0);
+    this._lineOffsetY = n(this.p.gridLineOffsetY, 10.0);
+    this._itemSize = 16.0 * n(this.p.itemRenderScale, 0.5);
+    this._gridDivider = c(this.p.gridDivider, "#2EFFFFFF");
   }
 
   counterLabel() {
@@ -23,43 +38,16 @@ class HudInventoryPanelLayout extends HudPanelLayout {
       shape: "rounded",
       class: abs(x, y, w, h),
       radius: Math.max(0.25, Math.min(w, h) * 0.5),
-      fill: c(this.p.gridDivider, "#33FFFFFF"),
+      fill: this._gridDivider,
     });
   }
 
-  slotFrame(row, col) {
-    const gx = prop(this.p, "gridStartX", null) == null
-      ? this.contentInsetX()
-      : n(this.p.gridStartX, this.base.leftInsetX);
-    const gy = n(this.p.gridStartY, 20.0);
-    const step = n(this.p.gridStep, 13.0);
-    const itemX = gx + col * step;
-    const itemY = gy + row * step;
-    const lineT = n(this.p.gridLineThickness, 0.5);
-    const lineLen = n(this.p.gridLineLength, 9.0);
-    const nodes = [];
-    if (col < n(this.p.cols, 9) - 1) {
-      nodes.push(this.gridLine(`grid:v:${row}:${col}`, itemX + n(this.p.gridLineOffsetX, 11.0), itemY + 1, lineT, lineLen));
-    }
-    if (row < n(this.p.rowsCount, 3) - 1) {
-      nodes.push(this.gridLine(`grid:h:${row}:${col}`, itemX + 0.5, itemY + n(this.p.gridLineOffsetY, 10.0), lineLen, lineT));
-    }
-    return nodes;
-  }
-
   itemNode(cell, index) {
-    const gx = prop(this.p, "gridStartX", null) == null
-      ? this.contentInsetX()
-      : n(this.p.gridStartX, this.base.leftInsetX);
-    const gy = n(this.p.gridStartY, 20.0);
-    const step = n(this.p.gridStep, 13.0);
     const slot = Math.max(0, Math.round(n(prop(cell, "slot", index), index)));
-    const cols = Math.max(1, Math.round(n(this.p.cols, 9)));
-    const row = Math.floor(slot / cols);
-    const col = slot % cols;
-    const size = 16.0 * n(this.p.itemRenderScale, 0.5);
-    const x = gx + col * step;
-    const y = gy + row * step;
+    const row = Math.floor(slot / this._cols);
+    const col = slot % this._cols;
+    const x = this._gx + col * this._step;
+    const y = this._gy + row * this._step;
     return ui.item({
       key: `item:${slot}`,
       stack: prop(cell, "stack", null),
@@ -68,25 +56,45 @@ class HudInventoryPanelLayout extends HudPanelLayout {
       damage: n(prop(cell, "damage", 0), 0),
       maxDamage: n(prop(cell, "maxDamage", 0), 0),
       overlay: true,
-      class: abs(x, y, size, size),
+      class: abs(x, y, this._itemSize, this._itemSize),
     });
   }
 
   renderContent() {
-    const cols = Math.max(1, Math.round(n(this.p.cols, 9)));
-    const rows = Math.max(1, Math.round(n(this.p.rowsCount, 3)));
-    const grid = [];
+    const cols = this._cols;
+    const rows = this._rows;
+    const colsRaw = this._colsRaw;
+    const rowsRaw = this._rowsRaw;
+    const gx = this._gx;
+    const gy = this._gy;
+    const step = this._step;
+    const lineT = this._lineT;
+    const lineLen = this._lineLen;
+    const offsetX = this._lineOffsetX;
+    const offsetY = this._lineOffsetY;
+    const children = [];
     for (let row = 0; row < rows; row++) {
       for (let col = 0; col < cols; col++) {
-        grid.push(...this.slotFrame(row, col));
+        const itemX = gx + col * step;
+        const itemY = gy + row * step;
+        if (col < colsRaw - 1) {
+          children.push(this.gridLine(`grid:v:${row}:${col}`, itemX + offsetX, itemY + 1, lineT, lineLen));
+        }
+        if (row < rowsRaw - 1) {
+          children.push(this.gridLine(`grid:h:${row}:${col}`, itemX + 0.5, itemY + offsetY, lineLen, lineT));
+        }
       }
     }
-    const itemNodes = arr(this.p.items).map((cell, index) => this.itemNode(cell, index));
+    const source = this.p.items;
+    const items = Array.isArray(source) ? source : arr(source);
+    for (let i = 0; i < items.length; i++) {
+      children.push(this.itemNode(items[i], i));
+    }
     return [
       ui.stack({
         key: "inventory:grid",
         class: abs(0, 0, this.w(), this.h()),
-        children: [...grid, ...itemNodes],
+        children,
       }),
     ];
   }

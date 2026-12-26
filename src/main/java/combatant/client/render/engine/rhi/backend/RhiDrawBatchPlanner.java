@@ -52,6 +52,52 @@ public final class RhiDrawBatchPlanner {
     }
 
     /**
+     * Zero-allocation multi-draw compatibility check matching {@link MultiDrawKey#compatibleWith(MultiDrawKey)}
+     * without allocating keys or copying binding lists.
+     */
+    public static boolean canMultiDrawTogether(@Nullable GpuMeshHandle firstMesh,
+                                               @Nullable RenderPipeline firstPipeline,
+                                               float firstLineWidth,
+                                               @Nullable Matrix4fc firstTransform,
+                                               @Nullable NativeDrawScissor firstScissor,
+                                               @Nullable List<RhiUniformBinding> firstUniforms,
+                                               @Nullable List<RhiSamplerBinding> firstSamplers,
+                                               int firstInstanceCount,
+                                               @Nullable GpuMeshHandle nextMesh,
+                                               @Nullable RenderPipeline nextPipeline,
+                                               float nextLineWidth,
+                                               @Nullable Matrix4fc nextTransform,
+                                               @Nullable NativeDrawScissor nextScissor,
+                                               @Nullable List<RhiUniformBinding> nextUniforms,
+                                               @Nullable List<RhiSamplerBinding> nextSamplers,
+                                               int nextInstanceCount) {
+        if (firstMesh == null || nextMesh == null) return false;
+        if (firstInstanceCount != 1 || nextInstanceCount != 1) return false;
+        if (firstMesh.indexCount() <= 0 || nextMesh.indexCount() <= 0) return false;
+        return firstPipeline == nextPipeline
+                && firstMesh.vertexBuffer() == nextMesh.vertexBuffer()
+                && firstMesh.indexBuffer() == nextMesh.indexBuffer()
+                && firstMesh.indexType() == nextMesh.indexType()
+                && Float.compare(firstLineWidth, nextLineWidth) == 0
+                && Objects.equals(firstTransform, nextTransform)
+                && Objects.equals(firstScissor, nextScissor)
+                && listEquals(firstUniforms, nextUniforms)
+                && listEquals(firstSamplers, nextSamplers);
+    }
+
+    private static boolean listEquals(@Nullable List<?> first, @Nullable List<?> second) {
+        if (first == second) return true;
+        int firstSize = first == null ? 0 : first.size();
+        int secondSize = second == null ? 0 : second.size();
+        if (firstSize != secondSize) return false;
+        if (firstSize == 0) return true;
+        for (int i = 0; i < firstSize; i++) {
+            if (!Objects.equals(first.get(i), second.get(i))) return false;
+        }
+        return true;
+    }
+
+    /**
      * Immutable compatibility key for one multi-draw candidate. Buffers and views are compared
      * by identity where the underlying backend does; value equality is used for descriptors.
      * The key retains no resources.

@@ -33,7 +33,6 @@ import combatant.client.util.logging.DebugLog;
 
 import java.util.List;
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.function.Predicate;
 
 public final class WorldPassCompiler {
@@ -103,14 +102,7 @@ public final class WorldPassCompiler {
     public void submitMatching(WorldCommandBuffer buffer, @Nullable RenderTarget framebuffer,
                                @Nullable PoseStack matrices, Predicate<WorldDrawCommand> selected) {
         if (buffer == null || buffer.size() == 0 || selected == null) return;
-        List<WorldDrawCommand> deferred = new ArrayList<>();
-        for (Iterator<WorldDrawCommand> it = buffer.commands().iterator(); it.hasNext();) {
-            WorldDrawCommand command = it.next();
-            if (!selected.test(command)) {
-                deferred.add(command);
-                it.remove();
-            }
-        }
+        List<WorldDrawCommand> deferred = deferUnselected(buffer.commands(), selected);
         try {
             submit(buffer, framebuffer, matrices);
         } finally {
@@ -118,6 +110,19 @@ public final class WorldPassCompiler {
             // objects alive until the post-translucent phase submits them.
             buffer.commands().addAll(deferred);
         }
+    }
+
+    static List<WorldDrawCommand> deferUnselected(List<WorldDrawCommand> commands,
+                                                  Predicate<WorldDrawCommand> selected) {
+        List<WorldDrawCommand> deferred = new ArrayList<>();
+        // The batcher uses an ArrayList. removeIf compacts it once instead of shifting
+        // the remaining commands for every removal.
+        commands.removeIf(command -> {
+            if (selected.test(command)) return false;
+            deferred.add(command);
+            return true;
+        });
+        return deferred;
     }
 
     private @Nullable RhiDrawCommand compileOne(RenderFrameContext ctx,
@@ -164,7 +169,6 @@ public final class WorldPassCompiler {
                 throw new IllegalArgumentException("Opaque world pass requires depth-writing, non-blended geometry: "
                         + drawPipeline.getLocation());
             }
-            uploaded = CombatantRenderSystem.rhi().dynamicMeshes().upload(drawMesh);
             RenderPipelineSpec spec = RenderPipelineRegistry.global().require(drawPipeline);
             GpuTextureView depthAttachment = opaque ? framebuffer.getDepthTextureView()
                     : resolveDepthView(ctx, command.depthMode(), spec, framebuffer, colorView);
@@ -181,6 +185,7 @@ public final class WorldPassCompiler {
                         command.depthMode(), depthPolicy);
                 return null;
             }
+            uploaded = CombatantRenderSystem.rhi().dynamicMeshes().upload(drawMesh);
             RhiDrawCommand.Builder draw = RhiDrawCommand.builder("Combatant Renderer3D World Command")
                     .pipeline(drawPipeline)
                     .pipelineSpec(spec)

@@ -74,4 +74,20 @@ class AutoCrystalTrackerTest {
         assertNull(AutoCrystalTracker.matchingSupport(new Vec3(6.0, 64.0, 11.0)));
         assertNull(AutoCrystalTracker.matchingSupport(new Vec3(Double.NaN, 64.0, 11.0)));
     }
+
+    @Test
+    void nullAndDisconnectedClientStatesDoNotThrow() {
+        AutoCrystalTracker tracker = new AutoCrystalTracker();
+        BlockPos pos = new BlockPos(0, 64, 0);
+        tracker.tick(null);
+        tracker.onCrystalAttack(null, null);
+        tracker.addAwaitingPosition(null, null, pos);
+        tracker.markNearbyCrystalsDead(null, null);
+        assertFalse(tracker.isAwaitingPositionBlocked(null, pos));
+        assertFalse(tracker.isCrystalBlocked(null, 1));
+        assertFalse(tracker.isDeadCrystal(1));
+        assertFalse(tracker.isPositionBlockedByCrystal(null, pos));
+        tracker.removeAwaitingPosition(null);
+        tracker.removeAwaitingPositionsNear(null);
+    }
 }

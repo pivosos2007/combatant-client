@@ -30,8 +30,11 @@ public final class PostProcessGraph implements AutoCloseable {
     private static final Comparator<PostProcessPass> PASS_COMPARATOR = Comparator
             .comparingInt(PostProcessPass::getPriority)
             .thenComparing(passEntry -> passEntry.getClass().getName());
+    private static final Predicate<PostProcessPass> ALL_PASSES = pass -> true;
     private final CopyOnWriteArrayList<PostProcessPass> passes = new CopyOnWriteArrayList<>();
     private final PostProcessGraphResources resources = new PostProcessGraphResources();
+    private final ArrayList<PostProcessPass> activeScratch = new ArrayList<>();
+    private boolean collectingActive;
 
     public synchronized boolean add(PostProcessPass pass) {
         if (pass == null) return false;
@@ -72,7 +75,7 @@ public final class PostProcessGraph implements AutoCloseable {
                            float tickDelta,
                            CombatantRhi rhi,
                            GraphCopy copy) {
-        return execute(phase, tickDelta, rhi, copy, pass -> true, null);
+        return execute(phase, tickDelta, rhi, copy, ALL_PASSES, null);
     }
 
     public boolean execute(PostProcessPass.Phase phase,
@@ -86,98 +89,110 @@ public final class PostProcessGraph implements AutoCloseable {
     public boolean execute(PostProcessPass.Phase phase, float tickDelta, CombatantRhi rhi,
                            GraphCopy copy, Predicate<? super PostProcessPass> selector,
                            @Nullable RenderTarget targetOverride) {
-        List<PostProcessPass> activePasses = new ArrayList<>();
-        for (PostProcessPass pass : passes) {
-            if (pass.getPhase() == phase && selector.test(pass) && pass.isActive()) activePasses.add(pass);
+        boolean ownsScratch = !collectingActive;
+        List<PostProcessPass> activePasses = ownsScratch ? activeScratch : new ArrayList<>();
+        if (ownsScratch) {
+            collectingActive = true;
+            activePasses.clear();
         }
-        if (activePasses.isEmpty()) {
-            resources.releaseUnusedHdr();
-            return false;
-        }
-
-        RenderTarget target = targetOverride != null ? targetOverride
-                : net.minecraft.client.Minecraft.getInstance().gameRenderer.mainRenderTarget();
-        if (target == null || target.getColorTexture() == null || target.getColorTextureView() == null) {
-            return false;
-        }
-        var colorFormat = target.getColorTexture().getFormat();
-        boolean[] storageOutputs = new boolean[activePasses.size()];
-        boolean preferStorageTargets = false;
-        for (int i = 0; i < activePasses.size(); i++) {
-            boolean storage = PostProcessTransferPolicy.usesStorageOutput(activePasses.get(i), rhi, colorFormat);
-            storageOutputs[i] = storage;
-            preferStorageTargets |= storage;
-        }
-        if (!resources.prepare(phase, tickDelta, rhi, preferStorageTargets, targetOverride)) return false;
-
-        resources.resetPingPong();
-        GpuTextureView mainColor = resources.mainColor();
-        GpuTextureView source = resources.currentSource();
-        if (mainColor == null || source == null) return false;
-
-        // The scene target is sampled directly when legal; otherwise copy it into the ping target.
-        if (!resources.usesDirectMainSource()) {
-            copy.copy(mainColor, source);
-        }
-
-        boolean anyApplied = false;
-        boolean resultInMain = false;
-        int lastIndex = activePasses.size() - 1;
-        for (int i = 0; i < activePasses.size(); i++) {
-            PostProcessPass pass = activePasses.get(i);
-            GpuTextureView passSource = resources.currentSource();
-            GpuTextureView destination = resources.currentDestination();
-            RhiStorageImage sourceStorage = storageOutputs[i] ? resources.currentSourceStorage() : null;
-            RhiStorageImage destinationStorage = storageOutputs[i] ? resources.currentDestinationStorage() : null;
-            boolean regionalPass = pass instanceof PostProcessRegionedPass;
-            boolean redirectToMain = !regionalPass && PostProcessTransferPolicy.shouldRedirectDestination(
-                    i, activePasses.size(), destinationStorage != null,
-                    mainColor, passSource);
-            if (redirectToMain) destination = mainColor;
-            PostProcessExecutionContext execution = new PostProcessExecutionContext(
-                    resources.context(),
-                    rhi,
-                    passSource,
-                    destination,
-                    sourceStorage,
-                    destinationStorage
-            );
-            PostProcessRenderResult result;
-            boolean localAllowed = i == activePasses.size() - 1;
-            if (pass instanceof PostProcessRegionedPass regionedPass) {
-                result = regionedPass.renderRegioned(execution, localAllowed);
-            } else {
-                result = pass.render(execution) ? PostProcessRenderResult.FULL : PostProcessRenderResult.NONE;
+        try {
+            for (PostProcessPass pass : passes) {
+                if (pass.getPhase() == phase && selector.test(pass) && pass.isActive()) activePasses.add(pass);
             }
-            if (!result.applied()) continue;
-            if (result.region() != null) {
-                if (result.region().empty()) continue;
-                if (!localAllowed) {
-                    throw new IllegalStateException("Local post-process region requires a final pass: "
-                            + pass.getClass().getName());
+            if (activePasses.isEmpty()) {
+                resources.releaseUnusedHdr();
+                return false;
+            }
+
+            RenderTarget target = targetOverride != null ? targetOverride
+                    : net.minecraft.client.Minecraft.getInstance().gameRenderer.mainRenderTarget();
+            if (target == null || target.getColorTexture() == null || target.getColorTextureView() == null) {
+                return false;
+            }
+            var colorFormat = target.getColorTexture().getFormat();
+            int passCount = activePasses.size();
+            boolean[] storageOutputs = new boolean[passCount];
+            boolean preferStorageTargets = false;
+            for (int i = 0; i < passCount; i++) {
+                boolean storage = PostProcessTransferPolicy.usesStorageOutput(activePasses.get(i), rhi, colorFormat);
+                storageOutputs[i] = storage;
+                preferStorageTargets |= storage;
+            }
+            if (!resources.prepare(phase, tickDelta, rhi, preferStorageTargets, targetOverride)) return false;
+
+            resources.resetPingPong();
+            GpuTextureView mainColor = resources.mainColor();
+            GpuTextureView source = resources.currentSource();
+            if (mainColor == null || source == null) return false;
+
+            // The scene target is sampled directly when legal; otherwise copy it into the ping target.
+            if (!resources.usesDirectMainSource()) {
+                copy.copy(mainColor, source);
+            }
+
+            boolean anyApplied = false;
+            boolean resultInMain = false;
+            for (int i = 0; i < passCount; i++) {
+                PostProcessPass pass = activePasses.get(i);
+                GpuTextureView passSource = resources.currentSource();
+                GpuTextureView destination = resources.currentDestination();
+                RhiStorageImage sourceStorage = storageOutputs[i] ? resources.currentSourceStorage() : null;
+                RhiStorageImage destinationStorage = storageOutputs[i] ? resources.currentDestinationStorage() : null;
+                boolean regionalPass = pass instanceof PostProcessRegionedPass;
+                boolean redirectToMain = !regionalPass && PostProcessTransferPolicy.shouldRedirectDestination(
+                        i, passCount, destinationStorage != null,
+                        mainColor, passSource);
+                if (redirectToMain) destination = mainColor;
+                PostProcessExecutionContext execution = new PostProcessExecutionContext(
+                        resources.context(),
+                        rhi,
+                        passSource,
+                        destination,
+                        sourceStorage,
+                        destinationStorage
+                );
+                PostProcessRenderResult result;
+                boolean localAllowed = i == passCount - 1;
+                if (pass instanceof PostProcessRegionedPass regionedPass) {
+                    result = regionedPass.renderRegioned(execution, localAllowed);
+                } else {
+                    result = pass.render(execution) ? PostProcessRenderResult.FULL : PostProcessRenderResult.NONE;
                 }
-                if (!combatant.client.render.engine.rhi.RhiColorReplay.sharesTexture(passSource, mainColor)) {
-                    copy.copy(passSource, mainColor);
+                if (!result.applied()) continue;
+                if (result.region() != null) {
+                    if (result.region().empty()) continue;
+                    if (!localAllowed) {
+                        throw new IllegalStateException("Local post-process region requires a final pass: "
+                                + pass.getClass().getName());
+                    }
+                    if (!combatant.client.render.engine.rhi.RhiColorReplay.sharesTexture(passSource, mainColor)) {
+                        copy.copy(passSource, mainColor);
+                    }
+                    copy.copyRegion(destination, mainColor, result.region());
+                    anyApplied = true;
+                    resultInMain = true;
+                    continue;
                 }
-                copy.copyRegion(destination, mainColor, result.region());
                 anyApplied = true;
-                resultInMain = true;
-                continue;
+                if (redirectToMain) {
+                    resultInMain = true;
+                } else {
+                    resources.advancePingPong();
+                }
             }
-            anyApplied = true;
-            if (redirectToMain) {
-                resultInMain = true;
-            } else {
-                resources.advancePingPong();
-            }
-        }
 
-        if (!anyApplied) return false;
-        GpuTextureView finalColor = resources.finalColor();
-        if (PostProcessTransferPolicy.shouldCopyFinalColor(resultInMain, finalColor, mainColor)) {
-            copy.copy(finalColor, mainColor);
+            if (!anyApplied) return false;
+            GpuTextureView finalColor = resources.finalColor();
+            if (PostProcessTransferPolicy.shouldCopyFinalColor(resultInMain, finalColor, mainColor)) {
+                copy.copy(finalColor, mainColor);
+            }
+            return true;
+        } finally {
+            if (ownsScratch) {
+                activeScratch.clear();
+                collectingActive = false;
+            }
         }
-        return true;
     }
 
     public void releaseBackendResources(CombatantRhi owner) {

@@ -33,7 +33,6 @@ import combatant.client.render.engine.depth.PreTranslucentDepth;
 import combatant.client.render.engine.depth.SeeInvisiblesVisualDepth;
 import combatant.client.render.engine.TextureStorage;
 import combatant.client.render.engine.animation.AnimatedRenderColors;
-import combatant.client.render.engine.color.RenderColor;
 import combatant.client.render.engine.math.RenderMath;
 import combatant.client.render.engine.pipeline.entity.RigRenderPipelines;
 import combatant.client.render.engine.pipeline.world.WorldRenderPipelines;
@@ -121,6 +120,8 @@ public class Trails extends Module implements WorldRenderContributions.Contribut
     private static final int FIREFLY_MAX_STAMPS = 96;
     private static final float FIREFLY_MIN_SPACING = 0.12f;
     private static final int RIBBON_META = RigVertexEncoding.packDeformMeta(RIBBON_DEFORM_ID, RigDeformFlags.RIBBON);
+    private static final Vector3f BILLBOARD_RIGHT = new Vector3f();
+    private static final Vector3f BILLBOARD_UP = new Vector3f();
     private static final RigDefinition TRAIL_RIG_DEFINITION = buildTrailRigDefinition();
 
     private final Minecraft mc = Minecraft.getInstance();
@@ -266,6 +267,11 @@ public class Trails extends Module implements WorldRenderContributions.Contribut
 
     private final Map<UUID, Boolean> groundState = new HashMap<>();
     private final Map<UUID, TrailHistory> histories = new HashMap<>();
+    private final Set<UUID> activePlayers = new HashSet<>();
+    private final ArrayList<Vec3> pathScratch = new ArrayList<>();
+    private final ArrayList<Vector3f> curvePointBuffer = new ArrayList<>();
+    private final ArrayList<Vector3f> curvePointPool = new ArrayList<>();
+    private final Vector3f sampledScratch = new Vector3f();
     private final List<Particle3D> extraParticles = new ArrayList<>();
     private final List<Particle3D>[] particleBuckets = createBuckets();
 
@@ -314,17 +320,17 @@ public class Trails extends Module implements WorldRenderContributions.Contribut
         double p4z = cz - right.z() + up.z();
 
         mesh.ensureQuadCapacity();
-        int i1 = mesh.vec3(p1x, p1y, p1z).vec2(0, 1).color(new RenderColor(argb)).next();
-        int i2 = mesh.vec3(p2x, p2y, p2z).vec2(1, 1).color(new RenderColor(argb)).next();
-        int i3 = mesh.vec3(p3x, p3y, p3z).vec2(1, 0).color(new RenderColor(argb)).next();
-        int i4 = mesh.vec3(p4x, p4y, p4z).vec2(0, 0).color(new RenderColor(argb)).next();
+        int i1 = mesh.vec3(p1x, p1y, p1z).vec2(0, 1).colorArgb(argb).next();
+        int i2 = mesh.vec3(p2x, p2y, p2z).vec2(1, 1).colorArgb(argb).next();
+        int i3 = mesh.vec3(p3x, p3y, p3z).vec2(1, 0).colorArgb(argb).next();
+        int i4 = mesh.vec3(p4x, p4y, p4z).vec2(0, 0).colorArgb(argb).next();
         mesh.quad(i1, i2, i3, i4);
     }
 
     private static void addBillboardQuad(MeshBuilder mesh, double cx, double cy, double cz,
                                          float size, Quaternionf camRot, int argb) {
-        Vector3f right = new Vector3f(1, 0, 0).rotate(camRot).mul(size);
-        Vector3f up = new Vector3f(0, 1, 0).rotate(camRot).mul(size);
+        Vector3f right = BILLBOARD_RIGHT.set(1.0f, 0.0f, 0.0f).rotate(camRot).mul(size);
+        Vector3f up = BILLBOARD_UP.set(0.0f, 1.0f, 0.0f).rotate(camRot).mul(size);
         addBillboardQuad(mesh, cx, cy, cz, right, up, argb);
     }
 
@@ -349,7 +355,8 @@ public class Trails extends Module implements WorldRenderContributions.Contribut
         boolean triggerProjectile = particlesOn && particleTriggers.get(OPTION_PROJECTILE);
 
         if (!extraParticles.isEmpty()) extraParticles.removeIf(Particle3D::update);
-        Set<UUID> active = new HashSet<>();
+        Set<UUID> active = activePlayers;
+        active.clear();
 
         for (Player player : mc.level.players()) {
             if (visibility.get(SETTING_ONLY_SELF) && player != mc.player) continue;
@@ -480,6 +487,16 @@ public class Trails extends Module implements WorldRenderContributions.Contribut
         energyTrails.clear();
         energyPlayers.clear();
         energyCaptureEpoch = System.nanoTime();
+    }
+
+    private static void retainRenderedPlayers(Set<UUID> trails, List<Player> visible) {
+        if (trails.isEmpty()) return;
+        trails.removeIf(id -> {
+            for (Player player : visible) {
+                if (player.getUUID().equals(id)) return false;
+            }
+            return true;
+        });
     }
 
     private void syncTrailWorld() {
@@ -716,7 +733,7 @@ public class Trails extends Module implements WorldRenderContributions.Contribut
             if (shardPlayers.size() > ENERGY_MAX_PLAYERS) {
                 shardPlayers.subList(ENERGY_MAX_PLAYERS, shardPlayers.size()).clear();
             }
-            shardTrails.keySet().removeIf(id -> shardPlayers.stream().noneMatch(p -> p.getUUID().equals(id)));
+            retainRenderedPlayers(shardTrails.keySet(), shardPlayers);
             if (shardPlayers.isEmpty()) return;
 
             String spawn = shardSpawn.get();
@@ -729,8 +746,8 @@ public class Trails extends Module implements WorldRenderContributions.Contribut
                     : WorldRenderPipelines.WORLD_TEXTURED_ADDITIVE;
             Renderer3D.DepthMode depthMode = useDepth ? Renderer3D.DepthMode.MAIN : Renderer3D.DepthMode.NONE;
             MeshBuilder glow = null, sparks = null;
-            Vector3f right = new Vector3f(1,0,0).rotate(RenderState.cameraRotation);
-            Vector3f up = new Vector3f(0,1,0).rotate(RenderState.cameraRotation);
+            Vector3f right = BILLBOARD_RIGHT.set(1.0f, 0.0f, 0.0f).rotate(RenderState.cameraRotation);
+            Vector3f up = BILLBOARD_UP.set(0.0f, 1.0f, 0.0f).rotate(RenderState.cameraRotation);
             Vec3 cameraRight = new Vec3(right.x, right.y, right.z), cameraUp = new Vec3(up.x, up.y, up.z);
             double now = (mc.level.getGameTime() + (double) tickDelta)*0.05;
             int maskBudget = ShardTrail.MASK_BUDGET;
@@ -766,7 +783,7 @@ public class Trails extends Module implements WorldRenderContributions.Contribut
             if (energyPlayers.size() > ENERGY_MAX_PLAYERS) {
                 energyPlayers.subList(ENERGY_MAX_PLAYERS, energyPlayers.size()).clear();
             }
-            energyTrails.keySet().removeIf(id -> energyPlayers.stream().noneMatch(p -> p.getUUID().equals(id)));
+            retainRenderedPlayers(energyTrails.keySet(), energyPlayers);
             if (energyPlayers.isEmpty()) return;
 
             EnergyTrail.Options options = new EnergyTrail.Options(lifeTimeTicks.get() * 0.05f,
@@ -849,9 +866,7 @@ public class Trails extends Module implements WorldRenderContributions.Contribut
 
             Vec3 camera = RenderState.cameraPos;
             if (camera == null) continue;
-            ArrayList<Vector3f> points = new ArrayList<>(path.size());
-            for (Vec3 p : path) points.add(new Vector3f((float) (p.x - camera.x),
-                    (float) (p.y - camera.y), (float) (p.z - camera.z)));
+            List<Vector3f> points = prepareCurvePoints(path, camera);
 
             TrailRibbonCurve curve;
             try {
@@ -864,7 +879,7 @@ public class Trails extends Module implements WorldRenderContributions.Contribut
             float distanceSpacing = (float) Math.max(0.0, (cameraDistance - 18.0) * 0.0045);
             float spacing = Math.max(FIREFLY_MIN_SPACING, Math.max(baseScale * 0.24f, distanceSpacing));
             int stamps = Math.max(2, Math.min(FIREFLY_MAX_STAMPS, (int) Math.ceil(curve.totalLength() / spacing) + 1));
-            Vector3f sampled = new Vector3f();
+            Vector3f sampled = sampledScratch;
             float speedResponse = Math.min(1.0f, history.smoothedSpeed / SPEED_RESPONSE);
             float lengthFade = smoothstep(0.04f, 0.55f, curve.totalLength());
 
@@ -894,7 +909,8 @@ public class Trails extends Module implements WorldRenderContributions.Contribut
     }
 
     private List<Vec3> buildWorldPath(Player player, TrailHistory history, float tickDelta) {
-        ArrayList<Vec3> out = new ArrayList<>(history.samples.size() + 1);
+        ArrayList<Vec3> out = pathScratch;
+        out.clear();
         float renderTick = player.tickCount - 1.0f + tickDelta;
         float cutoff = renderTick - lifeTimeTicks.get();
         Vec3 last = null;
@@ -939,6 +955,33 @@ public class Trails extends Module implements WorldRenderContributions.Contribut
         return out;
     }
 
+    private List<Vector3f> prepareCurvePoints(List<Vec3> path, Vec3 camera) {
+        ArrayList<Vector3f> points = curvePointBuffer;
+        int size = path.size();
+        for (int i = 0; i < size; i++) {
+            Vector3f point;
+            if (i < points.size()) {
+                point = points.get(i);
+            } else if (!curvePointPool.isEmpty()) {
+                point = curvePointPool.remove(curvePointPool.size() - 1);
+                points.add(point);
+            } else {
+                point = new Vector3f();
+                points.add(point);
+            }
+            Vec3 p = path.get(i);
+            point.set(
+                    (float) (p.x - camera.x),
+                    (float) (p.y - camera.y),
+                    (float) (p.z - camera.z)
+            );
+        }
+        while (points.size() > size) {
+            curvePointPool.add(points.remove(points.size() - 1));
+        }
+        return points;
+    }
+
     private static boolean finite(Vec3 point) {
         return point != null
                 && Double.isFinite(point.x)
@@ -957,14 +1000,7 @@ public class Trails extends Module implements WorldRenderContributions.Contribut
         Vec3 camera = RenderState.cameraPos;
         if (camera == null) return;
 
-        ArrayList<Vector3f> curvePoints = new ArrayList<>(worldPath.size());
-        for (Vec3 p : worldPath) {
-            curvePoints.add(new Vector3f(
-                    (float) (p.x - camera.x),
-                    (float) (p.y - camera.y),
-                    (float) (p.z - camera.z)
-            ));
-        }
+        List<Vector3f> curvePoints = prepareCurvePoints(worldPath, camera);
 
         TrailRibbonCurve curve;
         try {

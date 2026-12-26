@@ -231,6 +231,20 @@ public class KillEffect extends Module implements PostProcessPass, WorldRenderCo
         return clamped * clamped * (3f - 2f * clamped);
     }
 
+    /** Pure kill-detection policy, kept free of client state so it can be unit tested. */
+    static final class Detection {
+        private Detection() {
+        }
+
+        static boolean needed(String mode, boolean blurEnabled, boolean collapseEnabled) {
+            return blurEnabled || collapseEnabled || (mode != null && !"None".equals(mode));
+        }
+
+        static boolean expired(long nowMs, long timestampMs, long ttlMs) {
+            return nowMs - timestampMs > ttlMs;
+        }
+    }
+
     @Override
     public boolean isActive() {
         return isEnabled() && blurEnabled() && mc.player != null && mc.level != null
@@ -291,11 +305,17 @@ public class KillEffect extends Module implements PostProcessPass, WorldRenderCo
         collapseWasEnabled = collapseActive;
         if (!blurEnabled()) killBlurStartedMs = 0L;
         long now = System.currentTimeMillis();
-        handled.entrySet().removeIf(e -> now - e.getValue() > DAMAGE_CREDIT_TTL_MS);
-        damageCredits.entrySet().removeIf(e -> now - e.getValue().recordedAtMs() > DAMAGE_CREDIT_TTL_MS);
+        if (!handled.isEmpty()) {
+            handled.entrySet().removeIf(e -> Detection.expired(now, e.getValue(), DAMAGE_CREDIT_TTL_MS));
+        }
+        if (!damageCredits.isEmpty()) {
+            damageCredits.entrySet().removeIf(e -> Detection.expired(now, e.getValue().recordedAtMs(), DAMAGE_CREDIT_TTL_MS));
+        }
 
-        List<LivingEntity> candidates = new ArrayList<>(mc.level.getEntitiesOfClass(
-                LivingEntity.class, mc.player.getBoundingBox().inflate(EFFECT_DETECTION_RADIUS), e -> true));
+        // Entities are only queried when an enabled effect actually consumes kill detections.
+        List<LivingEntity> candidates = Detection.needed(mode.get(), blurEnabled(), collapseActive)
+                ? mc.level.getEntitiesOfClass(LivingEntity.class, mc.player.getBoundingBox().inflate(EFFECT_DETECTION_RADIUS), e -> true)
+                : List.of();
         for (LivingEntity entity : candidates) {
             if (entity == mc.player) continue;
             if (!mobs.get() && !(entity instanceof Player)) continue;
