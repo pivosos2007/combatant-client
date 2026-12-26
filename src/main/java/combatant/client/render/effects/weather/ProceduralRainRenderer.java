@@ -70,6 +70,7 @@ public final class ProceduralRainRenderer implements PostProcessPass, PostProces
             new ShaderResourceSlot(5, ShaderResourceKind.STORAGE_BUFFER, StorageAccess.READ_WRITE)));
     private static final ShaderResourceLayout COMPACT_LAYOUT = new ShaderResourceLayout(List.of(
             new ShaderResourceSlot(0, ShaderResourceKind.SAMPLED_TEXTURE, StorageAccess.READ_ONLY),
+            new ShaderResourceSlot(1, ShaderResourceKind.SAMPLED_TEXTURE, StorageAccess.READ_ONLY),
             new ShaderResourceSlot(3, ShaderResourceKind.STORAGE_BUFFER, StorageAccess.READ_ONLY),
             new ShaderResourceSlot(4, ShaderResourceKind.STORAGE_BUFFER, StorageAccess.WRITE_ONLY),
             new ShaderResourceSlot(5, ShaderResourceKind.STORAGE_BUFFER, StorageAccess.READ_WRITE)));
@@ -234,10 +235,16 @@ public final class ProceduralRainRenderer implements PostProcessPass, PostProces
                     * (0.6 + thunder * 1.3));
             float windZ = (float) ((Math.cos(now * 0.0795 + 1.7) + Math.sin(now * 0.0465) * 0.35)
                     * (0.6 + thunder * 1.3));
+            com.mojang.renderpearl.api.textures.GpuSampler postSampler = PostProcessManager.getSampler();
+            var hiZView = combatant.client.render.engine.visibility.SharedHiZ.get().prepare(
+                    rhi, ctx.mainDepth(), ctx.width(), ctx.height(),
+                    CombatantRenderSystem.resources().frameId(), postSampler);
+            boolean hiZ = hiZView != null;
+            if (hiZView == null) hiZView = exposureTexture.textureView();
             ProceduralRainUniforms.update(cameraViewProjection, camera, (float) now,
                     smoothedRain, settings.getProceduralRainDensity(), settings.getProceduralRainDistance(),
                     windX, windZ, thunder, ctx.width(), ctx.height(), rhi.capabilities().zeroToOneDepth(),
-                    (int) mc.level.getGameTime());
+                    (int) mc.level.getGameTime(), hiZ);
             AdvancedShaderBackend advanced = rhi.advancedShaders();
             frameBuffer.upload(ProceduralRainUniforms.computeParameters(), 0L);
             StorageBinding frame = new StorageBinding(3, frameBuffer, 0L, 0L, StorageAccess.READ_ONLY);
@@ -257,7 +264,8 @@ public final class ProceduralRainRenderer implements PostProcessPass, PostProces
             advanced.dispatch(new ComputeDispatchCommand("Rain GPU visibility and compaction", compactPipeline,
                     (candidates + COMPUTE_GROUP_SIZE - 1) / COMPUTE_GROUP_SIZE, 1, 1,
                     List.of(frame, visibleWrite, counter),
-                    List.of(new SampledTextureBinding(0, exposureTexture.textureView(), exposureTexture.sampler())),
+                    List.of(new SampledTextureBinding(0, exposureTexture.textureView(), exposureTexture.sampler()),
+                            new SampledTextureBinding(1, hiZView, postSampler)),
                     List.of()));
             advanced.barrier(new RhiResourceBarrier(RhiResourceBarrier.Stage.COMPUTE,
                     RhiResourceBarrier.Access.STORAGE_WRITE, RhiResourceBarrier.Stage.GRAPHICS,
@@ -462,6 +470,7 @@ public final class ProceduralRainRenderer implements PostProcessPass, PostProces
                 new ComputePipelineDescriptor("Rain reset indirect args", RESET, RESET_LAYOUT));
         if (compactPipeline == null) compactPipeline = advanced.createComputePipeline(
                 new ComputePipelineDescriptor("Rain compact visible", COMPACT, COMPACT_LAYOUT));
+        combatant.client.render.engine.visibility.SharedHiZ.get().prewarm(rhi);
     }
 
     private void release(CombatantRhi unused) {

@@ -13,7 +13,6 @@ import combatant.client.render.engine.animation.AnimatedRenderColors;
 import combatant.client.render.engine.pipeline.world.WorldRenderPipelines;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.render.engine.uniform.MeshBuilder;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3f;
 
@@ -186,7 +185,8 @@ public final class EnergyBurst {
     }
     private static boolean visible(Vec3 p, double radius) {
         return p.distanceToSqr(RenderState.cameraPos) < 192 * 192 && Renderer3D.Culling.isInFrustum(
-                new AABB(p.x-radius, p.y-radius, p.z-radius, p.x+radius, p.y+radius, p.z+radius));
+                p.x - radius, p.y - radius, p.z - radius,
+                p.x + radius, p.y + radius, p.z + radius);
     }
     private static void sprite(MeshBuilder mesh, Vec3 p, Vec3 right, Vec3 up, float size, float angle, int color) {
         sprite(mesh, p, right, up, size, size, angle, color);

@@ -105,8 +105,7 @@ public final class RenderResourceManager implements AutoCloseable {
      */
     public TextureTarget persistentFramebuffer(String name, int width, int height, boolean depth,
                                                GpuFormat format, String owner) {
-        return framebufferPool.persistent(FramebufferDescriptor.persistent(
-                name, width, height, depth, format, owner));
+        return framebufferPool.persistent(name, width, height, depth, format, owner);
     }
 
     /**

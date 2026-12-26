@@ -19,7 +19,6 @@ public enum OptionalMod {
     SODIUM_EXTRA("sodium-extra", "Sodium Extra"),
     LITEMATICA("litematica", "Litematica"),
     MORECULLING("moreculling", "MoreCulling"),
-    ENTITY_CULLING("entityculling", "EntityCulling"),
     XAERO_LIB("xaerolib", "Xaero Lib"),
     XAERO_MINIMAP("xaerominimap", "Xaero's Minimap"),
     XAERO_WORLDMAP("xaeroworldmap", "Xaero's World Map"),

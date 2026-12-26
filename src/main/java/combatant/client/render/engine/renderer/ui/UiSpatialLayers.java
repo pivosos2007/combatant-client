@@ -20,7 +20,6 @@ import combatant.client.render.engine.ui.effect.UiSpatialEffect;
 import org.jetbrains.annotations.Nullable;
 import combatant.client.render.engine.uniform.ShaderUniformBindings;
 
-import java.util.ArrayList;
 import java.util.List;
 
 /** Sequential mask readers, premultiplied shadow composition and separate linear light accumulation.
@@ -41,7 +40,7 @@ final class UiSpatialLayers {
 
     static TransientTargetDescriptor descriptor(int width, int height, int slot) {
         if (slot < 0 || slot > 2) throw new IllegalArgumentException("Invalid spatial scratch slot");
-        return TransientTargetDescriptor.frame("ui-spatial-layer-" + slot, width, height, false, "UiSpatialLayers");
+        return UiTransientTargetDescriptors.spatialLayer(width, height, slot);
     }
 
     /** Two independent stacks: outer layers back-to-front, inner layers in author order.
@@ -67,8 +66,7 @@ final class UiSpatialLayers {
 
     static TransientTargetDescriptor emissionDescriptor(int width, int height, int slot) {
         if (slot < 0 || slot > 1) throw new IllegalArgumentException("Invalid emission scratch slot");
-        return new TransientTargetDescriptor("ui-light-emission-" + slot, width, height, false,
-                GpuFormat.RGBA16_FLOAT, TransientTargetDescriptor.Lifetime.FRAME, "UiSpatialLayers");
+        return UiTransientTargetDescriptors.spatialEmission(width, height, slot);
     }
 
     static void requireEmissionLayout(GpuTextureView source, GpuTextureView emission) {
@@ -86,23 +84,36 @@ final class UiSpatialLayers {
             throw new IllegalArgumentException("Wrong spatial scratch count");
         if (layers.isEmpty()) return new Result(source, null);
         // Preflight every physical alias before the first pass, including the shared mask slots.
-        var views = new ArrayList<GpuTextureView>(scratch.size() + energy.size() + 3);
-        views.add(source);
-        if (layers.stream().anyMatch(layer -> !layer.support().identity())) {
-            views.add(maskA);
-            views.add(maskB);
+        boolean hasMasks = false;
+        for (int index = 0; index < layers.size(); index++) {
+            if (!layers.get(index).support().identity()) {
+                hasMasks = true;
+                break;
+            }
         }
-        views.addAll(scratch);
-        for (int i = 0; i < views.size(); i++) for (int k = 0; k < i; k++) {
-            if (!RhiColorReplay.compatible(views.get(i), views.get(k))
-                    || !RhiColorReplay.canSample(views.get(i), views.get(k)))
-                throw new IllegalArgumentException("Spatial scratch aliases or differs from source storage");
+        GpuTextureView[] views = new GpuTextureView[1 + (hasMasks ? 2 : 0) + scratch.size() + energy.size()];
+        int viewCount = 0;
+        views[viewCount++] = source;
+        if (hasMasks) {
+            views[viewCount++] = maskA;
+            views[viewCount++] = maskB;
         }
-        for (var target : energy) {
+        for (int index = 0; index < scratch.size(); index++) views[viewCount++] = scratch.get(index);
+        for (int index = 0; index < viewCount; index++) {
+            for (int previous = 0; previous < index; previous++) {
+                if (!RhiColorReplay.compatible(views[index], views[previous])
+                        || !RhiColorReplay.canSample(views[index], views[previous]))
+                    throw new IllegalArgumentException("Spatial scratch aliases or differs from source storage");
+            }
+        }
+        for (int index = 0; index < energy.size(); index++) {
+            var target = energy.get(index);
             requireEmissionLayout(source, target);
-            for (var view : views) if (!RhiColorReplay.canSample(target, view))
-                throw new IllegalArgumentException("Emission scratch aliases live spatial storage");
-            views.add(target);
+            for (int view = 0; view < viewCount; view++) {
+                if (!RhiColorReplay.canSample(target, views[view]))
+                    throw new IllegalArgumentException("Emission scratch aliases live spatial storage");
+            }
+            views[viewCount++] = target;
         }
         GpuSampler sampler = PostProcessManager.getSampler();
         if (sampler == null) throw new IllegalStateException("No UI spatial sampler");

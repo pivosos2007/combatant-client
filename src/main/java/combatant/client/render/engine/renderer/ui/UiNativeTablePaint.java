@@ -155,18 +155,20 @@ final class UiNativeTablePaint {
     static void appendRequired(CombatantRhi rhi, DrawBatch batch, GpuTextureView color, GpuTextureView replay,
                                GlobalScissorState.Snapshot scissor, List<RhiGraphicsCommand> primary,
                                List<RhiGraphicsCommand> replays, GpuTextureView scene, GpuSampler sceneSampler) {
-        UiClipDecision.Decision decision = UiClipDecision.choose(batch.clipSnapshot, batch.scissorSnapshot,
-                scissor, UiNativeClip.compatibleViewport());
-        appendRequired(rhi, batch, color, replay, scissor, primary, replays, scene, sceneSampler, decision);
+        UiClipDecision.Probe probe = new UiClipDecision.Probe();
+        appendRequired(rhi, batch, color, replay, scissor, primary, replays, scene, sceneSampler,
+                UiClipDecision.choose(probe, batch.clipSnapshot, batch.scissorSnapshot,
+                        scissor, UiNativeClip.compatibleViewport()));
     }
 
     static void appendRequired(CombatantRhi rhi, DrawBatch batch, GpuTextureView color, GpuTextureView replay,
                                GlobalScissorState.Snapshot scissor, List<RhiGraphicsCommand> primary,
                                List<RhiGraphicsCommand> replays, GpuTextureView scene, GpuSampler sceneSampler,
-                               UiClipDecision.Decision decision) {
+                               UiClipDecision.View decision) {
         if (decision == null) {
-            decision = UiClipDecision.choose(batch.clipSnapshot, batch.scissorSnapshot, scissor,
-                    UiNativeClip.compatibleViewport());
+            UiClipDecision.Probe probe = new UiClipDecision.Probe();
+            decision = UiClipDecision.choose(probe, batch.clipSnapshot, batch.scissorSnapshot,
+                    scissor, UiNativeClip.compatibleViewport());
         }
         if (decision.empty()) return;
         if (batch.shaderMaterial != null && !RenderResourceReadiness.isReady())

@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -50,6 +51,39 @@ final class UiCaptureDrawStreamTest {
             stream.flushMixed(backend);
             assertEquals(2, submitted.size());
         }
+    }
+
+    @Test
+    void openReusesClosedStreamsAndClearsRetainedCommandLists() throws Exception {
+        var failure = new AtomicReference<Throwable>();
+        Thread worker = new Thread(() -> {
+            try {
+                UiCaptureDrawStream first = UiCaptureDrawStream.open(2);
+                assertTrue(first.ordinary().isEmpty());
+                first.prepareNative();
+                first.primary().add(new DrawToken("primary"));
+                first.replays().add(new DrawToken("replay"));
+                first.close();
+
+                UiCaptureDrawStream second = UiCaptureDrawStream.open(2);
+                assertSame(first, second);
+                assertTrue(second.ordinary().isEmpty());
+                assertTrue(second.primary().isEmpty());
+                assertTrue(second.replays().isEmpty());
+                second.close();
+                second.close();
+
+                UiCaptureDrawStream third = UiCaptureDrawStream.open(0);
+                assertSame(second, third);
+                assertTrue(third.ordinary().isEmpty());
+                third.close();
+            } catch (Throwable error) {
+                failure.set(error);
+            }
+        }, "ui-capture-stream-pool-test");
+        worker.start();
+        worker.join(10_000L);
+        if (failure.get() != null) throw new AssertionError(failure.get());
     }
 
     @Test

@@ -7,7 +7,6 @@ package combatant.client.render.engine.scene.instance;
 
 import combatant.client.render.engine.scene.SceneDrawClass;
 import combatant.client.render.engine.scene.lod.SceneLodProfile;
-import combatant.client.render.engine.scene.lod.SceneLodSelection;
 import combatant.client.render.engine.scene.spatial.SceneSpatialPayload;
 import combatant.client.render.engine.scene.spatial.SceneSpatialRegistry;
 import combatant.client.render.engine.scene.visibility.SceneViewType;
@@ -26,6 +25,8 @@ import java.util.Objects;
  * @param <T> asset data type
  */
 public final class SceneAssetInstance<T> implements SceneSpatialPayload, AutoCloseable {
+    private static final Matrix4f IDENTITY = new Matrix4f();
+
     private final SceneInstanceRegistry owner;
     private final long instanceId;
     private final T asset;
@@ -127,9 +128,9 @@ public final class SceneAssetInstance<T> implements SceneSpatialPayload, AutoClo
      */
     boolean setWorldTransform(Matrix4fc transform, boolean discontinuity) {
         ensureOpen();
-        Matrix4f next = new Matrix4f();
-        setMatrix(next, transform);
-        if (sameMatrix(currentWorld, next)) {
+        Matrix4fc target = transform == null ? IDENTITY : transform;
+        if (!finite(target)) throw new IllegalArgumentException("World transform contains non-finite values");
+        if (sameMatrix(currentWorld, target)) {
             if (discontinuity) {
                 previousWorld.set(currentWorld);
                 renderedWorld.set(currentWorld);
@@ -137,9 +138,9 @@ public final class SceneAssetInstance<T> implements SceneSpatialPayload, AutoClo
             }
             return false;
         }
-        AABB nextBounds = transformBounds(localBounds, next);
+        AABB nextBounds = transformBounds(localBounds, target);
         owner.updateSpatialBounds(this, nextBounds, discontinuity);
-        currentWorld.set(next);
+        currentWorld.set(target);
         mirroredTransform = determinant3x3(currentWorld) < 0.0;
         if (owner.frameOpen()) renderedWorld.set(currentWorld);
         if (discontinuity || spawned || pendingSpawn) {
@@ -152,21 +153,22 @@ public final class SceneAssetInstance<T> implements SceneSpatialPayload, AutoClo
     }
 
     /**
-     * Records a visit for the logical view; absent selection leaves the previous LOD measurements intact.
+     * Records a visit and LOD measurements for the logical view.
      *
      * @param type non-null view category
      * @param frameId frame identifier associated with the visit
-     * @param selection resolved LOD, or null to retain the previous measurements
+     * @param lodLevel resolved level index
+     * @param projectedDiameterPixels projected diameter before bias
+     * @param effectiveDiameterPixels diameter after bias
      */
-    void markVisible(SceneViewType type, long frameId, SceneLodSelection selection) {
+    void markVisible(SceneViewType type, long frameId, int lodLevel,
+                     float projectedDiameterPixels, float effectiveDiameterPixels) {
         MutableViewState state = viewStates[type.ordinal()];
         state.frameId = frameId;
         state.visible = true;
-        if (selection != null) {
-            state.lodLevel = selection.level();
-            state.projectedDiameterPixels = selection.projectedDiameterPixels();
-            state.effectiveDiameterPixels = selection.effectiveDiameterPixels();
-        }
+        state.lodLevel = lodLevel;
+        state.projectedDiameterPixels = projectedDiameterPixels;
+        state.effectiveDiameterPixels = effectiveDiameterPixels;
     }
 
     /**
@@ -255,11 +257,23 @@ public final class SceneAssetInstance<T> implements SceneSpatialPayload, AutoClo
     /**
      * Returns an independent copy of the current local-to-world matrix.
      */
-    public Matrix4f currentWorldTransform() { return new Matrix4f(currentWorld); }
+    public Matrix4f currentWorldTransform() { return copyCurrentWorldTransform(new Matrix4f()); }
     /**
      * Returns a copy of the previous frame-history matrix, reset to current on spawn or discontinuity.
      */
-    public Matrix4f previousWorldTransform() { return new Matrix4f(previousWorld); }
+    public Matrix4f previousWorldTransform() { return copyPreviousWorldTransform(new Matrix4f()); }
+    /**
+     * Copies the current local-to-world matrix into caller-owned scratch storage.
+     */
+    public Matrix4f copyCurrentWorldTransform(Matrix4f destination) {
+        return Objects.requireNonNull(destination, "destination").set(currentWorld);
+    }
+    /**
+     * Copies the previous frame-history matrix into caller-owned scratch storage.
+     */
+    public Matrix4f copyPreviousWorldTransform(Matrix4f destination) {
+        return Objects.requireNonNull(destination, "destination").set(previousWorld);
+    }
 
     /**
      * Updates the transform without requesting an explicit motion cut. Derived bounds are
@@ -356,8 +370,11 @@ public final class SceneAssetInstance<T> implements SceneSpatialPayload, AutoClo
 
     private static AABB requireBounds(AABB bounds, String label) {
         if (bounds == null) throw new IllegalArgumentException(label + " is required");
-        double[] values = {bounds.minX, bounds.minY, bounds.minZ, bounds.maxX, bounds.maxY, bounds.maxZ};
-        for (double value : values) if (!Double.isFinite(value)) throw new IllegalArgumentException(label + " contains non-finite values");
+        if (!Double.isFinite(bounds.minX) || !Double.isFinite(bounds.minY) || !Double.isFinite(bounds.minZ)
+                || !Double.isFinite(bounds.maxX) || !Double.isFinite(bounds.maxY)
+                || !Double.isFinite(bounds.maxZ)) {
+            throw new IllegalArgumentException(label + " contains non-finite values");
+        }
         if (bounds.minX > bounds.maxX || bounds.minY > bounds.maxY || bounds.minZ > bounds.maxZ) {
             throw new IllegalArgumentException(label + " is inverted");
         }

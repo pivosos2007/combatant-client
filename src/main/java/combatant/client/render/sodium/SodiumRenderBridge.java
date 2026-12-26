@@ -92,11 +92,19 @@ public final class SodiumRenderBridge {
     }
 
     public boolean isSectionBoxVisible(AABB box, VisibilityQuery query) {
-        visibilityQueries++;
         if (box == null) {
+            visibilityQueries++;
             visibilityBypasses++;
             return true;
         }
+        return isSectionBoxVisible(box.minX, box.minY, box.minZ,
+                box.maxX, box.maxY, box.maxZ, query);
+    }
+
+    public boolean isSectionBoxVisible(double minX, double minY, double minZ,
+                                       double maxX, double maxY, double maxZ,
+                                       VisibilityQuery query) {
+        visibilityQueries++;
         if (query != null && query.alwaysVisible()) {
             visibilityBypasses++;
             visibilityOptOutBypasses++;
@@ -121,7 +129,7 @@ public final class SodiumRenderBridge {
             return true;
         }
         try {
-            boolean visible = visibility.combatant$isBoxVisible(box);
+            boolean visible = visibility.combatant$isBoxVisible(minX, minY, minZ, maxX, maxY, maxZ);
             if (visible) visibilityAccepts++;
             else visibilityRejects++;
             return visible;

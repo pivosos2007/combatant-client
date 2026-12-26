@@ -34,6 +34,7 @@ public final class StaticModelGeometryCache {
     private static final int PART_FIELDS = 11;
     private static final int VERTEX_STRIDE = 8;
     private static final StaticModelGeometryCache GLOBAL = new StaticModelGeometryCache();
+    private static boolean capturingTemplate;
 
     private final int maxModels;
     private final int maxTotalVertices;
@@ -58,6 +59,11 @@ public final class StaticModelGeometryCache {
 
     public static StaticModelGeometryCache global() {
         return GLOBAL;
+    }
+
+    /** True while the whole-model recorder walks parts; per-part caching stays out of that pass. */
+    public static boolean isCapturingTemplate() {
+        return capturingTemplate;
     }
 
     /** Drops all retained templates; safe to call from off-thread reload listeners. */
@@ -150,7 +156,13 @@ public final class StaticModelGeometryCache {
         int budget = maxTotalVertices - retainedVertices;
         if (budget < 0) budget = 0;
         Recorder recorder = new Recorder(budget);
-        model.root().render(new PoseStack(), recorder, 0, 0, 0);
+        boolean previousCapture = capturingTemplate;
+        capturingTemplate = true;
+        try {
+            model.root().render(new PoseStack(), recorder, 0, 0, 0);
+        } finally {
+            capturingTemplate = previousCapture;
+        }
         if (recorder.overflow) return false;
         int count = recorder.count;
         entry.template = recorder.toArray();

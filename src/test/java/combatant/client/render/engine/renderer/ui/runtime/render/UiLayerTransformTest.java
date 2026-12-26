@@ -123,6 +123,19 @@ final class UiLayerTransformTest {
     }
 
     @Test
+    void paintAnimationPropsComposeWithStyleTransform() {
+        UiStyle style = UiStyle.builder().width(100).height(40).translateX(2f).translateY(3f).scale(0.5f).build();
+        UiProps props = new UiProps(Map.of("paintTranslateX", 5f, "paintTranslateY", -1f, "paintScale", 2f));
+        UiBounds bounds = new UiBounds(10, 20, 100, 40);
+        UiNode node = node("paint", UiNodeType.PANEL, style, props);
+        node.setBounds(bounds);
+        UiLayerTransform.NodeTransform transform = UiLayerTransform.resolve(node, bounds, 0L);
+        assertEquals(7f, transform.translateX(), 0.0001f);
+        assertEquals(2f, transform.translateY(), 0.0001f);
+        assertEquals(1f, transform.scale(), 0.0001f);
+    }
+
+    @Test
     void resolvesOriginAndComposesUniformTransformWithParentContext() {
         UiStyle style = UiStyle.builder()
                 .layer(true)
@@ -257,6 +270,18 @@ final class UiLayerTransformTest {
                 new UiNodeSpec("text", UiNodeType.TEXT, UiProps.of("text", "hi"), plain, "", List.of()),
                 new UiNodeSpec("glow", UiNodeType.SHAPE, UiProps.of("shape", "rounded-glow"), plain, "", List.of()));
         assertFalse(UiLayerSupport.requiresDirectFallback(plainLayer));
+
+        UiNode clipped = node("clipped", UiNodeType.PANEL,
+                UiStyle.builder().clip(true).overflow(combatant.client.render.engine.renderer.ui.runtime.style.UiOverflow.HIDDEN).build(),
+                UiProps.EMPTY);
+        assertTrue(UiLayerSupport.requiresDirectFallback(node("layer", UiNodeType.PANEL, plain, UiProps.EMPTY,
+                new UiNodeSpec(clipped.key(), clipped.type(), UiProps.EMPTY, clipped.style(), "", List.of()))));
+        UiNode roundedLayer = node("rounded-layer", UiNodeType.PANEL,
+                UiStyle.builder().layer(true).layerClip(UiLayerClip.ROUNDED).radius(28f).build(), UiProps.EMPTY);
+        assertTrue(UiLayerSupport.requiresDirectFallback(roundedLayer));
+        UiNode scissorLayer = node("scissor-layer", UiNodeType.PANEL,
+                UiStyle.builder().layer(true).clip(true).build(), UiProps.EMPTY);
+        assertTrue(UiLayerSupport.requiresDirectFallback(scissorLayer));
 
         UiNode blurred = node("blur", UiNodeType.PANEL, UiStyle.builder().blur(true).build(), UiProps.EMPTY);
         assertTrue(UiLayerSupport.requiresDirectFallback(node("layer", UiNodeType.PANEL, plain, UiProps.EMPTY,

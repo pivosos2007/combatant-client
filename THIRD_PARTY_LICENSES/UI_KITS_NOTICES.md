@@ -51,9 +51,16 @@ Cult UI reference and native Halo elements (`kits/common/cult.js`, `ui/effects/u
   https://www.cult-ui.com/docs/components/copy-button,
   https://www.cult-ui.com/docs/components/gradient-heading,
   https://www.cult-ui.com/docs/components/minimal-card,
-  https://www.cult-ui.com/docs/components/texture-card
+  https://www.cult-ui.com/docs/components/texture-card,
+  https://www.cult-ui.com/docs/components/metal-button,
+  https://www.cult-ui.com/docs/components/cutout-card,
+  https://www.cult-ui.com/docs/components/grid-beam,
+  https://www.cult-ui.com/docs/components/text-animate
 - Source repository: https://github.com/nolly-studio/cult-ui
-  verified commit `d71b1428b811c2779d46ea41b7ef8c9f9c9991c2`
+  verified commit `d71b1428b811c2779d46ea41b7ef8c9f9c9991c2`; updated HaloButton/HaloCard/
+  CopyButton/BorderBeamButton audit files: `halo-button.tsx`, `halo-card.tsx`,
+  `copy-button.tsx`, `border-beam-button.tsx`; new files `metal-button.tsx`,
+  `cutout-card.tsx`, `grid-beam.tsx`, `text-animate.tsx`.
 - License: MIT, Copyright (c) 2023 Jordan-Gilliam (LICENSE.md). Permission is hereby
   granted, free of charge, to any person obtaining a copy of this software and associated
   documentation files, to deal in the Software without restriction, subject to inclusion of
@@ -72,12 +79,89 @@ Cult UI reference and native Halo elements (`kits/common/cult.js`, `ui/effects/u
   `AbstractOverlayComponent`, `AbstractKit`). No React, Motion, Tailwind, shadcn, Base UI,
   WebGL, Paper shaders or browser runtime code is included; palette values and geometry
   follow the source stylesheet.
-- Additional native Cult controls (eight): `CultBgAnimateButton` (BgAnimateButton),
+- Additional native Cult controls (fourteen): `CultBgAnimateButton` (BgAnimateButton),
   `CultBorderBeamButton` (BorderBeamButton), `CultBorderBeamCard` (BorderBeamCard),
   `CultTextureButton` (TextureButton), `CultCopyButton` (CopyButton),
-  `CultGradientHeading` (GradientHeading), `CultMinimalCard` (MinimalCard) and
-  `CultTextureCard` (TextureCard/Styled). All use the same shared abstract bases and native
-  primitives.
+  `CultGradientHeading` (GradientHeading), `CultMinimalCard` (MinimalCard),
+  `CultTextureCard` (TextureCard/Styled), `CultMetalButton` (MetalButton),
+  `CultMetalIconButton` (MetalIconButton), `CultCutoutCard` (CutoutCard),
+  `CultCompactCard` (CompactCard), `CultGridBeam` (GridBeam) and `CultTextAnimate`
+  (TextAnimate). All use the same shared abstract bases and native primitives. `cultKit`
+  exposes 30 elements.
+- Shared declarative animation API: `ui/api/animate.js`/`animate.d.ts` exports
+  `animate` (`tween`, `keyframes`, `spring`, `loop`, `plan`, `glyphs`) producing a
+  serializable `node.props.animation` descriptor (`mount` finite tracks, `loop` infinite
+  tracks, optional `id` restart key). The single native backend
+  `UiDeclarativeAnimation` (hooked into `UiRuntime` commit/render/release) samples with the
+  native easing, keyframe and spring drivers and publishes `runtimeOpacity`,
+  `paintTranslateX`, `paintTranslateY`, `paintScale` and `phase` before layout/paint. No kit
+  owns timers or animation loops. `UiLayerTransform` composes the new paint-only
+  translate/scale props; `UiReactiveVisual.number` resolves generic `{prop}Reactive`
+  `{base,terms}` descriptors for shader/float emphasis. Cult `phase` loops run 17,710
+  6-second cycles (~29.5 h), a common multiple of the 6/5/4/5.5/1.15/5.25 s shader bands.
+- HaloButton/HaloCard/CopyButton/BorderBeamButton follow-up: HaloButton adds per-character
+  label/loading stagger, trailing spinner crossfade delay (480 ms), trailing disc, hover
+  fill, reactive rim emphasis and accessible label/busy/state props; HaloCard becomes
+  interactive with reactive emphasis, focus/hover rim emphasis and a native border-trail
+  pass in `ui_halo_glow_batch.frag` (5.25 s comet, disabled by reduced motion); CopyButton
+  adds press scale and aria-live/atomic/state fields; BorderBeamButton gains
+  source-compatible `duration`, `colorVariant` palettes, `theme`, `staticColors`,
+  `strength`, `brightness`, `saturation`, `hueRange` options and the shared phase loop.
+- New native effects: `ui_grid_beam_batch.frag` implements the GridBeam track beams,
+  bloom and intersection glow analytically from the 12 packed palette bands in
+  `UiGridBeamPalette` (packed as vertex floats in the existing
+  `POS2_LOCAL_COLOR_RECT_PARAMS7` layout); `ui_metal_fx_batch.frag` ports the Plasma shader
+  and presets from `metal-fx` with a native rounded-ring mask in the existing
+  `POS2_LOCAL_COLOR_RECT_PARAMS5` layout. Both are wired via `UiEffectPipelines`,
+  `UiBatchDescriptors` prewarm, `UiSurfaceEffectEncoder`/`UiSurfaceEffectOperations` and
+  `grid-beam`/`metal-fx` shape routes; shaders compile for OpenGL/Vulkan and analytic
+  clip variants.
+- `metal-fx` attribution: https://github.com/Jakubantalik/metal-fx (MIT License,
+  Copyright (c) 2026 Jakub Antalik). The native GLSL Plasma palette/warp math and preset
+  color tables in `ui_metal_fx_batch.frag` are adapted from `src/engine/shaders.ts` and
+  `src/engine/presets.ts`; no React/WebGL runtime or npm package is bundled. Native
+  deviations: MetalFx DOM reflection targets, the wandering outer halo/glow SVG overlay
+  and its disableGlow toggle have no native counterpart (the ring shader still respects
+  `disableGlow` as a stored option but no overlay is drawn), `theme: auto` resolves to
+  dark because the native UI has no media-query preference hook, and the source ring is
+  reconstructed with native SDF coverage rather than a canvas.
+- Additional deviations for the new batch: HaloButton's layout-spring width animation is
+  not available in native flow (spinner reveal uses the source 480 ms fallback); HaloCard
+  focus-within is approximated by the native focus/hover state of the card node; CopyButton
+  omits the source `blur(4px)` filter morph because the native UI has no per-node content
+  blur (scale/opacity morph retained); CutoutCard uses a native media slot with a composed
+  mountain-illustration fallback instead of Next Image, replaces the source three-layer CSS
+  shadow with the single native soft shadow, approximates the inset label tracking without
+  CSS letter-spacing, omits the content blur filter, and shares one 240 ms retained hover
+  transition for image scale/action reveal; label and pin cutouts use separate 32/24 px
+  concave native corner fillets around rounded strips (matching the source Corner
+  placement) and the action reserves space in the footer row / bottom strip instead of
+  overlaying body copy; CompactCard is a dense tile variant for pickers (164x150 default)
+  with the same media slot/default composed neutral mountain art, 14 px concave corner
+  fillets around an optional tag strip, selected ring/check badge and no Next Image; its
+  press feedback is the overlay fill only (no root press scale, which opened subpixel seams
+  around the overlapping cutout tag layers); GridBeam supports content-driven natural height
+  and optional explicit height, removes the static grid-divider strokes so only moving glow
+  renders over content, elongates vertical beams to read column separation on wide tables,
+  and the gallery table uses uniform 1fr columns / five equal rows so track beams align
+  exactly with cell borders; drops the Canvas2D particle dust and the 700 ms
+  fade-out on inactive (active toggles immediately, rows/cols clamp 2..16), resolves
+  `theme: auto` to dark, fades moving beams in over 0.8 s from mount and fades
+  beam/intersection highlights through soft edge envelopes instead of popping at wrap
+  boundaries; the external
+  border-beam package's glow/dither/pulse modes, hue-shift animation and
+  brightness/saturation color transforms are not ported (the options are accepted/stored
+  for compatibility and strength scales native alpha); TextAnimate mounts its entrance
+  animation without IntersectionObserver gating, supports a `run` key that restarts every
+  glyph/root plan (wired to the gallery Replay button / `lab:cult:text:replay` action),
+  implements the source `delay` seconds prop, keeps source em-relative offsets scaled from
+  the configured font size, and leaves the source's unused `duration` prop as a no-op.
+- Native shader update (`ui_halo_glow_batch.frag`): float emphasis now drives rim band
+  opacity continuously (`mix(0.72,0.92)` translucent / `mix(0.5,0.78)` solid) for
+  reactive HaloButton/HaloCard; the card variant draws a feathered 5.25 s comet along the
+  rounded border when emphasis > 0 and reduced motion is off; layer opacity is multiplied
+  into the fragment output. The unused external `metal-fx` glow/reflection code and
+  NeumorphButton stacked/inset box-shadow remain documented native gaps.
 - Native shape extensions used by the additional controls: `rounded-conic-gradient`
   lowers directly to the existing native `UiGradient.Conic` stop table (no new GPU pipeline
   or stencil) with optional `phase`/`rotationSeconds` spin and `pulseSeconds` alpha pulse;
@@ -87,8 +171,9 @@ Cult UI reference and native Halo elements (`kits/common/cult.js`, `ui/effects/u
 - Additional deviations: BgAnimateButton's source `sunrise` preset has text classes but no
   conic background stops, so the native version uses a documented dawn stop fallback; the
   source four-stop candy plateau is represented by the same start/mid/start three-stop
-  conic; BorderBeam uses native start/end defaults instead of the external border-beam
-  package theme presets; CopyButton keeps clipboard state/action and timers in the host
+  conic; BorderBeam maps `colorVariant` to native two-stop palettes while keeping native
+  start/end defaults instead of the external border-beam glow/dither theme presets;
+  CopyButton keeps clipboard state/action and timers in the host
   (native icon morph uses retained scale/opacity state), and the copy glyph is composed
   from native rounded strokes rather than lucide-react; MinimalCard/TextureCard expose
   media/title/description/content/footer slots without a Next image loader;
@@ -98,9 +183,9 @@ Cult UI reference and native Halo elements (`kits/common/cult.js`, `ui/effects/u
   blurred drop shadow, with state-dependent thickness/color and no shadow when disabled),
   while the native UI stack currently provides only one unoffset soft shadow and has no
   inset shadow or multi-shadow box primitive. The batch therefore does not ship a fake lip
-  layer or substitute spinner. HaloSelect, MetalButton (`metal-fx` external shader),
-  RollingNumber's host spring/format callback and the remaining legacy/WebGL/illustration/
-  marketing blocks of the Cult UI catalog are not ported in this batch.
+  layer or substitute spinner. HaloSelect, RollingNumber's host spring/format callback and
+  the remaining legacy/WebGL/illustration/marketing blocks of the Cult UI catalog are not
+  ported in this batch (MetalButton is now included through the native `metal-fx` port).
 - Source geometry carried into native flow layout: button 46px outer, 26px content inset,
   20px Inter Medium; card 16px/15px radii, 2/18/26/34px padding, 24px section gap; input
   48px outer, 14px inset, 16/24px text; textarea 24px line-height rows with 14/10px insets
@@ -194,9 +279,11 @@ Cult UI reference and native Halo elements (`kits/common/cult.js`, `ui/effects/u
   host-supplied `phase`/clock sample (one unit = 6 s primary cycle; host wraps at 2530
   cycles, a common multiple of the 6/5/4/5.5/1.15 s periods) patched into retained
   props/nodes; the dev lab additionally drives switch/segmented/toggle/tab thumb bounds,
-  progress fill and notification enter/exit on retained nodes. `CultBgAnimateButton` and
-  beam borders consume the same host phase for conic rotation and angular beam offset;
-  reduced motion freezes those layer animations and forces static border/conic paints.
+  progress fill and notification enter/exit on retained nodes. `CultBgAnimateButton`,
+  beam borders, `halo-glow` surfaces, `grid-beam` and `metal-fx` rings carry shared
+  `animate.loop('phase', ...)` descriptors consumed by `UiDeclarativeAnimation` (the dev
+  lab no longer patches phase); reduced motion freezes those layer animations and forces
+  static border/conic paints.
   Toast stack layer overlap,
   expansion and item fade are native depth-stack layout/retained motion (not dev host
   geometry patches).

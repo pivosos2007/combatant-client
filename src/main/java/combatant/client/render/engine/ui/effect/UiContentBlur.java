@@ -45,19 +45,19 @@ public record UiContentBlur(float radiusPx, UiCoverageProgram radiusProgram, flo
     }
 
     /** @return whether the blur may alter the source; false never suppresses the source itself */
-    public boolean active() { return maximumRadius() > 0f && strength * bounds(strengthProgram).max() > 0f; }
+    public boolean active() { return maximumRadius() > 0f && strength * maximum(strengthProgram) > 0f; }
 
     /** @return conservative upper bound of the authored radius in logical pixels */
     public float maximumRadius() { return radiusPx * radiusCeiling(); }
 
     /** @return conservative upper bound of the radius program, in [0, 1] */
-    public float radiusCeiling() { return bounds(radiusProgram).max(); }
+    public float radiusCeiling() { return maximum(radiusProgram); }
 
     /** @return whether interval evaluation proves the radius is spatially constant */
-    public boolean constant() { return bounds(radiusProgram).constant(); }
+    public boolean constant() { return constantInterval(radiusProgram); }
 
     /** @return whether interval evaluation proves the strength is spatially constant */
-    public boolean strengthConstant() { return strength == 0f || bounds(strengthProgram).constant(); }
+    public boolean strengthConstant() { return strength == 0f || constantInterval(strengthProgram); }
 
     /**
      * Returns the effective interpolation weight for a proven constant strength.
@@ -65,34 +65,47 @@ public record UiContentBlur(float radiusPx, UiCoverageProgram radiusProgram, flo
      */
     public float constantStrength() {
         if (strength == 0f) return 0f;
-        Bounds b = bounds(strengthProgram);
-        if (!b.constant()) throw new IllegalStateException("Spatially varying blur strength");
-        return strength * b.max();
+        if (!constantInterval(strengthProgram)) throw new IllegalStateException("Spatially varying blur strength");
+        return strength * maximum(strengthProgram);
     }
 
     /** Independent interval propagation over the same ordered fold as the shared evaluator.
      * Correlations between fields are not assumed: bounds may overestimate reachable values.
      */
-    private static Bounds bounds(UiCoverageProgram program) {
-        Bounds current = new Bounds(0f, 0f);
+    private static float maximum(UiCoverageProgram program) {
+        float low = 0f;
+        float high = 0f;
         for (var term : program.terms()) {
             var field = term.field();
-            float lo = Math.min(field.from(), field.to());
-            float hi = Math.max(field.from(), field.to());
-            current = switch (term.combine()) {
-                case REPLACE -> new Bounds(lo, hi);
-                case INTERSECTION -> new Bounds(Math.min(current.min(), lo), Math.min(current.max(), hi));
-                case UNION -> new Bounds(Math.max(current.min(), lo), Math.max(current.max(), hi));
-                case MULTIPLY -> new Bounds(current.min() * lo, current.max() * hi);
-                case DIFFERENCE -> new Bounds(Math.min(current.min(), 1f - hi), Math.min(current.max(), 1f - lo));
-            };
+            float termLow = Math.min(field.from(), field.to());
+            float termHigh = Math.max(field.from(), field.to());
+            switch (term.combine()) {
+                case REPLACE -> { low = termLow; high = termHigh; }
+                case INTERSECTION -> { low = Math.min(low, termLow); high = Math.min(high, termHigh); }
+                case UNION -> { low = Math.max(low, termLow); high = Math.max(high, termHigh); }
+                case MULTIPLY -> { low *= termLow; high *= termHigh; }
+                case DIFFERENCE -> { low = Math.min(low, 1f - termHigh); high = Math.min(high, 1f - termLow); }
+            }
         }
-        return current;
+        return high;
     }
 
-    /** Conservative inclusive interval of a scalar coverage fold. */
-    private record Bounds(float min, float max) {
-        boolean constant() { return min == max; }
+    private static boolean constantInterval(UiCoverageProgram program) {
+        float low = 0f;
+        float high = 0f;
+        for (var term : program.terms()) {
+            var field = term.field();
+            float termLow = Math.min(field.from(), field.to());
+            float termHigh = Math.max(field.from(), field.to());
+            switch (term.combine()) {
+                case REPLACE -> { low = termLow; high = termHigh; }
+                case INTERSECTION -> { low = Math.min(low, termLow); high = Math.min(high, termHigh); }
+                case UNION -> { low = Math.max(low, termLow); high = Math.max(high, termHigh); }
+                case MULTIPLY -> { low *= termLow; high *= termHigh; }
+                case DIFFERENCE -> { low = Math.min(low, 1f - termHigh); high = Math.min(high, 1f - termLow); }
+            }
+        }
+        return low == high;
     }
 
     /**
@@ -105,8 +118,8 @@ public record UiContentBlur(float radiusPx, UiCoverageProgram radiusProgram, flo
      * @return detached execution parameters with the shared filter's support validation
      */
     public Resolved resolve(int width, int height, float logicalWidth, float logicalHeight) {
-        return new Resolved(new UiCoverageFilter(maximumRadius(), 0f)
-                .resolve(width, height, logicalWidth, logicalHeight), logicalWidth, logicalHeight);
+        return new Resolved(UiCoverageFilter.resolveSupport(maximumRadius(), 0f,
+                width, height, logicalWidth, logicalHeight), logicalWidth, logicalHeight);
     }
 
     /** Physical support and logical field extent for one viewport. */

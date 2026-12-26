@@ -8,7 +8,6 @@ package combatant.client.render.engine.scene.instance;
 import combatant.client.render.engine.scene.SceneDrawClass;
 import combatant.client.render.engine.scene.lod.SceneLodProfile;
 import combatant.client.render.engine.scene.lod.SceneLodResolver;
-import combatant.client.render.engine.scene.lod.SceneLodSelection;
 import combatant.client.render.engine.scene.spatial.SceneSpatialRecord;
 import combatant.client.render.engine.scene.spatial.SceneSpatialRegistry;
 import combatant.client.render.engine.scene.visibility.SceneViewContext;
@@ -30,6 +29,7 @@ public final class SceneInstanceRegistry {
     private final SceneSpatialRegistry spatial;
     private final SceneVisibilityService visibility;
     private final Long2ObjectOpenHashMap<SceneAssetInstance<?>> instances = new Long2ObjectOpenHashMap<>();
+    private final SceneLodResolver.Scratch lodScratch = new SceneLodResolver.Scratch();
 
     private long nextInstanceId = 1L;
     private long frameId = Long.MIN_VALUE;
@@ -168,6 +168,36 @@ public final class SceneInstanceRegistry {
     }
 
     /**
+     * Compacts visible owned instances into reusable bounded storage. If the scene exceeds the
+     * batch hard cap, false is returned before traversal and callers must keep using the direct
+     * traversal fallback so no draw is lost. A null view or batch is a no-op returning false.
+     *
+     * @param view view context, or null to skip
+     * @param mode requested filters; null selects SECTION_AND_FRUSTUM
+     * @param batch destination storage prepared on success
+     * @return true when the batch contains every visible instance for this traversal
+     */
+    public boolean compactVisible(SceneViewContext view,
+                                  SceneVisibilityMode mode,
+                                  SceneVisibleBatch batch) {
+        if (view == null || batch == null) return false;
+        SceneVisibilityMode effectiveMode = mode == null ? SceneVisibilityMode.SECTION_AND_FRUSTUM : mode;
+        if (!batch.prepare(view.frameId(), view.type(), effectiveMode, spatial.worldEpoch(), instances.size())) {
+            return false;
+        }
+        beginFrame(view.frameId());
+        boolean completed = visibility.visitVisible(view, effectiveMode, record -> {
+            SceneAssetInstance<?> instance = admitVisible(view, record);
+            return instance == null || batch.add(instance);
+        });
+        if (!completed) {
+            batch.markOverflow();
+            return false;
+        }
+        return true;
+    }
+
+    /**
      * Visits owned, live instances surviving the requested filters, opening the view's frame
      * if needed. Updates LOD, visibility and counters before each callback. These updates
      * remain applied when a callback stops traversal or throws.
@@ -292,22 +322,33 @@ public final class SceneInstanceRegistry {
     }
 
     /**
+     * Filters foreign payloads and closed instances, then publishes per-view LOD and
+     * visibility for an admitted instance. Rejected records are ignored.
+     */
+    private SceneAssetInstance<?> admitVisible(SceneViewContext view, SceneSpatialRecord record) {
+        if (!(record.payload() instanceof SceneAssetInstance<?> instance)) return null;
+        if (instances.get(instance.instanceId()) != instance || instance.isClosed()) return null;
+
+        int previousLod = instance.previousLod(view.type());
+        SceneLodResolver.resolve(
+                instance.lodProfile(), view, record, previousLod, instance.lodBiasStops(), lodScratch
+        );
+        instance.markVisible(view.type(), view.frameId(), lodScratch.level(),
+                lodScratch.projectedDiameterPixels(), lodScratch.effectiveDiameterPixels());
+        visibleVisits++;
+        if (lodScratch.changed()) lodChanges++;
+        return instance;
+    }
+
+    /**
      * Filters foreign payloads and instances, then publishes per-view LOD and visibility before
      * invoking the callback. A rejected record does not stop traversal.
      */
     private boolean visitSpatialRecord(SceneViewContext view,
                                        SceneSpatialRecord record,
                                        SceneInstanceVisitor visitor) {
-        if (!(record.payload() instanceof SceneAssetInstance<?> instance)) return true;
-        if (instances.get(instance.instanceId()) != instance || instance.isClosed()) return true;
-
-        int previousLod = instance.previousLod(view.type());
-        SceneLodSelection lod = SceneLodResolver.resolve(
-                instance.lodProfile(), view, record, previousLod, instance.lodBiasStops()
-        );
-        instance.markVisible(view.type(), view.frameId(), lod);
-        visibleVisits++;
-        if (lod.changed()) lodChanges++;
+        SceneAssetInstance<?> instance = admitVisible(view, record);
+        if (instance == null) return true;
         return visitor.visit(instance, instance.viewState(view.type()));
     }
 

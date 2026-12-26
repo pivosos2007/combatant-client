@@ -33,9 +33,7 @@ final class UiBloomPass {
     private UiBloomPass() {}
 
     static TransientTargetDescriptor descriptor(int width, int height, int slot) {
-        if (slot < 0 || slot > 1) throw new IllegalArgumentException("Invalid bloom scratch slot");
-        return new TransientTargetDescriptor("ui-bloom-" + slot, width, height, false,
-                GpuFormat.RGBA16_FLOAT, TransientTargetDescriptor.Lifetime.FRAME, "UiBloomPass");
+        return UiTransientTargetDescriptors.bloom(width, height, slot);
     }
 
     /** All live inputs must remain independent of both ping-pong targets. */
