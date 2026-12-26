@@ -305,7 +305,8 @@ public final class PearlCatch extends Module {
         Rotation aim = RotationManager.INSTANCE.getCurrentRotation();
         if (aim == null) aim = selected.rotation();
         var landing = PearlTrajectoryPredictor.nominal(player, aim.yaw(), aim.pitch(), simulationTicks.get()).impact();
-        if (!PearlLanding.reaches(landing, selected.impact())) {
+        if (landing == null || landing.worldBorder() || landing.block() == null
+                || landing.position().distanceToSqr(selected.impact()) > 4.0) {
             return;
         }
         if (use(Items.ENDER_PEARL)) {
