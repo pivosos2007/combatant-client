@@ -767,6 +767,59 @@ final class ElytraFlyGrimTest {
     }
 
     @Test
+    void grimNoFireworkBouncePitch75AcceleratesBeyondSprintJumpAndPassesGrim() {
+        assertEquals(ElytraFly.GRIM_BOUNCE_PITCH, ElytraFly.grimBouncePitch(false), 1.0E-4f);
+        assertEquals(0.0f, ElytraFly.grimBouncePitch(true), 1.0E-4f);
+
+        // Landing while fall-flying still triggers jumpFromGround via applyGrimBounceInput.
+        MovementInputEvent landingBounce = new MovementInputEvent(
+                new Input(true, false, false, false, false, false, false));
+        ElytraFly.applyGrimBounceInput(landingBounce, true, true, 0.0, false);
+        assertTrue(landingBounce.isJump(), "Landing while fall-flying must press jump for bounce boost");
+        assertTrue(landingBounce.isSprint(), "Landing while fall-flying must preserve sprint");
+
+        double groundY = 64.0;
+        Rotation bounceRot = new Rotation(0.0f, ElytraFly.grimBouncePitch(false), true);
+        final double[] finalZ = new double[1];
+        final double[] peakSpeed = new double[1];
+        final int[] bounces = new int[1];
+
+        AuditReport report = AntiCheatSuite.of(new GrimAcProfile()).run(session -> {
+            Vec3 pos = new Vec3(0.0, groundY, 0.0);
+            Vec3 vel = Vec3.ZERO;
+            boolean onGround = true;
+            for (int tick = 0; tick < 200; tick++) {
+                MovementInputEvent input = new MovementInputEvent(
+                        new Input(true, false, false, false, false, false, false));
+                ElytraFly.applyGrimBounceInput(input, !onGround, onGround, vel.y, false);
+                if (onGround && input.isJump()) {
+                    vel = new Vec3(vel.x, 0.42, vel.z + 0.2);
+                    onGround = false;
+                    bounces[0]++;
+                }
+                vel = ElytraFlightPhysics.glide(vel, bounceRot, 0.08);
+                pos = pos.add(vel);
+                if (pos.y <= groundY) {
+                    pos = new Vec3(pos.x, groundY, pos.z);
+                    vel = new Vec3(vel.x, 0.0, vel.z);
+                    onGround = true;
+                }
+                peakSpeed[0] = Math.max(peakSpeed[0], vel.horizontalDistance());
+                session.sendPacket(new ServerboundMovePlayerPacket.PosRot(
+                        pos.x, pos.y, pos.z, bounceRot.yaw(), bounceRot.pitch(), onGround, false));
+                session.advanceTick();
+            }
+            finalZ[0] = pos.z;
+        });
+
+        double avgSpeed = finalZ[0] / 200.0;
+        assertTrue(bounces[0] >= 15, "75-deg Grim bounce should bounce rapidly, bounces=" + bounces[0]);
+        assertTrue(avgSpeed > 1.20, "No-firework Grim bounce should exceed 24 b/s avg, got=" + avgSpeed);
+        assertTrue(peakSpeed[0] > 1.60, "No-firework Grim bounce peak should exceed 32 b/s, got=" + peakSpeed[0]);
+        assertTrue(report.passed(), () -> "Grim bounce flagged GrimAC:\n" + report.summary());
+    }
+
+    @Test
     void grimBounceWithAutoFireworkAcceleratesToRocketCruiseSpeed() {
         double groundY = 64.0;
         Vec3 pos = new Vec3(0.0, groundY, 0.0);

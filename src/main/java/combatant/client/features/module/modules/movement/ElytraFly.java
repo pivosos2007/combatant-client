@@ -109,6 +109,8 @@ public class ElytraFly extends Module {
     private static final double GRIM_CRUISE_RECOVER_TOP = 0.0;
     private static final float GRIM_RECOVERY_CLIMB_FACTOR = 0.375f;
     private static final float GRIM_TERRAIN_DIVE_PITCH = 8.0f;
+    static final float GRIM_BOUNCE_PITCH = 75.0f;
+    private static final float GRIM_BOUNCE_PITCH_STEP = 18.0f;
     private static final float GRIM_PITCH_COMMAND_STEP = 6.0f;
     private static final float GRIM_MANUAL_PITCH_COMMAND_STEP = 10.0f;
     private static final float SETTLE_YAW_TOLERANCE = 6.0f;
@@ -396,7 +398,15 @@ public class ElytraFly extends Module {
             boolean jumpPressed = mc.options != null && mc.options.keyJump.isDown();
             boolean manualFlightStart = (currentMode == Mode.CONTROL || currentMode == Mode.FIREWORK)
                     && (instantStart.get() || jumpPressed);
-            if (autoStart || manualFlightStart || (instantStart.get() && jumpPressed)) {
+            if (autoStart && !player.onGround() && !player.isFallFlying()
+                    && !shouldUseFirework(player) && hasGroundBelow(player, GRIM_OPEN_AIR_CLEARANCE)
+                    && canPacketStartGliding(player) && player.tickCount != lastPacketStartTick
+                    && isMovingHorizontally()) {
+                player.startFallFlying();
+                sendStartGlidingPacket(player);
+                lastPacketStartTick = player.tickCount;
+                ElytraRecastUtil.INSTANCE.reset(this);
+            } else if (autoStart || manualFlightStart || (instantStart.get() && jumpPressed)) {
                 boolean requireJump = !autoStart && !instantStart.get();
                 ElytraRecastUtil.INSTANCE.request(this, player, recastModeFor(currentMode), requireJump, false, 0, autoStart);
             } else {
@@ -441,14 +451,19 @@ public class ElytraFly extends Module {
             RotationManager.INSTANCE.clear(this);
             return;
         }
+        Mode currentMode = mode.get();
         if (!player.isFallFlying() || shouldNotOperate(player) || shouldStopOperating(player)) {
+            if (currentMode == Mode.GRIM && !shouldNotOperate(player) && !shouldStopOperating(player)
+                    && isGrimBounceWithoutFireworksActive(player)) {
+                applyGrimBouncePreAim(player);
+                return;
+            }
             controlActive = false;
             controlHolding = false;
             cancelPendingFireworkSlotPrep();
             RotationManager.INSTANCE.release(this);
             return;
         }
-        Mode currentMode = mode.get();
         if (currentMode == Mode.CONTROL) {
             applyControl(player);
             return;
@@ -800,10 +815,10 @@ public class ElytraFly extends Module {
             grimGlideState.speedPitchTrim = 0.0;
             rawDesiredPitch = down;
         } else if (!openAir) {
-            // Near ground: keep vanilla glide lift/speed for bounce flight; rockets boost level.
-            grimGlideState.phase = GrimGlidePhase.LEVEL;
+            // Near ground: hold level when rockets are available; pitch down to 75 deg for Grim no-firework bounce acceleration.
             grimGlideState.speedPitchTrim = 0.0;
-            rawDesiredPitch = 0.0f;
+            rawDesiredPitch = grimBouncePitch(rocketAvailable);
+            grimGlideState.phase = rawDesiredPitch > GRIM_PITCH_DEADBAND ? GrimGlidePhase.DIVE : GrimGlidePhase.LEVEL;
         } else if (recovering) {
             // Climb with rockets back to the hold altitude, then level to shed upward momentum.
             grimGlideState.phase = GrimGlidePhase.CLIMB;
@@ -831,8 +846,12 @@ public class ElytraFly extends Module {
             rawDesiredPitch = GRIM_TERRAIN_DIVE_PITCH;
         }
 
-        float commandStep = manualInput ? GRIM_MANUAL_PITCH_COMMAND_STEP : GRIM_PITCH_COMMAND_STEP;
-        float desiredPitch = smoothGrimPitchCommand(grimGlideState, rawDesiredPitch, commandStep);
+        boolean grimNoRocketBounce = !manualInput && !openAir && !rocketAvailable;
+        float commandStep = manualInput ? GRIM_MANUAL_PITCH_COMMAND_STEP
+                : grimNoRocketBounce ? GRIM_BOUNCE_PITCH_STEP : GRIM_PITCH_COMMAND_STEP;
+        float desiredPitch = grimNoRocketBounce
+                ? stepBouncePitchCommand(grimGlideState, rawDesiredPitch, GRIM_BOUNCE_PITCH_STEP)
+                : smoothGrimPitchCommand(grimGlideState, rawDesiredPitch, commandStep);
 
         if (noCrash.get() && mc.level != null && player.level() != null
                 && velocity.horizontalDistanceSqr() > 0.09) {
@@ -844,8 +863,11 @@ public class ElytraFly extends Module {
             }
         }
 
+        float pitchTurnStep = grimNoRocketBounce
+                ? Math.max(GRIM_BOUNCE_PITCH_STEP, clampComfortPitchStep(controlTurnSpeed.get()))
+                : clampComfortPitchStep(controlTurnSpeed.get());
         Rotation next = stepSilentRotationComfort(base, controlHeading, desiredPitch,
-                controlTurnSpeed.get(), clampComfortPitchStep(controlTurnSpeed.get()));
+                controlTurnSpeed.get(), pitchTurnStep);
         float yawRemaining = RotationUtil.angleDifference(controlHeading, next.yaw());
         float pitchRemaining = rawDesiredPitch - next.pitch();
 
@@ -857,6 +879,57 @@ public class ElytraFly extends Module {
                 canLaunch, horizontalSpeed, targetSpeed, altitudeError, GRIM_CRUISE_RECOVER_TOP)) {
             queuedFireworkMode = Mode.GRIM;
         }
+    }
+
+    static float grimBouncePitch(boolean rocketAvailable) {
+        return rocketAvailable ? 0.0f : GRIM_BOUNCE_PITCH;
+    }
+
+    private static float stepBouncePitchCommand(GrimGlideState state, float targetPitch, float maxStep) {
+        float safeTarget = Float.isFinite(targetPitch) ? Math.clamp(targetPitch, -90.0f, 90.0f) : GRIM_BOUNCE_PITCH;
+        if (state == null) return safeTarget;
+        if (!Double.isFinite(state.pitchCommand)) {
+            state.pitchCommand = safeTarget;
+            return safeTarget;
+        }
+        double delta = Math.clamp((double) safeTarget - state.pitchCommand, -maxStep, maxStep);
+        state.pitchCommand = Math.clamp(state.pitchCommand + delta, -90.0, 90.0);
+        return (float) state.pitchCommand;
+    }
+
+    private boolean isMovingHorizontally() {
+        if (mc == null || mc.options == null) return false;
+        boolean fwd = mc.options.keyUp.isDown() != mc.options.keyDown.isDown();
+        boolean str = mc.options.keyLeft.isDown() != mc.options.keyRight.isDown();
+        return (fwd || str) && !mc.options.keyShift.isDown();
+    }
+
+    private boolean isGrimBounceWithoutFireworksActive(LocalPlayer player) {
+        if (player == null || !isMovingHorizontally() || isInLiquid(player)
+                || player.onClimbable() || player.isAutoSpinAttack()
+                || !hasGroundBelow(player, GRIM_OPEN_AIR_CLEARANCE)) {
+            return false;
+        }
+        var boost = FireworkUseController.INSTANCE.getBoostState(player);
+        return !boost.active() && !boost.awaitingSpawn() && !shouldUseFirework(player);
+    }
+
+    private void applyGrimBouncePreAim(LocalPlayer player) {
+        Rotation base = RotationManager.INSTANCE.getCurrentRotation();
+        if (base == null || base.equals(Rotation.ZERO)) {
+            base = new Rotation(player.getYRot(), player.getXRot(), true);
+        }
+        float forward = (mc.options.keyUp.isDown() ? 1.0f : 0.0f) - (mc.options.keyDown.isDown() ? 1.0f : 0.0f);
+        float strafe = (mc.options.keyRight.isDown() ? 1.0f : 0.0f) - (mc.options.keyLeft.isDown() ? 1.0f : 0.0f);
+        if (forward != 0.0f || strafe != 0.0f) {
+            controlHeading = player.getYRot() + (float) Math.toDegrees(Math.atan2(strafe, forward));
+        } else if (!controlActive) {
+            controlHeading = base.yaw();
+        }
+        float desiredPitch = stepBouncePitchCommand(grimGlideState, GRIM_BOUNCE_PITCH, GRIM_BOUNCE_PITCH_STEP);
+        float pitchStep = Math.max(GRIM_BOUNCE_PITCH_STEP, clampComfortPitchStep(controlTurnSpeed.get()));
+        Rotation next = stepSilentRotationComfort(base, controlHeading, desiredPitch, controlTurnSpeed.get(), pitchStep);
+        queueSilentRotation(next.yaw(), next.pitch(), FIREWORK_ROTATION_PRIORITY, 2);
     }
 
     static double grimTargetSpeed(double configuredBps) {
@@ -1383,15 +1456,15 @@ public class ElytraFly extends Module {
         if (event.isForward() && !event.isBackward() && !event.isSneak() && !sprintBlocked) {
             event.setSprint(true);
         }
-        if (!fallFlying) {
-            if (onGround) {
-                if (!event.isSneak() && (event.isForward() != event.isBackward() || event.isLeft() != event.isRight())) {
-                    event.setJump(true);
-                }
-            } else if (verticalVelocity >= 0.0) {
-                // Release jump on ascent; the recast sequence presses it again for a fresh START_FALL_FLYING edge.
-                event.setJump(false);
+        boolean movingHorizontally = !event.isSneak()
+                && (event.isForward() != event.isBackward() || event.isLeft() != event.isRight());
+        if (onGround) {
+            if (movingHorizontally) {
+                event.setJump(true);
             }
+        } else if (!fallFlying && verticalVelocity >= 0.0) {
+            // Release jump on ascent; the recast sequence presses it again for a fresh START_FALL_FLYING edge.
+            event.setJump(false);
         }
     }
 
