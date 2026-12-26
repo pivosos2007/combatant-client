@@ -54,4 +54,43 @@ final class UiBlurResourcesLifecycleTest {
         assertSame(mesh, UiBlurResources.ensureCompositeMesh(32, 24));
         UiBlurResources.releaseCachedMeshes();
     }
+
+    @Test
+    void retainedCacheInvalidationBumpsGeneration() {
+        long before = UiBlurResources.retainedGeneration();
+        UiBlurResources.invalidateRetainedCaches();
+        assertEquals(before + 1L, UiBlurResources.retainedGeneration());
+    }
+
+    @Test
+    void blurPyramidRegionMeshesAreReusedBoundedAndInvalidatedByRevision() {
+        UiBlurResources.releaseCachedMeshes();
+        var region = new UiBlurRegion(10, 12, 30, 20);
+        var first = UiBlurResources.ensureBlurRegionMesh(100, 80, region);
+        assertNotNull(first);
+        assertSame(first, UiBlurResources.ensureBlurRegionMesh(100, 80, new UiBlurRegion(10, 12, 30, 20)));
+        var second = UiBlurResources.ensureBlurRegionMesh(50, 40, region);
+        assertNotNull(second);
+        assertNotSame(first, second);
+        assertSame(first, UiBlurResources.ensureBlurRegionMesh(100, 80, region));
+        assertEquals(2, UiBlurResources.blurRegionMeshCacheSize());
+
+        for (int i = 0; i < UiBlurResources.BLUR_REGION_MESH_CACHE_LIMIT; i++) {
+            assertNotNull(UiBlurResources.ensureBlurRegionMesh(
+                    120 + i, 80, new UiBlurRegion(i + 1, 2, i + 3, 4)));
+        }
+        assertEquals(UiBlurResources.BLUR_REGION_MESH_CACHE_LIMIT, UiBlurResources.blurRegionMeshCacheSize());
+        assertNotSame(first, UiBlurResources.ensureBlurRegionMesh(100, 80, region),
+                "least-recently-used region must be evicted after the bounded cache fills");
+
+        UiBlurResources.invalidateSurfaceBlur();
+        assertEquals(0, UiBlurResources.blurRegionMeshCacheSize());
+        var rebuilt = UiBlurResources.ensureBlurRegionMesh(100, 80, region);
+        assertNotNull(rebuilt);
+        assertNotSame(first, rebuilt);
+
+        UiBlurResources.releaseCachedMeshes();
+        assertEquals(0, UiBlurResources.blurRegionMeshCacheSize());
+        assertNull(UiBlurResources.ensureBlurRegionMesh(0, 80, region));
+    }
 }

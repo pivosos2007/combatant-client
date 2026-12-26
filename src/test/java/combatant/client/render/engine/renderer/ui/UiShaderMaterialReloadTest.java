@@ -141,6 +141,74 @@ final class UiShaderMaterialReloadTest {
         assertDoesNotThrow(() -> UiShaderMaterialReload.validateSources(resources, List.of(definition())));
     }
 
+    @Test void enumeratesAllNativeClipFamiliesAndEffectVariantsForPrewarm() {
+        var backend = backend();
+        var full = UiNativeClip.allPipelines(backend, true);
+        for (var family : UiNativeClip.Family.values()) {
+            assertTrue(full.contains(family.storage), "missing storage clip family " + family);
+            assertTrue(full.contains(family.sampled), "missing sampled clip family " + family);
+            if (family.surfaceOutput() != null) {
+                assertTrue(full.contains(family.effectVariants().descriptor(true, true)),
+                        "missing storage/clip response variant " + family);
+                assertTrue(full.contains(family.effectVariants().descriptor(false, false)),
+                        "missing sampled response variant " + family);
+            }
+        }
+        assertEquals(full.size(), new HashSet<>(full).size());
+
+        var sampledOnly = UiNativeClip.allPipelines(backend, false);
+        assertFalse(sampledOnly.isEmpty());
+        for (var descriptor : sampledOnly) {
+            for (var slot : descriptor.resources().slots()) {
+                assertNotEquals(ShaderResourceKind.STORAGE_BUFFER, slot.kind(), descriptor.label());
+                assertNotEquals(ShaderResourceKind.STORAGE_IMAGE, slot.kind(), descriptor.label());
+            }
+        }
+    }
+
+    @Test void enumeratesGradientTablePaintDescriptorsForPrewarm() {
+        var backend = backend();
+        var full = UiNativeTablePaint.gradientDescriptors(backend, true);
+        assertTrue(full.contains(UiNativeTablePaint.descriptor(0, false, 0)));
+        assertTrue(full.contains(UiNativeTablePaint.descriptor(1, true, 2)));
+        assertTrue(full.contains(UiNativeTablePaint.descriptor(2, false, 1)));
+
+        var sampledOnly = UiNativeTablePaint.gradientDescriptors(backend, false);
+        assertFalse(sampledOnly.isEmpty());
+        for (var descriptor : sampledOnly) {
+            for (var slot : descriptor.resources().slots()) {
+                assertNotEquals(ShaderResourceKind.STORAGE_BUFFER, slot.kind(), descriptor.label());
+                assertNotEquals(ShaderResourceKind.STORAGE_IMAGE, slot.kind(), descriptor.label());
+            }
+        }
+    }
+
+    @Test void validatesEnumeratedGradientAndMaterialVariantSources() {
+        var resources = (ResourceManager) Proxy.newProxyInstance(ResourceManager.class.getClassLoader(),
+                new Class<?>[]{ResourceManager.class}, (proxy, method, args) -> {
+                    if (!method.getName().equals("getResource")) throw new AssertionError(method);
+                    var id = (Identifier) args[0];
+                    var path = Path.of("src/main/resources/assets", id.getNamespace(), id.getPath());
+                    return Files.isRegularFile(path) ? Optional.of(new Resource(null, () -> Files.newInputStream(path)))
+                            : Optional.empty();
+                });
+        for (var descriptor : UiNativeClip.allPipelines(backend(), true)) {
+            var fragment = descriptor.fragmentShader();
+            assertDoesNotThrow(() -> combatant.client.render.engine.shader.CombatantShaderSources.load(
+                    resources, fragment, com.mojang.renderpearl.api.pipeline.ShaderType.FRAGMENT), fragment.toString());
+        }
+        for (var descriptor : UiNativeTablePaint.gradientDescriptors(backend(), true)) {
+            var fragment = descriptor.fragmentShader();
+            assertDoesNotThrow(() -> combatant.client.render.engine.shader.CombatantShaderSources.load(
+                    resources, fragment, com.mojang.renderpearl.api.pipeline.ShaderType.FRAGMENT), fragment.toString());
+        }
+        for (var descriptor : UiNativeTablePaint.materialDescriptors(backend(), true, definition().defaults())) {
+            var fragment = descriptor.fragmentShader();
+            assertDoesNotThrow(() -> combatant.client.render.engine.shader.CombatantShaderSources.load(
+                    resources, fragment, com.mojang.renderpearl.api.pipeline.ShaderType.FRAGMENT), fragment.toString());
+        }
+    }
+
     @Test void missingMaterialResourceRejectsGenerationBeforeBackendCompilation() {
         var resources = (ResourceManager) Proxy.newProxyInstance(ResourceManager.class.getClassLoader(),
                 new Class<?>[]{ResourceManager.class}, (proxy, method, args) -> {

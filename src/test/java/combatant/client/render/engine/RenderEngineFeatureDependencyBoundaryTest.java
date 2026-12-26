@@ -30,7 +30,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 final class RenderEngineFeatureDependencyBoundaryTest {
     private static final Path ENGINE_ROOT = Path.of(
-            "src/modules/client/src/main/java/combatant/client/render/engine");
+            "src/main/java/combatant/client/render/engine");
     private static final List<String> FORBIDDEN_SOURCE_REFERENCES = List.of(
             "combatant.client.features.",
             "ClickGuiRenderer",
@@ -89,7 +89,7 @@ final class RenderEngineFeatureDependencyBoundaryTest {
 
     @Test
     void featureAdaptersOwnTheirConcreteDependencies() throws Exception {
-        Path sourceRoot = Path.of("src/modules/client/src/main/java/combatant/client");
+        Path sourceRoot = Path.of("src/main/java/combatant/client");
         Path clickGui = sourceRoot.resolve("features/gui/clickgui/prewarm/ClickGuiRenderPrewarmAdapter.java");
         Path hud = sourceRoot.resolve("features/gui/hud/prewarm/HudRenderPrewarmAdapter.java");
         Path module = sourceRoot.resolve("features/module/ModuleRenderPrewarmAdapter.java");

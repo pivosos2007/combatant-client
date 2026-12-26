@@ -28,7 +28,7 @@ final class AirPlacePlacementPolicyTest {
     @Test
     void placementRoutesThroughTheSharedPipelineInsteadOfARawPacket() throws Exception {
         String source = Files.readString(Path.of(
-                "src/modules/features/module/src/main/java/combatant/client/features/module/modules/player/AirPlace.java"));
+                "src/main/java/combatant/client/features/module/modules/player/AirPlace.java"));
         assertFalse(source.contains("ServerboundUseItemOnPacket"),
                 "AirPlace must not forge its own block-prediction sequence");
         assertTrue(source.contains("BlockInteractionPipeline.INSTANCE.useOnBlock("),

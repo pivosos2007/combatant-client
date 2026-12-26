@@ -314,9 +314,9 @@ final class TemporalTaaResolveBehaviorTest {
     @Test
     void presentationPolicyUsesConfigFlagsAndNormalizedIntensity() throws Exception {
         String backend = Files.readString(Path.of(
-                "src/modules/client/src/main/java/combatant/client/render/engine/postprocess/impl/TemporalAntiAliasingBackend.java"));
+                "src/main/java/combatant/client/render/engine/postprocess/impl/TemporalAntiAliasingBackend.java"));
         String pass = Files.readString(Path.of(
-                "src/modules/client/src/main/java/combatant/client/render/engine/postprocess/impl/TemporalAntiAliasingPass.java"));
+                "src/main/java/combatant/client/render/engine/postprocess/impl/TemporalAntiAliasingPass.java"));
         assertTrue(pass.contains("config.isTaaFxaaEnabled()"));
         assertTrue(pass.contains("config.isTaaSharpenEnabled()"));
         assertTrue(pass.contains("config.getTaaSharpeningIntensity()"));

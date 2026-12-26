@@ -222,8 +222,24 @@ export type UiInlineStyle = {
   textAlign?: "left" | "center" | "right" | "end" | string;
   cursor?: string;
   blend?: string;
-  /** Multiplies this node and its rendered subtree alpha. */
+  /** Multiplies this node and its rendered subtree alpha. On a layer:true node the value is applied once to the finished layer (group opacity). */
   opacity?: number;
+  /** Establishes an isolated retained paint layer (stacking context). The node and its subtree paint in layer order with isolated batches; opacity and runtimeOpacity apply once to the finished layer. */
+  layer?: boolean;
+  /** Integer paint and hit-test order among siblings; only valid with layer:true. Higher values paint later (in front); ties preserve tree order. */
+  zIndex?: number;
+  /** Clips a layer:true node and its subtree to its transformed bounds (bounds) or rounded contour using borderRadius (rounded). Analytic anti-aliased clip without stencil. */
+  layerClip?: "none" | "bounds" | "rounded";
+  /** Paint-only horizontal translation in logical UI units. Layout bounds and layout flow are unchanged. */
+  translateX?: number;
+  /** Paint-only vertical translation in logical UI units. Layout bounds and layout flow are unchanged. */
+  translateY?: number;
+  /** Positive uniform paint-only scale about the transform origin. Layout bounds, layout flow and hit testing use the transformed geometry. */
+  scale?: number;
+  /** Horizontal transform origin relative to the node bounds: logical units from the left edge, a percentage, or left/center/right. Defaults to center. */
+  transformOriginX?: number | `${number}%` | "left" | "center" | "right";
+  /** Vertical transform origin relative to the node bounds: logical units from the top edge, a percentage, or top/center/bottom. Defaults to center. */
+  transformOriginY?: number | `${number}%` | "top" | "center" | "bottom";
 };
 
 /** Layout fields that can be placed inline on node init objects. */
@@ -611,7 +627,9 @@ export type UiShapeNode = UiNode & {
     | "rounded-rect"
     | "rounded-gradient"
     | "rounded-gradient-quad"
+    | "rounded-conic-gradient"
     | "rounded-stroke-gradient"
+    | "rounded-stroke-angular"
     | "rounded-soft-shadow"
     | "rounded-shadow"
     | "rounded-glow"

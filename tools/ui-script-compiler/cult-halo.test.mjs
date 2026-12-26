@@ -19,6 +19,10 @@ globalThis.__combatant_ui_validation = process.argv.includes('--strict');
 let checks = 0;
 const ok = (condition, message) => { assert.ok(condition, message); checks++; };
 const eq = (actual, expected, message) => { assert.equal(actual, expected, message); checks++; };
+const near = (actual, expected, message) => {
+  assert.ok(Math.abs(actual - expected) < 1e-6, `${message}: ${actual} != ${expected}`);
+  checks++;
+};
 const bad = (fn, ErrorType, message) => {
   assert.throws(fn, error => error instanceof ErrorType, message);
   checks++;
@@ -91,7 +95,7 @@ try {
   eq(cultKit.Tabs, CultHaloTabs, 'cultKit Tabs');
   eq(cultKit.Notification, CultHaloNotification, 'cultKit Notification');
   eq(cultKit.Toast, CultHaloToast, 'cultKit Toast');
-  eq(Object.keys(cultKit).length, 16, 'sixteen elements');
+  eq(Object.keys(cultKit).length, 24, 'twenty-four elements');
   ok(Object.isFrozen(CultFoundation.dark), 'dark palette frozen');
   eq(CultFoundation.font, 'Inter', 'Inter kit typography');
   ok(fs.existsSync(path.join(ROOT, 'src/main/resources/assets/combatant/shaders/ui/effects/ui_halo_glow_batch.frag')),
@@ -1042,7 +1046,7 @@ try {
   eq(overlay.style.width, 360, 'overlay width 360');
   eq(overlay.props.depthStack, true, 'overlay native depth layout');
   eq(overlay.props.depthGap, 12, 'overlay depth gap 12');
-  eq(overlay.props.depthPeek, 12, 'overlay depth peek 12');
+  eq(overlay.props.depthPeek, 44, 'overlay exposes full card title bands');
   eq(overlay.props.depthCornerRadius, 16, 'overlay guards 16px card corners');
   eq(overlay.props.depthDurationMs, 200, 'overlay depth motion duration');
   eq(overlay.props.depthEasing, 'ease-out-cubic', 'overlay depth motion easing');
@@ -1052,12 +1056,23 @@ try {
   const wrap1 = child(overlay, 'cult:toasts:item:cult:toast:1');
   eq(wrap1.type, 'panel', 'toast wrapper panel');
   eq(wrap1.style.clip, undefined, 'toast wrapper never clips');
+  eq(wrap1.style.layerClip, undefined, 'toast wrapper never layer-clips');
   eq(wrap1.style.overflow, undefined, 'toast wrapper overflow visible');
   eq(wrap1.style.width, 'fill', 'toast wrapper stretches');
   eq(wrap1.style.position, 'relative', 'toast wrapper positioned');
+  eq(wrap1.style.layer, true, 'toast wrapper is a retained layer');
+  eq(wrap1.style.zIndex, 0, 'back toast layer z-order');
+  eq(wrap1.style.scale, 0.5, 'back toast uses layer scale floor');
+  eq(wrap1.props.scaleTo, 1, 'back toast expands to full scale');
+  eq(wrap1.props.scaleSignal, 'depthScale', 'back toast scale follows retained depth signal');
   eq(wrap1.props.stateValues.depthProgress, 1, 'visible toast retained progress target');
+  near(wrap1.props.stateValues.depthScale, 0.92, 'back toast collapsed depth scale target');
+  eq(wrap1.props.stateMotions.depthScale.durationMs, 200, 'toast wrapper depth scale motion');
   eq(wrap1.props.opacityReactive.terms.depthProgress, 1, 'toast wrapper fades through retained progress');
   const wrap2 = child(overlay, 'cult:toasts:item:cult:toast:2');
+  eq(wrap2.style.layer, true, 'front toast wrapper is a retained layer');
+  eq(wrap2.style.zIndex, 1, 'front toast layer paints above back layer');
+  near(wrap2.props.stateValues.depthScale, 1, 'front toast stays full scale');
   eq(wrap2.props.stateValues.depthProgress, 0, 'entering toast retained progress target');
   const toast1 = child(overlay, 'cult:toast:1');
   eq(toast1.type, 'panel', 'toast content panel');
@@ -1087,8 +1102,16 @@ try {
     { id: 5, title: 'Back', rim: 'default' }, { id: 6, title: 'Front', rim: 'success' },
   ] }, { vw: 1280 });
   validateTree(overlayMulti, 'cult-overlay-multi-expanded');
+  near(child(overlayMulti, 'cult:toasts:item:cult:toast:5').props.stateValues.depthScale, 1,
+    'expanded overlay exposes full scale on every layer');
+  eq(child(overlayMulti, 'cult:toasts:item:cult:toast:5').props.disabled, false,
+    'expanded back toast accepts input');
+  eq(child(overlayMulti, 'cult:toasts:item:cult:toast:5').style.scale, 0.5,
+    'expanded back toast keeps fixed transform floor for retained interpolation');
   eq(child(overlayMulti, 'cult:toast:5:surface').props.stateValues, undefined,
     'back card content stays opaque for layer occlusion');
+  eq(child(overlayMulti, 'cult:toast:5:surface').style.opacity, undefined,
+    'back card content is never faded');
   const overlaySmall = renderCultOverlay({
     notifications: [{ id: 3, title: 'Tiny', rim: 'destructive', closeButton: false }],
   }, { vw: 300 });
@@ -1343,16 +1366,15 @@ try {
   eq(child(clampedRow, 'row-clamp:percent').props.text, '100%', 'upload row clamps progress');
   eq(find(clampedRow, 'row-clamp:size').length, 0, 'upload row omits missing size');
 
-  // Gallery pages and tree validity (eight sections across eight pages).
+  // Gallery pages and tree validity (nine sections across eight groups).
   ok(Object.isFrozen(CULT_GALLERY_GROUPS), 'gallery groups frozen');
-  eq(CULT_GALLERY_PAGES.length, 8, 'eight Cult gallery pages');
+  eq(CULT_GALLERY_PAGES.length, 9, 'nine Cult gallery pages');
   eq(CULT_GALLERY_GROUPS.length, 8, 'eight Cult gallery groups');
-  for (const [index, id] of ['actions', 'forms', 'search', 'dropzone', 'selection', 'display', 'overlays', 'navigation'].entries()) {
-    eq(CULT_GALLERY_PAGES[index], id, `gallery page ${id}`);
-    eq(CULT_GALLERY_GROUPS[index][1][0][0], id, `gallery nav id ${id}`);
-  }
+  const galleryGroupPages = CULT_GALLERY_GROUPS.flatMap(([, entries]) => entries.map(([id]) => id));
+  eq(galleryGroupPages.join(','), CULT_GALLERY_PAGES.join(','), 'gallery nav covers pages in order');
   const galleryHeights = {
     actions: { wide: 721, mid: 1008, narrow: 1089, tiny: 1355 },
+    controls: { wide: 1440, mid: 1562, narrow: 1887, tiny: 2073 },
     forms: { wide: 1063, mid: 1125, narrow: 1165, tiny: 1165 },
     search: { wide: 450, mid: 532, narrow: 590, tiny: 648 },
     dropzone: { wide: 898, mid: 1000, narrow: 1058, tiny: 1140 },
@@ -1363,6 +1385,9 @@ try {
   };
   const pageRequired = {
     actions: ['cultg:btn:default', 'cultg:card:full', 'cultg:card:minimal'],
+    controls: ['cultg:bg:default', 'cultg:bg:ocean', 'cultg:beam:default', 'cultg:beam-card:featured',
+      'cultg:texture:primary', 'cultg:copy:inline', 'cultg:heading:default',
+      'cultg:minimal-card', 'cultg:texture-card'],
     forms: ['cultg:input:value', 'cultg:textarea:value', 'cultg:field:email', 'cultg:field:input'],
     search: ['cultg:search:field', 'cultg:btn:search-run', 'cultg:btn:search-fill', 'cultg:btn:search-clear'],
     dropzone: ['cultg:dropzone', 'cultg:btn:drop-pick', 'cultg:btn:drop-drag', 'cultg:btn:drop-clear',
@@ -1391,10 +1416,21 @@ try {
         eq(find(root, key).length, 1, `gallery ${page}@${width}: ${key}`);
       }
       eq(find(root, `cultg:${page}:footer`).length, 1, `gallery ${page}@${width}: footer`);
-      if (page !== 'navigation') {
+      if (page !== 'navigation' && page !== 'controls') {
         let glowCount = 0;
         walk(root, item => { if (item.props?.shape === 'halo-glow') glowCount++; });
         ok(glowCount >= 2, `gallery ${page}@${width}: halo glow layers (${glowCount})`);
+      }
+      if (page === 'controls') {
+        let conicCount = 0, angularCount = 0, gradientText = 0;
+        walk(root, item => {
+          if (item.props?.shape === 'rounded-conic-gradient') conicCount++;
+          if (item.props?.shape === 'rounded-stroke-angular') angularCount++;
+          if (item.props?.textGradient === true) gradientText++;
+        });
+        ok(conicCount >= 5, `gallery controls@${width}: conic background layers (${conicCount})`);
+        ok(angularCount >= 3, `gallery controls@${width}: angular beam layers (${angularCount})`);
+        ok(gradientText >= 4, `gallery controls@${width}: gradient headings (${gradientText})`);
       }
     }
   }

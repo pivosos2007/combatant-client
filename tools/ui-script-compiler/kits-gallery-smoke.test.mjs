@@ -33,7 +33,7 @@ try {
       'illustrated-message', 'badges', 'avatars', 'avatar-group', 'tags', 'tag-group', 'cards',
       'status-light', 'progress-bar', 'progress-circle', 'meter', 'dividers', 'menu', 'popover',
       'standard-dialog', 'alert-dialog', 'toast', 'tooltip', 'states'],
-    cult: ['actions', 'forms', 'search', 'dropzone', 'selection', 'display', 'overlays', 'navigation'],
+    cult: ['actions', 'controls', 'forms', 'search', 'dropzone', 'selection', 'display', 'overlays', 'navigation'],
   };
   const baseData = {
     width: 1440, height: 900, enabled: true, checked: true, radio: 1, chip: 'all', segment: 'week',
@@ -100,7 +100,7 @@ try {
       pageCount++;
     }
   }
-  eq(pageCount, 78, 'all catalog pages rendered');
+  eq(pageCount, 79, 'all catalog pages rendered');
 
   // Field/open overlays and inline feedback states are covered by both kits.
   const viewport = { vw: 1280, vh: 720, px: 100, py: 50, pw: 1000, ph: 700, cw: 700, rightX: 280 };

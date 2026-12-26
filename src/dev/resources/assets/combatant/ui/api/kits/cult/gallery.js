@@ -7,15 +7,17 @@
 
 /* Cult UI Halo reference pages, split into Actions, Forms, Selection, Display, Overlays and Navigation. */
 import {
-  CultHaloBadge, CultHaloButton, CultHaloCard, CultHaloDropzone, CultHaloField, CultHaloInput,
-  CultHaloNotification, CultHaloProgress, CultHaloSearch, CultHaloSegmented, CultHaloSwitch,
-  CultHaloTabs, CultHaloTextarea, CultHaloToast, CultHaloToggleGroup, CultHaloUploadRow,
+  CultBgAnimateButton, CultBorderBeamButton, CultBorderBeamCard, CultCopyButton,
+  CultGradientHeading, CultHaloBadge, CultHaloButton, CultHaloCard, CultHaloDropzone, CultHaloField,
+  CultHaloInput, CultHaloNotification, CultHaloProgress, CultHaloSearch, CultHaloSegmented,
+  CultHaloSwitch, CultHaloTabs, CultHaloTextarea, CultHaloToast, CultHaloToggleGroup,
+  CultHaloUploadRow, CultMinimalCard, CultTextureButton, CultTextureCard,
 } from '../common/cult.js';
 import { textStyle } from '../common/base.js';
 import { galleryField } from '../common/field-gallery.js';
 
 export const CULT_GALLERY_GROUPS = Object.freeze([
-  ['Actions', [['actions', 'Buttons & Cards']]],
+  ['Actions', [['actions', 'Buttons & Cards'], ['controls', 'Animated Controls']]],
   ['Forms', [['forms', 'Inputs & Fields']]],
   ['Search', [['search', 'Search']]],
   ['Upload', [['dropzone', 'Dropzone']]],
@@ -25,7 +27,7 @@ export const CULT_GALLERY_GROUPS = Object.freeze([
   ['Navigation', [['navigation', 'Tabs']]],
 ]);
 export const CULT_GALLERY_PAGES = Object.freeze([
-  'actions', 'forms', 'search', 'dropzone', 'selection', 'display', 'overlays', 'navigation',
+  'actions', 'controls', 'forms', 'search', 'dropzone', 'selection', 'display', 'overlays', 'navigation',
 ]);
 
 const FONT = 'Inter';
@@ -34,6 +36,7 @@ const TEXT = '#FFEDEDED';
 
 const PAGE_HEIGHTS = Object.freeze({
   actions: Object.freeze({ wide: 721, mid: 1008, narrow: 1089, tiny: 1355 }),
+  controls: Object.freeze({ wide: 1440, mid: 1562, narrow: 1887, tiny: 2073 }),
   forms: Object.freeze({ wide: 1063, mid: 1125, narrow: 1165, tiny: 1165 }),
   search: Object.freeze({ wide: 450, mid: 532, narrow: 590, tiny: 648 }),
   dropzone: Object.freeze({ wide: 898, mid: 1000, narrow: 1058, tiny: 1140 }),
@@ -184,6 +187,120 @@ function renderActions(data, contentWidth, pageWidth, pageHeight) {
               phase: 0.62,
             }),
           ], { align: 'start', gap: 24, lineGap: 20 }),
+        ]),
+    ], FOOTER);
+}
+
+function renderControls(data, contentWidth, pageWidth, pageHeight) {
+  const copyWidth = Math.min(330, contentWidth);
+  const beamCardWidth = Math.min(340, contentWidth);
+  const cardWidth = Math.min(300, contentWidth);
+  const copied = data.cultCopied === true;
+  return pageShell('controls', 'Cult UI - Animated Controls',
+    'Animated conic buttons, angular border beams, beveled texture buttons, copy morphing, gradient headings and layered cards run on native gradient, layer and motion primitives.', contentWidth, pageWidth, pageHeight, [
+      section('cultg:bg-animate', 'BgAnimateButton',
+        'Rotating conic-gradient background with Cult gradient and animation presets. The host phase advances spin and pulse; reduced motion freezes animation.',
+        contentWidth, [
+          row('cultg:bg-animate:row', contentWidth, [
+            CultBgAnimateButton.render({
+              key: 'cultg:bg:default', label: 'Launch', gradient: 'default', animation: 'spin',
+              phase: 0.2, onClick: 'lab:cult:button:continue',
+            }),
+            CultBgAnimateButton.render({
+              key: 'cultg:bg:ocean', label: 'Ocean', gradient: 'ocean', animation: 'spin-fast',
+              rounded: '2xl', phase: 0.36, onClick: 'lab:cult:button:solid',
+            }),
+            CultBgAnimateButton.render({
+              key: 'cultg:bg:candy', label: 'Pulse', gradient: 'candy', animation: 'pulse',
+              rounded: 'xl', phase: 0.48, onClick: 'lab:cult:button:saved',
+            }),
+            CultBgAnimateButton.render({
+              key: 'cultg:bg:forest', label: 'Slow', gradient: 'forest', animation: 'spin-slow',
+              size: 'sm', phase: 0.6,
+            }),
+            CultBgAnimateButton.render({
+              key: 'cultg:bg:nebula', label: 'Nebula', gradient: 'nebula', size: 'lg',
+              rounded: '3xl', shadow: 'deep', phase: 0.72,
+            }),
+            CultBgAnimateButton.render({
+              key: 'cultg:bg:sunset', label: 'Disabled', gradient: 'sunset', shadow: 'flat',
+              disabled: true, phase: 0.84,
+            }),
+          ], { gap: 14, lineGap: 12 }),
+        ]),
+      section('cultg:beam-buttons', 'BorderBeamButton & BorderBeamCard',
+        'A native angular stroke beam rotates around buttons and cards; inactive controls keep a static hairline. Durations and beam thickness match the source presets.',
+        contentWidth, [
+          row('cultg:beam-buttons:row', contentWidth, [
+            CultBorderBeamButton.render({
+              key: 'cultg:beam:default', label: 'Continue', phase: 0.24,
+              onClick: 'lab:cult:button:continue',
+            }),
+            CultBorderBeamButton.render({
+              key: 'cultg:beam:warm', label: 'Deploy', beamSize: 'md', durationSeconds: 5,
+              borderRadius: 14, startColor: '#FFFB7185', endColor: '#FFFBBF24', phase: 0.5,
+            }),
+            CultBorderBeamButton.render({
+              key: 'cultg:beam:off', label: 'Inactive', active: false,
+            }),
+          ], { gap: 16, lineGap: 12 }),
+          CultBorderBeamCard.render({
+            key: 'cultg:beam-card:featured', width: beamCardWidth, title: 'Beamed card',
+            description: 'A compound card surface with a live angular stroke and concentric corners.',
+            content: 'Use beam cards for featured plans, saved configurations or release callouts.',
+            footer: ['Updated just now', 'v2'], phase: 0.32,
+          }),
+        ]),
+      section('cultg:buttons-extra', 'TextureButton & CopyButton',
+        'Beveled double-frame TextureButton variants and a CopyButton control whose icon swaps through retained scale and opacity.',
+        contentWidth, [
+          row('cultg:texture:row', contentWidth, [
+            CultTextureButton.render({ key: 'cultg:texture:primary', label: 'Primary', onClick: 'lab:cult:button:continue' }),
+            CultTextureButton.render({ key: 'cultg:texture:accent', variant: 'accent', label: 'Accent', onClick: 'lab:cult:button:solid' }),
+            CultTextureButton.render({ key: 'cultg:texture:destructive', variant: 'destructive', label: 'Delete' }),
+            CultTextureButton.render({ key: 'cultg:texture:secondary', variant: 'secondary', label: 'Secondary' }),
+            CultTextureButton.render({ key: 'cultg:texture:minimal', variant: 'minimal', size: 'sm', label: 'Minimal' }),
+            CultTextureButton.render({ key: 'cultg:texture:icon', variant: 'icon' }),
+          ], { gap: 12, lineGap: 12 }),
+          row('cultg:copy:row', contentWidth, [
+            CultCopyButton.render({ key: 'cultg:copy:inline', copied, onClick: 'lab:cult:copy:toggle' }),
+            CultCopyButton.render({ key: 'cultg:copy:small', size: 'sm', copied: !copied,
+              onClick: 'lab:cult:copy:toggle' }),
+            CultCopyButton.render({ key: 'cultg:copy:outline', variant: 'outline', layout: 'overlay',
+              copied, onClick: 'lab:cult:copy:toggle' }),
+            CultCopyButton.render({ key: 'cultg:copy:secondary', variant: 'secondary', size: 'lg' }),
+          ], { gap: 12, lineGap: 12 }),
+        ]),
+      section('cultg:gradient-headings', 'GradientHeading',
+        'Per-line gradient text in four Cult variants and source size/weight scales.',
+        contentWidth, [
+          ui.column({
+            key: 'cultg:heading:list', interactive: false, pointerEvents: 'none',
+            style: { display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 8, width: 'fill' },
+          }, [
+            CultGradientHeading.render({ key: 'cultg:heading:default', text: 'Gradient heading', size: 'lg' }),
+            CultGradientHeading.render({ key: 'cultg:heading:pink', text: 'Pink accent', variant: 'pink', size: 'sm', weight: 'semi' }),
+            CultGradientHeading.render({ key: 'cultg:heading:light', text: 'Light title', variant: 'light', size: 'default', weight: 'semi' }),
+            CultGradientHeading.render({ key: 'cultg:heading:secondary', text: 'Secondary label', variant: 'secondary', size: 'xs', weight: 'base' }),
+          ]),
+        ]),
+      section('cultg:cards-extra', 'MinimalCard & TextureCard',
+        'Neutral rounded cards with media/title/description/content/footer slots and concentric texture borders.',
+        contentWidth, [
+          row('cultg:cards-extra:row', contentWidth, [
+            CultMinimalCard.render({
+              key: 'cultg:minimal-card', width: cardWidth, title: 'Minimal card',
+              description: 'A quiet neutral surface for compact metadata.',
+              content: 'Compose media, title, description, content and footer slots in flow.',
+              footer: ['Updated now'],
+            }),
+            CultTextureCard.render({
+              key: 'cultg:texture-card', width: cardWidth, title: 'Texture card',
+              description: 'Concentric hairline borders around a dark gradient shell.',
+              content: 'Use for featured configuration summaries or release notes.',
+              footer: ['Texture shell'],
+            }),
+          ], { align: 'start', gap: 20, lineGap: 18 }),
         ]),
     ], FOOTER);
 }
@@ -522,7 +639,7 @@ function renderOverlays(data, contentWidth, pageWidth, pageHeight) {
             }),
           ], { gap: 12, lineGap: 12 }),
           label('cultg:toasts:hint',
-            'Collapsed: only the front toast is visible. Hover the stack to fan it out; move away to collapse.',
+            'Collapsed: older toast headers peek above the front toast. Hover the stack to fan it out; move away to collapse.',
             contentWidth, { size: 13, lineHeight: 20, color: MUTED, wrap: true, maxLines: 2 }),
         ]),
       section('cultg:notifications', 'HaloNotification local',
@@ -592,7 +709,9 @@ export function renderCultGallery(data, width, page) {
   const activePage = CULT_GALLERY_PAGES.includes(page) ? page : CULT_GALLERY_PAGES[0];
   const pageHeight = pageHeightFor(activePage, contentWidth);
   let detail;
-  if (activePage === 'forms') {
+  if (activePage === 'controls') {
+    detail = renderControls(data, contentWidth, pageWidth, pageHeight);
+  } else if (activePage === 'forms') {
     detail = renderForms(data, contentWidth, pageWidth, pageHeight);
   } else if (activePage === 'search') {
     detail = renderSearch(data, contentWidth, pageWidth, pageHeight);

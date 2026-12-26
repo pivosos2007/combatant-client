@@ -152,6 +152,8 @@ final class CombatantIndexTest {
                 "combatant.client.features.gui.hud.HudProfileSource",
                 "combatant.client.features.gui.hud.draggable.impl.HudNotifier$Inbox",
                 "combatant.client.features.gui.hud.prewarm.HudRenderPrewarmAdapter",
+                "combatant.client.features.gui.mainmenu.MainMenuRenderPrewarmAdapter",
+                "combatant.client.features.gui.schematic.SchematicRenderPrewarmAdapter",
                 "combatant.client.features.maplink.runtime.MapLinkRuntimeService",
                 "combatant.client.features.module.ModuleNotifications",
                 "combatant.client.features.module.ModuleRenderPrewarmAdapter",
@@ -177,6 +179,8 @@ final class CombatantIndexTest {
         for (String adapter : List.of(
                 "combatant.client.features.gui.clickgui.prewarm.ClickGuiRenderPrewarmAdapter",
                 "combatant.client.features.gui.hud.prewarm.HudRenderPrewarmAdapter",
+                "combatant.client.features.gui.mainmenu.MainMenuRenderPrewarmAdapter",
+                "combatant.client.features.gui.schematic.SchematicRenderPrewarmAdapter",
                 "combatant.client.features.module.ModuleRenderPrewarmAdapter")) {
             assertEquals(1, services.stream().filter(adapter::equals).count(), adapter);
             int resources = 0;

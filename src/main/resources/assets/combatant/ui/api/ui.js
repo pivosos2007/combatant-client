@@ -683,6 +683,7 @@ function normalize(type, init, preparedChildren, textOverride) {
   } else {
     resolvedStyle = overlayStyleLayer(overlayStyleLayer({}, layoutStyle), explicitStyle);
   }
+  if (UI_VALIDATION) validateLayerStyle(resolvedStyle, canonicalType);
 
   const normalizedEvents = isPlainObject(source.events) ? { ...source.events } : {};
   if (UI_VALIDATION && source.events !== undefined && source.events !== null && !isPlainObject(source.events)) {
@@ -916,25 +917,13 @@ function finishGridLayer(target, layer) {
 }
 
 function normalizeStyleValue(key, value) {
-  switch (key) {
-    case "flexBasis": return normalizeFlexBasis(value);
-    case "flexGrow":
-    case "flexShrink": return normalizeFlexFactor(key, value);
-    case "gap":
-    case "lineGap": return normalizeStyleGap(key, value);
-    case "width":
-    case "height":
-    case "minWidth":
-    case "minHeight":
-    case "maxWidth":
-    case "maxHeight":
-    case "aspectRatio": return normalizeLayoutExtent(key, value);
-    case "gridTemplateColumns":
-    case "gridTemplateRows":
-    case "gridRow":
-    case "gridColumn":
-    case "rowSpan":
-    case "columnSpan": return normalizeGridValue(key, value);
+  if (key === "flexBasis") return normalizeFlexBasis(value);
+  if (key === "flexGrow" || key === "flexShrink") return normalizeFlexFactor(key, value);
+  if (key === "gap" || key === "lineGap") return normalizeStyleGap(key, value);
+  if (LAYOUT_EXTENT_KEYS.has(key)) return normalizeLayoutExtent(key, value);
+  if (GRID_STYLE_KEYS.has(key)) return normalizeGridValue(key, value);
+  if ((key === "transformOriginX" || key === "transformOriginY") && typeof value === "string") {
+    return value.trim().toLowerCase();
   }
   if (typeof value !== "string") return value;
   const normalized = value.trim().toLowerCase();
@@ -1001,6 +990,44 @@ function normalizeInlineStyle(style, nodeType, validate = UI_VALIDATION) {
   return out;
 }
 
+const LAYER_TRANSFORM_ORIGIN_HORIZONTAL = Object.freeze(["left", "center", "right"]);
+const LAYER_TRANSFORM_ORIGIN_VERTICAL = Object.freeze(["top", "center", "bottom"]);
+const LAYER_PERCENT_PATTERN = /^-?(?:\d+(?:\.\d*)?|\.\d+)%$/;
+const LAYER_Z_INDEX_LIMIT = 100000;
+
+function finiteFloat(value) {
+  return typeof value === "number" && Number.isFinite(value) && Number.isFinite(Math.fround(value));
+}
+
+function validateTransformOrigin(key, value, nodeType) {
+  const keywords = key === "transformOriginX" ? LAYER_TRANSFORM_ORIGIN_HORIZONTAL : LAYER_TRANSFORM_ORIGIN_VERTICAL;
+  if (typeof value === "number") {
+    if (Number.isFinite(value) && Number.isFinite(Math.fround(value))) return;
+  } else if (typeof value === "string") {
+    const normalized = value.trim().toLowerCase();
+    if (keywords.includes(normalized)) return;
+    if (LAYER_PERCENT_PATTERN.test(normalized)) {
+      const percent = Number.parseFloat(normalized.slice(0, -1));
+      if (Number.isFinite(percent)) return;
+    }
+  }
+  throw new TypeError(
+    `Invalid UI style value '${String(value)}' for '${key}' on '${nodeType}'. Expected a finite number, percentage, or ${keywords.join("/")}.`
+  );
+}
+
+function validateLayerStyle(style, nodeType) {
+  const layer = style.layer === true;
+  if (style.zIndex !== undefined && style.zIndex !== 0 && !layer) {
+    throw new TypeError(`UI style 'zIndex' on '${nodeType}' requires layer: true.`);
+  }
+  if (style.layerClip !== undefined && style.layerClip !== "none" && !layer) {
+    throw new TypeError(`UI style 'layerClip' on '${nodeType}' requires layer: true.`);
+  }
+  if (style.transformOriginX !== undefined) validateTransformOrigin("transformOriginX", style.transformOriginX, nodeType);
+  if (style.transformOriginY !== undefined) validateTransformOrigin("transformOriginY", style.transformOriginY, nodeType);
+}
+
 function validateStyleValue(key, rawValue, value, nodeType) {
   const accepted = UI_STYLE_VALUE_SETS.get(key);
   if (accepted !== undefined && value != null &&
@@ -1008,6 +1035,28 @@ function validateStyleValue(key, rawValue, value, nodeType) {
     throw new TypeError(
       `Invalid UI style value '${String(rawValue)}' for '${key}' on '${nodeType}'. Expected one of: ${UI_STYLE_VALUE_LISTS.get(key)}.`
     );
+  }
+  if (key === "layer" && typeof value !== "boolean") {
+    throw new TypeError(`Invalid UI style value '${String(rawValue)}' for 'layer' on '${nodeType}'. Expected a boolean.`);
+  }
+  if (key === "zIndex" && (!finiteFloat(value) || !Number.isInteger(value) ||
+      value < -LAYER_Z_INDEX_LIMIT || value > LAYER_Z_INDEX_LIMIT)) {
+    throw new TypeError(
+      `Invalid UI style value '${String(rawValue)}' for 'zIndex' on '${nodeType}'. Expected an integer in [-${LAYER_Z_INDEX_LIMIT}, ${LAYER_Z_INDEX_LIMIT}].`
+    );
+  }
+  if ((key === "translateX" || key === "translateY") && !finiteFloat(value)) {
+    throw new TypeError(
+      `Invalid UI style value '${String(rawValue)}' for '${key}' on '${nodeType}'. Expected a finite logical length.`
+    );
+  }
+  if (key === "scale" && (!finiteFloat(value) || value <= 0)) {
+    throw new TypeError(
+      `Invalid UI style value '${String(rawValue)}' for 'scale' on '${nodeType}'. Expected a positive finite scale.`
+    );
+  }
+  if (key === "transformOriginX" || key === "transformOriginY") {
+    validateTransformOrigin(key, value, nodeType);
   }
 }
 

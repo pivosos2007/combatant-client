@@ -179,7 +179,7 @@ final class ElytraFlyGrimTest {
     @Test
     void noSingleplayerServerHardGateExistsInElytraFly() throws Exception {
         String source = Files.readString(Path.of(
-                "src/modules/features/module/src/main/java/combatant/client/features/module/modules/movement/ElytraFly.java"));
+                "src/main/java/combatant/client/features/module/modules/movement/ElytraFly.java"));
         assertFalse(source.contains("hasSingleplayerServer"),
                 "ElytraFly must operate identically in singleplayer and multiplayer");
     }

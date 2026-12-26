@@ -40,10 +40,11 @@ export type UiDepthStackProps = Readonly<{
 export declare const depthStack: Readonly<{
   /**
    * Creates a normalized native STACK with retained layered layout. Each item is wrapped
-   * in a shell keyed by itemKey; every item keeps full natural height and is never clipped.
-   * Native layout overlaps deeper layers behind the next card by `peek` (guarded by
-   * `cornerRadius` for rounded bottom corners), animates positions into a `gap` fan using
-   * retained layout motion, and applies retained enter/exit opacity without script timers.
+   * in a `layer: true` shell keyed by itemKey with ascending z-order, full natural height
+   * and no clip. Native layout overlaps deeper layers behind the next card by `peek`
+   * (guarded by `cornerRadius` for rounded bottom corners), animates positions into a
+   * `gap` fan using retained layout motion, scales deeper layers for depth while collapsed,
+   * and applies whole-card enter/exit opacity without script timers.
    */
   create(props: UiDepthStackProps): UiNode;
   /** Exact wrapper key for a child key inside a stack key. */

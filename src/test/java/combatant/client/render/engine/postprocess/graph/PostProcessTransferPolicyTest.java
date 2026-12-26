@@ -26,53 +26,43 @@ final class PostProcessTransferPolicyTest {
     void baseSceneTargetAdmitsDirectReadAndWrite() {
         GpuTextureView main = view(FULL_USAGE, 1920, 1080, 0, false, false);
         GpuTextureView other = view(FULL_USAGE, 1920, 1080, 0, false, false);
-        assertTrue(PostProcessTransferPolicy.canReadMainDirectly(main, false));
-        assertTrue(PostProcessTransferPolicy.canWriteMainDirectly(main, other, false));
+        assertTrue(PostProcessTransferPolicy.canReadMainDirectly(main));
+        assertTrue(PostProcessTransferPolicy.canWriteMainDirectly(main, other));
     }
 
     @Test
     void usageBaseMipExtentAndClosureGateDirectPaths() {
         GpuTextureView copyOnly = view(GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_COPY_SRC,
                 1920, 1080, 0, false, false);
-        assertFalse(PostProcessTransferPolicy.canReadMainDirectly(copyOnly, false));
+        assertFalse(PostProcessTransferPolicy.canReadMainDirectly(copyOnly));
         assertFalse(PostProcessTransferPolicy.canWriteMainDirectly(copyOnly,
-                view(FULL_USAGE, 1920, 1080, 0, false, false), false));
+                view(FULL_USAGE, 1920, 1080, 0, false, false)));
 
         GpuTextureView sampleOnly = view(GpuTexture.USAGE_COPY_SRC | GpuTexture.USAGE_TEXTURE_BINDING,
                 1920, 1080, 0, false, false);
-        assertTrue(PostProcessTransferPolicy.canReadMainDirectly(sampleOnly, false));
+        assertTrue(PostProcessTransferPolicy.canReadMainDirectly(sampleOnly));
         assertFalse(PostProcessTransferPolicy.canWriteMainDirectly(sampleOnly,
-                view(FULL_USAGE, 1920, 1080, 0, false, false), false));
+                view(FULL_USAGE, 1920, 1080, 0, false, false)));
 
         GpuTextureView attachOnly = view(GpuTexture.USAGE_COPY_SRC | GpuTexture.USAGE_RENDER_ATTACHMENT,
                 1920, 1080, 0, false, false);
-        assertFalse(PostProcessTransferPolicy.canReadMainDirectly(attachOnly, false));
+        assertFalse(PostProcessTransferPolicy.canReadMainDirectly(attachOnly));
         assertTrue(PostProcessTransferPolicy.canWriteMainDirectly(attachOnly,
-                view(FULL_USAGE, 1920, 1080, 0, false, false), false));
+                view(FULL_USAGE, 1920, 1080, 0, false, false)));
 
         assertFalse(PostProcessTransferPolicy.canReadMainDirectly(
-                view(FULL_USAGE, 1920, 1080, 1, false, false), false));
+                view(FULL_USAGE, 1920, 1080, 1, false, false)));
         assertFalse(PostProcessTransferPolicy.canWriteMainDirectly(
                 view(FULL_USAGE, 1920, 1080, 1, false, false),
-                view(FULL_USAGE, 1920, 1080, 0, false, false), false));
+                view(FULL_USAGE, 1920, 1080, 0, false, false)));
         assertFalse(PostProcessTransferPolicy.canReadMainDirectly(
-                view(FULL_USAGE, 0, 1080, 0, false, false), false));
+                view(FULL_USAGE, 0, 1080, 0, false, false)));
         assertFalse(PostProcessTransferPolicy.canWriteMainDirectly(
                 view(FULL_USAGE, 1920, 1080, 0, true, false),
-                view(FULL_USAGE, 1920, 1080, 0, false, false), false));
+                view(FULL_USAGE, 1920, 1080, 0, false, false)));
         assertFalse(PostProcessTransferPolicy.canReadMainDirectly(
-                view(FULL_USAGE, 1920, 1080, 0, false, true), false));
-        assertFalse(PostProcessTransferPolicy.canReadMainDirectly(null, false));
-    }
-
-    @Test
-    void multisampledTargetRejectsDirectPaths() {
-        GpuTextureView main = view(FULL_USAGE, 1920, 1080, 0, false, false);
-        GpuTextureView other = view(FULL_USAGE, 1920, 1080, 0, false, false);
-        assertFalse(PostProcessTransferPolicy.canReadMainDirectly(main, true));
-        assertFalse(PostProcessTransferPolicy.canWriteMainDirectly(main, other, true));
-        assertFalse(PostProcessTransferPolicy.shouldRedirectDestination(
-                0, 1, false, main, other, true));
+                view(FULL_USAGE, 1920, 1080, 0, false, true)));
+        assertFalse(PostProcessTransferPolicy.canReadMainDirectly(null));
     }
 
     @Test
@@ -81,19 +71,19 @@ final class PostProcessTransferPolicyTest {
         GpuTextureView main = view(texture, 1280, 720);
         GpuTextureView sameTextureDifferentView = view(texture, 1280, 720);
         GpuTextureView distinct = view(FULL_USAGE, 1280, 720, 0, false, false);
-        assertFalse(PostProcessTransferPolicy.canWriteMainDirectly(main, sameTextureDifferentView, false));
-        assertFalse(PostProcessTransferPolicy.canWriteMainDirectly(main, null, false));
-        assertTrue(PostProcessTransferPolicy.canWriteMainDirectly(main, distinct, false));
+        assertFalse(PostProcessTransferPolicy.canWriteMainDirectly(main, sameTextureDifferentView));
+        assertFalse(PostProcessTransferPolicy.canWriteMainDirectly(main, null));
+        assertTrue(PostProcessTransferPolicy.canWriteMainDirectly(main, distinct));
     }
 
     @Test
     void destinationRedirectIsOnlyForTheLastRasterPass() {
         GpuTextureView main = view(FULL_USAGE, 1280, 720, 0, false, false);
         GpuTextureView source = view(FULL_USAGE, 1280, 720, 0, false, false);
-        assertTrue(PostProcessTransferPolicy.shouldRedirectDestination(1, 2, false, main, source, false));
-        assertFalse(PostProcessTransferPolicy.shouldRedirectDestination(0, 2, false, main, source, false));
-        assertFalse(PostProcessTransferPolicy.shouldRedirectDestination(0, 1, true, main, source, false));
-        assertFalse(PostProcessTransferPolicy.shouldRedirectDestination(0, 1, false, main, main, false));
+        assertTrue(PostProcessTransferPolicy.shouldRedirectDestination(1, 2, false, main, source));
+        assertFalse(PostProcessTransferPolicy.shouldRedirectDestination(0, 2, false, main, source));
+        assertFalse(PostProcessTransferPolicy.shouldRedirectDestination(0, 1, true, main, source));
+        assertFalse(PostProcessTransferPolicy.shouldRedirectDestination(0, 1, false, main, main));
     }
 
     @Test

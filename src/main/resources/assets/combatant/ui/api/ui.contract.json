@@ -143,7 +143,15 @@
     "textAlign",
     "cursor",
     "blend",
-    "opacity"
+    "opacity",
+    "layer",
+    "zIndex",
+    "layerClip",
+    "translateX",
+    "translateY",
+    "scale",
+    "transformOriginX",
+    "transformOriginY"
   ],
   "promotedStyles": {
     "width": "width",
@@ -215,7 +223,15 @@
     "overflowWrap": "overflowWrap",
     "maxLines": "maxLines",
     "textOverflow": "textOverflow",
-    "marquee": "marquee"
+    "marquee": "marquee",
+    "layer": "layer",
+    "zIndex": "zIndex",
+    "layerClip": "layerClip",
+    "translateX": "translateX",
+    "translateY": "translateY",
+    "scale": "scale",
+    "transformOriginX": "transformOriginX",
+    "transformOriginY": "transformOriginY"
   },
   "styleValues": {
     "display": [
@@ -366,6 +382,11 @@
     "textOverflow": [
       "clip",
       "ellipsis"
+    ],
+    "layerClip": [
+      "none",
+      "bounds",
+      "rounded"
     ]
   },
   "styleAliases": {

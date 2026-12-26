@@ -1,41 +1,36 @@
 # Combatant client build
 
-Projects under `src/modules/` follow the Java package below `combatant.client`.
-For example, `:features:gui` lives in `src/modules/features/gui/` and owns
-classes in `combatant.client.features.gui`. Shared classes that still depend on
-one another compile in `:client`. Move a class to a narrower project when its
-dependencies allow it.
+All game code lives in the root Gradle project:
 
-| Project | Contents |
+| Path | Contents |
 | --- | --- |
-| `:client` | Shared client services, settings, events and coupled implementations |
-| `:features:module` | Gameplay modules |
-| `:features:gui` | Screens, HUD and previews |
-| `:mixins` | Mixin implementations |
-| `:render:engine` | Rendering contracts, models, frame graph, effects and geometry |
-| `:render:engine:rhi` | GPU contracts and data layouts |
-| `:render:engine:renderer:ui` | UI nodes, layout, styles and script compiler program |
-| `:runtime` | Standalone animation and clock code |
-| `:util` | Shared utilities |
+| `src/main/java` | Client, UI, renderer, gameplay modules, HUD, mixins and shared utilities |
+| `src/main/resources` | Assets, shaders, UI scripts, language files and metadata |
+| `src/test/java`, `src/test/resources` | Unit and integration tests |
+| `src/dev/java`, `src/dev/resources` | Development-only sources and resources |
+| `src/duplexCourier` | Standalone Duplex Courier mod |
+| `src/svgMsdfTool` | SVG MSDF preprocessor source set |
+| `tools/registry-processor` | Annotation processor subproject that emits component indexes |
+| `tools/profiler-agent` | Development Java agent subproject |
+| `tools/ui-script-compiler`, `tools/uniform-codegen`, `tools/msdf` | Build tools and assets |
 
-The entrypoint and command implementations compile in the root project after
-the libraries. Resources and cross-project tests also live in the root project.
-Use JDK 25. For example, run `./gradlew :render:engine:rhi:test` for the RHI or
-`./gradlew test devTest check assemble validateMixinSignatures` for the distribution.
-Install only the root Combatant JAR. All internal libraries contribute classes
-and resources to the same Fabric mod. GeckoLib supplies its own mod metadata.
+The root project is the only game module. `compileJava` uses Gradle's incremental
+Java compiler and incremental annotation processing: changing a source file only
+recompiles that file, its dependents and the regenerated component index. Class
+analysis stays cached in the project build directory, so reverted edits also
+recompile incrementally instead of restoring the whole class output from the
+build cache. The Gradle build cache (`org.gradle.caching=true`) is enabled for
+tests and verification tasks. Run builds with JDK 25.
 
-Each library declares its project dependencies in its own build file. Game
-libraries share Loom's external classpath through `gradle/client-library.gradle`.
-The root `clientModules` configuration lists each archive explicitly and is
-non-transitive.
+Use `./gradlew test devTest check` for verification and `./gradlew build` for the
+distribution JAR. `./gradlew compileJava` is the fast inner-loop compile. The
+profiler agent and registry processor remain small independent subprojects under
+`tools/`; they are build tools, not game source boundaries.
 
-The registry processor generates separate indexes. The `:client` project owns
-`GeneratedClientIndex` and `main.idx`. The project model in `settings.gradle`
-declares the client libraries and derives their deterministic index names; the
-root build generates `META-INF/combatant/index/indexes.list` for
-`CombatantIndex`, so new projects do not require manual index-name lists in
-Java or Gradle. Run `verifyBundledModules` to check archive contents, the index
-manifest, split-classpath and JAR loading and the UI effect stack;
-`verifyComponentDeclarations` rejects duplicate module and command IDs and
-aliases across projects.
+The registry processor emits `main.idx`/`dev.idx` and the typed
+`GeneratedClientIndex`. Component classes carry explicit annotations
+(`@ModuleInfo`, `@CommandInfo`, `@HudElementRegister`, `@ClientService`,
+`@ConfigSingleton`, ...) so incremental compilation can reprocess the annotated
+set without scanning unrelated sources. Run `verifyBundledModules`,
+`verifyComponentDeclarations` and `verifyResourcePackaging` for packaging,
+index and resource checks.

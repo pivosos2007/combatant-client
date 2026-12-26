@@ -139,6 +139,29 @@ final class UiClipDecisionTest {
     }
 
     @Test
+    void outsideViewportOrScissorCullsOnlyConservativeDisjointRectangles() {
+        var scissored = new UiClipDecision.Decision(UiClipDecision.Mode.NONE,
+                new GlobalScissorState.Snapshot(100, 100, 200, 200), UiClipSnapshot.NONE);
+        assertTrue(UiClipDecision.outsideViewportOrScissor(10, 500, 50, 600, scissored, SCALE_1));
+        assertFalse(UiClipDecision.outsideViewportOrScissor(150, 800, 250, 900, scissored, SCALE_1));
+        assertFalse(UiClipDecision.outsideViewportOrScissor(250, 800, 260, 900, scissored, SCALE_1));
+
+        var unscissored = new UiClipDecision.Decision(UiClipDecision.Mode.NONE, null, UiClipSnapshot.NONE);
+        assertTrue(UiClipDecision.outsideViewportOrScissor(2000, 0, 2100, 50, unscissored, SCALE_1));
+        assertFalse(UiClipDecision.outsideViewportOrScissor(1900, 0, 1950, 50, unscissored, SCALE_1));
+        assertFalse(UiClipDecision.outsideViewportOrScissor(-50, 0, 50, 50, unscissored, SCALE_1));
+
+        var empty = new UiClipDecision.Decision(UiClipDecision.Mode.EMPTY, null, UiClipSnapshot.NONE);
+        assertFalse(UiClipDecision.outsideViewportOrScissor(0, 0, 10, 10, empty, SCALE_1));
+        assertFalse(UiClipDecision.outsideViewportOrScissor(0, 0, 10, 10, null, SCALE_1));
+        assertFalse(UiClipDecision.outsideViewportOrScissor(0, 0, 10, 10, unscissored, null));
+        assertFalse(UiClipDecision.outsideViewportOrScissor(Float.NaN, 0, 10, 10, unscissored, SCALE_1));
+        assertFalse(UiClipDecision.outsideViewportOrScissor(10, 0, 10, 10, unscissored, SCALE_1));
+        assertFalse(UiClipDecision.outsideViewportOrScissor(0, 0, 10, 10, unscissored,
+                new ViewportContext(0, 0, 1f, 1f, 1f, 1f, null, null)));
+    }
+
+    @Test
     void failedChildLeavesParentAndSiblingDecisionIntact() {
         ScissorFunction.withReplayScope(() -> {
             GlobalScissorState.push(100, 700, 400, 300);

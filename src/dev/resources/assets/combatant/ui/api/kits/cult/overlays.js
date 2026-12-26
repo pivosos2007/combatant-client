@@ -39,7 +39,7 @@ export function renderCultOverlay(data, viewport) {
   return depthStack.create({
     key: 'cult:toasts',
     style: { position: 'absolute', right: 24, bottom: 24, width },
-    gap: 12, peek: 12, cornerRadius: 16,
+    gap: 12, peek: 44, cornerRadius: 16,
     expanded,
     durationMs: 200, easing: 'ease-out-cubic',
     children,

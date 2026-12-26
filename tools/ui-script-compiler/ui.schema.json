@@ -168,7 +168,15 @@
     "overflowWrap": "overflowWrap",
     "maxLines": "maxLines",
     "textOverflow": "textOverflow",
-    "marquee": "marquee"
+    "marquee": "marquee",
+    "layer": "layer",
+    "zIndex": "zIndex",
+    "layerClip": "layerClip",
+    "translateX": "translateX",
+    "translateY": "translateY",
+    "scale": "scale",
+    "transformOriginX": "transformOriginX",
+    "transformOriginY": "transformOriginY"
   },
   "styleValues": {
     "display": [
@@ -319,6 +327,11 @@
     "textOverflow": [
       "clip",
       "ellipsis"
+    ],
+    "layerClip": [
+      "none",
+      "bounds",
+      "rounded"
     ]
   },
   "styleAliases": {
@@ -1039,7 +1052,62 @@
       "key": "opacity",
       "type": "number",
       "doc": [
-        "Multiplies this node and its rendered subtree alpha."
+        "Multiplies this node and its rendered subtree alpha. On a layer:true node the value is applied once to the finished layer (group opacity)."
+      ]
+    },
+    {
+      "key": "layer",
+      "type": "boolean",
+      "doc": [
+        "Establishes an isolated retained paint layer (stacking context). The node and its subtree paint in layer order with isolated batches; opacity and runtimeOpacity apply once to the finished layer."
+      ]
+    },
+    {
+      "key": "zIndex",
+      "type": "number",
+      "doc": [
+        "Integer paint and hit-test order among siblings; only valid with layer:true. Higher values paint later (in front); ties preserve tree order."
+      ]
+    },
+    {
+      "key": "layerClip",
+      "doc": [
+        "Clips a layer:true node and its subtree to its transformed bounds (bounds) or rounded contour using borderRadius (rounded). Analytic anti-aliased clip without stencil."
+      ]
+    },
+    {
+      "key": "translateX",
+      "type": "number",
+      "doc": [
+        "Paint-only horizontal translation in logical UI units. Layout bounds and layout flow are unchanged."
+      ]
+    },
+    {
+      "key": "translateY",
+      "type": "number",
+      "doc": [
+        "Paint-only vertical translation in logical UI units. Layout bounds and layout flow are unchanged."
+      ]
+    },
+    {
+      "key": "scale",
+      "type": "number",
+      "doc": [
+        "Positive uniform paint-only scale about the transform origin. Layout bounds, layout flow and hit testing use the transformed geometry."
+      ]
+    },
+    {
+      "key": "transformOriginX",
+      "type": "number | `${number}%` | \"left\" | \"center\" | \"right\"",
+      "doc": [
+        "Horizontal transform origin relative to the node bounds: logical units from the left edge, a percentage, or left/center/right. Defaults to center."
+      ]
+    },
+    {
+      "key": "transformOriginY",
+      "type": "number | `${number}%` | \"top\" | \"center\" | \"bottom\"",
+      "doc": [
+        "Vertical transform origin relative to the node bounds: logical units from the top edge, a percentage, or top/center/bottom. Defaults to center."
       ]
     }
   ],

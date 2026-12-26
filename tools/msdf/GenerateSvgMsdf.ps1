@@ -5,7 +5,7 @@ Licensed under the GNU General Public License v3.0.
 #>
 
 param(
-    [string]$InputRoot = "src/modules/client/src/main/resources/assets/combatant/svg",
+    [string]$InputRoot = "src/main/resources/assets/combatant/svg",
     [string]$OutRoot = "build/generated/resources/svgMsdf/assets/combatant/svg/msdf",
     [int]$Dimension = 64,
     [int]$PxRange = 4,
