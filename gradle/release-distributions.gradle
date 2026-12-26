@@ -617,9 +617,14 @@ def registerCombatantReleaseProfile = { String taskName, Map spec ->
                 java.nio.file.Files.move(tempJar.toPath(), outputJar.toPath(),
                         java.nio.file.StandardCopyOption.REPLACE_EXISTING,
                         java.nio.file.StandardCopyOption.ATOMIC_MOVE)
-            } catch (java.nio.file.AtomicMoveNotSupportedException ignored) {
-                java.nio.file.Files.move(tempJar.toPath(), outputJar.toPath(),
-                        java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            } catch (java.io.IOException atomicFailure) {
+                try {
+                    java.nio.file.Files.move(tempJar.toPath(), outputJar.toPath(),
+                            java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                } catch (java.io.IOException fallbackFailure) {
+                    fallbackFailure.addSuppressed(atomicFailure)
+                    throw fallbackFailure
+                }
             }
 
             String cjkFontEntry = combatantBuiltinFontRoot + 'unicode/noto_sans_cjk_sc.ttf'

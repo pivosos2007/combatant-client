@@ -187,7 +187,7 @@ public final class AutoDodge extends Module {
         MovementInputRules.clearSprintWhenSneaking(event);
 
         if (!edgeRecovered && allowTimer.get() && plan.useTimer()) {
-            Timer.setExternalTickTimer(timerSpeed.get());
+            Timer.setExternalTickTimer(this, timerSpeed.get());
             timerActive = true;
         }
 
@@ -807,7 +807,7 @@ public final class AutoDodge extends Module {
 
     private void clearTimer() {
         if (timerActive) {
-            Timer.clearExternalTickTimer();
+            Timer.clearExternalTickTimer(this);
             timerActive = false;
         }
     }

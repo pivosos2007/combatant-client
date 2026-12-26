@@ -76,6 +76,7 @@ import java.util.Set;
 public class InventoryMove extends Module {
 
     private static final long STOP_TIMEOUT_MS = 100L;
+    private static final long FLUSH_TIMEOUT_MS = 250L;
     private static final long RESUME_DELAY_MS = 40L;
     private static final int MAX_HELD_CLICKS = 32;
     private static final BooleanGroupValue.Member TOGGLE_JUMP = BooleanGroupValue.Member.of("Jump", true);
@@ -400,7 +401,11 @@ public class InventoryMove extends Module {
                 if (PacketWindow.INSTANCE.stationaryForClick()) {
                     grimPhase = heldPackets.isEmpty() ? GrimPhase.CLOSING : GrimPhase.FLUSHING;
                     phaseStartedAt = System.currentTimeMillis();
-                } else if (heldPackets.isEmpty() && elapsed >= STOP_TIMEOUT_MS) {
+                } else if (elapsed >= STOP_TIMEOUT_MS) {
+                    if (!heldPackets.isEmpty() && !flushHeldPackets()) {
+                        // Bounded timeout prevents stuck stationaryForClick() from freezing movement/closing forever.
+                        heldPackets.clear();
+                    }
                     grimPhase = GrimPhase.CLOSING;
                     phaseStartedAt = System.currentTimeMillis();
                 }
@@ -414,6 +419,12 @@ public class InventoryMove extends Module {
                         grimPhase = GrimPhase.CLOSING;
                         phaseStartedAt = System.currentTimeMillis();
                     }
+                } else if (elapsed >= FLUSH_TIMEOUT_MS) {
+                    if (!flushHeldPackets()) {
+                        heldPackets.clear();
+                    }
+                    grimPhase = GrimPhase.CLOSING;
+                    phaseStartedAt = System.currentTimeMillis();
                 }
             }
             case CLOSING -> {
@@ -510,11 +521,17 @@ public class InventoryMove extends Module {
         if (!bufferedMode() || isSingleplayerLocal()) return false;
         // Never buffer automated InventorySwap clicks — doing so desyncs sentWindowClicks and causes ghost items.
         if (InventorySwap.INSTANCE.isInternalSwap() || suppressedServerClose) {
-            if (!heldPackets.isEmpty()) flushHeldPackets();
+            if (!heldPackets.isEmpty() && !flushHeldPackets()) {
+                return true;
+            }
             return false;
         }
         if (heldPackets.size() >= MAX_HELD_CLICKS) {
-            flushHeldPackets();
+            if (!flushHeldPackets()) {
+                // Hard cap: do not grow heldPackets unboundedly or let new clicks overtake earlier ones.
+                holdPendingClicksForFlush();
+                return true;
+            }
         }
         if (shouldBufferGrimClick(packet, managedScreen, openSyncId, risk)) {
             // A click can precede the first screen tick or arrive after the last flush.
@@ -530,7 +547,10 @@ public class InventoryMove extends Module {
         }
         if (!heldPackets.isEmpty()) {
             // Never let an unbuffered click overtake earlier held clicks and desync stateId.
-            flushHeldPackets();
+            if (!flushHeldPackets()) {
+                holdPendingClicksForFlush();
+                return true;
+            }
         }
         return false;
     }

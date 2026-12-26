@@ -105,13 +105,18 @@ public final class PlacementExecutor {
             }
         }
 
-        if (!CombatBlockUseUtil.admitBlockInteraction(Minecraft.getInstance())) {
+        Minecraft mc = Minecraft.getInstance();
+        if (!CombatBlockUseUtil.canAdmitBlockInteraction(mc)) {
             return Attempt.NOT_READY;
         }
 
         int slotResetTicks = constraints.randomSlotResetTicks();
         if (!BlockInteractionPipeline.INSTANCE.ensureHotbarLeased(
                 owner, slot.hand(), slot.hotbarSlot(), slotResetTicks)) {
+            return Attempt.NOT_READY;
+        }
+
+        if (!CombatBlockUseUtil.admitBlockInteraction(mc)) {
             return Attempt.NOT_READY;
         }
 

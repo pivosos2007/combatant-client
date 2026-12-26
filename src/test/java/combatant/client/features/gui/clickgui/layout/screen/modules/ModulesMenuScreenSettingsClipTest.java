@@ -71,22 +71,22 @@ final class ModulesMenuScreenSettingsClipTest {
     }
 
     @Test
-    void edgeContactSkipsChildGraphicsButKeepsHitAndAdjacentRow() {
+    void edgeContactSkipsChildGraphicsAndHitRegistrationAndClampsPartialRows() {
         MutableSetting edgeRow = new MutableSetting(5.0f);
-        MutableSetting neighbor = new MutableSetting(10.0f);
+        MutableSetting partialTop = new MutableSetting(10.0f);
         MutableSetting lowerNeighbor = new MutableSetting(10.0f);
         List<MutableSetting> rendered = new ArrayList<>();
         List<ModulesMenuPanel.SettingHit> hits = new ArrayList<>();
         RecordingScissor scissor = new RecordingScissor();
 
         float total = ModulesMenuScreen.renderSettingRows(
-                List.of(edgeRow, neighbor, lowerNeighbor),
+                List.of(edgeRow, partialTop, lowerNeighbor),
                 hits,
                 0.0f,
                 100.0f,
                 10.0f,
-                20.0f,
-                5.0f,
+                12.0f,
+                8.0f,
                 0.0f,
                 0.0f,
                 (setting, x, y, width, mouseX, mouseY) -> rendered.add((MutableSetting) setting),
@@ -94,18 +94,21 @@ final class ModulesMenuScreenSettingsClipTest {
         );
 
         assertEquals(25.0f, total);
-        assertEquals(3, hits.size(), "edge-contact row keeps its input hit registration");
-        assertEquals(5.0f, hits.get(0).y());
-        assertEquals(10.0f, hits.get(1).y());
-        assertEquals(20.0f, hits.get(2).y());
-        assertEquals(List.of(neighbor, lowerNeighbor), rendered);
+        assertEquals(2, hits.size(), "edge-contact row must not register an off-screen hit");
+        assertEquals(partialTop, hits.get(0).setting());
+        assertEquals(10.0f, hits.get(0).y());
+        assertEquals(7.0f, hits.get(0).h());
+        assertEquals(lowerNeighbor, hits.get(1).setting());
+        assertEquals(17.0f, hits.get(1).y());
+        assertEquals(5.0f, hits.get(1).h());
+        assertEquals(List.of(partialTop, lowerNeighbor), rendered);
         assertEquals(0, edgeRow.renderCount);
-        assertFalse(ModulesMenuScreen.settingRowIntersectsViewport(5.0f, 5.0f, 10.0f, 20.0f));
-        assertTrue(ModulesMenuScreen.settingRowIntersectsViewport(10.0f, 10.0f, 10.0f, 20.0f));
-        assertFalse(ModulesMenuScreen.settingRowIntersectsViewport(10.0f, 0.0f, 10.0f, 20.0f));
+        assertFalse(ModulesMenuScreen.settingRowIntersectsViewport(2.0f, 5.0f, 10.0f, 12.0f));
+        assertTrue(ModulesMenuScreen.settingRowIntersectsViewport(7.0f, 10.0f, 10.0f, 12.0f));
+        assertFalse(ModulesMenuScreen.settingRowIntersectsViewport(10.0f, 0.0f, 10.0f, 12.0f));
         assertEquals(2, scissor.pushes.size());
-        assertEquals(10.0f, scissor.pushes.get(0).y());
-        assertEquals(20.0f, scissor.pushes.get(1).y());
+        assertEquals(7.0f, scissor.pushes.get(0).y());
+        assertEquals(17.0f, scissor.pushes.get(1).y());
         assertEquals(2, scissor.popCount);
     }
 

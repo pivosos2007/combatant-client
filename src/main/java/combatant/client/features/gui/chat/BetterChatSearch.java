@@ -20,7 +20,7 @@ import java.util.concurrent.ForkJoinPool;
 /** Maintains BetterChat search state and dispatches asynchronous searches. */
 public enum BetterChatSearch {
     ;
-    private static boolean active = false;
+    private static volatile boolean active = false;
     private static final combatant.client.input.minecraft.CombatantTextInputTarget INPUT_TARGET = value -> {
         if (!active || value == null || value.isEmpty()) return false;
         append(value);
@@ -29,7 +29,7 @@ public enum BetterChatSearch {
     private static long requestGeneration;
     private static final int MAX_QUERY_CHARS = 256;
     private static final WeakHashMap<ChatLine, String> LOWERCASE_CACHE = new WeakHashMap<>();
-    private static String text = "";
+    private static volatile String text = "";
     private static volatile boolean busy = false;
     private static volatile List<ChatLine> results = null;
     private static volatile int matchCount = 0;

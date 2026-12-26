@@ -110,9 +110,11 @@ final class BetterChatMessageLayout {
                         ? 0xFF000000 | style.getColor().getValue()
                         : baseColor;
                 if (hover instanceof HoverEvent.ShowItem(net.minecraft.world.item.ItemStackTemplate template)) {
-                    ItemStack stack = resolveCachedItem(template.create());
-                    if (IllegalItemUtil.isIllegal(stack)) color = IllegalItemUtil.illegalColor();
-                    else if (TopEnchantUtil.hasTopEnchant(stack)) color = TopEnchantUtil.topColor();
+                    if (template != null) {
+                        ItemStack stack = resolveCachedItem(template.create());
+                        if (IllegalItemUtil.isIllegal(stack)) color = IllegalItemUtil.illegalColor();
+                        else if (TopEnchantUtil.hasTopEnchant(stack)) color = TopEnchantUtil.topColor();
+                    }
                 } else if (color == baseColor) {
                     warmHoverCache(segment.text());
                 }

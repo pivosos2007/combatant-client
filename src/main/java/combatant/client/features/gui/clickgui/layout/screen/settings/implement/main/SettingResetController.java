@@ -166,12 +166,22 @@ public final class SettingResetController {
         if (left == null || right == null) return false;
         if (left instanceof Set<?> leftSet && right instanceof Set<?> rightSet) {
             if (leftSet.size() != rightSet.size()) return false;
-            var a = leftSet.iterator();
-            var b = rightSet.iterator();
-            while (a.hasNext() && b.hasNext()) {
-                if (!valuesEqual(a.next(), b.next())) return false;
+            if (leftSet.isEmpty()) return true;
+            List<Object> unmatched = new ArrayList<>(rightSet);
+            for (Object leftElement : leftSet) {
+                int match = -1;
+                for (int i = 0; i < unmatched.size(); i++) {
+                    if (valuesEqual(leftElement, unmatched.get(i))) {
+                        match = i;
+                        break;
+                    }
+                }
+                if (match < 0) return false;
+                int last = unmatched.size() - 1;
+                if (match != last) unmatched.set(match, unmatched.get(last));
+                unmatched.remove(last);
             }
-            return true;
+            return unmatched.isEmpty();
         }
         if (left instanceof Map<?, ?> leftMap && right instanceof Map<?, ?> rightMap) {
             if (leftMap.size() != rightMap.size()) return false;

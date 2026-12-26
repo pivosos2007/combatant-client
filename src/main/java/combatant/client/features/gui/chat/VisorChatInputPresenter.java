@@ -173,6 +173,7 @@ final class VisorChatInputPresenter {
         int selEnd = searchMode ? cursor : selectionEnd(field, cursor);
 
         BetterChat cfg = BetterChat.get();
+        float blurOpacity = cfg != null ? cfg.blurOpacity() : 1f;
         ChatPasswordHeuristics.SensitiveRange sensitiveRange = sensitiveRange(fieldText, searchMode);
 
         float padX = 12f;
@@ -207,7 +208,7 @@ final class VisorChatInputPresenter {
         inputBoxH = h;
         hasInputBox = true;
 
-        paint.drawBlurredPanel(x, inputY, boxW, h, 1f, cfg.blurOpacity(), false);
+        paint.drawBlurredPanel(x, inputY, boxW, h, 1f, blurOpacity, false);
 
         float searchX = x + padX;
         float searchY = inputY + (h - searchBoxH) * 0.5f;
@@ -246,7 +247,7 @@ final class VisorChatInputPresenter {
                     line.selection(selA, selB, (left, right) -> {
                         float selX = textX + left;
                         float selW = right - left;
-                        paint.drawBlur(selX, sy, selW, lineHeight, cfg.blurOpacity());
+                        paint.drawBlur(selX, sy, selW, lineHeight, blurOpacity);
                         paint.drawRect(selX, sy, selW, lineHeight, withAlpha(theme().accent(), 0x72));
                     });
                 }

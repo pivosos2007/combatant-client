@@ -46,4 +46,12 @@ class ModuleComponentDescriptionCacheTest {
         assertFalse(wrapped.get(1).endsWith(".…"));
         assertTrue(wrapped.get(1).endsWith("…"));
     }
+
+    @Test
+    void doesNotAddFalseEllipsisWhenWhitespaceIsCollapsedAcrossLines() {
+        String spaced = "AlphaBetaGammaDeltaEpsilonZetaEtaThetaIota      SecondLine";
+        List<String> wrapped = ModuleComponent.wrapDescriptionLines(
+                spaced, 48f, 2, String::length, t -> trimToWidth(t, 48f));
+        assertEquals(List.of("AlphaBetaGammaDeltaEpsilonZetaEtaThetaIota", "SecondLine"), wrapped);
+    }
 }

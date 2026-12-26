@@ -454,7 +454,12 @@ public final class ConfigDiffPanelComponent {
     private static String stringify(Object value) {
         if (value == null) return "null";
         String text = String.valueOf(value).replace('\n', ' ').replace('\r', ' ');
-        return text.length() > 260 ? text.substring(0, 257) + "..." : text;
+        if (text.length() <= 260) return text;
+        int end = 257;
+        if (Character.isHighSurrogate(text.charAt(end - 1)) && Character.isLowSurrogate(text.charAt(end))) {
+            end--;
+        }
+        return text.substring(0, end) + "...";
     }
 
     private static int colorOf(ConfigProfileDiff.Kind kind) {

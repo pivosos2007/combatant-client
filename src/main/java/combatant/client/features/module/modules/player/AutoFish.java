@@ -59,6 +59,7 @@ public final class AutoFish extends Module {
     private final AtomicReference<FishingHook> pendingBite = new AtomicReference<>();
     private int recastTicks;
     private int initialCastTicks;
+    private boolean pendingReelAfterSwap;
     private boolean warnedNoRod;
 
     @Override
@@ -106,6 +107,16 @@ public final class AutoFish extends Module {
         warnedNoRod = false;
 
         if (rodSwapPending) InventorySwap.INSTANCE.cancelQueuedInventoryActions(this);
+
+        if (pendingReelAfterSwap) {
+            pendingReelAfterSwap = false;
+            if (player.fishing != null) {
+                useRod(player, rodHand);
+                recastTicks = recastDelay.get();
+                pendingBite.set(null);
+                return;
+            }
+        }
 
         FishingHook bite = pendingBite.getAndSet(null);
         if (bite != null && bite == player.fishing) {
@@ -155,6 +166,17 @@ public final class AutoFish extends Module {
         int bestSlot = bestReplacementSlot(player);
         if (bestSlot < 0) return false;
 
+        if (currentHand == InteractionHand.MAIN_HAND && bestSlot < 9) {
+            if (!InventorySwap.INSTANCE.selectHotbar(bestSlot)) return false;
+            InteractionHand replacementHand = rodHand(player);
+            if (player.fishing != null && replacementHand != null) {
+                useRod(player, replacementHand);
+                recastTicks = recastDelay.get();
+                pendingBite.set(null);
+            }
+            return true;
+        }
+
         return InventorySwap.INSTANCE.command(
                 this,
                 InventoryActionKind.INVENTORY_CLICK,
@@ -165,9 +187,11 @@ public final class AutoFish extends Module {
                     if (!replacement.is(Items.FISHING_ROD) || isLowDurability(replacement)) return;
 
                     boolean swapped;
+                    boolean didClickSwap = false;
                     if (currentHand == InteractionHand.OFF_HAND) {
                         int screenSlot = InventorySwap.mapInventoryToScreenSlot(bestSlot);
                         swapped = screenSlot >= 0 && InventorySwap.INSTANCE.clickSwap(screenSlot, 40);
+                        didClickSwap = swapped;
                     } else if (bestSlot < 9) {
                         swapped = InventorySwap.INSTANCE.selectHotbar(bestSlot);
                     } else {
@@ -175,14 +199,20 @@ public final class AutoFish extends Module {
                         int screenSlot = InventorySwap.mapInventoryToScreenSlot(bestSlot);
                         swapped = screenSlot >= 0 && InventorySwap.INSTANCE.clickSwap(screenSlot, selected)
                                 && InventorySwap.INSTANCE.selectHotbar(selected);
+                        didClickSwap = swapped;
                     }
                     if (!swapped) return;
 
                     InteractionHand replacementHand = rodHand(player);
                     if (player.fishing != null && replacementHand != null) {
-                        useRod(player, replacementHand);
-                        recastTicks = recastDelay.get();
-                        pendingBite.set(null);
+                        if (didClickSwap) {
+                            pendingReelAfterSwap = true;
+                            pendingBite.set(null);
+                        } else {
+                            useRod(player, replacementHand);
+                            recastTicks = recastDelay.get();
+                            pendingBite.set(null);
+                        }
                     }
                 }
         );
@@ -226,6 +256,7 @@ public final class AutoFish extends Module {
         pendingBite.set(null);
         recastTicks = 0;
         initialCastTicks = 0;
+        pendingReelAfterSwap = false;
         warnedNoRod = false;
     }
 }

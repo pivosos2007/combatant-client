@@ -419,26 +419,33 @@ public class ElytraHelper extends Module {
         if (!isElytra(equipped)) {
             int elytraSlot = findElytra(player);
             if (elytraSlot == -1) return;
-            if (!equipped.isEmpty()) previousChest = equipped.copy();
-            swapInventoryWithChest(player, elytraSlot);
+            ItemStack expectedPrevious = equipped.isEmpty() ? ItemStack.EMPTY : equipped.copy();
+            swapInventoryWithChest(player, elytraSlot, true, expectedPrevious);
             return;
         }
 
         int chestSlot = findPreviousOrAnyChest(player);
         if (chestSlot == -1) return;
-        swapInventoryWithChest(player, chestSlot);
-        previousChest = ItemStack.EMPTY;
+        swapInventoryWithChest(player, chestSlot, false, ItemStack.EMPTY);
     }
 
-    private void swapInventoryWithChest(LocalPlayer player, int invSlot) {
-        if (player == null || player.inventoryMenu == null) return;
+    private void swapInventoryWithChest(LocalPlayer player, int invSlot, boolean equippingElytra, ItemStack expectedPrevious) {
+        if (player == null || player.inventoryMenu == null || invSlot < 0 || invSlot >= 36) return;
         int chestScreenSlot = 6;
         InventorySwap.INSTANCE.command(this, combatant.client.util.player.inventory.InventoryActionKind.INVENTORY_CLICK, () -> {
             LocalPlayer current = client.player;
             if (current == null || current.containerMenu != current.inventoryMenu) return;
+            ItemStack candidate = current.getInventory().getItem(invSlot);
+            boolean validCandidate = equippingElytra
+                    ? ElytraRecastUtil.isElytraUsable(candidate)
+                    : !isElytra(candidate) && (isChestplate(candidate)
+                            || (!previousChest.isEmpty() && ItemStack.isSameItem(candidate, previousChest)));
+            if (!validCandidate) return;
             int invScreenSlot = InventorySwap.mapInventoryToScreenSlot(invSlot);
             if (invScreenSlot < 0) return;
-            InventorySwap.INSTANCE.swapScreenSlotsNow(invScreenSlot, chestScreenSlot);
+            if (InventorySwap.INSTANCE.swapScreenSlotsNow(invScreenSlot, chestScreenSlot)) {
+                previousChest = equippingElytra ? expectedPrevious : ItemStack.EMPTY;
+            }
         });
     }
 

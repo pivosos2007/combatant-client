@@ -249,64 +249,66 @@ public class DropESP extends Module implements WorldRenderContributions.Billboar
         long tick = mc.level.getGameTime();
         Vec3 cameraPos = presentationCameraPosition(tickDelta);
         double measuredTextHeight = Double.NaN;
-        for (ItemEntity item : nearbyItems()) {
-            if (item.isRemoved()) continue;
-            DropInfo info = infoFor(item, tick);
-            Vec3 pos = obtainEntityLerpedPos(item, tickDelta);
+        try {
+            for (ItemEntity item : nearbyItems()) {
+                if (item.isRemoved()) continue;
+                DropInfo info = infoFor(item, tick);
+                Vec3 pos = obtainEntityLerpedPos(item, tickDelta);
 
-            double distSq = pos.distanceToSqr(cameraPos);
-            double dist = Math.sqrt(distSq);
-            if (!passesDistanceFilter(info, dist)) continue;
-            float presentationAlpha = resolvePresentation(dist).screenAlpha();
-            if (presentationAlpha <= 0.001f) continue;
+                double distSq = pos.distanceToSqr(cameraPos);
+                double dist = Math.sqrt(distSq);
+                if (!passesDistanceFilter(info, dist)) continue;
+                float presentationAlpha = resolvePresentation(dist).screenAlpha();
+                if (presentationAlpha <= 0.001f) continue;
 
-            ItemStack stack = item.getItem();
-            int color = info.color;
-            int sortPriority = info.sortPriority;
+                ItemStack stack = item.getItem();
+                int color = info.color;
+                int sortPriority = info.sortPriority;
 
-            if (overlayMode) {
-                AABB bb = item.getBoundingBox();
-                double dx = pos.x - item.getX();
-                double dy = pos.y - item.getY();
-                double dz = pos.z - item.getZ();
-                ScreenSpaceOverlay2D.ScreenRect rect = ScreenSpaceOverlay2D.projectBoxWithWorldEffects(
-                        bb.minX + dx - 0.1, bb.minY + dy - 0.1, bb.minZ + dz - 0.1,
-                        bb.maxX + dx + 0.1, bb.maxY + dy + 0.1, bb.maxZ + dz + 0.1);
-                if (rect == null) continue;
+                if (overlayMode) {
+                    AABB bb = item.getBoundingBox();
+                    double dx = pos.x - item.getX();
+                    double dy = pos.y - item.getY();
+                    double dz = pos.z - item.getZ();
+                    ScreenSpaceOverlay2D.ScreenRect rect = ScreenSpaceOverlay2D.projectBoxWithWorldEffects(
+                            bb.minX + dx - 0.1, bb.minY + dy - 0.1, bb.minZ + dz - 0.1,
+                            bb.maxX + dx + 0.1, bb.maxY + dy + 0.1, bb.maxZ + dz + 0.1);
+                    if (rect == null) continue;
 
-                DropLabelEntry matteLabel = null;
-                ScreenSpaceOverlay2D.LabelEntry label = null;
-                if (matteMode) {
-                    if (Double.isNaN(measuredTextHeight)) {
-                        measuredTextHeight = RuntimeTextLayout.height(labelRenderer, DROP_TEXT_SCALE, false);
+                    DropLabelEntry matteLabel = null;
+                    ScreenSpaceOverlay2D.LabelEntry label = null;
+                    if (matteMode) {
+                        if (Double.isNaN(measuredTextHeight)) {
+                            measuredTextHeight = RuntimeTextLayout.height(labelRenderer, DROP_TEXT_SCALE, false);
+                        }
+                        matteLabel = createMatteDropLabel(labelRenderer, stack, info, rect, iconsEnabled, measuredTextHeight);
+                    } else {
+                        label = ScreenSpaceOverlay2D.createCenteredLabel(labelRenderer, info.plainText, color, rect);
                     }
-                    matteLabel = createMatteDropLabel(labelRenderer, stack, info, rect, iconsEnabled, measuredTextHeight);
+                    overlayEntries.add(new DropOverlayEntry(
+                            sortPriority, distSq, rect, color, matteLabel, label, presentationAlpha));
                 } else {
-                    label = ScreenSpaceOverlay2D.createCenteredLabel(labelRenderer, info.plainText, color, rect);
+                    AABB box = item.getBoundingBox();
+                    double dx = pos.x - item.getX();
+                    double dy = pos.y - item.getY();
+                    double dz = pos.z - item.getZ();
+                    if (!ScreenProjection.projectWithWorldEffects(
+                            (box.minX + box.maxX) * 0.5 + dx,
+                            box.minY + dy + (box.maxY - box.minY) * 0.6,
+                            (box.minZ + box.maxZ) * 0.5 + dz,
+                            SCREEN_SCRATCH)) continue;
+                    double[] screen = SCREEN_SCRATCH;
+
+                    double x = screen[0] - (plainTextWidth(labelRenderer, info) / 2.0);
+                    double y = screen[1];
+                    vanillaEntries.add(new DropVanillaEntry(
+                            sortPriority, distSq, ScreenSpaceOverlay2D.labelAt(info.plainText, x, y, color), presentationAlpha));
                 }
-                overlayEntries.add(new DropOverlayEntry(
-                        sortPriority, distSq, rect, color, matteLabel, label, presentationAlpha));
-            } else {
-                AABB box = item.getBoundingBox();
-                double dx = pos.x - item.getX();
-                double dy = pos.y - item.getY();
-                double dz = pos.z - item.getZ();
-                if (!ScreenProjection.projectWithWorldEffects(
-                        (box.minX + box.maxX) * 0.5 + dx,
-                        box.minY + dy + (box.maxY - box.minY) * 0.6,
-                        (box.minZ + box.maxZ) * 0.5 + dz,
-                        SCREEN_SCRATCH)) continue;
-                double[] screen = SCREEN_SCRATCH;
-
-                double x = screen[0] - (plainTextWidth(labelRenderer, info) / 2.0);
-                double y = screen[1];
-                vanillaEntries.add(new DropVanillaEntry(
-                        sortPriority, distSq, ScreenSpaceOverlay2D.labelAt(info.plainText, x, y, color), presentationAlpha));
             }
-        }
-
-        if (measureStarted) {
-            labelRenderer.end();
+        } finally {
+            if (measureStarted) {
+                labelRenderer.end();
+            }
         }
         if (overlayEntries.isEmpty() && vanillaEntries.isEmpty()) return;
 

@@ -17,6 +17,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
 import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 
 /**
  * Tracks the single in-flight "move inventory slot into the offhand" request.
@@ -35,10 +36,10 @@ public final class OffhandSwapper {
     private final Minecraft mc = Minecraft.getInstance();
     private final Object owner;
     private final BooleanSupplier enabled;
-    private final OffhandThreats threats;
     private final OffhandItems items;
     private final InventoryLeaseKeeper lease;
     private final Runnable onTimeout;
+    private final Predicate<LocalPlayer> dangerCheck;
     private final OffhandSwapState state = new OffhandSwapState(CONFIRM_TICKS, TIMEOUT_TICKS);
 
     private ItemStack expected = ItemStack.EMPTY;
@@ -46,9 +47,14 @@ public final class OffhandSwapper {
 
     public OffhandSwapper(Object owner, BooleanSupplier enabled, OffhandThreats threats, OffhandItems items,
                           InventoryLeaseKeeper lease, Runnable onTimeout) {
+        this(owner, enabled, threats::shouldHoldTotem, items, lease, onTimeout);
+    }
+
+    public OffhandSwapper(Object owner, BooleanSupplier enabled, Predicate<LocalPlayer> dangerCheck,
+                          OffhandItems items, InventoryLeaseKeeper lease, Runnable onTimeout) {
         this.owner = owner;
         this.enabled = enabled;
-        this.threats = threats;
+        this.dangerCheck = dangerCheck;
         this.items = items;
         this.lease = lease;
         this.onTimeout = onTimeout;
@@ -95,7 +101,7 @@ public final class OffhandSwapper {
     /** A queued passive swap must never keep an emergency totem from being requested. */
     public void yieldToEmergency(LocalPlayer player) {
         if (!state.awaitingClick() || expected.is(Items.TOTEM_OF_UNDYING)) return;
-        if (items.findTotemSlot(player) < 0 || !threats.shouldHoldTotem(player)) return;
+        if (items.findTotemSlot(player) < 0 || !dangerCheck.test(player)) return;
         InventorySwap.INSTANCE.cancelQueuedInventoryActions(owner, InventoryActionKind.INVENTORY_CLICK);
         reset();
         lease.releaseIfIdle();
@@ -144,7 +150,7 @@ public final class OffhandSwapper {
         LocalPlayer player = mc.player;
         if (player == null || !state.owns(token, player, mc.level, player.getUUID())) return false;
         return swapStillWanted(enabled.getAsBoolean(), ItemStack.isSameItemSameComponents(source, expected),
-                items.isItemUsable(player, source), urgent, threats.shouldHoldTotem(player));
+                items.isItemUsable(player, source), urgent, dangerCheck.test(player));
     }
 
     /** Revalidates a queued swap at execution: the source must still match, remain usable and keep its urgency. */

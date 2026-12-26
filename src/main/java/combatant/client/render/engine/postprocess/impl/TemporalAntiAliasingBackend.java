@@ -258,16 +258,22 @@ public final class TemporalAntiAliasingBackend implements AutoCloseable {
     }
 
     private boolean ensureHistoryImages(int width, int height) {
-        if (historyColorA != null && historyColorA.descriptor().width() == width && historyColorA.descriptor().height() == height) {
+        if (historyColorA != null && historyColorB != null && historyDepthA != null && historyDepthB != null
+                && historyColorA.descriptor().width() == width && historyColorA.descriptor().height() == height) {
             return false;
         }
         closeHistoryImages();
-        historyColorA = image("combatant-taa-history-color-a", width, height, GpuFormat.RGBA16_FLOAT);
-        historyColorB = image("combatant-taa-history-color-b", width, height, GpuFormat.RGBA16_FLOAT);
-        historyDepthA = image("combatant-taa-history-depth-a", width, height, GpuFormat.R32_FLOAT);
-        historyDepthB = image("combatant-taa-history-depth-b", width, height, GpuFormat.R32_FLOAT);
-        historyAIsRead = true;
-        return true;
+        try {
+            historyColorA = image("combatant-taa-history-color-a", width, height, GpuFormat.RGBA16_FLOAT);
+            historyColorB = image("combatant-taa-history-color-b", width, height, GpuFormat.RGBA16_FLOAT);
+            historyDepthA = image("combatant-taa-history-depth-a", width, height, GpuFormat.R32_FLOAT);
+            historyDepthB = image("combatant-taa-history-depth-b", width, height, GpuFormat.R32_FLOAT);
+            historyAIsRead = true;
+            return true;
+        } catch (Throwable t) {
+            closeHistoryImages();
+            throw t;
+        }
     }
 
     private RhiStorageImage image(String label, int width, int height, GpuFormat format) {

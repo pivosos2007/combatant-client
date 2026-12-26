@@ -260,17 +260,19 @@ public final class ModulesMenuScreen {
 
             float baseH = setting.getHeightSafely();
             float h = baseH * vis;
-            if (h > 0.5f) {
-                hits.add(new ModulesMenuPanel.SettingHit(setting, settingsX, y, settingsW, h));
-                if (settingRowIntersectsViewport(y, h, clipY, clipH)) {
-                    float slide = (-baseH + baseH * vis) * 0.5f;
-                    boolean settingClipped = scissor.push(settingsX, y, settingsW, h);
-                    if (settingClipped) {
-                        try {
-                            renderer.render(setting, settingsX, y + slide, settingsW, mouseX, mouseY);
-                        } finally {
-                            scissor.pop();
-                        }
+            if (h > 0.5f && settingRowIntersectsViewport(y, h, clipY, clipH)) {
+                ModulesMenuPanel.SettingHit hit = ModulesMenuPanel.SettingHit.clipped(
+                        setting, settingsX, y, settingsW, h, clipY, clipY + clipH);
+                if (hit != null) {
+                    hits.add(hit);
+                }
+                float slide = (-baseH + baseH * vis) * 0.5f;
+                boolean settingClipped = scissor.push(settingsX, y, settingsW, h);
+                if (settingClipped) {
+                    try {
+                        renderer.render(setting, settingsX, y + slide, settingsW, mouseX, mouseY);
+                    } finally {
+                        scissor.pop();
                     }
                 }
             }

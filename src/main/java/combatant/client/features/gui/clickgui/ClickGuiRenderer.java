@@ -319,11 +319,15 @@ public enum ClickGuiRenderer {
             if (DraggableHudElementRegistry.isForceVisible()) {
                 DraggableHudElementRegistry.editorMouseButton(mouseX, mouseY, button, false);
             }
-            getActiveSection().mouseReleased(mouseX, mouseY, button);
+            ClickGuiSection section = getActiveSection();
+            if (section != null) {
+                section.mouseReleased(mouseX, mouseY, button);
+            }
             return;
         }
 
         ClickGuiSection section = getActiveSection();
+        if (section == null) return;
         if (DraggableHudElementRegistry.isForceVisible()
                 && section.allowsHudPreviewPointer(mouseX, mouseY)
                 && DraggableHudElementRegistry.editorMouseButton(mouseX, mouseY, button, true)) {
@@ -353,7 +357,10 @@ public enum ClickGuiRenderer {
             return;
         }
 
-        getActiveSection().mouseScrolled(mouseX, mouseY, delta);
+        ClickGuiSection section = getActiveSection();
+        if (section != null) {
+            section.mouseScrolled(mouseX, mouseY, delta);
+        }
     }
 
     private static void updateMouse(double x, double y, boolean fromScaledCoords) {
@@ -406,8 +413,10 @@ public enum ClickGuiRenderer {
                 textEditor.insertCodePoint(cp);
                 handled = true;
             } else if (inlineTextBuffer != null && inlineTextOwner != null) {
-                inlineTextBuffer.appendCodePoint(cp);
-                handled = true;
+                if (StringUtil.isAllowedChatCharacter(cp)) {
+                    inlineTextBuffer.appendCodePoint(cp);
+                    handled = true;
+                }
             } else if (ClickGuiSearch.isActive() && picker == null && protocolHeuristicsEditor == null) {
                 ClickGuiSearch.appendCodePoint(cp);
                 handled = true;
@@ -443,13 +452,15 @@ public enum ClickGuiRenderer {
             }
             return false;
         }
-        return getActiveSection().charTyped(c, 0);
+        ClickGuiSection section = getActiveSection();
+        return section != null && section.charTyped(c, 0);
     }
 
     public static boolean onFilesDrop(List<Path> paths) {
         if (!isGuiSessionActive()) return false;
         if (textEditor != null || picker != null || protocolHeuristicsEditor != null) return false;
-        return getActiveSection().onFilesDrop(paths);
+        ClickGuiSection section = getActiveSection();
+        return section != null && section.onFilesDrop(paths);
     }
 
     public static boolean onKey(InputKey inputKey, InputAction action, InputModifiers modifiers) {
@@ -943,15 +954,20 @@ public enum ClickGuiRenderer {
             cx += tabW[t] + TAB_GAP;
         }
 
-        int activeIdx = 0;
-        for (int t = 0; t < tabs.size(); t++) {
-            if (tabs.get(t).id().equals(activeTabId)) {
-                activeIdx = t;
-                break;
+        if (!tabs.isEmpty()) {
+            int activeIdx = 0;
+            for (int t = 0; t < tabs.size(); t++) {
+                if (tabs.get(t).id().equals(activeTabId)) {
+                    activeIdx = t;
+                    break;
+                }
             }
+            tabTargetX = tabX[activeIdx];
+            tabTargetW = tabW[activeIdx];
+        } else {
+            tabTargetX = tabBarX;
+            tabTargetW = 0f;
         }
-        tabTargetX = tabX[activeIdx];
-        tabTargetW = tabW[activeIdx];
         if (!tabAnimInit) {
             tabAnimX = tabTargetX;
             tabAnimW = tabTargetW;
@@ -981,7 +997,8 @@ public enum ClickGuiRenderer {
     }
 
     private static boolean sectionsClosed() {
-        return !getActiveSection().isVisible();
+        ClickGuiSection active = getActiveSection();
+        return active == null || !active.isVisible();
     }
 
     private static void completeCloseAnimation() {

@@ -95,4 +95,15 @@ class TimerExternalSpeedTest {
         TimerController.INSTANCE.onWorldChange(new WorldChangeEvent(WorldChangeEvent.Reason.LEVEL_CHANGE, null));
         assertEquals(1.0f, Timer.getTickTimer());
     }
+
+    @Test
+    void keyedExternalSpeedIsIndependentOfTimerModuleState() {
+        Object owner = new Object();
+        Timer.setExternalTickTimer(owner, 2.5f);
+        assertEquals(2.5f, Timer.getTickTimer());
+        Timer.clearExternalTickTimer(Timer.class);
+        assertEquals(2.5f, Timer.getTickTimer());
+        Timer.clearExternalTickTimer(owner);
+        assertEquals(1.0f, Timer.getTickTimer());
+    }
 }

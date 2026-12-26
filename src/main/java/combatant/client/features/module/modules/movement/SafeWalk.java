@@ -16,6 +16,7 @@ import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.MovementInputEvent;
+import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -49,6 +50,11 @@ public final class SafeWalk extends Module {
 
     @Override
     public void onDisable() {
+        edgeRecovery.reset();
+    }
+
+    @EventHandler
+    private void onWorldChange(WorldChangeEvent event) {
         edgeRecovery.reset();
     }
 

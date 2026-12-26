@@ -144,4 +144,18 @@ final class BetterChatUxAndCacheTest {
         List<ChatLine> narrowed = BetterChatSearch.filterLines(first, "hello d");
         assertEquals(List.of(l1), narrowed);
     }
+
+    @Test
+    void searchMatchRangesMapExpandingLowercaseOffsetsBackToRawIndices() {
+        String raw = "\u0130stanbul target";
+        String lower = raw.toLowerCase(java.util.Locale.ROOT);
+        List<int[]> target = VisorChatMessagePainter.findSearchMatchRanges(raw, lower, "target");
+        assertEquals(1, target.size());
+        assertEquals("target", raw.substring(target.getFirst()[0], target.getFirst()[1]));
+
+        List<int[]> dottedI = VisorChatMessagePainter.findSearchMatchRanges(
+                raw, lower, "\u0130".toLowerCase(java.util.Locale.ROOT));
+        assertEquals(1, dottedI.size());
+        assertEquals("\u0130", raw.substring(dottedI.getFirst()[0], dottedI.getFirst()[1]));
+    }
 }

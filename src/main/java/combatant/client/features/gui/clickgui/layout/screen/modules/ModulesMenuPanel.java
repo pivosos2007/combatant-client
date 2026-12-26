@@ -309,7 +309,7 @@ final class ModulesMenuPanel {
             try (SettingRenderContext.Scope ignored = SettingRenderContext.push(SettingRenderSurface.MODULES, ModulesMenuScreen.computePortScale())) {
                 SettingHit target = null;
                 for (SettingHit hit : settingHits) {
-                    if (ModulesMenuScreen.inside(mx, my, hit.x, hit.y, hit.w, hit.h)) {
+                    if (hit.h > 0.0f && ModulesMenuScreen.inside(mx, my, hit.x, hit.y, hit.w, hit.h)) {
                         target = hit;
                         break;
                     }
@@ -554,5 +554,10 @@ final class ModulesMenuPanel {
     }
 
     record SettingHit(Setting setting, float x, float y, float w, float h) {
+        static SettingHit clipped(Setting setting, float x, float y, float w, float h, float top, float bottom) {
+            float start = Math.max(top, y);
+            float end = Math.min(bottom, y + h);
+            return end > start ? new SettingHit(setting, x, start, w, end - start) : null;
+        }
     }
 }

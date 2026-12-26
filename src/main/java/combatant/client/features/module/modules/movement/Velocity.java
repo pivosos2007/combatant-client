@@ -66,6 +66,7 @@ import combatant.client.util.aiming.RotationManager;
 import combatant.client.util.aiming.RotationUtil;
 import combatant.client.util.aiming.data.Rotation;
 import combatant.client.util.block.interaction.BlockInteractionPipeline;
+import combatant.client.util.network.BacktrackController;
 import combatant.client.util.network.BlinkManager;
 import combatant.client.util.network.TransferOrigin;
 import combatant.client.util.player.MovementUtil;
@@ -190,6 +191,11 @@ public final class Velocity extends Module {
         return List.of(VULCAN_EXEMPT_LIQUID, VULCAN_EXEMPT_FROZEN, VULCAN_EXEMPT_FALL_DAMAGE, VULCAN_EXEMPT_WEB, VULCAN_EXEMPT_VOID, VULCAN_EXEMPT_SLOW_FALLING, VULCAN_EXEMPT_TRAPDOOR, VULCAN_EXEMPT_SOUL_SAND, VULCAN_EXEMPT_SLIME, VULCAN_EXEMPT_FLIGHT, VULCAN_EXEMPT_VEHICLE, VULCAN_EXEMPT_ELYTRA, VULCAN_EXEMPT_FENCE, VULCAN_EXEMPT_WALL, VULCAN_EXEMPT_SWEET_BERRIES, VULCAN_EXEMPT_NETHERITE_ARMOR);
     }
 
+    /** True while this module is actively holding incoming packets in the shared BlinkManager queue. */
+    public boolean isHoldingIncoming() {
+        return isEnabled() && (lagShouldLag || (grim2371Delay && !grim2371WaitForUpdate));
+    }
+
     @Override
     public void onEnable() {
         resetState();
@@ -197,7 +203,10 @@ public final class Velocity extends Module {
 
     @Override
     public void onDisable() {
-        BlinkManager.INSTANCE.flush(TransferOrigin.INCOMING);
+        boolean wasHoldingIncoming = lagShouldLag || (grim2371Delay && !grim2371WaitForUpdate);
+        if (wasHoldingIncoming && !BacktrackController.INSTANCE.isHoldingIncoming()) {
+            BlinkManager.INSTANCE.flush(TransferOrigin.INCOMING);
+        }
         drainDelayedPackets(true);
         resetState();
     }

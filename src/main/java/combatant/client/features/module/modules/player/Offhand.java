@@ -151,7 +151,7 @@ public final class Offhand extends Module {
     private final OffhandItems items = new OffhandItems(settings, dangers);
     private final InventoryLeaseKeeper lease = new InventoryLeaseKeeper(this);
     private final OffhandPacketOrder packetOrder = new OffhandPacketOrder();
-    private final OffhandSwapper swapper = new OffhandSwapper(this, this::isEnabled, dangers, items, lease,
+    private final OffhandSwapper swapper = new OffhandSwapper(this, this::isEnabled, this::effectiveDanger, items, lease,
             this::onSwapTimedOut);
     private final MainhandSwitcher switcher = new MainhandSwitcher(this, settings, items, lease);
     @SettingId(ACTION_CONSUME) @BindSetting private final combatant.client.config.values.ActionBind consumeBind = new ActionBind(new KeyBindValue(ACTION_CONSUME, "V"), BindMode.PRESS);
@@ -291,9 +291,7 @@ public final class Offhand extends Module {
         if (swapper.update(player)) return;
 
         consumer.observeUse(player);
-        boolean danger = dangers.shouldHoldTotem(player);
-        // Crystals nearby always count as danger above; with a crystal offhand that is the point.
-        if (danger && passiveSwaps.get() && crystalWhenSafe.get() && dangers.isSafeForCrystal(player)) danger = false;
+        boolean danger = effectiveDanger(player);
         if (danger) consumer.yieldToDanger(player);
 
         if (!consumer.holdsOffhandTurn() || danger) updateOffhandPolicy(player, danger);
@@ -326,8 +324,16 @@ public final class Offhand extends Module {
     }
 
 
+    private boolean effectiveDanger(LocalPlayer player) {
+        boolean danger = dangers.shouldHoldTotem(player);
+        // Crystals nearby always count as danger above; with a crystal offhand that is the point.
+        if (danger && passiveSwaps.get() && crystalWhenSafe.get() && dangers.isSafeForCrystal(player)) return false;
+        return danger;
+    }
+
     public boolean shouldHoldTotemNow(LocalPlayer player) {
-        if (!isEnabled() || player == null || !player.isAlive() || player.isDeadOrDying()) return false;
+        if (!isEnabled() || player == null || mc.level == null || player.level() != mc.level
+                || !player.isAlive() || player.isDeadOrDying()) return false;
         return dangers.shouldHoldTotem(player);
     }
 

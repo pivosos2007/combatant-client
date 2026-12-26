@@ -57,10 +57,6 @@ public abstract class ScreenEffectRendererMixin {
             }
         }
 
-        if (player.hasEffect(MobEffects.FIRE_RESISTANCE)) {
-            return;
-        }
-
         LowFire lowFire = Modules.get(LowFire.class);
         float lowering = lowFire == null ? 0f : lowFire.lowering();
         if (lowering <= 0f) {

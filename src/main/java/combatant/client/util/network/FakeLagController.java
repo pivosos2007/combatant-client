@@ -68,7 +68,10 @@ public final class FakeLagController {
         if (packet == null) {
             return false;
         }
-        if (BlinkManager.isCorrection(packet) || packet instanceof ServerboundResourcePackPacket) {
+        if (BlinkManager.isCorrection(packet)
+                || packet instanceof ClientboundRespawnPacket
+                || packet instanceof ClientboundLoginPacket
+                || packet instanceof ServerboundResourcePackPacket) {
             return true;
         }
         if (packet instanceof ClientboundSetEntityMotionPacket motion) {
@@ -162,6 +165,11 @@ public final class FakeLagController {
     }
 
     boolean handleIncomingSafetyPacket(Packet<?> packet, Integer localPlayerId, BlinkManager blinkManager, long nowMs) {
+        if (packet instanceof ClientboundRespawnPacket || packet instanceof ClientboundLoginPacket) {
+            resetDelay();
+            blinkManager.discardOutgoing();
+            return true;
+        }
         if (shouldPassOnSafetyPacket(packet, localPlayerId)) {
             recoilUntilMs = extendRecoil(recoilUntilMs, nowMs, config.recoilTimeMs());
             if (BlinkManager.isCorrection(packet)) {

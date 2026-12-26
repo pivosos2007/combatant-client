@@ -13,6 +13,7 @@ import combatant.client.events.impl.PacketEvent;
 import combatant.client.events.impl.WorldChangeEvent;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundLoginPacket;
 import net.minecraft.network.protocol.game.ClientboundRespawnPacket;
 import net.minecraft.network.protocol.game.ServerboundAttackPacket;
@@ -214,6 +215,35 @@ public final class PacketWindow {
         noteMovement();
     }
 
+    /** Records an outgoing packet that was sent or replayed without passing through {@link #onPacketSend}. */
+    public void noteReplayedOutgoing(Packet<?> packet) {
+        if (packet instanceof ServerboundMovePlayerPacket) {
+            noteMovement();
+        } else if (packet instanceof ServerboundClientTickEndPacket) {
+            noteTickEnd();
+        } else if (packet instanceof ServerboundAttackPacket) {
+            noteAttack();
+        } else if (packet instanceof ServerboundInteractPacket) {
+            noteEntityInteract();
+        } else if (packet instanceof ServerboundUseItemPacket) {
+            noteUseItem();
+        } else if (packet instanceof ServerboundUseItemOnPacket) {
+            noteUseItemOn();
+        } else if (packet instanceof ServerboundPlayerActionPacket action) {
+            switch (action.getAction()) {
+                case START_DESTROY_BLOCK, ABORT_DESTROY_BLOCK, STOP_DESTROY_BLOCK -> noteDigging();
+                case RELEASE_USE_ITEM, CANCEL_USE_ITEM -> noteRelease();
+                default -> {
+                }
+            }
+        } else if (packet instanceof ServerboundPlayerCommandPacket command) {
+            // OPEN_INVENTORY, sprint, leave-bed, glide start and mount jump are all PacketOrderE conflicts.
+            if (command.getAction() != null) noteStateChange();
+        } else if (packet instanceof ServerboundPlayerInputPacket(Input input)) {
+            noteInput(isMoving(input), input.shift());
+        }
+    }
+
     void noteTickEnd() {
         // Grim ignores the tick-end packet when a movement packet already closed this tick's window.
         if (!movementSent) clearWindow();
@@ -281,36 +311,11 @@ public final class PacketWindow {
         noteTickStart();
     }
 
-    /** Runs after every filter that may cancel a packet, so only packets that really leave are recorded. */
-    @EventHandler(priority = -20000)
+    /** Runs after every filter that may cancel or queue a packet (including Velocity -20003 and BlinkManager -20004). */
+    @EventHandler(priority = -21000)
     private void onPacketSend(PacketEvent.Send event) {
         if (event.isCancelled()) return;
-        Object packet = event.getPacket();
-        if (packet instanceof ServerboundMovePlayerPacket) {
-            noteMovement();
-        } else if (packet instanceof ServerboundClientTickEndPacket) {
-            noteTickEnd();
-        } else if (packet instanceof ServerboundAttackPacket) {
-            noteAttack();
-        } else if (packet instanceof ServerboundInteractPacket) {
-            noteEntityInteract();
-        } else if (packet instanceof ServerboundUseItemPacket) {
-            noteUseItem();
-        } else if (packet instanceof ServerboundUseItemOnPacket) {
-            noteUseItemOn();
-        } else if (packet instanceof ServerboundPlayerActionPacket action) {
-            switch (action.getAction()) {
-                case START_DESTROY_BLOCK, ABORT_DESTROY_BLOCK, STOP_DESTROY_BLOCK -> noteDigging();
-                case RELEASE_USE_ITEM, CANCEL_USE_ITEM -> noteRelease();
-                default -> {
-                }
-            }
-        } else if (packet instanceof ServerboundPlayerCommandPacket command) {
-            // OPEN_INVENTORY, sprint, leave-bed, glide start and mount jump are all PacketOrderE conflicts.
-            if (command.getAction() != null) noteStateChange();
-        } else if (packet instanceof ServerboundPlayerInputPacket(Input input)) {
-            noteInput(isMoving(input), input.shift());
-        }
+        noteReplayedOutgoing(event.getPacket());
     }
 
     @EventHandler

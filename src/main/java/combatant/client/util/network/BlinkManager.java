@@ -150,9 +150,8 @@ public final class BlinkManager {
         Connection connection = connection();
         if (connection != null && connection.isConnected()) {
             connection.send(packet);
-            if (packet instanceof ServerboundMovePlayerPacket) {
-                PacketWindow.INSTANCE.noteReplayedMovement();
-            } else if (packet instanceof ServerboundPlayerCommandPacket command) {
+            PacketWindow.INSTANCE.noteReplayedOutgoing(packet);
+            if (packet instanceof ServerboundPlayerCommandPacket command) {
                 SprintController.INSTANCE.noteSentPlayerCommand(command);
             }
         }
@@ -463,9 +462,9 @@ public final class BlinkManager {
             if (!flushWhen.test(snapshot)) {
                 continue;
             }
-            // Replay before removal: if replay throws, this and later snapshots stay queued.
-            replaySnapshot(snapshot);
+            // Remove before replay to prevent duplicate delivery on re-entrant flush or retry loops.
             iterator.remove();
+            replaySnapshot(snapshot);
         }
     }
 
@@ -478,8 +477,8 @@ public final class BlinkManager {
         while (iterator.hasNext()) {
             PacketSnapshot snapshot = iterator.next();
             boolean move = snapshot.packet() instanceof ServerboundMovePlayerPacket movePacket && movePacket.hasPosition();
-            replaySnapshot(snapshot);
             iterator.remove();
+            replaySnapshot(snapshot);
             if (move) {
                 counter++;
                 if (counter >= movePacketCount) {
@@ -501,8 +500,8 @@ public final class BlinkManager {
                 continue;
             }
             boolean move = snapshot.packet() instanceof ServerboundMovePlayerPacket;
-            replaySnapshot(snapshot);
             iterator.remove();
+            replaySnapshot(snapshot);
             if (move) {
                 counter++;
                 if (counter >= movePacketCount) {
@@ -524,10 +523,10 @@ public final class BlinkManager {
             PacketSnapshot snapshot = iterator.next();
             boolean drop = snapshot.origin() == TransferOrigin.OUTGOING
                     && snapshot.packet() instanceof ServerboundMovePlayerPacket;
+            iterator.remove();
             if (!drop) {
                 replaySnapshot(snapshot);
             }
-            iterator.remove();
         }
     }
 

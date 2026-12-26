@@ -148,8 +148,11 @@ public final class CombatBlockUseUtil {
         InteractionResult result = BlockInteractionPipeline.INSTANCE.useOnBlock(
                 CombatBlockUseUtil.class, mc.player, hand, -1, 0, hitResult, false
         );
-        mc.player.swing(hand, mc.player.getItemInHand(hand).getInteractAnimation(), false);
-        return result != InteractionResult.FAIL;
+        boolean consumed = result != null && result.consumesAction();
+        if (consumed) {
+            mc.player.swing(hand, mc.player.getItemInHand(hand).getInteractAnimation(), false);
+        }
+        return consumed;
     }
 
     public static boolean useOnWithRubberHand(Minecraft mc, InteractionHand hand, BlockHitResult hitResult) {

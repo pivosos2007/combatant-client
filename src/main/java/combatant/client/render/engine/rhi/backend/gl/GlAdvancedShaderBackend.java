@@ -549,7 +549,8 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
         boolean scissorWasEnabled = GL11C.glIsEnabled(GL11C.GL_SCISSOR_TEST);
         dispatchScratch.captureStorage(storage);
         dispatchScratch.capturePatchState(pipeline.controlPoints() > 0);
-        try (GlNativeDrawState drawState = GlNativeDrawState.capture(scissor, ordered);
+        try (GlNativeDrawState drawState = GlNativeDrawState.capture(
+                scissor, ordered, pipeline.descriptor.colorFormats().size());
              GlUniformState uniformState = captureUniformState(command.uniformBindings())) {
             state._glBindFramebuffer(GL30C.GL_FRAMEBUFFER, fbo);
             GL11C.glViewport(0, 0, color0.getWidth(0), color0.getHeight(0));
@@ -735,30 +736,47 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
     private record GlNativeDrawState(MemoryStack stack, java.nio.IntBuffer scissorBox,
                                      boolean scissorEnabled, boolean ordered,
                                      boolean stencilEnabled, boolean alphaToCoverage,
-                                     int colorMask, int blendRgb, int blendAlpha,
+                                     int colorAttachmentCount, int[] colorMasks,
+                                     int[] blendRgbs, int[] blendAlphas,
                                      boolean indexedBlend) implements AutoCloseable {
-        static GlNativeDrawState capture(NativeDrawScissor scissor, boolean ordered) {
+        static GlNativeDrawState capture(NativeDrawScissor scissor, boolean ordered, int colorAttachmentCount) {
             MemoryStack stack = MemoryStack.stackPush();
             try {
                 boolean enabled = GL11C.glIsEnabled(GL11C.GL_SCISSOR_TEST);
                 java.nio.IntBuffer box = scissor != null ? stack.mallocInt(4) : null;
                 if (box != null) GL11C.glGetIntegerv(GL11C.GL_SCISSOR_BOX, box);
-                boolean indexed = ordered && GL.getCapabilities().OpenGL40;
-                int mask = 15, rgb = 0, alpha = 0;
+                boolean indexedBlend = ordered && GL.getCapabilities().OpenGL40;
+                boolean indexedColorMask = ordered && GL.getCapabilities().OpenGL30;
+                int count = Math.max(1, colorAttachmentCount);
+                int[] masks = ordered ? new int[count] : null;
+                int[] rgbs = ordered ? new int[count] : null;
+                int[] alphas = ordered ? new int[count] : null;
                 if (ordered) {
                     var color = stack.malloc(4);
-                    GL11C.glGetBooleanv(GL11C.GL_COLOR_WRITEMASK, color);
-                    mask = 0;
-                    for (int i = 0; i < 4; i++) if (color.get(i) != 0) mask |= 1 << i;
-                    rgb = indexed ? GL30C.glGetIntegeri(GL20C.GL_BLEND_EQUATION_RGB, 0)
-                            : GL11C.glGetInteger(GL20C.GL_BLEND_EQUATION_RGB);
-                    alpha = indexed ? GL30C.glGetIntegeri(GL20C.GL_BLEND_EQUATION_ALPHA, 0)
-                            : GL11C.glGetInteger(GL20C.GL_BLEND_EQUATION_ALPHA);
+                    for (int i = 0; i < count; i++) {
+                        if (indexedColorMask) {
+                            GL30C.glGetBooleani_v(GL11C.GL_COLOR_WRITEMASK, i, color);
+                        } else {
+                            GL11C.glGetBooleanv(GL11C.GL_COLOR_WRITEMASK, color);
+                        }
+                        int mask = 0;
+                        for (int c = 0; c < 4; c++) if (color.get(c) != 0) mask |= 1 << c;
+                        masks[i] = mask;
+                        if (indexedBlend || i == 0) {
+                            rgbs[i] = indexedBlend ? GL30C.glGetIntegeri(GL20C.GL_BLEND_EQUATION_RGB, i)
+                                    : GL11C.glGetInteger(GL20C.GL_BLEND_EQUATION_RGB);
+                            alphas[i] = indexedBlend ? GL30C.glGetIntegeri(GL20C.GL_BLEND_EQUATION_ALPHA, i)
+                                    : GL11C.glGetInteger(GL20C.GL_BLEND_EQUATION_ALPHA);
+                        } else {
+                            rgbs[i] = rgbs[0];
+                            alphas[i] = alphas[0];
+                        }
+                    }
                 }
                 return new GlNativeDrawState(stack, box, enabled, ordered,
                         ordered && GL11C.glIsEnabled(GL11C.GL_STENCIL_TEST),
                         ordered && GL11C.glIsEnabled(GL13C.GL_SAMPLE_ALPHA_TO_COVERAGE),
-                        mask, rgb, alpha, indexed);
+                        count, masks, rgbs, alphas, indexedBlend);
             } catch (RuntimeException | Error failure) {
                 stack.close();
                 throw failure;
@@ -777,14 +795,17 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
                 // Foreign renderers may have left stencil testing enabled. This draw owns no stencil attachment.
                 if (stencilEnabled) GL11C.glDisable(GL11C.GL_STENCIL_TEST);
                 GlNativeStateTracker.sampleAlphaToCoverage(false);
-                state._colorMask(0, 15);
-                blendEquation(GL14C.GL_FUNC_ADD, GL14C.GL_FUNC_ADD);
+                for (int i = 0; i < colorAttachmentCount; i++) {
+                    state._colorMask(i, 15);
+                }
+                if (indexedBlend) {
+                    for (int i = 0; i < colorAttachmentCount; i++) {
+                        GL40C.glBlendEquationSeparatei(i, GL14C.GL_FUNC_ADD, GL14C.GL_FUNC_ADD);
+                    }
+                } else {
+                    GL20C.glBlendEquationSeparate(GL14C.GL_FUNC_ADD, GL14C.GL_FUNC_ADD);
+                }
             }
-        }
-
-        private void blendEquation(int rgb, int alpha) {
-            if (indexedBlend) GL40C.glBlendEquationSeparatei(0, rgb, alpha);
-            else GL20C.glBlendEquationSeparate(rgb, alpha);
         }
 
         @Override public void close() {
@@ -795,8 +816,16 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
                 if (scissorEnabled) state._enableScissorTest();
                 else state._disableScissorTest();
                 if (ordered) {
-                    state._colorMask(0, colorMask);
-                    blendEquation(blendRgb, blendAlpha);
+                    for (int i = 0; i < colorAttachmentCount; i++) {
+                        state._colorMask(i, colorMasks[i]);
+                    }
+                    if (indexedBlend) {
+                        for (int i = 0; i < colorAttachmentCount; i++) {
+                            GL40C.glBlendEquationSeparatei(i, blendRgbs[i], blendAlphas[i]);
+                        }
+                    } else {
+                        GL20C.glBlendEquationSeparate(blendRgbs[0], blendAlphas[0]);
+                    }
                     if (stencilEnabled) GL11C.glEnable(GL11C.GL_STENCIL_TEST);
                     GlNativeStateTracker.sampleAlphaToCoverage(alphaToCoverage);
                 }
@@ -1411,24 +1440,27 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
             }
         }
 
+        int colorAttachmentCount = Math.max(1, descriptor.colorFormats().size());
         switch (descriptor.blendMode()) {
-            case OPAQUE -> state._disableBlend(0);
+            case OPAQUE -> {
+                for (int i = 0; i < colorAttachmentCount; i++) state._disableBlend(i);
+            }
             case ALPHA -> {
-                state._enableBlend(0);
+                for (int i = 0; i < colorAttachmentCount; i++) state._enableBlend(i);
                 state._blendFuncSeparate(GL11C.GL_SRC_ALPHA, GL11C.GL_ONE_MINUS_SRC_ALPHA,
                         GL11C.GL_ONE, GL11C.GL_ONE_MINUS_SRC_ALPHA);
             }
             case PREMULTIPLIED_ALPHA -> {
-                state._enableBlend(0);
+                for (int i = 0; i < colorAttachmentCount; i++) state._enableBlend(i);
                 state._blendFuncSeparate(GL11C.GL_ONE, GL11C.GL_ONE_MINUS_SRC_ALPHA,
                         GL11C.GL_ONE, GL11C.GL_ONE_MINUS_SRC_ALPHA);
             }
             case ADDITIVE -> {
-                state._enableBlend(0);
+                for (int i = 0; i < colorAttachmentCount; i++) state._enableBlend(i);
                 state._blendFuncSeparate(GL11C.GL_ONE, GL11C.GL_ONE, GL11C.GL_ONE, GL11C.GL_ONE);
             }
             case ALPHA_ADDITIVE -> {
-                state._enableBlend(0);
+                for (int i = 0; i < colorAttachmentCount; i++) state._enableBlend(i);
                 state._blendFuncSeparate(GL11C.GL_SRC_ALPHA, GL11C.GL_ONE,
                         GL11C.GL_SRC_ALPHA, GL11C.GL_ONE);
             }

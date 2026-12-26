@@ -563,7 +563,7 @@ public final class ModuleComponent {
         if (lines.isEmpty()) {
             lines.add(fit.apply(normalized));
         }
-        if (truncated || (lines.size() == maxLines && joinedLength(lines) < normalized.length())) {
+        if (truncated) {
             int last = lines.size() - 1;
             String lastLine = lines.get(last);
             int end = lastLine.length();
@@ -592,12 +592,6 @@ public final class ModuleComponent {
         float lineHeight = LayoutRender2D.textHeight(font, textSize);
         float height = Math.max(0f, lineHeight - 6f + (lines.size() - 1) * descriptionLineStep());
         return new DescriptionLayout(lines, height);
-    }
-
-    private static int joinedLength(List<String> lines) {
-        int length = Math.max(0, lines.size() - 1);
-        for (String line : lines) length += line.length();
-        return length;
     }
 
     private float descriptionLineStep() {

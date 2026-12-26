@@ -488,7 +488,15 @@ public class ESP extends Module implements WorldRenderContributions.Contributor,
     public void onDisable() {
         shaderEspComputeBlur.close();
         destroyShaderBuffers();
+        closeShaderEspProjection();
         closeShaderEspRenderDispatcher();
+    }
+
+    private static void closeShaderEspProjection() {
+        if (shaderEspProjection != null) {
+            shaderEspProjection.close();
+            shaderEspProjection = null;
+        }
     }
 
     private void closeShaderEspRenderDispatcher() {
@@ -1075,18 +1083,20 @@ public class ESP extends Module implements WorldRenderContributions.Contributor,
             measureStarted = true;
         }
 
-        for (RenderEntry entry : entries) {
-            Entity entity = entry.entity();
-            AABB box = resolveWorldBox(entity, tickDelta, false);
-            ScreenSpaceOverlay2D.ScreenRect rect = ScreenSpaceOverlay2D.projectBoxWithWorldEffects(box, tickDelta);
-            if (rect == null) continue;
+        try {
+            for (RenderEntry entry : entries) {
+                Entity entity = entry.entity();
+                AABB box = resolveWorldBox(entity, tickDelta, false);
+                ScreenSpaceOverlay2D.ScreenRect rect = ScreenSpaceOverlay2D.projectBoxWithWorldEffects(box, tickDelta);
+                if (rect == null) continue;
 
-            ScreenSpaceOverlay2D.LabelEntry label = createSearchEntityLabel(labelRenderer, entity, entry.name(), entry.color(), rect);
-            labels.add(new SearchLabelEntry(entry.entity(), entry.distSq(), rect, entry.color(), label));
-        }
-
-        if (measureStarted) {
-            labelRenderer.end();
+                ScreenSpaceOverlay2D.LabelEntry label = createSearchEntityLabel(labelRenderer, entity, entry.name(), entry.color(), rect);
+                labels.add(new SearchLabelEntry(entry.entity(), entry.distSq(), rect, entry.color(), label));
+            }
+        } finally {
+            if (measureStarted) {
+                labelRenderer.end();
+            }
         }
         if (labels.isEmpty()) return;
 
@@ -1540,6 +1550,8 @@ public class ESP extends Module implements WorldRenderContributions.Contributor,
         public void releaseBackendResources(CombatantRhi owner) {
             shaderEspComputeBlur.release(owner);
             destroyShaderBuffers();
+            closeShaderEspProjection();
+            closeShaderEspRenderDispatcher();
         }
     }
 }

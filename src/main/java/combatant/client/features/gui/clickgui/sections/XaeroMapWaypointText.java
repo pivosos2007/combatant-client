@@ -83,6 +83,7 @@ final class XaeroMapWaypointText {
     }
 
     boolean backspace() {
+        pendingHighSurrogate = 0;
         if (caret <= 0 || text.length() == 0) return false;
         int start = text.offsetByCodePoints(caret, -1);
         text.delete(start, caret);
@@ -91,30 +92,35 @@ final class XaeroMapWaypointText {
     }
 
     boolean delete() {
+        pendingHighSurrogate = 0;
         if (caret >= text.length()) return false;
         text.delete(caret, text.offsetByCodePoints(caret, 1));
         return true;
     }
 
     boolean moveLeft() {
+        pendingHighSurrogate = 0;
         if (caret <= 0) return false;
         caret = text.offsetByCodePoints(caret, -1);
         return true;
     }
 
     boolean moveRight() {
+        pendingHighSurrogate = 0;
         if (caret >= text.length()) return false;
         caret = text.offsetByCodePoints(caret, 1);
         return true;
     }
 
     boolean home() {
+        pendingHighSurrogate = 0;
         if (caret == 0) return false;
         caret = 0;
         return true;
     }
 
     boolean end() {
+        pendingHighSurrogate = 0;
         if (caret == text.length()) return false;
         caret = text.length();
         return true;

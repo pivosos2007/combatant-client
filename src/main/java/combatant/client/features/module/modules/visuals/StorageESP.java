@@ -167,9 +167,17 @@ public final class StorageESP extends ShaderBoxModule implements combatant.clien
     @EventHandler
     private void onPacketSend(PacketEvent.Send event) {
         if (!(event.getPacket() instanceof ServerboundUseItemOnPacket use)) return;
+        BlockPos pos = use.hitResult().getBlockPos().immutable();
+        if (mc.isSameThread()) {
+            markOpened(pos);
+        } else {
+            mc.execute(() -> markOpened(pos));
+        }
+    }
+
+    private void markOpened(BlockPos pos) {
         ClientLevel level = mc.level;
         if (level == null || opened.size() >= OPENED_LIMIT) return;
-        BlockPos pos = use.hitResult().getBlockPos();
         if (level.getBlockEntity(pos) != null) opened.add(pos.asLong());
     }
 

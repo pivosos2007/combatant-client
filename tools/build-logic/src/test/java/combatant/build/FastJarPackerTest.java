@@ -124,6 +124,53 @@ class FastJarPackerTest {
     }
 
     @Test
+    void recompressJarParallelRepairsNonEmptyCorruptedCacheEntry(@TempDir Path tempDir) throws Exception {
+        Path jar = tempDir.resolve("corrupt-cache.jar");
+        Path cache = tempDir.resolve("cache/deflate-l9-v1");
+        Fixture fixture = buildRecompressFixture(jar);
+
+        FastJarPacker.RecompressStats first = FastJarPacker.recompressJarParallel(jar.toFile(), cache.toFile(), 9);
+        byte[] firstOutput = Files.readAllBytes(jar);
+        assertEquals(3, first.largeEntries());
+        assertEquals(0, first.largeCacheHits());
+        assertEquals(3, first.largeCacheMisses());
+
+        List<Path> cacheFiles = cacheRawFiles(cache);
+        assertEquals(3, cacheFiles.size());
+        Map<String, byte[]> cacheSnapshot = snapshotCache(cache);
+
+        // Corrupt one cache file with flipped bytes and another with a valid deflate stream for the wrong payload.
+        Path flipped = cacheFiles.get(0);
+        String flippedName = flipped.getFileName().toString();
+        byte[] badBytes = cacheSnapshot.get(flippedName).clone();
+        assertTrue(badBytes.length > 0, "Cache entry must be non-empty before corruption");
+        badBytes[badBytes.length / 2] ^= (byte) 0xFF;
+        Files.write(flipped, badBytes, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING);
+
+        Path wrongPayload = cacheFiles.get(1);
+        String wrongName = wrongPayload.getFileName().toString();
+        Files.write(wrongPayload, rawDeflate("wrong-cached-payload".getBytes(StandardCharsets.UTF_8), 9),
+                StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING);
+
+        FastJarPacker.RecompressStats second = FastJarPacker.recompressJarParallel(jar.toFile(), cache.toFile(), 9);
+        assertEquals(1, second.largeCacheHits());
+        assertEquals(2, second.largeCacheMisses());
+        assertArrayEquals(firstOutput, Files.readAllBytes(jar), "Corrupted cache recovery output must stay deterministic");
+        assertArrayEquals(cacheSnapshot.get(flippedName), Files.readAllBytes(flipped), "Bit-flipped cache entry must be repaired");
+        assertArrayEquals(cacheSnapshot.get(wrongName), Files.readAllBytes(wrongPayload), "Wrong-payload cache entry must be repaired");
+        verifyPackagedJar(jar, fixture.files(), fixture.expectedOrder(), fixture.directories(), true);
+        try (ZipFile zip = new ZipFile(jar.toFile())) {
+            for (ZipEntry entry : listZipEntries(zip)) {
+                if (!entry.isDirectory()) {
+                    byte[] actual = readAllBytes(zip.getInputStream(entry));
+                    assertEquals(crc32(actual), entry.getCrc(), "CRC-32 mismatch for " + entry.getName());
+                }
+            }
+        }
+        assertNoFastPackTempArtifacts(tempDir);
+    }
+
+    @Test
     void recompressJarParallelRejectsMissingManifestAndCleansUp(@TempDir Path tempDir) throws Exception {
         Path jar = tempDir.resolve("no-manifest.jar");
         try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(jar))) {

@@ -128,8 +128,9 @@ class BlinkManagerTest {
 
         assertThrows(IllegalStateException.class, () -> manager.flush(s -> true));
 
+        // Failing snapshot is removed before replay to prevent double replay/loops; later snapshots stay queued.
         assertEquals(1, replayed.size());
-        assertEquals(2, manager.queueSizeForTest());
+        assertEquals(1, manager.queueSizeForTest());
     }
 
     @Test

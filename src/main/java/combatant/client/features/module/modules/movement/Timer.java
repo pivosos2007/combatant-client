@@ -100,19 +100,28 @@ public class Timer extends Module {
     }
 
     public static void setExternalTickTimer(float timer) {
+        setExternalTickTimer(Timer.class, timer);
+    }
+
+    public static void setExternalTickTimer(Object owner, float timer) {
+        Object key = owner != null ? owner : Timer.class;
         if (!Float.isFinite(timer)) {
-            clearExternalTickTimer();
+            clearExternalTickTimer(key);
             return;
         }
         TimerController.requestTimerSpeed(
                 Math.clamp(timer, 0.1f, 10.0f),
                 TimerController.IMPORTANT_FOR_USAGE_1,
-                Timer.class
+                key
         );
     }
 
     public static void clearExternalTickTimer() {
-        TimerController.clear(Timer.class);
+        clearExternalTickTimer(Timer.class);
+    }
+
+    public static void clearExternalTickTimer(Object owner) {
+        TimerController.clear(owner != null ? owner : Timer.class);
     }
 
     // GRIM ping ids whose pongs were withheld while charging energy. They must still be answered:

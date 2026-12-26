@@ -47,6 +47,7 @@ public class SoundESP extends Module implements HudRenderContributions.Contribut
     private static final double PAD_Y = 1.15;
     private static final double LABEL_Y_OFFSET = 4.25;
     private static final double TEXT_SCALE = 0.74;
+    private static final int MAX_SOUNDS = 256;
     private final Minecraft mc = Minecraft.getInstance();
     @SettingId(SETTING_NAME_MODE) private final ModeValue nameMode = new ModeValue("soundEspNameMode", "Technical", "Technical", "Localized");
     @SettingId(SETTING_MAX_DISTANCE) private final NumberValue<Integer> maxDistance =
@@ -97,8 +98,29 @@ public class SoundESP extends Module implements HudRenderContributions.Contribut
     public void handleSound(Identifier id, Vec3 pos) {
         if (!isEnabled() || mc.level == null || mc.player == null) return;
         if (id == null || pos == null) return;
+        long now = System.currentTimeMillis();
+        int lifetime = Math.max(1, lifetimeMs.get());
         synchronized (soundLock) {
-            sounds.add(new SoundPing(id, pos, System.currentTimeMillis()));
+            pruneExpiredLocked(now, lifetime);
+            if (sounds.size() >= MAX_SOUNDS) {
+                sounds.subList(0, sounds.size() - MAX_SOUNDS + 1).clear();
+            }
+            sounds.add(new SoundPing(id, pos, now));
+        }
+    }
+
+    private void pruneExpiredLocked(long now, int lifetime) {
+        int size = sounds.size();
+        int write = 0;
+        for (int i = 0; i < size; i++) {
+            SoundPing ping = sounds.get(i);
+            long age = now - ping.timestampMs();
+            if (age > lifetime) continue;
+            if (write != i) sounds.set(write, ping);
+            write++;
+        }
+        while (sounds.size() > write) {
+            sounds.remove(sounds.size() - 1);
         }
     }
 
@@ -154,19 +176,9 @@ public class SoundESP extends Module implements HudRenderContributions.Contribut
 
         synchronized (soundLock) {
             if (sounds.isEmpty()) return;
+            if (mc.gameRenderer == null || mc.gameRenderer.mainCamera() == null) return;
             Vec3 camPos = mc.gameRenderer.mainCamera().position();
-            int size = sounds.size();
-            int write = 0;
-            for (int i = 0; i < size; i++) {
-                SoundPing ping = sounds.get(i);
-                long age = now - ping.timestampMs();
-                if (age > lifetime) continue;
-                if (write != i) sounds.set(write, ping);
-                write++;
-            }
-            while (sounds.size() > write) {
-                sounds.remove(sounds.size() - 1);
-            }
+            pruneExpiredLocked(now, lifetime);
             for (int i = sounds.size() - 1; i >= 0; i--) {
                 SoundPing ping = sounds.get(i);
                 if (camPos.distanceToSqr(ping.pos()) > maxDistSq) {
@@ -185,34 +197,36 @@ public class SoundESP extends Module implements HudRenderContributions.Contribut
 
         List<SoundLabel> labels = labelsScratch;
         int labelCount = 0;
-        double textHeight = Math.max(0.0, textRenderer.getHeight(false));
-        for (SoundPing ping : snapshot) {
-            if (!ScreenProjection.project(ping.pos().x, ping.pos().y, ping.pos().z, screenScratch)) continue;
+        try {
+            double textHeight = Math.max(0.0, textRenderer.getHeight(false));
+            for (SoundPing ping : snapshot) {
+                if (!ScreenProjection.project(ping.pos().x, ping.pos().y, ping.pos().z, screenScratch)) continue;
 
-            String text = RuntimeTextLayout.singleLine(resolveName(ping));
-            if (text.isBlank()) continue;
+                String text = RuntimeTextLayout.singleLine(resolveName(ping));
+                if (text.isBlank()) continue;
 
-            long age = now - ping.timestampMs();
-            float alpha = Alpha.compute(age, lifetime);
-            if (alpha <= 0.001f) continue;
+                long age = now - ping.timestampMs();
+                float alpha = Alpha.compute(age, lifetime);
+                if (alpha <= 0.001f) continue;
 
-            double textWidth = Math.max(0.0, textRenderer.getWidth(text, false));
-            double width = textWidth + PAD_X * 2.0;
-            double height = textHeight + PAD_Y * 2.0;
-            double x = Math.floor(screenScratch[0] - width * 0.5 + 0.5);
-            double y = Math.floor(screenScratch[1] - height - LABEL_Y_OFFSET + 0.5);
-            double textX = x + PAD_X;
-            double textY = y + (height - textHeight) * 0.5;
-            if (labelCount < labels.size()) {
-                labels.get(labelCount).set(text, x, y, width, height, textX, textY, alpha);
-            } else {
-                labels.add(new SoundLabel(text, x, y, width, height, textX, textY, alpha));
+                double textWidth = Math.max(0.0, textRenderer.getWidth(text, false));
+                double width = textWidth + PAD_X * 2.0;
+                double height = textHeight + PAD_Y * 2.0;
+                double x = Math.floor(screenScratch[0] - width * 0.5 + 0.5);
+                double y = Math.floor(screenScratch[1] - height - LABEL_Y_OFFSET + 0.5);
+                double textX = x + PAD_X;
+                double textY = y + (height - textHeight) * 0.5;
+                if (labelCount < labels.size()) {
+                    labels.get(labelCount).set(text, x, y, width, height, textX, textY, alpha);
+                } else {
+                    labels.add(new SoundLabel(text, x, y, width, height, textX, textY, alpha));
+                }
+                labelCount++;
             }
-            labelCount++;
-        }
-
-        if (measureStarted) {
-            textRenderer.end();
+        } finally {
+            if (measureStarted) {
+                textRenderer.end();
+            }
         }
         if (labelCount == 0) return;
 
@@ -235,18 +249,21 @@ public class SoundESP extends Module implements HudRenderContributions.Contribut
             textRenderer.begin(TEXT_SCALE);
             renderStarted = true;
         }
-        RenderColor labelColor = labelColorScratch;
-        for (int i = 0; i < labelCount; i++) {
-            SoundLabel label = labels.get(i);
-            int argb = MatteHudStyle.scaleAlpha(baseTextColor, label.alpha);
-            labelColor.r = (argb >>> 16) & 0xFF;
-            labelColor.g = (argb >>> 8) & 0xFF;
-            labelColor.b = argb & 0xFF;
-            labelColor.a = (argb >>> 24) & 0xFF;
-            textRenderer.render(label.text, label.textX, label.textY, labelColor, false);
-        }
-        if (renderStarted) {
-            textRenderer.end();
+        try {
+            RenderColor labelColor = labelColorScratch;
+            for (int i = 0; i < labelCount; i++) {
+                SoundLabel label = labels.get(i);
+                int argb = MatteHudStyle.scaleAlpha(baseTextColor, label.alpha);
+                labelColor.r = (argb >>> 16) & 0xFF;
+                labelColor.g = (argb >>> 8) & 0xFF;
+                labelColor.b = argb & 0xFF;
+                labelColor.a = (argb >>> 24) & 0xFF;
+                textRenderer.render(label.text, label.textX, label.textY, labelColor, false);
+            }
+        } finally {
+            if (renderStarted) {
+                textRenderer.end();
+            }
         }
     }
 

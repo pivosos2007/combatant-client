@@ -102,6 +102,11 @@ export function renderTracked(render, context) {
           recordChild(node, key, 'value');
           return child;
         }
+        const desc = Object.getOwnPropertyDescriptor(target, property);
+        if (desc && !desc.configurable && !desc.writable && !('get' in desc)) {
+          recordChild(node, key, 'value');
+          return child;
+        }
         const cached = objectChildren?.get(property);
         // The first read already recorded this exact path. Always read the current
         // value above; never substitute a stale object if an accessor changed it.

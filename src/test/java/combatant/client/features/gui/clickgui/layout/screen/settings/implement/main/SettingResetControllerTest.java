@@ -67,10 +67,20 @@ class SettingResetControllerTest {
         SetValue set = new SetValue("set", defaults);
         assertTrue(SettingResetController.isDefault(set));
         set.set(new LinkedHashSet<>(List.of("b", "a")));
+        assertTrue(SettingResetController.isDefault(set));
+        assertEquals(SettingResetController.ResetOutcome.ALREADY_DEFAULT, SettingResetController.resetValue(set).outcome());
+        set.set(new LinkedHashSet<>(List.of("b")));
         assertFalse(SettingResetController.isDefault(set));
         assertEquals(SettingResetController.ResetOutcome.APPLIED, SettingResetController.resetValue(set).outcome());
         assertEquals(List.of("a", "b"), new ArrayList<>(set.get()));
         assertTrue(SettingResetController.isDefault(set));
+
+        Set<Object> nestedLeft = new LinkedHashSet<>(List.of(new int[]{1, 2}, java.util.Map.of("k", new String[]{"x"})));
+        Set<Object> nestedRight = new LinkedHashSet<>(List.of(java.util.Map.of("k", new String[]{"x"}), new int[]{1, 2}));
+        assertTrue(SettingResetController.valuesEqual(nestedLeft, nestedRight));
+        assertFalse(SettingResetController.valuesEqual(
+                new LinkedHashSet<>(List.of(new int[]{1, 2})),
+                new LinkedHashSet<>(List.of(new int[]{1, 3}))));
     }
 
     @Test

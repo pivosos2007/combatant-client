@@ -14,7 +14,6 @@ import java.nio.channels.FileChannel;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -49,7 +48,9 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.jar.JarInputStream;
 import java.util.jar.Manifest;
 import java.util.zip.CRC32;
+import java.util.zip.DataFormatException;
 import java.util.zip.Deflater;
+import java.util.zip.Inflater;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -515,13 +516,19 @@ public final class FastJarPacker {
             if (Files.isRegularFile(cachePath)) {
                 long cachedSize = Files.size(cachePath);
                 if (cachedSize > 0L) {
-                    cacheHit = true;
-                } else {
+                    cacheHit = verifyCachedDeflatePayload(cachePath, total, crc);
+                }
+                if (!cacheHit) {
                     Files.deleteIfExists(cachePath);
                 }
             }
         } catch (IOException ignored) {
             cacheHit = false;
+            try {
+                Files.deleteIfExists(cachePath);
+            } catch (IOException ignoredDelete) {
+                // Will be replaced on cache miss.
+            }
         }
         return new LargeHashed(crc, total, cachePath, cacheHit);
     }
@@ -613,7 +620,7 @@ public final class FastJarPacker {
         try {
             if (Files.isRegularFile(state.cachePath)) {
                 long size = Files.size(state.cachePath);
-                if (size > 0L) {
+                if (size > 0L && verifyCachedDeflatePayload(state.cachePath, state.uncompressedSize, state.crc)) {
                     return size;
                 }
             }
@@ -630,6 +637,60 @@ public final class FastJarPacker {
             throw new IOException("Cached compressed payload is empty for entry " + state.entry.getName());
         }
         return compressedSize;
+    }
+
+    private static boolean verifyCachedDeflatePayload(Path cachePath, long expectedSize, long expectedCrc) {
+        Inflater inflater = new Inflater(true);
+        CRC32 crc32 = new CRC32();
+        byte[] inBuffer = new byte[STREAM_BUFFER_SIZE];
+        byte[] outBuffer = new byte[STREAM_BUFFER_SIZE];
+        long totalOut = 0L;
+        try (InputStream in = new BufferedInputStream(Files.newInputStream(cachePath), STREAM_BUFFER_SIZE)) {
+            int read;
+            while ((read = in.read(inBuffer)) >= 0) {
+                if (read == 0) {
+                    continue;
+                }
+                if (inflater.finished()) {
+                    return false;
+                }
+                inflater.setInput(inBuffer, 0, read);
+                while (!inflater.needsInput() && !inflater.finished()) {
+                    int produced = inflater.inflate(outBuffer);
+                    if (produced > 0) {
+                        totalOut += produced;
+                        if (totalOut > expectedSize) {
+                            return false;
+                        }
+                        crc32.update(outBuffer, 0, produced);
+                    } else if (inflater.needsDictionary() || (!inflater.finished() && !inflater.needsInput())) {
+                        return false;
+                    }
+                }
+                if (inflater.finished() && inflater.getRemaining() > 0) {
+                    return false;
+                }
+            }
+            while (!inflater.finished()) {
+                int produced = inflater.inflate(outBuffer);
+                if (produced > 0) {
+                    totalOut += produced;
+                    if (totalOut > expectedSize) {
+                        return false;
+                    }
+                    crc32.update(outBuffer, 0, produced);
+                } else {
+                    return false;
+                }
+            }
+            return inflater.getRemaining() == 0
+                    && totalOut == expectedSize
+                    && crc32.getValue() == expectedCrc;
+        } catch (IOException | DataFormatException e) {
+            return false;
+        } finally {
+            inflater.end();
+        }
     }
 
     private static SmallBatchTotals writeSmallBatch(
@@ -1481,8 +1542,13 @@ public final class FastJarPacker {
     private static void moveReplace(Path source, Path target) throws IOException {
         try {
             Files.move(source, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        } catch (AtomicMoveNotSupportedException e) {
-            Files.move(source, target, StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException atomicFailure) {
+            try {
+                Files.move(source, target, StandardCopyOption.REPLACE_EXISTING);
+            } catch (IOException fallbackFailure) {
+                fallbackFailure.addSuppressed(atomicFailure);
+                throw fallbackFailure;
+            }
         }
     }
 

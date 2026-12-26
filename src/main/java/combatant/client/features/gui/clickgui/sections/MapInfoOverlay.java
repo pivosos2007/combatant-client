@@ -351,10 +351,20 @@ final class MapInfoOverlay {
         int hi = value.length();
         while (lo < hi) {
             int mid = (lo + hi + 1) >>> 1;
-            if (probe.applyAsDouble(value.substring(0, mid) + dots) <= width) lo = mid;
+            int end = safeTruncateEnd(value, mid);
+            if (probe.applyAsDouble(value.substring(0, end) + dots) <= width) lo = mid;
             else hi = mid - 1;
         }
-        return value.substring(0, lo) + dots;
+        return value.substring(0, safeTruncateEnd(value, lo)) + dots;
+    }
+
+    private static int safeTruncateEnd(String value, int end) {
+        if (end > 0 && end < value.length()
+                && Character.isHighSurrogate(value.charAt(end - 1))
+                && Character.isLowSurrogate(value.charAt(end))) {
+            return end - 1;
+        }
+        return end;
     }
 
     private static String ellipsize(String text, float width, float fontSize) {

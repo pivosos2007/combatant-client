@@ -538,9 +538,12 @@ public enum LayoutRender2D {
         }
         float scale = scaleForSize(size);
         tr.begin(scale, false, false);
-        renderTextItem(tr, text, x, y, argb, shadow,
-                verticalAlphaFadeEnabled, verticalAlphaFadeStart, verticalAlphaFadeEnd);
-        tr.end();
+        try {
+            renderTextItem(tr, text, x, y, argb, shadow,
+                    verticalAlphaFadeEnabled, verticalAlphaFadeStart, verticalAlphaFadeEnd);
+        } finally {
+            tr.end();
+        }
     }
 
     public static void drawMarqueeText(TextRenderer tr, String text, float x, float y,

@@ -77,7 +77,6 @@
     "EnchantTableRendererMixin",
     "EntityControlBoatMixin",
     "EntityRenderDispatcherCacheMixin",
-    "EntityRenderDispatcherMixin",
     "EntityRendererTemporalMixin",
     "EntityRenderStateTemporalMixin",
     "EquipmentLayerRendererMixin",

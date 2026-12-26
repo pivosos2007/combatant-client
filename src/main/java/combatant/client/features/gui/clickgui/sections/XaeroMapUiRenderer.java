@@ -1398,14 +1398,24 @@ final class XaeroMapUiRenderer {
         int hi = value.length();
         while (lo < hi) {
             int mid = (lo + hi + 1) >>> 1;
+            int end = safeTruncateEnd(value, mid);
             if (LayoutRender2D.textWidth(BuiltinFontCatalog.ONEST_MEDIUM.renderer(),
-                    value.substring(0, mid) + dots, fontSize) <= width) {
+                    value.substring(0, end) + dots, fontSize) <= width) {
                 lo = mid;
             } else {
                 hi = mid - 1;
             }
         }
-        return value.substring(0, lo) + dots;
+        return value.substring(0, safeTruncateEnd(value, lo)) + dots;
+    }
+
+    private static int safeTruncateEnd(String value, int end) {
+        if (end > 0 && end < value.length()
+                && Character.isHighSurrogate(value.charAt(end - 1))
+                && Character.isLowSurrogate(value.charAt(end))) {
+            return end - 1;
+        }
+        return end;
     }
 
     record HelpBounds(float x, float y, float width, float height) {

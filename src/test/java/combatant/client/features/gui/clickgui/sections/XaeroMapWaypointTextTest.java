@@ -80,6 +80,36 @@ final class XaeroMapWaypointTextTest {
     }
 
     @Test
+    void pendingHighSurrogateClearedOnCaretMoveAndDelete() {
+        XaeroMapWaypointText field = new XaeroMapWaypointText(10, "ab");
+        field.moveLeft();
+        assertTrue(field.insert('\uD83D'));
+        assertTrue(field.moveRight());
+        assertFalse(field.insert('\uDE00'));
+
+        assertTrue(field.insert('\uD83D'));
+        assertTrue(field.moveLeft());
+        assertFalse(field.insert('\uDE00'));
+
+        assertTrue(field.insert('\uD83D'));
+        assertTrue(field.home());
+        assertFalse(field.insert('\uDE00'));
+
+        assertTrue(field.insert('\uD83D'));
+        assertTrue(field.end());
+        assertFalse(field.insert('\uDE00'));
+
+        assertTrue(field.insert('\uD83D'));
+        assertTrue(field.backspace());
+        assertFalse(field.insert('\uDE00'));
+
+        assertTrue(field.home());
+        assertTrue(field.insert('\uD83D'));
+        assertTrue(field.delete());
+        assertFalse(field.insert('\uDE00'));
+    }
+
+    @Test
     void rejectsControlCharactersAndZeroCapacity() {
         XaeroMapWaypointText field = new XaeroMapWaypointText(2, "W");
         assertFalse(field.insert('\n'));

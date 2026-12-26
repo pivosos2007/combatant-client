@@ -126,13 +126,15 @@ final class VisorChatMessagePainter {
             float alpha = view.alpha(line.message(), settings, preview);
             if (alpha <= 0.01f) continue;
             String lower = BetterChatSearch.cachedLower(line.message());
-            if (lower.isEmpty()) continue;
+            if (lower.isEmpty() || lower.length() < needleLen || lower.indexOf(needle) < 0) continue;
+            String raw = line.message().text().getString();
+            List<int[]> matches = findSearchMatchRanges(raw, lower, needle);
+            if (matches.isEmpty()) continue;
             List<GlyphBox> glyphs = line.glyphs();
-            int matchFrom = 0;
-            while (matchFrom <= lower.length() - needleLen) {
-                int idx = lower.indexOf(needle, matchFrom);
-                if (idx < 0) break;
-                int end = idx + needleLen;
+            for (int mi = 0, mn = matches.size(); mi < mn; mi++) {
+                int[] range = matches.get(mi);
+                int idx = range[0];
+                int end = range[1];
                 float startX = Float.NaN;
                 float endX = Float.NaN;
                 for (int gi = 0, gn = glyphs.size(); gi < gn; gi++) {
@@ -151,9 +153,54 @@ final class VisorChatMessagePainter {
                                 mulAlpha(theme().accent(), alpha * 0.28f));
                     }
                 }
-                matchFrom = end;
             }
         }
+    }
+
+    static List<int[]> findSearchMatchRanges(String raw, String lower, String needle) {
+        if (raw == null || raw.isEmpty() || lower == null || lower.isEmpty() || needle == null || needle.isEmpty()) {
+            return List.of();
+        }
+        int needleLen = needle.length();
+        if (lower.length() < needleLen) return List.of();
+        int[] rawStarts = null;
+        int[] rawEnds = null;
+        List<int[]> matches = null;
+        int matchFrom = 0;
+        while (matchFrom <= lower.length() - needleLen) {
+            int idx = lower.indexOf(needle, matchFrom);
+            if (idx < 0) break;
+            int end = idx + needleLen;
+            int rawStart = idx;
+            int rawEnd = end;
+            if (lower.length() != raw.length()) {
+                if (rawStarts == null) {
+                    int lowerLen = lower.length();
+                    rawStarts = new int[lowerLen];
+                    rawEnds = new int[lowerLen];
+                    int lowerPos = 0;
+                    for (int ri = 0; ri < raw.length(); ) {
+                        int cp = raw.codePointAt(ri);
+                        int rc = Character.charCount(cp);
+                        String mapped = raw.substring(ri, ri + rc).toLowerCase(Locale.ROOT);
+                        if (lowerPos + mapped.length() > lowerLen) return List.of();
+                        for (int mi = 0; mi < mapped.length(); mi++) {
+                            rawStarts[lowerPos + mi] = ri;
+                            rawEnds[lowerPos + mi] = ri + rc;
+                        }
+                        lowerPos += mapped.length();
+                        ri += rc;
+                    }
+                    if (lowerPos != lowerLen) return List.of();
+                }
+                rawStart = rawStarts[idx];
+                rawEnd = rawEnds[end - 1];
+            }
+            if (matches == null) matches = new ArrayList<>();
+            matches.add(new int[]{rawStart, rawEnd});
+            matchFrom = end;
+        }
+        return matches == null ? List.of() : matches;
     }
 
     static void drawSelection(UiDrawContext renderer, TextSelection selection, List<FrameLine> lines,

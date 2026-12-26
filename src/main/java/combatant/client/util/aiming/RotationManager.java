@@ -361,9 +361,9 @@ public final class RotationManager {
                 previousRotationTarget = null;
                 previousRotationProvider = null;
                 previousRotation = null;
+                smoothReturnActive = false;
+                smoothReturnTicks = 0;
             }
-            smoothReturnActive = false;
-            smoothReturnTicks = 0;
             return;
         }
         smoothReturnActive = ownsVisualState && currentRotation != null;

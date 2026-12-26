@@ -111,9 +111,16 @@ public final class Blink extends Module implements WorldRenderContributions.Cont
         }
 
         long queued = countOutgoing();
-        if (!draining && queued >= limit.get()) {
+        if (queued >= limit.get()) {
             if (limitAction.get() == LimitAction.DISABLE) {
                 setEnabled(false);
+                return;
+            }
+            if (draining) {
+                BlinkManager.INSTANCE.flush(TransferOrigin.OUTGOING);
+                draining = false;
+                startPos = player.position();
+                lastPulseTime = System.currentTimeMillis();
                 return;
             }
             draining = true;
@@ -127,29 +134,13 @@ public final class Blink extends Module implements WorldRenderContributions.Cont
         }
 
         if (draining) {
-            // flushMovePackets replays snapshots of both origins, so it must not
-            // run while another consumer (e.g. Backtrack) holds incoming packets
-            // in the shared queue; fall back to an origin-filtered flush there.
-            if (hasIncomingQueued()) {
-                BlinkManager.INSTANCE.flush(TransferOrigin.OUTGOING);
-            } else {
-                BlinkManager.INSTANCE.flushMovePackets(DRAIN_MOVES_PER_TICK);
-            }
+            BlinkManager.INSTANCE.flushOutgoingMovePackets(DRAIN_MOVES_PER_TICK);
             if (countOutgoing() == 0) {
                 draining = false;
                 startPos = player.position();
                 lastPulseTime = System.currentTimeMillis();
             }
         }
-    }
-
-    private boolean hasIncomingQueued() {
-        for (var snapshot : BlinkManager.INSTANCE.getPacketQueue()) {
-            if (snapshot.origin() == TransferOrigin.INCOMING) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private long countOutgoing() {

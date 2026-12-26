@@ -141,8 +141,20 @@ public final class PlacementPlanner {
                                          ScaffoldPlacementTarget support,
                                          ItemStack stack,
                                          PlacementConstraints constraints) {
+        InteractionHand hand = player != null && stack == player.getOffhandItem()
+                ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
+        return isSupportValid(player, pos, support, stack, hand, constraints);
+    }
+
+    /** Whether an already chosen support remains valid for {@code pos} using the specified {@code hand}. */
+    public static boolean isSupportValid(LocalPlayer player,
+                                         BlockPos pos,
+                                         ScaffoldPlacementTarget support,
+                                         ItemStack stack,
+                                         InteractionHand hand,
+                                         PlacementConstraints constraints) {
         if (player == null || player.level() == null || pos == null || support == null
-                || stack == null || stack.isEmpty() || constraints == null) {
+                || stack == null || stack.isEmpty() || hand == null || constraints == null) {
             return false;
         }
         if (!pos.equals(support.getPlacedBlockPos())) return false;
@@ -150,7 +162,6 @@ public final class PlacementPlanner {
         if (!usableCell(player, interacted) || player.level().getBlockState(interacted).canBeReplaced()) {
             return false;
         }
-        InteractionHand hand = stack == player.getOffhandItem() ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
         if (!support.canPlaceAt(player, hand, stack, support.toHitResult()) && constraints.strict()) {
             return false;
         }

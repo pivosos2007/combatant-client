@@ -439,9 +439,10 @@ final class XaeroMapWaypointEditor {
         int cancelColor = SettingsGuiPalette.mix(
                 palette.panelMuted(), palette.panelText(), cancelState * 0.86f);
         cancelColor = SettingsGuiPalette.withAlpha(cancelColor, Math.round(245.0f * reveal));
+        String cancelLabel = tr("gui.combatant.map.common.cancel", "Cancel");
         float cancelTextW = LayoutRender2D.textWidth(
-                BuiltinFontCatalog.ONEST_MEDIUM.renderer(), "Cancel", 13.5f);
-        LayoutRender2D.drawText(BuiltinFontCatalog.ONEST_MEDIUM.renderer(), tr("gui.combatant.map.common.cancel", "Cancel"),
+                BuiltinFontCatalog.ONEST_MEDIUM.renderer(), cancelLabel, 13.5f);
+        LayoutRender2D.drawText(BuiltinFontCatalog.ONEST_MEDIUM.renderer(), cancelLabel,
                 cancelX + (cancelW - cancelTextW) * 0.5f,
                 cancelY + 8.0f,
                 13.5f, cancelColor, false);

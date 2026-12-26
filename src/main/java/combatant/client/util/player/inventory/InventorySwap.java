@@ -758,15 +758,16 @@ public final class InventorySwap {
         manualInputRevision++;
         if (queue.isEmpty()) return;
         // A manual edit invalidates slot snapshots even when the menu ID stays the same.
-        Deque<QueuedAction> cancelled = new ArrayDeque<>();
+        List<QueuedAction> cancelled = null;
         for (Iterator<QueuedAction> it = queue.iterator(); it.hasNext();) {
             QueuedAction pending = it.next();
             if (pending.expectedContainerId == containerId && isWindowKind(pending.kind)) {
                 it.remove();
-                cancelled.addLast(pending);
+                if (cancelled == null) cancelled = new ArrayList<>();
+                cancelled.add(pending);
             }
         }
-        cancelled.forEach(QueuedAction::cancel);
+        cancelAllSafely(cancelled);
     }
 
     public void cancelQueuedInventoryActions(Object owner) {
@@ -774,13 +775,16 @@ public final class InventorySwap {
     }
 
     public void cancelQueuedInventoryActions(Object owner, InventoryActionKind kind) {
-        if (owner == null) return;
+        if (owner == null || queue.isEmpty()) return;
+        List<QueuedAction> cancelled = null;
         for (Iterator<QueuedAction> it = queue.iterator(); it.hasNext();) {
             QueuedAction pending = it.next();
             if (pending.owner != owner || kind != null && pending.kind != kind) continue;
             it.remove();
-            pending.cancel();
+            if (cancelled == null) cancelled = new ArrayList<>();
+            cancelled.add(pending);
         }
+        cancelAllSafely(cancelled);
     }
 
     public void setDefaultPolicy(InventorySwapPolicy policy) {
@@ -1099,16 +1103,27 @@ public final class InventorySwap {
                 expired.add(pending);
             }
         }
-        if (expired != null) {
-            for (QueuedAction pending : expired) pending.cancel();
-        }
+        cancelAllSafely(expired);
     }
 
     private void clearQueue() {
-        while (!queue.isEmpty()) queue.removeFirst().cancel();
+        List<QueuedAction> cancelled = queue.isEmpty() ? null : new ArrayList<>(queue);
+        queue.clear();
         queuedPlayerUuid = null;
         queuedPlayer = null;
         queuedLevel = null;
+        cancelAllSafely(cancelled);
+    }
+
+    private static void cancelAllSafely(List<QueuedAction> cancelled) {
+        if (cancelled == null) return;
+        for (QueuedAction pending : cancelled) {
+            try {
+                pending.cancel();
+            } catch (RuntimeException ignored) {
+                // Isolate callback failures so remaining actions are still cancelled.
+            }
+        }
     }
 
     /** Last transmitted or server-corrected selection, falling back to the client before the first update. */
@@ -2024,6 +2039,8 @@ public final class InventorySwap {
         return command(owner, InventoryActionKind.INVENTORY_CLICK, () -> {
             LocalPlayer player = mc.player;
             if (player == null || player.containerMenu == null || !player.containerMenu.getCarried().isEmpty()) return;
+            if (!itemUseAvailable(owner)) return;
+            if (lastServerSelectedSlot != targetHotbar && !carriedSlotAllowed()) return;
             ItemStack stack = player.getInventory().getItem(inventorySlot);
             if (stack.isEmpty() || (stillValid != null && !stillValid.test(stack))) return;
             int screenSlot = mapInventoryToScreenSlot(inventorySlot);
@@ -2230,15 +2247,30 @@ public final class InventorySwap {
         int hotbarButton = effectiveSelectedSlot();
         if (!clickSwap(screenSlot, hotbarButton)) return false;
 
+        Object owner = inventoryActionOwner;
+        boolean deferRestore = false;
         oneShotDepth++;
         try {
             action.run();
+            deferRestore = restore && (mc.player == null
+                    || !window.handActionAllowed(mc.player.isUsingItem(),
+                            mc.gameMode != null && mc.gameMode.isDestroying()));
             return true;
         } finally {
-            try {
-                if (restore) clickSwap(screenSlot, hotbarButton);
-            } finally {
-                oneShotDepth--;
+            oneShotDepth--;
+            if (restore) {
+                if (deferRestore) {
+                    // Defer restore SWAP to the next safe tick instead of swapping in the same tick as a hand/use action.
+                    int restoreScreenSlot = screenSlot;
+                    int restoreHotbarButton = hotbarButton;
+                    requestPolicyMovementLock();
+                    enqueue(new QueuedAction(owner, InventoryActionKind.INVENTORY_CLICK, false, null,
+                            () -> clickSwap(restoreScreenSlot, restoreHotbarButton), null,
+                            Math.max(1, randomQueuedDelay()),
+                            captureExpectedContainerId(InventoryActionKind.INVENTORY_CLICK)));
+                } else {
+                    clickSwap(screenSlot, hotbarButton);
+                }
             }
         }
     }

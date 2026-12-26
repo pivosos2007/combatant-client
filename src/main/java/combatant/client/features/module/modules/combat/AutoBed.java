@@ -196,7 +196,7 @@ public class AutoBed extends Module implements WorldRenderContributions.PostEffe
     @Override
     public void onDisable() {
         resetState();
-        RotationManager.INSTANCE.clear(this);
+        RotationManager.INSTANCE.release(this, false);
         InventorySwap.INSTANCE.releaseHotbar(this);
         TargetManager.clear(this);
     }
@@ -298,7 +298,7 @@ public class AutoBed extends Module implements WorldRenderContributions.PostEffe
 
     private void resetCombatContext() {
         resetState();
-        RotationManager.INSTANCE.clear(this);
+        RotationManager.INSTANCE.release(this, false);
         InventorySwap.INSTANCE.releaseHotbar(this);
         TargetManager.clear(this);
     }

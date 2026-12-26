@@ -238,7 +238,7 @@ class InventoryMoveSessionTest {
             assertTrue(module.handleGrimClickForTest(click(4), risk, true, 4),
                     "Repeat click " + i + " must stay buffered while sneaking");
         }
-        assertEquals(40, module.heldPacketCountForTest());
+        assertEquals(32, module.heldPacketCountForTest());
         for (var key : InventoryMove.MovementKey.values()) {
             assertFalse(keys.get(key), key + " must remain released while a burst waits");
         }

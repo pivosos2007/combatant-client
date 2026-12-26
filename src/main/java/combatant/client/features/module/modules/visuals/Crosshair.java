@@ -580,9 +580,12 @@ public class Crosshair extends Module implements HudRenderContributions.Contribu
         float lineHeight = VULCAN_REACH_FONT_SIZE * 0.92f;
 
         font.begin(textScale, false, false);
-        font.render(reachText, x, y, reachPrimaryColor, true);
-        font.render(hitsText, x, y + lineHeight, reachSecondaryColor, true);
-        font.end();
+        try {
+            font.render(reachText, x, y, reachPrimaryColor, true);
+            font.render(hitsText, x, y + lineHeight, reachSecondaryColor, true);
+        } finally {
+            font.end();
+        }
     }
 
     private boolean isVulcanReachActive() {

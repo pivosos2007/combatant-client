@@ -7,15 +7,18 @@
 
 package combatant.client.mixins;
 
+import combatant.client.features.module.modules.visuals.PlayerHider;
 import combatant.client.render.engine.lookup.RendererLookupCache;
 import net.minecraft.client.entity.ClientMannequin;
 import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.player.Player;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -61,5 +64,11 @@ public abstract class EntityRenderDispatcherCacheMixin {
     @Inject(method = "onResourceManagerReload", at = @At("RETURN"))
     private void combatant$clearRendererLookupOnReload(CallbackInfo ci) {
         combatant$rendererLookup.clear();
+    }
+
+    @Inject(method = "shouldRender", at = @At("HEAD"), cancellable = true)
+    private void combatant$hideNearbyPlayers(Entity entity, Frustum frustum, double x, double y, double z,
+                                            float tickDelta, CallbackInfoReturnable<Boolean> cir) {
+        if (entity instanceof Player player && PlayerHider.shouldHide(player)) cir.setReturnValue(false);
     }
 }

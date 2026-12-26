@@ -52,7 +52,9 @@ import combatant.client.util.block.scaffold.ScaffoldFacePositionFactory;
 import combatant.client.util.block.scaffold.ScaffoldPlacementTarget;
 import combatant.client.util.block.scaffold.ScaffoldTargetFinder;
 import combatant.client.util.player.InteractionUtil;
+import combatant.client.util.player.inventory.InventoryActionKind;
 import combatant.client.util.player.inventory.InventorySwap;
+import combatant.client.util.player.inventory.PacketWindow;
 import combatant.client.util.player.simulation.PlayerSimulationCache;
 
 import java.util.ArrayList;
@@ -242,6 +244,7 @@ public class NoFall extends Module {
 
         mlgSneakTicks--;
         event.setSneak(true);
+        event.setSprint(false);
     }
 
     @EventHandler
@@ -882,6 +885,10 @@ public class NoFall extends Module {
         Rotation normalized = rotation.normalize();
         ItemStack stack = player.getItemInHand(hand);
         if (stack.isEmpty() || player.getCooldowns().isOnCooldown(stack)) {
+            return InteractionResult.PASS;
+        }
+        if (PacketWindow.INSTANCE.isPostMovement()
+                || !PacketWindow.INSTANCE.actionAllowed(InventoryActionKind.USE_ITEM)) {
             return InteractionResult.PASS;
         }
 

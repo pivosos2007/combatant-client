@@ -522,7 +522,7 @@ def validateMixinStructure = tasks.register("validateMixinStructure") {
                     if (stringTarget.find()) target = stringTarget.group(1)
                 }
                 if (target == null) failures.add("${source}: cannot resolve @Mixin target")
-                def injectionOwner = (text =~ /@(Inject|Redirect|ModifyVariable|ModifyArg|ModifyArgs|ModifyConstant|WrapOperation|WrapMethod|Overwrite)\b/).find()
+                def injectionOwner = (text =~ /@(Inject|Redirect|ModifyVariable|ModifyArg|ModifyArgs|ModifyConstant|ModifyExpressionValue|ModifyReturnValue|WrapOperation|WrapMethod|Overwrite)\b/).find()
                 allSources[mixinClass] = [file: source, target: target, kind: typeMatch.group(1), text: text,
                                           injectionOwner: injectionOwner, root: root.source.absolutePath]
             }

@@ -128,6 +128,9 @@ public class ClickPearl extends Module {
         }
 
         if (!searchInventory.get()) return true;
+        if (InventorySwap.INSTANCE.hasQueuedInventoryAction(this, InventoryActionKind.INVENTORY_CLICK)) {
+            return false;
+        }
         int invPearl = findPearlInInventory(player);
         if (invPearl == -1) return true;
 
@@ -135,14 +138,19 @@ public class ClickPearl extends Module {
         int emptyHotbar = findFirstEmptyHotbarSlot(player);
         int targetHotbar = emptyHotbar != -1 ? emptyHotbar : originalSlot;
         boolean restoreSwap = emptyHotbar == -1;
-        return InventorySwap.INSTANCE.executeAfterInventorySwap(
+        boolean[] ran = {false};
+        InventorySwap.INSTANCE.executeAfterInventorySwap(
                 this, invPearl, targetHotbar, restoreSwap, true, this::isPearl, () -> {
+                    pendingThrow = false;
+                    pendingThrowUntilTick = -1;
+                    ran[0] = true;
                     InventorySwap.INSTANCE.useItem(InteractionHand.MAIN_HAND);
                     swingIfEnabled(InteractionHand.MAIN_HAND);
                     if (restoreSwap && client.player != null) {
                         ResetAttackCooldown.resetAttackCooldown(client.player);
                     }
                 });
+        return ran[0];
     }
 
     private void swingIfEnabled(InteractionHand hand) {

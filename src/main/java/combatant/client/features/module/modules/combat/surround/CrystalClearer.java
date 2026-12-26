@@ -26,7 +26,10 @@ import combatant.client.util.aiming.features.MovementCorrection;
 import combatant.client.util.aiming.raytrace.RotationRaytrace;
 import combatant.client.util.block.interaction.FaceVisibility;
 import combatant.client.util.combat.AttackUtil;
+import combatant.client.util.combat.CombatBlockUseUtil;
+import combatant.client.util.player.inventory.InventoryActionKind;
 import combatant.client.util.player.inventory.InventorySwap;
+import combatant.client.util.player.inventory.PacketWindow;
 
 /** Breaks end crystals that sit where a wall block has to go. */
 public final class CrystalClearer {
@@ -90,10 +93,13 @@ public final class CrystalClearer {
                         double reach, int delayTicks) {
         if (mc.gameMode == null || mc.player != player || !player.isAlive() || player.isSpectator()
                 || player.isUsingItem() || !crystal.isAlive() || crystal.isRemoved() || crystal.level() != mc.level) return;
+        if (CombatBlockUseUtil.containerBusy(mc)
+                || PacketWindow.INSTANCE.isPostMovement()
+                || !PacketWindow.INSTANCE.actionAllowed(InventoryActionKind.ATTACK_ENTITY)) return;
         if (cells.stream().noneMatch(pos -> crystal.getBoundingBox().intersects(new AABB(pos)))) return;
         if (!InventorySwap.INSTANCE.attackSlotReady()) return;
-        Rotation rotation = RotationManager.INSTANCE.getCurrentRotation();
-        if (rotation == null) return;
+        Rotation rotation = RotationManager.INSTANCE.getServerRotation();
+        if (rotation == null || rotation == Rotation.ZERO) return;
         Vec3 eyes = FaceVisibility.serverEyePosition(player);
         Vec3 direction = rotation.directionVector();
         if (AutoCrystalInteractionUtil.attackHit(player, crystal, eyes, direction, reach) == null

@@ -47,7 +47,8 @@ void main() {
     // and modded lightmap overrides are all evaluated by Minecraft, not guessed here.
     vec3 worldLight = texture(u_Lightmap, clamp(u_LightCoord.xy,
             vec2(0.5 / 16.0), vec2(15.5 / 16.0))).rgb;
-    vec3 normal = normalize(v_Normal);
+    float nLenSq = dot(v_Normal, v_Normal);
+    vec3 normal = nLenSq > 1e-8 ? v_Normal * inversesqrt(nLenSq) : vec3(0.0, 0.0, 1.0);
     // Minecraft entity directional light, not a hardcoded light direction.
     float directional = min(1.0, 0.4 + 0.6 *
             (max(0.0, dot(normal, Light0_Direction)) +

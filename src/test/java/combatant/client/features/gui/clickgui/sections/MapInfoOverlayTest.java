@@ -49,6 +49,8 @@ final class MapInfoOverlayTest {
         assertEquals("hello", MapInfoOverlay.ellipsize("hello", 50.0f, mono));
         assertEquals("abcd…", MapInfoOverlay.ellipsize("abcdefghij", 55.0f, mono));
         assertEquals("", MapInfoOverlay.ellipsize("abcdefghij", 5.0f, mono));
+        assertEquals("a…", MapInfoOverlay.ellipsize("a\uD83D\uDE00b", 35.0f, mono));
+        assertEquals("a\uD83D\uDE00…", MapInfoOverlay.ellipsize("a\uD83D\uDE00bc", 45.0f, mono));
     }
 
     @Test

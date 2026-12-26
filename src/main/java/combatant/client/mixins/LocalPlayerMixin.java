@@ -594,8 +594,9 @@ public abstract class LocalPlayerMixin implements ILocalPlayer, SentPlayerInputA
 
     @Inject(method = "sendPosition", at = @At("HEAD"), cancellable = true)
     private void combatant$eventSync(CallbackInfo ci) {
-        if (!Events.BUS.hasListeners(EventSync.class)) return;
+        combatant$activeSyncEvent = null;
         combatant$eventPostAction = null;
+        if (!Events.BUS.hasListeners(EventSync.class)) return;
         LocalPlayer self = (LocalPlayer) (Object) this;
         EventSync event = new EventSync(self.getYRot(), self.getXRot());
         Events.BUS.post(event);
@@ -719,6 +720,8 @@ public abstract class LocalPlayerMixin implements ILocalPlayer, SentPlayerInputA
     @Inject(method = "sendPosition", at = @At("HEAD"), cancellable = true)
     private void cancelPackets(CallbackInfo ci) {
         if (combatant$moduleFreezeRequested()) {
+            combatant$activeSyncEvent = null;
+            combatant$eventPostAction = null;
             ci.cancel();
         }
     }

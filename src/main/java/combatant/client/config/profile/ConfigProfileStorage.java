@@ -273,21 +273,45 @@ public final class ConfigProfileStorage {
 
     public synchronized ConfigProfileSnapshot rename(ConfigProfileType type, String idOrName, String newName) throws IOException {
         if (newName == null || newName.isBlank()) throw new IllegalArgumentException("profile name is blank");
-        ConfigProfileSnapshot old = read(type, idOrName);
+        String oldId = sanitizeFileName(idOrName);
+        ConfigProfileSnapshot old = read(type, oldId);
         ConfigProfileMeta oldMeta = old.meta();
         ConfigProfileMeta newMeta = oldMeta.withName(newName.trim(), System.currentTimeMillis());
-        Path oldPath = file(type, oldMeta.getId());
+        Path oldPath = file(type, oldId);
         Path newPath = file(type, newMeta.getId());
-        if (!oldMeta.getId().equals(newMeta.getId()) && profileFilesExist(newPath)) {
+        if (!oldPath.equals(newPath) && profileFilesExist(newPath)) {
             throw new IOException("profile already exists: " + newMeta.name());
         }
         ConfigProfileSnapshot renamed = new ConfigProfileSnapshot(newMeta, old.entries());
         save(renamed);
         if (!oldPath.equals(newPath)) {
+            Path oldBackup = AtomicFileStore.backupOf(oldPath);
+            Path stagedOld = null;
+            boolean movedOld = false;
             try {
-                Files.deleteIfExists(AtomicFileStore.backupOf(oldPath));
-                Files.deleteIfExists(oldPath);
+                if (Files.exists(oldPath)) {
+                    stagedOld = Files.createTempFile(oldPath.getParent(), oldPath.getFileName().toString() + ".", ".rename-old.tmp");
+                    Files.move(oldPath, stagedOld, StandardCopyOption.REPLACE_EXISTING);
+                    movedOld = true;
+                }
+                Files.deleteIfExists(oldBackup);
+                if (stagedOld != null) {
+                    Files.deleteIfExists(stagedOld);
+                }
             } catch (IOException cleanupFailure) {
+                if (movedOld) {
+                    try {
+                        Files.move(stagedOld, oldPath, StandardCopyOption.REPLACE_EXISTING);
+                    } catch (IOException restoreFailure) {
+                        cleanupFailure.addSuppressed(restoreFailure);
+                    }
+                } else if (stagedOld != null) {
+                    try {
+                        Files.deleteIfExists(stagedOld);
+                    } catch (IOException tempCleanupFailure) {
+                        cleanupFailure.addSuppressed(tempCleanupFailure);
+                    }
+                }
                 try {
                     Files.deleteIfExists(newPath);
                 } catch (IOException rollbackFailure) {

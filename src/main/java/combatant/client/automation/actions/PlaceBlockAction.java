@@ -262,14 +262,14 @@ public final class PlaceBlockAction extends AbstractAction {
                 // The server already holds the exact aim that was reached through a <=2 degree nudge step, so
                 // the click is legal and its placement packet never reaches Grim DuplicateRotPlace's >2 branch.
                 // Aim the next cell while this click goes out; the next tick turns that aim into a nudge step.
-                Entry next = nextToAim(player, current);
-                if (next != current) {
-                    Rotation nextAim = PlacementExecutor.aimRotation(player, next.target.support(), constraints);
+                NextAim next = nextToAim(player, current);
+                if (next != null) {
+                    Rotation nextAim = PlacementExecutor.aimRotation(player, next.support(), constraints);
                     if (nextAim != null) {
                         BlockInteractionPipeline.INSTANCE.rotateTo(
-                                this, nextAim, next.target.support().getHitVec(), rotationPlan, null);
+                                this, nextAim, next.support().getHitVec(), rotationPlan, null);
                     }
-                    preAimedCell = next.pos;
+                    preAimedCell = next.entry().pos;
                 } else {
                     // No next cell to aim at: keep the current aim fresh with a tiny legal nudge so a
                     // moving player never sends an identical look rotation (AimDuplicateLook).
@@ -363,38 +363,45 @@ public final class PlaceBlockAction extends AbstractAction {
      * Re-solves the support of a cell that still awaits its click. Returns false when the cell was
      * settled instead (occupied) so the caller moves on.
      */
+    private ScaffoldPlacementTarget findValidSupport(LocalPlayer player, Entry entry) {
+        ScaffoldPlacementTarget currentSupport = entry.target.support();
+        if (currentSupport != null) {
+            if (PlacementExecutor.readyToClick(player, currentSupport, constraints)
+                    && !player.level().getBlockState(currentSupport.getInteractedBlockPos()).canBeReplaced()) {
+                return currentSupport;
+            }
+            ScaffoldPlacementTarget reaimed = currentSupport.withRotation(
+                    Rotation.lookingAt(currentSupport.getHitVec(), player.getEyePosition()).normalize());
+            if (PlacementPlanner.isSupportValid(player, entry.pos, reaimed, slot.stack(), slot.hand(), constraints)) {
+                return reaimed;
+            }
+        }
+        return PlacementPlanner.findSupport(player, entry.pos, slot.stack(), constraints);
+    }
+
+    private boolean dependsOnPendingEntry(ScaffoldPlacementTarget support) {
+        for (Entry other : entries) {
+            if (other.sent && other.outcome == Outcome.PENDING && other.pos.equals(support.getInteractedBlockPos())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private boolean refresh(LocalPlayer player, Entry entry) {
         if (PlacementPlanner.isBlocked(player, entry.pos, constraints.ignoreEntityCollision())) {
             entry.outcome = Outcome.SKIPPED;
             return false;
         }
         if (entry.target.pinned()) return true;
-        ScaffoldPlacementTarget currentSupport = entry.target.support();
-        ScaffoldPlacementTarget support = null;
-        if (currentSupport != null) {
-            if (PlacementExecutor.readyToClick(player, currentSupport, constraints)
-                    && !player.level().getBlockState(currentSupport.getInteractedBlockPos()).canBeReplaced()) {
-                support = currentSupport;
-            } else {
-                ScaffoldPlacementTarget reaimed = currentSupport.withRotation(
-                        Rotation.lookingAt(currentSupport.getHitVec(), player.getEyePosition()).normalize());
-                if (PlacementPlanner.isSupportValid(player, entry.pos, reaimed, slot.stack(), constraints)) {
-                    support = reaimed;
-                }
-            }
-        }
-        if (support == null) {
-            support = PlacementPlanner.findSupport(player, entry.pos, slot.stack(), constraints);
-        }
+        ScaffoldPlacementTarget support = findValidSupport(player, entry);
         if (support == null) {
             entry.outcome = Outcome.SKIPPED;
             return false;
         }
         // A predicted block is not yet a support. Independent cells can still be placed in parallel.
-        for (Entry other : entries) {
-            if (other.sent && other.outcome == Outcome.PENDING && other.pos.equals(support.getInteractedBlockPos())) {
-                return false;
-            }
+        if (dependsOnPendingEntry(support)) {
+            return false;
         }
         entry.target = entry.target.withSupport(support);
         return true;
@@ -475,17 +482,26 @@ public final class PlaceBlockAction extends AbstractAction {
         return null;
     }
 
-    /** The next cell after {@code current} that still awaits its click, re-solved; {@code current} when none. */
-    private Entry nextToAim(LocalPlayer player, Entry current) {
+    private record NextAim(Entry entry, ScaffoldPlacementTarget support) {
+    }
+
+    /** The next cell after {@code current} that still awaits its click and has a live support, without mutating entries. */
+    private NextAim nextToAim(LocalPlayer player, Entry current) {
         boolean after = false;
         for (Entry entry : entries) {
             if (entry == current) {
                 after = true;
-            } else if (after && entry.awaitsClick() && refresh(player, entry)) {
-                return entry;
+            } else if (after && entry.awaitsClick()) {
+                if (PlacementPlanner.isBlocked(player, entry.pos, constraints.ignoreEntityCollision())) continue;
+                ScaffoldPlacementTarget support = entry.target.pinned()
+                        ? entry.target.support()
+                        : findValidSupport(player, entry);
+                if (support != null && !dependsOnPendingEntry(support)) {
+                    return new NextAim(entry, support);
+                }
             }
         }
-        return current;
+        return null;
     }
 
     private void syncTickets() {

@@ -329,7 +329,7 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
         crystalTracker.clear();
         lastActionInterval = -1;
         correctionPauseUntilTick = Integer.MIN_VALUE;
-        RotationManager.INSTANCE.clear(this);
+        RotationManager.INSTANCE.release(this, false);
         InventorySwap.INSTANCE.releaseHotbar(this);
         TargetManager.clear(this);
     }
@@ -438,7 +438,7 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
         baseActive = keepBase;
         lastActionInterval = -1;
         correctionPauseUntilTick = Integer.MIN_VALUE;
-        RotationManager.INSTANCE.clear(this);
+        RotationManager.INSTANCE.release(this, false);
         TargetManager.clear(this);
         InventorySwap.INSTANCE.releaseHotbar(this);
         rotationGuardNeedsServerSync = true;
@@ -475,7 +475,7 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
         if (combatLevel != null && combatLevel != mc.level) return;
         correctionPauseUntilTick = correctionPauseUntil(player.tickCount, CORRECTION_PAUSE_TICKS);
         ++actionRevision;
-        RotationManager.INSTANCE.clear(this);
+        RotationManager.INSTANCE.release(this, false);
         InventorySwap.INSTANCE.releaseHotbar(this);
         spawnedCrystals.clear();
         crystalsRemoved = false;

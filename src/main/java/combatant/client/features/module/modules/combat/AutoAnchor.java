@@ -170,7 +170,7 @@ public class AutoAnchor extends Module implements WorldRenderContributions.PostE
     @Override
     public void onDisable() {
         resetState();
-        RotationManager.INSTANCE.clear(this);
+        RotationManager.INSTANCE.release(this, false);
         InventorySwap.INSTANCE.releaseHotbar(this);
         TargetManager.clear(this);
     }
@@ -217,7 +217,7 @@ public class AutoAnchor extends Module implements WorldRenderContributions.PostE
     @EventHandler
     private void onWorldChange(WorldChangeEvent event) {
         resetState();
-        RotationManager.INSTANCE.clear(this);
+        RotationManager.INSTANCE.release(this, false);
         InventorySwap.INSTANCE.releaseHotbar(this);
         TargetManager.clear(this);
     }
@@ -236,7 +236,7 @@ public class AutoAnchor extends Module implements WorldRenderContributions.PostE
         if (valid && cyclePlayer == player && cycleLevel == level) return true;
         if (cyclePlayer != null || cycleLevel != null || valid) {
             resetState();
-            RotationManager.INSTANCE.clear(this);
+            RotationManager.INSTANCE.release(this, false);
             InventorySwap.INSTANCE.releaseHotbar(this);
             TargetManager.clear(this);
         }

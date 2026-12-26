@@ -243,13 +243,19 @@ public final class TemporalMotionBlurBackend implements AutoCloseable {
     private void ensureImages(int width, int height) {
         int tilesX = Math.max(1, (width + TILE_SIZE - 1) / TILE_SIZE);
         int tilesY = Math.max(1, (height + TILE_SIZE - 1) / TILE_SIZE);
-        if (velocity != null && velocity.descriptor().width() == width && velocity.descriptor().height() == height
-                && tileMax != null && tileMax.descriptor().width() == tilesX && tileMax.descriptor().height() == tilesY) return;
+        if (velocity != null && validity != null && tileMax != null && neighborMax != null
+                && velocity.descriptor().width() == width && velocity.descriptor().height() == height
+                && tileMax.descriptor().width() == tilesX && tileMax.descriptor().height() == tilesY) return;
         closeImages();
-        velocity = image("combatant-temporal-velocity", width, height, GpuFormat.RG16_FLOAT);
-        validity = image("combatant-temporal-validity", width, height, GpuFormat.R8_UNORM);
-        tileMax = image("combatant-motion-tile-max", tilesX, tilesY, GpuFormat.RG16_FLOAT);
-        neighborMax = image("combatant-motion-neighbor-max", tilesX, tilesY, GpuFormat.RG16_FLOAT);
+        try {
+            velocity = image("combatant-temporal-velocity", width, height, GpuFormat.RG16_FLOAT);
+            validity = image("combatant-temporal-validity", width, height, GpuFormat.R8_UNORM);
+            tileMax = image("combatant-motion-tile-max", tilesX, tilesY, GpuFormat.RG16_FLOAT);
+            neighborMax = image("combatant-motion-neighbor-max", tilesX, tilesY, GpuFormat.RG16_FLOAT);
+        } catch (Throwable t) {
+            closeImages();
+            throw t;
+        }
     }
 
     private RhiStorageImage image(String label, int width, int height, GpuFormat format) {

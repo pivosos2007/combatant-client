@@ -92,6 +92,10 @@ public final class RightClickShield extends Module {
         }
 
         if (player.isUsingItem() || !matchesWeapon(player.getMainHandItem())) {
+            if (owner == null && (shieldSlot >= 0 || previousSlot >= 0)) {
+                InventorySwap.INSTANCE.cancelPendingSelectSlot(shieldSlot);
+                resetState();
+            }
             pressedSince = 0L;
             return;
         }

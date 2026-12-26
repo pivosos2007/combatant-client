@@ -254,4 +254,23 @@ class FakeLagControllerTest {
         assertTrue(FakeLagController.isOrderingSensitiveOutgoingPacket(new ServerboundSetCarriedItemPacket(1)));
         assertFalse(FakeLagController.isOrderingSensitiveOutgoingPacket(new ServerboundKeepAlivePacket(1L)));
     }
+
+    @Test
+    void respawnAndLoginResetCorrectionStateAndDiscardOutgoing() {
+        var controller = new FakeLagController();
+        var replayed = new ArrayList<PacketSnapshot>();
+        var blink = new BlinkManager(replayed::add);
+        controller.setEnabled(true);
+        controller.handleIncomingSafetyPacket(
+                new ClientboundPlayerPositionPacket(7, new PositionMoveRotation(Vec3.ZERO, Vec3.ZERO, 0, 0), Set.of()),
+                1, blink, 1000L);
+        blink.enqueueForTest(new PacketSnapshot(
+                new ServerboundMovePlayerPacket.Pos(10, 64, 10, true, false), TransferOrigin.OUTGOING, 0L));
+
+        assertTrue(controller.handleIncomingSafetyPacket(
+                new net.minecraft.network.protocol.game.ClientboundRespawnPacket(null, (byte) 0), 1, blink, 1100L));
+        assertEquals(0L, controller.recoilUntilMsForTest());
+        assertFalse(blink.hasQueuedOutgoingMovement());
+        assertTrue(replayed.isEmpty());
+    }
 }
