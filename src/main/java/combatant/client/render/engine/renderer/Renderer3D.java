@@ -16,34 +16,38 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.TextureHandle;
 import net.minecraft.resources.Identifier;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import combatant.client.render.engine.RenderState;
+import org.jetbrains.annotations.Nullable;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.RenderFrameContext;
 import combatant.client.render.engine.core.policy.VisibilityProvider;
-import combatant.client.render.engine.core.policy.VisibilityQuery;
-import combatant.client.render.engine.math.RenderMath;
+import combatant.client.render.engine.math.FrustumCulling;
 import combatant.client.render.engine.rhi.RhiDrawCommand;
 import combatant.client.render.engine.uniform.MeshBuilder;
 import combatant.client.render.engine.world.WorldCommandBuffer;
 import combatant.client.render.engine.world.WorldPassCompiler;
 import combatant.client.render.engine.world.WorldRenderStatsSnapshot;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.function.Predicate;
 import combatant.client.render.engine.world.WorldDrawCommand;
 
 /** Records world primitives for compilation and submission by the active RHI. */
 public final class Renderer3D {
     private static final String DEFAULT_SAMPLER = "u_Texture";
+    private static final int MAX_CACHED_TEXTURE_BINDINGS = 128;
     private static final WorldPassCompiler WORLD_COMPILER = new WorldPassCompiler();
 
     private final RenderPipeline linesPipeline;
     private final RenderPipeline trisPipeline;
     private final WorldCommandBuffer commands = new WorldCommandBuffer();
+    private final Map<Identifier, BatchBindings> textureBindings = new HashMap<>();
 
     public Renderer3D(RenderPipeline linesPipeline, RenderPipeline trisPipeline) {
         this.linesPipeline = linesPipeline;
@@ -94,8 +98,17 @@ public final class Renderer3D {
     }
 
     public MeshBuilder batchTextured(RenderPipeline pipeline, Identifier textureId, DepthMode depthMode) {
-        return batch(pipeline, depthMode,
-                BatchBindings.none().withSampler(DEFAULT_SAMPLER, textureId));
+        return batch(pipeline, depthMode, defaultTextureBindings(textureId));
+    }
+
+    BatchBindings defaultTextureBindings(Identifier textureId) {
+        if (textureId == null) return BatchBindings.none();
+        BatchBindings cached = textureBindings.get(textureId);
+        if (cached != null) return cached;
+        if (textureBindings.size() >= MAX_CACHED_TEXTURE_BINDINGS) textureBindings.clear();
+        BatchBindings bindings = BatchBindings.none().withSampler(DEFAULT_SAMPLER, textureId);
+        textureBindings.put(textureId, bindings);
+        return bindings;
     }
 
     public MeshBuilder batchTextured(RenderPipeline pipeline,
@@ -343,15 +356,28 @@ public final class Renderer3D {
             if (target == null) return false;
             if (options == null || options == CullOptions.NONE) return true;
 
-            AABB visibilityBox = interpolatedBox(target, tickDelta);
-            if (options.frustum() && !isInFrustum(visibilityBox)) return false;
-            if (options.sectionVisibility() && !isSectionVisible(visibilityBox)) return false;
+            AABB bounds = target.getBoundingBox();
+            Vec3 position = target.position();
+            double offsetX = Mth.lerp(tickDelta, target.xo, target.getX()) - position.x;
+            double offsetY = Mth.lerp(tickDelta, target.yo, target.getY()) - position.y;
+            double offsetZ = Mth.lerp(tickDelta, target.zo, target.getZ()) - position.z;
+            double minX = bounds.minX + offsetX;
+            double minY = bounds.minY + offsetY;
+            double minZ = bounds.minZ + offsetZ;
+            double maxX = bounds.maxX + offsetX;
+            double maxY = bounds.maxY + offsetY;
+            double maxZ = bounds.maxZ + offsetZ;
+            if (options.frustum() && !isInFrustum(minX, minY, minZ, maxX, maxY, maxZ)) return false;
+            if (options.sectionVisibility() && !isSectionVisible(minX, minY, minZ, maxX, maxY, maxZ)) return false;
             if (options.lookAtTarget() && !isInFront(target, tickDelta, options.minLookDot())) return false;
 
             if (options.visibleOnly()) {
                 if (!(options.skipVisibilityWhenTranslucent() && RenderState.worldTranslucent)) {
                     Minecraft mc = Minecraft.getInstance();
-                    return mc == null || mc.player == null || mc.player.hasLineOfSight(target);
+                    if (mc == null || mc.player == null) return true;
+                    return combatant.client.render.visibility.WorldVisibilityService.get()
+                            .isBoxVisibleFrom(mc.player.getEyePosition(),
+                                    new AABB(minX, minY, minZ, maxX, maxY, maxZ));
                 }
             }
 
@@ -359,44 +385,57 @@ public final class Renderer3D {
         }
 
         public static boolean isInFrustum(Entity target, float tickDelta) {
-            return isInFrustum(interpolatedBox(target, tickDelta));
+            if (target == null) return true;
+            AABB bounds = target.getBoundingBox();
+            Vec3 position = target.position();
+            double offsetX = Mth.lerp(tickDelta, target.xo, target.getX()) - position.x;
+            double offsetY = Mth.lerp(tickDelta, target.yo, target.getY()) - position.y;
+            double offsetZ = Mth.lerp(tickDelta, target.zo, target.getZ()) - position.z;
+            return isInFrustum(bounds.minX + offsetX, bounds.minY + offsetY, bounds.minZ + offsetZ,
+                    bounds.maxX + offsetX, bounds.maxY + offsetY, bounds.maxZ + offsetZ);
         }
 
         public static boolean isInFrustum(AABB box) {
             if (RenderState.frustum == null || box == null) return true;
-            return RenderState.frustum.isVisible(box);
+            return isInFrustum(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ);
+        }
+
+        public static boolean isInFrustum(double minX, double minY, double minZ,
+                                          double maxX, double maxY, double maxZ) {
+            if (RenderState.frustum == null) return true;
+            return FrustumCulling.isVisible(RenderState.frustum, minX, minY, minZ, maxX, maxY, maxZ);
         }
 
         public static boolean isSectionVisible(AABB box) {
             if (box == null) return true;
+            return isSectionVisible(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ);
+        }
+
+        public static boolean isSectionVisible(double minX, double minY, double minZ,
+                                               double maxX, double maxY, double maxZ) {
             RenderFrameContext ctx = CombatantRenderSystem.currentContext();
             VisibilityProvider provider = ctx != null ? ctx.visibilityProvider() : CombatantRenderSystem.sodium().visibilityProvider();
             if (provider == null) return true;
-            return provider.isBoxVisible(box, VisibilityQuery.worldOverlay(box));
-        }
-
-        private static AABB interpolatedBox(Entity target, float tickDelta) {
-            AABB box = target.getBoundingBox();
-            Vec3 pos = RenderMath.getLerpedPos(target, tickDelta);
-            Vec3 offset = pos.subtract(target.position());
-            return box.move(offset);
+            return provider.isBoxVisible(minX, minY, minZ, maxX, maxY, maxZ, null);
         }
 
         private static boolean isInFront(Entity target, float tickDelta, double minDot) {
-            Vec3 center = getTargetCenter(target, tickDelta);
             Vec3 camPos = RenderState.cameraPos;
-            Vec3 to = center.subtract(camPos);
-            if (to.lengthSqr() <= 1.0e-6) return true;
+            double toX = Mth.lerp(tickDelta, target.xo, target.getX()) - camPos.x;
+            double toY = Mth.lerp(tickDelta, target.yo, target.getY()) + target.getBbHeight() * 0.5 - camPos.y;
+            double toZ = Mth.lerp(tickDelta, target.zo, target.getZ()) - camPos.z;
             Vec3 look = RenderState.cameraLook;
-            if (look.lengthSqr() <= 1.0e-6) {
+            if (look == null || look.lengthSqr() <= 1.0e-6) {
                 look = Vec3.directionFromRotation(RenderState.cameraPitch, RenderState.cameraYaw).normalize();
             }
-            return look.dot(to.normalize()) > minDot;
+            return inFrontOfLook(toX, toY, toZ, look, minDot);
         }
 
-        private static Vec3 getTargetCenter(Entity target, float tickDelta) {
-            Vec3 pos = RenderMath.getLerpedPos(target, tickDelta);
-            return pos.add(0.0, target.getBbHeight() * 0.5, 0.0);
+        static boolean inFrontOfLook(double toX, double toY, double toZ, Vec3 look, double minDot) {
+            double lengthSq = toX * toX + toY * toY + toZ * toZ;
+            if (lengthSq <= 1.0e-6) return true;
+            double dot = (look.x * toX + look.y * toY + look.z * toZ) / Math.sqrt(lengthSq);
+            return dot > minDot;
         }
     }
 
@@ -408,12 +447,14 @@ public final class Renderer3D {
     // Culling helpers
 
     public static final class BatchBindings {
-        private static final BatchBindings EMPTY = new BatchBindings(List.of(), List.of());
+        private static final SamplerBinding[] NO_SAMPLERS = new SamplerBinding[0];
+        private static final UniformBinding[] NO_UNIFORMS = new UniformBinding[0];
+        private static final BatchBindings EMPTY = new BatchBindings(NO_SAMPLERS, NO_UNIFORMS);
 
-        private final List<SamplerBinding> samplers;
-        private final List<UniformBinding> uniforms;
+        private final SamplerBinding[] samplers;
+        private final UniformBinding[] uniforms;
 
-        private BatchBindings(List<SamplerBinding> samplers, List<UniformBinding> uniforms) {
+        private BatchBindings(SamplerBinding[] samplers, UniformBinding[] uniforms) {
             this.samplers = samplers;
             this.uniforms = uniforms;
         }
@@ -447,40 +488,32 @@ public final class Renderer3D {
         }
 
         private BatchBindings appendSampler(SamplerBinding binding) {
-            if (samplers.isEmpty()) {
-                return new BatchBindings(List.of(binding), uniforms);
-            }
-            ArrayList<SamplerBinding> next = new ArrayList<>(samplers.size() + 1);
-            next.addAll(samplers);
-            next.add(binding);
-            return new BatchBindings(List.copyOf(next), uniforms);
+            SamplerBinding[] next = Arrays.copyOf(samplers, samplers.length + 1);
+            next[samplers.length] = binding;
+            return new BatchBindings(next, uniforms);
         }
 
         private BatchBindings appendUniform(UniformBinding binding) {
-            if (uniforms.isEmpty()) {
-                return new BatchBindings(samplers, List.of(binding));
-            }
-            ArrayList<UniformBinding> next = new ArrayList<>(uniforms.size() + 1);
-            next.addAll(uniforms);
-            next.add(binding);
-            return new BatchBindings(samplers, List.copyOf(next));
+            UniformBinding[] next = Arrays.copyOf(uniforms, uniforms.length + 1);
+            next[uniforms.length] = binding;
+            return new BatchBindings(samplers, next);
         }
 
         public boolean compatibleWith(BatchBindings other) {
             if (other == this) return true;
             if (other == null) return false;
-            if (samplers.size() != other.samplers.size() || uniforms.size() != other.uniforms.size()) {
+            if (samplers.length != other.samplers.length || uniforms.length != other.uniforms.length) {
                 return false;
             }
 
-            for (int i = 0; i < samplers.size(); i++) {
-                if (!samplers.get(i).sameBinding(other.samplers.get(i))) {
+            for (int i = 0; i < samplers.length; i++) {
+                if (!samplers[i].sameBinding(other.samplers[i])) {
                     return false;
                 }
             }
 
-            for (int i = 0; i < uniforms.size(); i++) {
-                if (!uniforms.get(i).sameBinding(other.uniforms.get(i))) {
+            for (int i = 0; i < uniforms.length; i++) {
+                if (!uniforms[i].sameBinding(other.uniforms[i])) {
                     return false;
                 }
             }
@@ -545,13 +578,14 @@ public final class Renderer3D {
 
     private record UniformBinding(String name,
                                   Object mergeKey,
-                                  UniformResolver resolver) {
+                                  @Nullable GpuBufferSlice directSlice,
+                                  @Nullable UniformResolver resolver) {
         private static UniformBinding direct(String name, GpuBufferSlice slice) {
-            return new UniformBinding(name, slice, () -> slice);
+            return new UniformBinding(name, slice, slice, null);
         }
 
         private static UniformBinding deferred(String name, Object mergeKey, UniformResolver resolver) {
-            return new UniformBinding(name, mergeKey, resolver);
+            return new UniformBinding(name, mergeKey, null, resolver);
         }
 
         private boolean sameBinding(UniformBinding other) {
@@ -560,7 +594,7 @@ public final class Renderer3D {
         }
 
         private void apply(RhiDrawCommand.Builder builder) {
-            GpuBufferSlice slice = resolver.resolve();
+            GpuBufferSlice slice = directSlice != null ? directSlice : resolver.resolve();
             if (slice != null) {
                 builder.uniform(name, slice);
             }

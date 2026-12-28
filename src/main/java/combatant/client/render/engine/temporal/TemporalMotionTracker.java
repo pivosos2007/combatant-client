@@ -51,6 +51,10 @@ final class TemporalMotionTracker {
     }
 
     /** Package-visible for tests; translation coordinates are written into the entry's reusable scratch matrix. */
+    private static boolean matchesTranslation(Matrix4f matrix, float x, float y, float z) {
+        return matrix != null && matrix.m30() == x && matrix.m31() == y && matrix.m32() == z;
+    }
+
     <T> TemporalMotionState capture(WeakHashMap<T, Entry> map,
                                     T key,
                                     double x,
@@ -66,9 +70,20 @@ final class TemporalMotionTracker {
                 && entry.frameId != Long.MIN_VALUE
                 && entry.frameId == frameId - 1
                 && entry.current != null;
+        float fx = (float) x;
+        float fy = (float) y;
+        float fz = (float) z;
+        if (previousAvailable && entry.frameState != null
+                && entry.frameState.previousTransformAvailable()
+                && matchesTranslation(entry.frameState.previousTransform(), fx, fy, fz)
+                && matchesTranslation(entry.current, fx, fy, fz)) {
+            entry.frameId = frameId;
+            entry.epoch = epoch;
+            return entry.frameState;
+        }
         Matrix4f current = entry.scratch;
         if (current == null) current = new Matrix4f();
-        current.identity().translation((float) x, (float) y, (float) z);
+        current.translation(fx, fy, fz);
         // of() copies both matrices defensively, so the older matrix can be recycled as next frame's scratch.
         TemporalMotionState result = TemporalMotionState.of(
                 current, previousAvailable ? entry.current : null,

@@ -485,7 +485,7 @@ public final class UiShapeRenderer {
             return;
         }
 
-        if (renderNamedShape(renderer, props, style, context, shape, vector, logicalBounds, x, y, w, h,
+        if (renderNamedShape(node, renderer, props, style, context, shape, vector, logicalBounds, x, y, w, h,
                 fill, stroke, strokeWidth, alpha, linearGradient, gradientStart, gradientEnd, gradientAngle, gradientOffset)) {
             return;
         }
@@ -498,7 +498,8 @@ public final class UiShapeRenderer {
     // 8068, so every scripted HUD shape was drawn by the interpreter on every frame.
 
     /** @return {@code false} for cut/chamfer shapes handled by {@link #renderCutShape} */
-    private boolean renderNamedShape(UiDrawContext renderer,
+    private boolean renderNamedShape(UiNode node,
+                                     UiDrawContext renderer,
                                      UiProps props,
                                      UiStyle style,
                                      UiRenderContext context,
@@ -597,6 +598,47 @@ public final class UiShapeRenderer {
                 }
                 return true;
             }
+            case "grid-beam", "grid_beam" -> {
+                float beamRadius = context.renderLength(props.number("radius", style.radius()));
+                int rows = Math.max(2, Math.min(16, Math.round(props.number("rows", 3.0f))));
+                int cols = Math.max(2, Math.min(16, Math.round(props.number("cols", 4.0f))));
+                int variant = UiGridBeamPalette.variant(props.string("colorVariant", "colorful"));
+                boolean light = UiGridBeamPalette.light(props.string("theme", "dark"));
+                float phase = props.number("phase", 0.0f);
+                float duration = Math.max(0.05f, props.number("duration", 3.0f));
+                float strength = Math.max(0.0f, Math.min(1.0f, props.number("strength", 1.0f)));
+                boolean breathe = props.bool("breathe", true);
+                boolean active = props.bool("active", true);
+                boolean reducedMotion = props.bool("reducedMotion", false);
+                int color = resolveColor(props.get("fill"), 0xFFFFFFFF, alpha);
+                renderer.submit(UiSurfaceEffectComponent.gridBeam(x, y, w, h, beamRadius,
+                        rows, cols, variant, light, phase, duration, strength, breathe,
+                        active, reducedMotion, UiGridBeamPalette.colors(variant, light), color));
+                return true;
+            }
+            case "metal-fx", "metal_fx" -> {
+                float metalRadius = context.renderLength(props.number("radius", style.radius()));
+                int preset = switch (props.string("preset", "chromatic").trim().toLowerCase(Locale.ROOT)) {
+                    case "silver" -> 1;
+                    case "gold" -> 2;
+                    default -> 0;
+                };
+                boolean light = "light".equalsIgnoreCase(props.string("theme", "dark").trim());
+                int variant = "circle".equalsIgnoreCase(props.string("metalVariant", "button").trim()) ? 1 : 0;
+                float phase = props.number("phase", 0.0f);
+                float strength = props.number("strength", 0.9f);
+                float ring = props.number("ringCssPx", variant == 1 ? 2.0f : 1.0f);
+                float shaderScale = props.number("shaderScale", variant == 1 ? 1.3f : 1.6f);
+                float metalScale = props.number("metalScale", props.number("scale", 1.0f));
+                boolean paused = props.bool("paused", false);
+                boolean disableGlow = props.bool("disableGlow", false);
+                boolean reducedMotion = props.bool("reducedMotion", false);
+                int color = resolveColor(props.get("fill"), 0xFFFFFFFF, alpha);
+                renderer.submit(UiSurfaceEffectComponent.metalFx(x, y, w, h, metalRadius,
+                        preset, light, variant, phase, strength, ring, shaderScale, metalScale,
+                        paused, disableGlow, reducedMotion, color));
+                return true;
+            }
             case "halo-glow", "halo_glow" -> {
                 float radius = context.renderLength(props.number("radius", style.radius()));
                 String variantName = props.string("variant", "button").trim().toLowerCase(Locale.ROOT);
@@ -624,10 +666,11 @@ public final class UiShapeRenderer {
                 float phase = props.number("phase", 0.32f);
                 boolean translucent = props.bool("translucent", true);
                 boolean emphasized = props.bool("emphasized", false);
-                float progress = props.number("progress", emphasized ? 1.0f : 0.0f);
+                float emphasis = UiReactiveVisual.number(node, "emphasized", emphasized ? 1.0f : 0.0f);
+                float progress = props.number("progress", emphasis > 0.5f ? 1.0f : 0.0f);
                 boolean reducedMotion = props.bool("reducedMotion", false);
                 renderer.submit(UiSurfaceEffectComponent.haloGlow(x, y, w, h, radius,
-                        variant, phase, progress, translucent, emphasized, rim, reducedMotion, color));
+                        variant, phase, progress, translucent, emphasis, rim, reducedMotion, color));
                 return true;
             }
             case "rounded-gradient-quad", "rounded_gradient_quad", "rounded-quad-gradient", "rounded_quad_gradient" -> {

@@ -55,6 +55,16 @@ public abstract class ClientLevelMixin implements WorldViewOwner {
         return combatant$worldView;
     }
 
+    @Inject(method = "tickNonPassenger", at = @At("HEAD"), cancellable = true)
+    private void combatant$skipCulledEntityTick(Entity entity, CallbackInfo ci) {
+        combatant.client.render.visibility.WorldVisibilityService visibility =
+                combatant.client.render.visibility.WorldVisibilityService.get();
+        if (visibility.shouldSkipEntityTick(entity)) {
+            visibility.minimalEntityTick(entity);
+            ci.cancel();
+        }
+    }
+
     @Inject(method = "<init>", at = @At("RETURN"))
     private void combatant$initializeWorldView(ClientPacketListener connection,
                                                ClientLevel.ClientLevelData levelData,
@@ -77,12 +87,14 @@ public abstract class ClientLevelMixin implements WorldViewOwner {
     @Inject(method = "onChunkLoaded", at = @At("TAIL"))
     private void combatant$invalidateBlockLightOnChunkLoad(ChunkPos pos, CallbackInfo ci) {
         BlockLightChangeTracker.markChanged();
+        combatant.client.render.visibility.WorldVisibilityService.invalidateWorldContent();
         if (combatant$worldView != null) combatant$worldView.observeChunkChange(pos.x(), pos.z());
     }
 
     @Inject(method = "unload", at = @At("TAIL"))
     private void combatant$invalidateBlockLightOnChunkUnload(LevelChunk chunk, CallbackInfo ci) {
         BlockLightChangeTracker.markChanged();
+        combatant.client.render.visibility.WorldVisibilityService.invalidateWorldContent();
         if (combatant$worldView != null) combatant$worldView.observeChunkChange(chunk.getPos().x(), chunk.getPos().z());
     }
 
@@ -90,6 +102,11 @@ public abstract class ClientLevelMixin implements WorldViewOwner {
     private void combatant$observeLocalBlockChange(BlockPos pos, BlockState state, int flags,
                                                    int recursionLeft, CallbackInfoReturnable<Boolean> cir) {
         if (combatant$worldView != null && Boolean.TRUE.equals(cir.getReturnValue())) combatant$worldView.observeWorldChange();
+    }
+
+    @Inject(method = "tickEntities", at = @At("HEAD"))
+    private void combatant$beginVisibilityTick(CallbackInfo ci) {
+        combatant.client.render.visibility.WorldVisibilityService.get().beginEntityTick();
     }
 
     @Inject(method = "tickEntities", at = @At("RETURN"))

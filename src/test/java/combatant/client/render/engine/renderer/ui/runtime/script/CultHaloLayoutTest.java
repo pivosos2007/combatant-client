@@ -93,6 +93,7 @@ final class CultHaloLayoutTest {
             assertTrue(result.success(), () -> String.valueOf(result.error()));
             var runtime = new UiRuntime();
             runtime.setTree(result.root());
+            assertNotNull(runtime.root(), () -> "runtime rejected tree: " + runtime.diagnostics().counters().lastError());
             try {
                 runtime.layout(font, 0, 0, width, height);
                 return runtime.root();
@@ -143,10 +144,12 @@ final class CultHaloLayoutTest {
         assertBounds(find(root, "btn:content"), 24, 24, btnWidth, 46);
         UiNode label = find(root, "btn:label");
         assertBounds(label, 24 + 26, 24 + 13, textWidth("Continue", 14), 20);
-        assertEquals(14f, label.style().fontSize(), 0.001f);
-        assertEquals(20f, label.style().lineHeight(), 0.001f);
-        assertTrue(label.style().font().toString().contains("family=Inter"));
-        assertTrue(label.style().font().toString().contains("weight=500"));
+        UiNode glyph = find(root, "btn:label:glyph:0");
+        assertNotNull(glyph);
+        assertEquals(14f, glyph.style().fontSize(), 0.001f);
+        assertEquals(20f, glyph.style().lineHeight(), 0.001f);
+        assertTrue(glyph.style().font().toString().contains("family=Inter"));
+        assertTrue(glyph.style().font().toString().contains("weight=500"));
 
         // Second button stacks below with the 24px column gap.
         UiNode solid = find(root, "btn-solid");
@@ -841,6 +844,12 @@ final class CultHaloLayoutTest {
                         "cultg:texture:primary", "cultg:copy:inline",
                         "cultg:heading:default", "cultg:minimal-card",
                         "cultg:texture-card"},
+                {"effects", "cultg:metal:default", "cultg:metal:icon-sparkles",
+                        "cultg:cutout:card", "cultg:cutout:hovered",
+                        "cultg:compact:ridge", "cultg:compact:coast",
+                        "cultg:grid:colorful", "cultg:grid:ocean",
+                        "cultg:text-animate:replay",
+                        "cultg:text:fadeIn", "cultg:text:rollIn"},
                 {"forms", "cultg:input:value", "cultg:input:empty", "cultg:input:invalid",
                         "cultg:input:disabled", "cultg:textarea:value", "cultg:textarea:disabled",
                         "cultg:field:email"},
@@ -922,7 +931,7 @@ final class CultHaloLayoutTest {
 
     @Test
     void haloGalleryStaysInsideExplicitExtentAcrossNarrowWidths() throws Exception {
-        String[] pages = {"actions", "controls", "forms", "search", "dropzone", "selection", "display", "overlays", "navigation"};
+        String[] pages = {"actions", "controls", "effects", "forms", "search", "dropzone", "selection", "display", "overlays", "navigation"};
         StringBuilder mismatches = new StringBuilder();
         for (String pageName : pages) {
             for (float pageWidth : new float[]{300f, 360f, 520f, 600f, 900f}) {

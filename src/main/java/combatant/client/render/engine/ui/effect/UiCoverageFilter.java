@@ -32,6 +32,18 @@ public record UiCoverageFilter(float radius, float spread) {
 
     /** Converts logical support using the actual target and viewport, never a caller-selected resolution. */
     public PixelSupport resolve(int width, int height, float logicalWidth, float logicalHeight) {
+        return resolveSupport(radius, spread, width, height, logicalWidth, logicalHeight);
+    }
+
+    /**
+     * Allocation-free support resolver shared with callers that already hold a validated radius
+     * and spread but would otherwise construct a temporary filter record.
+     */
+    public static PixelSupport resolveSupport(float radius, float spread,
+                                             int width, int height,
+                                             float logicalWidth, float logicalHeight) {
+        if (!Float.isFinite(radius) || radius < 0f || !Float.isFinite(spread))
+            throw new IllegalArgumentException("Invalid coverage filter radius or spread");
         if (width <= 0 || height <= 0 || !Float.isFinite(logicalWidth) || !Float.isFinite(logicalHeight)
                 || logicalWidth <= 0f || logicalHeight <= 0f)
             throw new IllegalArgumentException("Invalid coverage filter extent");

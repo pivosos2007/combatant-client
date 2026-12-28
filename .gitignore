@@ -32,11 +32,6 @@ export_cache/
 /local-maven/
 /to-do-list
 /.tmp/
-/.tmp_mc/
-/.tmp_sodium/
-/.tmp_iris/
-/.tmp_photon/
-/.tmp_complementary/
 /src/main/resources/javet/natives/**/*.so
 /src/main/resources/javet/natives/**/*.dylib
 /src/main/resources/javet/natives/**/*.dll
@@ -50,16 +45,6 @@ export_cache/
 /.codex/
 /task-ext.md
 /.cppls/
-/.codebase-memory/
-/.lwjgl/
-/.omp/
-/.omp-agents/
-/.omg/
-/docs/swarm/
-/AG_RESUME.md
-/Combatant-Core-Architecture.md
-/PR-32-Requested-Changes.md
-/lungfish/
 /.omx/
 /server/
 

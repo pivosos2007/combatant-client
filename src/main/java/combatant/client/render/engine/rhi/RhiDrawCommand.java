@@ -215,8 +215,10 @@ public final class RhiDrawCommand implements RhiGraphicsCommand {
         private List<ReadOnlyTableArena.Slice> tableLeases;
         private RenderPipeline pipeline;
         private RenderPipelineSpec pipelineSpec;
-        private final List<@Nullable GpuTextureView> colorViews = new ArrayList<>(1);
-        private final List<OptionalInt> colorClears = new ArrayList<>(1);
+        private @Nullable GpuTextureView primaryColorView;
+        private OptionalInt primaryColorClear = OptionalInt.empty();
+        private @Nullable List<@Nullable GpuTextureView> extraColorViews;
+        private @Nullable List<OptionalInt> extraColorClears;
         private @Nullable GpuTextureView depthAttachment;
         private OptionalDouble clearDepth = OptionalDouble.empty();
         private GpuMeshHandle mesh;
@@ -247,16 +249,25 @@ public final class RhiDrawCommand implements RhiGraphicsCommand {
         public Builder colorAttachment(int index, GpuTextureView colorAttachment) {
             validateColorAttachmentIndex(index);
             if (colorAttachment == null) throw new IllegalArgumentException("colorAttachment");
-            ensureColorSlot(index);
-            colorViews.set(index, colorAttachment);
+            if (index == 0) {
+                primaryColorView = colorAttachment;
+            } else {
+                ensureExtraColorSlot(index);
+                extraColorViews.set(index - 1, colorAttachment);
+            }
             return this;
         }
 
         public Builder unusedColorAttachment(int index) {
             validateColorAttachmentIndex(index);
-            ensureColorSlot(index);
-            colorViews.set(index, null);
-            colorClears.set(index, OptionalInt.empty());
+            if (index == 0) {
+                primaryColorView = null;
+                primaryColorClear = OptionalInt.empty();
+            } else {
+                ensureExtraColorSlot(index);
+                extraColorViews.set(index - 1, null);
+                extraColorClears.set(index - 1, OptionalInt.empty());
+            }
             return this;
         }
 
@@ -271,8 +282,13 @@ public final class RhiDrawCommand implements RhiGraphicsCommand {
 
         public Builder clearColor(int index, @Nullable Integer argb) {
             validateColorAttachmentIndex(index);
-            ensureColorSlot(index);
-            colorClears.set(index, argb != null ? OptionalInt.of(argb) : OptionalInt.empty());
+            OptionalInt clear = argb != null ? OptionalInt.of(argb) : OptionalInt.empty();
+            if (index == 0) {
+                primaryColorClear = clear;
+            } else {
+                ensureExtraColorSlot(index);
+                extraColorClears.set(index - 1, clear);
+            }
             return this;
         }
 
@@ -429,22 +445,28 @@ public final class RhiDrawCommand implements RhiGraphicsCommand {
         }
 
         private List<RhiColorAttachment> buildColorAttachments() {
-            if (colorViews.isEmpty() || colorViews.getFirst() == null) {
+            if (primaryColorView == null) {
                 throw new IllegalStateException("RHI draw command requires color attachment zero");
             }
-            ArrayList<RhiColorAttachment> colors = new ArrayList<>(colorViews.size());
-            int width = colorViews.getFirst().getWidth(0);
-            int height = colorViews.getFirst().getHeight(0);
-            for (int i = 0; i < colorViews.size(); i++) {
-                GpuTextureView view = colorViews.get(i);
-                OptionalInt clear = colorClears.get(i);
+            int width = primaryColorView.getWidth(0);
+            int height = primaryColorView.getHeight(0);
+            if (extraColorViews == null || extraColorViews.isEmpty()) {
+                return List.of(new RhiColorAttachment(primaryColorView, primaryColorClear));
+            }
+            int count = extraColorViews.size() + 1;
+            ArrayList<RhiColorAttachment> colors = new ArrayList<>(count);
+            colors.add(new RhiColorAttachment(primaryColorView, primaryColorClear));
+            for (int i = 0; i < extraColorViews.size(); i++) {
+                int slot = i + 1;
+                GpuTextureView view = extraColorViews.get(i);
+                OptionalInt clear = extraColorClears.get(i);
                 if (view == null) {
-                    if (clear.isPresent()) throw new IllegalStateException("Unused color attachment " + i + " cannot be cleared");
+                    if (clear.isPresent()) throw new IllegalStateException("Unused color attachment " + slot + " cannot be cleared");
                     colors.add(RhiColorAttachment.unused());
                     continue;
                 }
                 if (view.getWidth(0) != width || view.getHeight(0) != height) {
-                    throw new IllegalStateException("MRT attachment dimensions differ at slot " + i
+                    throw new IllegalStateException("MRT attachment dimensions differ at slot " + slot
                             + ": expected=" + width + "x" + height
                             + " actual=" + view.getWidth(0) + "x" + view.getHeight(0));
                 }
@@ -459,10 +481,14 @@ public final class RhiDrawCommand implements RhiGraphicsCommand {
             }
         }
 
-        private void ensureColorSlot(int index) {
-            while (colorViews.size() <= index) {
-                colorViews.add(null);
-                colorClears.add(OptionalInt.empty());
+        private void ensureExtraColorSlot(int index) {
+            if (extraColorViews == null) {
+                extraColorViews = new ArrayList<>(Math.max(1, index));
+                extraColorClears = new ArrayList<>(Math.max(1, index));
+            }
+            while (extraColorViews.size() < index) {
+                extraColorViews.add(null);
+                extraColorClears.add(OptionalInt.empty());
             }
         }
     }

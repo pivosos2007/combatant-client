@@ -8,6 +8,7 @@
 
 layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
 layout(binding = 0) uniform sampler2D u_RoofMap;
+layout(binding = 1) uniform sampler2D u_HiZ;
 layout(std430, binding = 3) readonly buffer RainFrame {
     mat4 u_ViewProjection;
     vec4 u_Frame;       // seconds, precipitation, density, max distance
@@ -34,6 +35,58 @@ uint mixHash(uint x) {
     return x ^ (x >> 16u);
 }
 float rand01(uint n) { return float(mixHash(n) & 0x00ffffffu) * (1.0 / 16777216.0); }
+
+// Mirrors HiZLayout.foldTile: the same floor-halved mip hierarchy is built by SharedHiZ.
+ivec2 hiZTile(int level, ivec2 pixel) {
+    ivec2 baseSize = textureSize(u_HiZ, 0);
+    ivec2 tile = clamp(pixel >> 1, ivec2(0), baseSize - ivec2(1));
+    for (int current = 1; current <= level; ++current) {
+        ivec2 dimensions = max(ivec2(1), baseSize >> current);
+        tile = min(tile >> 1, dimensions - ivec2(1));
+    }
+    return tile;
+}
+
+bool occludedByHiZ(vec4 headClip, vec4 tailClip, vec2 ndcHead, vec2 ndcTail, vec2 screen) {
+    if (u_Extra.y < 0.5 || headClip.w <= 0.01 || tailClip.w <= 0.01) return false;
+    vec2 headPixel = (ndcHead * 0.5 + 0.5) * screen;
+    vec2 tailPixel = (ndcTail * 0.5 + 0.5) * screen;
+    const float padding = 6.0;
+    float minX = min(headPixel.x, tailPixel.x) - padding;
+    float maxX = max(headPixel.x, tailPixel.x) + padding;
+    float minY = min(headPixel.y, tailPixel.y) - padding;
+    float maxY = max(headPixel.y, tailPixel.y) + padding;
+    if (maxX < 0.0 || minX >= screen.x || maxY < 0.0 || minY >= screen.y) return false;
+
+    ivec2 screenSize = max(ivec2(1), ivec2(screen + 0.5));
+    ivec2 pMin = clamp(ivec2(floor(minX), floor(minY)), ivec2(0), screenSize - ivec2(1));
+    ivec2 pMax = clamp(ivec2(floor(maxX), floor(maxY)), ivec2(0), screenSize - ivec2(1));
+
+    // Both endpoints bound the whole rasterized streak; the nearest drop depth is the maximum
+    // window depth for Minecraft's reversed-Z projection.
+    float headDepth = clamp((headClip.z / headClip.w) * u_Camera.z + u_Camera.w, 0.0, 1.0);
+    float tailDepth = clamp((tailClip.z / tailClip.w) * u_Camera.z + u_Camera.w, 0.0, 1.0);
+    float nearestDropDepth = max(headDepth, tailDepth);
+    if (nearestDropDepth <= 0.00025) return false;
+
+    int maxLevel = max(textureQueryLevels(u_HiZ) - 1, 0);
+    int level = 0;
+    ivec2 tileMin = hiZTile(0, pMin);
+    ivec2 tileMax = hiZTile(0, pMax);
+    while (level < maxLevel && any(greaterThan(abs(tileMax - tileMin), ivec2(1)))) {
+        level++;
+        tileMin = hiZTile(level, pMin);
+        tileMax = hiZTile(level, pMax);
+    }
+    float farDepth = 1.0;
+    for (int y = tileMin.y; y <= tileMax.y; ++y) {
+        for (int x = tileMin.x; x <= tileMax.x; ++x) {
+            farDepth = min(farDepth, texelFetch(u_HiZ, ivec2(x, y), level).r);
+        }
+    }
+    return farDepth > nearestDropDepth + 0.00025;
+}
+
 void main() {
     uint id = gl_GlobalInvocationID.x;
     if (id >= COUNT || u_Frame.y <= 0.003) return;
@@ -94,6 +147,8 @@ void main() {
     vec2 b = tailClip.xy / tailClip.w;
     if ((a.x > 1.12 && b.x > 1.12) || (a.x < -1.12 && b.x < -1.12)
         || (a.y > 1.12 && b.y > 1.12) || (a.y < -1.12 && b.y < -1.12)) return;
+    vec2 screen = max(u_WindScreen.zw, vec2(1.0));
+    if (occludedByHiZ(headClip, tailClip, a, b, screen)) return;
     // GPU compaction into a bounded SSBO, with no CPU readback or per-drop draw calls.
     uint destination = atomicAdd(drawCommand.instanceCount, 1u);
     if (destination >= COUNT) { atomicMin(drawCommand.instanceCount, COUNT); return; }

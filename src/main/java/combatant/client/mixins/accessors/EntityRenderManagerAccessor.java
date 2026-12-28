@@ -22,6 +22,9 @@ public interface EntityRenderManagerAccessor {
     @Invoker("getRenderer")
     EntityRenderer<?, ?> combatant$invokeGetRenderer(Entity entity);
 
+    @Invoker("getRenderer")
+    EntityRenderer<?, ?> combatant$invokeGetStateRenderer(EntityRenderState state);
+
     @Invoker("submit")
     void combatant$invokeRender(EntityRenderState renderState,
                                 CameraRenderState cameraState,

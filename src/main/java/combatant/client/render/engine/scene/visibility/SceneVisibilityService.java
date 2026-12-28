@@ -35,6 +35,7 @@ public final class SceneVisibilityService {
     private long sectionsTested;
     private long sectionsRejected;
     private long sectionsFrustumRejected;
+    private long groupsFrustumRejected;
     private long recordsConsidered;
     private long duplicateSectionRecordsSuppressed;
     private long largeRecordsConsidered;
@@ -64,6 +65,7 @@ public final class SceneVisibilityService {
         sectionsTested = 0L;
         sectionsRejected = 0L;
         sectionsFrustumRejected = 0L;
+        groupsFrustumRejected = 0L;
         recordsConsidered = 0L;
         duplicateSectionRecordsSuppressed = 0L;
         largeRecordsConsidered = 0L;
@@ -101,22 +103,31 @@ public final class SceneVisibilityService {
                 && sectionProvider != VisibilityProvider.ALWAYS_VISIBLE;
         boolean useSectionFrustum = effectiveMode.frustum();
 
-        boolean completed = registry.visitSections(section -> {
-            sectionsTested++;
-            if (useSectionFrustum && !view.isInStableFrustum(section.bounds())) {
-                sectionsFrustumRejected++;
+        boolean completed = registry.visitGroups(group -> {
+            int groupSections = group.sectionCount();
+            if (useSectionFrustum && !view.isInStableFrustum(group.bounds())) {
+                groupsFrustumRejected++;
+                sectionsTested += groupSections;
+                sectionsFrustumRejected += groupSections;
                 return true;
             }
-            if (useSectionProvider && !sectionProvider.isBoxVisible(section.bounds())) {
-                sectionsRejected++;
-                return true;
-            }
-            return section.visitRecords(record -> {
-                if (!visitedHandles.add(record.handle())) {
-                    duplicateSectionRecordsSuppressed++;
+            return group.visitSections(section -> {
+                sectionsTested++;
+                if (useSectionFrustum && !view.isInStableFrustum(section.bounds())) {
+                    sectionsFrustumRejected++;
                     return true;
                 }
-                return visitFine(record, view, effectiveMode.frustum(), visitor);
+                if (useSectionProvider && !sectionProvider.isBoxVisible(section.bounds())) {
+                    sectionsRejected++;
+                    return true;
+                }
+                return section.visitRecords(record -> {
+                    if (!visitedHandles.add(record.handle())) {
+                        duplicateSectionRecordsSuppressed++;
+                        return true;
+                    }
+                    return visitFine(record, view, effectiveMode.frustum(), visitor);
+                });
             });
         });
         if (!completed) return false;
@@ -184,7 +195,8 @@ public final class SceneVisibilityService {
                 duplicateSectionRecordsSuppressed,
                 largeRecordsConsidered,
                 frustumRejected,
-                recordsVisible
+                recordsVisible,
+                groupsFrustumRejected
         );
     }
 

@@ -115,10 +115,22 @@ final class TargetCrystalGeometry {
         return Math.min(HALO_MAX_OPACITY, HALO_PEAK_OPACITY * Math.min(2.0f, intensity));
     }
 
+    private static final float DEFAULT_PROJECTION_Y = 1.428f;
+    private static final int DEFAULT_VIEWPORT_HEIGHT = 1080;
+
     static float edgeHalfWidth(float crystalScale, float cameraDistance) {
+        return edgeHalfWidth(crystalScale, cameraDistance, DEFAULT_PROJECTION_Y, DEFAULT_VIEWPORT_HEIGHT);
+    }
+
+    static float edgeHalfWidth(float crystalScale, float cameraDistance,
+                               float projectionYScale, int viewportHeight) {
         float size = Math.max(0.0f, crystalScale);
         float distance = Math.max(0.0f, cameraDistance);
-        return size * 0.11f + distance * 0.0042f;
+        float halfWidthPixels = 3.2f + 18.0f * size;
+        float focal = Float.isFinite(projectionYScale) && projectionYScale > 1.0e-4f
+                ? projectionYScale : DEFAULT_PROJECTION_Y;
+        float height = viewportHeight > 0 ? viewportHeight : DEFAULT_VIEWPORT_HEIGHT;
+        return halfWidthPixels * distance * 2.0f / (focal * height);
     }
 
     static final class Instance {
@@ -339,21 +351,38 @@ final class TargetCrystalGeometry {
                                   float hit,
                                   Finish finish,
                                   float finishIntensity) {
+        appendEdgeRibbons(mesh, targetPos, crystal, orbitYawRad, time, visualScale, cameraPos, argb, hit,
+                finish, finishIntensity, DEFAULT_PROJECTION_Y, DEFAULT_VIEWPORT_HEIGHT);
+    }
+
+    static void appendEdgeRibbons(MeshBuilder mesh,
+                                  Vec3 targetPos,
+                                  Instance crystal,
+                                  float orbitYawRad,
+                                  float time,
+                                  float visualScale,
+                                  Vec3 cameraPos,
+                                  int argb,
+                                  float hit,
+                                  Finish finish,
+                                  float finishIntensity,
+                                  float projectionYScale,
+                                  int viewportHeight) {
         if (mesh == null || targetPos == null || crystal == null || cameraPos == null || finish == null) return;
         mesh.ensureCapacity(EDGE_VERTICES_PER_CRYSTAL, EDGE_INDICES_PER_CRYSTAL);
         Shape shape = buildShape(crystal, targetPos, orbitYawRad, time, visualScale);
         for (int i = 0; i < SIDES; i++) {
             int next = (i + 1) % SIDES;
             appendEdgeQuad(mesh, shape, shape.top[i], shape.top[next], crystal.phase, argb, time, hit,
-                    cameraPos, finish, finishIntensity);
+                    cameraPos, finish, finishIntensity, projectionYScale, viewportHeight);
             appendEdgeQuad(mesh, shape, shape.bottom[i], shape.bottom[next], crystal.phase, argb, time, hit,
-                    cameraPos, finish, finishIntensity);
+                    cameraPos, finish, finishIntensity, projectionYScale, viewportHeight);
             appendEdgeQuad(mesh, shape, shape.bottom[i], shape.top[i], crystal.phase, argb, time, hit,
-                    cameraPos, finish, finishIntensity);
+                    cameraPos, finish, finishIntensity, projectionYScale, viewportHeight);
             appendEdgeQuad(mesh, shape, shape.topPeak, shape.top[i], crystal.phase, argb, time, hit,
-                    cameraPos, finish, finishIntensity);
+                    cameraPos, finish, finishIntensity, projectionYScale, viewportHeight);
             appendEdgeQuad(mesh, shape, shape.bottomPeak, shape.bottom[i], crystal.phase, argb, time, hit,
-                    cameraPos, finish, finishIntensity);
+                    cameraPos, finish, finishIntensity, projectionYScale, viewportHeight);
         }
     }
 
@@ -367,7 +396,9 @@ final class TargetCrystalGeometry {
                                        float hit,
                                        Vec3 cameraPos,
                                        Finish finish,
-                                       float finishIntensity) {
+                                       float finishIntensity,
+                                       float projectionYScale,
+                                       int viewportHeight) {
         Vector3f tangent = new Vector3f(end).sub(start);
         Vector3f midpoint = new Vector3f(start).add(end).mul(0.5f);
         Vector3f view = new Vector3f(
@@ -389,7 +420,7 @@ final class TargetCrystalGeometry {
         }
         if (side.lengthSquared() < 1.0e-12f) side.set(0.0f, 1.0f, 0.0f);
         side.normalize();
-        float halfWidth = edgeHalfWidth(shape.scale, distance);
+        float halfWidth = edgeHalfWidth(shape.scale, distance, projectionYScale, viewportHeight);
         Vector3f offset = new Vector3f(side).mul(halfWidth);
         Vector3f radial = midpoint;
         if (radial.lengthSquared() < 1.0e-10f) radial.set(0.0f, 1.0f, 0.0f);

@@ -26,9 +26,12 @@ import net.minecraft.world.phys.AABB;
 public final class SceneSpatialRegistry {
     /** Default upper bound on the number of cells occupied by one indexed record. */
     public static final int DEFAULT_MAX_SECTIONS_PER_RECORD = 256;
+    /** Number of sections per coarse group axis (4 sections = 64 blocks). */
+    public static final int GROUP_SECTION_SPAN = 4;
 
     private final Long2ObjectOpenHashMap<SceneSpatialRecord> records = new Long2ObjectOpenHashMap<>();
     private final Long2ObjectOpenHashMap<SectionBucket> sections = new Long2ObjectOpenHashMap<>();
+    private final Long2ObjectOpenHashMap<SectionGroup> groups = new Long2ObjectOpenHashMap<>();
     private final ObjectArrayList<SceneSpatialRecord> largeRecords = new ObjectArrayList<>();
     private final int maxSectionsPerRecord;
 
@@ -98,11 +101,25 @@ public final class SceneSpatialRegistry {
     public boolean updateBounds(long handle, AABB bounds) {
         SceneSpatialRecord record = records.get(handle);
         if (record == null) return false;
-        // Validation must finish before the old memberships are removed.
+        AABB previous = record.bounds();
+        // Validation must finish before any membership is removed or changed.
         record.setBounds(bounds);
+        if (sameSectionRange(previous, bounds)) return true;
         unindex(record);
         index(record);
         return true;
+    }
+
+    private static boolean sameSectionRange(AABB first, AABB second) {
+        return sectionCoord(first.minX) == sectionCoord(second.minX)
+                && sectionCoord(first.minY) == sectionCoord(second.minY)
+                && sectionCoord(first.minZ) == sectionCoord(second.minZ)
+                && sectionCoord(maxMembershipCoordinate(first.minX, first.maxX))
+                == sectionCoord(maxMembershipCoordinate(second.minX, second.maxX))
+                && sectionCoord(maxMembershipCoordinate(first.minY, first.maxY))
+                == sectionCoord(maxMembershipCoordinate(second.minY, second.maxY))
+                && sectionCoord(maxMembershipCoordinate(first.minZ, first.maxZ))
+                == sectionCoord(maxMembershipCoordinate(second.minZ, second.maxZ));
     }
 
     /** Removes the registration and all memberships without closing the payload. */
@@ -128,6 +145,21 @@ public final class SceneSpatialRegistry {
         if (visitor == null) return true;
         for (SectionBucket section : sections.values()) {
             if (!visitor.visit(section)) return false;
+        }
+        return true;
+    }
+
+    /**
+     * Visits occupied coarse section groups. A group exposes conservative union bounds and
+     * its occupied section count before callers enumerate the individual cells.
+     *
+     * @param visitor synchronous callback, or null for a no-op
+     * @return true if traversal completes; false if the visitor stops it
+     */
+    public boolean visitGroups(SceneSpatialGroupVisitor visitor) {
+        if (visitor == null) return true;
+        for (SectionGroup group : groups.values()) {
+            if (!visitor.visit(group)) return false;
         }
         return true;
     }
@@ -168,6 +200,8 @@ public final class SceneSpatialRegistry {
 
     public int size() { return records.size(); }
     public int occupiedSectionCount() { return sections.size(); }
+    /** Returns the number of occupied coarse section groups. */
+    public int occupiedGroupCount() { return groups.size(); }
     public int largeObjectCount() { return largeRecords.size(); }
     public int maxSectionsPerRecord() { return maxSectionsPerRecord; }
     /** Returns the registry invalidation counter, advanced by clear or a world-reference change. */
@@ -209,12 +243,15 @@ public final class SceneSpatialRegistry {
                 for (int sectionZ = minZ; sectionZ <= maxZ; sectionZ++) {
                     long key = SectionPos.asLong(sectionX, sectionY, sectionZ);
                     SectionBucket bucket = sections.get(key);
+                    boolean created = false;
                     if (bucket == null) {
                         bucket = new SectionBucket(key, sectionX, sectionY, sectionZ);
                         sections.put(key, bucket);
+                        created = true;
                     }
                     bucket.records.add(record);
                     record.sectionKeys.add(key);
+                    if (created) attachSection(bucket);
                 }
             }
         }
@@ -231,9 +268,37 @@ public final class SceneSpatialRegistry {
             SectionBucket bucket = sections.get(key);
             if (bucket == null) continue;
             bucket.records.remove(record);
-            if (bucket.records.isEmpty()) sections.remove(key);
+            if (bucket.records.isEmpty()) {
+                sections.remove(key);
+                detachSection(bucket);
+            }
         }
         record.sectionKeys.clear();
+    }
+
+    private void attachSection(SectionBucket bucket) {
+        long key = groupKey(bucket.x, bucket.y, bucket.z);
+        SectionGroup group = groups.get(key);
+        if (group == null) {
+            group = new SectionGroup();
+            groups.put(key, group);
+        }
+        group.add(bucket);
+    }
+
+    private void detachSection(SectionBucket bucket) {
+        long key = groupKey(bucket.x, bucket.y, bucket.z);
+        SectionGroup group = groups.get(key);
+        if (group == null) return;
+        group.remove(bucket);
+        if (group.sectionCount() == 0) groups.remove(key);
+    }
+
+    private static long groupKey(int sectionX, int sectionY, int sectionZ) {
+        return SectionPos.asLong(
+                Math.floorDiv(sectionX, GROUP_SECTION_SPAN),
+                Math.floorDiv(sectionY, GROUP_SECTION_SPAN),
+                Math.floorDiv(sectionZ, GROUP_SECTION_SPAN));
     }
 
     /** Allocates a positive handle not currently registered, wrapping after Long.MAX_VALUE. */
@@ -250,7 +315,77 @@ public final class SceneSpatialRegistry {
     private void clearInternal() {
         records.clear();
         sections.clear();
+        groups.clear();
         largeRecords.clear();
+    }
+
+    /** Mutable coarse group of occupied cells with lazily refreshed conservative union bounds. */
+    private static final class SectionGroup implements SceneSpatialGroup {
+        private final ObjectArrayList<SectionBucket> occupied = new ObjectArrayList<>();
+        private AABB bounds;
+        private boolean boundsDirty = true;
+
+        private void add(SectionBucket bucket) {
+            occupied.add(bucket);
+            boundsDirty = true;
+        }
+
+        private void remove(SectionBucket bucket) {
+            occupied.remove(bucket);
+            boundsDirty = true;
+        }
+
+        private void refreshBounds() {
+            boundsDirty = false;
+            if (occupied.isEmpty()) {
+                bounds = null;
+                return;
+            }
+            int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
+            int maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
+            for (int index = 0; index < occupied.size(); index++) {
+                SectionBucket section = occupied.get(index);
+                minX = Math.min(minX, section.x);
+                minY = Math.min(minY, section.y);
+                minZ = Math.min(minZ, section.z);
+                maxX = Math.max(maxX, section.x);
+                maxY = Math.max(maxY, section.y);
+                maxZ = Math.max(maxZ, section.z);
+            }
+            double minWorldX = (double) minX * 16.0;
+            double minWorldY = (double) minY * 16.0;
+            double minWorldZ = (double) minZ * 16.0;
+            double maxWorldX = ((double) maxX + 1.0) * 16.0;
+            double maxWorldY = ((double) maxY + 1.0) * 16.0;
+            double maxWorldZ = ((double) maxZ + 1.0) * 16.0;
+            AABB current = bounds;
+            if (current != null && current.minX == minWorldX && current.minY == minWorldY
+                    && current.minZ == minWorldZ && current.maxX == maxWorldX
+                    && current.maxY == maxWorldY && current.maxZ == maxWorldZ) {
+                return;
+            }
+            bounds = new AABB(minWorldX, minWorldY, minWorldZ, maxWorldX, maxWorldY, maxWorldZ);
+        }
+
+        @Override
+        public AABB bounds() {
+            if (boundsDirty) refreshBounds();
+            return bounds;
+        }
+
+        @Override
+        public int sectionCount() {
+            return occupied.size();
+        }
+
+        @Override
+        public boolean visitSections(SceneSpatialSectionVisitor visitor) {
+            if (visitor == null) return true;
+            for (int index = 0; index < occupied.size(); index++) {
+                if (!visitor.visit(occupied.get(index))) return false;
+            }
+            return true;
+        }
     }
 
     private static int sectionCoord(double coordinate) {

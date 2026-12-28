@@ -46,6 +46,12 @@ public abstract class SodiumWorldRendererMixin implements SodiumWorldVisibilityV
         return isBoxVisible(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ);
     }
 
+    @Override
+    public boolean combatant$isBoxVisible(double minX, double minY, double minZ,
+                                          double maxX, double maxY, double maxZ) {
+        return isBoxVisible(minX, minY, minZ, maxX, maxY, maxZ);
+    }
+
     @ModifyVariable(
             method = "setupTerrain(Lnet/minecraft/client/Camera;Lnet/caffeinemc/mods/sodium/client/render/viewport/Viewport;Lnet/caffeinemc/mods/sodium/client/util/FogParameters;ZZLorg/joml/Matrix4f;)V",
             at = @At("HEAD"),

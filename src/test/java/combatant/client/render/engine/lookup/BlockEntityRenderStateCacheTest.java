@@ -45,7 +45,7 @@ final class BlockEntityRenderStateCacheTest {
     }
 
     @Test
-    void cacheIsBoundedAndSupportsReplacingExistingEntries() {
+    void cacheIsBoundedAndEvictsLeastRecentlyUsedEntries() {
         var cache = new BlockEntityRenderStateCache<String>(2);
         var first = new Object();
         var second = new Object();
@@ -55,14 +55,45 @@ final class BlockEntityRenderStateCacheTest {
         var renderer = new Object();
         cache.put(first, level, state, renderer, "first");
         cache.put(second, level, state, renderer, "second");
+        // Updating the first entry touches it, making second the LRU entry.
         cache.put(first, level, state, renderer, "updated");
         assertEquals("updated", cache.get(first, level, state, renderer));
         assertEquals(2, cache.size());
 
         cache.put(third, level, state, renderer, "third");
-        assertEquals(1, cache.size(), "adding a new entry at capacity clears the bounded cache");
+        assertEquals(2, cache.size(), "adding a new entry at capacity evicts only the LRU entry");
+        assertNull(cache.get(second, level, state, renderer));
+        assertEquals("updated", cache.get(first, level, state, renderer));
+        assertEquals("third", cache.get(third, level, state, renderer));
+
+        // A get refreshes recency too, so adding a new key now evicts first instead.
+        cache.get(third, level, state, renderer);
+        cache.put(second, level, state, renderer, "second-again");
+        assertEquals(2, cache.size());
         assertNull(cache.get(first, level, state, renderer));
         assertEquals("third", cache.get(third, level, state, renderer));
+        assertEquals("second-again", cache.get(second, level, state, renderer));
+    }
+
+    @Test
+    void defaultCapacityHandlesDenseBlockEntityScenesAndStaysBounded() {
+        var cache = new BlockEntityRenderStateCache<Object>();
+        var level = new Object();
+        var blockState = new Object();
+        var renderer = new Object();
+        int capacity = BlockEntityRenderStateCache.DEFAULT_MAX_ENTRIES;
+        Object[] entities = new Object[capacity + 1];
+        for (int i = 0; i < capacity; i++) {
+            entities[i] = new Object();
+            cache.put(entities[i], level, blockState, renderer, "state-" + i);
+        }
+        assertEquals(capacity, cache.size());
+        assertEquals("state-0", cache.get(entities[0], level, blockState, renderer));
+        entities[capacity] = new Object();
+        cache.put(entities[capacity], level, blockState, renderer, "overflow");
+        assertEquals(capacity, cache.size());
+        assertNull(cache.get(entities[1], level, blockState, renderer));
+        assertEquals("overflow", cache.get(entities[capacity], level, blockState, renderer));
     }
 
     @Test

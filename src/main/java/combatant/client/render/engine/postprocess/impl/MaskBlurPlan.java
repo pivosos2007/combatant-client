@@ -6,6 +6,7 @@
  */
 package combatant.client.render.engine.postprocess.impl;
 
+import combatant.client.render.engine.postprocess.EffectResolutionPolicy;
 import java.util.List;
 
 /** Pass radii are in destination texels; the public effect radius is in framebuffer pixels. */
@@ -17,11 +18,15 @@ public record MaskBlurPlan(int width, int height, boolean outline, List<Pass> pa
             return new MaskBlurPlan(width, height, true, List.of(
                     new Pass(Stage.OUTLINE_HORIZONTAL, r), new Pass(Stage.OUTLINE_VERTICAL, r)));
         }
-        int reduction = r > 24.0f ? 4 : r > 6.0f ? 2 : 1;
-        int w = 1 + (width - 1) / reduction;
-        int h = 1 + (height - 1) / reduction;
-        float rx = r * w / width;
-        float ry = r * h / height;
+        EffectResolutionPolicy.Scale scale = r > 24.0f ? EffectResolutionPolicy.Scale.QUARTER
+                : r > 6.0f ? EffectResolutionPolicy.Scale.HALF : EffectResolutionPolicy.Scale.FULL;
+        EffectResolutionPolicy resolution = scale == EffectResolutionPolicy.Scale.FULL
+                ? EffectResolutionPolicy.FULL
+                : new EffectResolutionPolicy(scale, EffectResolutionPolicy.Reconstruction.LINEAR);
+        int w = resolution.reducedExtent(width);
+        int h = resolution.reducedExtent(height);
+        float rx = resolution.scaledRadius(r, width, w);
+        float ry = resolution.scaledRadius(r, height, h);
         if (w == width && h == height) {
             return new MaskBlurPlan(w, h, false, List.of(
                     new Pass(Stage.GLOW_FROM_MASK, rx), new Pass(Stage.GLOW_VERTICAL, ry)));

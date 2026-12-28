@@ -638,8 +638,8 @@ public class BlockESP extends Module implements combatant.client.features.map.in
             for (Target target : renderTargets.values()) {
                 // Margin keeps wide-line fringes of blocks just outside the frustum.
                 BlockPos tp = target.pos;
-                if (!Renderer3D.Culling.isInFrustum(new AABB(tp.getX() - 0.5, tp.getY() - 0.5, tp.getZ() - 0.5,
-                        tp.getX() + 1.5, tp.getY() + 1.5, tp.getZ() + 1.5))) {
+                if (!Renderer3D.Culling.isInFrustum(tp.getX() - 0.5, tp.getY() - 0.5, tp.getZ() - 0.5,
+                        tp.getX() + 1.5, tp.getY() + 1.5, tp.getZ() + 1.5)) {
                     continue;
                 }
                 if (limitDistance) {
@@ -727,9 +727,9 @@ public class BlockESP extends Module implements combatant.client.features.map.in
                             double z = pos.getZ() + 0.5 - eye.z;
                             if (x * x + y * y + z * z > maxDistanceSq) continue;
                         }
-                        if (!Renderer3D.Culling.isInFrustum(new AABB(
+                        if (!Renderer3D.Culling.isInFrustum(
                                 pos.getX() - 0.5, pos.getY() - 0.5, pos.getZ() - 0.5,
-                                pos.getX() + 1.5, pos.getY() + 1.5, pos.getZ() + 1.5))) continue;
+                                pos.getX() + 1.5, pos.getY() + 1.5, pos.getZ() + 1.5)) continue;
                         draw.blockBox(pos.getX(), pos.getY(), pos.getZ(), fill, outline);
                         if (--remaining == 0) return;
                     }

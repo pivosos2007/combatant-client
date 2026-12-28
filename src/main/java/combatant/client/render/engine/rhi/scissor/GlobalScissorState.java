@@ -82,6 +82,23 @@ public final class GlobalScissorState {
         return suspensionDepth == 0 ? logicalSnapshot() : null;
     }
 
+    /** Whether {@link #snapshot()} currently has an applied rectangle, without allocating it. */
+    public static boolean snapshotPresent() {
+        return set && suspensionDepth == 0;
+    }
+
+    /** Current applied snapshot X; only meaningful when {@link #snapshotPresent()} is true. */
+    public static int snapshotX() { return snapshotPresent() ? x : 0; }
+
+    /** Current applied snapshot Y; only meaningful when {@link #snapshotPresent()} is true. */
+    public static int snapshotY() { return snapshotPresent() ? y : 0; }
+
+    /** Current applied snapshot width; only meaningful when {@link #snapshotPresent()} is true. */
+    public static int snapshotWidth() { return snapshotPresent() ? width : 0; }
+
+    /** Current applied snapshot height; only meaningful when {@link #snapshotPresent()} is true. */
+    public static int snapshotHeight() { return snapshotPresent() ? height : 0; }
+
     /** The enclosing logical rectangle, including while its GPU application is suspended. */
     public static Snapshot logicalSnapshot() {
         return set ? new Snapshot(x, y, width, height) : null;
@@ -153,14 +170,20 @@ public final class GlobalScissorState {
     }
 
     public static boolean applyTo(RenderPass pass, RenderPass.RenderArea renderArea) {
-        if (!set || suspensionDepth > 0 || pass == null || renderArea == null) {
+        if (renderArea == null) return false;
+        return applyTo(pass, renderArea.x(), renderArea.y(), renderArea.width(), renderArea.height());
+    }
+
+    /** Primitive-area equivalent of {@link #applyTo(RenderPass, RenderPass.RenderArea)}. */
+    public static boolean applyTo(RenderPass pass, int areaX, int areaY, int areaWidth, int areaHeight) {
+        if (!set || suspensionDepth > 0 || pass == null) {
             return false;
         }
 
-        int ax1 = renderArea.x();
-        int ay1 = renderArea.y();
-        int ax2 = ax1 + renderArea.width();
-        int ay2 = ay1 + renderArea.height();
+        int ax1 = areaX;
+        int ay1 = areaY;
+        int ax2 = ax1 + areaWidth;
+        int ay2 = ay1 + areaHeight;
 
         int sx1 = Math.max(x, ax1);
         int sy1 = Math.max(y, ay1);
@@ -172,12 +195,12 @@ public final class GlobalScissorState {
             // "No intersection" must not silently disable clipping and render the
             // entire offscreen target. RenderPass does not accept an empty scissor;
             // restrict to a single legal pixel instead.
-            if (renderArea.width() <= 0 || renderArea.height() <= 0) return false;
+            if (areaWidth <= 0 || areaHeight <= 0) return false;
             pass.enableScissor(ax1, ay1, 1, 1);
             return true;
         }
 
-        int passY = ay1 + resolvePassScissorY(sy1 - ay1, sh, renderArea.height(), false);
+        int passY = ay1 + resolvePassScissorY(sy1 - ay1, sh, areaHeight, false);
         pass.enableScissor(sx1, passY, sw, sh);
         return true;
     }

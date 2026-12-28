@@ -349,7 +349,7 @@ public final class CombatantGlBackend implements CombatantRhi {
     private long bindDrawState(RenderPass pass, RhiDrawCommand command, boolean bindPipeline, RhiPassBindingCache bindings) {
         RenderPipelineSpec resolvedSpec = command.pipelineSpec != null
                 ? command.pipelineSpec : pipelines.require(command.pipeline);
-        int reqMask = RhiDrawBindingPlan.resolveMask(resolvedSpec.metadata(), command.pipeline,
+        int reqMask = RhiDrawBindingPlan.resolveFlags(resolvedSpec.metadata(), command.pipeline,
                 command.hasUniform("UIBatch"), command.hasUniform("DynamicTransforms"), dynamicTransformsUse);
         GpuBufferSlice meshData = null;
         if ((reqMask & RhiDrawBindingPlan.MESH_DATA) != 0) {

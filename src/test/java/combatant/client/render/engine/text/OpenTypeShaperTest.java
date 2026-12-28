@@ -109,6 +109,21 @@ class OpenTypeShaperTest {
     }
 
     @Test
+    void glyphIdLookupUsesFrameCacheAndPrivateScopeWithoutSupplierAllocation() {
+        ShapingFrameCache.beginFrame();
+        try {
+            int glyph = SHAPER.glyphId('A');
+            assertTrue(glyph > 0);
+            assertEquals(glyph, SHAPER.glyphId('A'));
+            assertEquals(-1, SHAPER.glyphId(Integer.MAX_VALUE));
+            assertEquals(-1, SHAPER.glyphId(Integer.MAX_VALUE));
+            TextCacheScope.runWithoutSharedCaches(() -> assertEquals(glyph, SHAPER.glyphId('A')));
+        } finally {
+            ShapingFrameCache.release();
+        }
+    }
+
+    @Test
     void repeatedTextReturnsCachedImmutableLayout() {
         ShapingFrameCache.beginFrame();
         try {

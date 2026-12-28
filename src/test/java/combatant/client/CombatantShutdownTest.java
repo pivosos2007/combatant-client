@@ -9,8 +9,7 @@ package combatant.client;
 
 import org.junit.jupiter.api.Test;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -18,35 +17,23 @@ final class CombatantShutdownTest {
 
     @Test
     void continuesSubsequentStepsWhenEarlierStepThrowsRuntimeException() {
-        List<String> executed = new ArrayList<>();
-
-        Combatant.runShutdownSteps(List.of(
-                new Combatant.ShutdownStep("first", () -> executed.add("first")),
-                new Combatant.ShutdownStep("failing", () -> {
-                    executed.add("failing");
-                    throw new IllegalStateException("simulated failure");
-                }),
-                new Combatant.ShutdownStep("third", () -> executed.add("third")),
-                new Combatant.ShutdownStep("fourth", () -> executed.add("fourth"))
-        ));
-
-        assertEquals(List.of("first", "failing", "third", "fourth"), executed);
+        assertFalse(ClientShutdown.step(false, "failing", () -> {
+            throw new IllegalStateException("simulated failure");
+        }));
+        AtomicBoolean executed = new AtomicBoolean();
+        assertTrue(ClientShutdown.step(false, "next", () -> executed.set(true)));
+        assertTrue(executed.get());
     }
 
     @Test
     void propagatesFatalError() {
-        List<String> executed = new ArrayList<>();
-
-        AssertionError thrown = assertThrows(AssertionError.class, () -> Combatant.runShutdownSteps(List.of(
-                new Combatant.ShutdownStep("first", () -> executed.add("first")),
-                new Combatant.ShutdownStep("error", () -> {
-                    executed.add("error");
-                    throw new AssertionError("fatal");
-                }),
-                new Combatant.ShutdownStep("after-error", () -> executed.add("after-error"))
-        )));
-
+        AssertionError thrown = assertThrows(AssertionError.class, () ->
+                ClientShutdown.step(false, "error", () -> { throw new AssertionError("fatal"); }));
         assertEquals("fatal", thrown.getMessage());
-        assertEquals(List.of("first", "error"), executed);
+    }
+
+    @Test
+    void missingNativeLibraryDoesNotAbortCrashCleanup() {
+        assertFalse(ClientShutdown.step(true, "native", () -> { throw new UnsatisfiedLinkError(); }));
     }
 }

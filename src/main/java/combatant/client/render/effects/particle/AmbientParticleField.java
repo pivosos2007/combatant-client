@@ -26,7 +26,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.IntUnaryOperator;
-import java.util.function.Predicate;
 
 /**
  * Ambient particle state advanced by client ticks and interpolated during render submission.
@@ -49,8 +48,11 @@ public final class AmbientParticleField {
     private final Vector3f cameraUp = new Vector3f();
     private final Vector3f right = new Vector3f();
     private final Vector3f up = new Vector3f();
-    private Vec3 lastPosition;
-    private Vec3 flow = new Vec3(0, 0, 1);
+    private final BlockPos.MutableBlockPos probe = new BlockPos.MutableBlockPos();
+    private final double[] vectorScratch = new double[3];
+    private final double[] flow = {0.0, 0.0, 1.0};
+    private boolean hasLastPosition;
+    private double lastPositionX, lastPositionY, lastPositionZ;
     private double speed;
     private float intensity;
     private double emissionCredit;
@@ -58,6 +60,8 @@ public final class AmbientParticleField {
     public enum Shape {
         MIXED, POINT, STAR, LIGHTNING, CROSS, CROWN, HEART, LINE, RHOMBUS, DOLLAR, SNOWFLAKE, TRIANGLE
     }
+
+    private static final int SHAPE_COUNT = Shape.values().length;
 
     public enum Collision {
         BOUNCE(1), STRONG_BOUNCE(1.5), VERY_STRONG_BOUNCE(2), WEAK_BOUNCE(0.75),
@@ -78,94 +82,169 @@ public final class AmbientParticleField {
         sprites.clear();
         dashes.clear();
         collisionShapes.clear();
-        lastPosition = null;
-        flow = new Vec3(0, 0, 1);
+        hasLastPosition = false;
+        lastPositionX = 0.0;
+        lastPositionY = 0.0;
+        lastPositionZ = 0.0;
+        flow[0] = 0.0;
+        flow[1] = 0.0;
+        flow[2] = 1.0;
         speed = 0;
         intensity = 0;
         emissionCredit = 0;
     }
 
-    private void trackPosition(Vec3 position) {
-        if (lastPosition != null && position.distanceToSqr(lastPosition) > 256) {
+    private void trackPosition(double x, double y, double z) {
+        if (!hasLastPosition) return;
+        double dx = x - lastPositionX;
+        double dy = y - lastPositionY;
+        double dz = z - lastPositionZ;
+        if (dx * dx + dy * dy + dz * dz > 256.0) {
             clear();
-            lastPosition = position;
+            setLastPosition(x, y, z);
         }
     }
 
+    private void setLastPosition(double x, double y, double z) {
+        hasLastPosition = true;
+        lastPositionX = x;
+        lastPositionY = y;
+        lastPositionZ = z;
+    }
+
     public void tickSprites(ClientLevel level, Vec3 center, Vec3 look, SpriteSettings settings) {
-        trackPosition(center);
+        tickSprites(level, center.x, center.y, center.z, look.x, look.y, look.z, settings);
+    }
+
+    public void tickSprites(ClientLevel level,
+                            double centerX, double centerY, double centerZ,
+                            double lookX, double lookY, double lookZ,
+                            SpriteSettings settings) {
+        trackPosition(centerX, centerY, centerZ);
         collisionShapes.clear();
-        lastPosition = center;
+        setLastPosition(centerX, centerY, centerZ);
         long now = System.nanoTime();
-        Vec3 forward = new Vec3(look.x, 0, look.z).normalize();
-        Vec3 side = new Vec3(-forward.z, 0, forward.x);
-        Vec3 acceleration = forward.scale(settings.longitudinal * 0.0007 * settings.motion)
-                .add(side.scale(settings.lateral * 0.0007 * settings.motion))
-                .add(0, settings.gravity * 0.000625 * settings.motion - 0.0006, 0);
+        spriteAcceleration(lookX, lookZ, settings.longitudinal, settings.lateral,
+                settings.motion, settings.gravity, vectorScratch);
+        double accelerationX = vectorScratch[0];
+        double accelerationY = vectorScratch[1];
+        double accelerationZ = vectorScratch[2];
         double maxDistance = settings.radius * 1.8 + settings.height + 8;
-        sprites.removeIf(sprite -> sprite.dead || now - sprite.born >= sprite.fadeNanos * 2
-                || sprite.pos.distanceToSqr(center) > maxDistance * maxDistance);
+        double maxDistanceSq = maxDistance * maxDistance;
+        for (int index = sprites.size() - 1; index >= 0; index--) {
+            Sprite sprite = sprites.get(index);
+            if (sprite.dead || now - sprite.born >= sprite.fadeNanos * 2
+                    || sprite.kinematics.distanceSquaredTo(centerX, centerY, centerZ) > maxDistanceSq) {
+                sprites.remove(index);
+            }
+        }
         while (sprites.size() > settings.limit) sprites.removeLast();
-        Predicate<Vec3> blocked = p -> occupied(level, p);
-        for (Sprite sprite : sprites) sprite.step(blocked, acceleration, settings.collision);
-        sprites.removeIf(sprite -> sprite.dead);
+        for (int index = 0; index < sprites.size(); index++) {
+            sprites.get(index).step(this, level, accelerationX, accelerationY, accelerationZ, settings.collision);
+        }
+        for (int index = sprites.size() - 1; index >= 0; index--) {
+            if (sprites.get(index).dead) sprites.remove(index);
+        }
         ThreadLocalRandom random = ThreadLocalRandom.current();
         for (int i = 0; i < settings.attempts && sprites.size() < settings.limit; i++) {
-            Vec3 p = center.add(random.nextDouble(-settings.radius, settings.radius),
-                    random.nextDouble(0.5, Math.max(0.55, settings.height)),
-                    random.nextDouble(-settings.radius, settings.radius));
-            if (look.dot(p.subtract(center).normalize()) <= 0.1 || occupied(level, p)) continue;
-            int texture = settings.shape == Shape.MIXED ? random.nextInt(Shape.values().length - 1)
+            double px = centerX + random.nextDouble(-settings.radius, settings.radius);
+            double py = centerY + random.nextDouble(0.5, Math.max(0.55, settings.height));
+            double pz = centerZ + random.nextDouble(-settings.radius, settings.radius);
+            double ox = px - centerX, oy = py - centerY, oz = pz - centerZ;
+            double distanceSq = ox * ox + oy * oy + oz * oz;
+            double length = Math.sqrt(distanceSq);
+            if (length < 9.999999747378752E-6) continue;
+            double nx = ox / length, ny = oy / length, nz = oz / length;
+            if (lookX * nx + lookY * ny + lookZ * nz <= 0.1 || occupied(level, px, py, pz)) continue;
+            int texture = settings.shape == Shape.MIXED ? random.nextInt(SHAPE_COUNT - 1)
                     : settings.shape.ordinal() - 1;
-            Vec3 velocity = new Vec3(random.nextDouble(-0.04, 0.04), random.nextDouble(0, 0.05),
-                    random.nextDouble(-0.04, 0.04)).scale(settings.motion);
-            sprites.add(new Sprite(p, velocity, now, settings.fadeMs * 1_000_000L,
-                    texture, random.nextFloat() * (float) Math.PI, random.nextInt(360)));
+            double velocityX = random.nextDouble(-0.04, 0.04) * settings.motion;
+            double velocityY = random.nextDouble(0, 0.05) * settings.motion;
+            double velocityZ = random.nextDouble(-0.04, 0.04) * settings.motion;
+            sprites.add(new Sprite(px, py, pz, velocityX, velocityY, velocityZ, now,
+                    settings.fadeMs * 1_000_000L, texture, random.nextFloat() * (float) Math.PI,
+                    random.nextInt(360)));
         }
     }
 
     public void tickDashes(ClientLevel level, Vec3 position, Vec3 center, Vec3 look, DashSettings settings) {
-        trackPosition(position);
+        tickDashes(level, position.x, position.y, position.z, center.x, center.y, center.z,
+                look.x, look.y, look.z, settings);
+    }
+
+    public void tickDashes(ClientLevel level,
+                           double positionX, double positionY, double positionZ,
+                           double centerX, double centerY, double centerZ,
+                           double lookX, double lookY, double lookZ,
+                           DashSettings settings) {
+        trackPosition(positionX, positionY, positionZ);
         collisionShapes.clear();
-        Vec3 delta = lastPosition == null ? Vec3.ZERO : position.subtract(lastPosition);
-        lastPosition = position;
-        double measuredSpeed = delta.length() / TICK_SECONDS;
+        double deltaX = hasLastPosition ? positionX - lastPositionX : 0.0;
+        double deltaY = hasLastPosition ? positionY - lastPositionY : 0.0;
+        double deltaZ = hasLastPosition ? positionZ - lastPositionZ : 0.0;
+        setLastPosition(positionX, positionY, positionZ);
+        double measuredSpeed = Math.sqrt(deltaX * deltaX + deltaY * deltaY + deltaZ * deltaZ) / TICK_SECONDS;
         speed += (measuredSpeed - speed) * (1 - Math.exp(-7 * TICK_SECONDS));
-        Vec3 horizontal = new Vec3(look.x, 0, look.z).normalize();
-        if (horizontal.lengthSqr() < 1e-8) horizontal = flow;
-        Vec3 heading = measuredSpeed > 0.35 ? new Vec3(delta.x, delta.y * 0.35, delta.z).normalize() : horizontal;
         double headingBlend = 1 - Math.exp(-9 * TICK_SECONDS);
-        Vec3 blended = flow.scale(1 - headingBlend).add(heading.scale(headingBlend));
-        flow = blended.lengthSqr() < 1e-8 ? heading : blended.normalize();
+        updateDashFlow(flow, deltaX, deltaY, deltaZ, measuredSpeed, lookX, lookZ, headingBlend, vectorScratch);
         float wanted = (float) Math.max(settings.motionOnly ? 0 : 0.3, Math.clamp((speed - 1.1) / 4.5, 0, 1));
         intensity += (wanted - intensity) * (float) (1 - Math.exp(-5 * TICK_SECONDS));
         double limit = settings.radius * 1.45 + 4;
         for (Dash dash : dashes) dash.step();
-        dashes.removeIf(dash -> dash.age >= dash.life || dash.pos.distanceToSqr(center) > limit * limit);
+        double limitSq = limit * limit;
+        for (int index = dashes.size() - 1; index >= 0; index--) {
+            Dash dash = dashes.get(index);
+            if (dash.age >= dash.life
+                    || dash.kinematics.distanceSquaredTo(centerX, centerY, centerZ) > limitSq) {
+                dashes.remove(index);
+            }
+        }
         while (dashes.size() > settings.count) dashes.removeLast();
         int missing = Math.max(0, Math.round(settings.count * intensity) - dashes.size());
         if (missing == 0) { emissionCredit = 0; return; }
         emissionCredit += missing * 5.5 * TICK_SECONDS;
         int attempts = Math.min(missing, Math.min(24, (int) emissionCredit));
         emissionCredit -= (int) emissionCredit;
-        Vec3 side = new Vec3(flow.z, 0, -flow.x).normalize();
-        if (side.lengthSqr() < 1e-8) side = new Vec3(1, 0, 0);
-        Vec3 vertical = flow.cross(side).normalize();
+        double flowX = flow[0], flowY = flow[1], flowZ = flow[2];
+        AmbientParticleMath.normalize(flowZ, 0.0, -flowX, vectorScratch);
+        double sideX = vectorScratch[0], sideY = vectorScratch[1], sideZ = vectorScratch[2];
+        if (sideX * sideX + sideY * sideY + sideZ * sideZ < 1e-8) {
+            sideX = 1.0;
+            sideY = 0.0;
+            sideZ = 0.0;
+        }
+        AmbientParticleMath.cross(flowX, flowY, flowZ, sideX, sideY, sideZ, vectorScratch);
+        AmbientParticleMath.normalize(vectorScratch[0], vectorScratch[1], vectorScratch[2], vectorScratch);
+        double verticalX = vectorScratch[0], verticalY = vectorScratch[1], verticalZ = vectorScratch[2];
         ThreadLocalRandom random = ThreadLocalRandom.current();
         for (int i = 0, emitted = 0; i < attempts * 3 && emitted < attempts; i++) {
             double angle = random.nextDouble(0, Math.PI * 2);
             double lateral = settings.radius * random.nextDouble(0.22, 1);
             double ahead = settings.radius * random.nextDouble(0.55, 1.7) + 1.6;
-            Vec3 p = center.add(flow.scale(ahead)).add(side.scale(Math.cos(angle) * lateral))
-                    .add(vertical.scale(Math.sin(angle) * lateral));
-            if (occupied(level, p)) continue;
+            double cosAngle = Math.cos(angle);
+            double sinAngle = Math.sin(angle);
+            double px = centerX + flowX * ahead + sideX * (cosAngle * lateral)
+                    + verticalX * (sinAngle * lateral);
+            double py = centerY + flowY * ahead + sideY * (cosAngle * lateral)
+                    + verticalY * (sinAngle * lateral);
+            double pz = centerZ + flowZ * ahead + sideZ * (cosAngle * lateral)
+                    + verticalZ * (sinAngle * lateral);
+            if (occupied(level, px, py, pz)) continue;
             double tilt = Math.tan(Math.toRadians(settings.spread));
-            Vec3 direction = flow.scale(-1).add(side.scale((random.nextDouble() * 2 - 1) * tilt))
-                    .add(vertical.scale((random.nextDouble() * 2 - 1) * tilt * 0.75)).normalize();
+            double sideTilt = (random.nextDouble() * 2 - 1) * tilt;
+            double verticalTilt = (random.nextDouble() * 2 - 1) * tilt * 0.75;
+            double directionX = -flowX + sideX * sideTilt + verticalX * verticalTilt;
+            double directionY = -flowY + sideY * sideTilt + verticalY * verticalTilt;
+            double directionZ = -flowZ + sideZ * sideTilt + verticalZ * verticalTilt;
+            AmbientParticleMath.normalize(directionX, directionY, directionZ, vectorScratch);
+            directionX = vectorScratch[0];
+            directionY = vectorScratch[1];
+            directionZ = vectorScratch[2];
             double travelSpeed = (7 + speed * 2.4) * settings.speed;
             double length = 1.7 * settings.length * random.nextDouble(0.5, 1.6) * (0.65 + intensity * 0.55);
             double life = Math.clamp((ahead + settings.radius * 1.45 + length) / Math.max(1, travelSpeed), 0.35, 3);
-            dashes.add(new Dash(p, direction, travelSpeed * random.nextDouble(0.82, 1.24), length,
+            dashes.add(new Dash(px, py, pz, directionX, directionY, directionZ,
+                    travelSpeed * random.nextDouble(0.82, 1.24), length,
                     0.022 * settings.width * random.nextDouble(0.55, 1.5), random.nextFloat(0.55f, 1),
                     random.nextFloat(0.16f, 0.36f), life, random.nextInt(360)));
             emitted++;
@@ -189,15 +268,17 @@ public final class AmbientParticleField {
             float alpha = AmbientParticleMath.spriteAlpha((now - sprite.born) / (double) sprite.fadeNanos);
             if (alpha <= 0.004f) continue;
             float half = size * 0.006f * (scaleWithAlpha ? alpha : 1);
-            Vec3 p = sprite.previous.lerp(sprite.pos, partial);
-            if (!visible(p, half * 1.42)) continue;
+            double px = sprite.kinematics.interpolatedX(partial);
+            double py = sprite.kinematics.interpolatedY(partial);
+            double pz = sprite.kinematics.interpolatedZ(partial);
+            if (!visible(px, py, pz, half * 1.42)) continue;
             int color = colors.applyAsInt(sprite.phase);
             int end = gradient ? secondaryColors.applyAsInt(sprite.phase) : color;
-            drawSprite(mesh, sprite, p, half, alpha, color, end, weights);
+            drawSprite(mesh, sprite, px, py, pz, half, alpha, color, end, weights);
         }
     }
 
-    private void drawSprite(MeshBuilder mesh, Sprite sprite, Vec3 p, float half, float alpha,
+    private void drawSprite(MeshBuilder mesh, Sprite sprite, double px, double py, double pz, float half, float alpha,
                             int color, int end, AmbientParticleMath.SpriteGradient weights) {
         AmbientParticleMath.spriteBasis(cameraRight, cameraUp, sprite.cosine, sprite.sine, half, right, up);
         SpriteUv uv = sprite.uv;
@@ -211,16 +292,16 @@ public final class AmbientParticleField {
             topRight = withAlpha(AnimatedRenderColors.mixArgb(color, end, weights.topRight()), alpha);
             topLeft = withAlpha(AnimatedRenderColors.mixArgb(color, end, weights.topLeft()), alpha);
         }
-        int a = spriteVertex(mesh, p, -1, -1, uv.u0(), uv.v1(), bottomLeft);
-        int b = spriteVertex(mesh, p, 1, -1, uv.u1(), uv.v1(), bottomRight);
-        int c = spriteVertex(mesh, p, 1, 1, uv.u1(), uv.v0(), topRight);
-        int d = spriteVertex(mesh, p, -1, 1, uv.u0(), uv.v0(), topLeft);
+        int a = spriteVertex(mesh, px, py, pz, -1, -1, uv.u0(), uv.v1(), bottomLeft);
+        int b = spriteVertex(mesh, px, py, pz, 1, -1, uv.u1(), uv.v1(), bottomRight);
+        int c = spriteVertex(mesh, px, py, pz, 1, 1, uv.u1(), uv.v0(), topRight);
+        int d = spriteVertex(mesh, px, py, pz, -1, 1, uv.u0(), uv.v0(), topLeft);
         mesh.quad(a, b, c, d);
     }
 
-    private int spriteVertex(MeshBuilder mesh, Vec3 p, int x, int y, double u, double v, int argb) {
-        return mesh.vec3(p.x + x * right.x + y * up.x, p.y + x * right.y + y * up.y,
-                        p.z + x * right.z + y * up.z).vec2(u, v).colorArgb(argb).next();
+    private int spriteVertex(MeshBuilder mesh, double px, double py, double pz, int x, int y, double u, double v, int argb) {
+        return mesh.vec3(px + x * right.x + y * up.x, py + x * right.y + y * up.y,
+                        pz + x * right.z + y * up.z).vec2(u, v).colorArgb(argb).next();
     }
 
     private static SpriteUv[] createSpriteUvs() {
@@ -254,29 +335,70 @@ public final class AmbientParticleField {
             double age = Math.max(0, dash.age - TICK_SECONDS * (1 - partial));
             float fade = AmbientParticleMath.dashAlpha(age, dash.life) * dash.brightness;
             if (fade <= 0.003f) continue;
-            Vec3 head = dash.previous.lerp(dash.pos, partial);
-            Vec3 tail = head.subtract(dash.direction.scale(dash.length));
-            if (!visible(head.lerp(tail, 0.5), dash.length * 0.5 + dash.width * 2.1)) continue;
-            Vec3 side = dash.direction.cross(head.subtract(RenderState.cameraPos)).normalize();
-            if (side.lengthSqr() < 1e-8) {
-                side = dash.direction.cross(Math.abs(dash.direction.y) < 0.9 ? new Vec3(0, 1, 0) : new Vec3(1, 0, 0)).normalize();
+            double hx = dash.kinematics.interpolatedX(partial);
+            double hy = dash.kinematics.interpolatedY(partial);
+            double hz = dash.kinematics.interpolatedZ(partial);
+            double tx = hx - dash.directionX * dash.length;
+            double ty = hy - dash.directionY * dash.length;
+            double tz = hz - dash.directionZ * dash.length;
+            double mx = hx + (tx - hx) * 0.5;
+            double my = hy + (ty - hy) * 0.5;
+            double mz = hz + (tz - hz) * 0.5;
+            if (!visible(mx, my, mz, dash.length * 0.5 + dash.width * 2.1)) continue;
+
+            double cameraX = RenderState.cameraPos.x;
+            double cameraY = RenderState.cameraPos.y;
+            double cameraZ = RenderState.cameraPos.z;
+            double vx = hx - cameraX, vy = hy - cameraY, vz = hz - cameraZ;
+            double sx = dash.directionY * vz - dash.directionZ * vy;
+            double sy = dash.directionZ * vx - dash.directionX * vz;
+            double sz = dash.directionX * vy - dash.directionY * vx;
+            double lengthSq = sx * sx + sy * sy + sz * sz;
+            if (lengthSq < 1.0e-10) {
+                if (Math.abs(dash.directionY) < 0.9) {
+                    sx = -dash.directionZ;
+                    sy = 0.0;
+                    sz = dash.directionX;
+                } else {
+                    sx = 0.0;
+                    sy = dash.directionZ;
+                    sz = -dash.directionY;
+                }
+                lengthSq = sx * sx + sy * sy + sz * sz;
             }
+            if (lengthSq < 1.0e-10) {
+                sx = 0.0;
+                sy = 0.0;
+                sz = 0.0;
+            } else {
+                double invLength = 1.0 / Math.sqrt(lengthSq);
+                sx *= invLength;
+                sy *= invLength;
+                sz *= invLength;
+            }
+
             int headColor = colors.applyAsInt(dash.phase);
             int tailColor = colors.applyAsInt(dash.phase + spread);
-            if (body != null) strip(body, dash, head, side, headColor, tailColor, fade * opacity, false);
-            if (light != null) strip(light, dash, head, side, headColor, tailColor, fade * glow, true);
+            if (body != null) {
+                strip(body, dash, hx, hy, hz, sx, sy, sz, headColor, tailColor, fade * opacity, false);
+            }
+            if (light != null) {
+                strip(light, dash, hx, hy, hz, sx, sy, sz, headColor, tailColor, fade * glow, true);
+            }
         }
     }
 
-    private void strip(MeshBuilder mesh, Dash dash, Vec3 head, Vec3 side, int headColor, int tailColor,
-                       float fade, boolean glow) {
+    private void strip(MeshBuilder mesh, Dash dash,
+                       double hx, double hy, double hz,
+                       double sx, double sy, double sz,
+                       int headColor, int tailColor, float fade, boolean glow) {
         int columns = glow ? 3 : 4;
         for (int station = 0; station < DASH_STATIONS; station++) {
             float t = station / (float) (DASH_STATIONS - 1);
             double distance = dash.length * t;
-            double x = head.x - dash.direction.x * distance;
-            double y = head.y - dash.direction.y * distance;
-            double z = head.z - dash.direction.z * distance;
+            double px = hx - dash.directionX * distance;
+            double py = hy - dash.directionY * distance;
+            double pz = hz - dash.directionZ * distance;
             double width = dash.width * AmbientParticleMath.dashWidth(t, dash.belly) * (glow ? 2.1 : 1);
             float alpha = fade * (1 - t) * (1 - 0.7f * t);
             if (glow) alpha *= AmbientParticleMath.headGlow(t);
@@ -285,8 +407,8 @@ public final class AmbientParticleField {
                 double offset = column == 0 ? -width : column == columns - 1 ? width
                         : glow ? 0 : (column == 1 ? -0.34 : 0.34) * width;
                 int argb = withAlpha(c, column == 0 || column == columns - 1 ? 0 : alpha);
-                stripIndices[station * columns + column] = mesh.vec3(x + side.x * offset,
-                        y + side.y * offset, z + side.z * offset).colorArgb(argb).next();
+                stripIndices[station * columns + column] = mesh.vec3(px + sx * offset,
+                        py + sy * offset, pz + sz * offset).colorArgb(argb).next();
             }
         }
         for (int station = 0; station < DASH_STATIONS - 1; station++) {
@@ -297,44 +419,100 @@ public final class AmbientParticleField {
         }
     }
 
-    private static boolean visible(Vec3 p, double extent) {
-        return RenderState.frustum == null || Renderer3D.Culling.isInFrustum(new AABB(
-                p.x - extent, p.y - extent, p.z - extent, p.x + extent, p.y + extent, p.z + extent));
+    static void spriteAcceleration(double lookX, double lookZ, double longitudinal, double lateral,
+                                   double motion, double gravity, double[] out) {
+        AmbientParticleMath.normalize(lookX, 0.0, lookZ, out);
+        double forwardX = out[0];
+        double forwardZ = out[2];
+        double sideX = -forwardZ;
+        double sideZ = forwardX;
+        double longitudinalScale = longitudinal * 0.0007 * motion;
+        double lateralScale = lateral * 0.0007 * motion;
+        out[0] = forwardX * longitudinalScale + sideX * lateralScale;
+        out[1] = gravity * 0.000625 * motion - 0.0006;
+        out[2] = forwardZ * longitudinalScale + sideZ * lateralScale;
+    }
+
+    static void updateDashFlow(double[] flow, double deltaX, double deltaY, double deltaZ,
+                               double measuredSpeed, double lookX, double lookZ,
+                               double headingBlend, double[] scratch) {
+        AmbientParticleMath.normalize(lookX, 0.0, lookZ, scratch);
+        double horizontalX = scratch[0];
+        double horizontalY = scratch[1];
+        double horizontalZ = scratch[2];
+        if (horizontalX * horizontalX + horizontalY * horizontalY + horizontalZ * horizontalZ < 1e-8) {
+            horizontalX = flow[0];
+            horizontalY = flow[1];
+            horizontalZ = flow[2];
+        }
+        double headingX = horizontalX;
+        double headingY = horizontalY;
+        double headingZ = horizontalZ;
+        if (measuredSpeed > 0.35) {
+            AmbientParticleMath.normalize(deltaX, deltaY * 0.35, deltaZ, scratch);
+            headingX = scratch[0];
+            headingY = scratch[1];
+            headingZ = scratch[2];
+        }
+        double remainder = 1.0 - headingBlend;
+        double blendedX = flow[0] * remainder + headingX * headingBlend;
+        double blendedY = flow[1] * remainder + headingY * headingBlend;
+        double blendedZ = flow[2] * remainder + headingZ * headingBlend;
+        if (blendedX * blendedX + blendedY * blendedY + blendedZ * blendedZ < 1e-8) {
+            flow[0] = headingX;
+            flow[1] = headingY;
+            flow[2] = headingZ;
+            return;
+        }
+        AmbientParticleMath.normalize(blendedX, blendedY, blendedZ, scratch);
+        flow[0] = scratch[0];
+        flow[1] = scratch[1];
+        flow[2] = scratch[2];
+    }
+
+    private static boolean visible(double x, double y, double z, double extent) {
+        return RenderState.frustum == null || Renderer3D.Culling.isInFrustum(
+                x - extent, y - extent, z - extent,
+                x + extent, y + extent, z + extent);
     }
 
     private static int withAlpha(int argb, float alpha) {
         return argb & 0x00FFFFFF | Math.clamp(Math.round((argb >>> 24) * alpha), 0, 255) << 24;
     }
 
-    private boolean occupied(ClientLevel level, Vec3 p) {
-        BlockPos block = BlockPos.containing(p);
-        List<AABB> boxes = collisionShapes.get(block.asLong());
+    private boolean occupied(ClientLevel level, double x, double y, double z) {
+        BlockPos.MutableBlockPos block = probe.set(x, y, z);
+        long key = block.asLong();
+        List<AABB> boxes = collisionShapes.get(key);
         if (boxes == null) {
             if (!level.hasChunkAt(block)) boxes = UNLOADED;
             else {
                 var state = level.getBlockState(block);
                 boxes = state.isAir() ? List.of() : state.getCollisionShape(level, block).toAabbs();
             }
-            if (collisionShapes.size() < 8192) collisionShapes.put(block.asLong(), boxes);
+            if (collisionShapes.size() < 8192) collisionShapes.put(key, boxes);
         }
-        double x = p.x - block.getX(), y = p.y - block.getY(), z = p.z - block.getZ();
+        double localX = x - block.getX(), localY = y - block.getY(), localZ = z - block.getZ();
         for (AABB box : boxes) {
-            if (x >= box.minX && x < box.maxX && y >= box.minY && y < box.maxY && z >= box.minZ && z < box.maxZ) return true;
+            if (localX >= box.minX && localX < box.maxX
+                    && localY >= box.minY && localY < box.maxY
+                    && localZ >= box.minZ && localZ < box.maxZ) return true;
         }
         return false;
     }
 
     private static final class Sprite {
-        private Vec3 previous, pos, velocity;
+        private final ParticleKinematics kinematics = new ParticleKinematics();
         private final long born, fadeNanos;
         private final SpriteUv uv;
         private final int phase;
         private final float cosine, sine;
         private boolean dead, stuck;
 
-        private Sprite(Vec3 position, Vec3 velocity, long born, long fadeNanos, int texture, float angle, int phase) {
-            this.previous = this.pos = position;
-            this.velocity = velocity;
+        private Sprite(double x, double y, double z, double velocityX, double velocityY, double velocityZ,
+                       long born, long fadeNanos, int texture, float angle, int phase) {
+            kinematics.resetPosition(x, y, z);
+            kinematics.setVelocity(velocityX, velocityY, velocityZ);
             this.born = born;
             this.fadeNanos = fadeNanos;
             this.uv = SPRITE_UVS[texture];
@@ -343,57 +521,102 @@ public final class AmbientParticleField {
             this.phase = phase;
         }
 
-        private void step(Predicate<Vec3> blocked, Vec3 acceleration, Collision collision) {
-            previous = pos;
+        private void step(AmbientParticleField field, ClientLevel level,
+                          double accelerationX, double accelerationY, double accelerationZ,
+                          Collision collision) {
+            kinematics.savePrevious();
             if (stuck) return;
-            velocity = velocity.add(acceleration);
-            velocity = new Vec3(Math.clamp(velocity.x, -0.5, 0.5), Math.clamp(velocity.y, -0.5, 0.5), Math.clamp(velocity.z, -0.5, 0.5));
-            if (collision == Collision.IGNORE) { pos = pos.add(velocity); return; }
-            double x = velocity.x, y = velocity.y, z = velocity.z;
-            int steps = Math.max(1, (int) Math.ceil(Math.max(Math.abs(x), Math.max(Math.abs(y), Math.abs(z))) / 0.1));
-            for (int i = 0; i < steps; i++) {
-                Vec3 py = pos.add(0, y / steps, 0);
-                if (y != 0 && blocked.test(py)) {
-                    if (terminal(collision)) return;
-                    y = -y * collision.restitution;
-                    if (collision == Collision.SLOW_SLIDE) { x *= 0.875; z *= 0.875; }
-                } else pos = py;
-                Vec3 px = pos.add(x / steps, 0, 0);
-                if (x != 0 && blocked.test(px)) {
-                    if (terminal(collision)) return;
-                    x = -x * collision.restitution;
-                    if (collision == Collision.SLOW_SLIDE) z *= 0.875;
-                } else pos = px;
-                Vec3 pz = pos.add(0, 0, z / steps);
-                if (z != 0 && blocked.test(pz)) {
-                    if (terminal(collision)) return;
-                    z = -z * collision.restitution;
-                    if (collision == Collision.SLOW_SLIDE) x *= 0.875;
-                } else pos = pz;
+            double velocityX = Math.clamp(kinematics.velocityX() + accelerationX, -0.5, 0.5);
+            double velocityY = Math.clamp(kinematics.velocityY() + accelerationY, -0.5, 0.5);
+            double velocityZ = Math.clamp(kinematics.velocityZ() + accelerationZ, -0.5, 0.5);
+            kinematics.setVelocity(velocityX, velocityY, velocityZ);
+            if (collision == Collision.IGNORE) {
+                kinematics.addVelocity();
+                return;
             }
-            velocity = new Vec3(x, y, z);
+            double x = velocityX, y = velocityY, z = velocityZ;
+            int steps = Math.max(1, (int) Math.ceil(Math.max(Math.abs(x), Math.max(Math.abs(y), Math.abs(z))) / 0.1));
+            double px = kinematics.x(), py = kinematics.y(), pz = kinematics.z();
+            for (int i = 0; i < steps; i++) {
+                if (y != 0) {
+                    double nextY = py + y / steps;
+                    if (field.occupied(level, px, nextY, pz)) {
+                        if (terminal(collision)) {
+                            kinematics.setPosition(px, py, pz);
+                            return;
+                        }
+                        y = -y * collision.restitution;
+                        if (collision == Collision.SLOW_SLIDE) {
+                            x *= 0.875;
+                            z *= 0.875;
+                        }
+                    } else {
+                        py = nextY;
+                    }
+                }
+                if (x != 0) {
+                    double nextX = px + x / steps;
+                    if (field.occupied(level, nextX, py, pz)) {
+                        if (terminal(collision)) {
+                            kinematics.setPosition(px, py, pz);
+                            return;
+                        }
+                        x = -x * collision.restitution;
+                        if (collision == Collision.SLOW_SLIDE) z *= 0.875;
+                    } else {
+                        px = nextX;
+                    }
+                }
+                if (z != 0) {
+                    double nextZ = pz + z / steps;
+                    if (field.occupied(level, px, py, nextZ)) {
+                        if (terminal(collision)) {
+                            kinematics.setPosition(px, py, pz);
+                            return;
+                        }
+                        z = -z * collision.restitution;
+                        if (collision == Collision.SLOW_SLIDE) x *= 0.875;
+                    } else {
+                        pz = nextZ;
+                    }
+                }
+            }
+            kinematics.setPosition(px, py, pz);
+            kinematics.setVelocity(x, y, z);
         }
 
         private boolean terminal(Collision collision) {
-            if (collision == Collision.DISAPPEAR) { dead = true; return true; }
-            if (collision == Collision.STICK) { stuck = true; velocity = Vec3.ZERO; return true; }
+            if (collision == Collision.DISAPPEAR) {
+                dead = true;
+                return true;
+            }
+            if (collision == Collision.STICK) {
+                stuck = true;
+                kinematics.setVelocity(0.0, 0.0, 0.0);
+                return true;
+            }
             return false;
         }
     }
 
     private static final class Dash {
-        private Vec3 previous, pos;
-        private final Vec3 direction;
-        private final double speed, length, width, life;
+        private final ParticleKinematics kinematics = new ParticleKinematics();
+        private final double directionX, directionY, directionZ;
+        private final double length, width, life;
         private final float brightness, belly;
         private final int phase;
         private double age;
 
-        private Dash(Vec3 position, Vec3 direction, double speed, double length, double width,
+        private Dash(double positionX, double positionY, double positionZ,
+                     double directionX, double directionY, double directionZ,
+                     double speed, double length, double width,
                      float brightness, float belly, double life, int phase) {
-            this.previous = this.pos = position;
-            this.direction = direction;
-            this.speed = speed;
+            kinematics.resetPosition(positionX, positionY, positionZ);
+            double step = speed * TICK_SECONDS;
+            kinematics.setVelocity(directionX * step, directionY * step, directionZ * step);
+            this.directionX = directionX;
+            this.directionY = directionY;
+            this.directionZ = directionZ;
             this.length = length;
             this.width = width;
             this.brightness = brightness;
@@ -403,8 +626,7 @@ public final class AmbientParticleField {
         }
 
         private void step() {
-            previous = pos;
-            pos = pos.add(direction.scale(speed * TICK_SECONDS));
+            kinematics.advancePosition();
             age += TICK_SECONDS;
         }
     }

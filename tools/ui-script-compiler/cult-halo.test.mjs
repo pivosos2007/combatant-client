@@ -43,6 +43,11 @@ function walk(node, visit) {
   visit(node);
   for (const child of node.children ?? []) walk(child, visit);
 }
+function textOf(node) {
+  if (!node) return '';
+  if (node.type === 'text') return String(node.props?.text ?? '');
+  return (node.children ?? []).map(textOf).join('').replaceAll('\u00A0', ' ');
+}
 
 try {
   const { ui } = await import(new URL('ui.js', stage.api));
@@ -95,7 +100,7 @@ try {
   eq(cultKit.Tabs, CultHaloTabs, 'cultKit Tabs');
   eq(cultKit.Notification, CultHaloNotification, 'cultKit Notification');
   eq(cultKit.Toast, CultHaloToast, 'cultKit Toast');
-  eq(Object.keys(cultKit).length, 24, 'twenty-four elements');
+  eq(Object.keys(cultKit).length, 30, 'thirty elements');
   ok(Object.isFrozen(CultFoundation.dark), 'dark palette frozen');
   eq(CultFoundation.font, 'Inter', 'Inter kit typography');
   ok(fs.existsSync(path.join(ROOT, 'src/main/resources/assets/combatant/shaders/ui/effects/ui_halo_glow_batch.frag')),
@@ -167,17 +172,29 @@ try {
   eq(buttonContent.style.paddingRight, 26, 'button right padding');
   eq(buttonContent.style.gap, 10, 'content gap');
   const buttonLabel = child(button, 'btn:label');
-  eq(buttonLabel.type, 'text', 'label text node');
-  eq(buttonLabel.style.fontFamily, 'Inter', 'label Inter');
-  eq(buttonLabel.style.fontSize, 14, 'label 14px');
-  eq(buttonLabel.style.lineHeight, 20, 'label 20px leading');
-  eq(buttonLabel.style.fontWeight, 500, 'label medium');
-  eq(buttonLabel.style.color, CultFoundation.dark.text, 'label color');
-  eq(buttonLabel.style.textAlign, 'center', 'label centered');
-  eq(buttonLabel.style.textOverflow, 'clip', 'label clips without false ellipsis');
+  eq(buttonLabel.type, 'row', 'label stagger row');
+  eq(buttonLabel.style.justifyContent, 'center', 'label row centered');
+  eq(textOf(buttonLabel), 'Continue', 'staggered label text');
+  eq(buttonLabel.children.length, 'Continue'.length, 'one glyph per source character');
+  const firstGlyph = child(button, 'btn:label:glyph:0');
+  eq(firstGlyph.type, 'text', 'label glyph text node');
+  eq(firstGlyph.style.fontFamily, 'Inter', 'label Inter');
+  eq(firstGlyph.style.fontSize, 14, 'label 14px');
+  eq(firstGlyph.style.lineHeight, 20, 'label 20px leading');
+  eq(firstGlyph.style.fontWeight, 500, 'label medium');
+  eq(firstGlyph.style.color, CultFoundation.dark.text, 'label color');
+  eq(firstGlyph.style.textOverflow, 'clip', 'label clips without false ellipsis');
+  eq(firstGlyph.props.runtimeOpacity, 0, 'glyph mounts hidden');
+  eq(firstGlyph.props.animation.mount[0].kind, 'tween', 'glyph stagger tween');
+  eq(firstGlyph.props.animation.mount[0].delayMs, 0, 'first glyph no delay');
+  eq(child(button, 'btn:label:glyph:1').props.animation.mount[0].delayMs, 18, 'glyph stagger 18ms');
+  const plainLabel = CultHaloButton.render({ key: 'plain-b', label: 'Plain', staggerLabel: false });
+  eq(child(plainLabel, 'plain-b:label').type, 'text', 'staggerLabel false keeps single text');
+  eq(child(plainLabel, 'plain-b:label').props.text, 'Plain', 'plain label text');
+  eq(child(plainLabel, 'plain-b:label').style.textOverflow, 'clip', 'plain label clips without ellipsis');
 
   const solid = CultHaloButton.render({ key: 'solid', label: 'Solid', translucent: false, phase: 0.5 });
-  eq(child(solid, 'solid:label').style.textOverflow, 'clip', 'gallery labels never ellipsize');
+  eq(child(solid, 'solid:label:glyph:0').style.textOverflow, 'clip', 'gallery labels never ellipsize');
   eq(child(solid, 'solid:glow').props.translucent, false, 'solid glow');
   eq(child(solid, 'solid:tint').props.startColor, CultFoundation.dark.surface, 'solid top fill');
   ok(child(solid, 'solid:tint').props.endColor !== child(solid, 'solid:tint').props.startColor,
@@ -192,7 +209,13 @@ try {
   eq(loading.props.disabled, true, 'loading disabled');
   eq(loading.style.cursor, 'default', 'loading cursor');
   eq(loading.events.click, undefined, 'loading has no click');
-  eq(child(loading, 'loading:label').props.text, 'Working on it:', 'loading text');
+  eq(textOf(child(loading, 'loading:label')), 'Working on it:', 'loading text');
+  eq(child(loading, 'loading:trailing-bg').props.fill, CultFoundation.dark.raised, 'trailing slot has raised disc');
+  eq(child(loading, 'loading:label:glyph:0').props.animation.mount[0].delayMs, 0, 'loading first glyph starts');
+  eq(child(loading, 'loading:label:glyph:1').props.animation.mount[0].delayMs, 38, 'loading stagger 38ms');
+  eq(child(loading, 'loading:label:glyph:0').props.animation.mount[0].durationMs, 360, 'loading glyph duration 360ms');
+  eq(child(loading, 'loading:trailing').props.runtimeOpacity, 0, 'trailing slot starts hidden');
+  eq(child(loading, 'loading:trailing').props.animation.mount[0].delayMs, 480, 'trailing reveal waits 480ms');
   const trailing = child(loading, 'loading:trailing');
   eq(trailing.style.width, 28, 'trailing 28px slot');
   eq(trailing.style.height, 28, 'trailing 28px height');
@@ -1366,15 +1389,16 @@ try {
   eq(child(clampedRow, 'row-clamp:percent').props.text, '100%', 'upload row clamps progress');
   eq(find(clampedRow, 'row-clamp:size').length, 0, 'upload row omits missing size');
 
-  // Gallery pages and tree validity (nine sections across eight groups).
+  // Gallery pages and tree validity (ten sections across nine groups).
   ok(Object.isFrozen(CULT_GALLERY_GROUPS), 'gallery groups frozen');
-  eq(CULT_GALLERY_PAGES.length, 9, 'nine Cult gallery pages');
-  eq(CULT_GALLERY_GROUPS.length, 8, 'eight Cult gallery groups');
+  eq(CULT_GALLERY_PAGES.length, 10, 'ten Cult gallery pages');
+  eq(CULT_GALLERY_GROUPS.length, 9, 'nine Cult gallery groups');
   const galleryGroupPages = CULT_GALLERY_GROUPS.flatMap(([, entries]) => entries.map(([id]) => id));
   eq(galleryGroupPages.join(','), CULT_GALLERY_PAGES.join(','), 'gallery nav covers pages in order');
   const galleryHeights = {
     actions: { wide: 721, mid: 1008, narrow: 1089, tiny: 1355 },
     controls: { wide: 1440, mid: 1562, narrow: 1887, tiny: 2073 },
+    effects: { wide: 2117, mid: 3056, narrow: 3528, tiny: 4061 },
     forms: { wide: 1063, mid: 1125, narrow: 1165, tiny: 1165 },
     search: { wide: 450, mid: 532, narrow: 590, tiny: 648 },
     dropzone: { wide: 898, mid: 1000, narrow: 1058, tiny: 1140 },
@@ -1388,6 +1412,9 @@ try {
     controls: ['cultg:bg:default', 'cultg:bg:ocean', 'cultg:beam:default', 'cultg:beam-card:featured',
       'cultg:texture:primary', 'cultg:copy:inline', 'cultg:heading:default',
       'cultg:minimal-card', 'cultg:texture-card'],
+    effects: ['cultg:metal:default', 'cultg:metal:icon-sparkles', 'cultg:cutout:card',
+      'cultg:cutout:hovered', 'cultg:compact:ridge', 'cultg:compact:coast',
+      'cultg:grid:colorful', 'cultg:grid:ocean', 'cultg:text:fadeIn', 'cultg:text:rollIn'],
     forms: ['cultg:input:value', 'cultg:textarea:value', 'cultg:field:email', 'cultg:field:input'],
     search: ['cultg:search:field', 'cultg:btn:search-run', 'cultg:btn:search-fill', 'cultg:btn:search-clear'],
     dropzone: ['cultg:dropzone', 'cultg:btn:drop-pick', 'cultg:btn:drop-drag', 'cultg:btn:drop-clear',
@@ -1416,7 +1443,7 @@ try {
         eq(find(root, key).length, 1, `gallery ${page}@${width}: ${key}`);
       }
       eq(find(root, `cultg:${page}:footer`).length, 1, `gallery ${page}@${width}: footer`);
-      if (page !== 'navigation' && page !== 'controls') {
+      if (page !== 'navigation' && page !== 'controls' && page !== 'effects') {
         let glowCount = 0;
         walk(root, item => { if (item.props?.shape === 'halo-glow') glowCount++; });
         ok(glowCount >= 2, `gallery ${page}@${width}: halo glow layers (${glowCount})`);
@@ -1431,6 +1458,23 @@ try {
         ok(conicCount >= 5, `gallery controls@${width}: conic background layers (${conicCount})`);
         ok(angularCount >= 3, `gallery controls@${width}: angular beam layers (${angularCount})`);
         ok(gradientText >= 4, `gallery controls@${width}: gradient headings (${gradientText})`);
+      }
+      if (page === 'effects') {
+        let metalCount = 0, gridCount = 0, animatedText = 0, concaveCount = 0, phaseLoops = 0;
+        walk(root, item => {
+          if (item.props?.shape === 'metal-fx') metalCount++;
+          if (item.props?.shape === 'grid-beam') gridCount++;
+          if (item.props?.dataSlot === 'text-animate') animatedText++;
+          const corners = item.props?.corners;
+          if (corners && Object.values(corners).some(corner => corner?.kind === 'concave')) concaveCount++;
+          const loop = item.props?.animation?.loop;
+          if (Array.isArray(loop) && loop.some(track => track.property === 'phase')) phaseLoops++;
+        });
+        ok(metalCount >= 8, `gallery effects@${width}: metal rings (${metalCount})`);
+        ok(gridCount >= 2, `gallery effects@${width}: grid beams (${gridCount})`);
+        eq(animatedText, 8, `gallery effects@${width}: eight text animations`);
+        ok(concaveCount >= 4, `gallery effects@${width}: concave corners (${concaveCount})`);
+        ok(phaseLoops >= 8, `gallery effects@${width}: shared phase loops (${phaseLoops})`);
       }
     }
   }
@@ -1464,7 +1508,7 @@ try {
     'gallery search loading copy');
   eq(find(searchState, 'cultg:search:field:loading').length, 1, 'gallery search loading slot');
   eq(find(searchState, 'cultg:search:field:frost').length, 1, 'gallery search frosted shell');
-  eq(child(find(searchState, 'cultg:btn:search-fill')[0], 'cultg:btn:search-fill:label').props.text,
+  eq(textOf(child(find(searchState, 'cultg:btn:search-fill')[0], 'cultg:btn:search-fill:label')),
     'Solid fill', 'gallery search fill toggle label');
   eq(find(searchState, 'cultg:btn:search-clear')[0].props.disabled, false,
     'gallery search clear enabled while loading');
@@ -1473,7 +1517,7 @@ try {
   eq(find(dropState, 'cultg:dropzone:files').length, 1, 'gallery dropzone success files');
   eq(child(find(dropState, 'cultg:dropzone')[0], 'cultg:dropzone:success-label').props.text,
     'Upload complete', 'gallery dropzone success label');
-  eq(child(find(dropState, 'cultg:btn:drop-drag')[0], 'cultg:btn:drop-drag:label').props.text,
+  eq(textOf(child(find(dropState, 'cultg:btn:drop-drag')[0], 'cultg:btn:drop-drag:label')),
     'Stop dragging', 'gallery dropzone drag toggle label');
   const overlayState = renderCultGallery({
     cultNoticeVisible: false, cultNoticeSample: 2, cultNoticeSlideFrom: 'top',
@@ -1481,7 +1525,7 @@ try {
   validateTree(overlayState, 'gallery-overlays-dismissed');
   eq(find(overlayState, 'cultg:notice:wrap').length, 1, 'gallery notice wrapper stays');
   eq(find(overlayState, 'cultg:notice:primary').length, 0, 'gallery dismissed notice removed');
-  eq(find(overlayState, 'cultg:btn:notice-slide:label')[0].props.text, 'Slide from: top',
+  eq(textOf(find(overlayState, 'cultg:btn:notice-slide:label')[0]), 'Slide from: top',
     'gallery slide direction label');
   eq(child(find(overlayState, 'cultg:btn:toast-success')[0], 'cultg:btn:toast-success:glow').props.rim,
     'success', 'gallery toast success button rim');

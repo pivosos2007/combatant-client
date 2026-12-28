@@ -12,18 +12,39 @@ import org.jetbrains.annotations.Nullable;
 import java.util.IdentityHashMap;
 
 /**
- * Bounded identity cache for extracted block-entity render states whose renderer-specific
+ * Bounded identity LRU cache for extracted block-entity render states whose renderer-specific
  * fields depend only on immutable block/lookup metadata. Entity, level, block state and
  * renderer identities must all match; resource reloads or explicit clears bump the generation.
+ * Re-putting an existing entity reuses its entry instead of allocating bookkeeping objects.
  */
 public final class BlockEntityRenderStateCache<S> {
-    public static final int DEFAULT_MAX_ENTRIES = 256;
+    public static final int DEFAULT_MAX_ENTRIES = 2_048;
 
-    private record Entry<S>(Object level, Object blockState, Object renderer,
-                            long generation, S state) { }
+    private static final class Entry<S> {
+        final Object blockEntity;
+        Object level;
+        Object blockState;
+        Object renderer;
+        long generation;
+        S state;
+        Entry<S> previous;
+        Entry<S> next;
+
+        Entry(Object blockEntity, Object level, Object blockState, Object renderer,
+              long generation, S state) {
+            this.blockEntity = blockEntity;
+            this.level = level;
+            this.blockState = blockState;
+            this.renderer = renderer;
+            this.generation = generation;
+            this.state = state;
+        }
+    }
 
     private final IdentityHashMap<Object, Entry<S>> entries = new IdentityHashMap<>();
     private final int maxEntries;
+    private Entry<S> head;
+    private Entry<S> tail;
     private long generation;
 
     public BlockEntityRenderStateCache() {
@@ -44,9 +65,11 @@ public final class BlockEntityRenderStateCache<S> {
         if (entry == null) return null;
         if (entry.generation != generation || entry.level != level
                 || entry.blockState != blockState || entry.renderer != renderer) {
+            unlink(entry);
             entries.remove(blockEntity);
             return null;
         }
+        moveToTail(entry);
         return entry.state;
     }
 
@@ -56,12 +79,26 @@ public final class BlockEntityRenderStateCache<S> {
                     @Nullable Object renderer,
                     @Nullable S state) {
         if (blockEntity == null || state == null) return;
-        if (!entries.containsKey(blockEntity) && entries.size() >= maxEntries) entries.clear();
-        entries.put(blockEntity, new Entry<>(level, blockState, renderer, generation, state));
+        Entry<S> existing = entries.get(blockEntity);
+        if (existing != null) {
+            existing.level = level;
+            existing.blockState = blockState;
+            existing.renderer = renderer;
+            existing.generation = generation;
+            existing.state = state;
+            moveToTail(existing);
+            return;
+        }
+        if (entries.size() >= maxEntries) evictOldest();
+        Entry<S> entry = new Entry<>(blockEntity, level, blockState, renderer, generation, state);
+        entries.put(blockEntity, entry);
+        appendToTail(entry);
     }
 
     public void clear() {
         entries.clear();
+        head = null;
+        tail = null;
         generation++;
     }
 
@@ -75,5 +112,35 @@ public final class BlockEntityRenderStateCache<S> {
 
     public long generation() {
         return generation;
+    }
+
+    private void evictOldest() {
+        Entry<S> oldest = head;
+        if (oldest == null) return;
+        unlink(oldest);
+        entries.remove(oldest.blockEntity);
+    }
+
+    private void appendToTail(Entry<S> entry) {
+        entry.previous = tail;
+        entry.next = null;
+        if (tail != null) tail.next = entry;
+        else head = entry;
+        tail = entry;
+    }
+
+    private void unlink(Entry<S> entry) {
+        if (entry.previous != null) entry.previous.next = entry.next;
+        else if (head == entry) head = entry.next;
+        if (entry.next != null) entry.next.previous = entry.previous;
+        else if (tail == entry) tail = entry.previous;
+        entry.previous = null;
+        entry.next = null;
+    }
+
+    private void moveToTail(Entry<S> entry) {
+        if (entry == tail) return;
+        unlink(entry);
+        appendToTail(entry);
     }
 }

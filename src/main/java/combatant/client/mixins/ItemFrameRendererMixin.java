@@ -111,10 +111,12 @@ public abstract class ItemFrameRendererMixin {
             backOccluded = ItemFrameItemCulling.isBackOccluded(
                     minecraft.level.getBlockState(behind), state.direction);
         }
-        var context = new ItemFrameItemCulling.Context(
+        ItemFrameItemCulling.push(
                 state.isInvisible, backOccluded, camera.pos, state.x, state.y, state.z);
-        try (var ignored = ItemFrameItemCulling.enter(context)) {
+        try {
             original.call(instance, poseStack, collector, lightCoords, overlayCoords, outlineColor);
+        } finally {
+            ItemFrameItemCulling.pop();
         }
     }
 

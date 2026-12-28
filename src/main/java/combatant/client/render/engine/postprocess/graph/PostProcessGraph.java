@@ -33,7 +33,7 @@ public final class PostProcessGraph implements AutoCloseable {
     private static final Predicate<PostProcessPass> ALL_PASSES = pass -> true;
     private final CopyOnWriteArrayList<PostProcessPass> passes = new CopyOnWriteArrayList<>();
     private final PostProcessGraphResources resources = new PostProcessGraphResources();
-    private final ArrayList<PostProcessPass> activeScratch = new ArrayList<>();
+    private final ExecutionScratch scratch = new ExecutionScratch();
     private boolean collectingActive;
 
     public synchronized boolean add(PostProcessPass pass) {
@@ -90,15 +90,11 @@ public final class PostProcessGraph implements AutoCloseable {
                            GraphCopy copy, Predicate<? super PostProcessPass> selector,
                            @Nullable RenderTarget targetOverride) {
         boolean ownsScratch = !collectingActive;
-        List<PostProcessPass> activePasses = ownsScratch ? activeScratch : new ArrayList<>();
-        if (ownsScratch) {
-            collectingActive = true;
-            activePasses.clear();
-        }
+        ExecutionScratch executionScratch = ownsScratch ? scratch : new ExecutionScratch();
+        List<PostProcessPass> activePasses = executionScratch.activePasses;
+        if (ownsScratch) collectingActive = true;
         try {
-            for (PostProcessPass pass : passes) {
-                if (pass.getPhase() == phase && selector.test(pass) && pass.isActive()) activePasses.add(pass);
-            }
+            collectActivePasses(passes, phase, selector, activePasses);
             if (activePasses.isEmpty()) {
                 resources.releaseUnusedHdr();
                 return false;
@@ -111,7 +107,7 @@ public final class PostProcessGraph implements AutoCloseable {
             }
             var colorFormat = target.getColorTexture().getFormat();
             int passCount = activePasses.size();
-            boolean[] storageOutputs = new boolean[passCount];
+            boolean[] storageOutputs = executionScratch.storageOutputs(passCount);
             boolean preferStorageTargets = false;
             for (int i = 0; i < passCount; i++) {
                 boolean storage = PostProcessTransferPolicy.usesStorageOutput(activePasses.get(i), rhi, colorFormat);
@@ -189,7 +185,7 @@ public final class PostProcessGraph implements AutoCloseable {
             return true;
         } finally {
             if (ownsScratch) {
-                activeScratch.clear();
+                activePasses.clear();
                 collectingActive = false;
             }
         }
@@ -221,6 +217,30 @@ public final class PostProcessGraph implements AutoCloseable {
     @Override
     public void close() {
         resources.close();
+        scratch.activePasses.clear();
+        scratch.storageOutputs = new boolean[0];
+    }
+
+    static void collectActivePasses(Iterable<PostProcessPass> passes,
+                                    PostProcessPass.Phase phase,
+                                    Predicate<? super PostProcessPass> selector,
+                                    List<PostProcessPass> out) {
+        out.clear();
+        for (PostProcessPass pass : passes) {
+            if (pass.getPhase() == phase && selector.test(pass) && pass.isActive()) out.add(pass);
+        }
+    }
+
+    static final class ExecutionScratch {
+        final ArrayList<PostProcessPass> activePasses = new ArrayList<>();
+        boolean[] storageOutputs = new boolean[8];
+
+        boolean[] storageOutputs(int count) {
+            if (storageOutputs.length < count) {
+                storageOutputs = new boolean[Math.max(count, storageOutputs.length * 2)];
+            }
+            return storageOutputs;
+        }
     }
 
     public interface GraphCopy {

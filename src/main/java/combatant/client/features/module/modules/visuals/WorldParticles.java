@@ -20,6 +20,7 @@ import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.features.theme.Theme;
 import combatant.client.render.effects.mask.WorldPostProcessMasks;
+import combatant.client.render.effects.particle.ParticleKinematics;
 import combatant.client.render.effects.particle.ParticleSimulationProfile;
 import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.TextureStorage;
@@ -35,11 +36,9 @@ import combatant.client.render.engine.uniform.impl.TextureTintUniforms;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.IntUnaryOperator;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.Identifier;
-import net.minecraft.util.Mth;
-import net.minecraft.world.phys.AABB;
-import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
@@ -180,6 +179,8 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
     @SettingId private final NumberValue<Integer> dashGlow = new NumberValue<Integer>("dash_glow", 60, 0, 100).visibleWhen(this::isDashMode);
     @SettingId("dash_motion_only") private final BooleanValue dashMotionOnly = new BooleanValue("dash_motion_only", true).visibleWhen(this::isDashMode);
     private final AmbientParticleField ambient = new AmbientParticleField();
+    private final IntUnaryOperator ambientColorOp = this::ambientColor;
+    private final IntUnaryOperator ambientSecondaryColorOp = this::ambientSecondaryColor;
     private Mode activeMode;
     private final List<Particle> particles = new ArrayList<>();
 
@@ -215,12 +216,6 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
             new Vector3f(), new Vector3f(), new Vector3f(), new Vector3f()
     };
     private static final Quaternionf SCRATCH_QUATERNION = new Quaternionf();
-
-    private static Vec3 offsetInBillboardPlane(Vec3 pos, Quaternionf camRot, float angle, float distance) {
-        SCRATCH_RIGHT.set(1.0f, 0.0f, 0.0f).rotate(camRot).mul((float) Math.cos(angle) * distance);
-        SCRATCH_UP.set(0.0f, 1.0f, 0.0f).rotate(camRot).mul((float) Math.sin(angle) * distance);
-        return pos.add(SCRATCH_RIGHT.x() + SCRATCH_UP.x(), SCRATCH_RIGHT.y() + SCRATCH_UP.y(), SCRATCH_RIGHT.z() + SCRATCH_UP.z());
-    }
 
     private static void addBillboardQuad(MeshBuilder mesh, double cx, double cy, double cz,
                                          float size, Quaternionf camRot, int argb) {
@@ -367,7 +362,7 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
     }
 
     private static void addSphereShell(MeshBuilder mesh,
-                                       Vec3 center,
+                                       double cx, double cy, double cz,
                                        float radius,
                                        int baseColor,
                                        float alpha,
@@ -376,14 +371,15 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
         int baseVertex = mesh.getVertexCount();
         mesh.ensureCapacity(BUBBLE_SPHERE_MESH_VERTEX_COUNT, BUBBLE_SPHERE_MESH_INDEX_COUNT);
 
-        addSphereVertex(mesh, center, radius, baseColor, alpha, ageSeconds, visualPhase, 0);
+        addSphereVertex(mesh, cx, cy, cz, radius, baseColor, alpha, ageSeconds, visualPhase, 0);
         for (int stack = 1; stack < BUBBLE_SPHERE_STACKS; stack++) {
             int sampleRow = stack * BUBBLE_SPHERE_ROW_SIZE;
             for (int slice = 0; slice < BUBBLE_SPHERE_SLICES; slice++) {
-                addSphereVertex(mesh, center, radius, baseColor, alpha, ageSeconds, visualPhase, sampleRow + slice);
+                addSphereVertex(mesh, cx, cy, cz, radius, baseColor, alpha, ageSeconds, visualPhase,
+                        sampleRow + slice);
             }
         }
-        addSphereVertex(mesh, center, radius, baseColor, alpha, ageSeconds, visualPhase,
+        addSphereVertex(mesh, cx, cy, cz, radius, baseColor, alpha, ageSeconds, visualPhase,
                 BUBBLE_SPHERE_STACKS * BUBBLE_SPHERE_ROW_SIZE);
 
         int firstRing = baseVertex + 1;
@@ -413,7 +409,7 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
     }
 
     private static void addSphereVertex(MeshBuilder mesh,
-                                        Vec3 center,
+                                        double cx, double cy, double cz,
                                         float radius,
                                         int baseColor,
                                         float alpha,
@@ -423,9 +419,9 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
         float nx = BUBBLE_SPHERE_X[sample];
         float ny = BUBBLE_SPHERE_Y[sample];
         float nz = BUBBLE_SPHERE_Z[sample];
-        float px = (float) center.x + nx * radius;
-        float py = (float) center.y + ny * radius;
-        float pz = (float) center.z + nz * radius;
+        float px = (float) cx + nx * radius;
+        float py = (float) cy + ny * radius;
+        float pz = (float) cz + nz * radius;
 
         // Params.xyz = unit normal, Params.w = radius; Params2.xy = age in seconds and phase.
         mesh.vec3(px, py, pz)
@@ -465,12 +461,6 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
         activeMode = selected;
     }
 
-    private Vec3 playerLook() {
-        double yaw = Math.toRadians(mc.player.getYRot() + (mc.options.getCameraType().isMirrored() ? 180 : 0));
-        double pitch = Math.toRadians(mc.player.getXRot());
-        return new Vec3(-Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
-    }
-
     private int ambientColor(int phase) {
         return particleColorAtPhase(colorPhase.get() + Math.round(phase * colorSpread.get() / 360f));
     }
@@ -488,22 +478,35 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
             return;
         }
         updateMode();
-        if (isSpriteMode()) {
-            ambient.tickSprites(mc.level, mc.player.position(), playerLook(),
-                    new AmbientParticleField.SpriteSettings(spriteShape.get(), spriteLimit.get(), spriteCount.get(),
-                            spriteRadius.get(), spriteHeight.get(), spriteFade.get(), spriteMotion.get(), spriteGravity.get(),
-                            spriteLateral.get(), spriteLongitudinal.get(), spriteCollision.get()));
-            return;
-        }
-        if (isDashMode()) {
-            ambient.tickDashes(mc.level, mc.player.position(), mc.player.getEyePosition(), playerLook(),
+        if (isSpriteMode() || isDashMode()) {
+            double yaw = Math.toRadians(mc.player.getYRot()
+                    + (mc.options.getCameraType().isMirrored() ? 180 : 0));
+            double pitch = Math.toRadians(mc.player.getXRot());
+            double cosPitch = Math.cos(pitch);
+            double lookX = -Math.sin(yaw) * cosPitch;
+            double lookY = -Math.sin(pitch);
+            double lookZ = Math.cos(yaw) * cosPitch;
+            double centerX = mc.player.getX();
+            double centerY = mc.player.getY();
+            double centerZ = mc.player.getZ();
+            if (isSpriteMode()) {
+                ambient.tickSprites(mc.level, centerX, centerY, centerZ, lookX, lookY, lookZ,
+                        new AmbientParticleField.SpriteSettings(spriteShape.get(), spriteLimit.get(), spriteCount.get(),
+                                spriteRadius.get(), spriteHeight.get(), spriteFade.get(), spriteMotion.get(), spriteGravity.get(),
+                                spriteLateral.get(), spriteLongitudinal.get(), spriteCollision.get()));
+                return;
+            }
+            ambient.tickDashes(mc.level, centerX, centerY, centerZ,
+                    centerX, mc.player.getEyeY(), centerZ, lookX, lookY, lookZ,
                     new AmbientParticleField.DashSettings(dashCount.get(), dashRadius.get(), dashLength.get() / 100.0,
                             dashThickness.get() / 100.0, dashSpeed.get() / 100.0, dashSpread.get(), dashMotionOnly.get()));
             return;
         }
 
         long nowMs = System.currentTimeMillis();
-        particles.removeIf(particle -> particle.isExpired(nowMs));
+        for (int i = particles.size() - 1; i >= 0; i--) {
+            if (particles.get(i).isExpired(nowMs)) particles.remove(i);
+        }
         for (Particle particle : particles) {
             particle.tick();
         }
@@ -541,13 +544,13 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
             if (isSpriteMode()) {
                 ambient.renderSprites(renderer, depthTest.get(), Math.clamp(tickDelta, 0f, 1f), spriteSize.get(),
                         spriteScaleAlpha.get(), textureGradient.get(), textureGradientAngle.get(),
-                        this::ambientColor, this::ambientSecondaryColor);
+                        ambientColorOp, ambientSecondaryColorOp);
                 return;
             }
             if (isDashMode()) {
                 ambient.renderDashes(renderer, depthTest.get(), Math.clamp(tickDelta, 0f, 1f),
                         dashOpacity.get() / 100f, dashGlow.get() / 100f,
-                        this::ambientColor, colorSpread.get() == 0 ? 0 : 360);
+                        ambientColorOp, colorSpread.get() == 0 ? 0 : 360);
                 return;
             }
             if (particles.isEmpty()) return;
@@ -618,17 +621,20 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
                     }
 
                     if (bubbleMode) {
-                        Vec3 pos = particle.interpolatePos(tickDelta);
-                        if (!bubbleInFrustum(particle, pos)) {
+                        double px = particle.interpolatedX(tickDelta);
+                        double py = particle.interpolatedY(tickDelta);
+                        double pz = particle.interpolatedZ(tickDelta);
+                        if (!bubbleInFrustum(particle, px, py, pz)) {
                             continue;
                         }
-                        renderAirBubble(bubbleShellMesh, particle, pos, alpha, colorForParticle(particle, i), nowMs);
+                        renderAirBubble(bubbleShellMesh, particle, px, py, pz,
+                                alpha, colorForParticle(particle, i), nowMs);
                         continue;
                     }
 
-                    double px = Mth.lerp((double) tickDelta, particle.prevPos.x, particle.pos.x);
-                    double py = Mth.lerp((double) tickDelta, particle.prevPos.y, particle.pos.y);
-                    double pz = Mth.lerp((double) tickDelta, particle.prevPos.z, particle.pos.z);
+                    double px = particle.interpolatedX(tickDelta);
+                    double py = particle.interpolatedY(tickDelta);
+                    double pz = particle.interpolatedZ(tickDelta);
                     if (!quadInFrustum(particle, px, py, pz)) {
                         continue;
                     }
@@ -659,9 +665,9 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
                         int diagonalArgb = multiplyAlpha(baseColor, alpha * DIAGONAL_ALPHA_MULTIPLIER);
                         int outlineArgb = multiplyAlpha(baseColor, alpha * OUTLINE_ALPHA_MULTIPLIER);
                         addCube(lineMesh, px, py, pz,
-                                Mth.lerp((double) tickDelta, particle.prevRotation.x, particle.rotation.x),
-                                Mth.lerp((double) tickDelta, particle.prevRotation.y, particle.rotation.y),
-                                Mth.lerp((double) tickDelta, particle.prevRotation.z, particle.rotation.z),
+                                particle.interpolatedRotationX(tickDelta),
+                                particle.interpolatedRotationY(tickDelta),
+                                particle.interpolatedRotationZ(tickDelta),
                                 particle.size * visualScale, diagonalArgb, outlineArgb);
                     }
                 }
@@ -699,14 +705,16 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
                 continue;
             }
 
-            Vec3 pos = particle.interpolatePos(tickDelta);
+            double px = particle.interpolatedX(tickDelta);
+            double py = particle.interpolatedY(tickDelta);
+            double pz = particle.interpolatedZ(tickDelta);
             int baseColor = colorForParticle(particle, i);
             int gradientColor = gradientColorForParticle(particle, i);
             float ageSeconds = particle.ageMs() / 1000.0f;
             float scale = particle.funnelScale();
             float pulse = 0.5f + 0.5f * (float) Math.sin(particle.ageMs() * 0.0048f + particle.visualPhase);
             float rimPulse = Easing.SMOOTHSTEP.applyClampedIeee(pulse);
-            if (!funnelVisible(particle, pos, scale)) {
+            if (!funnelVisible(particle, px, py, pz, scale)) {
                 continue;
             }
 
@@ -716,7 +724,7 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
                 int rimArgb2 = funnelColor(gradientColor, 0xFFC76A, alpha * FUNNEL_RIM_ALPHA_MULTIPLIER * (0.62f + rimPulse * 0.38f));
                 addTexturedBillboardGradient(
                         eyeMesh,
-                        pos.x, pos.y, pos.z,
+                        px, py, pz,
                         particle.size * (FUNNEL_EYE_SIZE_MULTIPLIER + 0.48f) * scale * (1.0f + rimPulse * 0.045f),
                         camRot,
                         eyeRoll - 0.18f,
@@ -727,7 +735,7 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
                 int ghostA2 = funnelColor(gradientColor, 0x92E8FF, alpha * FUNNEL_GHOST_ALPHA_MULTIPLIER * (0.70f + rimPulse * 0.16f));
                 addTexturedBillboardGradient(
                         eyeMesh,
-                        pos.x, pos.y, pos.z,
+                        px, py, pz,
                         particle.size * 3.74f * scale,
                         camRot,
                         eyeRoll + 0.74f,
@@ -738,7 +746,7 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
                 int ghostB2 = funnelColor(gradientColor, 0xFF9D47, alpha * FUNNEL_GHOST_ALPHA_MULTIPLIER * 0.68f * (1.0f - rimPulse * 0.18f));
                 addTexturedBillboardGradient(
                         eyeMesh,
-                        pos.x, pos.y, pos.z,
+                        px, py, pz,
                         particle.size * 4.88f * scale,
                         camRot,
                         eyeRoll - 1.06f,
@@ -749,7 +757,7 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
                 int eyeArgb2 = funnelColor(gradientColor, 0xFFFFFF, alpha * FUNNEL_EYE_ALPHA_MULTIPLIER);
                 addTexturedBillboardGradient(
                         eyeMesh,
-                        pos.x, pos.y, pos.z,
+                        px, py, pz,
                         particle.size * FUNNEL_EYE_SIZE_MULTIPLIER * scale,
                         camRot,
                         eyeRoll,
@@ -758,7 +766,7 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
             }
 
             if (bloomMesh != null) {
-                renderFunnelLeaks(bloomMesh, particle, pos, camRot, alpha, scale, baseColor, gradientColor, ageSeconds);
+                renderFunnelLeaks(bloomMesh, particle, px, py, pz, camRot, alpha, scale, baseColor, gradientColor, ageSeconds);
 
                 float lifeT = particle.lifeProgress();
                 float flashCenter = 0.34f + ColorEffects.hash01(particle.visualPhase + 5.73f) * 0.38f;
@@ -768,7 +776,7 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
                     int flashArgb2 = funnelColor(gradientColor, 0x7FE8FF, alpha * FUNNEL_FLASH_ALPHA_MULTIPLIER * flash);
                     addTexturedBillboardGradient(
                             bloomMesh,
-                            pos.x, pos.y, pos.z,
+                            px, py, pz,
                             particle.size * (1.45f + flash * 0.82f) * scale,
                             camRot,
                             particle.visualPhase * 0.21f,
@@ -784,19 +792,19 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
             float alpha = particle.funnelAlpha();
             if (alpha <= 0.003f) continue;
 
-            Vec3 pos = particle.interpolatePos(tickDelta);
+            double px = particle.interpolatedX(tickDelta);
+            double py = particle.interpolatedY(tickDelta);
+            double pz = particle.interpolatedZ(tickDelta);
             float ageSeconds = particle.ageMs() / 1000.0f;
             float scale = particle.funnelScale();
-            if (!funnelVisible(particle, pos, scale)) continue;
-
+            if (!funnelVisible(particle, px, py, pz, scale)) continue;
             float pulse = 0.5f + 0.5f * (float) Math.sin(particle.ageMs() * 0.0048f + particle.visualPhase);
             float rimPulse = Easing.SMOOTHSTEP.applyClampedIeee(pulse);
             float outerRoll = particle.visualPhase * 0.63f - ageSeconds * particle.distortionSpin * 0.54f;
             float distortionRoll = particle.visualPhase + ageSeconds * particle.distortionSpin;
-
             WorldPostProcessMasks.distortionBillboard(
                     TextureStorage.FUNNEL_DISTORTION,
-                    pos,
+                    px, py, pz,
                     particle.size * FUNNEL_DISTORTION_OUTER_SIZE_MULTIPLIER * scale * (1.0f + rimPulse * 0.055f),
                     outerRoll,
                     0.34f + rimPulse * 0.10f,
@@ -805,7 +813,7 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
             );
             WorldPostProcessMasks.distortionBillboard(
                     TextureStorage.FUNNEL_DISTORTION,
-                    pos,
+                    px, py, pz,
                     particle.size * FUNNEL_DISTORTION_SIZE_MULTIPLIER * scale,
                     distortionRoll,
                     0.62f,
@@ -815,18 +823,21 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
         }
     }
 
-    private static boolean funnelVisible(Particle particle, Vec3 pos, float scale) {
+    private static boolean funnelVisible(Particle particle, double px, double py, double pz, float scale) {
         double extent = particle.size * FUNNEL_DISTORTION_OUTER_SIZE_MULTIPLIER * Math.max(0.1f, scale) * 1.52;
-        AABB box = new AABB(
-                pos.x - extent, pos.y - extent, pos.z - extent,
-                pos.x + extent, pos.y + extent, pos.z + extent
-        );
-        return Renderer3D.Culling.isInFrustum(box) && Renderer3D.Culling.isSectionVisible(box);
+        double minX = px - extent;
+        double minY = py - extent;
+        double minZ = pz - extent;
+        double maxX = px + extent;
+        double maxY = py + extent;
+        double maxZ = pz + extent;
+        return Renderer3D.Culling.isInFrustum(minX, minY, minZ, maxX, maxY, maxZ)
+                && Renderer3D.Culling.isSectionVisible(minX, minY, minZ, maxX, maxY, maxZ);
     }
 
     private void renderAirBubble(MeshBuilder shellMesh,
                                  Particle particle,
-                                 Vec3 pos,
+                                 double px, double py, double pz,
                                  float alpha,
                                  int baseColor,
                                  long nowMs) {
@@ -838,24 +849,22 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
         float pop = 1.0f + Easing.SMOOTHSTEP.applyClampedIeee(pulse) * 0.065f;
         float sphereRadius = particle.size * BUBBLE_FILL_SIZE_MULTIPLIER * pop;
 
-        addSphereShell(shellMesh, pos, sphereRadius, baseColor, alpha, ageSeconds, particle.visualPhase);
+        addSphereShell(shellMesh, px, py, pz, sphereRadius, baseColor, alpha, ageSeconds, particle.visualPhase);
     }
 
     private static boolean quadInFrustum(Particle particle, double x, double y, double z) {
-        if (RenderState.frustum == null) return true;
         // Sprite half-diagonal at peak breathe scale plus orbit sway, with margin.
         double extent = particle.size * QUAD_CULL_EXTENT_MULTIPLIER;
-        return RenderState.frustum.isVisible(new AABB(x - extent, y - extent, z - extent, x + extent, y + extent, z + extent));
+        return Renderer3D.Culling.isInFrustum(x - extent, y - extent, z - extent,
+                x + extent, y + extent, z + extent);
     }
 
-    private static boolean bubbleInFrustum(Particle particle, Vec3 pos) {
-        if (RenderState.frustum == null) return true;
+    private static boolean bubbleInFrustum(Particle particle, double px, double py, double pz) {
         // The culling bound must include the maximum animated shell extent.
         double extent = particle.size * BUBBLE_CULL_EXTENT_MULTIPLIER;
-        return Renderer3D.Culling.isInFrustum(new AABB(
-                pos.x - extent, pos.y - extent, pos.z - extent,
-                pos.x + extent, pos.y + extent, pos.z + extent
-        ));
+        return Renderer3D.Culling.isInFrustum(
+                px - extent, py - extent, pz - extent,
+                px + extent, py + extent, pz + extent);
     }
 
     private MeshBuilder tintedTexturedBatch(Renderer3D renderer,
@@ -875,32 +884,26 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
 
     private Particle createParticle() {
         ThreadLocalRandom random = ThreadLocalRandom.current();
-        Vec3 playerPos = mc.player.position();
-
         double range = Math.max(0.1, radius.get());
         double heightRange = Math.max(0.1, height.get());
-        double px = playerPos.x + random.nextDouble(-range, range);
-        double py = playerPos.y + random.nextDouble(0.0, heightRange);
-        double pz = playerPos.z + random.nextDouble(-range, range);
+        double px = mc.player.getX() + random.nextDouble(-range, range);
+        double py = mc.player.getY() + random.nextDouble(0.0, heightRange);
+        double pz = mc.player.getZ() + random.nextDouble(-range, range);
 
-        Vec3 pos = new Vec3(px, py, pz);
         boolean bubbleMode = isBubbleMode();
-        Vec3 motion = bubbleMode
-                ? new Vec3(
-                        random.nextDouble(-0.42, 0.42) * MOTION_SCALE,
-                        random.nextDouble(1.10, 2.55) * MOTION_SCALE,
-                        random.nextDouble(-0.42, 0.42) * MOTION_SCALE
-                )
-                : new Vec3(
-                        random.nextDouble(-1.0, 1.0) * MOTION_SCALE,
-                        random.nextDouble(0.0, 2.0) * MOTION_SCALE,
-                        random.nextDouble(-1.0, 1.0) * MOTION_SCALE
-                );
-        Vec3 rotationMotion = new Vec3(
-                random.nextDouble(-1.0, 1.0) * MOTION_SCALE,
-                random.nextDouble(-1.0, 1.0) * MOTION_SCALE,
-                random.nextDouble(-1.0, 1.0) * MOTION_SCALE
-        );
+        double motionX, motionY, motionZ;
+        if (bubbleMode) {
+            motionX = random.nextDouble(-0.42, 0.42) * MOTION_SCALE;
+            motionY = random.nextDouble(1.10, 2.55) * MOTION_SCALE;
+            motionZ = random.nextDouble(-0.42, 0.42) * MOTION_SCALE;
+        } else {
+            motionX = random.nextDouble(-1.0, 1.0) * MOTION_SCALE;
+            motionY = random.nextDouble(0.0, 2.0) * MOTION_SCALE;
+            motionZ = random.nextDouble(-1.0, 1.0) * MOTION_SCALE;
+        }
+        double rotationX = random.nextDouble(-1.0, 1.0) * MOTION_SCALE;
+        double rotationY = random.nextDouble(-1.0, 1.0) * MOTION_SCALE;
+        double rotationZ = random.nextDouble(-1.0, 1.0) * MOTION_SCALE;
 
         int minLife = Math.max(1, Math.min(lifeMinMs.get(), lifeMaxMs.get()));
         int maxLife = Math.max(minLife, Math.max(lifeMinMs.get(), lifeMaxMs.get()));
@@ -914,12 +917,15 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
         float eyeSpin = (float) random.nextDouble(0.38, 0.72);
         float distortionSpin = (float) random.nextDouble(-0.28, -0.12);
 
-        return new Particle(pos, motion, rotationMotion, life, size, visualPhase, eyeSpin, distortionSpin);
+        return new Particle(px, py, pz,
+                motionX, motionY, motionZ,
+                rotationX, rotationY, rotationZ,
+                life, size, visualPhase, eyeSpin, distortionSpin);
     }
 
     private void renderFunnelLeaks(MeshBuilder mesh,
                                    Particle particle,
-                                   Vec3 pos,
+                                   double px, double py, double pz,
                                    Quaternionf camRot,
                                    float alpha,
                                    float scale,
@@ -930,7 +936,11 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
             float seed = ColorEffects.hash01(particle.visualPhase + i * 13.17f);
             float angle = particle.visualPhase + i * 1.5708f + ageSeconds * (0.28f + seed * 0.16f);
             float distance = particle.size * scale * (1.45f + seed * 1.10f);
-            Vec3 leakPos = offsetInBillboardPlane(pos, camRot, angle, distance);
+            SCRATCH_RIGHT.set(1.0f, 0.0f, 0.0f).rotate(camRot).mul((float) Math.cos(angle) * distance);
+            SCRATCH_UP.set(0.0f, 1.0f, 0.0f).rotate(camRot).mul((float) Math.sin(angle) * distance);
+            double leakX = px + (SCRATCH_RIGHT.x() + SCRATCH_UP.x());
+            double leakY = py + (SCRATCH_RIGHT.y() + SCRATCH_UP.y());
+            double leakZ = pz + (SCRATCH_RIGHT.z() + SCRATCH_UP.z());
 
             float wave = 0.5f + 0.5f * (float) Math.sin(ageSeconds * (2.0f + seed * 0.9f) + particle.visualPhase + i);
             float leakAlpha = alpha * FUNNEL_LEAK_ALPHA_MULTIPLIER * (0.45f + Easing.SMOOTHSTEP.applyClampedIeee(wave) * 0.55f);
@@ -943,7 +953,7 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
 
             addTexturedBillboardRectGradient(
                     mesh,
-                    leakPos.x, leakPos.y, leakPos.z,
+                    leakX, leakY, leakZ,
                     particle.size * scale * (0.055f + seed * 0.035f),
                     particle.size * scale * (0.42f + seed * 0.34f),
                     camRot,
@@ -1110,21 +1120,17 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
         private final float visualPhase;
         private final float eyeSpin;
         private final float distortionSpin;
-        private Vec3 prevPos;
-        private Vec3 pos;
-        private Vec3 prevRotation;
-        private Vec3 rotation;
-        private Vec3 motion;
-        private Vec3 rotationMotion;
+        private final ParticleKinematics kinematics = new ParticleKinematics();
 
-        private Particle(Vec3 pos, Vec3 motion, Vec3 rotationMotion, long lifeMs, float size,
+        private Particle(double px, double py, double pz,
+                         double motionX, double motionY, double motionZ,
+                         double rotationX, double rotationY, double rotationZ,
+                         long lifeMs, float size,
                          float visualPhase, float eyeSpin, float distortionSpin) {
-            this.prevPos = pos;
-            this.pos = pos;
-            this.prevRotation = Vec3.ZERO;
-            this.rotation = Vec3.ZERO;
-            this.motion = motion;
-            this.rotationMotion = rotationMotion;
+            kinematics.resetPosition(px, py, pz);
+            kinematics.resetRotation(0.0, 0.0, 0.0);
+            kinematics.setVelocity(motionX, motionY, motionZ);
+            kinematics.setAngularVelocity(rotationX, rotationY, rotationZ);
             this.spawnMs = System.currentTimeMillis();
             this.lifeMs = Math.max(1L, lifeMs);
             this.size = size;
@@ -1134,12 +1140,31 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
         }
 
         private void tick() {
-            prevPos = pos;
-            prevRotation = rotation;
-            pos = pos.add(motion);
-            rotation = rotation.add(rotationMotion);
-            motion = motion.scale(PARTICLE_SIMULATION.linearDrag());
-            rotationMotion = rotationMotion.scale(PARTICLE_SIMULATION.angularDrag());
+            kinematics.advance(PARTICLE_SIMULATION.linearDrag(), PARTICLE_SIMULATION.angularDrag());
+        }
+
+        private double interpolatedX(float tickDelta) {
+            return kinematics.interpolatedX(tickDelta);
+        }
+
+        private double interpolatedY(float tickDelta) {
+            return kinematics.interpolatedY(tickDelta);
+        }
+
+        private double interpolatedZ(float tickDelta) {
+            return kinematics.interpolatedZ(tickDelta);
+        }
+
+        private double interpolatedRotationX(float tickDelta) {
+            return kinematics.interpolatedRotationX(tickDelta);
+        }
+
+        private double interpolatedRotationY(float tickDelta) {
+            return kinematics.interpolatedRotationY(tickDelta);
+        }
+
+        private double interpolatedRotationZ(float tickDelta) {
+            return kinematics.interpolatedRotationZ(tickDelta);
         }
 
         private float alpha() {
@@ -1212,14 +1237,6 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
 
         private boolean isExpired(long nowMs) {
             return nowMs - spawnMs >= lifeMs + ALPHA_ANIM_MS;
-        }
-
-        private Vec3 interpolatePos(float tickDelta) {
-            return prevPos.lerp(pos, tickDelta);
-        }
-
-        private Vec3 interpolateRotation(float tickDelta) {
-            return prevRotation.lerp(rotation, tickDelta);
         }
     }
 }

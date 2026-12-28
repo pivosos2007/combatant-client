@@ -36,6 +36,21 @@ final class ClientRuntimeTest {
     }
 
     @Test
+    void failedDeviceWaitGatesCallbacksButDoesNotReleaseServices() {
+        AtomicInteger stops = new AtomicInteger();
+        ClientRuntime.setServiceHooksForTest(() -> {}, stops::incrementAndGet);
+        ClientRuntime.markActive("test");
+        assertThrows(IllegalStateException.class, () -> ClientRuntime.beginShutdown("crash", () -> {
+            assertFalse(RuntimeGate.canRunClientLogic());
+            throw new IllegalStateException("device lost");
+        }));
+        assertEquals(ClientRuntimeState.SHUTDOWN_PENDING, ClientRuntime.state());
+        assertEquals(0, stops.get());
+        ClientRuntime.beginShutdown("retry", () -> {});
+        assertEquals(1, stops.get());
+    }
+
+    @Test
     void softPanicEnterAndExitPreserveOrderingAndStateVisibility() {
         List<String> events = new ArrayList<>();
         AtomicReference<ClientRuntimeState> stateDuringStart = new AtomicReference<>();

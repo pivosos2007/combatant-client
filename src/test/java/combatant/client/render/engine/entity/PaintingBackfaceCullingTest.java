@@ -20,6 +20,8 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class PaintingBackfaceCullingTest {
@@ -77,6 +79,30 @@ final class PaintingBackfaceCullingTest {
         assertProbe(Direction.SOUTH, new BlockPos(10, 64, 9));
         assertProbe(Direction.WEST, new BlockPos(11, 64, 10));
         assertProbe(Direction.EAST, new BlockPos(9, 64, 10));
+    }
+
+    @Test
+    void integerSamplerReusesDestinationArrayAcrossRecomputation() {
+        boolean[] first = PaintingBackfaceCulling.computeHiddenBackFaces(
+                Direction.NORTH, 10.5, 64.0, 10.0, 10, 10, 2, 2,
+                (x, y, z) -> Blocks.STONE.defaultBlockState(), null);
+        assertEquals(4, first.length);
+        assertTrue(first[0] && first[1] && first[2] && first[3]);
+
+        boolean[] reused = PaintingBackfaceCulling.computeHiddenBackFaces(
+                Direction.NORTH, 10.5, 64.0, 10.0, 10, 10, 2, 2,
+                (x, y, z) -> x == 11 ? Blocks.STONE.defaultBlockState()
+                        : Blocks.AIR.defaultBlockState(), first);
+        assertSame(first, reused);
+        assertFalse(reused[0] || reused[2]);
+        assertTrue(reused[1] && reused[3]);
+
+        boolean[] resized = PaintingBackfaceCulling.computeHiddenBackFaces(
+                Direction.NORTH, 10.5, 64.0, 10.0, 10, 10, 1, 1,
+                (x, y, z) -> Blocks.STONE.defaultBlockState(), reused);
+        assertNotSame(first, resized);
+        assertEquals(1, resized.length);
+        assertTrue(resized[0]);
     }
 
     @Test

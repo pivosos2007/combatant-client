@@ -134,10 +134,7 @@ final class UiIsolatedSourceStack {
 
         TransientTargetDescriptor descriptor(int width, int height) {
             requireTop();
-            var root = UiEffectTargets.Attachment.COMPOSITE_SOURCE.descriptor(width, height);
-            if (depth == 0) return root;
-            return TransientTargetDescriptor.frame(root.logicalName() + "-" + depth,
-                    width, height, false, root.owner());
+            return UiTransientTargetDescriptors.isolatedSource(depth, width, height);
         }
 
         void bind(GpuTextureView source, GpuTextureView primary, GpuTextureView replay) {
@@ -154,8 +151,7 @@ final class UiIsolatedSourceStack {
 
         TransientTargetDescriptor emissionDescriptor(int width, int height) {
             requireTop();
-            return new TransientTargetDescriptor("ui-isolated-emission-" + depth, width, height, false,
-                    com.mojang.renderpearl.api.GpuFormat.RGBA16_FLOAT, TransientTargetDescriptor.Lifetime.FRAME, "UiIsolatedSourceStack");
+            return UiTransientTargetDescriptors.isolatedEmission(depth, width, height);
         }
 
         void protectDestinations(UiSurfaceCompositor.Destination primary,

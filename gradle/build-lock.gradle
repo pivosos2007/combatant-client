@@ -1,0 +1,48 @@
+/*
+ * This file is part of the Combatant Client distribution.
+ * Copyright (c) 2026 pivosos2007.
+ *
+ * Licensed under the GNU General Public License v3.0.
+ */
+
+import org.gradle.api.services.BuildService
+import org.gradle.api.services.BuildServiceParameters
+
+import java.nio.channels.FileChannel
+import java.nio.file.Files
+import java.nio.file.StandardOpenOption
+
+abstract class CombatantBuildLock implements BuildService<BuildServiceParameters.None>, AutoCloseable {
+    private FileChannel channel
+
+    synchronized void acquire(File file, Logger logger) {
+        Files.createDirectories(file.parentFile.toPath())
+        channel = FileChannel.open(file.toPath(), StandardOpenOption.CREATE, StandardOpenOption.WRITE)
+        if (channel.tryLock() == null) {
+            logger.lifecycle("Another Combatant build is running in this checkout. Waiting for it to finish...")
+            channel.lock()
+            logger.lifecycle("Previous Combatant build finished. Continuing.")
+        }
+    }
+
+    @Override
+    synchronized void close() {
+        // Deleting the lock file would let a newcomer bypass an already waiting process.
+        channel?.close()
+    }
+}
+
+def buildLock = gradle.sharedServices.registerIfAbsent('combatantBuildLock', CombatantBuildLock)
+// Both clean and builds using a different --project-cache-dir share these outputs.
+def lockFile = rootProject.file('.gradle/combatant/build.lock')
+def acquireLock = tasks.register('acquireCombatantBuildLock') {
+    doLast { task -> buildLock.get().acquire(lockFile, task.logger) }
+}
+
+allprojects {
+    tasks.configureEach { task ->
+        // Keep the service alive through the last task, including subproject tasks.
+        task.usesService(buildLock)
+        if (task.path != ':acquireCombatantBuildLock') task.dependsOn(acquireLock)
+    }
+}

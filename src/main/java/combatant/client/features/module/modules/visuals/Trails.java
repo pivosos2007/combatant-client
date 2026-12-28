@@ -60,7 +60,6 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -1106,8 +1105,8 @@ public class Trails extends Module implements WorldRenderContributions.Contribut
         }
         if (!Double.isFinite(minX)) return false;
         double pad = Math.max(0.05, padding);
-        AABB bounds = new AABB(minX - pad, minY - pad, minZ - pad, maxX + pad, maxY + pad, maxZ + pad);
-        return Renderer3D.Culling.isInFrustum(bounds);
+        return Renderer3D.Culling.isInFrustum(minX - pad, minY - pad, minZ - pad,
+                maxX + pad, maxY + pad, maxZ + pad);
     }
 
     private int samplePathColor(TrailHistory history, float u, float tickDelta, int phaseBase) {
@@ -1278,11 +1277,14 @@ public class Trails extends Module implements WorldRenderContributions.Contribut
     }
 
     private void renderParticle(MeshBuilder mesh, Particle3D particle, float tickDelta, Quaternionf camRot) {
-        Vec3 pos = particle.interpolate(tickDelta);
         float alpha = particle.alpha();
         if (alpha <= 0.01f) return;
         int argb = withAlpha(particle.color(), (int) (((particle.color() >>> 24) & 0xFF) * alpha));
-        addBillboardQuad(mesh, pos.x, pos.y, pos.z, particle.size(), camRot, argb);
+        addBillboardQuad(mesh,
+                particle.interpolatedX(tickDelta),
+                particle.interpolatedY(tickDelta),
+                particle.interpolatedZ(tickDelta),
+                particle.size(), camRot, argb);
     }
 
     private int randomColor() {
