@@ -10,7 +10,6 @@ package combatant.client.features.module.modules.combat.surround;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
-import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -27,14 +26,15 @@ import combatant.client.util.aiming.features.MovementCorrection;
 import combatant.client.util.aiming.raytrace.RotationRaytrace;
 import combatant.client.util.block.interaction.FaceVisibility;
 import combatant.client.util.combat.AttackUtil;
+import combatant.client.util.combat.CombatBlockUseUtil;
+import combatant.client.util.player.inventory.InventoryActionKind;
 import combatant.client.util.player.inventory.InventorySwap;
+import combatant.client.util.player.inventory.PacketWindow;
 
 /** Breaks end crystals that sit where a wall block has to go. */
 public final class CrystalClearer {
 
     private static final int ROTATION_PRIORITY = 35;
-    /** Stays inside the interaction range GrimAC's Reach check allows. */
-    private static final double REACH_MARGIN = 0.2;
 
     private int cooldown;
 
@@ -45,9 +45,7 @@ public final class CrystalClearer {
 
     /**
      * Aims at the nearest crystal inside the cells that is within reach and attacks it once the aim is set, then waits
-     * {@code delayTicks} before the next hit. One hit per tick, only while no item is in use, and only along a
-     * rotation that hits the crystal, as GrimAC's Reach/hitbox and MultiActions checks require. Call once per tick
-     * from the start-of-tick phase.
+     * {@code delayTicks} before the next hit. Only attack on a clear line to a crystal in the shell.
      */
     public void clear(Minecraft mc, LocalPlayer player, Collection<BlockPos> cells, double range, int delayTicks) {
         if (mc.level == null || mc.gameMode == null || cells.isEmpty()) return;
@@ -57,7 +55,8 @@ public final class CrystalClearer {
         }
         if (player.isUsingItem()) return;
 
-        double reach = Math.min(range, player.getAttributeValue(Attributes.ENTITY_INTERACTION_RANGE) - REACH_MARGIN);
+        double reach = Math.min(range, player.entityInteractionRange());
+        if (!(reach > 0)) return;
         double reachSq = reach * reach;
         Vec3 eyes = FaceVisibility.serverEyePosition(player);
         EndCrystal nearest = null;
@@ -74,10 +73,8 @@ public final class CrystalClearer {
         if (nearest == null) return;
 
         EndCrystal crystal = nearest;
-        // GrimAC measures the hit from the last position the server received; aim slightly inside the box so the
-        // rounding of the sent rotation cannot turn the hit into a miss.
         RotationWithVector aim = RotationRaytrace.raytraceBox(eyes, crystal.getBoundingBox().deflate(AutoCrystalInteractionUtil.AIM_INSET),
-                reach + AutoCrystalInteractionUtil.AIM_INSET, reach + AutoCrystalInteractionUtil.AIM_INSET);
+                reach + AutoCrystalInteractionUtil.AIM_INSET, 0);
         if (aim == null) return;
 
         RotationManager.INSTANCE.setRotationTarget(new RotationTarget(
@@ -88,17 +85,25 @@ public final class CrystalClearer {
                 2.0f,
                 true,
                 MovementCorrection.SILENT,
-                new RestrictedSingleUseAction(() -> attack(mc, player, crystal, reach, delayTicks))
+                new RestrictedSingleUseAction(() -> attack(mc, player, crystal, cells, reach, delayTicks))
         ), ROTATION_PRIORITY, this);
     }
 
-    private void attack(Minecraft mc, LocalPlayer player, EndCrystal crystal, double reach, int delayTicks) {
-        if (mc.gameMode == null || player.isUsingItem() || !crystal.isAlive() || crystal.isRemoved()) return;
+    private void attack(Minecraft mc, LocalPlayer player, EndCrystal crystal, Collection<BlockPos> cells,
+                        double reach, int delayTicks) {
+        if (mc.gameMode == null || mc.player != player || !player.isAlive() || player.isSpectator()
+                || player.isUsingItem() || !crystal.isAlive() || crystal.isRemoved() || crystal.level() != mc.level) return;
+        if (CombatBlockUseUtil.containerBusy(mc)
+                || PacketWindow.INSTANCE.isPostMovement()
+                || !PacketWindow.INSTANCE.actionAllowed(InventoryActionKind.ATTACK_ENTITY)) return;
+        if (cells.stream().noneMatch(pos -> crystal.getBoundingBox().intersects(new AABB(pos)))) return;
         if (!InventorySwap.INSTANCE.attackSlotReady()) return;
-        Rotation rotation = RotationManager.INSTANCE.getCurrentRotation();
-        if (rotation == null) return;
+        Rotation rotation = RotationManager.INSTANCE.getServerRotation();
+        if (rotation == null || rotation == Rotation.ZERO) return;
         Vec3 eyes = FaceVisibility.serverEyePosition(player);
-        if (!AutoCrystalInteractionUtil.rayHitsBox(eyes, rotation.directionVector(), crystal.getBoundingBox(), reach)) return;
+        Vec3 direction = rotation.directionVector();
+        if (AutoCrystalInteractionUtil.attackHit(player, crystal, eyes, direction, reach) == null
+                || AutoCrystalInteractionUtil.attackHit(player, crystal, player.getEyePosition(), direction, reach) == null) return;
 
         mc.gameMode.attack(player, crystal);
         AttackUtil.swingMainHand(player);

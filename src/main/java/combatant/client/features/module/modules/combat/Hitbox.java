@@ -16,6 +16,7 @@ import combatant.client.config.values.*;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.ProjectileRaycastBoxEvent;
 import combatant.client.events.impl.ProjectileRaycastCandidatesEvent;
+import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.features.module.*;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.modules.visuals.ESP;
@@ -60,6 +61,7 @@ public class Hitbox extends Module implements WorldRenderContributions.Contribut
 
     private static final String ACTION_SUPPRESS_HITBOX = "suppress_hitbox";
     private static final long HIT_FLASH_DURATION_MS = 2000;
+    private static final int HIT_FLASH_SWEEP_THRESHOLD = 32;
     private static final MeshBuilder HITBOX_TRIS = new MeshBuilder(WorldRenderPipelines.WORLD_COLORED_LIQUID_IGNORE);
     private static final MeshBuilder HITBOX_LINES = new MeshBuilder(WorldRenderPipelines.WORLD_COLORED_LINES_DEPTH);
     private final Minecraft mc = Minecraft.getInstance();
@@ -99,6 +101,17 @@ public class Hitbox extends Module implements WorldRenderContributions.Contribut
         hitFlashMs.clear();
         precomputedBoxes.clear();
         precomputedEntities.clear();
+    }
+
+    @EventHandler
+    private void onWorldChange(WorldChangeEvent event) {
+        // Entity ids are only unique within one level.
+        hitFlashMs.clear();
+    }
+
+    @Override
+    public void onTick() {
+        if (!hitFlashMs.isEmpty()) HitFlash.sweep(hitFlashMs, System.currentTimeMillis(), HIT_FLASH_DURATION_MS);
     }
 
     //                      STATE
@@ -407,8 +420,27 @@ public class Hitbox extends Module implements WorldRenderContributions.Contribut
     }
 
     public void markHit(Entity e) {
-        if (e != null) hitFlashMs.put(e.getId(), System.currentTimeMillis());
+        if (e == null) return;
+        long now = System.currentTimeMillis();
+        hitFlashMs.put(e.getId(), now);
+        if (hitFlashMs.size() > HIT_FLASH_SWEEP_THRESHOLD) {
+            HitFlash.sweep(hitFlashMs, now, HIT_FLASH_DURATION_MS);
+        }
+    }
 
+    /** Pure hit-flash expiry bookkeeping, kept free of client state so it can be unit tested. */
+    static final class HitFlash {
+        private HitFlash() {
+        }
+
+        static boolean expired(long nowMs, long startedMs, long durationMs) {
+            return nowMs - startedMs >= durationMs;
+        }
+
+        static void sweep(Map<Integer, Long> flashes, long nowMs, long durationMs) {
+            if (flashes.isEmpty()) return;
+            flashes.entrySet().removeIf(entry -> expired(nowMs, entry.getValue(), durationMs));
+        }
     }
 
     //             Utility for other components
@@ -418,11 +450,12 @@ public class Hitbox extends Module implements WorldRenderContributions.Contribut
         Long t0 = hitFlashMs.get(e.getId());
         if (t0 == null) return 0f;
 
-        long dt = System.currentTimeMillis() - t0;
-        if (dt >= HIT_FLASH_DURATION_MS) {
-            hitFlashMs.remove(e.getId());
+        long now = System.currentTimeMillis();
+        if (HitFlash.expired(now, t0, HIT_FLASH_DURATION_MS)) {
+            hitFlashMs.remove(e.getId(), t0);
             return 0f;
         }
+        long dt = now - t0;
 
         float x = 1f - (float) dt / HIT_FLASH_DURATION_MS;
         return x * x * (3f - 2f * x);

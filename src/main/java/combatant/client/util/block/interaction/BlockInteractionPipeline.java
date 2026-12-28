@@ -243,6 +243,16 @@ public final class BlockInteractionPipeline {
     }
 
     /**
+     * Ensures the hotbar slot for {@code hand} is leased before an interaction executes, avoiding
+     * late post-action {@code PacketWindow.slotChangeAllowed()} lockouts.
+     */
+    public boolean ensureHotbarLeased(Object owner, InteractionHand hand, int hotbarSlot, int slotResetTicks) {
+        if (owner == null || hand == null) return false;
+        if (hand != InteractionHand.MAIN_HAND || hotbarSlot < 0) return true;
+        return InventorySwap.INSTANCE.leaseHotbar(owner, hotbarSlot, Math.max(0, slotResetTicks));
+    }
+
+    /**
      * Final common path for block use/place actions. Rotation/target planning may happen before this
      * call, but slot leasing and the actual interaction are centralized here.
      */
@@ -257,10 +267,8 @@ public final class BlockInteractionPipeline {
             return InteractionResult.FAIL;
         }
 
-        if (hand == InteractionHand.MAIN_HAND && hotbarSlot >= 0) {
-            if (!InventorySwap.INSTANCE.leaseHotbar(owner, hotbarSlot, Math.max(0, slotResetTicks))) {
-                return InteractionResult.FAIL;
-            }
+        if (!ensureHotbarLeased(owner, hand, hotbarSlot, slotResetTicks)) {
+            return InteractionResult.FAIL;
         }
 
         InteractionResult result = mc.gameMode.useItemOn(player, hand, hitResult);

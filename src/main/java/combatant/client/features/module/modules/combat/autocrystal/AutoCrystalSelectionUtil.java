@@ -8,9 +8,11 @@
 package combatant.client.features.module.modules.combat.autocrystal;
 
 import combatant.client.util.combat.ExplosionDamageCandidate;
+import combatant.client.util.combat.ExplosionDamageRules;
 import net.minecraft.world.entity.LivingEntity;
 
 import java.util.List;
+import java.util.function.Predicate;
 
 public final class AutoCrystalSelectionUtil {
     private AutoCrystalSelectionUtil() {
@@ -22,27 +24,38 @@ public final class AutoCrystalSelectionUtil {
             float minDamage,
             float faceplaceHealth
     ) {
-        T bestData = null;
-        float bestVal = 0.0f;
+        if (candidates == null || !Float.isFinite(minDamage) || !Float.isFinite(faceplaceHealth)) return null;
+        float targetHealth = ExplosionDamageRules.health(target);
+        return rank(candidates, data -> data.damage() > minDamage
+                || AutoCrystalDamageRules.shouldOverrideMinDamage(targetHealth, data.damage(), faceplaceHealth),
+                1f, targetHealth);
+    }
 
+    static <T extends ExplosionDamageCandidate> T rank(
+            List<T> candidates, Predicate<T> eligible, float minimumSaving, float targetHealth
+    ) {
+        T peak = null;
         for (T data : candidates) {
-            if (!(AutoCrystalDamageRules.shouldOverrideMinDamage(target, data.damage(), faceplaceHealth) || data.damage() > minDamage)) {
-                continue;
-            }
-
-            if (bestData != null
-                    && Math.abs(bestData.damage() - data.damage()) < 1.0f
-                    && Math.abs(bestData.selfDamage() - data.selfDamage()) > 1.0f) {
-                if (bestData.selfDamage() >= data.selfDamage()) {
-                    bestData = data;
-                    bestVal = data.damage();
-                }
-            } else if (bestVal < data.damage()) {
-                bestData = data;
-                bestVal = data.damage();
+            if (data == null || !AutoCrystalDamageRules.validEstimate(data.damage(), data.selfDamage())
+                    || !eligible.test(data)) continue;
+            if (peak == null || data.damage() > peak.damage()
+                    || data.damage() == peak.damage() && data.selfDamage() < peak.selfDamage()) {
+                peak = data;
             }
         }
-
-        return bestData;
+        if (peak == null) return null;
+        // Anchor both tradeoffs to the peak so successive near-ties cannot compound.
+        boolean canDepleteHealth = Float.isFinite(targetHealth) && targetHealth > 0f && peak.damage() >= targetHealth;
+        T best = peak;
+        for (T data : candidates) {
+            if (data == null || !AutoCrystalDamageRules.validEstimate(data.damage(), data.selfDamage())
+                    || peak.damage() - data.damage() >= 1f || peak.selfDamage() - data.selfDamage() <= minimumSaving
+                    || (canDepleteHealth && data.damage() < targetHealth)
+                    || !eligible.test(data)) continue;
+            if (data.selfDamage() < best.selfDamage()
+                    || data.selfDamage() == best.selfDamage() && data.damage() > best.damage()) best = data;
+        }
+        return best;
     }
+
 }

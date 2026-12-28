@@ -8,6 +8,7 @@
 package combatant.client.util.combat;
 
 import combatant.client.util.aiming.RotationManager;
+import combatant.client.util.aiming.RotationUtil;
 import combatant.client.util.aiming.data.Rotation;
 import combatant.client.util.block.interaction.BlockInteractionPipeline;
 import combatant.client.util.block.interaction.FaceVisibility;
@@ -21,6 +22,8 @@ import combatant.client.config.values.ModeValue;
 import combatant.client.util.raycast.RaycastUtil;
 import combatant.client.util.target.TargetingUtil;
 
+import java.util.concurrent.atomic.AtomicLong;
+
 public enum CombatRotationModeUtil {
     ;
 
@@ -33,6 +36,65 @@ public enum CombatRotationModeUtil {
 
     public static boolean isNoRotations(ModeValue modeValue) {
         return modeValue != null && MODE_NO_ROTATIONS.equalsIgnoreCase(modeValue.get());
+    }
+
+    /**
+     * GCD-grid yaw offsets in mouse steps used to make consecutive placement aims distinct.
+     * No entry is zero and adjacent entries differ by at least two steps (including the wrap), so
+     * a varied aim differs from an unvaried one and after normalization the resulting yaw still
+     * differs by at least one grid step even when Rotation.normalize() nudges a 0.5-multiple
+     * delta. At the highest vanilla sensitivity one step is about 0.61 degrees, keeping every
+     * offset below 1.3 degrees inside the aimed face and below the 2 degree floor GrimAC's
+     * DuplicateRotPlace check needs before comparing deltas.
+     */
+    private static final int[] AIM_YAW_STEP_PATTERN = {2, -2, 2, -2, 1, -1, 2, -2, 1, -1};
+    private static final float FALLBACK_AIM_STEP_DEGREES = 0.05f;
+    private static final AtomicLong AIM_EPOCH = new AtomicLong();
+
+    /**
+     * Advances the aim-variation epoch after one admitted block interaction. Consecutive
+     * placements therefore never reuse the same yaw offset, which keeps their preceding
+     * move-packet yaw deltas distinct (GrimAC DuplicateRotPlace).
+     */
+    public static void noteBlockInteractionAdmitted() {
+        AIM_EPOCH.incrementAndGet();
+    }
+
+    /**
+     * Adds a small GCD-grid yaw offset to an unnormalized aim rotation. The offset is stable for
+     * every aim computed before the next admitted block interaction, so re-aiming while waiting
+     * does not drift or oscillate, and changes after each admitted placement so two placements
+     * can never carry the same preceding yaw delta. Normalize the result afterwards;
+     * {@link #variedAim(BlockHitResult, Vec3)} does both steps.
+     *
+     * @param rawAim unnormalized rotation toward the clicked point, or null
+     * @return the yaw-varied rotation, or the input when it is null or non-finite
+     */
+    public static Rotation varyAimRotation(Rotation rawAim) {
+        if (rawAim == null) return null;
+        float yaw = rawAim.yaw();
+        float pitch = rawAim.pitch();
+        if (!Float.isFinite(yaw) || !Float.isFinite(pitch)) return rawAim;
+        double gcd = RotationUtil.gcd();
+        float step = (float) (gcd > 0.0 && Double.isFinite(gcd) ? gcd : FALLBACK_AIM_STEP_DEGREES);
+        int unit = AIM_YAW_STEP_PATTERN[(int) Math.floorMod(AIM_EPOCH.get(), (long) AIM_YAW_STEP_PATTERN.length)];
+        float variedYaw = yaw + unit * step;
+        if (!Float.isFinite(variedYaw)) return rawAim;
+        return new Rotation(variedYaw, pitch);
+    }
+
+    /**
+     * Rotation toward a block hit with a small GCD-grid yaw variation, normalized against the
+     * server view like the plain {@code lookingAt(...).normalize()} path. Callers that already
+     * hold a raw rotation use {@link #varyAimRotation(Rotation)} followed by normalize.
+     *
+     * @param hit block hit whose click point is aimed at
+     * @param eyes current eye position
+     * @return normalized varied rotation, or Rotation.ZERO for null input
+     */
+    public static Rotation variedAim(BlockHitResult hit, Vec3 eyes) {
+        if (hit == null || hit.getLocation() == null || eyes == null) return Rotation.ZERO;
+        return varyAimRotation(Rotation.lookingAt(hit.getLocation(), eyes)).normalize();
     }
 
     public static boolean canClickBlock(LocalPlayer player, BlockHitResult hit, double reach, boolean rotate) {

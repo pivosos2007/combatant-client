@@ -23,28 +23,20 @@ import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.render.helpers.PlacementPreviewRenderer;
 import combatant.client.util.aiming.features.MovementCorrection;
+import combatant.client.automation.ActionPriority;
 import combatant.client.automation.placement.PlacementConstraints;
 import combatant.client.automation.placement.PlacementRotationMode;
 import combatant.client.automation.placement.PlacementSlot;
 import combatant.client.util.block.placer.BlockPlacer;
-import combatant.client.util.target.TargetingUtil;
+import combatant.client.features.module.modules.combat.surround.BlockPriority;
+import combatant.client.features.module.modules.combat.surround.ShellBlocks;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.core.Direction;
-import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.phys.Vec3;
 
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.List;
-import java.util.Set;
 
 @ModuleInfo(
         id = "autotrap",
@@ -54,17 +46,6 @@ import java.util.Set;
         subcategory = ModuleSubcategory.ATTACK,
         description = "module.autotrap.description")
 public final class AutoTrap extends Module implements WorldRenderContributions.Contributor {
-
-    private static final Set<Block> BLOCKS = Set.of(
-            Blocks.OBSIDIAN,
-            Blocks.CRYING_OBSIDIAN,
-            Blocks.RESPAWN_ANCHOR,
-            Blocks.NETHERITE_BLOCK,
-            Blocks.ENDER_CHEST,
-            Blocks.ANVIL,
-            Blocks.CHIPPED_ANVIL,
-            Blocks.DAMAGED_ANVIL
-    );
 
     private final Minecraft mc = Minecraft.getInstance();
     @CommonSetting({"combat.range", "target_range", "range"}) @SettingId("range") private final NumberValue<Double> range = new NumberValue<Double>("autoTrapRange", 4.5D, 1.0D, 6.0D);
@@ -78,6 +59,7 @@ public final class AutoTrap extends Module implements WorldRenderContributions.C
     @SettingId("rotation") private final EnumValue<PlacementRotationMode> rotation = new EnumValue<>("autoTrapRotation", PlacementRotationMode.NORMAL, PlacementRotationMode.values());
 
     @SettingId("movement_correction") private final EnumValue<MovementCorrection> movementCorrection = new EnumValue<>("autoTrapMovementCorrection", MovementCorrection.SILENT, MovementCorrection.values());
+    @CommonSetting("strict_interactions") @SettingId("strict_interactions") private final BooleanValue strictInteractions = new BooleanValue("autoTrapStrictInteractions", true);
     @SettingId("delay") private final NumberValue<Integer> delay = new NumberValue<Integer>("autoTrapDelay", 0, 0, 10);
     @SettingId("render") private final BooleanValue render = new BooleanValue("autoTrapRender", true);
     @SettingId("fill_color") private final RGBAColorValue fillColor = new RGBAColorValue("autoTrapFillColor", "#285A9C44");
@@ -85,22 +67,28 @@ public final class AutoTrap extends Module implements WorldRenderContributions.C
     @CommonSetting("line_width") @SettingId("line_width") private final NumberValue<Float> lineWidth = new NumberValue<Float>("autoTrapLineWidth", 2.0F, 1.0F, 6.0F);
 
     private final BlockPlacer blockPlacer = new BlockPlacer(
-            this, 10,
+            this, ActionPriority.COMBAT + 1,
             this::findPlacementSlot,
             this::placementConstraints,
             delay::get,
             delay::get,
             () -> 1,
-            () -> true,
+            () -> false,
             () -> false
     );
-    private final List<BlockPos> currentTargets = new ArrayList<>();
+    private List<BlockPos> currentTargets = List.of();
+    private Player currentTarget;
+    private BlockPos plannedFeet;
     private final PlacementPreviewRenderer placementPreview = new PlacementPreviewRenderer();
 
     @Override
     public void onEnable() {
+        if (mc.player == null || mc.level == null) {
+            setEnabled(false);
+            return;
+        }
         placementPreview.reset();
-        blockPlacer.enable();
+        blockPlacer.enable(this::stillWanted);
         updateTargets();
         if (render.get()) placementPreview.tick(mc.level, currentTargets, previewBlockState(), lineColor.getArgb());
     }
@@ -109,7 +97,9 @@ public final class AutoTrap extends Module implements WorldRenderContributions.C
     public void onDisable() {
         blockPlacer.disable();
         placementPreview.reset();
-        currentTargets.clear();
+        currentTargets = List.of();
+        currentTarget = null;
+        plannedFeet = null;
     }
 
     @Override
@@ -119,68 +109,53 @@ public final class AutoTrap extends Module implements WorldRenderContributions.C
             setEnabled(false);
             return;
         }
-        blockPlacer.tick();
         updateTargets();
+        blockPlacer.tick();
         if (render.get()) placementPreview.tick(mc.level, currentTargets, previewBlockState(), lineColor.getArgb());
-        if (autoDisable.get() && currentTargets.isEmpty()) setEnabled(false);
+        if (autoDisable.get() && currentTarget != null && blockPlacer.isDone()) setEnabled(false);
     }
 
     private void updateTargets() {
-        Player target = findTarget();
-        if (target == null || mc.level == null) {
-            currentTargets.clear();
-            blockPlacer.clear();
+        Player previousTarget = currentTarget;
+        currentTarget = CombatPlacement.target(mc, enemyRange.get(), targetFilters);
+        if (currentTarget == null || mc.level == null) {
+            if (previousTarget != null || plannedFeet != null || !currentTargets.isEmpty()) {
+                currentTargets = List.of();
+                plannedFeet = null;
+                blockPlacer.clear();
+            }
             return;
         }
-
-        Vec3 velocity = target.getDeltaMovement();
-        double ticks = predictTicks.get();
-        BlockPos feet = BlockPos.containing(
-                target.getX() + velocity.x * ticks,
-                target.getY() + velocity.y * ticks,
-                target.getZ() + velocity.z * ticks);
-
-        List<BlockPos> candidates = new ArrayList<>();
-        if (mode.get() == TrapMode.FULL) {
-            for (Direction direction : Direction.Plane.HORIZONTAL) candidates.add(feet.relative(direction));
+        if (currentTarget != previousTarget) {
+            blockPlacer.clear();
+            plannedFeet = null;
         }
-        if (mode.get() != TrapMode.TOP) {
-            for (Direction direction : Direction.Plane.HORIZONTAL) candidates.add(feet.above().relative(direction));
+        BlockPos liveFeet = CombatPlacement.predictedFeet(currentTarget, predictTicks.get());
+        if (plannedFeet == null
+                || blockPlacer.isDone()
+                || !CombatPlacement.isWithinTrapFootprint(currentTarget, plannedFeet, predictTicks.get())) {
+            plannedFeet = liveFeet;
         }
-        if (mode.get() != TrapMode.SIDES) candidates.add(feet.above(2));
-
-        List<BlockPos> needed = new ArrayList<>();
-        for (BlockPos pos : candidates) {
-            if (mc.level.getBlockState(pos).canBeReplaced()) needed.add(pos);
-        }
-        currentTargets.clear();
-        currentTargets.addAll(needed);
-        blockPlacer.update(needed);
+        currentTargets = CombatPlacement.trap(plannedFeet, mode.get(), ShellBlocks.replaceable(mc.level));
+        blockPlacer.update(currentTargets);
     }
 
-    private Player findTarget() {
-        LivingEntity target = TargetingUtil.findBestTarget(mc, new TargetingUtil.TargetingSettings(
-                enemyRange.get(),
-                180.0F,
-                targetFilters,
-                TargetingUtil.TargetPriority.DISTANCE));
-        return target instanceof Player player ? player : null;
+    private boolean stillWanted(BlockPos pos) {
+        return pos != null
+                && plannedFeet != null
+                && currentTargets.contains(pos)
+                && CombatPlacement.stillEligible(mc, currentTarget, enemyRange.get(), targetFilters)
+                && CombatPlacement.isWithinTrapFootprint(currentTarget, plannedFeet, predictTicks.get());
     }
 
     private PlacementSlot findPlacementSlot(BlockPos ignored) {
-        return PlacementSlot.find(mc.player, AutoTrap::isTargetBlock);
+        return mc.player == null ? null : ShellBlocks.find(mc.player, BlockPriority.ANY);
     }
 
     private PlacementConstraints placementConstraints() {
         return new PlacementConstraints(
                 range.get(), wallRange.get(), rotation.get(), movementCorrection.get(),
-                false, 1, 0, 0, true, 0);
-    }
-
-    private static boolean isTargetBlock(ItemStack stack) {
-        return !stack.isEmpty()
-                && stack.getItem() instanceof BlockItem blockItem
-                && BLOCKS.contains(blockItem.getBlock());
+                false, 1, 0, 0, true, 0, strictInteractions.get());
     }
 
     private static TargetFilterValue.Builder targetDefaults() {
