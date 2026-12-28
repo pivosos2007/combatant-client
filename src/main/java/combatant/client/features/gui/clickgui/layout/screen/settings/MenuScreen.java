@@ -41,6 +41,7 @@ import combatant.client.render.engine.text.TextRenderer;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.locale.Language;
 
 // TODO: Compose the current settings shell using shared navigation, search, module cards, settings panels and content hosts. Preserve logo, theme editor, preview interaction and lifecycle warp; remove manual screen-wide layout and event dispatch.
 public final class MenuScreen {
@@ -78,6 +79,16 @@ public final class MenuScreen {
     private float categoryTransition = 1f;
     private boolean openTarget = false;
     private EditableClickGuiTheme activeThemeEditor;
+    private boolean cardsDirty = true;
+    private Category cachedRawCategory;
+    private Language cachedRawLanguage;
+    private long cachedRawRefreshMs;
+    private long cachedRawVersion;
+    private List<ModuleComponent.CardEntry> cachedRawCards = List.of();
+    private long cachedVisibleRawVersion = Long.MIN_VALUE;
+    private long cachedVisibleQueryVersion = Long.MIN_VALUE;
+    private List<ModuleComponent.CardEntry> cachedVisibleCards = List.of();
+    private boolean suppressNextSlashChar = false;
 
     private static float easeOutCubic(float t) {
         t = ScalarInterpolation.clampIeee(t, 0.0f, 1.0f);
@@ -105,10 +116,32 @@ public final class MenuScreen {
         return out;
     }
 
+    private List<ModuleComponent.CardEntry> visibleCardsForCategory() {
+        long nowMs = System.currentTimeMillis();
+        Language language = Language.getInstance();
+        if (cardsDirty || cachedRawCategory != category || cachedRawLanguage != language
+                || nowMs - cachedRawRefreshMs >= 200L) {
+            cachedRawCards = MenuSettingsResolver.buildCards(category);
+            cachedRawCategory = category;
+            cachedRawLanguage = language;
+            cachedRawRefreshMs = nowMs;
+            cachedRawVersion++;
+            cardsDirty = false;
+        }
+        long queryVersion = ClickGuiSearch.queryVersion();
+        if (cachedVisibleRawVersion != cachedRawVersion || cachedVisibleQueryVersion != queryVersion) {
+            cachedVisibleCards = visibleEntries(cachedRawCards);
+            cachedVisibleRawVersion = cachedRawVersion;
+            cachedVisibleQueryVersion = queryVersion;
+        }
+        return cachedVisibleCards;
+    }
+
     public void clearScreens() {
     }
 
     public void markDirty() {
+        cardsDirty = true;
     }
 
     public void open() {
@@ -116,6 +149,7 @@ public final class MenuScreen {
             prismProgress = 0f;
             categoryTransition = 0f;
         }
+        cardsDirty = true;
         openTarget = true;
     }
 
@@ -188,7 +222,7 @@ public final class MenuScreen {
                     } else if (category == Category.CONFIGS) {
                         configProfilesComponent.render(menuX, menuY, menuW, menuH, mx, my);
                     } else {
-                        List<ModuleComponent.CardEntry> entries = visibleEntries(MenuSettingsResolver.buildCards(category));
+                        List<ModuleComponent.CardEntry> entries = visibleCardsForCategory();
                         moduleComponent.render(menuX, menuY, menuW, menuH, entries);
                     }
                 }
@@ -329,6 +363,7 @@ public final class MenuScreen {
             if (hitCategory != category) {
                 if (category == Category.CONFIGS) configProfilesComponent.unfocus();
                 category = hitCategory;
+                cardsDirty = true;
                 categoryTransition = 0f;
                 GuiSound.CHANGE_MODE.feedback(0.70);
                 moduleComponent.resetScroll();
@@ -443,17 +478,33 @@ public final class MenuScreen {
         boolean shortcut = (modifiers & combatant.client.input.InputModifierMask.SHORTCUT) != 0;
 
         if (shortcut && scanCode == 'f') {
-            ClickGuiSearch.setActive(true);
+            ClickGuiSearch.focus();
             return true;
         }
 
         if (ClickGuiSearch.isActive()) {
             if (keyCode == combatant.client.input.InputKeys.ESCAPE) {
-                ClickGuiSearch.deactivate();
+                if (ClickGuiSearch.hasQuery()) {
+                    ClickGuiSearch.unfocus();
+                } else {
+                    ClickGuiSearch.deactivate();
+                }
                 return true;
             }
 
             ClickGuiSearch.keyPressed(keyCode, scanCode, modifiers);
+            return true;
+        }
+
+        if (!shortcut && !settingsPanel.isActive() && keyCode == combatant.client.input.InputKeys.SLASH
+                && (category != Category.CONFIGS || configProfilesComponent.usesGlobalSearch())) {
+            ClickGuiSearch.focus();
+            suppressNextSlashChar = true;
+            return true;
+        }
+
+        if (keyCode == combatant.client.input.InputKeys.ESCAPE && ClickGuiSearch.hasQuery()) {
+            ClickGuiSearch.deactivate();
             return true;
         }
 
@@ -462,6 +513,11 @@ public final class MenuScreen {
 
     public boolean charTyped(char chr, int modifiers) {
         if (!isInteractive()) return false;
+        if (suppressNextSlashChar && chr == '/') {
+            suppressNextSlashChar = false;
+            return true;
+        }
+        suppressNextSlashChar = false;
         if (category == Category.MAIN_SETTINGS && mainSettingsComponent.charTyped(chr, modifiers)) {
             return true;
         }
@@ -609,6 +665,7 @@ public final class MenuScreen {
 
     private void toggleEntry(String id) {
         MenuSettingsResolver.toggleEntry(id);
+        cardsDirty = true;
     }
 
     private void openSettings(String id) {

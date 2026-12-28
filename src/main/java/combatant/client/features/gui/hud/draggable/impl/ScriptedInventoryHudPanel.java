@@ -38,6 +38,12 @@ final class ScriptedInventoryHudPanel {
     private final ArrayList<LinkedHashMap<String, Object>> currentCells = new ArrayList<>(27);
     private final Object[] cachedItemTypes = new Object[27];
     private final String[] cachedItemIds = new String[27];
+    private final int[] cachedCounts = new int[27];
+    private final int[] cachedDamages = new int[27];
+    private final int[] cachedMaxDamages = new int[27];
+    private final int[] cachedComponentsHashes = new int[27];
+    private final ItemStack[] cachedStackCopies = new ItemStack[27];
+    private final PatchCache patchCache = new PatchCache();
 
     // Reuse node key strings in the per-frame instruction stream.
     private static final String[] ITEM_KEYS = itemKeys();
@@ -46,6 +52,20 @@ final class ScriptedInventoryHudPanel {
         String[] keys = new String[27];
         for (int i = 0; i < keys.length; i++) keys[i] = "item:" + i;
         return keys;
+    }
+
+    static boolean shouldRefreshCopy(boolean hasCopy,
+                                     Object cachedType, Object nextType,
+                                     int cachedCount, int nextCount,
+                                     int cachedDamage, int nextDamage,
+                                     int cachedMaxDamage, int nextMaxDamage,
+                                     int cachedComponentsHash, int nextComponentsHash) {
+        return !hasCopy
+                || cachedType != nextType
+                || cachedCount != nextCount
+                || cachedDamage != nextDamage
+                || cachedMaxDamage != nextMaxDamage
+                || cachedComponentsHash != nextComponentsHash;
     }
 
     List<LinkedHashMap<String, Object>> cells(List<ItemStack> stacks) {
@@ -57,6 +77,8 @@ final class ScriptedInventoryHudPanel {
                 // Drop the previous item reference when a slot becomes empty.
                 LinkedHashMap<String, Object> old = reusableCells[i];
                 if (old != null) old.remove("stack");
+                cachedStackCopies[i] = null;
+                cachedItemTypes[i] = null;
                 continue;
             }
             LinkedHashMap<String, Object> cell = reusableCells[i];
@@ -65,17 +87,34 @@ final class ScriptedInventoryHudPanel {
                 cell.put("slot", i);
                 reusableCells[i] = cell;
             }
-            cell.put("stack", stack.copy());
             Object itemType = stack.getItem();
-            if (cachedItemTypes[i] != itemType) {
-                cachedItemTypes[i] = itemType;
-                cachedItemIds[i] = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+            int count = stack.getCount();
+            int damage = stack.getDamageValue();
+            int maxDamage = stack.getMaxDamage();
+            int componentsHash = stack.getComponents().hashCode();
+            if (shouldRefreshCopy(
+                    cachedStackCopies[i] != null,
+                    cachedItemTypes[i], itemType,
+                    cachedCounts[i], count,
+                    cachedDamages[i], damage,
+                    cachedMaxDamages[i], maxDamage,
+                    cachedComponentsHashes[i], componentsHash)) {
+                if (cachedItemTypes[i] != itemType) {
+                    cachedItemTypes[i] = itemType;
+                    cachedItemIds[i] = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+                }
+                cachedCounts[i] = count;
+                cachedDamages[i] = damage;
+                cachedMaxDamages[i] = maxDamage;
+                cachedComponentsHashes[i] = componentsHash;
+                cachedStackCopies[i] = stack.copy();
+                cell.put("stack", cachedStackCopies[i]);
+                cell.put("item", cachedItemIds[i]);
+                cell.put("count", count);
+                cell.put("damage", damage);
+                cell.put("maxDamage", maxDamage);
+                cell.put("componentsHash", componentsHash);
             }
-            cell.put("item", cachedItemIds[i]);
-            cell.put("count", stack.getCount());
-            cell.put("damage", stack.getDamageValue());
-            cell.put("maxDamage", stack.getMaxDamage());
-            cell.put("componentsHash", stack.getComponents().hashCode());
             currentCells.add(cell);
         }
         return currentCells;
@@ -110,6 +149,7 @@ final class ScriptedInventoryHudPanel {
         TextRenderer fallback = textRenderer != null ? textRenderer : TextRenderer.get();
         float logicalWidth = panel.logical(panel.width);
         float logicalHeight = panel.logical(panel.height);
+        patchCache.bind(panel);
         UiRuntime baked = runtime.bakeDynamic(
                 moduleHandle,
                 module,
@@ -123,7 +163,7 @@ final class ScriptedInventoryHudPanel {
                 logicalWidth,
                 logicalHeight,
                 panel::toProps,
-                panel::writeDynamicPatches
+                patchCache
         );
         if (baked == null) return false;
         baked.render(new UiRenderContext(renderer, fallback, ctx, tickDelta, UiProjectionMode.CURRENT)
@@ -272,10 +312,16 @@ final class ScriptedInventoryHudPanel {
 
         /** Direct typed instructions; never allocate per-item patch maps. */
         void writeDynamicPatches(UiDynamicPatchBuffer patches) {
-            patches.put("header:count-value", "text", String.valueOf(Math.max(0L, itemCount)));
-            patches.put("header:icon", "color", ScriptedListHudPanel.hex(headerIconColor));
-            patches.put("header:icon", "gradientStartColor", ScriptedListHudPanel.hex(headerIconGradientStart));
-            patches.put("header:icon", "gradientEndColor", ScriptedListHudPanel.hex(headerIconGradientEnd));
+            writeDynamicPatches(patches, null);
+        }
+
+        void writeDynamicPatches(UiDynamicPatchBuffer patches, PatchCache cache) {
+            long clampedCount = Math.max(0L, itemCount);
+            String countText = cache != null ? cache.itemCountText(clampedCount) : String.valueOf(clampedCount);
+            patches.put("header:count-value", "text", countText);
+            patches.put("header:icon", "color", cache != null ? cache.iconColorHex(headerIconColor) : ScriptedListHudPanel.hex(headerIconColor));
+            patches.put("header:icon", "gradientStartColor", cache != null ? cache.gradientStartHex(headerIconGradientStart) : ScriptedListHudPanel.hex(headerIconGradientStart));
+            patches.put("header:icon", "gradientEndColor", cache != null ? cache.gradientEndHex(headerIconGradientEnd) : ScriptedListHudPanel.hex(headerIconGradientEnd));
             if (items == null) return;
             for (LinkedHashMap<String, Object> item : items) {
                 int slot = intValue(item.get("slot"));
@@ -304,6 +350,66 @@ final class ScriptedInventoryHudPanel {
             h = CachedUiScriptRuntime.mix(h, palette.divider());
             h = CachedUiScriptRuntime.mix(h, palette.blurTint());
             return h;
+        }
+    }
+
+    static final class PatchCache implements CachedUiScriptRuntime.DynamicPatchFactory {
+        private Panel panel;
+        private long lastItemCount = Long.MIN_VALUE;
+        private String itemCountText = "0";
+        private boolean hasIconColor;
+        private int lastIconColor;
+        private String iconColorHex = "#FFFFFFFF";
+        private boolean hasGradientStart;
+        private int lastGradientStart;
+        private String gradientStartHex = "#FFFFFFFF";
+        private boolean hasGradientEnd;
+        private int lastGradientEnd;
+        private String gradientEndHex = "#FFFFFFFF";
+
+        void bind(Panel panel) {
+            this.panel = panel;
+        }
+
+        @Override
+        public void write(UiDynamicPatchBuffer patches) {
+            Panel current = panel;
+            if (current != null && patches != null) current.writeDynamicPatches(patches, this);
+        }
+
+        String itemCountText(long count) {
+            if (count != lastItemCount) {
+                lastItemCount = count;
+                itemCountText = String.valueOf(count);
+            }
+            return itemCountText;
+        }
+
+        String iconColorHex(int argb) {
+            if (!hasIconColor || lastIconColor != argb) {
+                hasIconColor = true;
+                lastIconColor = argb;
+                iconColorHex = ScriptedListHudPanel.hex(argb);
+            }
+            return iconColorHex;
+        }
+
+        String gradientStartHex(int argb) {
+            if (!hasGradientStart || lastGradientStart != argb) {
+                hasGradientStart = true;
+                lastGradientStart = argb;
+                gradientStartHex = ScriptedListHudPanel.hex(argb);
+            }
+            return gradientStartHex;
+        }
+
+        String gradientEndHex(int argb) {
+            if (!hasGradientEnd || lastGradientEnd != argb) {
+                hasGradientEnd = true;
+                lastGradientEnd = argb;
+                gradientEndHex = ScriptedListHudPanel.hex(argb);
+            }
+            return gradientEndHex;
         }
     }
 }

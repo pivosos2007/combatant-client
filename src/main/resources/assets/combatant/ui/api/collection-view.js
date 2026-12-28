@@ -11,6 +11,15 @@ import { readKeySet } from './collection.js';
 import { actionGroup } from './action-group.js';
 import { navigationRoute } from './navigation-route.js';
 
+const TREE_OPTION_FIELDS = new Set(['expandedKeys', 'selected', 'disabled', 'readOnly', 'selectAction', 'toggleAction']);
+
+function hasAnyOwnKey(value) {
+  for (const key in value) {
+    if (Object.prototype.hasOwnProperty.call(value, key)) return true;
+  }
+  return false;
+}
+
 /** Read-side projection of a complete eager tree. Reuse hierarchy validation,
  * then apply the explicit expanded-key snapshot rather than item.expanded.
  * Selection and disclosure own different action references. No retained index,
@@ -21,7 +30,7 @@ function tree(items, options = {}) {
     throw new TypeError('Tree view options must be a plain object.');
   }
   for (const key of Reflect.ownKeys(options)) {
-    if (!['expandedKeys', 'selected', 'disabled', 'readOnly', 'selectAction', 'toggleAction'].includes(key)) {
+    if (!TREE_OPTION_FIELDS.has(key)) {
       throw new TypeError('Unknown tree view option.');
     }
   }
@@ -33,28 +42,44 @@ function tree(items, options = {}) {
   const expanded = readKeySet(expandedKeys, 'expanded tree view keys');
   const hierarchy = navigationRoute.hierarchy(items, { selected, disabled, readOnly });
   // Tree rows are selectable data, not passive navigation section headings.
-  if (hierarchy.some(row => row.heading)) throw new TypeError('Tree view does not admit section headings.');
-  const selectItems = hierarchy.map(({ item, key }) => ({ id: key, disabled: item.disabled,
-    readOnly: item.readOnly, onClick: selectAction(item, key) }));
-  const toggleItems = hierarchy.filter(row => row.expandable).map(({ item, key }) => ({ id: key,
-    disabled: item.disabled, readOnly: item.readOnly, onClick: toggleAction(item, key) }));
+  for (let i = 0; i < hierarchy.length; i++) {
+    if (hierarchy[i].heading) throw new TypeError('Tree view does not admit section headings.');
+  }
+  const selectItems = new Array(hierarchy.length);
+  for (let i = 0; i < hierarchy.length; i++) {
+    const row = hierarchy[i];
+    const item = row.item;
+    selectItems[i] = { id: row.key, disabled: item.disabled,
+      readOnly: item.readOnly, onClick: selectAction(item, row.key) };
+  }
+  const toggleItems = [];
+  for (let i = 0; i < hierarchy.length; i++) {
+    const row = hierarchy[i];
+    if (!row.expandable) continue;
+    const item = row.item;
+    toggleItems.push({ id: row.key,
+      disabled: item.disabled, readOnly: item.readOnly, onClick: toggleAction(item, row.key) });
+  }
   const selection = actionGroup.project(selectItems, { selectionMode: 'single',
     selectedKeys: selected === null ? [] : [selected], disabled, readOnly });
   const toggles = actionGroup.project(toggleItems, { disabled, readOnly });
   const childVisibility = [];
   let toggleIndex = 0;
-  return Object.freeze(hierarchy.map((row, i) => {
-    const { item, key, depth, expandable } = row;
+  const result = new Array(hierarchy.length);
+  for (let i = 0; i < hierarchy.length; i++) {
+    const row = hierarchy[i];
+    const item = row.item, key = row.key, depth = row.depth, expandable = row.expandable;
     const open = expandable && expanded.has(key);
     const visible = depth === 0 || childVisibility[depth - 1];
     childVisibility[depth] = visible && open;
     childVisibility.length = depth + 1;
     const sel = selection[i];
     const toggle = expandable ? toggles[toggleIndex++] : null;
-    return Object.freeze({ item, key, depth, expandable, open, visible,
+    result[i] = Object.freeze({ item, key, depth, expandable, open, visible,
       selected: sel.selected, selectBlocked: sel.blocked, selectAction: sel.action,
       toggleBlocked: toggle === null || toggle.blocked, toggleAction: toggle === null ? null : toggle.action });
-  }));
+  }
+  return Object.freeze(result);
 }
 
 const STATUS_KEY = '@collection:status';
@@ -107,7 +132,7 @@ function defineFrame(id, definition) {
   const { presentStatus } = definition;
   return ui.component(id, {}, (props, scope) => {
     if (!scope.localKey.trim()) throw new TypeError('Collection frame requires a stable key.');
-    if (scope.children.length !== 1 || Object.keys(scope.slots).length) {
+    if (scope.children.length !== 1 || hasAnyOwnKey(scope.slots)) {
       throw new TypeError('Collection frame requires exactly one content root, without slots.');
     }
     const content = scope.children[0];

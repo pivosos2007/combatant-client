@@ -8,6 +8,31 @@
 import { SolidBrowserSurface } from "../../api/components/solid_browser.js";
 import { NavigationGroup } from "../../api/components/navigation_group.js";
 
+const DEFAULT_WIDTH = 976;
+const DEFAULT_HEIGHT = 636;
+const DEFAULT_ACCENT = "#FF906BFF";
+const NAV_DESIGN_WIDTH = 268;
+const NAV_ROW_HEIGHT = 46;
+const NAV_ROW_GAP = 6;
+const NAV_SURFACE = "#3518151D";
+const NAV_FONT_SIZE = 1.12;
+const BROWSER_PALETTE = Object.freeze({
+  surface: "#5C15121B",
+  surfaceWeak: "#2418151D",
+  separator: "#2CFFFFFF",
+});
+const BROWSER_TOKENS = Object.freeze({
+  rootRadius: 20,
+  rootBlurAlpha: 1.0,
+  navItemRadius: 8,
+  hoverMotionMs: 240,
+  stateMotionMs: 190,
+  appearMotionMs: 300,
+  detailTitleFontSize: 1.54,
+  detailDescriptionFontSize: 0.96,
+});
+const CLOSE_TOKENS = Object.freeze({ hoverMotionMs: 240, stateMotionMs: 180 });
+
 function num(value, fallback) {
   const out = Number(value);
   return Number.isFinite(out) ? out : fallback;
@@ -29,33 +54,52 @@ function svg(key, asset) {
 
 function categoryList(value) {
   if (!value) return [];
+  if (Array.isArray(value)) return value;
   try { return Array.from(value); } catch (_) { return []; }
 }
 
 export function buildTemplate(ctx) {
   const p = ctx.props || {};
-  const width = Math.max(720, num(p.width, 976));
-  const height = Math.max(470, num(p.height, 636));
-  const accent = str(p.accent, "#FF906BFF");
+  const width = Math.max(720, num(p.width, DEFAULT_WIDTH));
+  const height = Math.max(470, num(p.height, DEFAULT_HEIGHT));
+  const accent = str(p.accent, DEFAULT_ACCENT);
   const categories = categoryList(p.categories);
-  const selected = str(p.selectedCategory, categories.length ? str(categories[0].id, "general") : "general");
+  const firstCategory = categories.length ? categories[0] : null;
+  const selected = str(p.selectedCategory, firstCategory ? str(firstCategory.id, "general") : "general");
   const layout = p.layout && typeof p.layout === "object" ? p.layout : {};
-  const navRowWidth = Math.max(34, num(layout.navRowWidth, num(layout.navWidth, 268) - 32));
-  const navRowHeight = Math.max(32, num(layout.navRowHeight, 46));
+  const navRowWidth = Math.max(34, num(layout.navRowWidth, num(layout.navWidth, NAV_DESIGN_WIDTH) - 32));
+  const navRowHeight = Math.max(32, num(layout.navRowHeight, NAV_ROW_HEIGHT));
+  const navGap = num(layout.navRowGap, NAV_ROW_GAP);
+
+  const items = [];
+  let selectedCategory = null;
+  for (let i = 0; i < categories.length; i++) {
+    const category = categories[i] || {};
+    const id = str(category.id, "");
+    items.push({
+      id,
+      label: str(category.label, "Map"),
+      icon: str(category.icon, "settings-2"),
+    });
+    if (selectedCategory === null && id === selected) selectedCategory = category;
+  }
+  if (selectedCategory === null) selectedCategory = firstCategory || {};
 
   // Use the shared animated navigation in regular builds, not only in dev kits.
   // Stable row keys and the host's dynamic bounds keep selection movement smooth.
   const navigationGroup = NavigationGroup.create({
     key: "map-settings:nav-group",
-    items: categories.map(c => ({
-      id: str(c.id, ""), label: str(c.label, "Map"), icon: str(c.icon, "settings-2"),
-    })),
-    selected, accent, surface: "#3518151D", width: navRowWidth,
-    rowHeight: navRowHeight, gap: num(layout.navRowGap, 6), fontSize: 1.12,
+    items,
+    selected,
+    accent,
+    surface: NAV_SURFACE,
+    width: navRowWidth,
+    rowHeight: navRowHeight,
+    gap: navGap,
+    fontSize: NAV_FONT_SIZE,
   });
 
-  const selectedCategory = categories.find((category) => str(category.id, "") === selected) || categories[0] || {};
-  const title = str(selectedCategory.label, "World Map");
+  const title = str(selectedCategory.label, str(p.title, "World Map"));
   const description = str(selectedCategory.description, "Map settings");
 
   return SolidBrowserSurface.surface({
@@ -69,21 +113,8 @@ export function buildTemplate(ctx) {
     // capture/preparation pass on top of the map's dedicated UI underlay.
     blur: true,
     blurAlpha: 1.0,
-    palette: {
-      surface: "#5C15121B",
-      surfaceWeak: "#2418151D",
-      separator: "#2CFFFFFF",
-    },
-    tokens: {
-      rootRadius: 20,
-      rootBlurAlpha: 1.0,
-      navItemRadius: 8,
-      hoverMotionMs: 240,
-      stateMotionMs: 190,
-      appearMotionMs: 300,
-      detailTitleFontSize: 1.54,
-      detailDescriptionFontSize: 0.96,
-    },
+    palette: BROWSER_PALETTE,
+    tokens: BROWSER_TOKENS,
     combinedNavigation: true,
     navigationHeader: ui.svg({
       key: "map-settings:logo",
@@ -94,8 +125,7 @@ export function buildTemplate(ctx) {
     }),
     navigationItems: [],
     navigationGroup,
-    navigationGroupHeight: categories.length * (navRowHeight + num(layout.navRowGap, 6))
-      - num(layout.navRowGap, 6) + 6,
+    navigationGroupHeight: categories.length * (navRowHeight + navGap) - navGap + 6,
     detailActive: true,
     detailBackdrop: false,
     detailTitle: title,
@@ -104,7 +134,7 @@ export function buildTemplate(ctx) {
       key: "map-settings:close",
       accent,
       appearance: "solid",
-      tokens: { hoverMotionMs: 240, stateMotionMs: 180 },
+      tokens: CLOSE_TOKENS,
       icon: svg("map-settings:close-icon", "x"),
     }),
     detailContent: [],

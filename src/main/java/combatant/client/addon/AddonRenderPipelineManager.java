@@ -22,24 +22,19 @@ import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.util.logging.DebugLog;
-import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumMap;
-import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 public enum AddonRenderPipelineManager {
     ;
 
-    private static final Map<CombatantRenderStage, List<RegisteredRenderCallback>> CALLBACKS =
+    // Writers publish a new map under the registration lock. A frame can safely
+    // finish iterating its snapshot even if a callback unregisters itself.
+    private static volatile EnumMap<CombatantRenderStage, RegisteredRenderCallback[]> stages =
             new EnumMap<>(CombatantRenderStage.class);
-
-    static {
-        for (CombatantRenderStage stage : CombatantRenderStage.values()) {
-            CALLBACKS.put(stage, new ArrayList<>());
-        }
-    }
+    private static final RegisteredRenderCallback[] EMPTY = new RegisteredRenderCallback[0];
 
     public static synchronized boolean register(String addonId,
                                                 String callbackId,
@@ -50,22 +45,23 @@ public enum AddonRenderPipelineManager {
         if (normalizedAddonId.isBlank() || normalizedCallbackId.isBlank() || stage == null || callback == null) {
             return false;
         }
-        List<RegisteredRenderCallback> callbacks = CALLBACKS.get(stage);
+        RegisteredRenderCallback[] callbacks = stages.getOrDefault(stage, EMPTY);
         for (RegisteredRenderCallback registered : callbacks) {
             if (registered.addonId().equals(normalizedAddonId) && registered.callbackId().equals(normalizedCallbackId)) {
                 return false;
             }
         }
-        callbacks.add(new RegisteredRenderCallback(normalizedAddonId, normalizedCallbackId, callback));
+        var next = new EnumMap<>(stages);
+        var entries = Arrays.copyOf(callbacks, callbacks.length + 1);
+        entries[callbacks.length] = new RegisteredRenderCallback(normalizedAddonId, normalizedCallbackId, callback);
+        next.put(stage, entries);
+        stages = next;
         return true;
     }
 
     public static boolean hasActiveCallbacks(CombatantRenderStage stage) {
         if (stage == null) return false;
-        List<RegisteredRenderCallback> callbacks;
-        synchronized (AddonRenderPipelineManager.class) {
-            callbacks = List.copyOf(CALLBACKS.get(stage));
-        }
+        RegisteredRenderCallback[] callbacks = stages.getOrDefault(stage, EMPTY);
         for (RegisteredRenderCallback callback : callbacks) {
             if (AddonManager.isActive(callback.addonId())) return true;
         }
@@ -105,9 +101,11 @@ public enum AddonRenderPipelineManager {
 
     public static synchronized void unregisterAddon(String addonId) {
         String normalizedAddonId = normalize(addonId);
-        for (List<RegisteredRenderCallback> callbacks : CALLBACKS.values()) {
-            callbacks.removeIf(callback -> callback.addonId().equals(normalizedAddonId));
-        }
+        var next = new EnumMap<>(stages);
+        next.replaceAll((stage, entries) -> Arrays.stream(entries)
+                .filter(entry -> !entry.addonId().equals(normalizedAddonId))
+                .toArray(RegisteredRenderCallback[]::new));
+        stages = next;
     }
 
     private static void render(CombatantRenderStage stage,
@@ -119,10 +117,7 @@ public enum AddonRenderPipelineManager {
                                GuiGraphicsExtractor guiContext,
                                PoseStack poseStack,
                                float tickDelta) {
-        List<RegisteredRenderCallback> callbacks;
-        synchronized (AddonRenderPipelineManager.class) {
-            callbacks = List.copyOf(CALLBACKS.get(stage));
-        }
+        RegisteredRenderCallback[] callbacks = stages.getOrDefault(stage, EMPTY);
         for (RegisteredRenderCallback registered : callbacks) {
             if (!AddonManager.isActive(registered.addonId())) continue;
             try {

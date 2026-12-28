@@ -43,6 +43,7 @@ public final class ConfigDiffPanelComponent {
 
     private final SingleLineTextInput searchInput = new SingleLineTextInput(80);
     private boolean searchFocused;
+    private boolean suppressNextSlashChar;
     private float searchX, searchY, searchW, searchH;
     private float clearX, clearY, clearW, clearH;
     private TextRenderer regular;
@@ -157,8 +158,9 @@ public final class ConfigDiffPanelComponent {
         float maxScroll = Math.max(0f, contentH - bodyH);
         updateScrollbarMetrics(bodyX, bodyY, bodyW, bodyH, maxScroll);
         if (draggingScrollbar) scrollToMouse(ClickGuiRenderer.getMouseY());
+        float dtClamped = ScalarInterpolation.clampIeee(dt, 0.0f, 0.1f);
         scroll = ClickGuiMath.clamp(scroll, -maxScroll, 0f);
-        smoothedScroll = ScalarInterpolation.lerpClampedNativePrecision(smoothedScroll, scroll, draggingScrollbar ? 0.55f : 0.2f);
+        smoothedScroll = ScalarInterpolation.stepByRateIeee(smoothedScroll, scroll, dtClamped, draggingScrollbar ? 47.9f : 13.4f);
         smoothedScroll = ScalarInterpolation.snapWithinIeee(smoothedScroll, scroll, draggingScrollbar ? 0.01f : 0.05f);
 
         boolean clipped = ScissorFunction.pushRaw(bodyX, bodyY, bodyW, bodyH);
@@ -291,6 +293,12 @@ public final class ConfigDiffPanelComponent {
             return true;
         }
         if (!searchFocused) {
+            if (key == InputKeys.SLASH && (modifiers & combatant.client.input.InputModifierMask.SHORTCUT) == 0) {
+                combatant.client.features.gui.clickgui.ClickGuiSearch.unfocus();
+                searchFocused = true;
+                suppressNextSlashChar = true;
+                return true;
+            }
             if (key != InputKeys.ESCAPE) return false;
             close();
             return true;
@@ -308,9 +316,40 @@ public final class ConfigDiffPanelComponent {
 
     public boolean charTyped(char c) {
         if (!openTarget || !searchFocused) return false;
+        if (suppressNextSlashChar && c == '/') {
+            suppressNextSlashChar = false;
+            return true;
+        }
+        suppressNextSlashChar = false;
         searchInput.type(c);
         resetScroll();
         return true;
+    }
+
+    static List<ConfigProfileDiff.Entry> filterEntries(ConfigProfileDiff diff, String rawQuery) {
+        if (diff == null) return List.of();
+        String query = rawQuery == null ? "" : rawQuery.trim().toLowerCase(Locale.ROOT);
+        if (query.isEmpty()) return diff.entries();
+        List<ConfigProfileDiff.Entry> matches = new ArrayList<>();
+        for (ConfigProfileDiff.Entry entry : diff.entries()) {
+            boolean ownerMatches = entry.displayName().toLowerCase(Locale.ROOT).contains(query)
+                    || entry.ownerId().toLowerCase(Locale.ROOT).contains(query);
+            if (ownerMatches) {
+                matches.add(entry);
+                continue;
+            }
+            List<ConfigProfileDiff.Value> matchedValues = null;
+            for (ConfigProfileDiff.Value value : entry.values()) {
+                if (value.key().toLowerCase(Locale.ROOT).contains(query)) {
+                    if (matchedValues == null) matchedValues = new ArrayList<>();
+                    matchedValues.add(value);
+                }
+            }
+            if (matchedValues != null) {
+                matches.add(new ConfigProfileDiff.Entry(entry.ownerId(), entry.displayName(), matchedValues));
+            }
+        }
+        return List.copyOf(matches);
     }
 
     private List<ConfigProfileDiff.Entry> matchedEntries(ConfigProfileDiff diff) {
@@ -324,11 +363,8 @@ public final class ConfigDiffPanelComponent {
             cachedMatching = List.of();
             return cachedMatching;
         }
-        List<ConfigProfileDiff.Entry> matches = new ArrayList<>();
-        for (ConfigProfileDiff.Entry entry : diff.entries()) {
-            if (!query.isEmpty() && !entry.displayName().toLowerCase(Locale.ROOT).contains(query)
-                    && !entry.ownerId().toLowerCase(Locale.ROOT).contains(query)) continue;
-            matches.add(entry);
+        List<ConfigProfileDiff.Entry> matches = filterEntries(diff, query);
+        for (ConfigProfileDiff.Entry entry : matches) {
             for (ConfigProfileDiff.Value value : entry.values()) {
                 cachedChangeCount++;
                 String detail = switch (value.kind()) {
@@ -339,7 +375,7 @@ public final class ConfigDiffPanelComponent {
                 cachedDetails.put(value, detail);
             }
         }
-        cachedMatching = List.copyOf(matches);
+        cachedMatching = matches;
         return cachedMatching;
     }
 
@@ -418,7 +454,12 @@ public final class ConfigDiffPanelComponent {
     private static String stringify(Object value) {
         if (value == null) return "null";
         String text = String.valueOf(value).replace('\n', ' ').replace('\r', ' ');
-        return text.length() > 260 ? text.substring(0, 257) + "..." : text;
+        if (text.length() <= 260) return text;
+        int end = 257;
+        if (Character.isHighSurrogate(text.charAt(end - 1)) && Character.isLowSurrogate(text.charAt(end))) {
+            end--;
+        }
+        return text.substring(0, end) + "...";
     }
 
     private static int colorOf(ConfigProfileDiff.Kind kind) {

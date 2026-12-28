@@ -53,7 +53,6 @@ public final class Memory extends DraggableHudElement implements ScriptableHudSt
     private static final float DIVIDER_Y = 4f;
     private static final float DIVIDER_WIDTH = 0.6f;
     private static final float TEXT_LEFT_X = 26f;
-    private static final float VALUE_UNIT_GAP = 2f;
     private static final float EXTRA_GAP = 5f;
     private static final float RIGHT_PAD = 5f;
     private static final String COLOR_THEME = "Theme";
@@ -223,12 +222,13 @@ public final class Memory extends DraggableHudElement implements ScriptableHudSt
                 * SCALE_MULT
                 * scale.get().floatValue();
 
-        valueRenderer.begin(drawScale, true, false);
+        float fontSize = TextSizing.sizeForScale(drawScale);
+        valueRenderer.beginSize(fontSize, true, false);
         float valueW = (float) valueRenderer.getWidth(cachedValue, false);
         float valueH = (float) valueRenderer.getHeight(false);
         valueRenderer.end();
 
-        metaRenderer.begin(drawScale, true, false);
+        metaRenderer.beginSize(fontSize, true, false);
         float unitW = (float) metaRenderer.getWidth("MB", false);
         float unitH = (float) metaRenderer.getHeight(false);
         float extraW = (float) metaRenderer.getWidth(cachedExtra, false);
@@ -237,7 +237,7 @@ public final class Memory extends DraggableHudElement implements ScriptableHudSt
         float boxH = BOX_HEIGHT * drawScale;
         float iconSize = ICON_SIZE * drawScale;
         float valueX = x + TEXT_LEFT_X * drawScale;
-        float unitGap = VALUE_UNIT_GAP * drawScale;
+        float unitGap = CompactHudStatModel.valueUnitGap(drawScale);
         float extraGap = EXTRA_GAP * drawScale;
         displayValueWidth = smoothWidth(displayValueWidth, valueW);
         displayExtraWidth = smoothWidth(displayExtraWidth, extraW);

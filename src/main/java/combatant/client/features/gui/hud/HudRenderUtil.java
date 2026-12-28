@@ -36,6 +36,17 @@ public enum HudRenderUtil {
     public static final float GLASS_PANEL_FILL_ALPHA = 0.165f;
     public static final float GLASS_SMALL_FILL_ALPHA = 0.212f;
     public static final float HUD_GLASS_KAWASE_OFFSET_PX = 0.38f;
+    private static final UiGlassInteraction DEFAULT_LOCAL_INTERACTION =
+            new UiGlassInteraction(0.5f, 0.5f, 0f, 0f, 0f, 0f, 0f, true);
+    private static final UiLiquidGlassMaterial DEFAULT_LOCAL_MATERIAL = new UiLiquidGlassMaterial(
+            UiGlassOpticsSpec.LIQUID,
+            0f,
+            UiLiquidGlassMaterial.DEFAULT.innerGlowStrength(),
+            UiLiquidGlassMaterial.DEFAULT.innerGlowSizePx(),
+            UiLiquidGlassMaterial.DEFAULT.innerGlowArgb(),
+            UiLiquidGlassMaterial.DEFAULT.tintStrength(),
+            DEFAULT_LOCAL_INTERACTION,
+            UiGlassVisual.DEFAULT);
 
     public static int glassBackground() {
         return GLASS_BG;
@@ -123,7 +134,7 @@ public enum HudRenderUtil {
         if (w <= 0f || h <= 0f) return;
         UiGlassOpticsSpec spec = optics != null ? optics : UiGlassOpticsSpec.LIQUID;
         if (blurAlpha <= 0.001f && glassAlpha <= 0.001f) return;
-        UiGlassInteraction interaction = new UiGlassInteraction(0.5f, 0.5f, 0f, 0f, 0f, 0f, 0f, true);
+        UiGlassInteraction interaction = DEFAULT_LOCAL_INTERACTION;
         Minecraft mc = Minecraft.getInstance();
         if (owner != null && mc != null && mc.getWindow() != null && mc.mouseHandler != null) {
             float rawWidth = Math.max(1, mc.getWindow().getScreenWidth());
@@ -145,16 +156,27 @@ public enum HudRenderUtil {
             float leanY = (interaction.x() - 0.5f) * 2f * hoverTiltDegrees * response;
             effectiveOptics = spec.withTilt(spec.tiltXDegrees() + leanX, spec.tiltYDegrees() + leanY);
         }
-        UiLiquidGlassMaterial material = UiLiquidGlassMaterial.DEFAULT
-                .withOptics(effectiveOptics).withInteraction(interaction).withFrostedJitter(frostPx)
-                .withVisual(visual == null || !visual.custom()
-                        ? HudClimateSurface.glassVisual(true) : visual);
-        Runnable draw = () -> drawLiquidGlass(x, y, w, h, radius, scale, large,
-                blurAlpha, glassAlpha);
+        UiGlassVisual resolvedVisual = visual == null || !visual.custom()
+                ? HudClimateSurface.glassVisual(true) : visual;
+        UiLiquidGlassMaterial material = effectiveOptics == UiGlassOpticsSpec.LIQUID
+                && interaction == DEFAULT_LOCAL_INTERACTION
+                && frostPx == 0f
+                && resolvedVisual == UiGlassVisual.DEFAULT
+                ? DEFAULT_LOCAL_MATERIAL
+                : new UiLiquidGlassMaterial(
+                        effectiveOptics,
+                        frostPx,
+                        UiLiquidGlassMaterial.DEFAULT.innerGlowStrength(),
+                        UiLiquidGlassMaterial.DEFAULT.innerGlowSizePx(),
+                        UiLiquidGlassMaterial.DEFAULT.innerGlowArgb(),
+                        UiLiquidGlassMaterial.DEFAULT.tintStrength(),
+                        interaction,
+                        resolvedVisual);
         UiDrawContext renderer = CombatantRenderSystem.ui().drawContext();
         Runnable materialDraw = () -> renderer.backdrop().withLiquidGlassBlurProfile(
                 UiBlurQuality.LIQUID_GLASS, HUD_GLASS_KAWASE_OFFSET_PX,
-                () -> renderer.backdrop().withLiquidGlassMaterial(material, draw));
+                () -> renderer.backdrop().withLiquidGlassMaterial(material, () -> drawLiquidGlass(x, y, w, h, radius, scale, large,
+                        blurAlpha, glassAlpha)));
         if (stacked) {
             renderer.backdrop().withLiquidGlassSceneSource(
                     UiBackdropRequest.SceneSource.STACKED_LENSES, materialDraw);

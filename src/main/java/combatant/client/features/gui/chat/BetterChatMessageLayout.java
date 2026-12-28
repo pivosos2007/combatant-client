@@ -110,9 +110,11 @@ final class BetterChatMessageLayout {
                         ? 0xFF000000 | style.getColor().getValue()
                         : baseColor;
                 if (hover instanceof HoverEvent.ShowItem(net.minecraft.world.item.ItemStackTemplate template)) {
-                    ItemStack stack = resolveCachedItem(template.create());
-                    if (IllegalItemUtil.isIllegal(stack)) color = IllegalItemUtil.illegalColor();
-                    else if (TopEnchantUtil.hasTopEnchant(stack)) color = TopEnchantUtil.topColor();
+                    if (template != null) {
+                        ItemStack stack = resolveCachedItem(template.create());
+                        if (IllegalItemUtil.isIllegal(stack)) color = IllegalItemUtil.illegalColor();
+                        else if (TopEnchantUtil.hasTopEnchant(stack)) color = TopEnchantUtil.topColor();
+                    }
                 } else if (color == baseColor) {
                     warmHoverCache(segment.text());
                 }
@@ -176,10 +178,30 @@ final class BetterChatMessageLayout {
         return List.copyOf(lines);
     }
 
+     static String stripHoverDelimiters(String text) {
+        if (text == null || text.isEmpty()) return "";
+        int len = text.length();
+        StringBuilder sb = null;
+        for (int i = 0; i < len; i++) {
+            char ch = text.charAt(i);
+            boolean delimiter = ch == '[' || ch == ']' || ch == '<' || ch == '>' || ch == '\u201A';
+            if (delimiter) {
+                if (sb == null) {
+                    sb = new StringBuilder(len);
+                    sb.append(text, 0, i);
+                }
+            } else if (sb != null) {
+                sb.append(ch);
+            }
+        }
+        String stripped = sb != null ? sb.toString() : text;
+        return stripped.trim();
+    }
+
      private static void warmHoverCache(String text) {
         BetterChatHoverCache cache = BetterChatStoreManager.getActiveCache();
-        if (cache == null || text == null) return;
-        String cleaned = text.replaceAll("[\\[\\]<>‚]", "").trim();
+        if (cache == null || text == null || text.isEmpty()) return;
+        String cleaned = stripHoverDelimiters(text);
         if (!cleaned.isEmpty()) cache.findItemByDisplayNameWithMeta(cleaned);
     }
 

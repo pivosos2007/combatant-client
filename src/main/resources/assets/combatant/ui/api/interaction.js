@@ -17,12 +17,29 @@ const SOURCE_FIELDS = ['values', 'motions', 'reducedMotion'];
 const MOTION_PROFILE_FIELDS = ['motions', 'signals'];
 const COLOR_FIELDS = ['base', 'mix', 'mixBase', 'mixTerms', 'alphaBase', 'alphaTerms'];
 const TARGETS = ['fill', 'stroke', 'color', 'textGlowColor', 'shadowColor', 'rippleColor'];
+const VISUAL_FIELDS = Object.freeze(['source', ...TARGETS]);
+const LEGACY_SIGNAL_SET = new Set(LEGACY_SIGNALS);
+const NATIVE_SIGNAL_SET = new Set(NATIVE_SIGNALS);
+const SIGNAL_PATTERN = /^[A-Za-z][A-Za-z0-9_-]*$/;
+const COLOR_PATTERN = /^#(?:[\da-fA-F]{6}|[\da-fA-F]{8})$/;
+const COLOR_CACHE = new Map();
+const FIELD_SETS = new WeakMap();
 const own = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
+
+function allowedFields(allowed) {
+  let set = FIELD_SETS.get(allowed);
+  if (set === undefined) {
+    set = new Set(allowed);
+    FIELD_SETS.set(allowed, set);
+  }
+  return set;
+}
 
 function fields(value, allowed, label) {
   record(value, label);
-  for (const key of Object.keys(value)) {
-    if (!allowed.includes(key)) throw new TypeError(`Unknown ${label} field: ${key}`);
+  const allowedSet = allowedFields(allowed);
+  for (const key in value) {
+    if (own(value, key) && !allowedSet.has(key)) throw new TypeError(`Unknown ${label} field: ${key}`);
   }
   return value;
 }
@@ -41,9 +58,9 @@ function record(value, label) {
  * @throws {TypeError} If the key is reserved, ambiguous or outside the signal grammar.
  */
 function signalName(name, customOnly) {
-  if (!/^[A-Za-z][A-Za-z0-9_-]*$/.test(name) || own(Object.prototype, name) ||
-      name === 'prototype' || LEGACY_SIGNALS.includes(name) ||
-      (customOnly && NATIVE_SIGNALS.includes(name))) {
+  if (!SIGNAL_PATTERN.test(name) || own(Object.prototype, name) ||
+      name === 'prototype' || LEGACY_SIGNAL_SET.has(name) ||
+      (customOnly && NATIVE_SIGNAL_SET.has(name))) {
     throw new TypeError(`Invalid interaction signal: ${name}`);
   }
   return name;
@@ -57,8 +74,14 @@ function bounded(value, min, max, label) {
 }
 
 function color(value, label) {
-  if (typeof value === 'string' && /^#(?:[\da-fA-F]{6}|[\da-fA-F]{8})$/.test(value)) {
-    return (value.length === 7 ? '#FF' + value.slice(1) : value).toUpperCase();
+  if (typeof value === 'string') {
+    const cached = COLOR_CACHE.get(value);
+    if (cached !== undefined) return cached;
+    if (COLOR_PATTERN.test(value)) {
+      const normalized = (value.length === 7 ? '#FF' + value.slice(1) : value).toUpperCase();
+      if (COLOR_CACHE.size < 2048) COLOR_CACHE.set(value, normalized);
+      return normalized;
+    }
   }
   throw new TypeError(`${label} must be a resolved #RRGGBB or #AARRGGBB color.`);
 }
@@ -69,9 +92,10 @@ function color(value, label) {
  */
 function signalMap(raw, customOnly, read, label) {
   if (raw === undefined) return undefined;
+  const source = record(raw, label);
   const out = {};
-  for (const key of Object.keys(record(raw, label))) {
-    out[signalName(key, customOnly)] = read(raw[key], key);
+  for (const key in source) {
+    if (own(source, key)) out[signalName(key, customOnly)] = read(source[key], key);
   }
   return Object.freeze(out);
 }
@@ -120,11 +144,17 @@ export function normalizeInteractionMotion(value, key) {
  * normal motion entries and explicitly requested custom signals. Unknown future
  * custom values are not automatically covered; application checks that obligation.
  */
+function markInstant(instant, map) {
+  for (const key in map) {
+    if (own(map, key)) instant[key] = ZERO_MOTION;
+  }
+}
+
 function instantMotions(stateMotions, stateValues, signals) {
   const instant = {};
-  for (const key of NATIVE_SIGNALS) instant[key] = ZERO_MOTION;
-  if (stateValues) for (const key of Object.keys(stateValues)) instant[key] = ZERO_MOTION;
-  if (stateMotions) for (const key of Object.keys(stateMotions)) instant[key] = ZERO_MOTION;
+  for (let i = 0; i < NATIVE_SIGNALS.length; i++) instant[NATIVE_SIGNALS[i]] = ZERO_MOTION;
+  if (stateValues) markInstant(instant, stateValues);
+  if (stateMotions) markInstant(instant, stateMotions);
   if (signals !== undefined) {
     if (!Array.isArray(signals)) throw new TypeError('Motion profile signals must be an array.');
     for (const key of signals) {
@@ -210,6 +240,10 @@ function sourceModifier(stateValues, stateMotions, checkCoverage = false) {
  * resolved colors, not theme references; interpolation remains native.
  * @returns {object} Frozen descriptor including frozen term maps when supplied.
  */
+function signalCoefficient(value, key) {
+  return bounded(value, -1, 1, `Signal coefficient ${key}`);
+}
+
 function compileColor(definition) {
   const { base, mix, mixBase, mixTerms, alphaBase, alphaTerms } = fields(definition, COLOR_FIELDS, 'reactive color');
   const result = { base: color(base, 'base') };
@@ -219,9 +253,8 @@ function compileColor(definition) {
   if (mix !== undefined) result.mix = color(mix, 'mix');
   if (mixBase !== undefined) result.mixBase = bounded(mixBase, 0, 1, 'mixBase');
   if (alphaBase !== undefined) result.alphaBase = bounded(alphaBase, 0, 1, 'alphaBase');
-  const terms = (value, key) => bounded(value, -1, 1, `Signal coefficient ${key}`);
-  if (mixTerms !== undefined) result.mixTerms = signalMap(mixTerms, false, terms, 'mix terms');
-  if (alphaTerms !== undefined) result.alphaTerms = signalMap(alphaTerms, false, terms, 'alpha terms');
+  if (mixTerms !== undefined) result.mixTerms = signalMap(mixTerms, false, signalCoefficient, 'mix terms');
+  if (alphaTerms !== undefined) result.alphaTerms = signalMap(alphaTerms, false, signalCoefficient, 'alpha terms');
   return Object.freeze(result);
 }
 
@@ -235,20 +268,23 @@ function compileColor(definition) {
  * parent-sourced visual cannot also declare its own state values or motions.
  */
 function visual(definition) {
-  fields(definition, ['source', ...TARGETS], 'interaction visual');
+  fields(definition, VISUAL_FIELDS, 'interaction visual');
   const authoredOwner = own(definition, 'source') ? definition.source : undefined;
   const owner = authoredOwner === undefined ? 'self' : authoredOwner;
   if (owner !== 'self' && owner !== 'parent') throw new TypeError('Interaction visual source must be self or parent.');
   const compiled = {};
+  const keys = [];
   let shape = false, text = false;
-  for (const target of TARGETS) {
+  for (let i = 0; i < TARGETS.length; i++) {
+    const target = TARGETS[i];
     const value = own(definition, target) ? definition[target] : undefined;
     if (value === undefined) continue;
-    compiled[target + 'Reactive'] = compileColor(value);
+    const key = target + 'Reactive';
+    compiled[key] = compileColor(value);
+    keys.push(key);
     if (target === 'fill' || target === 'stroke') shape = true;
     if (target === 'color' || target === 'textGlowColor') text = true;
   }
-  const keys = Object.keys(compiled);
   if (!keys.length) throw new TypeError('Interaction visual requires a color target.');
   if (shape && text) throw new TypeError('Shape and text targets require separate nodes.');
   return node => {
@@ -261,7 +297,8 @@ function visual(definition) {
       throw new TypeError('Conflicting interaction state source.');
     }
     let changed = props.stateSource !== owner;
-    for (const key of keys) {
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i];
       if (props[key] !== undefined && props[key] !== compiled[key]) {
         throw new TypeError(`Interaction visual cannot replace ${key}.`);
       }

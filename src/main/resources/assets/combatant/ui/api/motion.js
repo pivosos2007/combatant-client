@@ -12,6 +12,12 @@ const TRANSITIONS = new WeakMap();
 const MAX_I64 = 0x7fffffffffffffffn;
 const TIMING_KEYS = ['durationMs', 'delayMs', 'iterations', 'direction', 'fill'];
 const SETTLE_KEYS = ['positionTolerance', 'velocityTolerance'];
+const ADDRESS_KEYS = ['session', 'token', 'revision'];
+const TRANSITION_PAIR_KEYS = ['play', 'retarget'];
+const TRANSITION_UPDATE_KEYS = ['plan', 'target', 'state'];
+const PLAYBACK_COMMAND_KEYS = ['name', 'address', 'target'];
+const CONTROL_COMMAND_KEYS = ['kind', 'address', 'target'];
+const CONTROL_KIND_VALUES = ['collect', 'cancel-keep', 'cancel-restore', 'forget'];
 
 function record(value, allowed, where) {
     if (value === null || typeof value !== 'object' || Array.isArray(value)
@@ -373,7 +379,7 @@ function transition(catalog, states) {
             if (play.kind === 'timeline') throw new RangeError(`${where}: timeline requires explicit playback on a fresh native target group`);
             definitions.set(state, {play});
         } else {
-            const pair = record(value, ['play','retarget'], where);
+            const pair = record(value, TRANSITION_PAIR_KEYS, where);
             const play = named(pair.play), retarget = named(pair.retarget);
             // Both paths must describe the same destination and physical driver kind.
             if ((play.kind !== 'spring' && play.kind !== 'smoothing') ||
@@ -426,19 +432,24 @@ function transitionGroup(catalog, channels) {
             throw new RangeError('motion.transitionGroup: channels must declare the same states');
     }
     Object.freeze(names);
+    const stateSet = new Set(states);
     return Object.freeze({channels:names, states, observe(targets, state) {
-        if (!states.includes(state)) throw new RangeError('motion.transitionGroup: unknown state');
+        if (!stateSet.has(state)) throw new RangeError('motion.transitionGroup: unknown state');
         const bound = record(targets, names, 'motion.transitionGroup.observe');
-        if (Object.keys(bound).length !== names.length)
-            throw new TypeError('motion.transitionGroup: missing channel target');
+        for (let i = 0; i < names.length; i++) {
+            if (!Object.hasOwn(bound, names[i]))
+                throw new TypeError('motion.transitionGroup: missing channel target');
+        }
         const seen = new Set();
-        const observations = names.map(name => {
+        const observations = new Array(names.length);
+        for (let i = 0; i < names.length; i++) {
+            const name = names[i];
             const target = bound[name];
             if (target === null || typeof target !== 'object' || seen.has(target))
                 throw new TypeError('motion.transitionGroup: invalid or duplicate channel target');
             seen.add(target);
-            return source[name].observe(target, state);
-        });
+            observations[i] = source[name].observe(target, state);
+        }
         // The exchange still validates session, token, lifetime and each ACK;
         // a fitting prefix may be sent, so a group is not an atomic native batch.
         return Object.freeze(observations);
@@ -446,10 +457,11 @@ function transitionGroup(catalog, channels) {
 }
 
 function nativeAddress(value, session, where) {
-    const a = record(value, ['session', 'token', 'revision'], where);
+    const a = record(value, ADDRESS_KEYS, where);
     // UiScriptPacket projects safe i64 values as numbers, all others as bigint.
     // Normalize before identity lookup so mixed representations cannot alias a second target.
-    for (const key of ['session', 'token', 'revision']) {
+    for (let i = 0; i < ADDRESS_KEYS.length; i++) {
+        const key = ADDRESS_KEYS[i];
         let n = a[key];
         if (typeof n === 'number' && Number.isSafeInteger(n)) n = BigInt(n);
         if (typeof n !== 'bigint' || n < 1n || n > MAX_I64)
@@ -588,7 +600,9 @@ function exchange(catalog, handler) {
                 address, definition:definition.id, tableRevision:expected};
         }
         function sendBatch(method, batch) {
-            const first = x[method](batch.map(item => item.command));
+            const commands = new Array(batch.length);
+            for (let i = 0; i < batch.length; i++) commands[i] = batch[i].command;
+            const first = x[method](commands);
             sent = true;
             pending = {first, items:batch};
             return first;
@@ -596,9 +610,12 @@ function exchange(catalog, handler) {
         function submit(commands, playback) {
             requireWriter();
             const method = playback ? 'playback' : 'control', seen = new Set();
-            const batch = denseArray(commands, 1, 4096, `motion.${method}`).map((value, i) => {
+            const keys = playback ? PLAYBACK_COMMAND_KEYS : CONTROL_COMMAND_KEYS;
+            const sourceCommands = denseArray(commands, 1, 4096, `motion.${method}`);
+            const batch = new Array(sourceCommands.length);
+            for (let i = 0; i < sourceCommands.length; i++) {
                 const where = `motion.${method}[${i}]`;
-                const c = record(value, [playback ? 'name' : 'kind', 'address', 'target'], where);
+                const c = record(sourceCommands[i], keys, where);
                 const {entry, address} = target(c, where, seen);
                 let command, family;
                 if (playback) {
@@ -611,27 +628,33 @@ function exchange(catalog, handler) {
                         throw new RangeError(`${where}: timeline playback requires a native target group`);
                     if (command.kind === 'play') family = driverFamily(definition);
                 } else {
-                    command = {kind:choice(c.kind, ['collect', 'cancel-keep', 'cancel-restore', 'forget'], `${where}.kind`), address};
+                    command = {kind:choice(c.kind, CONTROL_KIND_VALUES, `${where}.kind`), address};
                 }
-                return {entry, command, family};
-            });
+                batch[i] = {entry, command, family};
+            }
             return sendBatch(method, batch);
         }
         function observe(updates) {
             requireWriter();
-            const seen = new Set(), batch = [], controls = [];
-            for (const [i, value] of denseArray(updates, 0, 4096, 'motion.transition').entries()) {
+            const seen = new Set(), list = denseArray(updates, 0, 4096, 'motion.transition');
+            let batch = null, controls = null;
+            for (let i = 0; i < list.length; i++) {
                 const where = `motion.transition[${i}]`;
-                const c = record(value, ['plan','target','state'], where);
+                const c = record(list[i], TRANSITION_UPDATE_KEYS, where);
                 const plan = c.plan, compiled = TRANSITIONS.get(plan);
                 if (compiled === undefined || compiled.table !== table)
                     throw new TypeError(`${where}: foreign transition plan`);
                 // Duplicate targets are invalid even if the earlier observation is unchanged.
-                const {entry, address} = target({target:c.target}, where, seen);
+                const entry = handles.get(c.target);
+                if (entry === undefined) throw new TypeError(`${where}: stale or foreign motion target`);
+                const address = entry.address;
+                if (seen.has(address.token)) throw new TypeError(`${where}: duplicate managed target in batch`);
+                seen.add(address.token);
                 if (entry.route === 'timeline') throw new RangeError(`${where}: timeline control route cannot accept scalar transitions`);
                 const selection = compiled.definitions.get(c.state);
                 if (selection === undefined) throw new RangeError(`${where}: unknown transition state`);
                 if (entry.scalarReceipt === 'drain') {
+                    if (controls === null) controls = [];
                     controls.push({entry, command:{kind:'collect', address}});
                     continue;
                 }
@@ -641,22 +664,24 @@ function exchange(catalog, handler) {
                 const definition = pairedRetarget ? selection.retarget : selection.play;
                 const command = playbackCommand(definition, address);
                 if (entry.scalarReceipt === 'occupied' && command.kind === 'play') {
+                    if (controls === null) controls = [];
                     controls.push({entry, command:{kind:'cancel-keep', address}});
                 } else {
+                    if (batch === null) batch = [];
                     batch.push({entry, command, family:command.kind === 'play' ? driverFamily(definition) : undefined,
                         transition:{plan, state:c.state}});
                 }
             }
             // Native exchange admits a single packet kind. Reobserve authoritative state
             // on the next callback; never queue or acknowledge deferred playback here.
-            if (controls.length !== 0) {
+            if (controls !== null) {
                 // Do not cancel a scalar if this mailbox cannot ever drain its receipt.
                 if (x.capacity.receipts < 2) throw new RangeError('motion.transition: mailbox cannot fit required scalar control receipts');
                 // A managed scalar COLLECT may emit one terminal receipt in addition to
                 // its ACK. Reserve both slots; a full ACK-only batch cannot drain it.
                 let count = 0, remaining = x.capacity.receipts;
-                for (const item of controls) {
-                    const cost = item.command.kind === 'collect' ? 2 : 1;
+                for (let i = 0; i < controls.length; i++) {
+                    const cost = controls[i].command.kind === 'collect' ? 2 : 1;
                     if (count === x.capacity.control || remaining < cost) break;
                     remaining -= cost;
                     count++;
@@ -664,7 +689,7 @@ function exchange(catalog, handler) {
                 if (count === 0) throw new RangeError('motion.transition: mailbox cannot fit required scalar control receipts');
                 return sendBatch('control', count === controls.length ? controls : controls.slice(0,count));
             }
-            if (batch.length === 0) return null;
+            if (batch === null) return null;
             const count = Math.min(batch.length, x.capacity.playback);
             if (count === 0) throw new RangeError('motion.transition: mailbox cannot fit a playback command and ACK');
             return sendBatch('playback', count === batch.length ? batch : batch.slice(0,count));

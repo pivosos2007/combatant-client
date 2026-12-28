@@ -15,19 +15,42 @@ const arr = ui.arr;
 const color = ui.color.get;
 const alpha = ui.color.alpha;
 
+const HEX_BYTES = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, "0").toUpperCase());
+const ARGB_CACHE = new Map();
+const FONT_CACHE = new Map();
+
+function parseArgb(src) {
+  const cached = ARGB_CACHE.get(src);
+  if (cached !== undefined) return cached;
+  const parsed = Number.parseInt(src.slice(1), 16);
+  const raw = Number.isFinite(parsed) ? parsed : 0;
+  if (ARGB_CACHE.size < 1024) ARGB_CACHE.set(src, raw);
+  return raw;
+}
+
+function formatArgb(argb) {
+  return "#" + HEX_BYTES[(argb >>> 24) & 255] + HEX_BYTES[(argb >>> 16) & 255] +
+    HEX_BYTES[(argb >>> 8) & 255] + HEX_BYTES[argb & 255];
+}
+
 function withAlpha(hex, amount) {
   const src = c(hex, "#00000000");
   if (!src.startsWith("#") || src.length !== 9) return src;
-  const raw = Number.parseInt(src.slice(1), 16);
+  const raw = parseArgb(src);
   const nextA = Math.max(0, Math.min(255, Math.round(255 * amount)));
-  return "#" + (((nextA << 24) | (raw & 0x00ffffff)) >>> 0).toString(16).padStart(8, "0").toUpperCase();
+  return formatArgb(((nextA << 24) | (raw & 0x00ffffff)) >>> 0);
 }
 
 const alpha01 = ui.color.opacity;
 
 function font(family, size, type) {
+  const key = family + "\u0000" + size + "\u0000" + (type || "");
+  const cached = FONT_CACHE.get(key);
+  if (cached !== undefined) return cached;
   const suffix = type ? `-${type}` : "";
-  return cls(`font-${family}${suffix}`, `font-size-${s(size)}`);
+  const value = cls(`font-${family}${suffix}`, `font-size-${s(size)}`);
+  if (FONT_CACHE.size < 512) FONT_CACHE.set(key, value);
+  return value;
 }
 
 
@@ -37,6 +60,13 @@ export class HudPanelLayout {
     this.p = this.ctx.props || {};
     this.pal = this.p.palette ?? {};
     this.v = this.p.variant ?? {};
+    this._w = undefined;
+    this._h = undefined;
+    this._horizontal = null;
+    this._paletteCache = Object.create(null);
+    this._fontSizeBase = n(this.p.fontSize, 18);
+    this._fsCache = Math.max(0.18, this._fontSizeBase) / 18;
+    this._unified = c(this.p.layout, "Split Header") === "Unified Divider";
     this.base = {
       headerH: 15.5,
       bodyY: n(this.v.bodyY ?? 18.5, 18.5),
@@ -55,23 +85,27 @@ export class HudPanelLayout {
   }
 
   fontSize(multiplier = 1) {
-    return Math.max(0.18, n(this.p.fontSize, 18) * n(multiplier, 1));
+    const factor = n(multiplier, 1);
+    return Math.max(0.18, this._fontSizeBase * factor);
   }
 
   // Legacy ratio used only by old width heuristics/classes. New text styles should use fontSize().
   fs() {
-    return this.fontSize() / 18;
+    return this._fsCache;
   }
 
   w() {
-    return n(this.p.width, this.ctx.width || 100);
+    if (this._w === undefined) this._w = n(this.p.width, this.ctx.width || 100);
+    return this._w;
   }
 
   h() {
-    return n(this.p.height, this.ctx.height || 30);
+    if (this._h === undefined) this._h = n(this.p.height, this.ctx.height || 30);
+    return this._h;
   }
 
   horizontalLayout() {
+    if (this._horizontal !== null) return this._horizontal;
     const left = n(this.v.leftInsetX ?? this.base.leftInsetX, this.base.leftInsetX);
     const iconSlotW = n(this.v.headerIconSlotW ?? this.base.headerIconSlotW, this.base.headerIconSlotW);
     const iconDividerGap = n(
@@ -87,7 +121,7 @@ export class HudPanelLayout {
     const dividerX = dividerCenterX - dividerW * 0.5;
     const titleX = dividerCenterX + dividerW * 0.5 + dividerTitleGap;
     const contentInsetX = n(this.v.contentInsetX ?? this.base.leftInsetX, this.base.leftInsetX);
-    return {
+    this._horizontal = {
       left,
       iconSlotW,
       iconCenterX: left + iconSlotW * 0.5,
@@ -97,20 +131,30 @@ export class HudPanelLayout {
       titleX,
       contentInsetX,
     };
+    return this._horizontal;
+  }
+
+  paletteColor(key, fallback) {
+    const cacheKey = key + "\u0000" + fallback;
+    const cache = this._paletteCache;
+    const cached = cache[cacheKey];
+    if (cached !== undefined) return cached;
+    const value = color(this.pal, key, fallback);
+    cache[cacheKey] = value;
+    return value;
   }
 
   contentInsetX() {
     return this.horizontalLayout().contentInsetX;
   }
 
-  panelShape(key, x, y, w, h, radii, colors, stroke, strokeW, extra = {}) {
-    const { style = {}, ...shapeProps } = extra || {};
-    return ui.shape({
+  panelShape(key, x, y, w, h, radii, colors, stroke, strokeW, extra) {
+    const shape = {
       key,
       shape: "rounded-corners",
       materialMode: key === "header" || key === "body" || key === "plate" ? c(this.p.materialMode, "") : "",
       materialThemeSync: true,
-      style: ui.absolute(x, y, w, h, style),
+      style: undefined,
       radiusTL: n(radii[0], 0),
       radiusTR: n(radii[1], 0),
       radiusBR: n(radii[2], 0),
@@ -122,11 +166,21 @@ export class HudPanelLayout {
       bottomLeftColor: colors[3],
       stroke,
       strokeWidth: strokeW,
-      ...shapeProps,
-    });
+    };
+    let style;
+    if (extra) {
+      for (const extraKey in extra) {
+        if (!Object.prototype.hasOwnProperty.call(extra, extraKey)) continue;
+        if (extraKey === "style") { style = extra.style; continue; }
+        shape[extraKey] = extra[extraKey];
+      }
+    }
+    shape.style = ui.absolute(x, y, w, h, style);
+    return ui.shape(shape);
   }
 
   glintShape(key, x, y, w, h, radii, paintAlpha) {
+    const glint = alpha("#FFFFFFFF", 0.065 * paintAlpha);
     return this.panelShape(
       key,
       x,
@@ -134,12 +188,7 @@ export class HudPanelLayout {
       w,
       h,
       radii,
-      [
-        alpha("#FFFFFFFF", 0.065 * paintAlpha),
-        alpha("#FFFFFFFF", 0.065 * paintAlpha),
-        alpha("#FFFFFFFF", 0),
-        alpha("#FFFFFFFF", 0),
-      ],
+      [glint, glint, "#00FFFFFF", "#00FFFFFF"],
       "#00000000",
       0
     );
@@ -162,7 +211,7 @@ export class HudPanelLayout {
   }
 
   isUnifiedDivider() {
-    return c(this.p.layout, "Split Header") === "Unified Divider";
+    return this._unified;
   }
 
   chrome() {
@@ -177,11 +226,11 @@ export class HudPanelLayout {
     const bodyH = Math.max(0, h - bodyY);
     const r = this.base.radius;
     const strokeW = 0.42;
-    const headerPrimary = color(this.pal, "headerLeft", "#E522242C");
-    const headerSecondary = color(this.pal, "headerRight", "#E50E1015");
-    const bodyPrimary = color(this.pal, "bodyLeft", "#E522242C");
-    const bodySecondary = color(this.pal, "bodyRight", "#E50E1015");
-    const outline = color(this.pal, "outline", "#665A5A5A");
+    const headerPrimary = this.paletteColor("headerLeft", "#E522242C");
+    const headerSecondary = this.paletteColor("headerRight", "#E50E1015");
+    const bodyPrimary = this.paletteColor("bodyLeft", "#E522242C");
+    const bodySecondary = this.paletteColor("bodyRight", "#E50E1015");
+    const outline = this.paletteColor("outline", "#665A5A5A");
     const headerPaintAlpha = Math.max(alpha01(headerPrimary), alpha01(headerSecondary));
     const bodyPaintAlpha = Math.max(alpha01(bodyPrimary), alpha01(bodySecondary));
     const legacyStrokeAlpha = Math.min(0.38, Math.max(alpha01(outline) * 0.48, Math.max(headerPaintAlpha, bodyPaintAlpha) * 0.30));
@@ -197,12 +246,19 @@ export class HudPanelLayout {
     const strokeEnd = useStrokeGradient
       ? withAlpha(c(this.p.strokeEndColor, outline), strokeAlpha)
       : stroke;
+    const materialMode = this.p.materialMode;
+    const glintVisible = !materialMode || materialMode === "voronoi";
+    const radiusTop = [r, r, 0, 0];
+    const radiusBottom = [0, 0, r, r];
+    const radiusGlint = [Math.max(0, r - 1), Math.max(0, r - 1), 0, 0];
+    const radiusZero = [0, 0, 0, 0];
+    const strokeExtra = { strokeStartColor: strokeStart, strokeEndColor: strokeEnd, strokeAngle: 90 };
     const nodes = [];
 
     if (this.p.blur === true) {
-      nodes.push(this.blurShape("blur:header", 0, 0, w, headerH, [r, r, 0, 0]));
+      nodes.push(this.blurShape("blur:header", 0, 0, w, headerH, radiusTop));
       if (bodyH > 0) {
-        nodes.push(this.blurShape("blur:body", 0, bodyY, w, bodyH, [0, 0, r, r]));
+        nodes.push(this.blurShape("blur:body", 0, bodyY, w, bodyH, radiusBottom));
       }
     }
 
@@ -212,23 +268,19 @@ export class HudPanelLayout {
       0,
       w,
       headerH,
-      [r, r, 0, 0],
+      radiusTop,
       [headerPrimary, headerPrimary, headerSecondary, headerSecondary],
       stroke,
       strokeW,
-      {
-        strokeStartColor: strokeStart,
-        strokeEndColor: strokeEnd,
-        strokeAngle: 90,
-      }
+      strokeExtra
     ));
-    if (!this.p.materialMode || this.p.materialMode === "voronoi") nodes.push(this.glintShape(
+    if (glintVisible) nodes.push(this.glintShape(
       "header:top-glint",
       1,
       1,
       Math.max(0, w - 2),
       Math.max(1, headerH * 0.42),
-      [Math.max(0, r - 1), Math.max(0, r - 1), 0, 0],
+      radiusGlint,
       headerPaintAlpha
     ));
     if (bodyH > 0) {
@@ -238,23 +290,19 @@ export class HudPanelLayout {
         bodyY,
         w,
         bodyH,
-        [0, 0, r, r],
+        radiusBottom,
         [bodyPrimary, bodyPrimary, bodySecondary, bodySecondary],
         stroke,
         strokeW,
-        {
-          strokeStartColor: strokeStart,
-          strokeEndColor: strokeEnd,
-          strokeAngle: 90,
-        }
+        strokeExtra
       ));
-      if (!this.p.materialMode || this.p.materialMode === "voronoi") nodes.push(this.glintShape(
+      if (glintVisible) nodes.push(this.glintShape(
         "body:top-glint",
         1,
         bodyY + 1,
         Math.max(0, w - 2),
         Math.max(1, bodyH * 0.18),
-        [0, 0, 0, 0],
+        radiusZero,
         bodyPaintAlpha
       ));
     }
@@ -270,9 +318,9 @@ export class HudPanelLayout {
     const headerH = this.base.headerH;
     const r = this.base.radius;
     const strokeW = 0.42;
-    const primary = color(this.pal, "bodyLeft", color(this.pal, "headerLeft", "#E522242C"));
-    const secondary = color(this.pal, "bodyRight", color(this.pal, "headerRight", "#E50E1015"));
-    const outline = color(this.pal, "outline", "#665A5A5A");
+    const primary = this.paletteColor("bodyLeft", this.paletteColor("headerLeft", "#E522242C"));
+    const secondary = this.paletteColor("bodyRight", this.paletteColor("headerRight", "#E50E1015"));
+    const outline = this.paletteColor("outline", "#665A5A5A");
     const paintAlpha = Math.max(alpha01(primary), alpha01(secondary));
     const legacyStrokeAlpha = Math.min(0.34, Math.max(alpha01(outline) * 0.42, paintAlpha * 0.26));
     const hasStrokeControl = typeof this.p.strokeEnabled === "boolean";
@@ -288,10 +336,15 @@ export class HudPanelLayout {
       ? withAlpha(c(this.p.strokeEndColor, outline), strokeAlpha)
       : stroke;
     const dividerAlpha = Math.min(0.42, Math.max(0.12, paintAlpha * 0.38));
+    const materialMode = this.p.materialMode;
+    const glintVisible = !materialMode || materialMode === "voronoi";
+    const radiusAll = [r, r, r, r];
+    const radiusGlint = [Math.max(0, r - 1), Math.max(0, r - 1), 0, 0];
+    const strokeExtra = { strokeStartColor: strokeStart, strokeEndColor: strokeEnd, strokeAngle: 90 };
     const nodes = [];
 
     if (this.p.blur === true) {
-      nodes.push(this.blurShape("blur:plate", 0, 0, w, h, [r, r, r, r]));
+      nodes.push(this.blurShape("blur:plate", 0, 0, w, h, radiusAll));
     }
 
     nodes.push(this.panelShape(
@@ -300,25 +353,22 @@ export class HudPanelLayout {
       0,
       w,
       h,
-      [r, r, r, r],
+      radiusAll,
       [primary, primary, secondary, secondary],
       stroke,
       strokeW,
-      {
-        strokeStartColor: strokeStart,
-        strokeEndColor: strokeEnd,
-        strokeAngle: 90,
-      }
+      strokeExtra
     ));
-    if (!this.p.materialMode || this.p.materialMode === "voronoi") nodes.push(this.glintShape(
+    if (glintVisible) nodes.push(this.glintShape(
       "plate:top-glint",
       1,
       1,
       Math.max(0, w - 2),
       Math.max(1, Math.min(h * 0.34, headerH * 0.52)),
-      [Math.max(0, r - 1), Math.max(0, r - 1), 0, 0],
+      radiusGlint,
       paintAlpha
     ));
+    const dividerColor = this.paletteColor("divider", "#66FFFFFF");
     nodes.push(ui.connector({
       key: "header:separator",
       connector: "line",
@@ -327,10 +377,10 @@ export class HudPanelLayout {
       y1: 0.5,
       x2: Math.max(1, w - 12),
       y2: 0.5,
-      stroke: alpha(color(this.pal, "divider", "#66FFFFFF"), dividerAlpha),
+      stroke: alpha(dividerColor, dividerAlpha),
       strokeWidth: 0.55,
     }));
-    nodes.push(this.headerIconDivider(alpha(color(this.pal, "divider", "#66FFFFFF"), dividerAlpha * 0.85)));
+    nodes.push(this.headerIconDivider(alpha(dividerColor, dividerAlpha * 0.85)));
 
     return nodes;
   }
@@ -345,7 +395,7 @@ export class HudPanelLayout {
       shape: "rounded",
       style: ui.absolute(horizontal.dividerX, dividerY, horizontal.dividerW, dividerH),
       radius: Math.min(0.5, horizontal.dividerW * 0.5),
-      fill: fillOverride || color(this.pal, "divider", "#66FFFFFF"),
+      fill: fillOverride || this.paletteColor("divider", "#66FFFFFF"),
     });
   }
 
@@ -373,52 +423,64 @@ export class HudPanelLayout {
     const titleY = (headerH - titleH) * 0.5;
     const iconY = (headerH - iconH) * 0.5;
 
-    return [
+    const counterColor = this.paletteColor("counter", "#FFFFFFFF");
+    const labelColor = alpha(this.paletteColor("text", "#FFFFFFFF"), 0.82);
+    const titleColor = this.paletteColor("titleText", "#FFFFFFFF");
+    const countFontSize = this.fontSize(0.92);
+    const nodes = [
       ui.text({
         key: "header:count-label",
         text: counterLabelText,
-        color: color(this.pal, "text", "#FFFFFFFF"),
+        color: labelColor,
         style: ui.absolute(countLabelX, countY, countLabelW, rowTextH + 4, {
-          fontFamily: "Onest", fontWeight: 500, fontSize: this.fontSize(0.92),
+          fontFamily: "Onest", fontWeight: 500, fontSize: countFontSize,
         }),
       }),
       ui.text({
         key: "header:count-value",
         text: count,
-        color: color(this.pal, "counter", "#FFFFFFFF"),
+        color: counterColor,
         style: ui.absolute(countValueX, countY, countValueW, rowTextH + 4, {
-          fontFamily: "Onest", fontWeight: 500, fontSize: this.fontSize(0.92),
+          fontFamily: "Onest", fontWeight: 500, fontSize: countFontSize,
         }),
       }),
-      ...(c(this.v.headerIconAsset, "") ? [ui.svg({
-        key: "header:icon", asset: c(this.v.headerIconAsset, ""),
-        tint: c(this.p.headerIconColor, color(this.pal, "counter", "#FFFFFFFF")),
+    ];
+    const iconAsset = c(this.v.headerIconAsset, "");
+    const iconColor = c(this.p.headerIconColor, counterColor);
+    if (iconAsset) {
+      nodes.push(ui.svg({
+        key: "header:icon",
+        asset: iconAsset,
+        tint: iconColor,
         class: abs(horizontal.left, (headerH - horizontal.iconSlotW) * 0.5,
           horizontal.iconSlotW, horizontal.iconSlotW),
         interactive: false,
-      })] : [ui.text({
+      }));
+    } else {
+      nodes.push(ui.text({
         key: "header:icon",
         text: c(this.p.headerIcon, ""),
-        color: c(this.p.headerIconColor, color(this.pal, "counter", "#FFFFFFFF")),
+        color: iconColor,
         textGradient: this.p.headerIconGradient === true,
-        gradientStartColor: c(this.p.headerIconGradientStart, c(this.p.headerIconColor, color(this.pal, "counter", "#FFFFFFFF"))),
-        gradientEndColor: c(this.p.headerIconGradientEnd, c(this.p.headerIconColor, color(this.pal, "counter", "#FFFFFFFF"))),
+        gradientStartColor: c(this.p.headerIconGradientStart, iconColor),
+        gradientEndColor: c(this.p.headerIconGradientEnd, iconColor),
         gradientAngle: n(this.p.headerIconGradientAngle, 45),
         style: ui.absolute(horizontal.left, iconY, horizontal.iconSlotW, iconH + 4, {
           fontFamily: c(this.v.headerIconFont ?? "IconsNur", "IconsNur"),
           fontSize: this.fontSize(iconScale),
           textAlign: "center",
         }),
-      })]),
-      ui.text({
-        key: "header:title",
-        text: c(this.p.title, ""),
-        color: color(this.pal, "titleText", "#FFFFFFFF"),
-        style: ui.absolute(titleX, titleY, titleW, titleH + 4, {
-          fontRole: "heading", fontSize: this.fontSize(),
-        }),
+      }));
+    }
+    nodes.push(ui.text({
+      key: "header:title",
+      text: c(this.p.title, ""),
+      color: titleColor,
+      style: ui.absolute(titleX, titleY, titleW, titleH + 4, {
+        fontRole: "heading", fontSize: this.fontSize(),
       }),
-    ];
+    }));
+    return nodes;
   }
 
   renderContent() {

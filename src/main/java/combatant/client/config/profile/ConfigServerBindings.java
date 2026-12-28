@@ -9,10 +9,13 @@ package combatant.client.config.profile;
 
 import combatant.client.config.ConfigPaths;
 import combatant.client.config.persist.AtomicFileStore;
+import combatant.client.config.values.ConfigValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.GameTickEvent;
 import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.features.command.CommandOutput;
+import combatant.client.features.module.Module;
+import combatant.client.features.module.ModuleManager;
 import combatant.client.runtime.time.MonotonicClock;
 import combatant.client.util.logging.DebugLog;
 import java.io.ByteArrayInputStream;
@@ -50,6 +53,7 @@ public final class ConfigServerBindings {
     private static final int AUTO_SAVE_POLL_TICKS = 20;
     private static final long AUTO_SAVE_QUIET_NANOS = 1_000_000_000L;
     private static final long AUTO_SAVE_MAX_NANOS = 10_000_000_000L;
+    private static final long REVISION_UNSET = Long.MIN_VALUE;
 
     private final ConfigProfileCollector collector = new ConfigProfileCollector();
     private final Map<String, String> bindings = new LinkedHashMap<>();
@@ -135,7 +139,12 @@ public final class ConfigServerBindings {
 
     /** Called after the profile has been applied, so the baseline reflects the actual runtime values. */
     public synchronized void applied(ConfigProfileType type, ConfigProfileSnapshot snapshot) {
-        active.put(type, new ActiveProfile(snapshot.meta().getId(), currentAddress(),
+        appliedAt(type, snapshot, currentAddress());
+    }
+
+    /** Applies a profile snapshot for an explicit binding context; the public entry resolves the live world key. */
+    synchronized void appliedAt(ConfigProfileType type, ConfigProfileSnapshot snapshot, String context) {
+        active.put(type, new ActiveProfile(snapshot.meta().getId(), context,
                 collector.collectEntries(type)));
     }
 
@@ -154,14 +163,29 @@ public final class ConfigServerBindings {
         if (mc == null || mc.level == null) return;
         String address = currentAddress();
         if (address.isEmpty()) return;
-        long now = MonotonicClock.nowNanos();
+        pollActiveProfiles(address, MonotonicClock.nowNanos());
+    }
+
+    /** Runs one periodic auto-save pass for an explicit bound address and monotonic timestamp. */
+    synchronized void pollActiveProfiles(String address, long now) {
         for (var entry : new ArrayList<>(active.entrySet())) {
             ConfigProfileType type = entry.getKey();
             ActiveProfile profile = entry.getValue();
             if (!address.equals(profile.context) || !profile.id.equals(boundProfile(type, address))) continue;
+            boolean modules = type == ConfigProfileType.MODULES;
+            long configRevision = 0L;
+            long registrationRevision = 0L;
+            long[] declarations = null;
+            if (modules) {
+                configRevision = ConfigValue.globalRevision();
+                registrationRevision = ModuleManager.registrationRevision();
+                if (!profile.dirty && profile.matchesChecked(configRevision, registrationRevision)) continue;
+                declarations = moduleDeclarationsSnapshot();
+            }
             try {
                 List<ConfigProfileEntry> current = collector.collectEntries(type);
-                if (!ConfigProfileChangeSet.hasChanges(profile.baseline, current)) {
+                if (!ConfigProfileChangeSet.hasChanges(profile.baselineByOwner, current)) {
+                    if (modules) profile.recordChecked(configRevision, registrationRevision, declarations);
                     profile.resetPending();
                     continue;
                 }
@@ -175,8 +199,12 @@ public final class ConfigServerBindings {
                     profile.lastChangedAt = now;
                 }
                 if (MonotonicClock.elapsedNanos(profile.lastChangedAt, now) < AUTO_SAVE_QUIET_NANOS
-                        && MonotonicClock.elapsedNanos(profile.firstDirtyAt, now) < AUTO_SAVE_MAX_NANOS) continue;
+                        && MonotonicClock.elapsedNanos(profile.firstDirtyAt, now) < AUTO_SAVE_MAX_NANOS) {
+                    if (modules) profile.recordChecked(configRevision, registrationRevision, declarations);
+                    continue;
+                }
                 saveActive(type, profile, current);
+                if (modules) profile.recordChecked(configRevision, registrationRevision, declarations);
             } catch (IOException | RuntimeException e) {
                 DebugLog.error("Failed to auto-save bound profile %s", e, profile.id);
             }
@@ -199,13 +227,13 @@ public final class ConfigServerBindings {
 
     private void saveActive(ConfigProfileType type, ActiveProfile profile,
                             List<ConfigProfileEntry> current) throws IOException {
-        if (!ConfigProfileChangeSet.hasChanges(profile.baseline, current)) {
+        if (!ConfigProfileChangeSet.hasChanges(profile.baselineByOwner, current)) {
             profile.resetPending();
             return;
         }
         if (!ConfigProfileService.INSTANCE.storage().exists(type, profile.id)) return;
         ConfigProfileSnapshot stored = ConfigProfileService.INSTANCE.read(type, profile.id);
-        List<ConfigProfileEntry> merged = ConfigProfileChangeSet.merge(stored.entries(), profile.baseline, current);
+        List<ConfigProfileEntry> merged = ConfigProfileChangeSet.merge(stored.entries(), profile.baselineByOwner, current);
         if (!merged.equals(stored.entries())) {
             ConfigProfileService.INSTANCE.storage().save(new ConfigProfileSnapshot(
                     stored.meta().withUpdatedAt(System.currentTimeMillis()), merged));
@@ -224,6 +252,7 @@ public final class ConfigServerBindings {
             else bindings.put(key, previous);
             throw e;
         }
+        resetRevisionCheck(type);
     }
 
     /** Move an existing profile-owned assignment (or create a new one) in a single file write.
@@ -250,6 +279,7 @@ public final class ConfigServerBindings {
             if (oldKey != null && !oldKey.equals(nextKey)) bindings.put(oldKey, validId);
             throw e;
         }
+        resetRevisionCheck(type);
     }
 
     public synchronized void unbind(ConfigProfileType type, String context) throws IOException {
@@ -261,6 +291,7 @@ public final class ConfigServerBindings {
             if (previous != null) bindings.put(key, previous);
             throw e;
         }
+        resetRevisionCheck(type);
     }
 
     /** Reload manually edited properties without clearing the active runtime profile. */
@@ -268,6 +299,7 @@ public final class ConfigServerBindings {
         bindings.clear();
         loaded = false;
         ensureLoaded();
+        resetRevisionChecks();
     }
 
     private static String checkedId(String id) {
@@ -286,14 +318,34 @@ public final class ConfigServerBindings {
         return key(type, normalized);
     }
 
+    private static long[] moduleDeclarationsSnapshot() {
+        List<Module> modules = ModuleManager.getModules();
+        long[] declarations = new long[modules.size()];
+        for (int i = 0; i < declarations.length; i++) declarations[i] = modules.get(i).declarationRevision();
+        return declarations;
+    }
+
+    private void resetRevisionCheck(ConfigProfileType type) {
+        ActiveProfile profile = active.get(type);
+        if (profile != null) profile.resetRevisionCheck();
+    }
+
+    private void resetRevisionChecks() {
+        for (ActiveProfile profile : active.values()) profile.resetRevisionCheck();
+    }
+
     private static final class ActiveProfile {
         private String id;
         private final String context;
         private List<ConfigProfileEntry> baseline;
+        private Map<String, ConfigProfileEntry> baselineByOwner;
         private List<ConfigProfileEntry> lastObserved;
         private boolean dirty;
         private long firstDirtyAt;
         private long lastChangedAt;
+        private long checkedConfigRevision = REVISION_UNSET;
+        private long checkedRegistrationRevision = REVISION_UNSET;
+        private long[] checkedDeclarations;
 
         private ActiveProfile(String id, String context, List<ConfigProfileEntry> baseline) {
             this.id = id;
@@ -303,8 +355,10 @@ public final class ConfigServerBindings {
 
         private void acceptSaved(List<ConfigProfileEntry> entries) {
             baseline = entries;
+            baselineByOwner = ConfigProfileChangeSet.byOwner(entries);
             lastObserved = entries;
             resetPending();
+            resetRevisionCheck();
         }
 
         private void resetPending() {
@@ -312,6 +366,34 @@ public final class ConfigServerBindings {
             firstDirtyAt = 0L;
             lastChangedAt = 0L;
             lastObserved = baseline;
+        }
+
+        private boolean matchesChecked(long configRevision, long registrationRevision) {
+            return checkedConfigRevision == configRevision && checkedRegistrationRevision == registrationRevision
+                    && declarationsMatch();
+        }
+
+        private boolean declarationsMatch() {
+            long[] expected = checkedDeclarations;
+            if (expected == null) return false;
+            List<Module> modules = ModuleManager.getModules();
+            if (modules.size() != expected.length) return false;
+            for (int i = 0; i < expected.length; i++) {
+                if (expected[i] != modules.get(i).declarationRevision()) return false;
+            }
+            return true;
+        }
+
+        private void recordChecked(long configRevision, long registrationRevision, long[] declarations) {
+            checkedConfigRevision = configRevision;
+            checkedRegistrationRevision = registrationRevision;
+            checkedDeclarations = declarations;
+        }
+
+        private void resetRevisionCheck() {
+            checkedConfigRevision = REVISION_UNSET;
+            checkedRegistrationRevision = REVISION_UNSET;
+            checkedDeclarations = null;
         }
     }
 
@@ -348,6 +430,7 @@ public final class ConfigServerBindings {
             else bindings.put(key, previous);
             throw e;
         }
+        resetRevisionCheck(type);
         return nowBound;
     }
 
@@ -364,7 +447,10 @@ public final class ConfigServerBindings {
         }
         if (changed) saveQuietly();
         ActiveProfile live = active.get(type);
-        if (live != null && live.id.equals(oldId)) live.id = newId;
+        if (live != null) {
+            if (live.id.equals(oldId)) live.id = newId;
+            live.resetRevisionCheck();
+        }
     }
 
     /** Drops every binding to a deleted profile. */
@@ -374,6 +460,7 @@ public final class ConfigServerBindings {
         boolean changed = bindings.entrySet().removeIf(e -> e.getKey().startsWith(prefix) && e.getValue().equals(profileId));
         if (changed) saveQuietly();
         ActiveProfile live = active.get(type);
+        resetRevisionCheck(type);
         if (live != null && live.id.equals(profileId)) active.remove(type);
     }
 

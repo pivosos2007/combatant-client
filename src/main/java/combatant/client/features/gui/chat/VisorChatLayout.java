@@ -35,8 +35,8 @@ final class VisorChatLayout {
                 : List.of();
         int totalMessages = store.size() + commandOutputMessages.size();
         List<ChatLine> messages;
-        if (BetterChatSearch.hasQuery() && BetterChatSearch.results() != null && chatOpen) {
-            List<ChatLine> res = BetterChatSearch.results();
+        List<ChatLine> res = chatOpen ? BetterChatSearch.resultsFor(store) : null;
+        if (res != null) {
             totalMessages = res.size();
             int tailBudget = Math.min(totalMessages, Math.max(visibleLimit + Math.max(scroll.scrollOffsetLines, (int) Math.ceil(scroll.smoothScrollOffsetLines)) + 20, visibleLimit + 10));
             int endIdx = totalMessages;
@@ -92,6 +92,7 @@ final class VisorChatLayout {
             int estimatedTotalLines = observedMessages >= totalMessages ? lineCount : Math.max(lineCount, (int) Math.ceil(avgLinesPerMsg * totalMessages));
             scroll.maxScrollLines = Math.max(0, estimatedTotalLines - visibleLimit);
             scroll.scrollOffsetLines = Math.clamp(scroll.scrollOffsetLines, 0, scroll.maxScrollLines);
+            if (scroll.scrollOffsetLines == 0) scroll.unreadCount = 0;
             if (autoFollow) {
                 scroll.smoothScrollOffsetLines = 0f;
             } else {

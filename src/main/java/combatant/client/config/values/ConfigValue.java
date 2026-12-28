@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongConsumer;
 import java.util.function.Supplier;
@@ -60,9 +61,12 @@ public abstract class ConfigValue<T> {
 
     private static final VisibilityState VISIBLE = new VisibilityState(true, null);
     private static final ApplicabilityState APPLICABLE = new ApplicabilityState(true, null);
+    /** Process-wide mutation marker; readers compare captured values for equality. */
+    private static final AtomicLong GLOBAL_REVISION = new AtomicLong();
 
     private final String name;
     protected T value;
+    private final T defaultValue;
     private long revision;
     private CopyOnWriteArrayList<Subscription> listeners;
     private boolean sensitive;
@@ -77,6 +81,7 @@ public abstract class ConfigValue<T> {
     public ConfigValue(String name, T def) {
         this.name = name;
         this.value = def;
+        this.defaultValue = def;
     }
 
     /**
@@ -88,6 +93,11 @@ public abstract class ConfigValue<T> {
 
     public T get() {
         return value;
+    }
+
+    /** Construction-time default used by reset actions; subclasses backed by external sinks may override. */
+    public T getDefault() {
+        return defaultValue;
     }
 
     /** Mutations and synchronous callbacks belong to the value's model owner thread. */
@@ -289,6 +299,11 @@ public abstract class ConfigValue<T> {
 
     public final long revision() { return revision; }
 
+    /** Cheap process-wide marker advanced whenever any value publishes a mutation. */
+    public static long globalRevision() {
+        return GLOBAL_REVISION.get();
+    }
+
     /** The callback is an invalidation signal; read the current value on the model owner thread. */
     public final AutoCloseable subscribe(LongConsumer listener) {
         return subscribe(listener, ObserverPolicy.OPTIONAL);
@@ -327,6 +342,7 @@ public abstract class ConfigValue<T> {
      */
     protected final String notifyChanged() {
         long next = ++revision;
+        GLOBAL_REVISION.incrementAndGet();
         if (listeners == null) return null;
         String requiredFailureIncident = null;
         for (Subscription sub : listeners) {

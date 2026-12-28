@@ -15,13 +15,16 @@ import combatant.client.render.engine.ui.material.UiHoneycombMaterialSpec;
 final class MainMenuHexTrail implements MenuSmokeSources {
     private static final int AMBIENT_RESERVED_SOURCES = 5;
     private static final int CAPACITY = 768;
+    static final int MAX_RENDERED_PULSES = 24;
     private static final long TRAIL_SAMPLE_NS = 12_000_000L;
     private static final float LIFETIME = 7.0f;
+    static final float RENDER_LIFETIME = 3.2f;
 
     private final Pulse[] pulses = new Pulse[CAPACITY];
     private final PlasmaSource[] sources = new PlasmaSource[MAX_SOURCES];
     private int next;
     private int sourceCount;
+    private int lastActiveCount;
     private long lastFrame;
     private long serial;
     private long directSince;
@@ -77,17 +80,20 @@ final class MainMenuHexTrail implements MenuSmokeSources {
         int active = 0;
         for (int i = 0; i < CAPACITY; i++) {
             Pulse pulse = pulses[(next - 1 - i + CAPACITY) % CAPACITY];
-            if (pulse.created != 0L && (now - pulse.created) * 1.0e-9f <= LIFETIME) active++;
+            if (pulse.created == 0L) break;
+            float age = (now - pulse.created) * 1.0e-9f;
+            if (age > LIFETIME) break;
+            if (age >= 0f) active++;
         }
+        lastActiveCount = active;
+        if (active == 0) return;
         int budget = MAX_SOURCES - AMBIENT_RESERVED_SOURCES;
         int stride = Math.max(1, (active + budget - 1) / budget);
-        int rank = 0;
-        for (int i = 0; i < CAPACITY && sourceCount < budget; i++) {
+        for (int i = 0; i < active && sourceCount < budget; i += stride) {
             Pulse pulse = pulses[(next - 1 - i + CAPACITY) % CAPACITY];
-            if (pulse.created == 0L) continue;
+            if (pulse.created == 0L) break;
             float age = (now - pulse.created) * 1.0e-9f;
             if (age < 0f || age > LIFETIME) continue;
-            if (rank++ % stride != 0) continue;
             PlasmaSource source = sources[sourceCount++];
             source.x = pulse.x;
             source.y = pulse.y;
@@ -227,20 +233,44 @@ final class MainMenuHexTrail implements MenuSmokeSources {
         next = (next + 1) % CAPACITY;
     }
 
+    static int selectRenderStride(int activeRenderable, int maxRendered) {
+        if (activeRenderable <= 0 || maxRendered <= 0) return 1;
+        return Math.max(1, (activeRenderable + maxRendered - 1) / maxRendered);
+    }
+
+    int activePulseCount() {
+        return lastActiveCount;
+    }
+
     void render(float viewportWidth, float viewportHeight, float opacity,
                 MainMenuBackdrop.GridLayout grid, MainMenuBackdrop.Cutout cutout,
                 int color, int coldColor, UiHoneycombMaterialSpec material) {
         if (directMode) return;
-        for (int index = 0; index < CAPACITY; index++) {
-            Pulse pulse = pulses[(next + index) % CAPACITY];
-            if (pulse.created == 0L) continue;
+        int renderable = 0;
+        for (int i = 0; i < CAPACITY; i++) {
+            Pulse pulse = pulses[(next - 1 - i + CAPACITY) % CAPACITY];
+            if (pulse.created == 0L) break;
             float age = (lastFrame - pulse.created) * 1.0e-9f;
-            if (age < 0f || age > LIFETIME) continue;
+            if (age > RENDER_LIFETIME) break;
+            if (age >= 0f) renderable++;
+        }
+        if (renderable == 0) return;
+        int stride = selectRenderStride(renderable, MAX_RENDERED_PULSES);
+        int submitted = 0;
+        for (int i = 0; i < renderable && submitted < MAX_RENDERED_PULSES; i += stride) {
+            Pulse pulse = pulses[(next - 1 - i + CAPACITY) % CAPACITY];
+            if (pulse.created == 0L) break;
+            float age = (lastFrame - pulse.created) * 1.0e-9f;
+            if (age < 0f || age > RENDER_LIFETIME) continue;
+            float fade = 1f - smoothstep(RENDER_LIFETIME * 0.65f, RENDER_LIFETIME, age);
+            float pulseOpacity = opacity * fade;
+            if (pulseOpacity <= 0.002f) continue;
             CombatantRenderSystem.ui().drawContext().submit(UiHoneycombComponent.honeycombPulse(viewportWidth, viewportHeight,
-                    grid.radius(), MainMenuBackdrop.HONEYCOMB_RIM_WIDTH, opacity,
+                    grid.radius(), MainMenuBackdrop.HONEYCOMB_RIM_WIDTH, pulseOpacity,
                     pulse.x, pulse.y, age, grid.radius() * 4.2f,
                     grid.originX(), grid.originY(), color, coldColor, material,
                     cutout.x(), cutout.y(), cutout.w(), cutout.h(), cutout.cut()));
+            submitted++;
         }
     }
 
@@ -255,6 +285,7 @@ final class MainMenuHexTrail implements MenuSmokeSources {
         for (Pulse pulse : pulses) pulse.created = 0L;
         next = 0;
         sourceCount = 0;
+        lastActiveCount = 0;
         lastFrame = 0L;
         serial = 0L;
         directSince = 0L;

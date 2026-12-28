@@ -72,6 +72,9 @@ public final class ClickGuiPickerState {
     private final List<CardHit> cardHits = new ArrayList<>();
     private boolean showAll = true;
     private boolean listening;
+    private boolean suppressNextSlashChar;
+    private float searchClearX;
+    private float searchClearW;
     private float modeAnim;
     private float scroll;
     private float smoothScroll;
@@ -151,18 +154,47 @@ public final class ClickGuiPickerState {
         listening = !listening;
     }
 
+    public void focusSearch() {
+        listening = true;
+    }
+
+    public boolean handleEscape() {
+        if (listening && !search.text().isEmpty()) {
+            search.clear();
+            refreshFiltered(true);
+            return true;
+        }
+        if (listening) {
+            stopListening();
+            return true;
+        }
+        return false;
+    }
+
     public void stopListening() {
         listening = false;
         search.unfocus();
     }
 
     public void keyPressed(int keyCode, int shortcutKey, int modifiers) {
-        if (!listening) return;
+        if (!listening) {
+            if (keyCode == combatant.client.input.InputKeys.SLASH
+                    && (modifiers & combatant.client.input.InputModifierMask.SHORTCUT) == 0) {
+                listening = true;
+                suppressNextSlashChar = true;
+            }
+            return;
+        }
         if (search.keyPressed(keyCode, shortcutKey, modifiers)) refreshFiltered(true);
     }
 
     public void insertChar(char c) {
         if (Character.isISOControl(c)) return;
+        if (suppressNextSlashChar && c == '/') {
+            suppressNextSlashChar = false;
+            return;
+        }
+        suppressNextSlashChar = false;
         search.type(c);
         refreshFiltered(true);
     }
@@ -195,6 +227,12 @@ public final class ClickGuiPickerState {
         }
 
         if (inside(mx, my, searchX, searchY, SEARCH_W, SEARCH_H)) {
+            if (!search.text().isEmpty() && searchClearW > 0f && inside(mx, my, searchClearX, searchY, searchClearW, SEARCH_H)) {
+                search.clear();
+                listening = true;
+                refreshFiltered(true);
+                return;
+            }
             listening = true;
             TextRenderer textFont = BuiltinFontCatalog.ONEST_REGULAR.renderer();
             float fontSize = 7.5f * SCALE;
@@ -272,13 +310,13 @@ public final class ClickGuiPickerState {
         layout(fbw, fbh);
         clampScroll();
 
-        float dt = FastFps.frameTiming().frameDeltaSeconds();
+        float dt = ScalarInterpolation.clampIeee(FastFps.frameTiming().frameDeltaSeconds(), 0.0f, 0.1f);
         openAnim = ScalarInterpolation.snapWithinIeee(ScalarInterpolation.stepByRateIeee(openAnim, 1f, dt, 8.5f), 1f, 0.003f);
 
         float targetMode = showAll ? 0f : 1f;
-        modeAnim = ScalarInterpolation.lerpClampedNativePrecision(modeAnim, targetMode, 0.22f);
+        modeAnim = ScalarInterpolation.stepByRateIeee(modeAnim, targetMode, dt, 14.9f);
         modeAnim = ScalarInterpolation.snapWithinIeee(modeAnim, targetMode, 0.01f);
-        smoothScroll = ScalarInterpolation.lerpClampedNativePrecision(smoothScroll, scroll, 0.2f);
+        smoothScroll = ScalarInterpolation.stepByRateIeee(smoothScroll, scroll, dt, 13.4f);
         smoothScroll = ScalarInterpolation.snapWithinIeee(smoothScroll, scroll, 0.05f);
 
         float mx = ClickGuiRenderer.getMouseX();
@@ -353,6 +391,11 @@ public final class ClickGuiPickerState {
         );
 
         String count = ClickGuiI18n.tr("clickgui.picker.selected_count", "%s selected", owner.getValueSet().size());
+        if (!search.text().isBlank()) {
+            int totalInMode = showAll ? allEntries.size() : owner.getValueSet().size();
+            count = count + "  ·  " + ClickGuiI18n.tr("clickgui.picker.filtered_count", "%d/%d shown",
+                    visibleEntries().size(), totalInMode);
+        }
         LayoutRender2D.drawText(
                 BuiltinFontCatalog.ONEST_REGULAR.renderer(),
                 count,
@@ -495,7 +538,10 @@ public final class ClickGuiPickerState {
                 palette.panelStroke()
         );
 
+        boolean empty = search.text().isEmpty();
         float dividerX = searchX + SEARCH_W - 13f * SCALE;
+        searchClearW = empty ? 0f : 13f * SCALE;
+        searchClearX = dividerX;
         LayoutRender2D.rect(
                 dividerX,
                 searchY + 3f * SCALE,
@@ -506,7 +552,6 @@ public final class ClickGuiPickerState {
 
         TextRenderer font = BuiltinFontCatalog.ONEST_REGULAR.renderer();
         float textSize = 7.5f * SCALE;
-        boolean empty = search.text().isEmpty();
         String shown = empty && !active ? ClickGuiI18n.tr("clickgui.picker.search", "Search") : search.text();
         int color = empty && !active ? palette.panelMuted() : palette.panelText();
         float textY = searchY + (SEARCH_H - LayoutRender2D.textHeight(font, textSize)) * 0.5f;
@@ -517,15 +562,27 @@ public final class ClickGuiPickerState {
                 color, SettingsGuiPalette.withAlpha(theme.accent(), 115), active);
         if (clipped) ScissorFunction.pop();
 
-        TextRenderer icons = BuiltinFontCatalog.ICONS.renderer(BuiltinFontCatalog.ONEST_REGULAR.renderer());
-        String icon = "s";
-        float iconSize = 8f * SCALE;
-        float iconW = LayoutRender2D.textWidth(icons, icon, iconSize);
-        float iconH = LayoutRender2D.textHeight(icons, iconSize);
-        float iconX = dividerX + ((searchX + SEARCH_W) - dividerX - iconW) * 0.5f;
-        float iconY = searchY + (SEARCH_H - iconH) * 0.5f - 0.35f * SCALE;
-        int iconColor = active ? palette.panelText() : palette.panelMuted();
-        LayoutRender2D.drawText(icons, icon, iconX, iconY, iconSize, iconColor, false);
+        if (!empty) {
+            boolean clearHover = inside(mx, my, searchClearX, searchY, searchClearW, SEARCH_H);
+            if (clearHover) SystemCursor.set(SystemCursor.CursorType.HAND);
+            float pad = 4.2f * SCALE;
+            float cx1 = searchClearX + pad;
+            float cy1 = searchY + (SEARCH_H - (searchClearW - pad * 2f)) * 0.5f;
+            float side = searchClearW - pad * 2f;
+            int xc = clearHover ? palette.panelText() : palette.panelMuted();
+            LayoutRender2D.drawLine(cx1, cy1, cx1 + side, cy1 + side, xc);
+            LayoutRender2D.drawLine(cx1 + side, cy1, cx1, cy1 + side, xc);
+        } else {
+            TextRenderer icons = BuiltinFontCatalog.ICONS.renderer(BuiltinFontCatalog.ONEST_REGULAR.renderer());
+            String icon = "s";
+            float iconSize = 8f * SCALE;
+            float iconW = LayoutRender2D.textWidth(icons, icon, iconSize);
+            float iconH = LayoutRender2D.textHeight(icons, iconSize);
+            float iconX = dividerX + ((searchX + SEARCH_W) - dividerX - iconW) * 0.5f;
+            float iconY = searchY + (SEARCH_H - iconH) * 0.5f - 0.35f * SCALE;
+            int iconColor = active ? palette.panelText() : palette.panelMuted();
+            LayoutRender2D.drawText(icons, icon, iconX, iconY, iconSize, iconColor, false);
+        }
     }
 
     private void drawGrid(float mx, float my, SettingsGuiPalette palette, Themes.Theme theme) {

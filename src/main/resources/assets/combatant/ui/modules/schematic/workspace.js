@@ -22,7 +22,11 @@ import { SpectrumColorSlider } from '../../api/kits/adobe/spectrum2/color-slider
 import { SpectrumActionGroup } from '../../api/kits/adobe/spectrum2/action-group.js';
 import { argbToHsv } from '../../api/kits/adobe/spectrum2/color-utils.js';
 const FORMAT_COLOR = {LITEMATIC:'#FFA88BFF', SCHEM:'#FF5CC6EF', SCHEMATIC:'#FF78D7A2', NBT:'#FFF2B966', FILE:'#FFADB3C0'};
-const formatColor = format => FORMAT_COLOR[String(format||'FILE').replace(/^\./,'').toUpperCase()] || FORMAT_COLOR.FILE;
+const formatLabel = format => {
+  const label = String(format || 'FILE').toUpperCase();
+  return label.charCodeAt(0) === 46 ? label.slice(1) : label;
+};
+const formatColor = format => FORMAT_COLOR[formatLabel(format)] || FORMAT_COLOR.FILE;
 
 const S = SpectrumFoundation;
 const act = key => `schematic:${key}`;
@@ -39,7 +43,7 @@ const txClip=(key,s,x,y,w,h,c,size=15,strong=false,align='left')=>ui.text({
 const bg=(key,x,y,w,h,c,stroke,rad=0)=>S.rect(key,x,y,w,h,rad,c,stroke,stroke?1:0);
 // A short, legible file-type mark. No text fading; the surrounding list/card owns clipping.
 function formatMark(key,format,x,y,p){
-  const label=String(format||'FILE').replace(/^\./,'').toUpperCase();
+  const label=formatLabel(format);
   const w=Math.min(120,Math.max(55,label.length*8+18));
   const tone=formatColor(label);
   return {width:w,node:ui.stack({key,interactive:false,class:ui.abs(x,y,w,27),children:[
@@ -59,9 +63,14 @@ function button(key,label,x,y,w,p,{disabled=false,primary=false,action=key}={}) 
   return at(SpectrumButton.render({key,label,width:w,size:'S',variant:primary?'accent':'secondary',
     outline:!primary,disabled,colors:p,onClick:act(action)}),x,y,w,32);
 }
-function seg(key,items,selected,x,y,w,p) {
+function seg(key,items,selected,x,y,w,p,disabledAll=false) {
+  const rendered=[];
+  for(let i=0;i<items.length;i++){
+    const item=items[i];
+    rendered.push({id:item[0],label:item[1],onClick:act(item[2]),disabled:disabledAll||!!item[3]});
+  }
   return at(SpectrumSegmentedControl.render({key,width:w,size:'S',selectedId:selected,
-    items:items.map(([id,label,action,disabled])=>({id,label,onClick:act(action),disabled:!!disabled})),colors:p}),x,y,w,32);
+    items:rendered,colors:p}),x,y,w,32);
 }
 function group(key,r,children) {return ui.stack({key,class:ui.abs(r.x,r.y,r.w,r.h),children});}
 
@@ -116,6 +125,10 @@ const LITE_CATEGORIES=[
   ['colors','palette','Colors'],
   ['hotkeys','keyboard','Hotkeys']
 ];
+const LITE_ROW_MOTIONS=Object.freeze({hover:{durationMs:120,easing:'out-cubic'},press:{durationMs:85,easing:'out-cubic'}});
+const FILE_ROW_MOTIONS=Object.freeze({hover:{durationMs:150,easing:'out-cubic'},press:{durationMs:85,easing:'out-cubic'}});
+const VIEW_SEG_ITEMS=Object.freeze([['3d','3D','view-3d'],['2d','2D','view-2d']]);
+const LAYERS_RANGE_ITEMS=Object.freeze([['one','−10','layer-prev10'],['prev','−1','layer-prev'],['next','+1','layer-next'],['ten','+10','layer-next10']]);
 function toolRail(d,p,h,head,rail) {
   const configuring=!!d.liteSettingsMode,editing=!d.libraryMode&&!configuring;
   const inner=[
@@ -132,10 +145,11 @@ function toolRail(d,p,h,head,rail) {
       {size:34,selected:editing&&d.drawerMode==='layers',disabled:!editing,action:'layers-toggle'}),
     rule('rail:litematica:separator',12,247,rail-24,p)
   ];
-  LITE_CATEGORIES.forEach(([id,icon,label],i)=>{
+  for(let i=0;i<LITE_CATEGORIES.length;i++){
+    const id=LITE_CATEGORIES[i][0],icon=LITE_CATEGORIES[i][1];
     inner.push(actionButton(`rail:lite:${id}`,icon,10,260+i*42,p,
       {size:34,selected:configuring&&d.liteCategory===id,action:`lite-category:${id}`}));
-  });
+  }
   const contentHeight=482;
   return [bg('rail:surface',0,head,rail,Math.max(1,h-head),p.surface),
     bg('rail:right-border',rail-1,head,1,Math.max(1,h-head),p.border),
@@ -144,13 +158,28 @@ function toolRail(d,p,h,head,rail) {
       children:[ui.stack({key:'rail:navigation:content',style:ui.style({width:rail,height:contentHeight}),children:inner})]})];
 }
 
+function liteInlineField(id,value,fx,fy,fw,data,p,inputs){
+  // Shared Spectrum TextField handles the text scissor, caret, and selection.
+  return at(SpectrumTextField.render({key:`lite:inline:${id}`,labelHidden:true,
+    width:Math.max(160,fw),value,focused:!!data.editFocused,colors:p,
+    ...inputs,onClick:act('lite-edit-focus')}),fx,fy,Math.max(160,fw),44);
+}
+function liteConfirmButtons(id,x,y,p){
+  return [
+    at(SpectrumActionButton.render({key:`lite:apply:${id}`,icon:'check',width:35,
+      size:'S',quiet:false,colors:p,onClick:act('lite-edit-apply')}),x,y,35,34),
+    at(SpectrumActionButton.render({key:`lite:cancel:${id}`,icon:'x',width:35,
+      size:'S',quiet:false,colors:p,onClick:act('lite-edit-cancel')}),x+39,y,35,34)
+  ];
+}
+
 function litematicaSettings(d,p,x,y,w,h){
   const data=d.lite||{},options=A(data.options),compact=w<720;
   const searchW=Math.min(300,Math.max(220,w-48));
   const nodes=[bg('lite:background',x,y,w,h,p.background),
     txClip('lite:heading',data.categoryLabel||'General',x+24,y+13,
       Math.max(1,compact?w-48:w-searchW-96),38,p.text,24,true),
-    tx('lite:count',`${N(data.count)} settings`,x+24,y+(compact?43:49),200,22,p.muted,15),
+    tx('lite:count',N(data.count)===1?'1 setting':`${N(data.count)} settings`,x+24,y+(compact?43:49),200,22,p.muted,15),
     rule('lite:header:separator',x,y+(compact?127:81),w,p)];
   nodes.push(at(SpectrumSearchField.render({key:'lite:search',width:searchW,labelHidden:true,
     value:data.search||'',placeholder:'Search Litematica',focused:!!data.searchFocused,
@@ -165,23 +194,11 @@ function litematicaSettings(d,p,x,y,w,h){
   const inputs={scrollOffset:N(data.editScroll),caretOffset:N(data.editCaret),
     selectionStart:N(data.editSelectionStart),selectionEnd:N(data.editSelectionEnd)};
   const palette=A(data.colorPresets);
-  function inlineField(id,value,fx,fy,fw){
-    // Shared Spectrum TextField handles the text scissor, caret, and selection.
-    return at(SpectrumTextField.render({key:`lite:inline:${id}`,labelHidden:true,
-      width:Math.max(160,fw),value,focused:!!data.editFocused,colors:p,
-      ...inputs,onClick:act('lite-edit-focus')}),fx,fy,Math.max(160,fw),44);
-  }
-  function confirmButtons(id,x,y){
-    return [
-      at(SpectrumActionButton.render({key:`lite:apply:${id}`,icon:'check',width:35,
-        size:'S',quiet:false,colors:p,onClick:act('lite-edit-apply')}),x,y,35,34),
-      at(SpectrumActionButton.render({key:`lite:cancel:${id}`,icon:'x',width:35,
-        size:'S',quiet:false,colors:p,onClick:act('lite-edit-cancel')}),x+39,y,35,34)
-    ];
-  }
-  options.forEach(o=>{
+  for(let oi=0;oi<options.length;oi++){
+    const o=options[oi];
     const i=N(o.index),yy=i*rowH+(expandedIndex>=0&&i>expandedIndex?extra:0);
     const kind=String(o.type||'string'),active=!!o.editing,opened=!!o.expanded;
+    const choices=kind==='choice'?A(o.choices):null;
     const narrow=contentW<420;
     const fieldW=narrow?Math.max(160,contentW-32):Math.min(282,Math.max(185,contentW*.38));
     const fieldX=narrow?16:contentW-fieldW-14;
@@ -189,6 +206,7 @@ function litematicaSettings(d,p,x,y,w,h){
     const fullH=rowH-1+(opened?extra:0);
     rows.push(bg(`lite:row:${o.id}:surface`,0,yy,contentW,fullH,
       active||opened?p.raised:i%2?p.surface:p.background));
+    if(active||opened)rows.push(bg(`lite:row:${o.id}:indicator`,4,yy+12,3,rowH-25,p.accent,undefined,1.5));
     if(o.invalid){
       rows.push(bg(`lite:invalid:${o.id}`,1,yy+1,contentW-2,Math.max(1,fullH-2),
         '#00000000',S.withOpacity(p.danger,.38+Math.max(0,N(data.errorPulse))*.62),7));
@@ -197,7 +215,7 @@ function litematicaSettings(d,p,x,y,w,h){
     rows.push(ui.button({key:`lite:row:${o.id}:hit`,
       class:ui.abs(0,yy,contentW,rowH-1,'cursor-pointer clip'),
       onClick:act(`lite-option:${o.id}`),stateValues:{selected:opened||active},
-      stateMotions:{hover:{durationMs:120,easing:'out-cubic'},press:{durationMs:85,easing:'out-cubic'}},
+      stateMotions:LITE_ROW_MOTIONS,
       children:[
         ui.shape({key:`lite:row:${o.id}:hover`,shape:'rect',interactive:false,
           style:ui.absolute(0,0,contentW,rowH-1),fill:'#00000000',
@@ -225,19 +243,24 @@ function litematicaSettings(d,p,x,y,w,h){
         onIncrement:act(`lite-number:${o.id}:up`),onDecrement:act(`lite-number:${o.id}:down`)}),
         fieldX,fieldY,fieldW,40));
     } else if(kind==='choice'){
+      const pickerItems=[];
+      if(choices)for(let ci=0;ci<choices.length;ci++){const choice=String(choices[ci]);pickerItems.push({id:choice,label:choice});}
       rows.push(at(SpectrumPicker.render({key:`lite:picker:${o.id}`,width:fieldW,
-        value:String(o.value||''),labelHidden:true,open:opened,colors:p,
-        items:A(o.choices).map(choice=>({id:String(choice),label:String(choice)})),
+        value:String(o.value||''),labelHidden:true,open:opened,colors:p,items:pickerItems,
         onClick:act(`lite-option:${o.id}`)}),fieldX,fieldY,fieldW,40));
       if(opened){
-        const choices=A(o.choices),menuH=156;
+        const menuH=156;
         rows.push(bg(`lite:choice:${o.id}:surface`,fieldX,yy+rowH+3,fieldW,menuH,p.raised,p.border,8));
-        const items=choices.map((choice,j)=>at(SpectrumActionButton.render({
-          key:`lite:choice:${o.id}:${j}`,
-          ...(String(choice)===String(o.value)?{icon:'check'}:{}),
-          selected:String(choice)===String(o.value),
-          label:String(choice),width:fieldW-22,quiet:true,size:'S',colors:p,
-          onClick:act(`lite-choice:${o.id}:${j}`)}),8,j*38+4,fieldW-22,34));
+        const items=[];
+        for(let j=0;j<choices.length;j++){
+          const choice=choices[j];
+          items.push(at(SpectrumActionButton.render({
+            key:`lite:choice:${o.id}:${j}`,
+            ...(String(choice)===String(o.value)?{icon:'check'}:{}),
+            selected:String(choice)===String(o.value),
+            label:String(choice),width:fieldW-22,quiet:true,size:'S',colors:p,
+            onClick:act(`lite-choice:${o.id}:${j}`)}),8,j*38+4,fieldW-22,34));
+        }
         rows.push(ui.scroll({key:`lite:choice:${o.id}:scroll`,
           style:ui.absolute(fieldX+3,yy+rowH+7,fieldW-6,menuH-8,{overflow:'hidden'}),
           wheelStep:38,smoothScroll:true,scrollbar:true,scrollbarWidth:4,
@@ -280,10 +303,16 @@ function litematicaSettings(d,p,x,y,w,h){
         const swatchRows=Math.ceil(palette.length/columns);
         const swatchContentH=Math.max(1,swatchRows*(swatchSize+swatchGap)-swatchGap);
         const swatchViewportH=wide?82:60;
+        const selectedSwatch=palette.indexOf(hex);
+        const swatchItems=[];
+        for(let j=0;j<palette.length;j++){
+          const color=palette[j];
+          swatchItems.push({id:String(j),color,selected:j===selectedSwatch,
+            onClick:act(`lite-color:${o.id}:${j}`)});
+        }
         const swatches=SpectrumColorSwatchGroup.render({key:`lite:color:swatches:${o.id}`,
           width:sideW,size:'M',density:'regular',rounding:'default',colors:p,
-          items:palette.map((color,j)=>({id:String(j),color,
-            selected:j===palette.indexOf(hex),onClick:act(`lite-color:${o.id}:${j}`)}))});
+          items:swatchItems});
         rows.push(ui.scroll({key:`lite:color:presets-scroll:${o.id}`,
           style:ui.absolute(sideX,swatchY,sideW,swatchViewportH,{overflow:'hidden'}),
           wheelStep:48,smoothScroll:true,scrollbar:true,scrollbarWidth:4,scrollbarColor:p.muted,
@@ -292,7 +321,7 @@ function litematicaSettings(d,p,x,y,w,h){
         const hexY=swatchY+swatchViewportH+7;
         rows.push(tx(`lite:color:hex:label:${o.id}`,'HEX',sideX,hexY,sideW,21,p.muted,14,true));
         const inputY=hexY+21;
-        rows.push(inlineField(o.id,data.editValue||val,sideX,inputY,sideW));
+        rows.push(liteInlineField(o.id,data.editValue||val,sideX,inputY,sideW,data,p,inputs));
         const groupW=Math.min(sideW,264);
         const actionSize=Math.floor(groupW/4);
         rows.push(at(SpectrumActionGroup.render({key:`lite:color:actions:${o.id}`,
@@ -319,9 +348,9 @@ function litematicaSettings(d,p,x,y,w,h){
         quiet:false,size:'M',colors:p,onClick:act(`lite-option:${o.id}`)}),
         fieldX,fieldY+1,fieldW,36));
     } else if(active){
-      rows.push(inlineField(o.id,data.editValue||'',fieldX,fieldY,
-        fieldW<245?fieldW:fieldW-82));
-      if(fieldW>=245)rows.push(...confirmButtons(o.id,fieldX+fieldW-76,fieldY+4));
+      rows.push(liteInlineField(o.id,data.editValue||'',fieldX,fieldY,
+        fieldW<245?fieldW:fieldW-82,data,p,inputs));
+      if(fieldW>=245)rows.push(...liteConfirmButtons(o.id,fieldX+fieldW-76,fieldY+4,p));
     } else {
       const value=String(o.value||'—');
       rows.push(at(SpectrumActionButton.render({key:`lite:value:${o.id}`,
@@ -329,8 +358,16 @@ function litematicaSettings(d,p,x,y,w,h){
         label:value,width:fieldW,size:'M',quiet:false,colors:p,
         onClick:act(`lite-option:${o.id}`)}),fieldX,fieldY+1,fieldW,36));
     }
-  });
-  if(!total)rows.push(tx('lite:empty','No matching settings',17,16,contentW-30,38,p.muted,17));
+  }
+  if(!total){
+    const emptyW=Math.max(1,contentW-24);
+    rows.push(
+      bg('lite:empty:surface',12,12,emptyW,74,p.surface,S.withOpacity(p.border,.45),10),
+      ui.svg({key:'lite:empty:icon',asset:'settings-2',tint:p.muted,interactive:false,class:ui.abs(24,32,20,20)}),
+      tx('lite:empty','No matching settings',54,22,Math.max(1,emptyW-72),26,p.text,16,true),
+      tx('lite:empty:hint','Try another keyword or clear the search',54,47,Math.max(1,emptyW-72),22,p.muted,13)
+    );
+  }
   const content=ui.stack({key:`lite:rows:${data.category||'generic'}`,
     style:ui.style({width:contentW,height:Math.max(viewH+1,total*rowH+extra+8)}),children:rows});
   nodes.push(ui.scroll({key:`lite:scroll:${data.category||'generic'}`,
@@ -344,18 +381,19 @@ function litematicaSettings(d,p,x,y,w,h){
 
 function fileList(d,p,width) {
   const files=A(d.files),rowH=51;
-  const children=files.map((f,i)=>{
-    const y=i*rowH,selected=!!f.selected;
+  const children=[];
+  const metaW=width>=490?Math.min(178,Math.max(95,width*.22)):0;
+  for(let i=0;i<files.length;i++){
+    const f=files[i],y=i*rowH,selected=!!f.selected;
     const format=formatMark(`files:row:${i}:format`,f.format,0,0,p);
-    const metaW=width>=490?Math.min(178,Math.max(95,width*.22)):0;
     const titleX=format.width+22;
     const textW=Math.max(36,width-titleX-metaW-26);
     const parts=[
-      bg(`files:row:${i}:surface`,0,0,width,rowH-1,selected?p.selected:'#00000000'),
-      ui.shape({key:`files:row:${i}:hover`,shape:'box',style:ui.absolute(0,0,width,rowH-1),
-        corners:ui.corner.all(ui.corner.square()),fill:'#00000000',interactive:false,
-        stateSource:'parent',fillReactive:{base:p.accent,alphaBase:0,alphaTerms:{hover:.075,press:.14}}}),
-      ...(selected?[bg(`files:row:${i}:accent`,0,0,2,rowH-1,p.accent)]:[]),
+      bg(`files:row:${i}:surface`,0,0,width,rowH-1,selected?p.selected:'#00000000',undefined,7),
+      ui.roundedRect({key:`files:row:${i}:hover`,x:0,y:0,w:width,h:rowH-1,radius:7,
+        fill:'#00000000',interactive:false,stateSource:'parent',
+        fillReactive:{base:p.accent,alphaBase:0,alphaTerms:{hover:.075,press:.14}}}),
+      ...(selected?[bg(`files:row:${i}:accent`,4,9,3,rowH-19,p.accent,undefined,1.5)]:[]),
       {...format.node,style:ui.absolute(9,12,format.width,27)},
       ui.text({key:`files:row:${i}:title`,text:f.title||f.file,color:p.text,interactive:false,
         stateSource:'parent',runtimeMarquee:true,marqueeSpeed:38,marqueeHoldMs:600,marqueeFadeWidth:9,
@@ -365,11 +403,10 @@ function fileList(d,p,width) {
         class:ui.abs(width-metaW-12,3,metaW,rowH-7,'font-SourceSans3 font-size-15 text-align-right clip')})]:[]),
       bg(`files:row:${i}:divider`,0,rowH-1,width,1,p.border)
     ];
-    return ui.button({key:`files:row:${i}`,class:ui.abs(0,y,width,rowH,'cursor-pointer'),
+    children.push(ui.button({key:`files:row:${i}`,class:ui.abs(0,y,width,rowH,'cursor-pointer'),
       onClick:act(`file:${f.id}`),stateValues:{selected},
-      stateMotions:{hover:{durationMs:150,easing:'out-cubic'},press:{durationMs:85,easing:'out-cubic'}},
-      children:parts});
-  });
+      stateMotions:FILE_ROW_MOTIONS,children:parts}));
+  }
   return ui.stack({key:'files:list:content',style:ui.style({width,height:Math.max(1,files.length*rowH)}),children});
 }
 function scrollNode(key,x,y,w,h,content,p,wheelStep=48){
@@ -387,7 +424,8 @@ function files(d,p,r,search) {
   const detailX=bodyLeft+listW+detailGap;
   const sx=search.x-r.x,sy=search.y-r.y;
   const listY=Math.max(138,sy+61),listH=Math.max(48,h-listY-(detailW||!d.selected?13:77));
-  const files=A(d.files),chosen=files.filter(f=>f.selected).map(f=>String(f.id));
+  const files=A(d.files),chosen=[];
+  for(let ci=0;ci<files.length;ci++){if(files[ci].selected)chosen.push(String(files[ci].id));}
   const nodes=[bg('files:background',0,0,w,h,S.withOpacity(p.background,.70)),
     tx('files:heading',d.labels?.files||'Files',20,13,Math.max(100,listW-240),38,p.text,25,true),
     tx('files:count',`${files.length} / ${d.fileCount}`,22,48,160,22,p.muted,13),
@@ -404,24 +442,38 @@ function files(d,p,r,search) {
       onClick:act('search'),onClear:act('search-clear')}),sx,sy,search.w,44),
     rule('files:body:rule',bodyLeft,listY-10,listW,p)];
   if(!files.length){
+    const iconY=listY+Math.max(35,listH*.22);
+    const titleY=listY+Math.max(90,listH*.22+50);
+    const helpY=listY+Math.max(127,listH*.22+85);
+    const cardW=Math.min(listW,380);
+    const cardY=iconY-18;
+    const cardH=Math.max(96,Math.min(listY+listH-6,helpY+46)-cardY);
+    nodes.push(bg('files:empty:surface',bodyLeft+(listW-cardW)/2,cardY,cardW,cardH,
+      p.surface,S.withOpacity(p.border,.45),12));
     nodes.push(ui.svg({key:'files:empty:icon',asset:'folder-open',tint:p.muted,interactive:false,
-      class:ui.abs(bodyLeft+listW/2-22,listY+Math.max(35,listH*.22),44,44)}));
+      class:ui.abs(bodyLeft+listW/2-22,iconY,44,44)}));
     nodes.push(tx('files:empty:title',d.search?(d.labels?.noMatches||'No matches'):
-      (d.labels?.empty||'No schematics'),bodyLeft,listY+Math.max(90,listH*.22+50),listW,32,p.text,17,true,'center'));
+      (d.labels?.empty||'No schematics'),bodyLeft,titleY,listW,32,p.text,17,true,'center'));
     nodes.push(tx('files:empty:help',d.error||(d.labels?.emptyHint||'Open the folder to add a file'),
-      bodyLeft+10,listY+Math.max(127,listH*.22+85),listW-20,32,d.error?p.danger:p.muted,13,false,'center'));
+      bodyLeft+10,helpY,listW-20,32,d.error?p.danger:p.muted,13,false,'center'));
   }else{
     const viewportWidth=Math.max(155,listW-20);
     const cols=Math.max(1,Math.floor((viewportWidth+16)/((listW>=600?186:155)+16)));
     const actualCols=Math.min(Math.max(1,files.length),cols);
     const contentHeight=d.cardsMode?Math.ceil(files.length/actualCols)*187:files.length*51;
-    const content=d.cardsMode
-      ?SpectrumCardView.render({key:'files:cards',width:viewportWidth,selectionMode:'single',
-        selectionStyle:'highlight',marqueeOnHover:true,selectedIds:chosen,colors:p,size:listW>=600?'M':'S',
-        items:files.map(f=>({id:String(f.id),label:f.title,description:f.failed?f.meta:(f.size||f.meta),
+    let content;
+    if(d.cardsMode){
+      const cardItems=[];
+      for(let ci=0;ci<files.length;ci++){
+        const f=files[ci];
+        cardItems.push({id:String(f.id),label:f.title,description:f.failed?f.meta:(f.size||f.meta),
           format:f.format,formatColor:formatColor(f.format),color:f.failed?'#FF503030':p.raised,
-          icon:'layers',previewText:f.size,onClick:act(`file:${f.id}`)}))})
-      :fileList(d,p,viewportWidth);
+          icon:'layers',previewText:f.size,onClick:act(`file:${f.id}`)});
+      }
+      content=SpectrumCardView.render({key:'files:cards',width:viewportWidth,selectionMode:'single',
+        selectionStyle:'highlight',marqueeOnHover:true,selectedIds:chosen,colors:p,size:listW>=600?'M':'S',
+        items:cardItems});
+    }else content=fileList(d,p,viewportWidth);
     nodes.push(scrollNode(`files:viewport:${d.cardsMode?'cards':'list'}`,
       bodyLeft,listY,listW,listH,
       ui.stack({key:`files:scroll-content:${d.cardsMode?'cards':'list'}`,
@@ -469,8 +521,7 @@ function stage(d,p,r,canvas,strip,gap) {
     bg('stage:toolbar:background',0,0,w,53,p.surface),
     rule('stage:toolbar:divider',0,52,w,p)];
   const maxTabs=Math.max(100,Math.min(210,w*.30));
-  nodes.push(seg('stage:view',[['3d','3D','view-3d',!loaded],['2d','2D','view-2d',!loaded]],
-    d.view,13,8,maxTabs,p));
+  nodes.push(seg('stage:view',VIEW_SEG_ITEMS,d.view,13,8,maxTabs,p,!loaded));
   let x= maxTabs+27;
   if(w>=360){
     nodes.push(actionButton('stage:camera','crosshair',x,8,p,{disabled:!loaded,action:'reset-camera'})); x+=38;
@@ -514,12 +565,13 @@ function stage(d,p,r,canvas,strip,gap) {
     nodes.push(bg('stage:dock:timeline:track',lx,ly+11,sw,5,p.field,undefined,3));
     const progress=Math.max(0,Math.min(1,(N(d.layer)-1)/Math.max(1,N(d.layerCount)-1)));
     nodes.push(bg('stage:dock:timeline:fill',lx,ly+11,Math.max(1,sw*progress),5,p.accent,undefined,3));
-    const count=Math.max(1,A(d.layers).length);
-    A(d.layers).forEach((layer,i)=>{
+    const layers=A(d.layers),count=Math.max(1,layers.length),tickStep=Math.max(1,Math.ceil(count/60));
+    for(let i=0;i<layers.length;i++){
+      const layer=layers[i];
       const tickX=lx+sw*(N(layer.index,i)/Math.max(1,N(d.layerCount)-1));
-      if(i%Math.max(1,Math.ceil(count/60))===0)nodes.push(bg(`stage:dock:timeline:tick:${i}`,
+      if(i%tickStep===0)nodes.push(bg(`stage:dock:timeline:tick:${i}`,
         tickX,ly+4,1,18,layer.active?p.accent:p.border));
-    });
+    }
     nodes.push(bg('stage:dock:timeline:thumb',lx+sw*progress-4,ly+7,9,13,p.text,undefined,4));
     nodes.push(tx('stage:dock:frame',`${d.layer} / ${d.layerCount}`,
       lx,ly+22,sw,20,p.muted,12,false,'center'));
@@ -581,9 +633,12 @@ function propertyDrawer(d,p,r) {
     y+=34;
   };
   const buttons=(id,options)=>{
-    const n=options.length,ww=(w-34-8*(n-1))/n;
-    options.forEach(([label,action,disabled,selected],i)=>rows.push(textButton(`prop:${id}:${i}`,label,
-      17+i*(ww+8),y,ww,p,{action,disabled,selected,quiet:false})));
+    const count=options.length,ww=(w-34-8*(count-1))/count;
+    for(let i=0;i<count;i++){
+      const option=options[i];
+      rows.push(textButton(`prop:${id}:${i}`,option[0],17+i*(ww+8),y,ww,p,
+        {action:option[1],disabled:option[2],selected:option[3],quiet:false}));
+    }
     y+=45;
   };
   caption('placement','Placement');
@@ -608,7 +663,14 @@ function propertyDrawer(d,p,r) {
   if(d.builderStatus){rows.push(tx('prop:builder:status',d.builderStatus,17,y,w-34,28,p.muted,14));y+=32;}
   y+=8;rows.push(rule('prop:sep:2',0,y,w,p));y+=15;
   caption('metadata','Document');
-  A(d.info).filter(item=>!String(item.label||'').toLowerCase().includes('origin')).forEach((row,i)=>pair(`metadata:${i}`,row.label,row.value));
+  const info=A(d.info);
+  let metadataIndex=0;
+  for(let i=0;i<info.length;i++){
+    const row=info[i];
+    if(String(row.label||'').toLowerCase().includes('origin'))continue;
+    pair(`metadata:${metadataIndex}`,row.label,row.value);
+    metadataIndex++;
+  }
   y+=12;buttons('unload',[[d.labels?.unload||'Unload','unload',!d.loaded]]);
   children.push(scrollNode('prop:scroll',0,234,w,Math.max(32,h-234),
     ui.stack({key:'prop:content',style:ui.style({width:w-12,height:Math.max(y+8,h-233)}),children:rows}),p,54));
@@ -623,10 +685,16 @@ function materialDrawer(d,p,r){
     seg('materials:views',[['layer','Layer','material-layer'],['total','Total','material-total'],
       ['issues',`Issues ${d.issueCount||0}`,'material-issues']],d.materialView,14,63,w-28,p)];
   const items=[];
-  if(!A(d.inventory).length){
-    items.push(tx('materials:empty',d.loaded?(d.labels?.materialsNone||'No entries'):'No file',
-      16,18,w-32,31,p.muted,14));
-  }else A(d.inventory).forEach((item,i)=>{
+  const inventory=A(d.inventory);
+  if(!inventory.length){
+    items.push(
+      bg('materials:empty:surface',12,12,Math.max(1,w-40),72,p.raised,S.withOpacity(p.border,.45),10),
+      ui.svg({key:'materials:empty:icon',asset:'package',tint:p.muted,interactive:false,class:ui.abs(24,32,20,20)}),
+      tx('materials:empty',d.loaded?(d.labels?.materialsNone||'No entries'):'No file',
+        54,28,Math.max(1,w-102),38,p.muted,15)
+    );
+  }else for(let i=0;i<inventory.length;i++){
+    const item=inventory[i];
     const y=i*66;
     items.push(ui.item({key:`materials:item:${i}:icon`,item:item.item,
       overlay:false,class:ui.abs(16,y+13,29,29)}));
@@ -641,9 +709,9 @@ function materialDrawer(d,p,r){
         p.accent,undefined,2));
     }
     items.push(rule(`materials:item:${i}:separator`,15,y+63,w-30,p));
-  });
+  }
   children.push(scrollNode('materials:scroll',0,105,w,Math.max(30,h-105),
-    ui.stack({key:'materials:rows',style:ui.style({width:w-12,height:Math.max(h-104,A(d.inventory).length*66+20)}),children:items}),p,49));
+    ui.stack({key:'materials:rows',style:ui.style({width:w-12,height:Math.max(h-104,inventory.length*66+20)}),children:items}),p,49));
   return group('materials:drawer',r,children);
 }
 function layersDrawer(d,p,r) {
@@ -653,8 +721,7 @@ function layersDrawer(d,p,r) {
     actionButton('layers:close','x',w-47,13,p,{action:'drawer-close'}),
     rule('layers:heading:line',0,52,w,p),
     tx('layers:current',`Layer ${d.layer} of ${d.layerCount}`,18,65,w-36,30,p.text,16,true),
-    seg('layers:range',[['one','−10','layer-prev10'],['prev','−1','layer-prev'],
-      ['next','+1','layer-next'],['ten','+10','layer-next10']], 'none',15,103,w-30,p),
+    seg('layers:range',LAYERS_RANGE_ITEMS,'none',15,103,w-30,p),
     tx('layers:display','Build progress',18,154,w-36,22,p.muted,13)];
   children.push(at(SpectrumProgressBar.render({key:'layers:progress',width:w-36,
     value:N(d.progress)*100,min:0,max:100,label:'',valueLabel:`${Math.round(N(d.progress)*100)}%`,size:'S',colors:p}),
@@ -663,18 +730,20 @@ function layersDrawer(d,p,r) {
   return group('layers:drawer',r,children);
 }
 function localToasts(d,p,w,h){
-  const nodes=[];
-  A(d.toasts).forEach((toast,i)=>{
+  const nodes=[],toasts=A(d.toasts),count=toasts.length;
+  for(let i=0;i<count;i++){
+    const toast=toasts[i];
     const width=Math.min(430,Math.max(240,w-32));
-    const y=h-100-N(toast.stack,(A(d.toasts).length-1-i)*73);
-    const slide=(1-Math.max(0,Math.min(1,N(toast.alpha,1))))*22;
+    const y=h-100-N(toast.stack,(count-1-i)*73);
+    const alpha=Math.max(0,Math.min(1,N(toast.alpha,1)));
+    const slide=(1-alpha)*22;
     const label=toast.count>1?`${toast.message}  ×${toast.count}`:toast.message;
     const rendered=SpectrumToast.render({key:`schematic:toast:${toast.id}`,colors:p,width,
       message:label,variant:toast.variant,onClose:act(`toast-close:${toast.id}`)});
-    nodes.push({...at(rendered,w-width-24+slide,y,width,64),
-      style:ui.absolute(w-width-24+slide,y,width,64,
-        {opacity:Math.max(0,Math.min(1,N(toast.alpha,1)))})});
-  });
+    const placed=at(rendered,w-width-24+slide,y,width,64);
+    placed.style=ui.absolute(w-width-24+slide,y,width,64,{opacity:alpha});
+    nodes.push(placed);
+  }
   return nodes;
 }
 

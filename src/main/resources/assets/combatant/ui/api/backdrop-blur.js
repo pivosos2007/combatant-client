@@ -6,16 +6,29 @@
  */
 
 const own = (value, key) => Object.hasOwn(value, key);
+const BLUR_OPTION_FIELDS = ['brightness', 'opacity', 'mask'];
+const BLUR_MASK_FIELDS = ['from', 'to', 'angle'];
+const FIELD_SETS = new WeakMap();
+
+function allowedSet(allowed) {
+  let set = FIELD_SETS.get(allowed);
+  if (set === undefined) {
+    set = new Set(allowed);
+    FIELD_SETS.set(allowed, set);
+  }
+  return set;
+}
 
 function dataRecord(value, allowed, label) {
   if (value === null || typeof value !== 'object' ||
       (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null)) {
     throw new TypeError(`${label} must be a plain data record.`);
   }
+  const allowedFields = allowed === null ? null : allowedSet(allowed);
   const result = Object.create(null);
   for (const key of Reflect.ownKeys(value)) {
     const field = Object.getOwnPropertyDescriptor(value, key);
-    if (typeof key !== 'string' || (allowed !== null && !allowed.includes(key)) ||
+    if (typeof key !== 'string' || (allowedFields !== null && !allowedFields.has(key)) ||
         !field?.enumerable || !own(field, 'value')) {
       throw new TypeError(`Invalid ${label} field: ${String(key)}.`);
     }
@@ -51,12 +64,12 @@ const ROOT_TYPES = new Set(['panel', 'row', 'column', 'stack']);
  * @throws {RangeError} For invalid numeric values.
  */
 function modifier(radius, options = {}) {
-  const fields = dataRecord(options, ['brightness', 'opacity', 'mask'], 'Backdrop blur options');
+  const fields = dataRecord(options, BLUR_OPTION_FIELDS, 'Backdrop blur options');
   const brightness = own(fields, 'brightness') ? magnitude(fields.brightness, 'blur brightness') : 1;
   const opacity = own(fields, 'opacity') ? fraction(fields.opacity, 'blur opacity') : 1;
   let mask = null;
   if (own(fields, 'mask')) {
-    const m = dataRecord(fields.mask, ['from', 'to', 'angle'], 'Backdrop blur mask');
+    const m = dataRecord(fields.mask, BLUR_MASK_FIELDS, 'Backdrop blur mask');
     mask = Object.freeze({ from: fraction(m.from, 'mask start alpha'), to: fraction(m.to, 'mask end alpha'),
       angle: own(m, 'angle') ? nativeFloat(m.angle, -Infinity, Infinity, 'mask angle') : 90 });
   }

@@ -18,6 +18,17 @@ const SHAPE_CONFLICTS = Object.freeze({
   stroke: ['stroke','strokeStartColor','strokeEndColor','strokeTopLeftColor','strokeTopRightColor',
     'strokeBottomRightColor','strokeBottomLeftColor','strokeReactive'],
 });
+const POSITION_FIELDS = ['fraction', 'px'];
+const STOP_FIELDS = ['color', 'at'];
+const LINEAR_DOMAIN_FIELDS = ['angle', 'offset'];
+const RADIAL_DOMAIN_FIELDS = ['centerX', 'centerY', 'radiusX', 'radiusY'];
+const CONIC_DOMAIN_FIELDS = ['centerX', 'centerY', 'angle'];
+const LINEAR_OPTION_FIELDS = [...LINEAR_DOMAIN_FIELDS, 'spread', 'interpolation'];
+const RADIAL_OPTION_FIELDS = [...RADIAL_DOMAIN_FIELDS, 'spread', 'interpolation'];
+const CONIC_OPTION_FIELDS = [...CONIC_DOMAIN_FIELDS, 'spread', 'interpolation'];
+const GRADIENT_FIELDS = ['kind', ...LINEAR_OPTION_FIELDS, 'centerX', 'centerY', 'radiusX', 'radiusY', 'stops'];
+const SHAPE_PAINT_SLOTS = ['fill', 'stroke'];
+const BOX_PAINT_SLOTS = ['background', 'border'];
 
 function record(value, allowed, required, label) {
   if (value === null || typeof value !== 'object' ||
@@ -55,7 +66,7 @@ function stopPosition(value, kind, spread) {
   if (kind === 'conic' || spread !== 'pad') {
     throw new TypeError('Mixed stop positions require a non-repeating linear or radial gradient.');
   }
-  const position = record(value, ['fraction','px'], ['fraction','px'], 'stop position');
+  const position = record(value, POSITION_FIELDS, POSITION_FIELDS, 'stop position');
   return Object.freeze({fraction:nativeFloat(position.fraction, 'Stop fraction'),
     px:nativeFloat(position.px, 'Stop logical length')});
 }
@@ -71,7 +82,7 @@ function stops(input, kind, spread) {
     if ((!object(d.value) || !object(observed)) && !Object.is(observed, d.value)) {
       throw new TypeError(`Inconsistent gradient stop ${i}.`);
     }
-    const s = record(observed, ['color', 'at'], ['color'], 'gradient stop');
+    const s = record(observed, STOP_FIELDS, ['color'], 'gradient stop');
     result[i] = Object.freeze({color: color.normalize(s.color),
       at: stopPosition(s.at, kind, spread)});
   }
@@ -81,14 +92,16 @@ function stops(input, kind, spread) {
   // Length positions are resolved against the actual native domain basis. Never
   // predict their ordering using a nominal JS size. A zero-length mixed position
   // is equivalent to its fraction and can use the fixed-domain check below.
-  if (result.some(stop => stop.at !== null && typeof stop.at === 'object' && stop.at.px !== 0)) {
-    return Object.freeze(result);
+  for (let i = 0; i < result.length; i++) {
+    const at = result[i].at;
+    if (at !== null && typeof at === 'object' && at.px !== 0) return Object.freeze(result);
   }
-  const fraction = at => at !== null && typeof at === 'object' ? at.fraction : at;
-  const first = fraction(result[0].at) ?? 0;
+  const firstAt = result[0].at;
+  const first = (firstAt !== null && typeof firstAt === 'object' ? firstAt.fraction : firstAt) ?? 0;
   let last = first;
   for (let i = 1; i < result.length; i++) {
-    const p = fraction(result[i].at) ?? (i === result.length - 1 ? 1 : null);
+    const at = result[i].at;
+    const p = (at !== null && typeof at === 'object' ? at.fraction : at) ?? (i === result.length - 1 ? 1 : null);
     if (p !== null) last = Math.max(last, p);
   }
   const period = Math.fround(last - first);
@@ -99,31 +112,49 @@ function stops(input, kind, spread) {
 }
 
 function descriptor(kind, input, options = {}) {
-  const domainFields = kind === 'linear' ? ['angle', 'offset'] : kind === 'radial'
-    ? ['centerX', 'centerY', 'radiusX', 'radiusY'] : ['centerX', 'centerY', 'angle'];
-  const o = record(options, [...domainFields, 'spread', 'interpolation'], [], 'gradient options');
+  const optionFields = kind === 'linear' ? LINEAR_OPTION_FIELDS : kind === 'radial'
+    ? RADIAL_OPTION_FIELDS : CONIC_OPTION_FIELDS;
+  const o = record(options, optionFields, [], 'gradient options');
   const spread = o.spread === undefined ? 'pad' : o.spread;
   const interpolation = o.interpolation === undefined ? 'premultiplied-srgb' : o.interpolation;
   if (!SPREADS.has(spread) || !INTERPOLATIONS.has(interpolation)) throw new TypeError('Unsupported gradient sampling policy.');
-  const f = (name, fallback) => nativeFloat(o[name] === undefined ? fallback : o[name], name);
-  const domain = kind === 'linear' ? {angle:f('angle',90), offset:f('offset',0)} : kind === 'radial'
-    ? {centerX:f('centerX',.5),centerY:f('centerY',.5),radiusX:f('radiusX',.5),radiusY:f('radiusY',.5)}
-    : {centerX:f('centerX',.5),centerY:f('centerY',.5),angle:f('angle',0)};
+  let domain;
+  if (kind === 'linear') {
+    domain = {
+      angle: nativeFloat(o.angle === undefined ? 90 : o.angle, 'angle'),
+      offset: nativeFloat(o.offset === undefined ? 0 : o.offset, 'offset'),
+    };
+  } else if (kind === 'radial') {
+    domain = {
+      centerX: nativeFloat(o.centerX === undefined ? .5 : o.centerX, 'centerX'),
+      centerY: nativeFloat(o.centerY === undefined ? .5 : o.centerY, 'centerY'),
+      radiusX: nativeFloat(o.radiusX === undefined ? .5 : o.radiusX, 'radiusX'),
+      radiusY: nativeFloat(o.radiusY === undefined ? .5 : o.radiusY, 'radiusY'),
+    };
+  } else {
+    domain = {
+      centerX: nativeFloat(o.centerX === undefined ? .5 : o.centerX, 'centerX'),
+      centerY: nativeFloat(o.centerY === undefined ? .5 : o.centerY, 'centerY'),
+      angle: nativeFloat(o.angle === undefined ? 0 : o.angle, 'angle'),
+    };
+  }
   if (kind === 'radial' && (!(domain.radiusX > 0) || !(domain.radiusY > 0))) throw new RangeError('Radial radii must be positive.');
   return Object.freeze({kind, ...domain, spread, interpolation, stops:stops(input, kind, spread)});
 }
 
 function copyDescriptor(input) {
-  const all = ['kind','angle','offset','centerX','centerY','radiusX','radiusY','spread','interpolation','stops'];
-  const {kind, stops: values, ...options} = record(input, all, ['kind','stops','spread','interpolation'], 'gradient');
+  const {kind, stops: values, ...options} = record(input, GRADIENT_FIELDS, ['kind','stops','spread','interpolation'], 'gradient');
   if (kind !== 'linear' && kind !== 'radial' && kind !== 'conic') throw new TypeError('Unsupported gradient domain.');
-  const required = kind === 'linear' ? ['angle','offset'] : kind === 'radial'
-    ? ['centerX','centerY','radiusX','radiusY'] : ['centerX','centerY','angle'];
+  const required = kind === 'linear' ? LINEAR_DOMAIN_FIELDS : kind === 'radial'
+    ? RADIAL_DOMAIN_FIELDS : CONIC_DOMAIN_FIELDS;
   // A compiled descriptor is not an options bag: explicit undefined must
   // not be silently replaced by constructor defaults when it is rebound.
-  for (const key of [...required, 'spread', 'interpolation']) {
+  for (let i = 0; i < required.length; i++) {
+    const key = required[i];
     if (!Object.hasOwn(options,key) || options[key] === undefined) throw new TypeError(`Missing gradient ${key}.`);
   }
+  if (!Object.hasOwn(options, 'spread') || options.spread === undefined) throw new TypeError('Missing gradient spread.');
+  if (!Object.hasOwn(options, 'interpolation') || options.interpolation === undefined) throw new TypeError('Missing gradient interpolation.');
   return descriptor(kind, values, options);
 }
 
@@ -136,8 +167,11 @@ function modifier(slot, value) {
     if (shape ? node?.type !== 'shape' : !BOX_TYPES.has(node?.type)) {
       throw new TypeError(shape ? 'Gradient shape paint requires a shape node.' : 'Gradient box paint requires a box container.');
     }
-    if (shape && SHAPE_CONFLICTS[slot].some(key => node.props[key] != null)) {
-      throw new TypeError(`Conflicting shape ${slot} paint.`);
+    if (shape) {
+      const conflicts = SHAPE_CONFLICTS[slot];
+      for (let i = 0; i < conflicts.length; i++) {
+        if (node.props[conflicts[i]] != null) throw new TypeError(`Conflicting shape ${slot} paint.`);
+      }
     }
     const meta = node.meta;
     if (meta == null || typeof meta !== 'object' || Array.isArray(meta)) throw new TypeError('Expected normalized node metadata.');
@@ -145,7 +179,7 @@ function modifier(slot, value) {
       throw new TypeError('Material and variable-stop fill require combined native paint admission.');
     }
     const existing = Object.hasOwn(meta, 'gradientPaint')
-      ? record(meta.gradientPaint, shape ? ['fill','stroke'] : ['background','border'], [], 'gradient paint slots') : {};
+      ? record(meta.gradientPaint, shape ? SHAPE_PAINT_SLOTS : BOX_PAINT_SLOTS, [], 'gradient paint slots') : {};
     if (Object.hasOwn(existing, slot)) throw new TypeError(`Duplicate gradient paint slot: ${slot}.`);
     if (Object.hasOwn(node.props, 'backgroundPaint') || Object.hasOwn(node.props, 'borderPaint')) {
       throw new TypeError('Native paint slots are owner-only.');

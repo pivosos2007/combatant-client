@@ -131,7 +131,22 @@ public enum ConfigPaths {
         }
 
         String result = out.toString();
-        return result.isEmpty() || result.equals(".") || result.equals("..") ? "config" : result;
+        if (result.isEmpty() || result.equals(".") || result.equals("..")) return "config";
+        int dot = result.indexOf('.');
+        String stem = dot >= 0 ? result.substring(0, dot) : result;
+        if (isWindowsReservedDevice(stem)) {
+            result = "_" + result;
+        }
+        return result;
+    }
+
+    private static boolean isWindowsReservedDevice(String stem) {
+        return switch (stem) {
+            case "con", "prn", "aux", "nul",
+                 "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9",
+                 "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9" -> true;
+            default -> false;
+        };
     }
 
     /** Returns an empty suffix or a lowercased, sanitized suffix beginning with a dot. */

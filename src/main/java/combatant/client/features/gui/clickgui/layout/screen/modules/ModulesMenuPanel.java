@@ -25,6 +25,7 @@ import java.util.Map;
 final class ModulesMenuPanel {
     final ModulesMenuCategory category;
     final int index;
+    final ModulesMenuResolver.Rows rows;
     UiLiquidGlassMaterial glass;
     final List<ModuleHit> hits = new ArrayList<>();
     final List<SettingHit> settingHits = new ArrayList<>();
@@ -86,6 +87,7 @@ final class ModulesMenuPanel {
 
     ModulesMenuPanel(ModulesMenuCategory category, int index) {
         this.category = category;
+        this.rows = new ModulesMenuResolver.Rows(category);
         this.index = index;
         this.glass = ModulesMenuStyle.glass();
         this.selectedSubcategory = defaultSubcategory();
@@ -208,7 +210,12 @@ final class ModulesMenuPanel {
         if (subcategory == null) return 0.0f;
         String key = subcategory.key();
         Float prev = subcategoryHoverAnim.get(key);
-        float next = ScalarInterpolation.lerpClampedNativePrecision(prev == null ? 0.0f : prev, hover ? 1.0f : 0.0f, 0.20f);
+        float target = hover ? 1.0f : 0.0f;
+        float current = prev == null ? 0.0f : prev;
+        if (current == target) return target;
+        float dt = ScalarInterpolation.clampIeee(FastFps.frameTiming().frameDeltaSeconds(), 0.0f, 0.1f);
+        float next = ScalarInterpolation.stepByRateIeee(current, target, dt, 13.4f);
+        next = ScalarInterpolation.snapWithinIeee(next, target, 0.002f);
         subcategoryHoverAnim.put(key, next);
         return next;
     }
@@ -247,6 +254,7 @@ final class ModulesMenuPanel {
     float enabledAnim(String id, boolean enabled) {
         Float prev = enabledAnim.get(id);
         float target = enabled ? 1.0f : 0.0f;
+        if (prev != null && prev == target) return target;
         // A fixed per-frame lerp makes the checkmark fade finish too quickly at high FPS.
         // Match the previous 60-FPS curve while keeping the duration time-based.
         float dt = ScalarInterpolation.clampIeee(FastFps.frameTiming().frameDeltaSeconds(), 0.0f, 0.1f);
@@ -257,14 +265,19 @@ final class ModulesMenuPanel {
         return next;
     }
 
-    float enabledAnimValue(String id) {
-        Float value = enabledAnim.get(id);
-        return value != null ? value : 0.0f;
-    }
-
     float hoverAnim(String id, boolean hover) {
         Float prev = hoverAnim.get(id);
-        float next = ScalarInterpolation.lerpClampedNativePrecision(prev == null ? 0.0f : prev, hover ? 1.0f : 0.0f, 0.18f);
+        if (prev == null && !hover) return 0.0f;
+        float target = hover ? 1.0f : 0.0f;
+        float current = prev == null ? 0.0f : prev;
+        if (current == target) return target;
+        float dt = ScalarInterpolation.clampIeee(FastFps.frameTiming().frameDeltaSeconds(), 0.0f, 0.1f);
+        float next = ScalarInterpolation.stepByRateIeee(current, target, dt, 11.9f);
+        if (!hover && next < 0.001f) {
+            hoverAnim.remove(id);
+            return 0.0f;
+        }
+        next = ScalarInterpolation.snapWithinIeee(next, target, 0.002f);
         hoverAnim.put(id, next);
         return next;
     }
@@ -279,7 +292,9 @@ final class ModulesMenuPanel {
             float backY = y + 28.0f * ModulesMenuScreen.computePortScale();
             float backH = 20.0f * ModulesMenuScreen.computePortScale();
 
-            if (button == combatant.client.input.InputKeys.MOUSE_RIGHT && ModulesMenuScreen.inside(mx, my, x, backY, w, backH)) {
+            if ((button == combatant.client.input.InputKeys.MOUSE_RIGHT
+                    || button == combatant.client.input.InputKeys.MOUSE_LEFT)
+                    && ModulesMenuScreen.inside(mx, my, x, backY, w, backH)) {
                 closeSettings();
                 return true;
             }
@@ -294,7 +309,7 @@ final class ModulesMenuPanel {
             try (SettingRenderContext.Scope ignored = SettingRenderContext.push(SettingRenderSurface.MODULES, ModulesMenuScreen.computePortScale())) {
                 SettingHit target = null;
                 for (SettingHit hit : settingHits) {
-                    if (ModulesMenuScreen.inside(mx, my, hit.x, hit.y, hit.w, hit.h)) {
+                    if (hit.h > 0.0f && ModulesMenuScreen.inside(mx, my, hit.x, hit.y, hit.w, hit.h)) {
                         target = hit;
                         break;
                     }
@@ -358,16 +373,7 @@ final class ModulesMenuPanel {
             }
 
             if (button == combatant.client.input.InputKeys.MOUSE_RIGHT) {
-                ModulesMenuResolver.ResolvedSettings resolved = ModulesMenuResolver.resolveSettings(hit.id);
-                if (resolved == null) return true;
-
-                selected = resolved.getId();
-                previewMarqueeStarted.clear();
-                selectedTitle = resolved.title();
-                selectedSettings.clear();
-                selectedSettings.addAll(resolved.settings());
-                settingsScroll = 0.0f;
-                settingsSmoothScroll = 0.0f;
+                openSettings(hit.id);
                 return true;
             }
 
@@ -439,7 +445,8 @@ final class ModulesMenuPanel {
             }
         }
 
-        if (keyCode == combatant.client.input.InputKeys.ESCAPE) {
+        if (keyCode == combatant.client.input.InputKeys.ESCAPE
+                || keyCode == combatant.client.input.InputKeys.LEFT) {
             closeSettings();
             return true;
         }
@@ -502,7 +509,31 @@ final class ModulesMenuPanel {
         return selected != null;
     }
 
-    private void closeSettings() {
+    boolean openSettings(String id) {
+        ModulesMenuResolver.ResolvedSettings resolved = ModulesMenuResolver.resolveSettings(id);
+        if (resolved == null) return false;
+        selected = resolved.getId();
+        previewMarqueeStarted.clear();
+        selectedTitle = resolved.title();
+        selectedSettings.clear();
+        selectedSettings.addAll(resolved.settings());
+        settingsScroll = 0.0f;
+        settingsSmoothScroll = 0.0f;
+        return true;
+    }
+
+    void ensureRowVisible(int rowIndex, float rowH, float clipH) {
+        if (rowIndex < 0 || rowH <= 0.0f || clipH <= 0.0f) return;
+        float top = rowIndex * rowH;
+        float bottom = top + rowH;
+        if (top < modulesScroll) {
+            modulesScroll = ScalarInterpolation.clampIeee(top, 0.0f, maxModulesScroll);
+        } else if (bottom > modulesScroll + clipH) {
+            modulesScroll = ScalarInterpolation.clampIeee(bottom - clipH, 0.0f, maxModulesScroll);
+        }
+    }
+
+    void closeSettings() {
         selected = null;
         previewMarqueeStarted.clear();
         selectedSettings.clear();
@@ -513,9 +544,20 @@ final class ModulesMenuPanel {
     record SubcategoryHit(ModuleSubcategoryDefinition subcategory, float x, float y, float w, float h) {
     }
 
-    record ModuleHit(String id, float x, float y, float w, float h, boolean hasSettings, boolean toggleable) {
+    record ModuleHit(String id, float x, float y, float w, float h, boolean toggleable) {
+        static ModuleHit clipped(String id, float x, float y, float w, float h, float top, float bottom,
+                                 boolean toggleable) {
+            float start = Math.max(top, y);
+            float end = Math.min(bottom, y + h);
+            return end > start ? new ModuleHit(id, x, start, w, end - start, toggleable) : null;
+        }
     }
 
     record SettingHit(Setting setting, float x, float y, float w, float h) {
+        static SettingHit clipped(Setting setting, float x, float y, float w, float h, float top, float bottom) {
+            float start = Math.max(top, y);
+            float end = Math.min(bottom, y + h);
+            return end > start ? new SettingHit(setting, x, start, w, end - start) : null;
+        }
     }
 }

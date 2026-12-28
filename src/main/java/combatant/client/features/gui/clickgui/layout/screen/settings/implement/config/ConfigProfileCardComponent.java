@@ -12,6 +12,7 @@ import combatant.client.runtime.animation.clock.FrameAnimationClock.VisualSource
 import combatant.client.util.FastFps;
 import combatant.client.config.profile.ConfigProfileDateFormatter;
 import combatant.client.config.profile.ConfigProfileMeta;
+import combatant.client.config.profile.ConfigProfileType;
 import combatant.client.features.gui.clickgui.layout.screen.settings.SettingsGuiPalette;
 import combatant.client.features.gui.clickgui.layout.screen.settings.render.SettingsCardTransition;
 import combatant.client.features.gui.clickgui.util.ClickGuiI18n;
@@ -22,13 +23,16 @@ import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
 import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
 import combatant.client.render.engine.svg.SvgRenderOptions;
 import combatant.client.render.engine.text.BuiltinFontCatalog;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 // TODO: Compose profile cards through shared card, status, text and action slots; preserve selection, metadata, actions and visual variants.
 public final class ConfigProfileCardComponent {
-    private final Map<String, Float> bindingStrokeOpacity = new HashMap<>();
+    private static final int DELETE_ARMED_COLOR = 0xFFEA818B;
+    private final Map<ConfigProfileType, Map<String, Float>> bindingStrokeOpacity = new EnumMap<>(ConfigProfileType.class);
+
     public CardHit render(ConfigProfileMeta meta,
                           float x,
                           float y,
@@ -39,6 +43,25 @@ public final class ConfigProfileCardComponent {
                           boolean selected,
                           boolean activeProfile,
                           boolean currentBound,
+                          boolean deleteArmed,
+                          List<String> boundContexts,
+                          SettingsGuiPalette palette) {
+        return render(meta, x, y, w, h, mx, my, selected, activeProfile, currentBound,
+                deleteArmed, deleteArmed ? 1f : 0f, boundContexts, palette);
+    }
+
+    public CardHit render(ConfigProfileMeta meta,
+                          float x,
+                          float y,
+                          float w,
+                          float h,
+                          float mx,
+                          float my,
+                          boolean selected,
+                          boolean activeProfile,
+                          boolean currentBound,
+                          boolean deleteArmed,
+                          float deleteArmRemaining,
                           List<String> boundContexts,
                           SettingsGuiPalette palette) {
         boolean hover = ClickGuiMath.insideRect(mx, my, x, y, w, h);
@@ -50,21 +73,22 @@ public final class ConfigProfileCardComponent {
 
         try (var transition = SettingsCardTransition.beginCard()) {
         LayoutRender2D.roundedQuad(x, y, w, h, 10f, top, topStrong, bottom, bottomStrong);
-        String bindingKey = meta.type().folderName() + ':' + meta.getId();
-        float opacity = bindingStrokeOpacity.getOrDefault(bindingKey, 0f);
+        Map<String, Float> opacityById = bindingStrokeOpacity.computeIfAbsent(meta.type(), ignored -> new HashMap<>());
+        String profileId = meta.getId();
+        float opacity = opacityById.getOrDefault(profileId, 0f);
         opacity = ScalarInterpolation.snapWithinIeee(
                 ScalarInterpolation.stepByRateIeee(opacity, currentBound ? 1f : 0f,
                         FastFps.frameTiming().frameDeltaSeconds(), 12f),
                 currentBound ? 1f : 0f, 0.005f);
         if (opacity > 0f) {
-            bindingStrokeOpacity.put(bindingKey, opacity);
+            opacityById.put(profileId, opacity);
             float phase = FastFps.frameTiming().phase(1f / 6400f, VisualSource.FRAME);
             LayoutRender2D.roundedStrokeAngular(x + 0.9f, y + 0.9f,
                     w - 1.8f, h - 1.8f, 10f, 1.7f,
                     LayoutRender2D.alpha(palette.menuCategorySelectedLeft(), 0.55f * opacity),
                     LayoutRender2D.alpha(palette.menuCategorySelectedRight(), 0.72f * opacity), phase);
         } else {
-            bindingStrokeOpacity.remove(bindingKey);
+            opacityById.remove(profileId);
         }
 
         float iconBox = 30f;
@@ -164,7 +188,15 @@ public final class ConfigProfileCardComponent {
 
         drawAction(diffX, by, btn, "diff", false, mx, my, palette);
         drawAction(downloadX, by, btn, "download", false, mx, my, palette);
-        drawAction(trashX, by, btn, "trash-2", false, mx, my, palette);
+        drawAction(trashX, by, btn, "trash-2", false, deleteArmed, mx, my, palette);
+        if (deleteArmed && deleteArmRemaining > 0f) {
+            float barPad = 4f;
+            float barW = Math.max(0f, (btn - barPad * 2f) * ScalarInterpolation.clampUnitIeee(deleteArmRemaining));
+            float barH = 2.4f;
+            int barCol = LayoutRender2D.alpha(0xFFFFFFFF, 0.85f);
+            LayoutRender2D.roundedQuad(trashX + barPad, by + btn - barH - 2.2f, barW, barH, barH * 0.5f,
+                    barCol, barCol, barCol, barCol);
+        }
 
         // File export and the per-server auto-load binding.
         float small = 24f;
@@ -186,6 +218,10 @@ public final class ConfigProfileCardComponent {
     }
 
     private void drawAction(float x, float y, float size, String icon, boolean active, float mx, float my, SettingsGuiPalette palette) {
+        drawAction(x, y, size, icon, active, false, mx, my, palette);
+    }
+
+    private void drawAction(float x, float y, float size, String icon, boolean active, boolean danger, float mx, float my, SettingsGuiPalette palette) {
         boolean hover = ClickGuiMath.insideRect(mx, my, x, y, size, size);
         int bgA = hover ? SettingsGuiPalette.mix(palette.moduleCardTop(), palette.menuCategoryHoverLeft(), 0.36f) : LayoutRender2D.alpha(palette.moduleCardTop(), 0.88f);
         int bgB = hover ? SettingsGuiPalette.mix(palette.moduleCardTopStrong(), palette.menuCategoryHoverRight(), 0.28f) : LayoutRender2D.alpha(palette.moduleCardTopStrong(), 0.88f);
@@ -193,15 +229,20 @@ public final class ConfigProfileCardComponent {
             bgA = SettingsGuiPalette.mix(bgA, palette.menuCategorySelectedLeft(), 0.55f);
             bgB = SettingsGuiPalette.mix(bgB, palette.menuCategorySelectedRight(), 0.55f);
         }
+        if (danger) {
+            bgA = SettingsGuiPalette.mix(bgA, DELETE_ARMED_COLOR, 0.66f);
+            bgB = SettingsGuiPalette.mix(bgB, DELETE_ARMED_COLOR, 0.66f);
+        }
         LayoutRender2D.roundedQuad(x, y, size, size, 8f, bgA, bgB, bgB, bgA);
         float inset = size >= 30f ? 8f : 5.2f;
+        int iconColor = danger ? SettingsGuiPalette.mix(palette.menuCategoryText(), 0xFFFFFFFF, 0.45f) : palette.menuCategoryText();
         CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(
                 icon,
                 x + inset,
                 y + inset,
                 size - inset * 2f,
                 size - inset * 2f,
-                SvgRenderOptions.overrideColor(palette.menuCategoryText())
+                SvgRenderOptions.overrideColor(iconColor)
         ));
     }
 

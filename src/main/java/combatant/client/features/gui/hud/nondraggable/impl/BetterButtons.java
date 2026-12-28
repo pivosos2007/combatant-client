@@ -571,10 +571,14 @@ public final class BetterButtons extends AbstractHudElement {
             renderButton(ctx, widget, widget.getMessage(), hover, enabled, focused);
             return;
         }
+        ScaledWidgetSprites sprite = ((TextIconButtonWidgetAccessor) widget).combatant$getSprite();
+        if (sprite == null || sprite.sprites() == null) {
+            renderButton(ctx, widget, widget.getMessage(), hover, enabled, focused);
+            return;
+        }
         renderButton(ctx, widget, null, hover, enabled, focused);
         boolean iconOnly = displayState == SpriteIconButton.DisplayState.ICON_ONLY;
 
-        ScaledWidgetSprites sprite = ((TextIconButtonWidgetAccessor) widget).combatant$getSprite();
         int texW = sprite.width();
         int texH = sprite.height();
         float iconX = iconOnly

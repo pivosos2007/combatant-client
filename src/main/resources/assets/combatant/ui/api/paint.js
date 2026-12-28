@@ -8,27 +8,49 @@
 import { range } from './range.js';
 
 const HEX = /^#[\da-f]{6}(?:[\da-f]{2})?$/i;
+const HEX_BYTES = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, '0').toUpperCase());
+const NORMALIZE_CACHE = new Map();
+const ARGB_CACHE = new Map();
 
 function normalize(value, label = 'Color') {
+  if (typeof value === 'string' && (value.length === 7 || value.length === 9)) {
+    const cached = NORMALIZE_CACHE.get(value);
+    if (cached !== undefined) return cached;
+    if (HEX.test(value)) {
+      const normalized = (value.length === 7 ? '#FF' + value.slice(1) : value).toUpperCase();
+      if (NORMALIZE_CACHE.size < 2048) NORMALIZE_CACHE.set(value, normalized);
+      return normalized;
+    }
+  }
   if (typeof value !== 'string' || (value.length !== 7 && value.length !== 9) || !HEX.test(value)) {
     throw new TypeError(`${label} must be #RRGGBB or #AARRGGBB.`);
   }
   return (value.length === 7 ? '#FF' + value.slice(1) : value).toUpperCase();
 }
 
+function parseNormalizedArgb(normalized) {
+  const cached = ARGB_CACHE.get(normalized);
+  if (cached !== undefined) return cached;
+  const raw = Number.parseInt(normalized.slice(1), 16) >>> 0;
+  if (ARGB_CACHE.size < 2048) ARGB_CACHE.set(normalized, raw);
+  return raw;
+}
+
 function fromArgb(value) {
   if (!Number.isInteger(value) || value < -0x80000000 || value > 0xffffffff) {
     throw new TypeError('Packed ARGB must be a signed or unsigned 32-bit integer.');
   }
-  return '#' + (value >>> 0).toString(16).padStart(8, '0').toUpperCase();
+  const argb = value >>> 0;
+  return '#' + HEX_BYTES[(argb >>> 24) & 255] + HEX_BYTES[(argb >>> 16) & 255] +
+    HEX_BYTES[(argb >>> 8) & 255] + HEX_BYTES[argb & 255];
 }
 
 function toArgbInt(value) {
-  return Number.parseInt(normalize(value).slice(1), 16) | 0;
+  return parseNormalizedArgb(normalize(value)) | 0;
 }
 
 function alphaByte(value) {
-  return Number.parseInt(normalize(value).slice(1, 3), 16);
+  return (parseNormalizedArgb(normalize(value)) >>> 24) & 255;
 }
 
 function withAlphaByte(value, alpha) {
@@ -36,7 +58,7 @@ function withAlphaByte(value, alpha) {
   if (!Number.isInteger(alpha) || alpha < 0 || alpha > 255) {
     throw new TypeError('Alpha must be an integer in [0, 255].');
   }
-  return '#' + alpha.toString(16).padStart(2, '0').toUpperCase() + resolved.slice(3);
+  return '#' + HEX_BYTES[alpha] + resolved.slice(3);
 }
 
 function finite(value, label) {
@@ -122,8 +144,14 @@ function strokeAdmission(colors) {
   // UiShapeRenderer gates submission on stroke alpha before resolving the explicit
   // gradient/corner colors. Use the most opaque endpoint, not the first one.
   let result = colors[0];
+  let bestAlpha = (parseNormalizedArgb(result) >>> 24) & 255;
   for (let i = 1; i < colors.length; i++) {
-    if (alphaByte(colors[i]) > alphaByte(result)) result = colors[i];
+    const candidate = colors[i];
+    const candidateAlpha = (parseNormalizedArgb(candidate) >>> 24) & 255;
+    if (candidateAlpha > bestAlpha) {
+      result = candidate;
+      bestAlpha = candidateAlpha;
+    }
   }
   return result;
 }
@@ -136,17 +164,36 @@ function readFill(fill, label) {
   }
   const descriptors = Object.getOwnPropertyDescriptors(fill);
   const keys = Reflect.ownKeys(descriptors);
-  const fields = [SOLID_FIELDS, LINEAR_FIELDS, CORNER_FIELDS].find(candidate =>
-    candidate.length === keys.length && candidate.every(key => Object.hasOwn(descriptors, key)));
-  if (!fields || fields.some(key => !descriptors[key].enumerable || !Object.hasOwn(descriptors[key], 'value'))) {
+  let fields = null;
+  if (keys.length === 1) {
+    if (Object.hasOwn(descriptors, 'fill')) fields = SOLID_FIELDS;
+  } else if (keys.length === 4) {
+    if (Object.hasOwn(descriptors, 'startColor') && Object.hasOwn(descriptors, 'endColor') &&
+        Object.hasOwn(descriptors, 'angle') && Object.hasOwn(descriptors, 'offset')) {
+      fields = LINEAR_FIELDS;
+    } else if (Object.hasOwn(descriptors, 'topLeftColor') && Object.hasOwn(descriptors, 'topRightColor') &&
+        Object.hasOwn(descriptors, 'bottomRightColor') && Object.hasOwn(descriptors, 'bottomLeftColor')) {
+      fields = CORNER_FIELDS;
+    }
+  }
+  if (fields === null) {
     throw new TypeError(`${label} requires one complete fill paint with enumerable data fields.`);
   }
-  const values = fields.map(key => {
+  const count = fields.length;
+  for (let i = 0; i < count; i++) {
+    const descriptor = descriptors[fields[i]];
+    if (!descriptor.enumerable || !Object.hasOwn(descriptor, 'value')) {
+      throw new TypeError(`${label} requires one complete fill paint with enumerable data fields.`);
+    }
+  }
+  const values = new Array(count);
+  for (let i = 0; i < count; i++) {
+    const key = fields[i];
     // Observe tracked props without accepting values different from the validated record.
     const value = Reflect.get(fill, key);
     if (!Object.is(value, descriptors[key].value)) throw new TypeError(`Inconsistent ${label.toLowerCase()} paint field: ${key}`);
-    return value;
-  });
+    values[i] = value;
+  }
   return { fields, values };
 }
 
@@ -154,11 +201,13 @@ function readFill(fill, label) {
 function stroke(fill) {
   const { fields, values } = readFill(fill, 'Stroke');
   if (fields === LINEAR_FIELDS) {
-    const [start, end] = values.slice(0, 2).map(value => normalize(value));
+    const start = normalize(values[0]);
+    const end = normalize(values[1]);
     return Object.freeze({ stroke: strokeAdmission([start, end]), strokeStartColor: start, strokeEndColor: end,
       strokeAngle: nativeFloat(values[2], 'Stroke angle'), strokeOffset: nativeFloat(values[3], 'Stroke offset') });
   }
-  const colors = values.map(value => normalize(value));
+  const colors = new Array(values.length);
+  for (let i = 0; i < values.length; i++) colors[i] = normalize(values[i]);
   // Explicit equal corners also prevent a solid stroke from inheriting a linear fill.
   const [tl, tr = tl, br = tl, bl = tl] = colors;
   return Object.freeze({ stroke: strokeAdmission(colors), strokeTopLeftColor: tl, strokeTopRightColor: tr,
