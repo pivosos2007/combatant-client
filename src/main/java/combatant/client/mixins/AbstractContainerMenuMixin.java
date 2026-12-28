@@ -28,7 +28,7 @@ public abstract class AbstractContainerMenuMixin {
     private void combatant$guardClientSlotMutation(int slot, int button, ContainerInput input,
                                                    Player player, CallbackInfo ci) {
         // Do not apply client-side input policy to the integrated server's player.
-        if (player == null || player != Minecraft.getInstance().player) return;
+        if (player == null || player != Minecraft.getInstance().player || !player.level().isClientSide()) return;
         if (InventorySlotLocks.blocks((AbstractContainerMenu) (Object) this, slot, button,
                 input, player, InventorySwap.INSTANCE.executingActionOwner())) {
             ci.cancel();

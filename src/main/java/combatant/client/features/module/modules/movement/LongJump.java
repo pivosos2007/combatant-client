@@ -14,8 +14,12 @@ import combatant.client.config.values.BindMode;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.KeyBindValue;
 import combatant.client.events.EventHandler;
+import combatant.client.events.impl.GameTickEvent;
 import combatant.client.events.impl.PacketEvent;
 import combatant.client.events.impl.PlayerCollisionRestitutionEvent;
+import combatant.client.events.impl.PlayerJumpEvent;
+import combatant.client.events.impl.PlayerMoveEvent;
+import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.config.values.ActionBind;
 import combatant.client.features.gui.hud.gauges.GaugeConnect;
 import combatant.client.features.gui.hud.gauges.GaugeRegistry;
@@ -36,6 +40,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
+import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.vehicle.boat.AbstractBoat;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
@@ -65,6 +70,7 @@ public final class LongJump extends Module {
     @BindSetting @SettingId("launch_key") private final ActionBind launchKey = new ActionBind(new KeyBindValue("longJumpLaunchKey", "NONE"), BindMode.PRESS);
     { launchKey.visibleWhen(() -> activation.get() == Activation.BIND); }
     private final Vulcan297LongJumpController controller = new Vulcan297LongJumpController();
+    private final LongJumpLaunchState pendingLaunch = new LongJumpLaunchState();
     private final AtomicBoolean correctionPending = new AtomicBoolean();
 
     private int lastSlimeTick = Integer.MIN_VALUE;
@@ -93,8 +99,14 @@ public final class LongJump extends Module {
         reset();
     }
 
-    @Override
-    public void onTick() {
+    @EventHandler
+    private void onWorldChange(WorldChangeEvent event) {
+        reset();
+    }
+
+    @EventHandler
+    private void onGameTick(GameTickEvent event) {
+        if (!isEnabled()) return;
         LocalPlayer player = mc.player;
         if (player == null || mc.level == null) {
             GaugeRegistry.removeOwner("longjump");
@@ -106,6 +118,7 @@ public final class LongJump extends Module {
             previousPlayer = player;
             previousLevel = mc.level;
         }
+        pendingLaunch.reset();
         if (correctionPending.getAndSet(false)) {
             controller.onServerCorrection(player.tickCount);
         }
@@ -247,6 +260,26 @@ public final class LongJump extends Module {
         }
     }
 
+    @EventHandler
+    private void onPlayerJump(PlayerJumpEvent event) {
+        if (!isEnabled() || event.isCancelled() || !pendingLaunch.pending()) return;
+        event.setMotion((float) pendingLaunch.overrideJumpMotion(event.getMotion()));
+    }
+
+    @EventHandler
+    private void onMove(PlayerMoveEvent event) {
+        if (!isEnabled() || event.getType() != MoverType.SELF || !pendingLaunch.pending()) return;
+        LocalPlayer player = mc.player;
+        if (player == null) return;
+        Vec3 horizontal = pendingLaunch.horizontal();
+        Vec3 movement = event.getMovement();
+        if (horizontal != null && movement != null) {
+            player.setDeltaMovement(horizontal.x, player.getDeltaMovement().y, horizontal.z);
+            event.setMovement(new Vec3(horizontal.x, movement.y, horizontal.z));
+        }
+        pendingLaunch.consume();
+    }
+
     private void launchShulker(LocalPlayer player) {
         if (shulkerFailure(player) != null) return;
         Vec3 motion = player.getDeltaMovement();
@@ -254,7 +287,9 @@ public final class LongJump extends Module {
             launchFailed("flight_lock");
             return;
         }
-        player.setDeltaMovement(motion.x, LongJumpLaunchRules.shulkerImpulse(motion.y), motion.z);
+        double y = LongJumpLaunchRules.shulkerImpulse(motion.y);
+        player.setDeltaMovement(motion.x, y, motion.z);
+        pendingLaunch.begin(y, new Vec3(motion.x, 0.0, motion.z));
         lastShulkerTick = player.tickCount;
     }
 
@@ -277,14 +312,19 @@ public final class LongJump extends Module {
             z = Math.cos(yaw);
         }
         double speed = Math.min(Math.max(Math.hypot(motion.x, motion.z), 0.42), 0.56);
-        player.setDeltaMovement(x * speed, LongJumpLaunchRules.boatImpulse(motion.y), z * speed);
+        double y = LongJumpLaunchRules.boatImpulse(motion.y);
+        Vec3 horizontal = new Vec3(x * speed, 0.0, z * speed);
+        player.setDeltaMovement(horizontal.x, y, horizontal.z);
+        pendingLaunch.begin(y, horizontal);
         lastBoatTick = player.tickCount;
     }
 
     private void launchWater(LocalPlayer player) {
         if (waterFailure(player) != null) return;
         Vec3 motion = player.getDeltaMovement();
-        player.setDeltaMovement(motion.x, LongJumpLaunchRules.waterImpulse(motion.y), motion.z);
+        double y = LongJumpLaunchRules.waterImpulse(motion.y);
+        player.setDeltaMovement(motion.x, y, motion.z);
+        pendingLaunch.begin(y, new Vec3(motion.x, 0.0, motion.z));
         lastWaterTick = player.tickCount;
     }
 
@@ -300,6 +340,7 @@ public final class LongJump extends Module {
         previousPlayer = null;
         previousLevel = null;
         controller.reset();
+        pendingLaunch.reset();
         correctionPending.set(false);
         jumpDown = false;
     }

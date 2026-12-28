@@ -16,11 +16,13 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.projectile.FireworkRocketEntity;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import combatant.client.features.module.Modules;
 import combatant.client.mixininterface.IAttachedFireworkRocket;
 import combatant.client.features.module.modules.combat.KillAura;
 import combatant.client.features.module.modules.combat.AttributeSwap;
+import combatant.client.util.player.NetworkStatsUtil;
 
 /**
  * Shared firework-use path for elytra modules. InventorySwap owns selection and restoration; a deferred
@@ -31,6 +33,8 @@ public final class FireworkUseController {
 
     public static final int DEFAULT_MANUAL_COOLDOWN_TICKS = 20;
     private static final long MILLIS_PER_TICK = 50L;
+    private static final int MIN_AWAITING_SPAWN_TICKS = 5;
+    private static final int MAX_AWAITING_SPAWN_TICKS = 30;
 
     private final Minecraft mc = Minecraft.getInstance();
     private long lastUseMs;
@@ -44,6 +48,7 @@ public final class FireworkUseController {
     private int prematureEndUntilTick = Integer.MIN_VALUE;
     private int sampledTick = Integer.MIN_VALUE;
     private BoostState sampledState;
+    private LocalPlayer trackedPlayer;
     private net.minecraft.world.level.Level trackedLevel;
 
     /** Client-side fuse estimate. The randomized server fuse is not synchronized. */
@@ -81,7 +86,7 @@ public final class FireworkUseController {
         MultiPlayerGameMode manager = mc.gameMode;
         if (player == null || manager == null || mc.level == null) return false;
         if (player.inventoryMenu == null) return false;
-        if (player.isUsingItem()) return false;
+        if (!PacketWindow.INSTANCE.canStartHandUse(player.isUsingItem(), manager.isDestroying())) return false;
         AttributeSwap attributeSwap = Modules.get(AttributeSwap.class);
         if (attributeSwap != null && attributeSwap.isElytraCycleActive()) return false;
         InventorySwap inventory = InventorySwap.INSTANCE;
@@ -93,15 +98,19 @@ public final class FireworkUseController {
             return false;
         }
 
-        boolean offhandReady = player.getOffhandItem().is(Items.FIREWORK_ROCKET);
-        boolean mainHandReady = player.getInventory().getItem(inventory.serverSelectedSlot()).is(Items.FIREWORK_ROCKET);
+        boolean offhandReady = usableRocket(player, player.getOffhandItem());
+        int effectiveSlot = inventory.effectiveSelectedSlot();
+        boolean mainHandReady = usableRocket(player, player.getInventory().getItem(effectiveSlot));
         if (syncCombat && !offhandReady && !mainHandReady && isKillAuraAttackWindowBusy()) return false;
 
         boolean used;
-        if (offhandReady) {
-            used = useHeldRocket(player, yaw, pitch, InteractionHand.OFF_HAND);
-        } else if (mainHandReady) {
-            used = useHeldRocket(player, yaw, pitch, InteractionHand.MAIN_HAND);
+        if (offhandReady || mainHandReady) {
+            InteractionHand hand = offhandReady ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
+            boolean[] accepted = {false};
+            // The one-shot owns the deferred origin even if the use is rejected or the server corrects the slot.
+            used = inventory.withOneShotHotbar(null, effectiveSlot, InventoryActionKind.USE_ITEM,
+                    silent, !offhandReady && restore,
+                    () -> accepted[0] = useWithTemporaryRotation(player, yaw, pitch, hand)) && accepted[0];
         } else {
             used = useMainHandRocket(player, yaw, pitch, allowInventory, restore, silent);
         }
@@ -116,24 +125,27 @@ public final class FireworkUseController {
         return used;
     }
 
-    private boolean useHeldRocket(LocalPlayer player, float yaw, float pitch, InteractionHand hand) {
-        boolean[] accepted = {false};
-        return InventorySwap.INSTANCE.withHeldItem(hand,
-                () -> accepted[0] = useWithTemporaryRotation(player, yaw, pitch, hand)) && accepted[0];
-    }
-
     public boolean canPassCooldown(int cooldownTicks) {
         int safeTicks = Math.max(0, cooldownTicks);
         LocalPlayer player = mc.player;
-        if (player != null && mc.level != trackedLevel) resetForWorld();
+        if (player != trackedPlayer || mc.level != trackedLevel) resetForSession(player);
         if (player != null && lastUseTick != Integer.MIN_VALUE) {
             if (player.tickCount < lastUseTick) {
-                resetForWorld();
+                resetForSession(player);
             } else {
-                return player.tickCount - lastUseTick >= safeTicks;
+                return launchCooldownElapsed(player.tickCount, lastUseTick, safeTicks);
             }
         }
         return System.currentTimeMillis() - lastUseMs >= safeTicks * MILLIS_PER_TICK;
+    }
+
+    /** Even urgent reboosts with zero configured delay must not launch twice in one player tick. */
+    static boolean launchCooldownElapsed(int tick, int previousTick, int cooldownTicks) {
+        return (long) tick - previousTick >= Math.max(1, cooldownTicks);
+    }
+
+    private static boolean usableRocket(LocalPlayer player, ItemStack stack) {
+        return stack.is(Items.FIREWORK_ROCKET) && !player.getCooldowns().isOnCooldown(stack);
     }
 
     public boolean isCooling(int cooldownTicks) {
@@ -150,7 +162,7 @@ public final class FireworkUseController {
         boolean[] accepted = {false};
 
         InventorySwapRequest request = InventorySwapRequest
-                .builder(stack -> stack.is(Items.FIREWORK_ROCKET), () -> {
+                .builder(stack -> usableRocket(player, stack), () -> {
                     accepted[0] = useWithTemporaryRotation(player, yaw, pitch, InteractionHand.MAIN_HAND);
                 })
                 .scope(scope)
@@ -189,18 +201,20 @@ public final class FireworkUseController {
      */
     public BoostState getBoostState(LocalPlayer player) {
         if (player == null || mc.level == null) return new BoostState(false, 0, 0, false, false);
-        if (mc.level != trackedLevel || (lastUseTick != Integer.MIN_VALUE && player.tickCount < lastUseTick)) {
-            resetForWorld();
+        if (player != trackedPlayer || mc.level != trackedLevel
+                || (lastUseTick != Integer.MIN_VALUE && player.tickCount < lastUseTick)) {
+            resetForSession(player);
         }
         if (sampledTick == player.tickCount && sampledState != null) return sampledState;
 
         FireworkRocketEntity best = null;
         int bestGuarantee = Integer.MIN_VALUE;
         for (Entity entity : mc.level.entitiesForRendering()) {
+            // A ground-launched rocket can have this player as its owner without boosting them.
             if (!(entity instanceof FireworkRocketEntity rocket)
                     || !rocket.isAlive()
-                    || (rocket.getOwner() != player && !(rocket instanceof IAttachedFireworkRocket attached
-                    && attached.combatant$isAttachedTo(player)))) continue;
+                    || !(rocket instanceof IAttachedFireworkRocket attached)
+                    || !attached.combatant$isAttachedTo(player)) continue;
             int minimum = minimumLifetime(rocket);
             // Entity spawn/metadata arrives after the server has already ticked the fuse.
             int guaranteed = minimum - rocket.tickCount - 2;
@@ -231,8 +245,9 @@ public final class FireworkUseController {
 
         int elapsed = lastUseTick == Integer.MIN_VALUE ? Integer.MAX_VALUE : player.tickCount - lastUseTick;
         boolean noSpawnConfirmation = elapsed >= 0 && !lastLaunchConfirmed;
-        boolean awaitingSpawn = noSpawnConfirmation && elapsed < 5;
-        boolean unconfirmedLaunch = noSpawnConfirmation && elapsed >= 5 && elapsed <= 10;
+        int spawnGrace = awaitingSpawnTicks(NetworkStatsUtil.getPing(mc));
+        boolean awaitingSpawn = noSpawnConfirmation && elapsed < spawnGrace;
+        boolean unconfirmedLaunch = noSpawnConfirmation && elapsed >= spawnGrace && elapsed <= spawnGrace + 5;
         sampledState = new BoostState(
                 best != null,
                 best == null ? 0 : Math.max(0, bestGuarantee),
@@ -245,13 +260,26 @@ public final class FireworkUseController {
         return sampledState;
     }
 
+    /**
+     * Ticks to wait for the rocket spawn before a launch is assumed not to have attached.
+     * High-latency connections delay the spawn entity metadata beyond the base window; a second
+     * use in that gap wastes a rocket and can be read as a duplicate interaction.
+     */
+    static int awaitingSpawnTicks(int pingMs) {
+        int ping = Math.max(0, pingMs);
+        int pingTicks = (ping + 49) / 50;
+        return Math.max(MIN_AWAITING_SPAWN_TICKS,
+                Math.min(MAX_AWAITING_SPAWN_TICKS, MIN_AWAITING_SPAWN_TICKS + 2 * pingTicks));
+    }
+
     private static int minimumLifetime(FireworkRocketEntity rocket) {
         Fireworks fireworks = rocket.getItem().get(DataComponents.FIREWORKS);
         int flight = fireworks == null ? 0 : fireworks.flightDuration();
         return 10 * (1 + Math.max(0, flight));
     }
 
-    private void resetForWorld() {
+    private void resetForSession(LocalPlayer player) {
+        trackedPlayer = player;
         trackedLevel = mc.level;
         lastUseMs = 0;
         lastUseTick = Integer.MIN_VALUE;

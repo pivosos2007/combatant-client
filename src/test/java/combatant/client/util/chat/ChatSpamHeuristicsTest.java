@@ -7,12 +7,27 @@
 
 package combatant.client.util.chat;
 
+import net.minecraft.network.chat.Component;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class ChatSpamHeuristicsTest {
+    @Test
+    void visibleComparisonCollapsesWhitespaceWithoutIgnoringWordBoundariesOrCase() {
+        var styled = Component.literal("  Alex\t\u2003").append("🚀\n").withColor(0x55FFFF);
+        assertTrue(ChatSpamHeuristics.sameMessage(styled, Component.literal("Alex 🚀")));
+        assertTrue(ChatSpamHeuristics.sameMessage(Component.literal("\n\u2003"), Component.empty()));
+        assertFalse(ChatSpamHeuristics.sameMessage(styled, Component.literal("Alex🚀")));
+        assertFalse(ChatSpamHeuristics.sameMessage(styled, Component.literal("alex 🚀")));
+        assertFalse(ChatSpamHeuristics.sameMessage(styled, Component.literal("Alex\u00a0🚀")));
+        assertFalse(ChatSpamHeuristics.sameMessage(styled, Component.literal("Alex 🚀 more")));
+        assertFalse(ChatSpamHeuristics.sameMessage(Component.literal("a b"), Component.literal("ab ")));
+        assertTrue(ChatSpamHeuristics.sameMessage(null, null));
+        assertFalse(ChatSpamHeuristics.sameMessage(styled, null));
+    }
+
     @Test
     void longLowVowelTokensStillRequireEnoughDistinctCodePoints() {
         assertTrue(ChatSpamHeuristics.isLikelyGibberish("bcdfghjklmnpqrstvwxzBCDFGHJKLMNPQRSTVWXZ"));

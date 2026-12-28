@@ -16,7 +16,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.BlockItem;
@@ -38,6 +37,9 @@ import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.util.block.interaction.BlockInteractionPipeline;
 import combatant.client.util.block.interaction.FaceVisibility;
+import combatant.client.util.player.inventory.InventoryActionKind;
+import combatant.client.util.player.inventory.PacketWindow;
+import combatant.client.util.screen.ClientScreen;
 
 @ModuleInfo(
         id = "airplace",
@@ -61,7 +63,6 @@ public class AirPlace extends Module implements WorldRenderContributions.Contrib
             new NumberValue<Integer>("airplace_line_width", 2, 1, 5);
     private BlockPos lastPos;
     private boolean lastRayMiss = false;
-    private int sequence = 0;
     private boolean prevUsePressed = false;
 
     @SettingId("increase_distance") @BindSetting private final combatant.client.config.values.ActionBind increaseDistanceBind =
@@ -207,7 +208,10 @@ public class AirPlace extends Module implements WorldRenderContributions.Contrib
         ItemStack stack = player.getItemInHand(InteractionHand.MAIN_HAND);
         if (!(stack.getItem() instanceof BlockItem)) return;
 
-        if (mc.player.connection == null) return;
+        if (mc.getConnection() == null || mc.gameMode == null) return;
+        if (!placementWindowAvailable(ClientScreen.current() != null, player.isUsingItem(),
+                PacketWindow.INSTANCE.isPostMovement(),
+                PacketWindow.INSTANCE.actionAllowed(InventoryActionKind.BLOCK_INTERACT))) return;
 
         // The named UP face sits at lastPos.y + 1: a cursor inside the cell is off the face,
         // and a face whose plane the eyes are behind at either measured position is hidden.
@@ -225,12 +229,15 @@ public class AirPlace extends Module implements WorldRenderContributions.Contrib
                 hitVec, Direction.UP, lastPos, false
         );
 
-        mc.player.connection.send(
-                new ServerboundUseItemOnPacket(InteractionHand.MAIN_HAND, hit, sequence++)
-        );
+        // Route through the shared placement pipeline: vanilla game mode owns the block-prediction
+        // sequence, syncs the carried slot first and swings only when the placement is accepted.
+        BlockInteractionPipeline.INSTANCE.useOnBlock(
+                this, player, InteractionHand.MAIN_HAND, -1, 0, hit, true);
+    }
 
-        player.swing(InteractionHand.MAIN_HAND, player.getItemInHand(InteractionHand.MAIN_HAND).getInteractAnimation(), false);
-
+    static boolean placementWindowAvailable(boolean screenOpen, boolean usingItem,
+                                            boolean postMovement, boolean actionAllowed) {
+        return !screenOpen && !usingItem && !postMovement && actionAllowed;
     }
 
     private boolean isPlaceableTarget(BlockPos pos) {

@@ -19,6 +19,8 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import combatant.client.config.values.BooleanValue;
+import combatant.client.events.EventHandler;
+import combatant.client.events.impl.GameTickEvent;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -40,6 +42,8 @@ public class ClickPearl extends Module {
     @SettingId("swing") private final BooleanValue swing = new BooleanValue("clickPearlSwing", true);
 
     private final Minecraft client = Minecraft.getInstance();
+    private boolean pendingThrow;
+    private int pendingThrowUntilTick = -1;
 
     @SettingId(ACTION_CLICKPEARL) @BindSetting private final combatant.client.config.values.ActionBind clickPearlBind =
             new ActionBind(new KeyBindValue(ACTION_CLICKPEARL, "Z"), BindMode.PRESS);
@@ -65,6 +69,8 @@ public class ClickPearl extends Module {
 
     @Override
     public void onDisable() {
+        pendingThrow = false;
+        pendingThrowUntilTick = -1;
         InventorySwap.INSTANCE.cancelQueuedInventoryActions(this);
     }
 
@@ -74,51 +80,77 @@ public class ClickPearl extends Module {
         if (client.player == null || client.gameMode == null) return;
 
         if (clickPearlBind.isPressedOnce()) {
-            tryThrowPearl();
+            pendingThrow = true;
+            pendingThrowUntilTick = client.player.tickCount + 5;
         }
     }
 
-    private void tryThrowPearl() {
+    /** Runs at the start of the next client tick, before key handling or movement can make a use post-move. */
+    @EventHandler
+    private void onGameTick(GameTickEvent event) {
+        if (!pendingThrow || !isEnabled()) return;
+        LocalPlayer player = client.player;
+        if (player == null || client.gameMode == null || player.tickCount > pendingThrowUntilTick) {
+            pendingThrow = false;
+            pendingThrowUntilTick = -1;
+            return;
+        }
+        if (tryThrowPearl()) {
+            pendingThrow = false;
+            pendingThrowUntilTick = -1;
+        }
+    }
+
+    /** Returns false while a legal pre-movement packet window should be retried next tick. */
+    private boolean tryThrowPearl() {
         LocalPlayer player = client.player;
         MultiPlayerGameMode manager = client.gameMode;
-        if (player == null || manager == null) return;
-        if (player.getCooldowns().isOnCooldown(new ItemStack(Items.ENDER_PEARL))) return;
+        if (player == null || manager == null) return true;
+        if (player.getCooldowns().isOnCooldown(new ItemStack(Items.ENDER_PEARL))) return true;
 
         ItemStack off = player.getOffhandItem();
         if (useOffhand.get() && isPearl(off)) {
-            InventorySwap.INSTANCE.withHeldItem(InteractionHand.OFF_HAND, () -> {
+            boolean used = InventorySwap.INSTANCE.withHeldItem(InteractionHand.OFF_HAND, () -> {
                 InventorySwap.INSTANCE.useItem(InteractionHand.OFF_HAND);
                 swingIfEnabled(InteractionHand.OFF_HAND);
             });
-            return;
+            return used;
         }
 
         int hotbarPearl = findPearlInHotbar(player);
         if (hotbarPearl != -1) {
-            InventorySwap.INSTANCE.withOneShotHotbar(
+            boolean used = InventorySwap.INSTANCE.withOneShotHotbar(
                     this, hotbarPearl, InventoryActionKind.USE_ITEM, true, true, () -> {
                         InventorySwap.INSTANCE.useItem(InteractionHand.MAIN_HAND);
                         swingIfEnabled(InteractionHand.MAIN_HAND);
                     });
-            return;
+            return used;
         }
 
-        if (!searchInventory.get()) return;
+        if (!searchInventory.get()) return true;
+        if (InventorySwap.INSTANCE.hasQueuedInventoryAction(this, InventoryActionKind.INVENTORY_CLICK)) {
+            return false;
+        }
         int invPearl = findPearlInInventory(player);
-        if (invPearl == -1) return;
+        if (invPearl == -1) return true;
 
         int originalSlot = InventorySwap.INSTANCE.clientSelectedSlot();
         int emptyHotbar = findFirstEmptyHotbarSlot(player);
         int targetHotbar = emptyHotbar != -1 ? emptyHotbar : originalSlot;
         boolean restoreSwap = emptyHotbar == -1;
+        boolean[] ran = {false};
         InventorySwap.INSTANCE.executeAfterInventorySwap(
                 this, invPearl, targetHotbar, restoreSwap, true, this::isPearl, () -> {
+                    pendingThrow = false;
+                    pendingThrowUntilTick = -1;
+                    ran[0] = true;
                     InventorySwap.INSTANCE.useItem(InteractionHand.MAIN_HAND);
                     swingIfEnabled(InteractionHand.MAIN_HAND);
                     if (restoreSwap && client.player != null) {
                         ResetAttackCooldown.resetAttackCooldown(client.player);
                     }
                 });
+        return ran[0];
     }
 
     private void swingIfEnabled(InteractionHand hand) {

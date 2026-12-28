@@ -21,6 +21,7 @@ import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.events.impl.BlockUseAttemptEvent;
 import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.combat.AutoBow;
+import combatant.client.features.module.modules.movement.NoStun;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
@@ -31,7 +32,10 @@ import combatant.client.events.EventHandler;
 import combatant.client.events.impl.PacketEvent;
 import combatant.client.events.impl.BlockPlacementInputEvent;
 import combatant.client.events.impl.CrosshairTargetUpdateEvent;
+import combatant.client.util.network.BlinkManager;
+import combatant.client.util.player.inventory.InventoryActionKind;
 import combatant.client.util.player.inventory.InventorySwap;
+import combatant.client.util.player.inventory.PacketWindow;
 import combatant.client.util.screen.ClientScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
@@ -158,6 +162,8 @@ public final class NoDelay extends Module {
     private PlacementTarget executingAccuratePlacement;
     private boolean executingAccurateAccepted;
     private boolean observedAccurate = true;
+    private BlockPos digDirectionPos;
+    private Direction digDirection;
 
     private static List<BooleanGroupValue.Member> defaultTypes() {
         return List.of(TYPE_JUMP, TYPE_RIGHT_CLICK, TYPE_BLOCK_PLACE, TYPE_BREAK_COOLDOWN, TYPE_FAST_BREAK, TYPE_FAST_THROW, TYPE_FAST_INTERACT, TYPE_SHIELD_COOLDOWN);
@@ -193,7 +199,10 @@ public final class NoDelay extends Module {
         }
 
         if (effType(TYPE_BREAK_COOLDOWN) && mc.gameMode instanceof MultiPlayerGameModeAccessor accessor) {
-            accessor.combatant$setBlockBreakingCooldown(0);
+            BlockPos breakingPos = accessor.combatant$getCurrentBreakingPos();
+            if (!breakCooldownProtectedFromGrimWeb(Modules.get(NoStun.class), breakingPos, mc.player.tickCount)) {
+                accessor.combatant$setBlockBreakingCooldown(0);
+            }
         }
 
         if (effType(TYPE_FAST_BREAK)) {
@@ -215,10 +224,7 @@ public final class NoDelay extends Module {
 
     @Override
     public void onDisable() {
-        pressStartThrow = 0L;
-        lastThrow = 0L;
-        pressStartInteract = 0L;
-        lastInteract = 0L;
+        resetFastUseTimers();
         resetBreakBoost();
         clearAccuratePlacement();
     }
@@ -235,6 +241,16 @@ public final class NoDelay extends Module {
             pressStartInteract = 0L;
             return false;
         }
+        if (player.isDeadOrDying() || player.isSpectator()) {
+            resetFastUseTimers();
+            return false;
+        }
+        if (player.isUsingItem()) {
+            pressStartThrow = 0L;
+            pressStartInteract = 0L;
+            return false;
+        }
+        if (ClientScreen.current() != null) return false;
 
         Item main = player.getMainHandItem().getItem();
         Item off = player.getOffhandItem().getItem();
@@ -247,6 +263,13 @@ public final class NoDelay extends Module {
             return false;
         }
 
+        // An action packet emitted after this tick's movement closes the Grim Post window.
+        // Keep the press armed without consuming the interval and retry on the next pre-move tick.
+        if (!fastUseWindowAvailable(PacketWindow.INSTANCE.isPostMovement(),
+                PacketWindow.INSTANCE.actionAllowed(fastUseActionKind(ctx.target)))) {
+            return true;
+        }
+
         long now = System.currentTimeMillis();
         if (ctx.target == UseTarget.THROWABLE) {
             if (pressStartThrow == 0L) {
@@ -255,10 +278,11 @@ public final class NoDelay extends Module {
             }
             if (useDelay.get() && (now - pressStartThrow) < delayMs.get()) return true;
             if ((now - lastThrow) < intervalMs.get()) return true;
-            lastThrow = now;
 
             InteractionResult result = performFastUse(player, ctx);
-            if (result != null && result.consumesAction()) player.swing(ctx.hand, player.getItemInHand(ctx.hand).getInteractAnimation(), false);
+            if (!fastUseConsumesAction(result)) return true;
+            lastThrow = now;
+            player.swing(ctx.hand, player.getItemInHand(ctx.hand).getInteractAnimation(), false);
             return true;
         }
 
@@ -268,10 +292,11 @@ public final class NoDelay extends Module {
         }
         if ((now - pressStartInteract) < interactDelayMs.get()) return true;
         if ((now - lastInteract) < interactIntervalMs.get()) return true;
-        lastInteract = now;
 
         InteractionResult result = performFastUse(player, ctx);
-        if (result != null && result.consumesAction()) player.swing(ctx.hand, player.getItemInHand(ctx.hand).getInteractAnimation(), false);
+        if (!fastUseConsumesAction(result)) return true;
+        lastInteract = now;
+        player.swing(ctx.hand, player.getItemInHand(ctx.hand).getInteractAnimation(), false);
         return true;
     }
 
@@ -314,6 +339,7 @@ public final class NoDelay extends Module {
     @EventHandler
     private void onAccurateWorldChange(WorldChangeEvent event) {
         clearAccuratePlacement();
+        resetFastUseTimers();
     }
 
     private boolean accurateAvailable() {
@@ -562,6 +588,7 @@ public final class NoDelay extends Module {
     @Override
     public void onEnable() {
         observedAccurate = accuratePlacement.get();
+        resetFastUseTimers();
         clearAccuratePlacement();
     }
 
@@ -571,27 +598,37 @@ public final class NoDelay extends Module {
 
     @EventHandler
     private void onDigPacket(PacketEvent.SendPost event) {
-        if (!isEnabled() || !types.get(TYPE_FAST_BREAK)
-                || fastBreakMode.get() != FastBreakMode.VULCAN_297) return;
+        if (!isEnabled() || !types.get(TYPE_FAST_BREAK)) return;
         if (!(event.getPacket() instanceof ServerboundPlayerActionPacket packet)) return;
+        boolean vulcan = fastBreakMode.get() == FastBreakMode.VULCAN_297;
         switch (packet.getAction()) {
             case START_DESTROY_BLOCK -> {
                 long now = System.nanoTime();
                 BlockPos target = packet.getPos();
-                vulcanBreakTiming.start(target, now);
-                // Capture the initial tool/block speed too: Vulcan computes its
-                // deadline at the initial click, not at the later STOP packet.
-                if (mc.level != null && mc.player != null) {
-                    BlockState state = mc.level.getBlockState(target);
-                    if (!state.isAir()) {
-                        vulcanBreakTiming.ready(target,
-                                state.getDestroyProgress(mc.player, mc.level, target),
-                                0.0f, 1.0f, now);
+                digDirectionPos = target.immutable();
+                digDirection = packet.getDirection();
+                if (vulcan) {
+                    vulcanBreakTiming.start(target, now);
+                    // Capture the initial tool/block speed too: Vulcan computes its
+                    // deadline at the initial click, not at the later STOP packet.
+                    if (mc.level != null && mc.player != null) {
+                        BlockState state = mc.level.getBlockState(target);
+                        if (!state.isAir()) {
+                            vulcanBreakTiming.ready(target,
+                                    state.getDestroyProgress(mc.player, mc.level, target),
+                                    0.0f, 1.0f, now);
+                        }
                     }
                 }
                 lastBoostedBreakPos = null;
             }
-            case STOP_DESTROY_BLOCK, ABORT_DESTROY_BLOCK -> vulcanBreakTiming.stop(packet.getPos());
+            case STOP_DESTROY_BLOCK, ABORT_DESTROY_BLOCK -> {
+                if (vulcan) vulcanBreakTiming.stop(packet.getPos());
+                if (packet.getPos().equals(digDirectionPos)) {
+                    digDirectionPos = null;
+                    digDirection = null;
+                }
+            }
             default -> { }
         }
     }
@@ -611,9 +648,19 @@ public final class NoDelay extends Module {
 
         BlockPos pos = accessor.combatant$getCurrentBreakingPos();
         if (pos == null) return;
+        // NoStun's Grim web break must finish at vanilla speed; an early STOP/ABORT here flags
+        // Grim FastBreak for both the premature finish and the duplicate client STOP that follows.
+        if (fastBreakOwnedByGrimWeb(Modules.get(NoStun.class), pos)) {
+            return;
+        }
 
         float progress = accessor.combatant$getCurrentBreakingProgress();
         if (pos.equals(lastBoostedBreakPos)) return;
+        if (!fastBreakTimingAllowed(mc.player != null && mc.player.isUsingItem(),
+                ClientScreen.current() != null,
+                BlinkManager.INSTANCE.hasQueuedOutgoingPacket(ServerboundPlayerActionPacket.class))) {
+            return;
+        }
 
         if (fastBreakMode.get() == FastBreakMode.VULCAN_297) {
             if (mc.level == null || mc.player == null || mc.player.getAbilities().instabuild) return;
@@ -636,8 +683,9 @@ public final class NoDelay extends Module {
         }
 
         if (progress < effFastBreakProgress()) return;
-        vulcanBreakTiming.reset();
         Direction direction = resolveBreakingDirection(pos);
+        if (direction == null) return;
+        vulcanBreakTiming.reset();
         mc.getConnection().send(
                 new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK, pos, direction)
         );
@@ -648,8 +696,37 @@ public final class NoDelay extends Module {
         lastBoostedBreakPos = pos.immutable();
     }
 
+    static boolean fastBreakOwnedByGrimWeb(NoStun noStun, BlockPos pos) {
+        return noStun != null && noStun.ownsGrimWebBreak(pos);
+    }
+
+    static boolean breakCooldownProtectedFromGrimWeb(NoStun noStun, BlockPos breakingPos, int playerTick) {
+        return noStun != null && noStun.shouldKeepGrimWebBreakTiming(breakingPos, playerTick);
+    }
+
+    static boolean fastBreakTimingAllowed(boolean usingItem, boolean screenOpen, boolean digPacketQueued) {
+        return !usingItem && !screenOpen && !digPacketQueued;
+    }
+
+    static boolean fastUseWindowAvailable(boolean postMovement, boolean actionAllowed) {
+        return !postMovement && actionAllowed;
+    }
+
+    static boolean fastUseConsumesAction(InteractionResult result) {
+        return result != null && result.consumesAction();
+    }
+
+    private void resetFastUseTimers() {
+        pressStartThrow = 0L;
+        lastThrow = 0L;
+        pressStartInteract = 0L;
+        lastInteract = 0L;
+    }
+
     private void resetBreakBoost() {
         lastBoostedBreakPos = null;
+        digDirectionPos = null;
+        digDirection = null;
         vulcanBreakTiming.reset();
     }
 
@@ -662,11 +739,27 @@ public final class NoDelay extends Module {
     }
 
     private Direction resolveBreakingDirection(BlockPos breakingPos) {
-        HitResult hit = mc.hitResult;
+        return resolveBreakingDirection(breakingPos, digDirectionPos, digDirection, mc.hitResult);
+    }
+
+    static Direction resolveBreakingDirection(BlockPos breakingPos, BlockPos trackedPos,
+                                              Direction trackedDirection, HitResult hit) {
+        if (breakingPos == null) return null;
+        if (trackedPos != null && trackedDirection != null && breakingPos.equals(trackedPos)) {
+            return trackedDirection;
+        }
         if (hit instanceof BlockHitResult blockHit && breakingPos.equals(blockHit.getBlockPos())) {
             return blockHit.getDirection();
         }
-        return Direction.DOWN;
+        return null;
+    }
+
+    private static InventoryActionKind fastUseActionKind(UseTarget target) {
+        return switch (target) {
+            case THROWABLE -> InventoryActionKind.USE_ITEM;
+            case BONE_MEAL_BLOCK -> InventoryActionKind.BLOCK_INTERACT;
+            case ITEM_FRAME -> InventoryActionKind.ENTITY_INTERACT;
+        };
     }
 
     private boolean isThrowable(Item item) {

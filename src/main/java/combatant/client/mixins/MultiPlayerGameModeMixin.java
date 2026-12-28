@@ -65,7 +65,8 @@ public class MultiPlayerGameModeMixin {
     @Inject(method = "handleCreativeModeItemAdd", at = @At("HEAD"), cancellable = true)
     private void combatant$guardCreativeItemWrite(ItemStack stack, int inventoryMenuSlot, CallbackInfo ci) {
         Player player = Minecraft.getInstance().player;
-        if (player == null) return;
+        if (player == null || player.inventoryMenu == null) return;
+        if (inventoryMenuSlot < 0 || inventoryMenuSlot >= player.inventoryMenu.slots.size()) return;
         int inventoryIndex = InventoryComponentMap.playerInventoryIndex(
                 player.inventoryMenu, inventoryMenuSlot, player);
         if (inventoryIndex >= 0 && InventorySlotLocks.blocks(
@@ -94,7 +95,8 @@ public class MultiPlayerGameModeMixin {
             )
     )
     private int combatant$hookSilentSelectedSlot(int original) {
-        return InventorySwap.INSTANCE.effectiveSelectedSlot();
+        return InventorySwap.INSTANCE.shouldUseEffectiveSelectedSlot()
+                ? InventorySwap.INSTANCE.effectiveSelectedSlot() : original;
     }
 
     @Inject(method = "destroyBlock", at = @At("RETURN"))

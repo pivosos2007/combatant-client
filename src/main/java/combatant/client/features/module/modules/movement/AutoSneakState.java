@@ -40,6 +40,22 @@ public final class AutoSneakState {
         );
     }
 
+    /** Removes sprint from an input that just received synthetic sneak; sneaking cannot sprint. */
+    public static Input clearSprint(Input input) {
+        if (input == null || !input.sprint()) {
+            return input;
+        }
+        return new Input(
+                input.forward(),
+                input.backward(),
+                input.left(),
+                input.right(),
+                input.jump(),
+                input.shift(),
+                false
+        );
+    }
+
     public static boolean addsSneak(Input beforeOverride, Input afterOverride) {
         return beforeOverride != null && afterOverride != null
                 && !beforeOverride.shift() && afterOverride.shift();

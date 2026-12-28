@@ -15,6 +15,7 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
+import combatant.client.features.module.Modules;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import net.minecraft.client.Minecraft;
@@ -32,11 +33,18 @@ public final class AutoSneak extends Module {
     private final Minecraft mc = Minecraft.getInstance();
     @SettingId("mode") private final EnumValue<Mode> mode = new EnumValue<>("autoSneakMode", Mode.INPUT, Mode.values());
 
-    @EventHandler
+    @EventHandler(priority = -2000)
     private void onMovementInput(MovementInputEvent event) {
         if (eventRequestsSneak(mode.get(), isEnabled(), canForceSneak(mc.player))) {
-            event.setSneak(true);
+            applyForcedEventSneak(event);
+            stopSprintingForForcedSneak();
         }
+    }
+
+    static void applyForcedEventSneak(MovementInputEvent event) {
+        if (event == null) return;
+        event.setSneak(true);
+        event.setSprint(false);
     }
 
     public boolean overridesLocalInput() {
@@ -44,7 +52,26 @@ public final class AutoSneak extends Module {
     }
 
     public Input applyLocalInputOverride(Input input) {
-        return applyEffectiveInput(mode.get(), isEnabled(), canForceSneak(mc.player), input);
+        Input effective = applyLocalOverride(mode.get(), isEnabled(), canForceSneak(mc.player), input);
+        if (input != null && AutoSneakState.addsSneak(input, effective)) {
+            stopSprintingForForcedSneak();
+        }
+        return effective;
+    }
+
+    static Input applyLocalOverride(Mode mode, boolean enabled, boolean allowed, Input input) {
+        Input effective = applyEffectiveInput(mode, enabled, allowed, input);
+        if (input == null || effective == input || !AutoSneakState.addsSneak(input, effective)) {
+            return effective;
+        }
+        return AutoSneakState.clearSprint(effective);
+    }
+
+    private void stopSprintingForForcedSneak() {
+        LocalPlayer player = mc != null ? mc.player : null;
+        if (player != null && player.isSprinting()) {
+            player.setSprinting(false);
+        }
     }
 
     static boolean eventRequestsSneak(Mode mode, boolean enabled, boolean allowed) {
@@ -58,8 +85,13 @@ public final class AutoSneak extends Module {
         return AutoSneakState.withSneak(input, true);
     }
 
+    // PACKET runs after MovementInputEvent, so it must also respect the pending click lock.
+    static boolean inventoryAllowsSneak(InventoryMove inventory) {
+        return inventory == null || !inventory.requiresIdleInput();
+    }
+
     public static boolean canForceSneak(LocalPlayer player) {
-        if (player == null) {
+        if (player == null || !inventoryAllowsSneak(Modules.get(InventoryMove.class))) {
             return false;
         }
         return AutoSneakState.canForceSneak(

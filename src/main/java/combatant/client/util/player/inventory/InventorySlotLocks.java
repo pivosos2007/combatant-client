@@ -51,6 +51,11 @@ public final class InventorySlotLocks {
         RESERVATIONS.remove(owner);
     }
 
+    public static void clearAll() {
+        RESERVATIONS.clear();
+        activePlayer = null;
+    }
+
     public static boolean isLocked(int slot) {
         return reason(slot) != null;
     }
@@ -95,8 +100,14 @@ public final class InventorySlotLocks {
     /** Check both the clicked slot and the other endpoint of a number-key/F swap. */
     public static boolean blocks(AbstractContainerMenu menu, int menuSlot, int button,
                                  ContainerInput input, Player player, Object actor) {
+        return blocks(menu, null, menuSlot, button, input, player, actor);
+    }
+
+    /** Check both the clicked slot (preferring the actual {@link Slot} instance) and the other endpoint of a swap. */
+    public static boolean blocks(AbstractContainerMenu menu, Slot clickedSlot, int menuSlot, int button,
+                                 ContainerInput input, Player player, Object actor) {
         if (menu == null || player == null || input == null) return false;
-        int source = playerSlotIndex(menu, menuSlot, player);
+        int source = clickedSlot != null ? playerSlotIndex(clickedSlot, player) : playerSlotIndex(menu, menuSlot, player);
         if (source >= 0 && blocks(source, actor)) return true;
         if (input == ContainerInput.SWAP) {
             if (button == OFFHAND) return blocks(OFFHAND, actor);

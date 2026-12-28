@@ -14,6 +14,7 @@ import combatant.client.events.EventHandler;
 import combatant.client.events.impl.GameTickEvent;
 import combatant.client.events.impl.PacketEvent;
 import combatant.client.events.impl.SprintControlEvent;
+import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.movement.Sprint;
 import combatant.client.mixins.accessors.LocalPlayerAccessor;
@@ -123,10 +124,23 @@ public final class SprintController {
             case START_SPRINTING -> {
                 serverSprinting = true;
                 clearSprintBlock();
+                syncLocalLastSprinting(true);
             }
-            case STOP_SPRINTING -> serverSprinting = false;
+            case STOP_SPRINTING -> {
+                serverSprinting = false;
+                syncLocalLastSprinting(false);
+            }
             default -> {
             }
+        }
+    }
+
+    private static void syncLocalLastSprinting(boolean sprinting) {
+        if (!RuntimeGate.canRunClientLogic()) return;
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc != null ? mc.player : null;
+        if (player instanceof LocalPlayerAccessor accessor) {
+            accessor.combatant$setLastSprinting(sprinting);
         }
     }
 
@@ -378,6 +392,11 @@ public final class SprintController {
         }
         syncPlayerSession(player, player.tickCount);
         noteSentPlayerCommand(command);
+    }
+
+    @EventHandler
+    private void onWorldChange(WorldChangeEvent event) {
+        reset();
     }
 
     @EventHandler

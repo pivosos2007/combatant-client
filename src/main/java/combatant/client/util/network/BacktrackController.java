@@ -31,6 +31,9 @@ import combatant.client.events.impl.AttackEntityEvent;
 import combatant.client.events.impl.BlinkPacketEvent;
 import combatant.client.events.impl.EventTargetChanged;
 import combatant.client.events.impl.GameTickEvent;
+import combatant.client.events.impl.WorldChangeEvent;
+import combatant.client.features.module.Modules;
+import combatant.client.features.module.modules.movement.Velocity;
 import combatant.client.util.target.TargetManager;
 import combatant.client.util.target.TargetingUtil;
 
@@ -53,6 +56,7 @@ public final class BacktrackController {
     private long trackingBufferUntilMs;
     private long lastAttackMs;
     private boolean shouldPause;
+    private boolean holdingIncoming;
 
     private BacktrackController() {
     }
@@ -166,6 +170,16 @@ public final class BacktrackController {
         return enabled && hasQueuedIncoming();
     }
 
+    /** True while this controller has queued incoming packets in the shared BlinkManager queue. */
+    public boolean isHoldingIncoming() {
+        return enabled && holdingIncoming && hasQueuedIncoming();
+    }
+
+    private static boolean isVelocityHoldingIncoming() {
+        Velocity velocity = Modules.get(Velocity.class);
+        return velocity != null && velocity.isHoldingIncoming();
+    }
+
     /**
      * Returns the last tracked packet position, or {@link Vec3#ZERO} when unavailable.
      * This is not the target entity's currently rendered position.
@@ -222,6 +236,17 @@ public final class BacktrackController {
         }
     }
 
+    @EventHandler(priority = Integer.MAX_VALUE)
+    public void onWorldChange(WorldChangeEvent event) {
+        holdingIncoming = false;
+        target = null;
+        delayedPosition.setBase(Vec3.ZERO);
+        shouldPause = false;
+        trackingBufferUntilMs = 0L;
+        lastAttackMs = 0L;
+        nextAllowedBacktrackMs = 0L;
+    }
+
     @EventHandler
     public void onTick(GameTickEvent event) {
         if (!enabled) {
@@ -259,12 +284,17 @@ public final class BacktrackController {
                     snapshot.origin() == TransferOrigin.INCOMING
                             && snapshot.timestamp() <= now - currentDelayMs
             );
-        } else if (hadQueuedIncoming) {
+        } else if (hadQueuedIncoming && holdingIncoming && !isVelocityHoldingIncoming()) {
             BlinkManager.INSTANCE.flush(TransferOrigin.INCOMING);
         }
 
         if (!hasQueuedIncoming()) {
+            holdingIncoming = false;
             currentDelayMs = randomBetween(config.minDelayMs(), config.maxDelayMs());
+            if (target instanceof LivingEntity living) {
+                delayedPosition.setBase(living.getPositionCodec().getBase());
+                shouldPause = living.hurtTime >= config.pauseHurtTime();
+            }
         }
     }
 
@@ -321,6 +351,7 @@ public final class BacktrackController {
             return;
         }
 
+        holdingIncoming = true;
         event.setAction(BlinkManager.Action.QUEUE);
     }
 
@@ -329,15 +360,17 @@ public final class BacktrackController {
     }
 
     private void clear(boolean handlePackets, boolean clearOnly, boolean resetNextBacktrackDelay) {
-        if (handlePackets && !clearOnly) {
-            BlinkManager.INSTANCE.flush(TransferOrigin.INCOMING);
-        } else if (clearOnly) {
-            BlinkManager.INSTANCE.flush(snapshot ->
-                    snapshot.origin() == TransferOrigin.INCOMING
-                            && (snapshot.packet() instanceof ClientboundPingPacket
-                            || snapshot.packet() instanceof ClientboundKeepAlivePacket)
-            );
-            BlinkManager.INSTANCE.getPacketQueue().removeIf(snapshot -> snapshot.origin() == TransferOrigin.INCOMING);
+        if (holdingIncoming && !isVelocityHoldingIncoming()) {
+            if (handlePackets && !clearOnly) {
+                BlinkManager.INSTANCE.flush(TransferOrigin.INCOMING);
+            } else if (clearOnly) {
+                BlinkManager.INSTANCE.flush(snapshot ->
+                        snapshot.origin() == TransferOrigin.INCOMING
+                                && (snapshot.packet() instanceof ClientboundPingPacket
+                                || snapshot.packet() instanceof ClientboundKeepAlivePacket)
+                );
+                BlinkManager.INSTANCE.getPacketQueue().removeIf(snapshot -> snapshot.origin() == TransferOrigin.INCOMING);
+            }
         }
 
         if (target != null && resetNextBacktrackDelay) {
@@ -345,6 +378,7 @@ public final class BacktrackController {
                     + randomBetween(config.minNextBacktrackDelayMs(), config.maxNextBacktrackDelayMs());
         }
 
+        holdingIncoming = false;
         target = null;
         delayedPosition.setBase(Vec3.ZERO);
         shouldPause = false;
@@ -355,8 +389,10 @@ public final class BacktrackController {
             return;
         }
 
-        shouldPause = living.hurtTime >= config.pauseHurtTime();
         if (!shouldBacktrack(living)) {
+            if (enemy == target) {
+                shouldPause = living.hurtTime >= config.pauseHurtTime();
+            }
             return;
         }
 
@@ -366,6 +402,7 @@ public final class BacktrackController {
         }
 
         target = enemy;
+        shouldPause = living.hurtTime >= config.pauseHurtTime();
     }
 
     private boolean shouldCancelPackets() {
@@ -400,11 +437,12 @@ public final class BacktrackController {
         boolean attackWindow = config.targetMode() != TargetMode.ATTACK
                 || now - lastAttackMs <= config.lastAttackTimeToWorkMs();
 
+        boolean paused = config.pauseOnHurtTime() && entity.hurtTime >= config.pauseHurtTime();
         return (inRange || now < trackingBufferUntilMs)
                 && mc.player.tickCount > 10
                 && currentChance < config.chancePercent()
                 && now >= nextAllowedBacktrackMs
-                && !shouldPause()
+                && !paused
                 && attackWindow;
     }
 
@@ -413,7 +451,12 @@ public final class BacktrackController {
     }
 
     private boolean hasQueuedIncoming() {
-        return BlinkManager.INSTANCE.getPacketQueue().stream().anyMatch(snapshot -> snapshot.origin() == TransferOrigin.INCOMING);
+        for (PacketSnapshot snapshot : BlinkManager.INSTANCE.getPacketQueue()) {
+            if (snapshot.origin() == TransferOrigin.INCOMING) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private Vec3 peekPacketTargetPosition(Packet<?> packet, Entity target) {

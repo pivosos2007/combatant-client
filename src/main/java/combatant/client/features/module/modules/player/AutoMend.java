@@ -14,6 +14,7 @@ import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.RotationUpdateEvent;
+import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -42,8 +43,6 @@ import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.item.enchantment.Enchantments;
 
-import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.function.Predicate;
 
 @ModuleInfo(
@@ -80,6 +79,12 @@ public final class AutoMend extends Module {
     @Override
     public void onDisable() {
         resetState(true);
+    }
+
+    @EventHandler
+    private void onWorldChange(WorldChangeEvent event) {
+        resetState(false);
+        RotationManager.INSTANCE.release(this, false);
     }
 
     @Override
@@ -128,6 +133,7 @@ public final class AutoMend extends Module {
     }
 
     private void throwExperience() {
+        if (!pendingRotation) return;
         pendingRotation = false;
 
         LocalPlayer player = mc.player;

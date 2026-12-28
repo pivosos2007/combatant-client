@@ -61,10 +61,12 @@ public final class OffhandThreats {
     }
 
     public boolean shouldHoldTotem(LocalPlayer player) {
+        if (player == null || mc.level == null || player.level() != mc.level) return false;
         return shouldHoldTotem(player, effectiveHealth(player));
     }
 
     public boolean shouldHoldTotem(LocalPlayer player, float health) {
+        if (player == null || mc.level == null || player.level() != mc.level) return false;
         if (player.tickCount <= forcedTotemUntilTick) return true;
         if (player.isFallFlying() && health <= settings.elytraHealth().get()) return true;
         if (health <= settings.healthThreshold().get()) return true;
@@ -82,6 +84,7 @@ public final class OffhandThreats {
      * crystals actually there would deal instead. Everything else that forces a totem still does.
      */
     public boolean isSafeForCrystal(LocalPlayer player) {
+        if (player == null || mc.level == null || player.level() != mc.level) return false;
         if (!isSafeForCrystalNow(player)) {
             crystalUnsafeUntilTick = player.tickCount + CRYSTAL_SAFE_HOLD_TICKS;
             return false;
@@ -99,6 +102,7 @@ public final class OffhandThreats {
     }
 
     private boolean isSafeForCrystalNow(LocalPlayer player) {
+        if (player == null || mc.level == null || player.level() != mc.level) return false;
         if (player.tickCount <= forcedTotemUntilTick) return false;
         float health = effectiveHealth(player);
         if (health <= Math.max(settings.healthThreshold().get(), settings.crystalSafeHealth().get())) return false;
@@ -112,6 +116,7 @@ public final class OffhandThreats {
     }
 
     private float worstCrystalDamage(LocalPlayer player) {
+        if (player == null || mc.level == null || player.level() != mc.level) return 0.0f;
         float worst = 0.0f;
         for (EndCrystal crystal : mc.level.getEntitiesOfClass(
                 EndCrystal.class,
@@ -131,6 +136,7 @@ public final class OffhandThreats {
     }
 
     private boolean hasNearbyCombatPlayer(LocalPlayer player, double range) {
+        if (player == null || mc.level == null || player.level() != mc.level) return false;
         double rangeSq = range * range;
         for (Player other : mc.level.players()) {
             if (!isCombatThreatPlayer(player, other)) continue;
@@ -140,6 +146,7 @@ public final class OffhandThreats {
     }
 
     private boolean hasMaceThreat(LocalPlayer player) {
+        if (player == null || mc.level == null || player.level() != mc.level) return false;
         for (Player other : mc.level.players()) {
             if (!isCombatThreatPlayer(player, other)) continue;
             if (!other.getMainHandItem().is(Items.MACE) && !other.getOffhandItem().is(Items.MACE)) continue;
@@ -157,6 +164,7 @@ public final class OffhandThreats {
     }
 
     private boolean hasProjectileThreat(LocalPlayer player) {
+        if (player == null || mc.level == null || player.level() != mc.level) return false;
         for (var entity : mc.level.entitiesForRendering()) {
             if (!(entity instanceof Projectile projectile)) continue;
             if (projectile.getOwner() == player) continue;
@@ -175,6 +183,7 @@ public final class OffhandThreats {
     }
 
     private double getClosestCrystalDistance(LocalPlayer player) {
+        if (player == null || mc.level == null || player.level() != mc.level) return Double.MAX_VALUE;
         double minDist = Double.MAX_VALUE;
         double range = settings.crystalDistance().get();
         for (EndCrystal crystal : mc.level.getEntitiesOfClass(

@@ -7,6 +7,7 @@
 
 package combatant.client.util.player.effect;
 
+import it.unimi.dsi.fastutil.ints.IntSet;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.Holder;
 import net.minecraft.world.effect.MobEffect;
@@ -29,6 +30,15 @@ public enum StatusEffectTracker {
     private static final Map<Integer, List<Holder<MobEffect>>> HEURISTIC_HIDE_DURATION = new HashMap<>();
 
     public static void syncEntity(int entityId, Iterable<MobEffectInstance> effects) {
+        List<Holder<MobEffect>> heur = HEURISTIC.get(entityId);
+        boolean hasHeuristic = heur != null && !heur.isEmpty();
+        if (!hasHeuristic) {
+            HEURISTIC_HIDE_DURATION.remove(entityId);
+            if (matchesCached(EFFECTS.get(entityId), effects)) {
+                return;
+            }
+        }
+
         List<MobEffectInstance> actual = new ArrayList<>();
         if (effects != null) {
             for (MobEffectInstance inst : effects) {
@@ -37,8 +47,7 @@ public enum StatusEffectTracker {
             }
         }
 
-        List<Holder<MobEffect>> heur = HEURISTIC.get(entityId);
-        if (heur != null && !heur.isEmpty()) {
+        if (hasHeuristic) {
             heur.removeIf(effect -> containsEffect(actual, effect));
             if (heur.isEmpty()) {
                 HEURISTIC.remove(entityId);
@@ -71,7 +80,7 @@ public enum StatusEffectTracker {
         if (actual.isEmpty()) {
             EFFECTS.remove(entityId);
         } else {
-            EFFECTS.put(entityId, actual);
+            EFFECTS.put(entityId, List.copyOf(actual));
         }
     }
 
@@ -105,20 +114,22 @@ public enum StatusEffectTracker {
                              boolean showIcon,
                              boolean heuristic,
                              boolean hideDuration) {
-        DebugLog.info("Effect apply eid=%d (%s) %s amp=%d dur=%d ambient=%s particles=%s icon=%s",
-                entityId,
-                resolveName(entityId),
-                effect.unwrapKey().map(k -> k.identifier().toString()).orElse("unknown"),
-                amplifier,
-                duration,
-                ambient,
-                showParticles,
-                showIcon
-        );
+        if (DebugLog.isGeneralInfoEnabled()) {
+            DebugLog.info("Effect apply eid=%d (%s) %s amp=%d dur=%d ambient=%s particles=%s icon=%s",
+                    entityId,
+                    resolveName(entityId),
+                    effect.unwrapKey().map(k -> k.identifier().toString()).orElse("unknown"),
+                    amplifier,
+                    duration,
+                    ambient,
+                    showParticles,
+                    showIcon
+            );
+        }
         List<MobEffectInstance> list = new ArrayList<>(EFFECTS.getOrDefault(entityId, Collections.emptyList()));
         list.removeIf(inst -> inst.getEffect().equals(effect));
         list.add(new MobEffectInstance(effect, duration, amplifier, ambient, showParticles, showIcon));
-        EFFECTS.put(entityId, list);
+        EFFECTS.put(entityId, List.copyOf(list));
 
         List<Holder<MobEffect>> heur = new ArrayList<>(HEURISTIC.getOrDefault(entityId, Collections.emptyList()));
         heur.removeIf(e -> e.equals(effect));
@@ -175,15 +186,27 @@ public enum StatusEffectTracker {
     public static void remove(int entityId, Holder<MobEffect> effect) {
         List<MobEffectInstance> list = EFFECTS.get(entityId);
         if (list == null) return;
-        DebugLog.info("Effect remove eid=%d (%s) %s",
-                entityId,
-                resolveName(entityId),
-                effect.unwrapKey().map(k -> k.identifier().toString()).orElse("unknown"));
-        list.removeIf(inst -> inst.getEffect().equals(effect));
-        if (list.isEmpty()) {
-            EFFECTS.remove(entityId);
-        } else {
-            EFFECTS.put(entityId, list);
+        if (DebugLog.isGeneralInfoEnabled()) {
+            DebugLog.info("Effect remove eid=%d (%s) %s",
+                    entityId,
+                    resolveName(entityId),
+                    effect.unwrapKey().map(k -> k.identifier().toString()).orElse("unknown"));
+        }
+        List<MobEffectInstance> remaining = new ArrayList<>(list.size());
+        boolean removed = false;
+        for (MobEffectInstance inst : list) {
+            if (inst.getEffect().equals(effect)) {
+                removed = true;
+            } else {
+                remaining.add(inst);
+            }
+        }
+        if (removed) {
+            if (remaining.isEmpty()) {
+                EFFECTS.remove(entityId);
+            } else {
+                EFFECTS.put(entityId, List.copyOf(remaining));
+            }
         }
 
         List<Holder<MobEffect>> heur = HEURISTIC.get(entityId);
@@ -198,10 +221,14 @@ public enum StatusEffectTracker {
         }
     }
 
+    /**
+     * Returns the immutable effect snapshot published for this entity. Stored lists are never
+     * mutated after publication, so callers can iterate the snapshot without copying it.
+     */
     public static List<MobEffectInstance> get(int entityId) {
         List<MobEffectInstance> list = EFFECTS.get(entityId);
         if (list == null) return Collections.emptyList();
-        return List.copyOf(list);
+        return list;
     }
 
     public static void clearEntity(int entityId) {
@@ -210,11 +237,27 @@ public enum StatusEffectTracker {
         HEURISTIC_HIDE_DURATION.remove(entityId);
     }
 
+    public static void pruneMissing(IntSet aliveIds) {
+        if (aliveIds == null || aliveIds.isEmpty()) {
+            EFFECTS.clear();
+            HEURISTIC.clear();
+            HEURISTIC_HIDE_DURATION.clear();
+            return;
+        }
+        EFFECTS.keySet().removeIf(id -> !aliveIds.contains(id.intValue()));
+        HEURISTIC.keySet().removeIf(id -> !aliveIds.contains(id.intValue()));
+        HEURISTIC_HIDE_DURATION.keySet().removeIf(id -> !aliveIds.contains(id.intValue()));
+    }
+
     public static void pruneMissing(java.util.Set<Integer> aliveIds) {
         if (aliveIds == null || aliveIds.isEmpty()) {
             EFFECTS.clear();
             HEURISTIC.clear();
             HEURISTIC_HIDE_DURATION.clear();
+            return;
+        }
+        if (aliveIds instanceof IntSet primitiveIds) {
+            pruneMissing(primitiveIds);
             return;
         }
         EFFECTS.keySet().removeIf(id -> !aliveIds.contains(id));
@@ -251,6 +294,34 @@ public enum StatusEffectTracker {
                 inst.isVisible(),
                 inst.showIcon()
         );
+    }
+
+    private static boolean matchesCached(List<MobEffectInstance> cached, Iterable<MobEffectInstance> effects) {
+        if (effects == null) return cached == null || cached.isEmpty();
+        if (cached == null || cached.isEmpty()) {
+            for (MobEffectInstance inst : effects) {
+                if (inst != null) return false;
+            }
+            return true;
+        }
+        int index = 0;
+        int size = cached.size();
+        for (MobEffectInstance incoming : effects) {
+            if (incoming == null) continue;
+            if (index >= size) return false;
+            if (!sameEffect(cached.get(index), incoming)) return false;
+            index++;
+        }
+        return index == size;
+    }
+
+    private static boolean sameEffect(MobEffectInstance cached, MobEffectInstance incoming) {
+        return cached.getEffect().equals(incoming.getEffect())
+                && cached.getDuration() == incoming.getDuration()
+                && cached.getAmplifier() == incoming.getAmplifier()
+                && cached.isAmbient() == incoming.isAmbient()
+                && cached.isVisible() == incoming.isVisible()
+                && cached.showIcon() == incoming.showIcon();
     }
 
     private static boolean containsEffect(List<MobEffectInstance> list, Holder<MobEffect> effect) {

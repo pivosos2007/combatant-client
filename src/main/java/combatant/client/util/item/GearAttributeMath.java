@@ -10,10 +10,11 @@
 
 package combatant.client.util.item;
 
+import combatant.client.util.text.FastFormat;
+
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -67,7 +68,7 @@ public final class GearAttributeMath {
         if (rounded == (long) rounded) {
             return Long.toString((long) rounded);
         }
-        String text = String.format(Locale.ROOT, "%.2f", rounded);
+        String text = FastFormat.twoDecimals(rounded);
         while (text.endsWith("0")) {
             text = text.substring(0, text.length() - 1);
         }

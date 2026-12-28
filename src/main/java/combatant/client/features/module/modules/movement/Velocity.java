@@ -63,8 +63,10 @@ import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.mixins.accessors.ClientboundAddEntityMotionPacketAccessor;
 import combatant.client.mixins.accessors.ClientboundSetEntityMotionPacketAccessor;
 import combatant.client.util.aiming.RotationManager;
+import combatant.client.util.aiming.RotationUtil;
 import combatant.client.util.aiming.data.Rotation;
 import combatant.client.util.block.interaction.BlockInteractionPipeline;
+import combatant.client.util.network.BacktrackController;
 import combatant.client.util.network.BlinkManager;
 import combatant.client.util.network.TransferOrigin;
 import combatant.client.util.player.MovementUtil;
@@ -104,6 +106,12 @@ public final class Velocity extends Module {
     private static final BooleanGroupValue.Member VULCAN_EXEMPT_WALL = BooleanGroupValue.Member.of("wall", true);
     private static final BooleanGroupValue.Member VULCAN_EXEMPT_SWEET_BERRIES = BooleanGroupValue.Member.of("sweet_berries", true);
     private static final BooleanGroupValue.Member VULCAN_EXEMPT_NETHERITE_ARMOR = BooleanGroupValue.Member.of("netherite_armor", true);
+    /*
+     * The former base PacketEvent handler ran after every concrete PacketEvent subscriber.
+     * -20003 stays below the lowest concrete handler priority (-20002, AttributeSwap) while
+     * remaining above BlinkManager's relocated packet handlers (-20004).
+     */
+    private static final int PACKET_EVENT_PRIORITY = -20003;
     private final Minecraft mc = Minecraft.getInstance();
     @CommonSetting({"velocity_mode", "mode"}) @SettingId("velocity_mode") private final EnumValue<Mode> mode =
             new EnumValue<>("velocityMode", Mode.MODIFY, Mode.values());
@@ -145,7 +153,7 @@ public final class Velocity extends Module {
     @SettingId("intave_random_delay_ticks") private final NumberValue<Integer> intaveRandomDelayTicks = new NumberValue<Integer>("velocityIntaveRandomDelayTicks", 5, 0, 10).visibleWhen(() -> mode.get() == Mode.INTAVE);
     @SettingId("vulcan297_exempt_ratio") private final NumberValue<Float> vulcan297ExemptRatio = new NumberValue<Float>("velocityVulcan297ExemptRatio", 0.0f, 0.0f, 1.0f).visibleWhen(this::isVulcan297Mode);
     @SettingId("vulcan297_exempts") private final BooleanGroupValue vulcan297Exempts = new BooleanGroupValue("velocityVulcan297Exempts", vulcan297ExemptDefaults()).visibleWhen(this::isVulcan297Mode);
-    private final Queue<DelayedPacket> delayedPackets = new ArrayDeque<>();
+    private final DelayedMotion delayedPackets = new DelayedMotion();
     private Connection delayedConnection;
     private int pause;
     private int transactionBuffer;
@@ -183,6 +191,11 @@ public final class Velocity extends Module {
         return List.of(VULCAN_EXEMPT_LIQUID, VULCAN_EXEMPT_FROZEN, VULCAN_EXEMPT_FALL_DAMAGE, VULCAN_EXEMPT_WEB, VULCAN_EXEMPT_VOID, VULCAN_EXEMPT_SLOW_FALLING, VULCAN_EXEMPT_TRAPDOOR, VULCAN_EXEMPT_SOUL_SAND, VULCAN_EXEMPT_SLIME, VULCAN_EXEMPT_FLIGHT, VULCAN_EXEMPT_VEHICLE, VULCAN_EXEMPT_ELYTRA, VULCAN_EXEMPT_FENCE, VULCAN_EXEMPT_WALL, VULCAN_EXEMPT_SWEET_BERRIES, VULCAN_EXEMPT_NETHERITE_ARMOR);
     }
 
+    /** True while this module is actively holding incoming packets in the shared BlinkManager queue. */
+    public boolean isHoldingIncoming() {
+        return isEnabled() && (lagShouldLag || (grim2371Delay && !grim2371WaitForUpdate));
+    }
+
     @Override
     public void onEnable() {
         resetState();
@@ -190,31 +203,84 @@ public final class Velocity extends Module {
 
     @Override
     public void onDisable() {
-        BlinkManager.INSTANCE.flush(TransferOrigin.INCOMING);
-        flushDelayedPackets();
+        boolean wasHoldingIncoming = lagShouldLag || (grim2371Delay && !grim2371WaitForUpdate);
+        if (wasHoldingIncoming && !BacktrackController.INSTANCE.isHoldingIncoming()) {
+            BlinkManager.INSTANCE.flush(TransferOrigin.INCOMING);
+        }
+        drainDelayedPackets(true);
         resetState();
     }
 
-    @EventHandler(priority = 2)
-    private void onPacket(PacketEvent event) {
-        if (!isEnabled() || player() == null) return;
+    @EventHandler(priority = Integer.MAX_VALUE)
+    private void onWorldChange(WorldChangeEvent event) {
+        resetState();
+    }
+
+    @EventHandler(priority = PACKET_EVENT_PRIORITY)
+    private void onPacketSend(PacketEvent.Send event) {
+        onPacketEvent(event);
+    }
+
+    @EventHandler(priority = PACKET_EVENT_PRIORITY)
+    private void onPacketReceive(PacketEvent.Receive event) {
+        onPacketEvent(event);
+    }
+
+    @EventHandler(priority = PACKET_EVENT_PRIORITY)
+    private void onPacketSendPost(PacketEvent.SendPost event) {
+        if (!isEnabled() || pause > 0 || player() == null) return;
+        if (mode.get() == Mode.VULCAN_297 && event.getPacket() instanceof ServerboundPunchPacket
+                && isVulcan297MaceSwing(player())) {
+            armVulcan297MaceVelocityWindow();
+        }
+    }
+
+    @EventHandler(priority = PACKET_EVENT_PRIORITY)
+    private void onPacketReceivePost(PacketEvent.ReceivePost event) {
+        // Strafe needs the velocity vanilla actually installed. All packet mutation,
+        // cancellation and transaction accounting belongs to the pre-event only.
+        if (!isEnabled() || pause > 0 || mode.get() != Mode.STRAFE
+                || !isLocalPlayerVelocity(event.getPacket())) return;
+        strafeTicks = strafeDelay.get();
+        if (strafeTicks == 0) {
+            strafeTicks = -1;
+            applyStrafe(player());
+        }
+    }
+
+    private void onPacketEvent(PacketEvent event) {
+        if (event.isCancelled() || !isEnabled() || player() == null) return;
 
         Packet<?> packet = event.getPacket();
-        if (event.isOriginal()) {
-            if (packet instanceof ClientboundPlayerPositionPacket) {
+        if (packet instanceof ClientboundRespawnPacket) {
+            // Same-dimension respawn can replace the player without replacing the level.
+            resetState();
+            return;
+        }
+        if (packet instanceof ClientboundPlayerPositionPacket) {
+            // A relative correction may depend on the preceding motion. Deliver it in order
+            // without arming another response, then abandon all pre-correction state.
+            pause = 1;
+            try {
+                drainDelayedPackets(true);
+            } finally {
+                resetState();
                 pause = pauseOnFlag.get();
-                return;
             }
-            if (pause > 0) return;
-            if (event.getOrigin() == TransferOrigin.INCOMING
-                    && supportsIncomingVelocity()
-                    && isLocalPlayerVelocity(packet)
-                    && delay.get() > 0) {
-                event.cancel();
-                Connection current = mc.getConnection() != null ? mc.getConnection().getConnection() : null;
-                if (current != delayedConnection) delayedPackets.clear();
+            return;
+        }
+        if (pause > 0) return;
+        if (event.isOriginal() && event instanceof PacketEvent.Receive && isLocalPlayerVelocity(packet)) {
+            Connection current = mc.getConnection() != null ? mc.getConnection().getConnection() : null;
+            if (current != delayedConnection) {
+                delayedPackets.clear();
+                delayedConnection = null;
+            }
+            int ticks = supportsIncomingVelocity() ? delay.get() : 0;
+            if (current != null && (ticks > 0 || !delayedPackets.isEmpty())) {
                 delayedConnection = current;
-                delayedPackets.add(new DelayedPacket(packet, delay.get()));
+                delayedPackets.add(packet, ticks);
+                event.cancel();
                 return;
             }
         }
@@ -222,7 +288,6 @@ public final class Velocity extends Module {
         switch (mode.get()) {
             case MODIFY -> handleModify(event, packet);
             case REVERSAL -> handleReversal(event, packet);
-            case STRAFE -> handleStrafePacket(event, packet);
             case JUMP_RESET -> handleJumpResetPacket(packet);
             case LAG -> handleLagPacket(packet);
             case HYPIXEL -> handleHypixel(event, packet);
@@ -265,7 +330,8 @@ public final class Velocity extends Module {
         if (!isEnabled()) return;
 
         if (pause > 0) pause--;
-        processDelayedPackets();
+        delayedPackets.tick();
+        drainDelayedPackets(false);
 
         LocalPlayer player = player();
         if (player == null) return;
@@ -362,16 +428,8 @@ public final class Velocity extends Module {
 
             Vec3 packetVelocity = velocity.movement();
             Vec3 currentVelocity = player().getDeltaMovement();
-            double x = modifyHorizontal.get() != 0.0f
-                    ? packetVelocity.x * modifyHorizontal.get()
-                    : currentVelocity.x * modifyMotionHorizontal.get();
-            double y = modifyVertical.get() != 0.0f
-                    ? packetVelocity.y * modifyVertical.get()
-                    : currentVelocity.y * modifyMotionVertical.get();
-            double z = modifyHorizontal.get() != 0.0f
-                    ? packetVelocity.z * modifyHorizontal.get()
-                    : currentVelocity.z * modifyMotionHorizontal.get();
-            ((ClientboundSetEntityMotionPacketAccessor) (Object) velocity).combatant$setVelocity(new Vec3(x, y, z));
+            ((ClientboundSetEntityMotionPacketAccessor) (Object) velocity).combatant$setVelocity(
+                    modifyVelocityVector(packetVelocity, currentVelocity));
             transactionBuffer += modifyTransactionBuffer.get();
             return;
         }
@@ -381,11 +439,13 @@ public final class Velocity extends Module {
 
             Vec3 impulse = motion.impulse();
             if (impulse == null) return;
-            ((ClientboundAddEntityMotionPacketAccessor) (Object) motion).combatant$setImpulse(new Vec3(
-                    impulse.x * modifyHorizontal.get(),
-                    impulse.y * modifyVertical.get(),
-                    impulse.z * modifyHorizontal.get()
-            ));
+            if (modifyHorizontal.get() == 0.0f && modifyVertical.get() == 0.0f) {
+                ((ClientboundAddEntityMotionPacketAccessor) (Object) motion).combatant$setImpulse(Vec3.ZERO);
+                transactionBuffer += modifyTransactionBuffer.get();
+                return;
+            }
+            ((ClientboundAddEntityMotionPacketAccessor) (Object) motion).combatant$setImpulse(
+                    modifyVelocityVector(impulse, player().getDeltaMovement()));
             transactionBuffer += modifyTransactionBuffer.get();
             return;
         }
@@ -405,6 +465,27 @@ public final class Velocity extends Module {
             case ON_GROUND -> player().onGround();
             case IN_AIR -> !player().onGround();
         };
+    }
+
+    private Vec3 modifyVelocityVector(Vec3 packetVelocity, Vec3 currentVelocity) {
+        return modifyVelocityVector(packetVelocity, currentVelocity,
+                modifyHorizontal.get(), modifyVertical.get(),
+                modifyMotionHorizontal.get(), modifyMotionVertical.get());
+    }
+
+    static Vec3 modifyVelocityVector(Vec3 packetVelocity, Vec3 currentVelocity,
+                                     double horizontal, double vertical,
+                                     double motionHorizontal, double motionVertical) {
+        double x = horizontal != 0.0
+                ? packetVelocity.x * horizontal
+                : currentVelocity.x * motionHorizontal;
+        double y = vertical != 0.0
+                ? packetVelocity.y * vertical
+                : currentVelocity.y * motionVertical;
+        double z = horizontal != 0.0
+                ? packetVelocity.z * horizontal
+                : currentVelocity.z * motionHorizontal;
+        return new Vec3(x, y, z);
     }
 
     private void handleReversal(PacketEvent event, Packet<?> packet) {
@@ -433,15 +514,6 @@ public final class Velocity extends Module {
             );
             reversalHandlingVelocity = false;
             reversalVelocityTicks = 0;
-        }
-    }
-
-    private void handleStrafePacket(PacketEvent event, Packet<?> packet) {
-        if (!isLocalPlayerVelocity(packet)) return;
-
-        strafeTicks = strafeDelay.get();
-        if (strafeTicks <= 0) {
-            applyStrafe(player());
         }
     }
 
@@ -542,11 +614,28 @@ public final class Velocity extends Module {
     }
 
     private void handleBlocksMc(PacketEvent event, Packet<?> packet) {
-        if (!(packet instanceof ClientboundSetEntityMotionPacket velocity) || velocity.id() != player().getId()) return;
+        if (!isLocalPlayerVelocity(packet)) return;
 
         event.cancel();
-        sendSneaking(true);
-        sendSneaking(false);
+        for (Input flicker : sneakFlickerSequence(localInputSnapshot())) {
+            sendInput(flicker);
+        }
+    }
+
+    static Input[] sneakFlickerSequence(Input current) {
+        Input base = current != null
+                ? current
+                : new Input(false, false, false, false, false, false, false);
+        Input toggled = new Input(
+                base.forward(),
+                base.backward(),
+                base.left(),
+                base.right(),
+                base.jump(),
+                !base.shift(),
+                base.sprint()
+        );
+        return new Input[]{toggled, base};
     }
 
     private void handleHylexAttack(LocalPlayer player) {
@@ -687,13 +776,6 @@ public final class Velocity extends Module {
         LocalPlayer player = player();
         if (player == null) return;
 
-        if (event.getOrigin() == TransferOrigin.OUTGOING
-                && packet instanceof ServerboundPunchPacket
-                && isVulcan297MaceSwing(player)) {
-            armVulcan297MaceVelocityWindow();
-            return;
-        }
-
         if (packet instanceof ClientboundSetEntityMotionPacket velocity && velocity.id() == player.getId()) {
             if (vulcan297WindBurstProtectTicks > 0) {
                 return;
@@ -723,16 +805,32 @@ public final class Velocity extends Module {
     }
 
     private boolean isVulcan297MaceSwing(LocalPlayer player) {
-        return player.getMainHandItem().is(Items.MACE);
+        ItemStack stack = player.getMainHandItem();
+        return isVulcan297WindBurstMace(
+                stack.is(Items.MACE),
+                getEnchantmentLevel(Enchantments.WIND_BURST, stack),
+                (float) player.fallDistance,
+                player.isFallFlying()
+        );
     }
 
     private boolean isVulcan297WindBurstMaceAttack(AttackEntityEvent event, LocalPlayer player) {
-        if (event.getPlayer() != player || player.isFallFlying() || player.fallDistance < 1.5f) {
+        if (event.getPlayer() != player) {
             return false;
         }
 
         ItemStack stack = player.getMainHandItem();
-        return stack.is(Items.MACE) && getEnchantmentLevel(Enchantments.WIND_BURST, stack) > 0;
+        return isVulcan297WindBurstMace(
+                stack.is(Items.MACE),
+                getEnchantmentLevel(Enchantments.WIND_BURST, stack),
+                (float) player.fallDistance,
+                player.isFallFlying()
+        );
+    }
+
+    static boolean isVulcan297WindBurstMace(boolean mainHandMace, int windBurstLevel,
+                                            float fallDistance, boolean fallFlying) {
+        return mainHandMace && windBurstLevel > 0 && fallDistance >= 1.5f && !fallFlying;
     }
 
     private int getEnchantmentLevel(ResourceKey<Enchantment> key, ItemStack stack) {
@@ -854,58 +952,31 @@ public final class Velocity extends Module {
         return velocity.x == 0.0 && velocity.y == 0.0 && velocity.z == 0.0;
     }
 
-    // Delayed packets were already received from the server; dropping them on disable would leave
-    // the server's motion state applied to a player that never saw it. Deliver them like processDelayedPackets does.
-    private void flushDelayedPackets() {
+    private void drainDelayedPackets(boolean flush) {
+        if (delayedPackets.isEmpty()) return;
         Connection current = mc.getConnection() != null ? mc.getConnection().getConnection() : null;
-        if (mc.player == null || mc.level == null || current == null || current != delayedConnection) {
+        if (mc.player == null || mc.level == null || current == null || current != delayedConnection
+                || !current.isConnected()) {
             delayedPackets.clear();
             delayedConnection = null;
             return;
         }
-        DelayedPacket delayed;
-        while ((delayed = delayedPackets.poll()) != null) {
-            PacketEvent.Receive packetEvent = new PacketEvent.Receive(delayed.packet, false);
-            Events.BUS.post(packetEvent);
-            if (!packetEvent.isCancelled()) {
-                handleIncomingPacket(delayed.packet);
-            }
+        Packet<?> packet;
+        while ((packet = delayedPackets.poll(flush)) != null) {
+            PacketEvent.Receive event = Events.BUS.post(new PacketEvent.Receive(packet, false));
+            if (event.isCancelled()) continue;
+            if (current != delayedConnection || mc.getConnection() == null
+                    || mc.getConnection().getConnection() != current || !current.isConnected()) break;
+            handleIncomingPacket(packet, current.getPacketListener());
         }
-        delayedConnection = null;
-    }
-
-    private void processDelayedPackets() {
-        Connection current = mc.getConnection() != null ? mc.getConnection().getConnection() : null;
-        if (mc.player == null || mc.level == null || current == null || current != delayedConnection) {
-            delayedPackets.clear();
-            delayedConnection = null;
-            return;
-        }
-        int size = delayedPackets.size();
-        for (int i = 0; i < size; i++) {
-            DelayedPacket delayed = delayedPackets.poll();
-            if (delayed == null) continue;
-
-            delayed.ticks--;
-            if (delayed.ticks > 0) {
-                delayedPackets.add(delayed);
-                continue;
-            }
-
-            PacketEvent.Receive packetEvent = new PacketEvent.Receive(delayed.packet, false);
-            Events.BUS.post(packetEvent);
-            if (!packetEvent.isCancelled()) {
-                handleIncomingPacket(delayed.packet);
-            }
-        }
+        if (delayedPackets.isEmpty()) delayedConnection = null;
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})
-    private void handleIncomingPacket(Packet<?> packet) {
-        Connection connection = mc.getConnection() != null ? mc.getConnection().getConnection() : null;
-        PacketListener listener = connection != null ? connection.getPacketListener() : null;
+    private void handleIncomingPacket(Packet<?> packet, PacketListener listener) {
         if (listener != null) {
             ((Packet) packet).handle(listener);
+            Events.BUS.post(new PacketEvent.ReceivePost(packet, false));
         }
     }
 
@@ -966,25 +1037,49 @@ public final class Velocity extends Module {
         return chance >= 100.0f || ThreadLocalRandom.current().nextDouble(100.0) < chance;
     }
 
-    private void sendSneaking(boolean sneaking) {
-        if (mc.getConnection() == null) return;
-        Input input = player() != null && player().input != null
-                ? player().input.keyPresses
+    private Input localInputSnapshot() {
+        LocalPlayer player = player();
+        return player != null && player.input != null && player.input.keyPresses != null
+                ? player.input.keyPresses
                 : new Input(false, false, false, false, false, false, false);
-        mc.getConnection().send(new ServerboundPlayerInputPacket(new Input(
-                input.forward(),
-                input.backward(),
-                input.left(),
-                input.right(),
-                input.jump(),
-                sneaking,
-                input.sprint()
-        )));
+    }
+
+    private void sendInput(Input input) {
+        if (mc.getConnection() == null || input == null) return;
+        mc.getConnection().send(new ServerboundPlayerInputPacket(input));
+    }
+
+    static float resolveServerSpoofYaw(float fallbackYaw, Rotation server) {
+        if (server != null && server != Rotation.ZERO && Float.isFinite(server.yaw())) {
+            return server.yaw();
+        }
+        return Float.isFinite(fallbackYaw) ? fallbackYaw : 0.0f;
+    }
+
+    static float[] resolvePacketRotation(float fallbackYaw, float fallbackPitch,
+                                         Rotation current, Rotation server) {
+        float safeFallbackYaw = Float.isFinite(fallbackYaw) ? fallbackYaw : 0.0f;
+        float safeFallbackPitch = Float.isFinite(fallbackPitch)
+                ? Math.clamp(fallbackPitch, -90.0f, 90.0f)
+                : 0.0f;
+        float referenceYaw = server != null && server != Rotation.ZERO && Float.isFinite(server.yaw())
+                ? server.yaw()
+                : safeFallbackYaw;
+        float yaw = current != null && Float.isFinite(current.yaw())
+                ? RotationUtil.withFixedYaw(current.yaw(), referenceYaw)
+                : safeFallbackYaw;
+        float pitch = current != null && Float.isFinite(current.pitch())
+                ? Math.clamp(current.pitch(), -90.0f, 90.0f)
+                : safeFallbackPitch;
+        if (!Float.isFinite(yaw)) {
+            yaw = safeFallbackYaw;
+        }
+        return new float[]{yaw, pitch};
     }
 
     private BlockHitResult traceDownToPlayerBlock(LocalPlayer player) {
         Rotation server = RotationManager.INSTANCE.getServerRotation();
-        float yaw = server != null ? server.yaw() : player.getYRot();
+        float yaw = resolveServerSpoofYaw(player.getYRot(), server);
         Vec3 start = player.getEyePosition();
         Vec3 end = start.add(Vec3.directionFromRotation(90.0f, yaw).scale(4.5));
         HitResult hit = player.level().clip(new ClipContext(
@@ -1003,9 +1098,10 @@ public final class Velocity extends Module {
     private void sendGrim2371Rotation(LocalPlayer player) {
         if (mc.getConnection() == null) return;
         Rotation server = RotationManager.INSTANCE.getServerRotation();
-        if (server == null || Mth.abs(server.pitch() - 90.0f) > 0.001f) {
+        float yaw = resolveServerSpoofYaw(player.getYRot(), server);
+        if (server == null || server == Rotation.ZERO || Mth.abs(server.pitch() - 90.0f) > 0.001f) {
             mc.getConnection().send(new ServerboundMovePlayerPacket.Rot(
-                    player.getYRot(),
+                    yaw,
                     90.0f,
                     player.onGround(),
                     player.horizontalCollision
@@ -1020,12 +1116,22 @@ public final class Velocity extends Module {
 
     private void sendFullMovePacket(LocalPlayer player) {
         if (mc.getConnection() == null || player == null) return;
+        float[] rotation = resolvePacketRotation(
+                player.getYRot(),
+                player.getXRot(),
+                RotationManager.INSTANCE.getCurrentRotation(),
+                RotationManager.INSTANCE.getServerRotation()
+        );
+        if (RotationManager.INSTANCE.hasUseItemRotationLock(player)) {
+            rotation[0] = RotationManager.INSTANCE.useItemLockYaw();
+            rotation[1] = RotationManager.INSTANCE.useItemLockPitch();
+        }
         mc.getConnection().send(new ServerboundMovePlayerPacket.PosRot(
                 player.getX(),
                 player.getY(),
                 player.getZ(),
-                player.getYRot(),
-                player.getXRot(),
+                rotation[0],
+                rotation[1],
                 player.onGround(),
                 player.horizontalCollision
         ));
@@ -1106,13 +1212,34 @@ public final class Velocity extends Module {
         IN_AIR
     }
 
-    private static final class DelayedPacket {
-        final Packet<?> packet;
-        int ticks;
+    // Only the head can become deliverable. Changing the delay cannot reorder SET and ADD.
+    static final class DelayedMotion {
+        private record Entry(Packet<?> packet, long dueTick) { }
 
-        DelayedPacket(Packet<?> packet, int ticks) {
-            this.packet = packet;
-            this.ticks = ticks;
+        private final Queue<Entry> queue = new ArrayDeque<>();
+        private long tick;
+
+        void add(Packet<?> packet, int delay) {
+            queue.add(new Entry(packet, tick + delay));
+        }
+
+        void tick() {
+            tick++;
+        }
+
+        Packet<?> poll(boolean flush) {
+            Entry head = queue.peek();
+            if (head == null || (!flush && tick < head.dueTick())) return null;
+            return queue.remove().packet();
+        }
+
+        boolean isEmpty() {
+            return queue.isEmpty();
+        }
+
+        void clear() {
+            queue.clear();
+            tick = 0;
         }
     }
 }

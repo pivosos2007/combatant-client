@@ -840,7 +840,8 @@ public abstract class GameRendererMixin {
             bobHurt(cameraRenderState, matrices);
         }
 
-        boolean freecamEnabled = Modules.get(Freecam.class) != null && Modules.get(Freecam.class).isEnabled();
+        Freecam freecam = Modules.get(Freecam.class);
+        boolean freecamEnabled = freecam != null && freecam.isCameraActive();
         if (minecraft.options.bobView().get()
                 && !freecamEnabled
                 && (noRender == null || !noRender.off(NoRender.OPTION_VIEW_BOB))) {
@@ -886,7 +887,7 @@ public abstract class GameRendererMixin {
             return;
         }
         Freecam fc = Modules.get(Freecam.class);
-        if (fc != null && fc.isEnabled() && !fc.renderHand()) {
+        if (fc != null && fc.isCameraActive() && !fc.renderHand()) {
             ci.cancel();
         }
     }
@@ -1017,7 +1018,7 @@ public abstract class GameRendererMixin {
     @Inject(method = "bobView", at = @At("HEAD"), cancellable = true)
     private void combatant$disableViewBobbing(CameraRenderState cameraRenderState, PoseStack matrices, CallbackInfo ci) {
         Freecam freecam = Modules.get(Freecam.class);
-        if (freecam != null && freecam.isEnabled()) {
+        if (freecam != null && freecam.isCameraActive()) {
             ci.cancel();
             return;
         }

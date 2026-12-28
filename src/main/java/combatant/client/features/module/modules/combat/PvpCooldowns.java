@@ -27,7 +27,10 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
+import combatant.client.util.pvp.CooldownRegistry;
+import combatant.client.util.pvp.ItemCooldownRuleProvider;
 import combatant.client.util.pvp.ItemCooldownSnapshot;
+import combatant.client.util.pvp.ItemUseCooldowns;
 import combatant.client.util.pvp.PvpChatParser;
 import combatant.client.util.pvp.PvpOverlayParser;
 import combatant.client.util.pvp.PvpState;
@@ -40,13 +43,18 @@ import java.util.*;
         displayName = "PvpCooldowns",
         category = ModuleCategory.MISC, subcategory = ModuleSubcategory.UTILITY,
         description = "module.pvpcooldowns.description")
-public class PvpCooldowns extends Module {
+public class PvpCooldowns extends Module implements ItemCooldownRuleProvider {
     private static final BooleanGroupValue.Member SOURCE_CHAT = BooleanGroupValue.Member.of("chat", true);
     private static final BooleanGroupValue.Member SOURCE_GAME_MESSAGE = BooleanGroupValue.Member.of("game_message", true);
     private static final BooleanGroupValue.Member SOURCE_OVERLAY = BooleanGroupValue.Member.of("overlay", true);
     private static final BooleanGroupValue.Member SOURCE_TAB = BooleanGroupValue.Member.of("tab", true);
 
     private static final long LOCAL_RULE_GRACE_MS = 10_000L;
+
+    private volatile TrackedItemsSnapshot trackedItemsCache;
+
+    private record TrackedItemsSnapshot(boolean enabled, boolean localRules, long rulesRevision, Set<Item> items) {
+    }
 
     @SettingId("render_slots") private final BooleanValue renderSlots = new BooleanValue("pvpcd_render_slots", true);
     @SettingId("show_in_hud") private final BooleanValue renderWidget = new BooleanValue("pvpcd_widget", true);
@@ -130,19 +138,21 @@ public class PvpCooldowns extends Module {
         if (!isEnabled()) {
             CooldownsState.MANAGER.clear();
         }
+        ItemUseCooldowns.tick();
         syncDynamicEnemySettings();
     }
 
     @Override
     public void onDisable() {
-        CooldownsState.MANAGER.clear();
-        CooldownsState.PENDING.clear();
+        CooldownRegistry.clearProvider(this);
+        PvpState.reset();
         syncDynamicEnemySettings();
     }
 
     @Override
     public void onEnable() {
         syncDynamicEnemySettings();
+        CooldownRegistry.setProvider(this);
     }
 
     public boolean isSystemEnabled() {
@@ -313,24 +323,52 @@ public class PvpCooldowns extends Module {
         return configuredRuleFor(item);
     }
 
-    public Set<Item> getLocalCooldownItems() {
-        Set<Item> out = new LinkedHashSet<>();
-        if (!isEnabled() || !localRulesEnabled.get()) return out;
+    @Override
+    public boolean isItemCooldownRulesEnabled() {
+        return isEnabled() && localRulesEnabled.get();
+    }
 
-        for (var entry : itemRules.getRules().entrySet()) {
-            ItemCooldownRulesValue.Rule rule = entry.getValue();
-            if (rule == null || !rule.enabled()) continue;
-            if (rule.seconds() <= 0 && rule.uses() <= 1) continue;
-            try {
-                Item item = BuiltInRegistries.ITEM.getValue(Identifier.parse(entry.getKey()));
-                if (item != null && item != Items.AIR) {
-                    out.add(item);
+    @Override
+    public ItemCooldownRulesValue.Rule getCooldownRule(Item item) {
+        return configuredRuleFor(item);
+    }
+
+    @Override
+    public Set<Item> getTrackedCooldownItems() {
+        return getLocalCooldownItems();
+    }
+
+    public Set<Item> getLocalCooldownItems() {
+        boolean enabled = isEnabled();
+        boolean localRules = localRulesEnabled.get();
+        long revision = itemRules.revision();
+        TrackedItemsSnapshot cached = trackedItemsCache;
+        if (cached != null
+                && cached.enabled() == enabled
+                && cached.localRules() == localRules
+                && cached.rulesRevision() == revision) {
+            return cached.items();
+        }
+
+        Set<Item> out = new LinkedHashSet<>();
+        if (enabled && localRules) {
+            for (var entry : itemRules.getRules().entrySet()) {
+                ItemCooldownRulesValue.Rule rule = entry.getValue();
+                if (rule == null || !rule.enabled()) continue;
+                if (rule.seconds() <= 0 && rule.uses() <= 1) continue;
+                try {
+                    Item item = BuiltInRegistries.ITEM.getValue(Identifier.parse(entry.getKey()));
+                    if (item != null && item != Items.AIR) {
+                        out.add(item);
+                    }
+                } catch (RuntimeException ignored) {
                 }
-            } catch (RuntimeException ignored) {
             }
         }
 
-        return out;
+        Set<Item> snapshot = Collections.unmodifiableSet(out);
+        trackedItemsCache = new TrackedItemsSnapshot(enabled, localRules, revision, snapshot);
+        return snapshot;
     }
 
     public boolean tryStartLocalCooldown(Item item, ItemCooldownRulesValue.Trigger trigger) {
