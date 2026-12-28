@@ -37,19 +37,37 @@ public final class WorldPostProcessRegion {
                                                        int targetWidth,
                                                        int targetHeight,
                                                        double paddingPixels) {
-        if (viewProjection == null || cameraPosition == null || bounds == null
+        if (bounds == null) return null;
+        return project(viewProjection, cameraPosition,
+                bounds.minX, bounds.minY, bounds.minZ,
+                bounds.maxX, bounds.maxY, bounds.maxZ,
+                targetWidth, targetHeight, paddingPixels);
+    }
+
+    /**
+     * Primitive-bounds variant of {@link #project(Matrix4fc, Vec3, AABB, int, int, double)}
+     * for per-frame region checks that should not allocate temporary box objects.
+     */
+    public static @Nullable NativeDrawScissor project(@Nullable Matrix4fc viewProjection,
+                                                       @Nullable Vec3 cameraPosition,
+                                                       double minX, double minY, double minZ,
+                                                       double maxX, double maxY, double maxZ,
+                                                       int targetWidth,
+                                                       int targetHeight,
+                                                       double paddingPixels) {
+        if (viewProjection == null || cameraPosition == null
                 || targetWidth <= 0 || targetHeight <= 0
                 || !Double.isFinite(paddingPixels) || paddingPixels < 0.0) {
             return null;
         }
-        double minX = Double.POSITIVE_INFINITY;
-        double minY = Double.POSITIVE_INFINITY;
-        double maxX = Double.NEGATIVE_INFINITY;
-        double maxY = Double.NEGATIVE_INFINITY;
+        double pixelMinX = Double.POSITIVE_INFINITY;
+        double pixelMinY = Double.POSITIVE_INFINITY;
+        double pixelMaxX = Double.NEGATIVE_INFINITY;
+        double pixelMaxY = Double.NEGATIVE_INFINITY;
         for (int corner = 0; corner < 8; corner++) {
-            double x = (corner & 1) == 0 ? bounds.minX : bounds.maxX;
-            double y = (corner & 2) == 0 ? bounds.minY : bounds.maxY;
-            double z = (corner & 4) == 0 ? bounds.minZ : bounds.maxZ;
+            double x = (corner & 1) == 0 ? minX : maxX;
+            double y = (corner & 2) == 0 ? minY : maxY;
+            double z = (corner & 4) == 0 ? minZ : maxZ;
             double localX = x - cameraPosition.x;
             double localY = y - cameraPosition.y;
             double localZ = z - cameraPosition.z;
@@ -74,16 +92,16 @@ public final class WorldPostProcessRegion {
             if (!Double.isFinite(ndcX) || !Double.isFinite(ndcY)) return null;
             double pixelX = (ndcX * 0.5 + 0.5) * targetWidth;
             double pixelY = (0.5 - ndcY * 0.5) * targetHeight;
-            minX = Math.min(minX, pixelX);
-            minY = Math.min(minY, pixelY);
-            maxX = Math.max(maxX, pixelX);
-            maxY = Math.max(maxY, pixelY);
+            pixelMinX = Math.min(pixelMinX, pixelX);
+            pixelMinY = Math.min(pixelMinY, pixelY);
+            pixelMaxX = Math.max(pixelMaxX, pixelX);
+            pixelMaxY = Math.max(pixelMaxY, pixelY);
         }
 
-        double left = Math.max(0.0, Math.min(targetWidth, Math.floor(minX - paddingPixels)));
-        double top = Math.max(0.0, Math.min(targetHeight, Math.floor(minY - paddingPixels)));
-        double right = Math.max(0.0, Math.min(targetWidth, Math.ceil(maxX + paddingPixels)));
-        double bottom = Math.max(0.0, Math.min(targetHeight, Math.ceil(maxY + paddingPixels)));
+        double left = Math.max(0.0, Math.min(targetWidth, Math.floor(pixelMinX - paddingPixels)));
+        double top = Math.max(0.0, Math.min(targetHeight, Math.floor(pixelMinY - paddingPixels)));
+        double right = Math.max(0.0, Math.min(targetWidth, Math.ceil(pixelMaxX + paddingPixels)));
+        double bottom = Math.max(0.0, Math.min(targetHeight, Math.ceil(pixelMaxY + paddingPixels)));
         if (!(right > left) || !(bottom > top)) return EMPTY;
         return new NativeDrawScissor((int) left, (int) top, (int) (right - left), (int) (bottom - top));
     }
@@ -146,6 +164,19 @@ public final class WorldPostProcessRegion {
         bottom = Math.clamp(bottom, 0.0, targetHeight);
         if (!(right > left) || !(bottom > top)) return EMPTY;
         return new NativeDrawScissor((int) left, (int) top, (int) (right - left), (int) (bottom - top));
+    }
+
+    /**
+     * Maps a clipped source rectangle into a target selected by an explicit effect resolution
+     * policy, using the policy's ceil-divided extents before applying outward rounding and padding.
+     */
+    public static @Nullable NativeDrawScissor scaleTo(@Nullable NativeDrawScissor region,
+                                                       int sourceWidth, int sourceHeight,
+                                                       @Nullable EffectResolutionPolicy policy,
+                                                       int paddingPixels) {
+        if (policy == null || sourceWidth <= 0 || sourceHeight <= 0) return null;
+        return scaleTo(region, sourceWidth, sourceHeight,
+                policy.reducedExtent(sourceWidth), policy.reducedExtent(sourceHeight), paddingPixels);
     }
 
     private static double element(float value, double coordinate) {

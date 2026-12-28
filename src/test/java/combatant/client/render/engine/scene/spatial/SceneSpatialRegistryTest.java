@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -83,6 +84,96 @@ class SceneSpatialRegistryTest {
         assertEquals(List.of(2), sectionXs(registry, record));
         assertTrue(registry.unregister(handle));
         assertEquals(0, registry.size());
+        assertEquals(0, registry.occupiedSectionCount());
+    }
+
+    @Test
+    void groupHierarchyExposesUnionBoundsRefreshesOnRemovalAndStopsEarly() {
+        SceneSpatialRegistry registry = new SceneSpatialRegistry();
+        long first = registry.register(PAYLOAD, SceneDrawClass.CUSTOM,
+                new AABB(1, 1, 1, 2, 2, 2));
+        long second = registry.register(PAYLOAD, SceneDrawClass.CUSTOM,
+                new AABB(17, 1, 1, 18, 2, 2));
+        registry.register(PAYLOAD, SceneDrawClass.CUSTOM,
+                new AABB(65, 1, 1, 66, 2, 2));
+        assertEquals(2, registry.occupiedGroupCount());
+        List<SceneSpatialGroup> groups = new ArrayList<>();
+        assertTrue(registry.visitGroups(group -> groups.add(group)));
+        SceneSpatialGroup pair = groups.stream().filter(group -> group.sectionCount() == 2).findFirst().orElseThrow();
+        assertEquals(new AABB(0, 0, 0, 32, 16, 16), pair.bounds());
+        SceneSpatialGroup single = groups.stream().filter(group -> group.sectionCount() == 1).findFirst().orElseThrow();
+        assertEquals(new AABB(64, 0, 0, 80, 16, 16), single.bounds());
+
+        List<SceneSpatialSection> sections = new ArrayList<>();
+        assertTrue(pair.visitSections(section -> sections.add(section)));
+        assertEquals(2, sections.size());
+        assertFalse(pair.visitSections(section -> false));
+        assertTrue(registry.unregister(first));
+        assertEquals(1, pair.sectionCount());
+        assertEquals(new AABB(16, 0, 0, 32, 16, 16), pair.bounds());
+        assertTrue(registry.unregister(second));
+        assertEquals(1, registry.occupiedGroupCount());
+
+        AtomicInteger visited = new AtomicInteger();
+        assertFalse(registry.visitGroups(group -> {
+            visited.incrementAndGet();
+            return false;
+        }));
+        assertEquals(1, visited.get());
+        assertTrue(registry.visitGroups(null));
+        registry.clear();
+        assertEquals(0, registry.occupiedGroupCount());
+    }
+
+    @Test
+    void groupBoundsRefreshLazilyAndReuseUnchangedUnion() {
+        SceneSpatialRegistry registry = new SceneSpatialRegistry();
+        long first = registry.register(PAYLOAD, SceneDrawClass.CUSTOM,
+                new AABB(1, 1, 1, 2, 2, 2));
+        long middle = registry.register(PAYLOAD, SceneDrawClass.CUSTOM,
+                new AABB(17, 1, 1, 18, 2, 2));
+        List<SceneSpatialGroup> groups = new ArrayList<>();
+        assertTrue(registry.visitGroups(group -> groups.add(group)));
+        assertEquals(1, groups.size());
+        SceneSpatialGroup group = groups.getFirst();
+
+        AABB firstBounds = group.bounds();
+        assertEquals(new AABB(0, 0, 0, 32, 16, 16), firstBounds);
+
+        long edge = registry.register(PAYLOAD, SceneDrawClass.CUSTOM,
+                new AABB(33, 1, 1, 34, 2, 2));
+        AABB expanded = group.bounds();
+        assertEquals(new AABB(0, 0, 0, 48, 16, 16), expanded);
+        assertNotSame(firstBounds, expanded);
+
+        assertTrue(registry.unregister(middle));
+        assertSame(expanded, group.bounds());
+        assertTrue(registry.unregister(first));
+        assertEquals(new AABB(32, 0, 0, 48, 16, 16), group.bounds());
+        assertTrue(registry.unregister(edge));
+        assertEquals(0, registry.occupiedGroupCount());
+    }
+
+    @Test
+    void sameSectionRangeUpdatesBoundsWithoutRebuildingBuckets() {
+        SceneSpatialRegistry registry = new SceneSpatialRegistry(1);
+        long handle = registry.register(PAYLOAD, SceneDrawClass.CUSTOM,
+                new AABB(1, 1, 1, 2, 2, 2));
+        SceneSpatialRecord record = registry.record(handle);
+        List<SceneSpatialSection> before = new ArrayList<>();
+        assertTrue(registry.visitSections(section -> before.add(section)));
+        assertEquals(1, before.size());
+
+        AABB movedWithinSection = new AABB(3, 3, 3, 4, 4, 4);
+        assertTrue(registry.updateBounds(handle, movedWithinSection));
+        assertSame(record, registry.record(handle));
+        assertSame(movedWithinSection, record.bounds());
+        List<SceneSpatialSection> after = new ArrayList<>();
+        assertTrue(registry.visitSections(section -> after.add(section)));
+        assertEquals(1, after.size());
+        assertSame(before.getFirst(), after.getFirst());
+        assertTrue(registry.updateBounds(handle, new AABB(33, 3, 3, 34, 4, 4)));
+        assertTrue(registry.unregister(handle));
         assertEquals(0, registry.occupiedSectionCount());
     }
 

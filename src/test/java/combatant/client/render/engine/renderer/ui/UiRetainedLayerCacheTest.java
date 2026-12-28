@@ -65,6 +65,19 @@ final class UiRetainedLayerCacheTest {
     }
 
     @Test
+    void primitiveDamageLookupUsesProbeMatcherAndCoverage() {
+        var cache = new UiRetainedLayerCache<String, String>(2);
+        var layer = cache.claim("backdrop", 7L);
+        cache.complete(layer, new NativeDrawScissor(10, 20, 40, 30), "blurred");
+        assertSame(layer, cache.lookup(7L, 20, 25, 10, 10, key -> key.equals("backdrop")));
+        assertNull(cache.lookup(7L, 20, 25, 10, 10, key -> key.equals("other")));
+        assertNull(cache.lookup(8L, 20, 25, 10, 10, key -> key.equals("backdrop")));
+        assertNull(cache.lookup(7L, 0, 0, 100, 100, key -> key.equals("backdrop")));
+        assertNull(cache.lookup(7L, 20, 25, 10, 10, null));
+        assertNotNull(cache.lookup(7L, 0, 0, 0, 0, key -> key.equals("backdrop")));
+    }
+
+    @Test
     void clearAndDamageUnionRejectUnknownCoverage() {
         var cache = new UiRetainedLayerCache<String, String>(2);
         var layer = cache.claim("x", 4L);

@@ -71,6 +71,7 @@ public final class CombatantVulkanBackend implements CombatantRhi {
     private final Matrix4f projectionScratch = new Matrix4f();
     private final Matrix4f modelViewScratch = new Matrix4f();
     private final IdentityHashMap<com.mojang.blaze3d.pipeline.RenderPipeline, Boolean> dynamicTransformsUse = new IdentityHashMap<>();
+    private final RhiPassBindingCache passBindings = new RhiPassBindingCache();
 
     public CombatantVulkanBackend() {
         VulkanRenderStateBridge.setVulkanBackendActive(true);
@@ -204,7 +205,8 @@ public final class CombatantVulkanBackend implements CombatantRhi {
         stats.renderPass(first.colorAttachments, first.depthAttachment);
         try (RenderPass pass = createPass(encoder, first.label, first.colorAttachments, first.depthAttachment, first.clearDepth)) {
             RenderSystem.bindDefaultUniforms(pass);
-            RhiPassBindingCache bindings = new RhiPassBindingCache();
+            RhiPassBindingCache bindings = passBindings;
+            bindings.invalidate();
             com.mojang.blaze3d.pipeline.RenderPipeline activePipeline = null;
             for (int i = start; i < end; i++) {
                 RhiDrawCommand command = (RhiDrawCommand) commands.get(i);
@@ -212,6 +214,8 @@ public final class CombatantVulkanBackend implements CombatantRhi {
                 drawInPass(pass, command, bindPipeline, bindings);
                 activePipeline = command.pipeline;
             }
+        } finally {
+            passBindings.invalidate();
         }
     }
 
@@ -231,23 +235,23 @@ public final class CombatantVulkanBackend implements CombatantRhi {
 
                 RenderPipelineSpec resolvedSpec = command.pipelineSpec != null
                         ? command.pipelineSpec : pipelines.require(command.pipeline);
-                RhiDrawBindingPlan requirements = RhiDrawBindingPlan.resolve(resolvedSpec.metadata(), command.pipeline,
+                int requirements = RhiDrawBindingPlan.resolveFlags(resolvedSpec.metadata(), command.pipeline,
                         command.hasUniform("UIBatch"), command.hasUniform("DynamicTransforms"), dynamicTransformsUse);
                 GpuBufferSlice meshData = null;
-                if (requirements.meshData()) {
+                if ((requirements & RhiDrawBindingPlan.MESH_DATA) != 0) {
                     MeshUniforms.update(MeshRenderer.copyProjection(projectionScratch), meshModelView(command),
                             command.colorAttachment.getWidth(0), command.colorAttachment.getHeight(0));
                     meshData = MeshUniforms.get();
                 }
                 GpuBufferSlice uiBatch = null;
-                if (requirements.uiBatch()) {
+                if ((requirements & RhiDrawBindingPlan.UI_BATCH) != 0) {
                     ViewportContext viewport = ViewportContext.current();
                     UIBatchUniforms.update(
                             viewport != null ? viewport.framebufferWidth() : command.colorAttachment.getWidth(0),
                             viewport != null ? viewport.framebufferHeight() : command.colorAttachment.getHeight(0));
                     uiBatch = UIBatchUniforms.get();
                 }
-                GpuBufferSlice dynamicTransforms = requirements.dynamicTransforms()
+                GpuBufferSlice dynamicTransforms = (requirements & RhiDrawBindingPlan.DYNAMIC_TRANSFORMS) != 0
                         ? RenderSystem.getDynamicUniforms().writeTransform(RenderSystem.getModelViewMatrixCopy())
                         : null;
 
@@ -272,19 +276,19 @@ public final class CombatantVulkanBackend implements CombatantRhi {
                         samplerBinds,
                         bindPipeline
                 );
-                RhiScissorPlan scissor = new RhiScissorPlan(command.scissor,
-                        command.colorAttachment.getWidth(0), command.colorAttachment.getHeight(0));
-                NativeDrawScissor clip = scissor.effective();
+                int targetWidth = command.colorAttachment.getWidth(0);
+                int targetHeight = command.colorAttachment.getHeight(0);
+                NativeDrawScissor clip = RhiScissorPlan.effective(command.scissor, targetWidth, targetHeight);
                 if (clip == null) {
                     command.mesh.drawIndexed(pass, command.label, command.instanceCount);
                     stats.drawCall();
                 } else if (!clip.empty()) {
-                    scissor.apply(pass, clip);
+                    RhiScissorPlan.apply(pass, clip, targetHeight);
                     try {
                         command.mesh.drawIndexed(pass, command.label, command.instanceCount);
                         stats.drawCall();
                     } finally {
-                        scissor.restore(pass);
+                        RhiScissorPlan.restore(pass, targetWidth, targetHeight);
                     }
                 }
             } finally {
@@ -297,9 +301,9 @@ public final class CombatantVulkanBackend implements CombatantRhi {
     @Override
     public void drawFullscreen(FullscreenDrawCommand command) {
         {
-            RhiScissorPlan scissor = new RhiScissorPlan(command.scissor,
-                    command.colorAttachment.getWidth(0), command.colorAttachment.getHeight(0));
-            NativeDrawScissor clip = scissor.effective();
+            int targetWidth = command.colorAttachment.getWidth(0);
+            int targetHeight = command.colorAttachment.getHeight(0);
+            NativeDrawScissor clip = RhiScissorPlan.effective(command.scissor, targetWidth, targetHeight);
             if (clip != null && clip.empty()) return;
             fullscreen.ensureInitialized();
             // Fullscreen vertices are in clip space. Bind identity projection and model-view transforms,
@@ -333,11 +337,11 @@ public final class CombatantVulkanBackend implements CombatantRhi {
                 GpuMeshHandle quad = fullscreen.quad();
                 pass.setVertexBuffer(0, quad.vertexBuffer().slice());
                 pass.setIndexBuffer(quad.indexBuffer(), quad.indexType());
-                if (clip != null) scissor.apply(pass, clip);
+                if (clip != null) RhiScissorPlan.apply(pass, clip, targetHeight);
                 try {
                     quad.drawIndexed(pass, command.label + " fullscreen quad");
                 } finally {
-                    if (clip != null) scissor.restore(pass);
+                    if (clip != null) RhiScissorPlan.restore(pass, targetWidth, targetHeight);
                 }
                 stats.drawCall();
                 stats.fullscreenPass();

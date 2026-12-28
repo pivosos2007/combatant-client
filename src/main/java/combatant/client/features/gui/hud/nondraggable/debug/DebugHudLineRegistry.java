@@ -33,6 +33,12 @@ public final class DebugHudLineRegistry {
     static {
         registerVanilla("combatant:graphics_capabilities", GraphicsDebugHudProducer::insert);
         register("combatant:engine_telemetry", EngineDebugHudProducer::append);
+        register("combatant:world_visibility", lines -> {
+            for (String line : combatant.client.render.visibility.WorldVisibilityService.get()
+                    .statsSnapshot().debugLines()) {
+                lines.add(line);
+            }
+        });
     }
 
     private DebugHudLineRegistry() {

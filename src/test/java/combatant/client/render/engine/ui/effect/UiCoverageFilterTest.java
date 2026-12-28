@@ -50,4 +50,44 @@ final class UiCoverageFilterTest {
         assertThrows(IllegalArgumentException.class, () -> filter.resolve(100, 100, 100f, Float.NaN));
         assertThrows(IllegalArgumentException.class, () -> filter.resolve(100, 100, Float.MIN_VALUE, 100f));
     }
+
+    @Test
+    void staticSupportResolverMatchesInstanceResolution() {
+        for (float radius : new float[]{0f, 1f, 12.5f, 512f}) {
+            for (float spread : new float[]{0f, -4.0f, 3.25f, 64f}) {
+                UiCoverageFilter filter = new UiCoverageFilter(radius, spread);
+                var expected = filter.resolve(800, 600, 400f, 300f);
+                assertEquals(expected,
+                        UiCoverageFilter.resolveSupport(radius, spread, 800, 600, 400f, 300f));
+            }
+        }
+        var identity = UiCoverageFilter.resolveSupport(0f, 0f, 1920, 1080, 1920f, 1080f);
+        assertTrue(identity.identity());
+        assertEquals(new UiCoverageFilter.PixelSupport(20f, 20f, 0f, 0f),
+                UiCoverageFilter.resolveSupport(10f, 0f, 800, 600, 400f, 300f));
+    }
+
+    @Test
+    void staticSupportResolverRejectsInvalidInputsAndLimits() {
+        assertThrows(IllegalArgumentException.class,
+                () -> UiCoverageFilter.resolveSupport(-1f, 0f, 800, 600, 400f, 300f));
+        assertThrows(IllegalArgumentException.class,
+                () -> UiCoverageFilter.resolveSupport(Float.NaN, 0f, 800, 600, 400f, 300f));
+        assertThrows(IllegalArgumentException.class,
+                () -> UiCoverageFilter.resolveSupport(1f, Float.NaN, 800, 600, 400f, 300f));
+        assertThrows(IllegalArgumentException.class,
+                () -> UiCoverageFilter.resolveSupport(1f, 0f, 0, 600, 400f, 300f));
+        assertThrows(IllegalArgumentException.class,
+                () -> UiCoverageFilter.resolveSupport(1f, 0f, 800, 0, 400f, 300f));
+        assertThrows(IllegalArgumentException.class,
+                () -> UiCoverageFilter.resolveSupport(1f, 0f, 800, 600, 0f, 300f));
+        assertThrows(IllegalArgumentException.class,
+                () -> UiCoverageFilter.resolveSupport(1f, 0f, 800, 600, 400f, Float.POSITIVE_INFINITY));
+        assertThrows(IllegalArgumentException.class,
+                () -> UiCoverageFilter.resolveSupport(1025f, 0f, 1000, 1000, 500f, 500f));
+        assertThrows(IllegalArgumentException.class,
+                () -> UiCoverageFilter.resolveSupport(1f, 257f, 1000, 1000, 500f, 500f));
+        assertThrows(IllegalArgumentException.class, () -> new UiCoverageFilter(-1f, 0f));
+        assertThrows(IllegalArgumentException.class, () -> new UiCoverageFilter(1f, Float.NaN));
+    }
 }

@@ -29,7 +29,8 @@ public enum ProceduralRainUniforms {
 
     public static void update(Matrix4f cameraProjection, Vec3 camera, float seconds,
                               float rain, float density, int distance, float windX, float windZ,
-                              float thunder, int width, int height, boolean zeroToOne, int frameStamp) {
+                              float thunder, int width, int height, boolean zeroToOne, int frameStamp,
+                              boolean hiZ) {
         DATA.viewProjection.set(cameraProjection);
         DATA.time = seconds;
         DATA.frameStamp = frameStamp;
@@ -42,6 +43,7 @@ public enum ProceduralRainUniforms {
         DATA.height = height;
         DATA.cameraY = (float) camera.y;
         DATA.thunder = thunder;
+        DATA.hiZ = hiZ;
         DATA.depthScale = zeroToOne ? 1.0f : 0.5f;
         DATA.depthBias = zeroToOne ? 0.0f : 0.5f;
         putAnchor(DATA.near, camera, 0.75);
@@ -69,7 +71,7 @@ public enum ProceduralRainUniforms {
                 .putVec4(0, "nearAnchor", DATA.near[0], DATA.near[1], DATA.near[2], DATA.near[3])
                 .putVec4(0, "midAnchor", DATA.mid[0], DATA.mid[1], DATA.mid[2], DATA.mid[3])
                 .putVec4(0, "farAnchor", DATA.far[0], DATA.far[1], DATA.far[2], DATA.far[3])
-                .putVec4(0, "extra", DATA.frameStamp, 0.0f, 0.0f, 0.0f)
+                .putVec4(0, "extra", DATA.frameStamp, DATA.hiZ ? 1.0f : 0.0f, 0.0f, 0.0f)
                 .buffer();
     }
 
@@ -81,6 +83,7 @@ public enum ProceduralRainUniforms {
         private float time, rain, density, distance;
         private float windX, windZ, width, height;
         private float cameraY, thunder, depthScale, depthBias;
+        private boolean hiZ;
         private int frameStamp;
     }
 }

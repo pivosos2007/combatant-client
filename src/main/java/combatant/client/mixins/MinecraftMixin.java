@@ -10,6 +10,7 @@ package combatant.client.mixins;
 import com.mojang.renderpearl.api.device.GpuSurface;
 import combatant.client.runtime.WindowBranding;
 import combatant.client.runtime.ClientRuntime;
+import combatant.client.runtime.CrashExitGuard;
 import org.spongepowered.asm.mixin.injection.Constant;
 import org.spongepowered.asm.mixin.injection.ModifyConstant;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
@@ -38,6 +39,7 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import combatant.client.events.Events;
@@ -77,6 +79,18 @@ import combatant.client.util.session.MinecraftGameConfigHolder;
  */
 @Mixin(Minecraft.class)
 public class MinecraftMixin implements MinecraftGameConfigHolder {
+
+    @ModifyArg(method = "emergencySaveAndCrash", at = @At(value = "INVOKE", target = "Ljava/lang/System;exit(I)V"),
+            index = 0, require = 1)
+    private int combatant$emergencyExit(int status) {
+        return CrashExitGuard.beforeExit(status);
+    }
+
+    @ModifyArg(method = "crash", at = @At(value = "INVOKE", target = "Ljava/lang/System;exit(I)V"),
+            index = 0, require = 1)
+    private static int combatant$crashExit(int status) {
+        return CrashExitGuard.beforeExit(status);
+    }
 
     /**
      * Selects the initial builder text in Minecraft 26.3's {@code createTitle}.

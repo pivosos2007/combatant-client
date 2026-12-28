@@ -32,8 +32,7 @@ final class UiCoverageMask {
     private UiCoverageMask() {}
 
     static TransientTargetDescriptor descriptor(int width, int height, boolean second) {
-        return TransientTargetDescriptor.frame(second ? "ui-coverage-b" : "ui-coverage-a",
-                width, height, false, "UiCoverageMask");
+        return UiTransientTargetDescriptors.coverage(width, height, second);
     }
 
     /** Returns the final scratch view; this view is borrowed until the next filter invocation. */

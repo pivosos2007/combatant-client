@@ -23,5 +23,9 @@ public abstract class EntityRendererTemporalMixin {
         if (state instanceof ITemporalMotionRenderState temporalState) {
             temporalState.combatant$setTemporalMotionState(TemporalMotionRuntime.captureEntity(entity, state));
         }
+        if (state instanceof combatant.client.mixininterface.IVisibilityRenderState visibilityState
+                && entity instanceof combatant.client.mixininterface.IVisibilityState visibilityEntity) {
+            visibilityState.combatant$setPrimaryViewCulled(visibilityEntity.combatant$isPrimaryViewCulled());
+        }
     }
 }

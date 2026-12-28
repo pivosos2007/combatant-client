@@ -50,7 +50,8 @@ public final class UiComputeBlurBackend implements AutoCloseable {
             new ShaderResourceSlot(2, ShaderResourceKind.STORAGE_BUFFER, StorageAccess.READ_ONLY)
     ));
 
-    private final Map<ImageKey, RhiStorageImage> levels = new HashMap<>();
+    private final Map<String, RhiStorageImage[]> levels = new HashMap<>();
+    private final int[] scaledRegion = new int[4];
     private CombatantRhi owner;
     private RhiComputePipeline pipeline;
     private RhiStorageBuffer downParams;
@@ -85,15 +86,18 @@ public final class UiComputeBlurBackend implements AutoCloseable {
             String scratchDomain = domain == null ? "surface" : domain;
             // Level zero is sampled by the graphics consumer and overwritten by the next chain.
             // Its previous reads are independent of the producer of this chain's source image.
-            boolean reusesScratch = levels.containsKey(new ImageKey(scratchDomain, 0));
+            RhiStorageImage[] existingLevels = levels.get(scratchDomain);
+            boolean reusesScratch = existingLevels != null && existingLevels.length > 0
+                    && existingLevels[0] != null;
             owner.advancedShaders().barrier(chainStartBarrier(producerStage, reusesScratch));
 
             for (int level = 0; level < iterations; level++) {
                 int width = Math.max(1, screenWidth >> (level + 1));
                 int height = Math.max(1, screenHeight >> (level + 1));
                 RhiStorageImage output = image(scratchDomain, level, width, height);
-                UiBlurRegion levelRegion = region.scaleTo(screenWidth, screenHeight, width, height);
-                dispatch(current, currentSampler, output, offsetPx, false, levelRegion);
+                region.scaleInto(screenWidth, screenHeight, width, height, scaledRegion);
+                dispatch(current, currentSampler, output, offsetPx, false,
+                        scaledRegion[0], scaledRegion[1], scaledRegion[2], scaledRegion[3]);
                 owner.advancedShaders().barrier(levelReadyBarrier(output));
                 current = output.view();
                 currentSampler = linear;
@@ -104,8 +108,9 @@ public final class UiComputeBlurBackend implements AutoCloseable {
                 int width = Math.max(1, screenWidth >> (level + 1));
                 int height = Math.max(1, screenHeight >> (level + 1));
                 RhiStorageImage output = image(scratchDomain, level, width, height);
-                UiBlurRegion levelRegion = region.scaleTo(screenWidth, screenHeight, width, height);
-                dispatch(current, currentSampler, output, offsetPx, true, levelRegion);
+                region.scaleInto(screenWidth, screenHeight, width, height, scaledRegion);
+                dispatch(current, currentSampler, output, offsetPx, true,
+                        scaledRegion[0], scaledRegion[1], scaledRegion[2], scaledRegion[3]);
                 owner.advancedShaders().barrier(levelReadyBarrier(output));
                 current = output.view();
                 currentSampler = linear;
@@ -144,18 +149,18 @@ public final class UiComputeBlurBackend implements AutoCloseable {
                           RhiStorageImage output,
                           float offsetPx,
                           boolean upPass,
-                          UiBlurRegion region) {
+                          int regionX, int regionY, int regionWidth, int regionHeight) {
         ShaderUniformBindings.Writer writer = upPass ? upParamsWriter : downParamsWriter;
         writer.vec4("params", Math.max(0.0f, offsetPx), upPass ? 1.0f : 0.0f, 1.0f, 0.0f)
-                .vec4("region", region.x(), region.y(), region.width(), region.height());
+                .vec4("region", regionX, regionY, regionWidth, regionHeight);
         RhiStorageBuffer paramsBuffer = params(upPass);
         paramsBuffer.upload(writer.buffer(), 0L);
 
         owner.advancedShaders().dispatch(new ComputeDispatchCommand(
                 upPass ? "Combatant UI blur up" : "Combatant UI blur down",
                 pipeline(),
-                groups(region.width()),
-                groups(region.height()),
+                groups(regionWidth),
+                groups(regionHeight),
                 1,
                 List.of(new StorageBinding(2, paramsBuffer, 0L, writer.byteSize(), StorageAccess.READ_ONLY)),
                 List.of(new SampledTextureBinding(0, source, sampler)),
@@ -205,8 +210,18 @@ public final class UiComputeBlurBackend implements AutoCloseable {
     }
 
     private RhiStorageImage image(String domain, int level, int width, int height) {
-        ImageKey key = new ImageKey(domain, level);
-        RhiStorageImage existing = levels.get(key);
+        RhiStorageImage[] domainImages = levels.get(domain);
+        if (domainImages == null) {
+            domainImages = new RhiStorageImage[8];
+            levels.put(domain, domainImages);
+        } else if (level >= domainImages.length) {
+            int grown = Math.max(level + 1, domainImages.length * 2);
+            RhiStorageImage[] resized = new RhiStorageImage[grown];
+            System.arraycopy(domainImages, 0, resized, 0, domainImages.length);
+            domainImages = resized;
+            levels.put(domain, domainImages);
+        }
+        RhiStorageImage existing = domainImages[level];
         if (existing != null && existing.descriptor().width() == width && existing.descriptor().height() == height) {
             return existing;
         }
@@ -214,7 +229,7 @@ public final class UiComputeBlurBackend implements AutoCloseable {
             try { existing.close(); } catch (Throwable ignored) { }
         }
         RhiStorageImage created = owner.advancedShaders().createStorageImage(new StorageImageDescriptor(
-                "combatant-ui-blur-" + key.domain + "-level-" + level,
+                "combatant-ui-blur-" + domain + "-level-" + level,
                 width,
                 height,
                 GpuFormat.RGBA8_UNORM,
@@ -222,7 +237,7 @@ public final class UiComputeBlurBackend implements AutoCloseable {
                 true,
                 false
         ));
-        levels.put(key, created);
+        domainImages[level] = created;
         return created;
     }
 
@@ -263,8 +278,11 @@ public final class UiComputeBlurBackend implements AutoCloseable {
     }
 
     private void closeOwned() {
-        for (RhiStorageImage image : levels.values()) {
-            try { image.close(); } catch (Throwable ignored) { }
+        for (RhiStorageImage[] domainImages : levels.values()) {
+            for (RhiStorageImage image : domainImages) {
+                if (image == null) continue;
+                try { image.close(); } catch (Throwable ignored) { }
+            }
         }
         levels.clear();
         if (pipeline != null) {
@@ -289,7 +307,6 @@ public final class UiComputeBlurBackend implements AutoCloseable {
     }
 
     public record Result(GpuTextureView view, GpuSampler sampler) { }
-    private record ImageKey(String domain, int level) { }
 
     private static int groups(int extent) {
         return Math.max(1, (Math.max(1, extent) + LOCAL_SIZE - 1) / LOCAL_SIZE);

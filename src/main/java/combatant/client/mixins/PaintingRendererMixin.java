@@ -23,15 +23,19 @@ import net.minecraft.client.renderer.entity.state.PaintingRenderState;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.decoration.painting.Painting;
 import net.minecraft.world.entity.decoration.painting.PaintingVariant;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(value = PaintingRenderer.class, priority = 1200)
 public abstract class PaintingRendererMixin {
+    @Unique private final BlockPos.MutableBlockPos combatant$paintingProbe = new BlockPos.MutableBlockPos();
+
     @Inject(
             method = "submit(Lnet/minecraft/client/renderer/entity/state/PaintingRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/renderer/state/level/CameraRenderState;)V",
             at = @At("HEAD"),
@@ -63,10 +67,13 @@ public abstract class PaintingRendererMixin {
             return;
         }
         PaintingVariant variant = state.variant;
+        var level = painting.level();
+        var probe = combatant$paintingProbe;
+        boolean[] existing = backface.combatant$getHiddenBackFaces();
         boolean[] hidden = PaintingBackfaceCulling.computeHiddenBackFaces(
                 state.direction, painting.getX(), painting.getY(), painting.getZ(),
                 painting.getBlockX(), painting.getBlockZ(), variant.width(), variant.height(),
-                painting.level()::getBlockState);
+                (x, y, z) -> level.getBlockState(probe.set(x, y, z)), existing);
         backface.combatant$setHiddenBackFaces(hidden.length == 0 ? null : hidden);
     }
 

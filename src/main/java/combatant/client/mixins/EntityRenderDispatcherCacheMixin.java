@@ -8,6 +8,12 @@
 package combatant.client.mixins;
 
 import combatant.client.render.engine.lookup.RendererLookupCache;
+import combatant.client.render.visibility.WorldVisibilityService;
+import combatant.client.mixins.accessors.EntityRendererAccessor;
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.client.entity.ClientMannequin;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
@@ -61,5 +67,39 @@ public abstract class EntityRenderDispatcherCacheMixin {
     @Inject(method = "onResourceManagerReload", at = @At("RETURN"))
     private void combatant$clearRendererLookupOnReload(CallbackInfo ci) {
         combatant$rendererLookup.clear();
+        combatant.client.render.engine.blockentity.ModelPartGeometryCache.global().clear();
+    }
+
+    @Inject(
+            method = "submit(Lnet/minecraft/client/renderer/entity/state/EntityRenderState;Lnet/minecraft/client/renderer/state/level/CameraRenderState;DDDLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;)V",
+            at = @At("HEAD"),
+            cancellable = true
+    )
+    private void combatant$cullOccludedEntity(EntityRenderState state,
+                                              CameraRenderState cameraState,
+                                              double offsetX, double offsetY, double offsetZ,
+                                              PoseStack poseStack, SubmitNodeCollector collector,
+                                              CallbackInfo ci) {
+        if (!WorldVisibilityService.get().shouldCullRenderState(state)) return;
+        if (state != null && (state.nameTag != null || state.scoreText != null)) {
+            EntityRenderer<?, ?> renderer =
+                    ((combatant.client.mixins.accessors.EntityRenderManagerAccessor) this)
+                            .combatant$invokeGetStateRenderer(state);
+            if (renderer != null) {
+                Vec3 renderOffset = ((EntityRenderer) renderer).getRenderOffset(state);
+                double x = offsetX + (renderOffset != null ? renderOffset.x : 0.0);
+                double y = offsetY + (renderOffset != null ? renderOffset.y : 0.0);
+                double z = offsetZ + (renderOffset != null ? renderOffset.z : 0.0);
+                poseStack.pushPose();
+                try {
+                    poseStack.translate(x, y, z);
+                    ((EntityRendererAccessor) renderer).combatant$invokeSubmitNameDisplay(
+                            state, poseStack, collector, cameraState);
+                } finally {
+                    poseStack.popPose();
+                }
+            }
+        }
+        ci.cancel();
     }
 }

@@ -34,7 +34,8 @@ const kits = [
     ['States', [['states','Disabled states']]]
   ],render:renderAdobeSpectrum2Gallery,overlay:renderAdobeSpectrum2Overlay},
   {id:'cult',label:'Cult UI',groups:[
-    ['Actions', [['actions','Buttons & Cards'],['controls','Animated Controls']]], ['Forms', [['forms','Inputs & Fields']]],
+    ['Actions', [['actions','Buttons & Cards'],['controls','Animated Controls']]],
+    ['Effects', [['effects','Effects & Motion']]], ['Forms', [['forms','Inputs & Fields']]],
     ['Search', [['search','Search']]], ['Upload', [['dropzone','Dropzone']]],
     ['Selection', [['selection','Selection']]], ['Display', [['display','Badges & Progress']]],
     ['Overlays', [['overlays','Notifications & Toasts']]], ['Navigation', [['navigation','Tabs']]]

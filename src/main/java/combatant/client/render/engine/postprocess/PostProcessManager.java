@@ -26,6 +26,7 @@ import combatant.client.render.engine.rhi.CombatantRhi;
 import combatant.client.render.engine.rhi.FullscreenDrawCommand;
 import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
 import combatant.client.runtime.RuntimeGate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalDouble;
@@ -36,6 +37,8 @@ import org.joml.Matrix4f;
 public enum PostProcessManager {
     ;
     private static final PostProcessGraph GRAPH = new PostProcessGraph();
+    private static final Matrix4f IDENTITY_PROJECTION = new Matrix4f();
+    private static final ThreadLocal<ProjectionSave> PROJECTION_SAVE = ThreadLocal.withInitial(ProjectionSave::new);
     private static final PostProcessGraph.GraphCopy GRAPH_COPY = new PostProcessGraph.GraphCopy() {
         @Override
         public void copy(GpuTextureView src, GpuTextureView dst) {
@@ -127,13 +130,15 @@ public enum PostProcessManager {
         ensureSampler();
 
         var mv = RenderSystem.getModelViewStack();
-        Matrix4f previousProjection = MeshRenderer.projection();
+        ProjectionSave projectionSave = PROJECTION_SAVE.get();
+        Matrix4f previousProjection = projectionSave.push();
+        MeshRenderer.copyProjection(previousProjection);
         GpuBufferSlice previousProjectionBuffer = RenderSystem.getProjectionMatrixBuffer();
         ProjectionType previousProjectionType = RenderSystem.getProjectionType();
         boolean previousRendering3D = RenderState.rendering3D;
         mv.pushMatrix();
         mv.identity();
-        MeshRenderer.setProjection(new Matrix4f().identity());
+        MeshRenderer.setProjection(IDENTITY_PROJECTION);
         RenderState.rendering3D = false;
 
         try {
@@ -146,11 +151,31 @@ public enum PostProcessManager {
             );
         } finally {
             MeshRenderer.setProjection(previousProjection);
+            projectionSave.pop();
             if (previousProjectionBuffer != null && previousProjectionType != null) {
                 RenderSystem.setProjectionMatrix(previousProjectionBuffer, previousProjectionType);
             }
             RenderState.rendering3D = previousRendering3D;
             mv.popMatrix();
+        }
+    }
+
+    static final class ProjectionSave {
+        private final ArrayList<Matrix4f> slots = new ArrayList<>();
+        private int depth;
+
+        Matrix4f push() {
+            if (depth == slots.size()) slots.add(new Matrix4f());
+            return slots.get(depth++);
+        }
+
+        Matrix4f top() {
+            if (depth <= 0) throw new IllegalStateException("No saved projection");
+            return slots.get(depth - 1);
+        }
+
+        void pop() {
+            if (depth > 0) depth--;
         }
     }
 

@@ -13,7 +13,6 @@ import java.lang.foreign.MemorySegment;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.Map;
-import java.util.function.IntSupplier;
 import java.util.function.LongFunction;
 
 final class ShapingFrameCache {
@@ -60,8 +59,10 @@ final class ShapingFrameCache {
         return storage.shape(face, text);
     }
 
-    static int glyphId(OpenTypeShaper face, int codePoint, IntSupplier resolve) {
-        if (frameOwner != Thread.currentThread() || !TextCacheScope.sharedCachesAllowed()) return resolve.getAsInt();
+    static int glyphId(OpenTypeShaper face, int codePoint) {
+        if (frameOwner != Thread.currentThread() || !TextCacheScope.sharedCachesAllowed()) {
+            return face.resolveGlyphId(codePoint);
+        }
         var map = storage.currentGlyphIds.computeIfAbsent(face, ignored -> {
             var ids = new Int2IntOpenHashMap();
             ids.defaultReturnValue(Integer.MIN_VALUE);
@@ -71,7 +72,7 @@ final class ShapingFrameCache {
         if (found != Integer.MIN_VALUE) return found;
         var old = storage.previousGlyphIds.get(face);
         found = old == null ? Integer.MIN_VALUE : old.get(codePoint);
-        if (found == Integer.MIN_VALUE) found = resolve.getAsInt();
+        if (found == Integer.MIN_VALUE) found = face.resolveGlyphId(codePoint);
         map.put(codePoint, found);
         return found;
     }

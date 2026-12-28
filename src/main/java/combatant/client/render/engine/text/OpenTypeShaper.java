@@ -68,10 +68,10 @@ public final class OpenTypeShaper {
     }
 
     public synchronized int glyphId(int codePoint) {
-        return ShapingFrameCache.glyphId(this, codePoint, () -> resolveGlyphId(codePoint));
+        return ShapingFrameCache.glyphId(this, codePoint);
     }
 
-    private int resolveGlyphId(int codePoint) {
+    int resolveGlyphId(int codePoint) {
         int result = -1;
         if (Character.isValidCodePoint(codePoint) && font.canDisplay(codePoint)) {
             char[] text = Character.toChars(codePoint);
