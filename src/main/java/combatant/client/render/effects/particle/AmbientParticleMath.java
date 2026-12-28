@@ -10,7 +10,31 @@ package combatant.client.render.effects.particle;
 import org.joml.Vector3f;
 
 public final class AmbientParticleMath {
+    private static final double NORMALIZE_EPSILON = 9.999999747378752E-6;
+
     private AmbientParticleMath() {}
+
+    /** Writes the normalized vector into {@code out[0..2]} with Minecraft's zero-length cutoff. */
+    public static void normalize(double x, double y, double z, double[] out) {
+        double length = Math.sqrt(x * x + y * y + z * z);
+        if (length < NORMALIZE_EPSILON) {
+            out[0] = 0.0;
+            out[1] = 0.0;
+            out[2] = 0.0;
+            return;
+        }
+        out[0] = x / length;
+        out[1] = y / length;
+        out[2] = z / length;
+    }
+
+    /** Writes the cross product into {@code out[0..2]}. */
+    public static void cross(double ax, double ay, double az,
+                             double bx, double by, double bz, double[] out) {
+        out[0] = ay * bz - az * by;
+        out[1] = az * bx - ax * bz;
+        out[2] = ax * by - ay * bx;
+    }
 
     /** Age is normalized to one fade interval; the full lifetime spans two intervals. */
     public static float spriteAlpha(double age) {

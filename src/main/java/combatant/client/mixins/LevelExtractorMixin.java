@@ -47,6 +47,15 @@ public abstract class LevelExtractorMixin {
     private boolean shouldResetSkyRenderer;
 
     @Inject(method = "extract", at = @At("HEAD"))
+    private void combatant$prepareVisibility(DeltaTracker tickCounter, Camera camera, float tickDelta,
+                                            CallbackInfo ci) {
+        combatant.client.render.visibility.WorldVisibilityService visibility =
+                combatant.client.render.visibility.WorldVisibilityService.get();
+        visibility.beginRenderFrame();
+        visibility.prepare(Minecraft.getInstance(), camera, tickDelta);
+    }
+
+    @Inject(method = "extract", at = @At("HEAD"))
     private void combatant$ensureSkyRenderer(DeltaTracker tickCounter, Camera camera, float tickDelta,
                                              CallbackInfo ci) {
         LevelRendererAccessor renderer = (LevelRendererAccessor) levelRenderer;
@@ -71,6 +80,16 @@ public abstract class LevelExtractorMixin {
                                               CollisionContext context, Operation<VoxelShape> original) {
         VoxelShape vanillaShape = original.call(state, world, pos, context);
         return BlockOutlineShapeResolver.resolve(state, world, pos, context, vanillaShape);
+    }
+
+    @Inject(method = "isEntityVisible", at = @At("HEAD"))
+    private void combatant$observeEntityVisibility(net.minecraft.world.entity.Entity entity,
+                                                   Frustum frustum,
+                                                   double camX, double camY, double camZ,
+                                                   float tickDelta, long tickMillis,
+                                                   org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable<Boolean> cir) {
+        combatant.client.render.visibility.WorldVisibilityService.get()
+                .observeVanillaEntity(entity, frustum, tickDelta);
     }
 
     @Inject(method = "extractVisibleEntities", at = @At("TAIL"))

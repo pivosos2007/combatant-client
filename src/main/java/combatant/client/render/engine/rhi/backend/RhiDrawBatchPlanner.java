@@ -135,18 +135,80 @@ public final class RhiDrawBatchPlanner {
 
         /** Tests all descriptor/state equality rules required to merge with {@code next}. */
         public boolean compatibleWith(MultiDrawKey next) {
-            return next != null
-                    && pipeline == next.pipeline
-                    && vertexBuffer == next.vertexBuffer
-                    && indexBuffer == next.indexBuffer
-                    && indexType == next.indexType
-                    && indexCount > 0
-                    && Float.compare(lineWidth, next.lineWidth) == 0
-                    && Objects.equals(transform, next.transform)
-                    && Objects.equals(scissor, next.scissor)
-                    && uniforms.equals(next.uniforms)
-                    && samplers.equals(next.samplers)
-                    && next.multiDrawCandidate();
+            return next != null && compatibleBuffers(pipeline, vertexBuffer, indexBuffer, indexType,
+                    lineWidth, transform, scissor, uniforms, samplers, instanceCount, indexCount,
+                    next.pipeline, next.vertexBuffer, next.indexBuffer, next.indexType,
+                    next.lineWidth, next.transform, next.scissor, next.uniforms, next.samplers,
+                    next.instanceCount, next.indexCount);
         }
+    }
+
+    /**
+     * Tests multi-draw compatibility directly from borrowable draw facts without constructing
+     * {@link MultiDrawKey} records or copying binding lists. Semantics match
+     * {@link MultiDrawKey#compatibleWith(MultiDrawKey)}.
+     */
+    public static boolean compatible(@Nullable RenderPipeline pipeline,
+                                     @Nullable GpuMeshHandle mesh,
+                                     float lineWidth,
+                                     @Nullable Matrix4fc transform,
+                                     @Nullable NativeDrawScissor scissor,
+                                     @Nullable List<RhiUniformBinding> uniforms,
+                                     @Nullable List<RhiSamplerBinding> samplers,
+                                     int instanceCount,
+                                     @Nullable RenderPipeline nextPipeline,
+                                     @Nullable GpuMeshHandle nextMesh,
+                                     float nextLineWidth,
+                                     @Nullable Matrix4fc nextTransform,
+                                     @Nullable NativeDrawScissor nextScissor,
+                                     @Nullable List<RhiUniformBinding> nextUniforms,
+                                     @Nullable List<RhiSamplerBinding> nextSamplers,
+                                     int nextInstanceCount) {
+        if (mesh == null || nextMesh == null) return false;
+        return compatibleBuffers(pipeline, mesh.vertexBuffer(), mesh.indexBuffer(), mesh.indexType(),
+                lineWidth, transform, scissor, uniforms, samplers, instanceCount, mesh.indexCount(),
+                nextPipeline, nextMesh.vertexBuffer(), nextMesh.indexBuffer(), nextMesh.indexType(),
+                nextLineWidth, nextTransform, nextScissor, nextUniforms, nextSamplers,
+                nextInstanceCount, nextMesh.indexCount());
+    }
+
+    private static boolean compatibleBuffers(@Nullable RenderPipeline pipeline,
+                                             @Nullable GpuBuffer vertexBuffer,
+                                             @Nullable GpuBuffer indexBuffer,
+                                             @Nullable IndexType indexType,
+                                             float lineWidth,
+                                             @Nullable Matrix4fc transform,
+                                             @Nullable NativeDrawScissor scissor,
+                                             @Nullable List<RhiUniformBinding> uniforms,
+                                             @Nullable List<RhiSamplerBinding> samplers,
+                                             int instanceCount,
+                                             int indexCount,
+                                             @Nullable RenderPipeline nextPipeline,
+                                             @Nullable GpuBuffer nextVertexBuffer,
+                                             @Nullable GpuBuffer nextIndexBuffer,
+                                             @Nullable IndexType nextIndexType,
+                                             float nextLineWidth,
+                                             @Nullable Matrix4fc nextTransform,
+                                             @Nullable NativeDrawScissor nextScissor,
+                                             @Nullable List<RhiUniformBinding> nextUniforms,
+                                             @Nullable List<RhiSamplerBinding> nextSamplers,
+                                             int nextInstanceCount,
+                                             int nextIndexCount) {
+        List<RhiUniformBinding> currentUniforms = uniforms == null ? List.of() : uniforms;
+        List<RhiUniformBinding> followingUniforms = nextUniforms == null ? List.of() : nextUniforms;
+        List<RhiSamplerBinding> currentSamplers = samplers == null ? List.of() : samplers;
+        List<RhiSamplerBinding> followingSamplers = nextSamplers == null ? List.of() : nextSamplers;
+        return pipeline == nextPipeline
+                && vertexBuffer == nextVertexBuffer
+                && indexBuffer == nextIndexBuffer
+                && indexType == nextIndexType
+                && indexCount > 0
+                && Float.compare(lineWidth, nextLineWidth) == 0
+                && Objects.equals(transform, nextTransform)
+                && Objects.equals(scissor, nextScissor)
+                && currentUniforms.equals(followingUniforms)
+                && currentSamplers.equals(followingSamplers)
+                && nextInstanceCount == 1
+                && nextIndexCount > 0;
     }
 }

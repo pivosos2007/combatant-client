@@ -15,4 +15,9 @@ import net.minecraft.world.phys.AABB;
  */
 public interface SodiumWorldVisibilityView {
     boolean combatant$isBoxVisible(AABB box);
+
+    default boolean combatant$isBoxVisible(double minX, double minY, double minZ,
+                                           double maxX, double maxY, double maxZ) {
+        return combatant$isBoxVisible(new AABB(minX, minY, minZ, maxX, maxY, maxZ));
+    }
 }

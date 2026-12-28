@@ -31,7 +31,12 @@ public final class ModelPrimitivePlacement {
     public int nodeIndex() { return nodeIndex; }
     public int meshIndex() { return meshIndex; }
     public int primitiveIndex() { return primitiveIndex; }
-    public Matrix4f localToAsset() { return new Matrix4f(localToAsset); }
+    public Matrix4f localToAsset() { return copyLocalToAsset(new Matrix4f()); }
+    /** Copies this placement transform into caller-owned scratch storage. */
+    public Matrix4f copyLocalToAsset(Matrix4f destination) {
+        if (destination == null) throw new IllegalArgumentException("destination matrix is required");
+        return destination.set(localToAsset);
+    }
     public ModelBounds assetLocalBounds() { return assetLocalBounds; }
     public boolean mirroredWinding() { return mirroredWinding; }
 

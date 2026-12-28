@@ -54,6 +54,8 @@ public final class UiSurfaceCompositor {
     /** Source-over operation used for ordinary runs that must attenuate previously emitted light. */
     private static final UiCompositeSpec DIRECT_GROUP_BLEND = new UiCompositeSpec(
             new UiCompositeSpec.Blend(UiBackdropBlendMode.NORMAL, 1f), 1f);
+    private static final Vector4f CLEAR_COLOR = new Vector4f(0f, 0f, 0f, 0f);
+    private static final ThreadLocal<ScratchPool> SCRATCH = ThreadLocal.withInitial(ScratchPool::new);
 
     private UiSurfaceCompositor() {}
 
@@ -91,7 +93,7 @@ public final class UiSurfaceCompositor {
         requireIndependentSample(source.view());
         requireIndependentSample(source.emission());
         requireExteriorDestinations(primary, replay, spec);
-        try (var stream = new UiCaptureDrawStream(0)) {
+        try (var stream = UiCaptureDrawStream.open(0)) {
             compositePrepared(stream, source.view(), source.encoding(), primary, replay, spec, source.emission());
         }
     }
@@ -116,7 +118,7 @@ public final class UiSurfaceCompositor {
         requireIndependentSample(source);
         if (SOURCES.hasWrittenEmission(source))
             throw new IllegalArgumentException("A paired source cannot be composited as color only");
-        try (var stream = new UiCaptureDrawStream(0)) {
+        try (var stream = UiCaptureDrawStream.open(0)) {
             compositePrepared(stream, source, sourceEncoding, primary, replay, spec);
         }
     }
@@ -146,7 +148,7 @@ public final class UiSurfaceCompositor {
                                       @Nullable Destination replay, UiCompositeSpec spec) {
         Objects.requireNonNull(draws, "draws");
         boolean submitted = false;
-        try (var stream = new UiCaptureDrawStream(0)) {
+        try (var stream = UiCaptureDrawStream.open(0)) {
             requireExecution();
             Objects.requireNonNull(spec, "spec");
             replay = validateDestinations(primary, replay);
@@ -245,8 +247,7 @@ public final class UiSurfaceCompositor {
     public static void compositeSpatialScope(Destination primary, @Nullable Destination replay,
                                              UiCompositeSpec spec, Consumer<Destination> producer,
                                              List<UiSpatialEffect> layers, @Nullable UiBloom bloom) {
-        var active = List.copyOf(layers).stream().filter(UiSpatialEffect::active).toList();
-        compositeScope(primary, replay, spec, producer, null, 0, active,
+        compositeScope(primary, replay, spec, producer, null, 0, activeSpatialLayers(layers),
                 bloom != null && bloom.active() ? bloom : null, false, null);
     }
 
@@ -259,8 +260,7 @@ public final class UiSurfaceCompositor {
     public static void compositeTransportScope(Destination primary, @Nullable Destination replay,
                                                UiCompositeSpec spec, Consumer<Destination> producer,
                                                List<UiSpatialEffect> layers, @Nullable UiBloom bloom) {
-        var active = List.copyOf(layers).stream().filter(UiSpatialEffect::active).toList();
-        compositeScope(primary, replay, spec, producer, null, 0, active,
+        compositeScope(primary, replay, spec, producer, null, 0, activeSpatialLayers(layers),
                 bloom != null && bloom.active() ? bloom : null, true, null);
     }
 
@@ -304,9 +304,26 @@ public final class UiSurfaceCompositor {
                                                  UiContentBlur blur, List<UiSpatialEffect> layers,
                                                  @Nullable UiBloom bloom, boolean transportSource) {
         Objects.requireNonNull(blur, "blur");
-        var active = List.copyOf(layers).stream().filter(UiSpatialEffect::active).toList();
-        compositeScope(primary, replay, spec, producer, null, 0, active,
+        compositeScope(primary, replay, spec, producer, null, 0, activeSpatialLayers(layers),
                 bloom != null && bloom.active() ? bloom : null, transportSource, blur.active() ? blur : null);
+    }
+
+    static List<UiSpatialEffect> activeSpatialLayers(List<UiSpatialEffect> layers) {
+        Objects.requireNonNull(layers, "layers");
+        int size = layers.size();
+        if (size == 0) return List.of();
+        ArrayList<UiSpatialEffect> active = null;
+        for (int index = 0; index < size; index++) {
+            UiSpatialEffect effect = Objects.requireNonNull(layers.get(index), "layer");
+            if (effect.active()) {
+                if (active != null) active.add(effect);
+            } else if (active == null) {
+                active = new ArrayList<>(size);
+                for (int prefix = 0; prefix < index; prefix++) active.add(layers.get(prefix));
+            }
+        }
+        if (active == null) return List.copyOf(layers);
+        return active.isEmpty() ? List.of() : List.copyOf(active);
     }
 
     private static void compositeScope(Destination primary, @Nullable Destination replay,
@@ -345,7 +362,19 @@ public final class UiSurfaceCompositor {
         requirePairedOperation(primary, replay, spec);
         if (transportSource) requireExteriorDestinations(primary, replay, spec);
         boolean exterior = primary.carriesExteriorLight() && (replay == null || replay.carriesExteriorLight());
-        var layers = resolveSpatial(primary.view(), spatial);
+        int spatialWidth = 0;
+        int spatialHeight = 0;
+        ViewportContext spatialViewport = null;
+        List<UiSpatialEffect.Resolved> layers;
+        if (spatial.isEmpty()) {
+            layers = List.of();
+        } else {
+            GpuTextureView view = primary.view();
+            spatialWidth = view.getWidth(0);
+            spatialHeight = view.getHeight(0);
+            spatialViewport = requireCoverageViewport(view);
+            layers = resolveSpatialLayers(spatialWidth, spatialHeight, spatialViewport, spatial);
+        }
         validateEmissionContract(layers, exterior, spec);
         validateBloomContract(bloom, exterior, spec);
         UiCoverageFilter.PixelSupport bloomSupport = resolveBloom(primary.view(), bloom);
@@ -356,7 +385,7 @@ public final class UiSurfaceCompositor {
             support = filter.resolve(primary.view().getWidth(0), primary.view().getHeight(0),
                     viewport.width(), viewport.height());
         }
-        try (var stream = new UiCaptureDrawStream(0); var lease = SOURCES.enter()) {
+        try (var stream = UiCaptureDrawStream.open(0); var lease = SOURCES.enter(); var targets = acquireScratch()) {
             var target = CombatantRenderSystem.resources().frameTransient(lease.descriptor(
                     primary.view().getWidth(0), primary.view().getHeight(0)));
             var source = target.getColorTextureView();
@@ -386,18 +415,33 @@ public final class UiSurfaceCompositor {
                 var second = support.identity() ? null : coverageTarget(primary, replay, width, height, true);
                 source = UiCoverageMask.render(source, first, second, support, argb);
             } else if (!layers.isEmpty()) {
-                if (!layers.equals(resolveSpatial(primary.view(), spatial)))
-                    throw new IllegalStateException("Spatial viewport changed during isolated recording");
+                ViewportContext currentViewport = requireCoverageViewport(primary.view());
+                GpuTextureView currentView = primary.view();
+                if (currentViewport.width() != spatialViewport.width()
+                        || currentViewport.height() != spatialViewport.height()
+                        || currentView.getWidth(0) != spatialWidth
+                        || currentView.getHeight(0) != spatialHeight) {
+                    if (!layers.equals(resolveSpatial(currentView, spatial)))
+                        throw new IllegalStateException("Spatial viewport changed during isolated recording");
+                }
                 int width = source.getWidth(0), height = source.getHeight(0);
-                boolean filtered = layers.stream().anyMatch(layer -> !layer.support().identity());
+                boolean filtered = false;
+                for (int index = 0; index < layers.size(); index++) {
+                    if (!layers.get(index).support().identity()) {
+                        filtered = true;
+                        break;
+                    }
+                }
                 var maskA = filtered ? coverageTarget(primary, replay, width, height, false) : null;
                 var maskB = filtered ? coverageTarget(primary, replay, width, height, true) : null;
+                var scratch = targets.spatial;
+                scratch.clear();
                 int count = UiSpatialLayers.scratchCount(layers);
-                var scratch = new ArrayList<GpuTextureView>(count);
                 for (int slot = 0; slot < count; slot++) scratch.add(effectTarget(primary, replay,
                         UiSpatialLayers.descriptor(width, height, slot)));
+                var energy = targets.energy;
+                energy.clear();
                 int energyCount = UiSpatialLayers.emissionScratchCount(layers);
-                var energy = new ArrayList<GpuTextureView>(energyCount);
                 for (int slot = 0; slot < energyCount; slot++) energy.add(effectTarget(primary, replay,
                         UiSpatialLayers.emissionDescriptor(width, height, slot)));
                 var result = UiSpatialLayers.render(source, maskA, maskB, scratch, energy, layers);
@@ -425,9 +469,17 @@ public final class UiSurfaceCompositor {
                     throw new IllegalStateException("Content blur viewport changed during isolated recording");
                 // Acquire both sets before filtering either plane. Distinct format-specific keys
                 // keep the filtered color live while the same kernel is applied to linear energy.
-                var colorScratch = contentBlurTargets(primary, replay, source, contentBlur);
-                var energyScratch = emission == null ? List.<GpuTextureView>of()
-                        : contentBlurTargets(primary, replay, emission, contentBlur);
+                var colorScratch = targets.colorBlur;
+                colorScratch.clear();
+                fillContentBlurTargets(primary, replay, source, contentBlur, colorScratch);
+                List<GpuTextureView> energyScratch;
+                if (emission == null) {
+                    energyScratch = List.of();
+                } else {
+                    energyScratch = targets.energyBlur;
+                    energyScratch.clear();
+                    fillContentBlurTargets(primary, replay, emission, contentBlur, energyScratch);
+                }
                 if (emission != null) {
                     UiSpatialLayers.requireEmissionLayout(source, emission);
                     for (var colorTarget : colorScratch) {
@@ -520,8 +572,21 @@ public final class UiSurfaceCompositor {
                                                                 List<UiSpatialEffect> layers) {
         if (layers.isEmpty()) return List.of();
         var viewport = requireCoverageViewport(destination);
-        return layers.stream().map(layer -> layer.resolve(destination.getWidth(0), destination.getHeight(0),
-                viewport.width(), viewport.height())).toList();
+        return resolveSpatialLayers(destination.getWidth(0), destination.getHeight(0), viewport, layers);
+    }
+
+    static List<UiSpatialEffect.Resolved> resolveSpatialLayers(int width, int height,
+                                                              ViewportContext viewport,
+                                                              List<UiSpatialEffect> layers) {
+        if (layers.isEmpty()) return List.of();
+        int count = layers.size();
+        UiSpatialEffect.Resolved[] resolved = new UiSpatialEffect.Resolved[count];
+        float logicalWidth = viewport.width();
+        float logicalHeight = viewport.height();
+        for (int index = 0; index < count; index++) {
+            resolved[index] = layers.get(index).resolve(width, height, logicalWidth, logicalHeight);
+        }
+        return List.of(resolved);
     }
 
     private static ViewportContext requireCoverageViewport(GpuTextureView destination) {
@@ -532,13 +597,64 @@ public final class UiSurfaceCompositor {
     }
 
     /** Acquires frame-owned slots for one plane; no energy slots exist for a color-only group. */
-    private static List<GpuTextureView> contentBlurTargets(Destination primary, @Nullable Destination replay,
-                                                           GpuTextureView plane, UiContentBlur blur) {
+    private static void fillContentBlurTargets(Destination primary, @Nullable Destination replay,
+                                               GpuTextureView plane, UiContentBlur blur,
+                                               List<GpuTextureView> out) {
         int count = UiContentBlurPass.scratchCount(blur);
-        var scratch = new ArrayList<GpuTextureView>(count);
-        for (int slot = 0; slot < count; slot++) scratch.add(effectTarget(primary, replay,
-                UiContentBlurPass.descriptor(plane.getWidth(0), plane.getHeight(0), slot, plane.texture().getFormat())));
-        return scratch;
+        int width = plane.getWidth(0);
+        int height = plane.getHeight(0);
+        var format = plane.texture().getFormat();
+        for (int slot = 0; slot < count; slot++) {
+            out.add(effectTarget(primary, replay, UiContentBlurPass.descriptor(width, height, slot, format)));
+        }
+    }
+
+    static TextureScratch acquireScratch() {
+        return SCRATCH.get().enter();
+    }
+
+    static final class TextureScratch implements AutoCloseable {
+        final ArrayList<GpuTextureView> spatial = new ArrayList<>(3);
+        final ArrayList<GpuTextureView> energy = new ArrayList<>(2);
+        final ArrayList<GpuTextureView> colorBlur = new ArrayList<>(5);
+        final ArrayList<GpuTextureView> energyBlur = new ArrayList<>(5);
+        private boolean closed;
+
+        @Override
+        public void close() {
+            if (closed) return;
+            SCRATCH.get().release(this);
+            closed = true;
+            spatial.clear();
+            energy.clear();
+            colorBlur.clear();
+            energyBlur.clear();
+        }
+    }
+
+    private static final class ScratchPool {
+        private final ArrayList<TextureScratch> slots = new ArrayList<>(4);
+        private int depth;
+
+        TextureScratch enter() {
+            TextureScratch slot;
+            if (depth == slots.size()) {
+                slot = new TextureScratch();
+                slots.add(slot);
+            } else {
+                slot = slots.get(depth);
+            }
+            slot.closed = false;
+            depth++;
+            return slot;
+        }
+
+        void release(TextureScratch slot) {
+            if (depth <= 0 || slots.get(depth - 1) != slot) {
+                throw new IllegalStateException("UI scratch scopes must close in nesting order");
+            }
+            depth--;
+        }
     }
 
     private static GpuTextureView coverageTarget(Destination primary, @Nullable Destination replay,
@@ -561,7 +677,7 @@ public final class UiSurfaceCompositor {
 
     private static void clearSource(GpuTextureView source) {
         UiPassExecutor.invalidateCapturedWrite(source);
-        RenderSystem.getDevice().createCommandEncoder().clearColorTexture(source.texture(), new Vector4f(0f, 0f, 0f, 0f));
+        RenderSystem.getDevice().createCommandEncoder().clearColorTexture(source.texture(), CLEAR_COLOR);
     }
 
     /** Uses an existing ordered stream; pending writes and readers are submitted at the capture barrier. */

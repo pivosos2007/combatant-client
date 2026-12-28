@@ -10,7 +10,15 @@ package combatant.client.render.engine.renderer.ui;
 import org.junit.jupiter.api.Test;
 
 import combatant.client.render.engine.core.ViewportContext;
+import combatant.client.render.engine.renderer.ui.batch.UiBatchDescriptors;
+import combatant.client.render.engine.renderer.ui.batch.UiRenderDescriptor;
 import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
+import combatant.client.render.engine.renderer.ui.clip.UiScissorSnapshot;
+import combatant.client.render.engine.ui.effect.UiEffectChain;
+import combatant.client.render.engine.ui.material.UiMaterialLightingSpec;
+import combatant.client.render.engine.ui.material.UiSurfaceMaterialSpec;
+
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -84,5 +92,74 @@ class UiBatchRasterBoundsTest {
 
         bounds.clear();
         assertFalse(bounds.outside(none, viewport));
+    }
+
+    @Test
+    void materialBatchesCanBeReorderedAcrossDisjointGeometryOnly() {
+        UiRenderDescriptor material = UiBatchDescriptors.MATERIAL_PRIMITIVE;
+        UiSurfaceMaterialSpec.Mode mode = UiSurfaceMaterialSpec.Mode.values()[0];
+        DrawBatch target = materialBatch(material, 0, 0, 10, 10, mode, UiMaterialLightingSpec.Source.NONE);
+        DrawBatch disjoint = geometryBatch(UiBatchDescriptors.PRIMITIVE, 50, 50, 60, 60);
+        List<Object> order = List.of(target, disjoint);
+
+        assertSame(target, UiBatchRasterBounds.findMaterial(order, material, mode,
+                UiMaterialLightingSpec.Source.NONE, UiScissorSnapshot.NONE, UiClipSnapshot.NONE,
+                UiEffectChain.NONE, 70, 70, 80, 80, null));
+
+        List<Object> overlapping = List.of(target, geometryBatch(UiBatchDescriptors.PRIMITIVE, 70, 70, 80, 80));
+        assertNull(UiBatchRasterBounds.findMaterial(overlapping, material, mode,
+                UiMaterialLightingSpec.Source.NONE, UiScissorSnapshot.NONE, UiClipSnapshot.NONE,
+                UiEffectChain.NONE, 75, 75, 85, 85, null));
+
+        DrawBatch unknown = new DrawBatch(UiBatchDescriptors.PRIMITIVE);
+        unknown.begin(null, null, UiScissorSnapshot.NONE, UiClipSnapshot.NONE);
+        List<Object> unknownBarrier = List.of(target, unknown);
+        assertNull(UiBatchRasterBounds.findMaterial(unknownBarrier, material, mode,
+                UiMaterialLightingSpec.Source.NONE, UiScissorSnapshot.NONE, UiClipSnapshot.NONE,
+                UiEffectChain.NONE, 70, 70, 80, 80, null));
+
+        assertNull(UiBatchRasterBounds.findMaterial(order, UiBatchDescriptors.MATERIAL_SCENE_PRIMITIVE,
+                mode, UiMaterialLightingSpec.Source.NONE, UiScissorSnapshot.NONE, UiClipSnapshot.NONE,
+                UiEffectChain.NONE, 70, 70, 80, 80, null));
+        assertTrue(UiBatchRasterBounds.supports(material));
+        assertTrue(UiBatchRasterBounds.supports(UiBatchDescriptors.MATERIAL_TEXTURED_PRIMITIVE));
+        assertFalse(UiBatchRasterBounds.supports(UiBatchDescriptors.MATERIAL_SCENE_PRIMITIVE));
+    }
+
+    @Test
+    void texturedMaterialBatchRequiresMatchingMaterialMode() {
+        UiRenderDescriptor material = UiBatchDescriptors.MATERIAL_TEXTURED_PRIMITIVE;
+        UiSurfaceMaterialSpec.Mode[] modes = UiSurfaceMaterialSpec.Mode.values();
+        UiSurfaceMaterialSpec.Mode firstMode = modes[0];
+        UiSurfaceMaterialSpec.Mode secondMode = modes.length > 1 ? modes[1] : modes[0];
+        DrawBatch target = materialBatch(material, 0, 0, 10, 10, firstMode, UiMaterialLightingSpec.Source.NONE);
+        List<Object> order = List.of(target);
+
+        assertSame(target, UiBatchRasterBounds.findMaterial(order, material, firstMode,
+                UiMaterialLightingSpec.Source.NONE, UiScissorSnapshot.NONE, UiClipSnapshot.NONE,
+                UiEffectChain.NONE, 70, 70, 80, 80, null));
+        if (firstMode != secondMode) {
+            assertNull(UiBatchRasterBounds.findMaterial(order, material, secondMode,
+                    UiMaterialLightingSpec.Source.NONE, UiScissorSnapshot.NONE, UiClipSnapshot.NONE,
+                    UiEffectChain.NONE, 70, 70, 80, 80, null));
+        }
+        assertNull(UiBatchRasterBounds.findMaterial(order, material, firstMode,
+                UiMaterialLightingSpec.Source.CURRENT_TARGET, UiScissorSnapshot.NONE, UiClipSnapshot.NONE,
+                UiEffectChain.NONE, 70, 70, 80, 80, null));
+    }
+
+    private static DrawBatch materialBatch(UiRenderDescriptor type, float left, float top, float right, float bottom,
+                                           UiSurfaceMaterialSpec.Mode mode, UiMaterialLightingSpec.Source source) {
+        DrawBatch batch = geometryBatch(type, left, top, right, bottom);
+        batch.materialMode = mode;
+        batch.materialLightingSource = source;
+        return batch;
+    }
+
+    private static DrawBatch geometryBatch(UiRenderDescriptor type, float left, float top, float right, float bottom) {
+        DrawBatch batch = new DrawBatch(type);
+        batch.begin(null, null, UiScissorSnapshot.NONE, UiClipSnapshot.NONE);
+        batch.rasterBounds.set(left, top, right, bottom);
+        return batch;
     }
 }

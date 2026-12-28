@@ -14,11 +14,35 @@ public final class UiSurfaceEffectOperations {
     private UiSurfaceEffectOperations() {}
 
     public record HaloGlow(double x, double y, double w, double h, float radius,
-                           int variant, float phase, float progress, boolean translucent, boolean emphasized,
+                           int variant, float phase, float progress, boolean translucent, float emphasized,
                            int rim, boolean reducedMotion, int color) implements UiDrawOperation {
         @Override public void encode(UiDrawContext context) {
             context.surfaceEffect().haloGlow(x, y, w, h, radius, variant, phase, progress, translucent,
                     emphasized, rim, reducedMotion, color);
+        }
+    }
+
+    public record GridBeam(double x, double y, double w, double h, float radius,
+                           int rows, int cols, int variant, boolean light,
+                           float phase, float duration, float strength, boolean breathe,
+                           boolean active, boolean reducedMotion, float[] colors, int color) implements UiDrawOperation {
+        public GridBeam {
+            colors = colors == null ? new float[12] : colors.clone();
+            if (colors.length != 12) throw new IllegalArgumentException("grid-beam requires 12 palette colors");
+        }
+        @Override public void encode(UiDrawContext context) {
+            context.surfaceEffect().gridBeam(x, y, w, h, radius, rows, cols, variant, light,
+                    phase, duration, strength, breathe, active, reducedMotion, colors, color);
+        }
+    }
+
+    public record MetalFx(double x, double y, double w, double h, float radius,
+                          int preset, boolean light, int variant, float phase, float strength,
+                          float ringCssPx, float shaderScale, float scale, boolean paused,
+                          boolean disableGlow, boolean reducedMotion, int color) implements UiDrawOperation {
+        @Override public void encode(UiDrawContext context) {
+            context.surfaceEffect().metalFx(x, y, w, h, radius, preset, light, variant,
+                    phase, strength, ringCssPx, shaderScale, scale, paused, disableGlow, reducedMotion, color);
         }
     }
 

@@ -37,6 +37,7 @@ public enum DiscordPresence implements RuntimeShutdownParticipant {
     private volatile long generation;
     /** Guarded by the singleton monitor until the worker observes a stop request and retires. */
     private Thread worker;
+    private boolean shuttingDown;
 
     /**
      * Immutable disclosure decision for one client tick. Public labels use English
@@ -134,6 +135,22 @@ public enum DiscordPresence implements RuntimeShutdownParticipant {
      */
     public void stop() { request(null); }
 
+    /** Only the worker may drop the SDK client. It needs this monitor to retire. */
+    public void shutdown() {
+        Thread retiring;
+        synchronized (this) {
+            shuttingDown = true;
+            stop();
+            retiring = worker;
+        }
+        if (retiring == null || retiring == Thread.currentThread()) return;
+        try {
+            retiring.join(1500L);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
     /**
      * Coalesces equal snapshots under the worker monitor. A changed request wakes the
      * current worker or starts one for the first active snapshot.
@@ -141,6 +158,7 @@ public enum DiscordPresence implements RuntimeShutdownParticipant {
      * @param next latest disclosure decision, or {@code null} to retire the connection
      */
     private synchronized void request(Activity next) {
+        if (shuttingDown && next != null) return;
         if (Objects.equals(desired, next)) return;
         desired = next;
         if (next == null) generation++;

@@ -7,7 +7,10 @@
 
 package combatant.client.render.engine.rhi.backend;
 
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.RenderPass;
@@ -27,12 +30,16 @@ import combatant.client.render.engine.rhi.pipeline.PipelineMetadata;
 import combatant.client.render.engine.rhi.scissor.GlobalScissorState;
 import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
 import combatant.client.render.engine.rhi.scissor.RhiScissorPlan;
+import net.minecraft.client.renderer.BindGroupLayouts;
+import net.minecraft.resources.Identifier;
+import org.joml.Matrix4f;
 import org.joml.Vector4fc;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalDouble;
@@ -182,11 +189,11 @@ final class RhiBackendSupportTest {
         assertTrue(RhiDrawBindingPlan.resolve(null, null, false, false, null).equals(
                 new RhiDrawBindingPlan(false, false, false)));
 
-        int mask = RhiDrawBindingPlan.resolveMask(metadata, null, false, false, null);
+        int mask = RhiDrawBindingPlan.resolveFlags(metadata, null, false, false, null);
         assertEquals(RhiDrawBindingPlan.MESH_DATA | RhiDrawBindingPlan.UI_BATCH, mask);
         assertEquals(RhiDrawBindingPlan.MESH_DATA,
-                RhiDrawBindingPlan.resolveMask(metadata, null, true, false, null));
-        assertEquals(0, RhiDrawBindingPlan.resolveMask(null, null, false, false, null));
+                RhiDrawBindingPlan.resolveFlags(metadata, null, true, false, null));
+        assertEquals(0, RhiDrawBindingPlan.resolveFlags(null, null, false, false, null));
 
         var transformA = new org.joml.Matrix4f().identity();
         var transformB = new org.joml.Matrix4f().translation(1f, 0f, 0f);
@@ -222,6 +229,183 @@ final class RhiBackendSupportTest {
         assertNull(RhiScissorPlan.effective(null, 200, 100));
     }
 
+    @Test
+    void directMultiDrawCompatibilityMatchesKeySemantics() {
+        var pipeline = pipeline("test/multidraw_a");
+        var otherPipeline = pipeline("test/multidraw_b");
+        var vertex = buffer(128);
+        var index = buffer(128);
+        var otherVertex = buffer(128);
+        var mesh = new GpuMeshHandle(vertex, index, 0L, 16, 4, 0, 0, 3, 12,
+                IndexType.INT, MeshOwnership.PERSISTENT);
+        var otherVertexMesh = new GpuMeshHandle(otherVertex, index, 0L, 16, 4, 0, 0, 3, 12,
+                IndexType.INT, MeshOwnership.PERSISTENT);
+        var shortIndexMesh = new GpuMeshHandle(vertex, index, 0L, 16, 4, 0, 0, 3, 6,
+                IndexType.SHORT, MeshOwnership.PERSISTENT);
+        var emptyMesh = new GpuMeshHandle(vertex, index, 0L, 16, 4, 0, 0, 0, 0,
+                IndexType.INT, MeshOwnership.PERSISTENT);
+        Matrix4f transform = new Matrix4f().translation(1f, 2f, 3f);
+        Matrix4f equalTransform = new Matrix4f().translation(1f, 2f, 3f);
+        Matrix4f otherTransform = new Matrix4f().translation(4f, 5f, 6f);
+        var scissor = new NativeDrawScissor(1, 2, 30, 40);
+        var otherScissor = new NativeDrawScissor(5, 6, 70, 80);
+        var uniforms = List.of(new RhiUniformBinding("MeshData",
+                new GpuBufferSlice(buffer(64), 0, 16)));
+        var otherUniforms = List.of(new RhiUniformBinding("DynamicTransforms",
+                new GpuBufferSlice(buffer(64), 0, 16)));
+        var samplers = List.of(new RhiSamplerBinding("Texture",
+                view(16, 16, GpuFormat.RGBA8_UNORM), sampler()));
+        var otherSamplers = List.of(new RhiSamplerBinding("Other",
+                view(16, 16, GpuFormat.RGBA8_UNORM), sampler()));
+
+        assertMultiDrawParity(true, pipeline, mesh, 1f, transform, scissor, uniforms, samplers, 1,
+                pipeline, mesh, 1f, equalTransform, scissor, uniforms, samplers, 1);
+        assertMultiDrawParity(false, pipeline, mesh, 1f, transform, scissor, uniforms, samplers, 1,
+                otherPipeline, mesh, 1f, transform, scissor, uniforms, samplers, 1);
+        assertMultiDrawParity(false, pipeline, mesh, 1f, transform, scissor, uniforms, samplers, 1,
+                pipeline, otherVertexMesh, 1f, transform, scissor, uniforms, samplers, 1);
+        assertMultiDrawParity(false, pipeline, mesh, 1f, transform, scissor, uniforms, samplers, 1,
+                pipeline, shortIndexMesh, 1f, transform, scissor, uniforms, samplers, 1);
+        assertMultiDrawParity(false, pipeline, mesh, 1f, transform, scissor, uniforms, samplers, 1,
+                pipeline, mesh, 2f, transform, scissor, uniforms, samplers, 1);
+        assertMultiDrawParity(false, pipeline, mesh, 1f, transform, scissor, uniforms, samplers, 1,
+                pipeline, mesh, 1f, otherTransform, scissor, uniforms, samplers, 1);
+        assertMultiDrawParity(false, pipeline, mesh, 1f, transform, scissor, uniforms, samplers, 1,
+                pipeline, mesh, 1f, transform, otherScissor, uniforms, samplers, 1);
+        assertMultiDrawParity(false, pipeline, mesh, 1f, transform, scissor, uniforms, samplers, 1,
+                pipeline, mesh, 1f, transform, scissor, otherUniforms, samplers, 1);
+        assertMultiDrawParity(false, pipeline, mesh, 1f, transform, scissor, uniforms, samplers, 1,
+                pipeline, mesh, 1f, transform, scissor, uniforms, otherSamplers, 1);
+        assertMultiDrawParity(false, pipeline, mesh, 1f, transform, scissor, uniforms, samplers, 1,
+                pipeline, mesh, 1f, transform, scissor, uniforms, samplers, 2);
+        assertMultiDrawParity(false, pipeline, emptyMesh, 1f, transform, scissor, uniforms, samplers, 1,
+                pipeline, mesh, 1f, transform, scissor, uniforms, samplers, 1);
+        assertMultiDrawParity(true, pipeline, mesh, 1f, transform, scissor, uniforms, samplers, 2,
+                pipeline, mesh, 1f, transform, scissor, uniforms, samplers, 1);
+        assertFalse(RhiDrawBatchPlanner.compatible(pipeline, null, 1f, transform, scissor,
+                uniforms, samplers, 1, pipeline, mesh, 1f, transform, scissor, uniforms, samplers, 1));
+        assertTrue(RhiDrawBatchPlanner.compatible(pipeline, mesh, 1f, transform, scissor,
+                null, null, 1, pipeline, mesh, 1f, transform, scissor, null, null, 1));
+    }
+
+    @Test
+    void bindingPlanFlagsMatchResolvedRecord() {
+        var metadata = PipelineMetadata.builder(PipelineDomain.UNKNOWN)
+                .requiredUniform("MeshData").requiredUniform("UIBatch").build();
+        var pipeline = pipeline("test/binding_flags");
+        var dynamicPipeline = dynamicTransformPipeline("test/binding_flags_dynamic");
+        var cache = new IdentityHashMap<RenderPipeline, Boolean>();
+        for (boolean explicitUi : new boolean[]{false, true}) {
+            for (boolean explicitDynamic : new boolean[]{false, true}) {
+                int flags = RhiDrawBindingPlan.resolveFlags(metadata, pipeline,
+                        explicitUi, explicitDynamic, cache);
+                RhiDrawBindingPlan plan = RhiDrawBindingPlan.resolve(metadata, pipeline,
+                        explicitUi, explicitDynamic, cache);
+                assertEquals(plan.meshData(), (flags & RhiDrawBindingPlan.MESH_DATA) != 0);
+                assertEquals(plan.uiBatch(), (flags & RhiDrawBindingPlan.UI_BATCH) != 0);
+                assertEquals(plan.dynamicTransforms(), (flags & RhiDrawBindingPlan.DYNAMIC_TRANSFORMS) != 0);
+                assertEquals(explicitUi ? 0 : RhiDrawBindingPlan.UI_BATCH, flags & RhiDrawBindingPlan.UI_BATCH);
+                assertEquals(0, flags & RhiDrawBindingPlan.DYNAMIC_TRANSFORMS);
+            }
+        }
+        int flags = RhiDrawBindingPlan.resolveFlags(metadata, dynamicPipeline, false, false, cache);
+        assertEquals(RhiDrawBindingPlan.MESH_DATA | RhiDrawBindingPlan.UI_BATCH
+                | RhiDrawBindingPlan.DYNAMIC_TRANSFORMS, flags);
+        assertEquals(0, RhiDrawBindingPlan.resolveFlags(metadata, dynamicPipeline, true, true, cache)
+                & (RhiDrawBindingPlan.UI_BATCH | RhiDrawBindingPlan.DYNAMIC_TRANSFORMS));
+        assertEquals(0, RhiDrawBindingPlan.resolveFlags(null, null, false, false, null));
+    }
+
+    @Test
+    void primitiveScissorHelpersMatchPlanRecordAndAreaOverload() {
+        var calls = new ArrayList<String>();
+        RenderPass pass = pass(calls);
+        GlobalScissorState.resetForNewFrame();
+        try {
+            var requested = new NativeDrawScissor(10, 20, 300, 100);
+            var plan = new RhiScissorPlan(requested, 200, 100);
+            NativeDrawScissor clipped = RhiScissorPlan.effective(requested, 200, 100);
+            assertEquals(plan.effective(), clipped);
+            assertNull(RhiScissorPlan.effective(null, 200, 100));
+
+            calls.clear();
+            RhiScissorPlan.apply(pass, clipped, 100);
+            assertEquals("enableScissor:10,0,190,80", calls.getLast());
+            calls.clear();
+            RhiScissorPlan.restore(pass, 200, 100);
+            assertEquals("disableScissor", calls.getLast());
+
+            GlobalScissorState.push(5, 6, 40, 30);
+            calls.clear();
+            RhiScissorPlan.restore(pass, 200, 100);
+            assertEquals("enableScissor:5,6,40,30", calls.getLast());
+
+            calls.clear();
+            assertTrue(GlobalScissorState.applyTo(pass, 0, 0, 200, 100));
+            String primitive = calls.getLast();
+            calls.clear();
+            assertTrue(GlobalScissorState.applyTo(pass, new RenderPass.RenderArea(0, 0, 200, 100)));
+            assertEquals(primitive, calls.getLast());
+
+            calls.clear();
+            assertTrue(GlobalScissorState.applyTo(pass, 300, 400, 10, 10));
+            String disjointPrimitive = calls.getLast();
+            calls.clear();
+            assertTrue(GlobalScissorState.applyTo(pass, new RenderPass.RenderArea(300, 400, 10, 10)));
+            assertEquals(disjointPrimitive, calls.getLast());
+
+            assertFalse(GlobalScissorState.applyTo(null, 0, 0, 200, 100));
+            assertFalse(GlobalScissorState.applyTo(pass, (RenderPass.RenderArea) null));
+        } finally {
+            GlobalScissorState.resetForNewFrame();
+        }
+    }
+
+    private static void assertMultiDrawParity(boolean expected,
+                                              RenderPipeline firstPipeline, GpuMeshHandle firstMesh,
+                                              float firstLineWidth, Matrix4f firstTransform,
+                                              NativeDrawScissor firstScissor,
+                                              List<RhiUniformBinding> firstUniforms,
+                                              List<RhiSamplerBinding> firstSamplers,
+                                              int firstInstanceCount,
+                                              RenderPipeline nextPipeline, GpuMeshHandle nextMesh,
+                                              float nextLineWidth, Matrix4f nextTransform,
+                                              NativeDrawScissor nextScissor,
+                                              List<RhiUniformBinding> nextUniforms,
+                                              List<RhiSamplerBinding> nextSamplers,
+                                              int nextInstanceCount) {
+        var firstKey = RhiDrawBatchPlanner.MultiDrawKey.of(firstMesh, firstPipeline, firstLineWidth,
+                firstTransform, firstScissor, firstUniforms, firstSamplers, firstInstanceCount);
+        var nextKey = RhiDrawBatchPlanner.MultiDrawKey.of(nextMesh, nextPipeline, nextLineWidth,
+                nextTransform, nextScissor, nextUniforms, nextSamplers, nextInstanceCount);
+        assertEquals(expected, firstKey.compatibleWith(nextKey));
+        assertEquals(expected, RhiDrawBatchPlanner.compatible(firstPipeline, firstMesh, firstLineWidth,
+                firstTransform, firstScissor, firstUniforms, firstSamplers, firstInstanceCount,
+                nextPipeline, nextMesh, nextLineWidth, nextTransform, nextScissor,
+                nextUniforms, nextSamplers, nextInstanceCount));
+    }
+
+    private static RenderPipeline pipeline(String path) {
+        return RenderPipeline.builder()
+                .withLocation(Identifier.fromNamespaceAndPath("combatant", path))
+                .withVertexBinding(0, DefaultVertexFormat.POSITION)
+                .withPrimitiveTopology(PrimitiveTopology.TRIANGLES)
+                .withVertexShader("core/position")
+                .withFragmentShader("core/position")
+                .build();
+    }
+
+    private static RenderPipeline dynamicTransformPipeline(String path) {
+        return RenderPipeline.builder()
+                .withLocation(Identifier.fromNamespaceAndPath("combatant", path))
+                .withVertexBinding(0, DefaultVertexFormat.POSITION)
+                .withPrimitiveTopology(PrimitiveTopology.TRIANGLES)
+                .withVertexShader("core/position")
+                .withFragmentShader("core/position")
+                .withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
+                .build();
+    }
+
     private static GpuTextureView view(int width, int height, GpuFormat format) {
         GpuTexture texture = (GpuTexture) Proxy.newProxyInstance(GpuTexture.class.getClassLoader(),
                 new Class<?>[]{GpuTexture.class}, (proxy, method, args) -> switch (method.getName()) {
@@ -229,6 +413,9 @@ final class RhiBackendSupportTest {
                     case "getHeight" -> height;
                     case "getFormat" -> format;
                     case "isClosed" -> false;
+                    case "equals" -> proxy == args[0];
+                    case "hashCode" -> System.identityHashCode(proxy);
+                    case "toString" -> "test-texture@" + System.identityHashCode(proxy);
                     default -> throw new AssertionError(method);
                 });
         return (GpuTextureView) Proxy.newProxyInstance(GpuTextureView.class.getClassLoader(),
@@ -239,6 +426,9 @@ final class RhiBackendSupportTest {
                     case "baseMipLevel" -> 0;
                     case "mipLevels" -> 1;
                     case "texture" -> texture;
+                    case "equals" -> proxy == args[0];
+                    case "hashCode" -> System.identityHashCode(proxy);
+                    case "toString" -> "test-texture-view@" + System.identityHashCode(proxy);
                     default -> throw new AssertionError(method);
                 });
     }
@@ -250,6 +440,9 @@ final class RhiBackendSupportTest {
                     case "usage" -> 0;
                     case "isClosed" -> false;
                     case "slice" -> new GpuBufferSlice((GpuBuffer) proxy, 0L, size);
+                    case "equals" -> proxy == args[0];
+                    case "hashCode" -> System.identityHashCode(proxy);
+                    case "toString" -> "test-buffer@" + System.identityHashCode(proxy);
                     default -> throw new AssertionError(method);
                 });
     }
@@ -258,6 +451,9 @@ final class RhiBackendSupportTest {
         return (GpuSampler) Proxy.newProxyInstance(GpuSampler.class.getClassLoader(),
                 new Class<?>[]{GpuSampler.class}, (proxy, method, args) -> {
                     if (method.getName().equals("isClosed")) return false;
+                    if (method.getName().equals("equals")) return proxy == args[0];
+                    if (method.getName().equals("hashCode")) return System.identityHashCode(proxy);
+                    if (method.getName().equals("toString")) return "test-sampler@" + System.identityHashCode(proxy);
                     throw new AssertionError(method);
                 });
     }

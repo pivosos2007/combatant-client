@@ -93,4 +93,20 @@ final class UiBlurResourcesLifecycleTest {
         assertEquals(0, UiBlurResources.blurRegionMeshCacheSize());
         assertNull(UiBlurResources.ensureBlurRegionMesh(0, 80, region));
     }
+
+    @Test
+    void blurRegionMeshCacheMatchesClampedScaledRegion() {
+        UiBlurResources.releaseCachedMeshes();
+        UiBlurRegion oversized = new UiBlurRegion(90, 70, 50, 50);
+        UiBlurRegion scaled = oversized.scaleTo(100, 80, 100, 80);
+        var first = UiBlurResources.ensureBlurRegionMesh(100, 80, oversized);
+        assertNotNull(first);
+        assertSame(first, UiBlurResources.ensureBlurRegionMesh(100, 80, scaled));
+        assertEquals(1, UiBlurResources.blurRegionMeshCacheSize());
+        var smallTarget = UiBlurResources.ensureBlurRegionMesh(50, 40, oversized);
+        assertNotNull(smallTarget);
+        assertNotSame(first, smallTarget);
+        assertEquals(2, UiBlurResources.blurRegionMeshCacheSize());
+        UiBlurResources.releaseCachedMeshes();
+    }
 }

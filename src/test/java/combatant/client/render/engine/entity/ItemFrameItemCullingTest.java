@@ -9,6 +9,8 @@ package combatant.client.render.engine.entity;
 
 import net.minecraft.SharedConstants;
 import net.minecraft.client.resources.model.cuboid.ItemTransform;
+import net.minecraft.client.resources.model.geometry.BakedQuad;
+import net.minecraft.client.resources.model.geometry.ItemQuads;
 import net.minecraft.core.Direction;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.level.block.Blocks;
@@ -17,9 +19,12 @@ import org.joml.Vector3f;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class ItemFrameItemCullingTest {
@@ -92,12 +97,131 @@ final class ItemFrameItemCullingTest {
     }
 
     @Test
+    void contextPushAndPopAreReusableAndNested() {
+        assertNull(ItemFrameItemCulling.current());
+        ItemFrameItemCulling.push(false, true, NEAR_CAMERA, 0, 0, 0);
+        assertSame(ItemFrameItemCulling.current(), ItemFrameItemCulling.current());
+        assertTrue(ItemFrameItemCulling.current().backOccluded());
+        ItemFrameItemCulling.push(true, false, new Vec3(0, 0, 6), 1, 2, 3);
+        assertEquals(1.0, ItemFrameItemCulling.current().frameX());
+        assertEquals(3.0, ItemFrameItemCulling.current().frameZ());
+        assertFalse(ItemFrameItemCulling.current().backOccluded());
+        ItemFrameItemCulling.pop();
+        assertEquals(0.0, ItemFrameItemCulling.current().frameX());
+        assertTrue(ItemFrameItemCulling.current().backOccluded());
+        ItemFrameItemCulling.pop();
+        ItemFrameItemCulling.pop();
+        assertNull(ItemFrameItemCulling.current());
+
+        try (var ignored = ItemFrameItemCulling.enter(new ItemFrameItemCulling.Context(
+                true, false, NEAR_CAMERA, 2, 3, 4))) {
+            assertTrue(ItemFrameItemCulling.current().frameInvisible());
+            assertEquals(2.0, ItemFrameItemCulling.current().frameX());
+        }
+        assertNull(ItemFrameItemCulling.current());
+    }
+
+    @Test
     void unknownContextOrTransformKeepsAllFaces() {
         ItemTransform identity = transform(0, 0, 0, 0, 0, 0, 1, 1, 1);
         assertTrue(ItemFrameItemCulling.shouldKeepQuad(Direction.SOUTH, null, false, identity));
         assertTrue(ItemFrameItemCulling.shouldKeepQuad(null, visibleContext(false), false, identity));
         assertTrue(ItemFrameItemCulling.shouldKeepQuad(Direction.SOUTH, visibleContext(false),
                 false, transform(0, 45, 0, 0, 0, 0, 1, 1, 1)));
+    }
+
+    @Test
+    void filterQuadsCullsExcludedFaceFromSolidOnlyList() {
+        ItemTransform identity = transform(0, 0, 0, 0, 0, 0, 1, 1, 1);
+        BakedQuad north = quad(Direction.NORTH);
+        BakedQuad south = quad(Direction.SOUTH);
+        BakedQuad east = quad(Direction.EAST);
+        List<BakedQuad> original = List.of(north, south, east);
+        ItemQuads solidOnly = new ItemQuads(original, original, List.of());
+
+        ItemQuads filtered = ItemFrameItemCulling.filterQuads(solidOnly, false, identity, visibleContext(false));
+        assertEquals(List.of(north, east), filtered.all());
+        assertSame(filtered.all(), filtered.solid());
+        assertTrue(filtered.translucent().isEmpty());
+
+        ItemQuads alreadyCulled = new ItemQuads(List.of(north, east), List.of(north, east), List.of());
+        assertSame(alreadyCulled, ItemFrameItemCulling.filterQuads(
+                alreadyCulled, false, identity, visibleContext(false)));
+        assertSame(solidOnly, ItemFrameItemCulling.filterQuads(
+                solidOnly, false, identity, hiddenContext(false)));
+        assertSame(solidOnly, ItemFrameItemCulling.filterQuads(
+                solidOnly, true, identity, new ItemFrameItemCulling.Context(
+                        false, true, new Vec3(0, 0, 2.5), 0, 0, 0)));
+        ItemQuads farBlockItem = ItemFrameItemCulling.filterQuads(
+                solidOnly, true, identity, new ItemFrameItemCulling.Context(
+                        false, true, new Vec3(0, 0, 4.0), 0, 0, 0));
+        assertEquals(List.of(north, east), farBlockItem.all());
+
+        List<BakedQuad> onlySouth = List.of(quad(Direction.SOUTH));
+        ItemQuads allCulled = ItemFrameItemCulling.filterQuads(
+                new ItemQuads(onlySouth, onlySouth, List.of()), false, identity, visibleContext(false));
+        assertTrue(allCulled.isEmpty());
+        assertTrue(allCulled.solid().isEmpty());
+        assertTrue(allCulled.translucent().isEmpty());
+    }
+
+    @Test
+    void filterQuadsCullsMixedAndTranslucentOnlyLists() {
+        ItemTransform identity = transform(0, 0, 0, 0, 0, 0, 1, 1, 1);
+        BakedQuad north = quad(Direction.NORTH);
+        BakedQuad solidSouth = quad(Direction.SOUTH);
+        BakedQuad east = quad(Direction.EAST);
+        BakedQuad west = quad(Direction.WEST);
+        BakedQuad translucentSouth = quad(Direction.SOUTH);
+        ItemQuads mixed = new ItemQuads(
+                List.of(north, solidSouth, east, west, translucentSouth),
+                List.of(north, solidSouth),
+                List.of(east, west, translucentSouth));
+
+        ItemQuads filtered = ItemFrameItemCulling.filterQuads(mixed, false, identity, visibleContext(false));
+        assertEquals(List.of(north, east, west), filtered.all());
+        assertEquals(List.of(north), filtered.solid());
+        assertEquals(List.of(east, west), filtered.translucent());
+
+        List<BakedQuad> translucentOnly = List.of(north, solidSouth, east);
+        ItemQuads translucentQuads = new ItemQuads(translucentOnly, List.of(), translucentOnly);
+        ItemQuads filteredTranslucent = ItemFrameItemCulling.filterQuads(
+                translucentQuads, false, identity, visibleContext(false));
+        assertEquals(List.of(north, east), filteredTranslucent.all());
+        assertTrue(filteredTranslucent.solid().isEmpty());
+        assertSame(filteredTranslucent.all(), filteredTranslucent.translucent());
+    }
+
+    @Test
+    void filterQuadsPrecomputesRotationAndKeepsPreviousResults() {
+        BakedQuad north = quad(Direction.NORTH);
+        BakedQuad south = quad(Direction.SOUTH);
+        BakedQuad east = quad(Direction.EAST);
+        BakedQuad west = quad(Direction.WEST);
+        List<BakedQuad> original = List.of(north, south, east, west);
+        ItemQuads quads = new ItemQuads(original, original, List.of());
+        ItemTransform identity = transform(0, 0, 0, 0, 0, 0, 1, 1, 1);
+        ItemTransform rotated = transform(0, 90, 0, 0, 0, 0, 1, 1, 1);
+
+        ItemQuads first = ItemFrameItemCulling.filterQuads(quads, false, identity, visibleContext(false));
+        assertEquals(List.of(north, east, west), first.all());
+
+        Direction rotatedExcluded = ItemFrameItemCulling.excludedFace(rotated);
+        ItemQuads second = ItemFrameItemCulling.filterQuads(quads, false, rotated, visibleContext(false));
+        assertEquals(3, second.all().size());
+        for (BakedQuad quad : second.all()) {
+            assertFalse(quad.direction() == rotatedExcluded);
+        }
+        assertEquals(List.of(north, east, west), first.all());
+        assertSame(quads, ItemFrameItemCulling.filterQuads(quads, false, null, visibleContext(false)));
+        assertSame(quads, ItemFrameItemCulling.filterQuads(quads, false, identity, null));
+        assertSame(ItemQuads.EMPTY, ItemFrameItemCulling.filterQuads(
+                ItemQuads.EMPTY, false, identity, visibleContext(false)));
+        assertNull(ItemFrameItemCulling.filterQuads(null, false, identity, visibleContext(false)));
+    }
+
+    private static BakedQuad quad(Direction direction) {
+        return new BakedQuad(null, null, null, null, 0L, 0L, 0L, 0L, direction, null);
     }
 
     private static ItemFrameItemCulling.Context visibleContext(boolean wall) {

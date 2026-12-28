@@ -58,6 +58,7 @@ public abstract class ClientChunkCacheMixin implements ChunkWindowOwner {
                 combatant$centerZ + combatant$radius);
         if (next.equals(combatant$window)) return;
         combatant$window = next;
+        combatant.client.render.visibility.WorldVisibilityService.invalidateWorldContent();
         var view = ((WorldViewOwner) level).combatant$worldView();
         if (view != null) view.observeChunkWindowChange();
     }

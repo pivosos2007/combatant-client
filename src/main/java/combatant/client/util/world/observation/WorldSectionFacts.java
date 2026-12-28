@@ -40,6 +40,9 @@ public final class WorldSectionFacts {
     private long emptyCollisionBricks;
     // Captures own the payload; the section only remembers it while some reader retains it.
     private WeakReference<WorldBlockSnapshot.Payload> snapshot;
+    // Visibility culling snapshots follow the same revision as the section facts.
+    private combatant.client.render.engine.visibility.OcclusionSection cachedOcclusion;
+    private long cachedOcclusionRevision = -1L;
     private Map<Integer, WeakReference<WorldCollisionSnapshot.Bucket>> staticBricks;
     private long emptyStaticBricks;
     private long staticShapeEpoch = -1;
@@ -89,10 +92,23 @@ public final class WorldSectionFacts {
     public long generation() { return generation; }
     public long revision() { return revision; }
 
+    /** Returns the opaque-cube snapshot captured for this exact section revision, or null. */
+    public combatant.client.render.engine.visibility.OcclusionSection cachedOcclusion(long revision) {
+        return cachedOcclusionRevision == revision ? cachedOcclusion : null;
+    }
+
+    public void storeOcclusion(long revision,
+                               combatant.client.render.engine.visibility.OcclusionSection snapshot) {
+        cachedOcclusionRevision = revision;
+        cachedOcclusion = snapshot;
+    }
+
     public void changed(int x, int y, int z, BlockState before, BlockState after) {
         if (before == after) return;
         revision++;
         snapshot = null;
+        cachedOcclusion = null;
+        cachedOcclusionRevision = -1L;
         int brick = brickIndex(x, y, z);
         if (staticBricks != null) staticBricks.remove(brick);
         emptyStaticBricks &= ~(1L << brick);
@@ -108,6 +124,8 @@ public final class WorldSectionFacts {
     public void replaced() {
         revision++;
         snapshot = null;
+        cachedOcclusion = null;
+        cachedOcclusionRevision = -1L;
         readyBricks = 0;
         staticBricks = null;
         emptyStaticBricks = 0;

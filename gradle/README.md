@@ -27,6 +27,25 @@ distribution JAR. `./gradlew compileJava` is the fast inner-loop compile. The
 profiler agent and registry processor remain small independent subprojects under
 `tools/`; they are build tools, not game source boundaries.
 
+## Concurrent builds
+
+Gradle runs one task graph at a time per checkout. A second invocation waits at
+`acquireCombatantBuildLock`, then runs its own requested tasks and up-to-date
+checks. This covers `clean`, subprojects, and Gradle tasks started from the IDE.
+Tasks within one invocation can still run in parallel. Use separate Git worktrees
+to run independent builds concurrently.
+
+The OS releases the lock when Gradle closes the build service or the daemon exits.
+Leave `.gradle/combatant/build.lock` in place. Its presence does not indicate
+that a build is running. Both `buildDev` and `build` write the same JAR path,
+so the last successful build determines which variant is in `build/libs/`.
+
+To check the lock, start `./gradlew buildDev`, then run `./gradlew build` in
+another terminal while the first build is packaging the JAR. The second build
+should wait, then pass `verifyResourcePackaging` with `dev=false`.
+
+## Component indexes
+
 The registry processor emits `main.idx`/`dev.idx` and the typed
 `GeneratedClientIndex`. Component classes carry explicit annotations
 (`@ModuleInfo`, `@CommandInfo`, `@HudElementRegister`, `@ClientService`,

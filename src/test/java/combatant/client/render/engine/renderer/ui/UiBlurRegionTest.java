@@ -14,6 +14,30 @@ import static org.junit.jupiter.api.Assertions.*;
 
 final class UiBlurRegionTest {
     @Test
+    void primitiveScaleMatchesScaleToForLevelGrid() {
+        UiBlurRegion[] regions = {
+                new UiBlurRegion(10, 12, 30, 20),
+                new UiBlurRegion(1, 0, 1, 1),
+                new UiBlurRegion(1_000_000_000, 0, 1_500_000_000, 1),
+                new UiBlurRegion(0, 0, 1920, 1080)
+        };
+        int[] out = new int[4];
+        for (UiBlurRegion region : regions) {
+            for (int full : new int[]{1920, 1919, 801, 7}) {
+                for (int target : new int[]{960, 801, 201, 3, 1}) {
+                    UiBlurRegion expected = region.scaleTo(full, full, target, target);
+                    region.scaleInto(full, full, target, target, out);
+                    assertEquals(expected.x(), out[0]);
+                    assertEquals(expected.y(), out[1]);
+                    assertEquals(expected.width(), out[2]);
+                    assertEquals(expected.height(), out[3]);
+                }
+            }
+        }
+        assertThrows(IllegalArgumentException.class, () -> regions[0].scaleInto(100, 100, 50, 50, new int[3]));
+        assertThrows(IllegalArgumentException.class, () -> regions[0].scaleInto(100, 100, 50, 50, null));
+    }
+    @Test
     void topLeftLogicalBoundsMapToPaddedBottomLeftPixels() {
         UiRect bounds = new UiRect(20, 30, 100, 40);
         assertEquals(new UiBlurRegion(35, 455, 210, 90),

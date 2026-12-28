@@ -567,6 +567,7 @@ public final class UiComponentLabSection implements ClickGuiSection {
     private boolean cultDropSuccess;
     private long cultDropSuccessUntil;
     private boolean cultCopied;
+    private int cultTextRun;
     private final UiLabNotificationStack notifications = new UiLabNotificationStack();
 
     private static final class LabField {
@@ -832,6 +833,7 @@ public final class UiComponentLabSection implements ClickGuiSection {
         m.put("cultDropDragging", cultDropDragging);
         m.put("cultDropSuccess", cultDropSuccess);
         m.put("cultCopied", cultCopied);
+        m.put("cultTextRun", cultTextRun);
         m.put("notifications", notifications.models());
         m.put("notificationsExpanded", notifications.expanded());
         m.put("enabled", enabled);
@@ -990,7 +992,6 @@ public final class UiComponentLabSection implements ClickGuiSection {
             patchAdobeAccordion();
             patchAdobeMotion();
             patchAdobeColor();
-            patchCultGlow();
             patchCultMotion();
             patchControls();
             if (runtime != actionsRuntime) {
@@ -1016,30 +1017,6 @@ public final class UiComponentLabSection implements ClickGuiSection {
             if (found != null) return found;
         }
         return null;
-    }
-
-    /** Host-driven phase sample for native halo-glow, conic-gradient and angular-stroke shapes.
-     * JS trees are not re-baked. One unit is one 6 s primary cycle; 2530 cycles is an exact
-     * common multiple of the 6/5/4/5.5/1.15 s layer periods, so the wrap is continuous for
-     * every band. */
-    private void patchCultGlow() {
-        if (runtime == null || runtime.root() == null || !"cult".equals(kit)) return;
-        long cycleNanos = 6_000_000_000L;
-        long seamlessPeriod = cycleNanos * 2530L;
-        float phase = (float) (Math.floorMod(System.nanoTime(), seamlessPeriod) / (double) cycleNanos);
-        Map<String, Map<String, ?>> patches = new LinkedHashMap<>();
-        collectCultGlow(runtime.root(), phase, patches);
-        if (!patches.isEmpty()) runtime.patchPropsByKey(patches);
-    }
-
-    private static void collectCultGlow(UiNode node, float phase, Map<String, Map<String, ?>> patches) {
-        String shape = node.props().string("shape", "");
-        boolean phaseDriven = "halo-glow".equals(shape)
-                || "rounded-conic-gradient".equals(shape)
-                || "rounded-stroke-angular".equals(shape);
-        if (phaseDriven && !node.props().bool("reducedMotion", false))
-            patches.put(node.key(), Map.of("phase", phase));
-        for (UiNode child : node.children()) collectCultGlow(child, phase, patches);
     }
 
     /** Host-driven control transitions for Cult Halo: retained bounds/props, no JS re-bake per frame. */
@@ -1945,6 +1922,10 @@ public final class UiComponentLabSection implements ClickGuiSection {
             cultCopied = !cultCopied;
             return true;
         });
+        ui.actions().register("lab:cult:text:replay", action -> {
+            cultTextRun = (cultTextRun + 1) % 1000;
+            return true;
+        });
         ui.actions().register("lab:cult:search:run", action -> {
             cultSearchLoading = true;
             cultSearchLoadingUntil = System.nanoTime() + 4_800_000_000L;
@@ -2428,7 +2409,7 @@ public final class UiComponentLabSection implements ClickGuiSection {
                 "slider","progress-bar","meter","cards","status-light","menu",
                 "alert-dialog","links","accordion","breadcrumbs","tree-view","toast","tooltip","inline-alert","skeleton","labeled-value","color-swatch",
                 "badges","avatars","avatar-group","dividers","progress-circle","toggle-button","toggle-button-group","tag-group","select-box-group","disclosure","range-slider","table","number-field","combo-box","calendar","date-picker","color-area","color-slider","color-wheel","color-field","color-swatch-picker","list-view","card-view","radio-group","contextual-help","link-button",
-                "actions","controls","forms","search","dropzone","selection","display","overlays","navigation"}) {
+                "actions","controls","effects","forms","search","dropzone","selection","display","overlays","navigation"}) {
             ui.actions().register("lab:nav:" + p, action -> {
                 page = p;
                 if ("cult".equals(kit)) {

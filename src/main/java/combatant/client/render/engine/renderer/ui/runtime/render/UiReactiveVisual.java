@@ -80,6 +80,28 @@ public final class UiReactiveVisual {
     }
 
     /**
+     * Retained node scalar composed from optional `{propName}Reactive` descriptors:
+     * { base: number, terms: { signal: coefficient } }, clamped to 0..1. Absent
+     * descriptors read the authored float prop.
+     */
+    public static float number(UiNode node, String propName, float fallback) {
+        if (node == null || propName == null || propName.isBlank()) return clamp01(fallback);
+        Object reactive = node.props().get(propName + "Reactive");
+        if (!(reactive instanceof Map<?, ?> map)) {
+            return clamp01(node.props().number(propName, fallback));
+        }
+        float value = number(map.get("base"), fallback);
+        Object termsRaw = map.get("terms");
+        if (termsRaw instanceof Map<?, ?> terms) {
+            for (Map.Entry<?, ?> entry : terms.entrySet()) {
+                String signal = String.valueOf(entry.getKey());
+                value += number(entry.getValue(), 0.0f) * signal(node, signal);
+            }
+        }
+        return clamp01(value);
+    }
+
+    /**
      * Retained node opacity composed from optional `opacityReactive` scalar terms:
      * { base: number, terms: { signal: coefficient } }. Absent descriptors render at 1.
      */

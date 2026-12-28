@@ -9,6 +9,7 @@ package combatant.client.render.engine.renderer.ui;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import combatant.client.render.engine.core.ViewportContext;
 import combatant.client.render.engine.renderer.ui.UiSurfaceCompositor.Destination;
 import combatant.client.render.engine.ui.effect.UiBloom;
 import combatant.client.render.engine.ui.effect.UiCompositeSpec;
@@ -16,9 +17,12 @@ import combatant.client.render.engine.ui.effect.UiCompositeSpec.AlphaEncoding;
 import combatant.client.render.engine.renderer.ui.blend.UiBackdropBlendMode;
 import combatant.client.render.engine.ui.effect.UiCoverageFilter;
 import combatant.client.render.engine.ui.effect.UiSpatialEffect;
+import org.joml.Matrix4f;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -174,6 +178,55 @@ final class UiSurfaceCompositorTest {
         assertThrows(IllegalArgumentException.class, () -> UiSurfaceCompositor.validateEmissionContract(List.of(light), true, invert));
         assertDoesNotThrow(() -> UiSurfaceCompositor.validateEmissionContract(java.util.Collections.nCopies(16, light), true, normal));
         assertThrows(IllegalArgumentException.class, () -> UiSurfaceCompositor.validateEmissionContract(java.util.Collections.nCopies(17, light), true, normal));
+    }
+
+    @Test
+    void activeSpatialLayersFiltersWithoutStreamsAndSnapshotsInput() {
+        var activeShadow = new UiSpatialEffect(UiSpatialEffect.Kind.SHADOW, UiSpatialEffect.Placement.OUTER,
+                new UiCoverageFilter(1f, 0f), 0f, 0f, 0xFF112233, 1f);
+        var activeGlow = new UiSpatialEffect(UiSpatialEffect.Kind.GLOW, UiSpatialEffect.Placement.INNER,
+                new UiCoverageFilter(1f, 0f), 0f, 0f, 0xFF00FF00, 1f);
+        var zeroIntensity = new UiSpatialEffect(UiSpatialEffect.Kind.SHADOW, UiSpatialEffect.Placement.OUTER,
+                new UiCoverageFilter(1f, 0f), 0f, 0f, 0xFF112233, 0f);
+        var transparent = new UiSpatialEffect(UiSpatialEffect.Kind.SHADOW, UiSpatialEffect.Placement.OUTER,
+                new UiCoverageFilter(1f, 0f), 0f, 0f, 0x00112233, 1f);
+        var blackGlow = new UiSpatialEffect(UiSpatialEffect.Kind.GLOW, UiSpatialEffect.Placement.INNER,
+                new UiCoverageFilter(1f, 0f), 0f, 0f, 0xFF000000, 1f);
+
+        assertTrue(UiSurfaceCompositor.activeSpatialLayers(List.of()).isEmpty());
+        assertTrue(UiSurfaceCompositor.activeSpatialLayers(List.of(zeroIntensity, transparent, blackGlow)).isEmpty());
+        assertEquals(List.of(activeShadow, activeGlow),
+                UiSurfaceCompositor.activeSpatialLayers(List.of(activeShadow, activeGlow)));
+
+        List<UiSpatialEffect> source = new ArrayList<>(List.of(
+                zeroIntensity, activeShadow, blackGlow, activeGlow, transparent));
+        List<UiSpatialEffect> active = UiSurfaceCompositor.activeSpatialLayers(source);
+        assertEquals(List.of(activeShadow, activeGlow), active);
+        assertThrows(UnsupportedOperationException.class, () -> active.add(activeShadow));
+        source.set(0, activeGlow);
+        source.remove(activeShadow);
+        assertEquals(List.of(activeShadow, activeGlow), active);
+        assertThrows(NullPointerException.class, () -> UiSurfaceCompositor.activeSpatialLayers(null));
+        assertThrows(NullPointerException.class, () -> UiSurfaceCompositor.activeSpatialLayers(
+                Arrays.asList(activeShadow, null)));
+    }
+
+    @Test
+    void resolveSpatialLayersResolvesViewportOnceInAuthoringOrder() {
+        var viewport = new ViewportContext(640, 360, 2f, 320f, 180f, 2f,
+                ViewportContext.ProjectionMode.SCALED, new Matrix4f());
+        var shadow = new UiSpatialEffect(UiSpatialEffect.Kind.SHADOW, UiSpatialEffect.Placement.OUTER,
+                new UiCoverageFilter(2f, 0f), 0f, 0f, 0xFF112233, 1f);
+        var glow = new UiSpatialEffect(UiSpatialEffect.Kind.GLOW, UiSpatialEffect.Placement.INNER,
+                new UiCoverageFilter(1.5f, 0f), 3f, 4f, 0x80FFFFFF, 2f);
+
+        List<UiSpatialEffect.Resolved> resolved = UiSurfaceCompositor.resolveSpatialLayers(
+                160, 90, viewport, List.of(shadow, glow));
+        assertEquals(List.of(shadow.resolve(160, 90, 320f, 180f), glow.resolve(160, 90, 320f, 180f)), resolved);
+        assertEquals(3f * (160 / 320f), resolved.get(1).offsetX());
+        assertEquals(-4f * (90 / 180f), resolved.get(1).offsetY());
+        assertThrows(UnsupportedOperationException.class, () -> resolved.add(resolved.get(0)));
+        assertTrue(UiSurfaceCompositor.resolveSpatialLayers(160, 90, viewport, List.of()).isEmpty());
     }
 
     private static UiSpatialEffect.Resolved glow(UiSpatialEffect.Placement placement, float intensity) {

@@ -8,16 +8,18 @@
 /* Cult UI Halo reference pages, split into Actions, Forms, Selection, Display, Overlays and Navigation. */
 import {
   CultBgAnimateButton, CultBorderBeamButton, CultBorderBeamCard, CultCopyButton,
-  CultGradientHeading, CultHaloBadge, CultHaloButton, CultHaloCard, CultHaloDropzone, CultHaloField,
-  CultHaloInput, CultHaloNotification, CultHaloProgress, CultHaloSearch, CultHaloSegmented,
-  CultHaloSwitch, CultHaloTabs, CultHaloTextarea, CultHaloToast, CultHaloToggleGroup,
-  CultHaloUploadRow, CultMinimalCard, CultTextureButton, CultTextureCard,
+  CultCompactCard, CultCutoutCard, CultGradientHeading, CultGridBeam, CultHaloBadge, CultHaloButton, CultHaloCard,
+  CultHaloDropzone, CultHaloField, CultHaloInput, CultHaloNotification, CultHaloProgress,
+  CultHaloSearch, CultHaloSegmented, CultHaloSwitch, CultHaloTabs, CultHaloTextarea,
+  CultHaloToast, CultHaloToggleGroup, CultHaloUploadRow, CultMetalButton, CultMetalIconButton,
+  CultMinimalCard, CultTextAnimate, CultTextureButton, CultTextureCard,
 } from '../common/cult.js';
-import { textStyle } from '../common/base.js';
+import { textStyle, withOpacity } from '../common/base.js';
 import { galleryField } from '../common/field-gallery.js';
 
 export const CULT_GALLERY_GROUPS = Object.freeze([
   ['Actions', [['actions', 'Buttons & Cards'], ['controls', 'Animated Controls']]],
+  ['Effects', [['effects', 'Effects & Motion']]],
   ['Forms', [['forms', 'Inputs & Fields']]],
   ['Search', [['search', 'Search']]],
   ['Upload', [['dropzone', 'Dropzone']]],
@@ -27,7 +29,7 @@ export const CULT_GALLERY_GROUPS = Object.freeze([
   ['Navigation', [['navigation', 'Tabs']]],
 ]);
 export const CULT_GALLERY_PAGES = Object.freeze([
-  'actions', 'controls', 'forms', 'search', 'dropzone', 'selection', 'display', 'overlays', 'navigation',
+  'actions', 'controls', 'effects', 'forms', 'search', 'dropzone', 'selection', 'display', 'overlays', 'navigation',
 ]);
 
 const FONT = 'Inter';
@@ -37,6 +39,7 @@ const TEXT = '#FFEDEDED';
 const PAGE_HEIGHTS = Object.freeze({
   actions: Object.freeze({ wide: 721, mid: 1008, narrow: 1089, tiny: 1355 }),
   controls: Object.freeze({ wide: 1440, mid: 1562, narrow: 1887, tiny: 2073 }),
+  effects: Object.freeze({ wide: 2117, mid: 3056, narrow: 3528, tiny: 4061 }),
   forms: Object.freeze({ wide: 1063, mid: 1125, narrow: 1165, tiny: 1165 }),
   search: Object.freeze({ wide: 450, mid: 532, narrow: 590, tiny: 648 }),
   dropzone: Object.freeze({ wide: 898, mid: 1000, narrow: 1058, tiny: 1140 }),
@@ -301,6 +304,410 @@ function renderControls(data, contentWidth, pageWidth, pageHeight) {
               footer: ['Texture shell'],
             }),
           ], { align: 'start', gap: 20, lineGap: 18 }),
+        ]),
+    ], FOOTER);
+}
+
+function effectsText(key, value, options = {}) {
+  const size = options.size ?? 14;
+  const lineHeight = options.lineHeight ?? 20;
+  const wrap = options.wrap === true;
+  return ui.text({
+    key, text: String(value ?? ''), color: options.color ?? TEXT,
+    verticalAlign: wrap ? 'top' : 'center',
+    interactive: false, pointerEvents: 'none',
+    style: {
+      ...textStyle({
+        fontFamily: FONT, size, lineHeight, weight: options.weight ?? 400,
+        color: options.color ?? TEXT, align: options.align ?? 'left',
+        wrap, maxLines: options.maxLines ?? (wrap ? 2 : 1), ellipsis: false,
+      }),
+      ...(wrap || options.width !== undefined ? { width: options.width ?? 'fill' } : {}),
+      ...(options.width !== undefined ? { maxTextWidth: options.width } : {}),
+      ...(options.style ?? {}),
+    },
+  });
+}
+
+function effectsGridBadge(key, value, color) {
+  return ui.row({
+    key, interactive: false, pointerEvents: 'none',
+    style: {
+      position: 'relative', display: 'flex', flexDirection: 'row',
+      alignItems: 'center', justifyContent: 'center',
+    },
+  }, [
+    ui.shape({
+      key: `${key}:bg`, shape: 'rounded', radius: 999,
+      fill: withOpacity(color, 0.12), stroke: withOpacity(color, 0.30), strokeWidth: 1,
+      interactive: false, pointerEvents: 'none',
+      style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+    }),
+    ui.row({
+      key: `${key}:body`, interactive: false, pointerEvents: 'none',
+      style: {
+        display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+        paddingLeft: 10, paddingRight: 10, paddingTop: 4, paddingBottom: 4,
+      },
+    }, [effectsText(`${key}:text`, value, { size: 12, lineHeight: 16, weight: 500, color })]),
+  ]);
+}
+
+function effectsProgressCell(key, percent, color) {
+  const pct = Math.max(0, Math.min(100, percent));
+  return ui.row({
+    key, interactive: false, pointerEvents: 'none',
+    style: {
+      display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'start',
+      gap: 10, width: 'fill',
+    },
+  }, [
+    ui.row({
+      key: `${key}:track`, interactive: false, pointerEvents: 'none',
+      style: {
+        display: 'flex', flexDirection: 'row', alignItems: 'center',
+        flexGrow: 1, flexShrink: 1, minWidth: 18, height: 4,
+      },
+    }, [
+      ui.shape({
+        key: `${key}:fill`, shape: 'rounded', radius: 2, fill: color,
+        interactive: false, pointerEvents: 'none',
+        style: { height: 4, flexGrow: pct, flexShrink: 1, minWidth: 0 },
+      }),
+      ui.shape({
+        key: `${key}:rest`, shape: 'rounded', radius: 2, fill: '#26FFFFFF',
+        interactive: false, pointerEvents: 'none',
+        style: { height: 4, flexGrow: Math.max(0.01, 100 - pct), flexShrink: 1, minWidth: 0 },
+      }),
+    ]),
+    effectsText(`${key}:value`, `${Math.round(pct)}%`, {
+      size: 11, lineHeight: 16, color: MUTED, align: 'right', width: 32,
+      style: { width: 32, maxTextWidth: 32, textAlign: 'right', flexShrink: 0 },
+    }),
+  ]);
+}
+
+function effectsGridCell(key, children, options = {}) {
+  return ui.row({
+    key, interactive: false, pointerEvents: 'none',
+    style: {
+      display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'start',
+      width: 'fill', height: 'fill', gap: 8, minWidth: 0,
+      paddingLeft: options.paddingX ?? 18, paddingRight: options.paddingX ?? 18,
+      paddingTop: options.paddingY ?? 12, paddingBottom: options.paddingY ?? 12,
+    },
+  }, children);
+}
+
+function effectsTableGrid(data) {
+  const columns = ['Project', 'Status', 'Lead', 'Progress'];
+  const rows = [
+    ['Quantum Core', 'Active', 'Aria Chen', 78],
+    ['Nebula API', 'Review', 'Kai Tanaka', 92],
+    ['Void Engine', 'Active', 'Zara Osei', 45],
+    ['Pulse Sync', 'Paused', 'Lev Petrov', 61],
+  ];
+  const statusColors = { Active: '#FF34D399', Review: '#FF60A5FA', Paused: '#FFFBBF24' };
+  const progressColor = '#FF38BDF8';
+  const cells = [];
+  columns.forEach((value, index) => {
+    cells.push(effectsGridCell(`cultg:grid:table:head:${index}`, [
+      effectsText(`cultg:grid:table:head:${index}:text`, value.toUpperCase(), {
+        size: 10.5, lineHeight: 16, weight: 600, color: MUTED, wrap: false,
+        style: { width: 'fill', minWidth: 0 },
+      }),
+    ]));
+  });
+  rows.forEach((row, rowIndex) => {
+    const project = effectsGridCell(`cultg:grid:table:r${rowIndex}:c0`, [
+      effectsText(`cultg:grid:table:r${rowIndex}:c0:text`, row[0], {
+        size: 14, lineHeight: 20, weight: 500, wrap: false,
+        style: { width: 'fill', minWidth: 0 },
+      }),
+    ]);
+    const status = effectsGridCell(`cultg:grid:table:r${rowIndex}:c1`, [
+      effectsGridBadge(`cultg:grid:table:r${rowIndex}:status`, row[1], statusColors[row[1]] ?? MUTED),
+    ]);
+    const lead = effectsGridCell(`cultg:grid:table:r${rowIndex}:c2`, [
+      effectsText(`cultg:grid:table:r${rowIndex}:c2:text`, row[2], {
+        size: 14, lineHeight: 20, weight: 400, color: MUTED, wrap: false,
+        style: { width: 'fill', minWidth: 0 },
+      }),
+    ]);
+    const progress = effectsGridCell(`cultg:grid:table:r${rowIndex}:c3`, [
+      effectsProgressCell(`cultg:grid:table:r${rowIndex}:progress`, row[3], progressColor),
+    ]);
+    cells.push(project, status, lead, progress);
+  });
+  return ui.stack({
+    key: 'cultg:grid:table', interactive: false, pointerEvents: 'none',
+    style: {
+      gridTemplateColumns: '1fr 1fr 1fr 1fr',
+      gridTemplateRows: '1fr 1fr 1fr 1fr 1fr',
+      alignItems: 'stretch', width: 'fill', height: 240,
+    },
+  }, cells);
+}
+
+function effectsMetricsGrid() {
+  const metrics = [
+    ['Latency', '12ms', '-3ms', '#FF34D399'],
+    ['Throughput', '2.4k', '+180', '#FF34D399'],
+    ['Uptime', '99.97%', '+0.02%', '#FF34D399'],
+    ['Requests', '847k', '+12k', '#FF34D399'],
+    ['Errors', '0.03%', '-0.01%', '#FF38BDF8'],
+    ['Cache Hit', '94.2%', '+1.8%', '#FF34D399'],
+  ];
+  const cells = metrics.map((entry, index) => ui.column({
+    key: `cultg:grid:metrics:${index}`, interactive: false, pointerEvents: 'none',
+    style: {
+      display: 'flex', flexDirection: 'column', alignItems: 'stretch', justifyContent: 'center',
+      width: 'fill', gap: 4,
+      paddingLeft: 18, paddingRight: 18, paddingTop: 14, paddingBottom: 14,
+    },
+  }, [
+    effectsText(`cultg:grid:metrics:${index}:label`, entry[0].toUpperCase(), {
+      size: 10.5, lineHeight: 14, weight: 500, color: MUTED, wrap: true, maxLines: 1,
+    }),
+    effectsText(`cultg:grid:metrics:${index}:value`, entry[1], {
+      size: 22, lineHeight: 28, weight: 700, wrap: true, maxLines: 1,
+    }),
+    effectsText(`cultg:grid:metrics:${index}:delta`, entry[2], {
+      size: 11.5, lineHeight: 16, weight: 400, color: entry[3], wrap: true, maxLines: 1,
+    }),
+  ]));
+  return ui.stack({
+    key: 'cultg:grid:metrics', interactive: false, pointerEvents: 'none',
+    style: {
+      gridTemplateColumns: '1fr 1fr 1fr',
+      gridTemplateRows: 'auto auto',
+      alignItems: 'stretch', width: 'fill',
+    },
+  }, cells);
+}
+
+function effectsReplayButton() {
+  return ui.button({
+    key: 'cultg:text-animate:replay', onClick: 'lab:cult:text:replay',
+    style: {
+      position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'stretch',
+      justifyContent: 'center', width: 'fit', minHeight: 36, borderRadius: 999,
+      cursor: 'pointer',
+    },
+    scaleTo: 0.96, scaleSignal: 'press',
+    interactive: true, disabled: false,
+    role: 'button', ariaLabel: 'Replay text animations',
+    dataSlot: 'effects-replay',
+    stateValues: { disabled: false, selected: false },
+    stateMotions: {
+      hover: { durationMs: 140, easing: 'ease-out-cubic' },
+      press: { durationMs: 140, easing: 'ease-out-cubic' },
+    },
+    children: [
+      ui.shape({
+        key: 'cultg:text-animate:replay:bg', shape: 'rounded', radius: 999,
+        fill: '#FF1F1F22', stroke: '#26FFFFFF', strokeWidth: 1,
+        interactive: false, pointerEvents: 'none',
+        style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+      }),
+      ui.shape({
+        key: 'cultg:text-animate:replay:hover', shape: 'rounded', radius: 999,
+        fill: '#FFFFFFFF', stateSource: 'parent',
+        opacityReactive: { base: 0, terms: { hover: 0.08, press: 0.14 } },
+        interactive: false, pointerEvents: 'none',
+        style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+      }),
+      ui.row({
+        key: 'cultg:text-animate:replay:body', interactive: false, pointerEvents: 'none',
+        style: {
+          display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+          gap: 8, paddingLeft: 16, paddingRight: 18, paddingTop: 8, paddingBottom: 8,
+        },
+      }, [
+        ui.svg({
+          key: 'cultg:text-animate:replay:icon', asset: 'repeat', tint: TEXT,
+          interactive: false, pointerEvents: 'none',
+          style: { width: 14, height: 14, flexShrink: 0 },
+        }),
+        effectsText('cultg:text-animate:replay:label', 'Replay animations', {
+          size: 14, lineHeight: 20, weight: 500,
+        }),
+      ]),
+    ],
+  });
+}
+
+function compactGalleryArt(key, options) {
+  return ui.stack({
+    key: `${key}:art`, interactive: false, pointerEvents: 'none',
+    style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+  }, [
+    ui.shape({
+      key: `${key}:art:sky`, shape: 'box', fill: options.sky,
+      startColor: options.start, endColor: options.end, angle: 90,
+      interactive: false, pointerEvents: 'none',
+      style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+    }),
+    ui.shape({
+      key: `${key}:art:sun`, shape: 'circle', radius: options.sunRadius, fill: options.sun,
+      interactive: false, pointerEvents: 'none',
+      style: { position: 'absolute', right: 18, top: 14, width: options.sunSize, height: options.sunSize },
+    }),
+    ui.path({
+      key: `${key}:art:ridge:back`, curve: 'linear', area: true, normalized: true,
+      points: options.backPoints, fill: options.back,
+      interactive: false, pointerEvents: 'none',
+      style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+    }),
+    ui.path({
+      key: `${key}:art:ridge:front`, curve: 'linear', area: true, normalized: true,
+      points: options.frontPoints, fill: options.front,
+      interactive: false, pointerEvents: 'none',
+      style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+    }),
+  ]);
+}
+
+function compactDuneArt(key) {
+  return compactGalleryArt(key, {
+    sky: '#FFC98B63', start: '#FFE6B58B', end: '#FF8B4E3C',
+    sun: '#FFFFE4B8', sunRadius: 12, sunSize: 24,
+    backPoints: [0, 0.56, 0.18, 0.40, 0.36, 0.52, 0.52, 0.32, 0.72, 0.50, 0.88, 0.38, 1, 0.48],
+    back: '#FFB06952',
+    frontPoints: [0, 0.78, 0.16, 0.62, 0.33, 0.74, 0.52, 0.58, 0.70, 0.72, 0.86, 0.60, 1, 0.70],
+    front: '#FF6B3E37',
+  });
+}
+
+function compactCoastArt(key) {
+  return compactGalleryArt(key, {
+    sky: '#FF24566A', start: '#FF4E8C9A', end: '#FF173647',
+    sun: '#FFE8F6F2', sunRadius: 9, sunSize: 18,
+    backPoints: [0, 0.52, 0.20, 0.44, 0.40, 0.50, 0.60, 0.38, 0.80, 0.48, 1, 0.42],
+    back: '#FF2D6F7E',
+    frontPoints: [0, 0.72, 0.22, 0.62, 0.45, 0.70, 0.68, 0.60, 0.86, 0.68, 1, 0.64],
+    front: '#FF153F50',
+  });
+}
+
+function renderEffects(data, contentWidth, pageWidth, pageHeight) {
+  const cutoutWidth = Math.min(448, contentWidth);
+  const beamWidth = Math.min(660, contentWidth);
+  const stripWidth = Math.min(360, contentWidth);
+  const textRun = Math.max(0, Math.round(ui.num(data.cultTextRun, 0)));
+  const textSampleWidth = contentWidth >= 640
+    ? Math.floor((contentWidth - 18) / 2) : contentWidth;
+  const textTypes = [
+    ['fadeIn', 'Fade In'], ['fadeInUp', 'Fade In Up'], ['popIn', 'Pop In'], ['shiftInUp', 'Shift In Up'],
+    ['rollIn', 'Roll In'], ['whipIn', 'Whip In'], ['whipInUp', 'Whip In Up'], ['calmInUp', 'Calm In Up'],
+  ];
+  const textSamples = textTypes.map(([type, text]) => ui.column({
+    key: `cultg:text-animate:${type}`, interactive: false, pointerEvents: 'none',
+    style: {
+      display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 4,
+      width: textSampleWidth,
+    },
+  }, [
+    label(`cultg:text-animate:${type}:caption`, type, textSampleWidth,
+      { size: 12, lineHeight: 16, color: MUTED }),
+    CultTextAnimate.render({
+      key: `cultg:text:${type}`, text, type, run: textRun,
+      size: 36, lineHeight: 40, paddingX: 0, paddingY: 6, marginTop: 0, width: 'fill',
+    }),
+  ]));
+  return pageShell('effects', 'Cult UI - Effects & Motion',
+    'Metal rings, grid beams, cutout cards and per-glyph text animation share the native effect pipelines and declarative animate API; no kit-private timers or browser runtime are used.', contentWidth, pageWidth, pageHeight, [
+      section('cultg:metal', 'MetalButton',
+        'Liquid-metal ring presets, shadcn-style variants and strength/paused controls. The ring is a native Plasma shader with a rounded mask; reflection targets and the outer glow overlay are documented deviations.',
+        contentWidth, [
+          row('cultg:metal:variants', contentWidth, [
+            CultMetalButton.render({ key: 'cultg:metal:default', label: 'Continue', onClick: 'lab:cult:button:continue' }),
+            CultMetalButton.render({ key: 'cultg:metal:outline', label: 'Outline', variant: 'outline', onClick: 'lab:cult:button:solid' }),
+            CultMetalButton.render({ key: 'cultg:metal:secondary', label: 'Secondary', variant: 'secondary' }),
+            CultMetalButton.render({ key: 'cultg:metal:ghost', label: 'Ghost', variant: 'ghost' }),
+            CultMetalButton.render({ key: 'cultg:metal:destructive', label: 'Delete', variant: 'destructive' }),
+          ], { gap: 12, lineGap: 12 }),
+          row('cultg:metal:presets', contentWidth, [
+            CultMetalButton.render({ key: 'cultg:metal:chromatic', label: 'Chromatic', preset: 'chromatic', variant: 'outline' }),
+            CultMetalButton.render({ key: 'cultg:metal:silver', label: 'Silver', preset: 'silver', theme: 'dark', variant: 'outline' }),
+            CultMetalButton.render({ key: 'cultg:metal:gold', label: 'Gold', preset: 'gold', theme: 'dark', variant: 'outline' }),
+            CultMetalButton.render({ key: 'cultg:metal:light', label: 'Light ring', preset: 'chromatic', theme: 'light', variant: 'outline' }),
+            CultMetalButton.render({ key: 'cultg:metal:paused', label: 'Paused', paused: true, variant: 'outline' }),
+          ], { gap: 12, lineGap: 12 }),
+          row('cultg:metal:icons', contentWidth, [
+            CultMetalIconButton.render({ key: 'cultg:metal:icon-sparkles', icon: 'palette', onClick: 'lab:cult:button:continue' }),
+            CultMetalIconButton.render({ key: 'cultg:metal:icon-zap', icon: 'repeat-1', variant: 'secondary' }),
+            CultMetalIconButton.render({ key: 'cultg:metal:icon-wand', icon: 'layers', disableGlow: true, variant: 'outline' }),
+          ], { gap: 12, lineGap: 12 }),
+        ]),
+      section('cultg:cutout', 'CutoutCard',
+        'Label and pin cutouts use separate native concave corner fillets around rounded strips; the media scales on hover, content items rise in a stagger and the action reveals in reserved space.',
+        contentWidth, [
+          row('cultg:cutout:row', contentWidth, [
+            CultCutoutCard.render({
+              key: 'cultg:cutout:card', width: cutoutWidth, title: 'Alpine Adventures',
+              description: 'Discover breathtaking mountain landscapes and experience the serenity of nature at its finest.',
+              footer: 'Sarah Chen', footerMeta: '5 min read', insetLabel: 'Featured', pin: 'New',
+              actionLabel: 'Read More', onClick: 'lab:cult:button:continue',
+            }),
+            CultCutoutCard.render({
+              key: 'cultg:cutout:hovered', width: cutoutWidth, hovered: true,
+              title: 'Hovered state', description: 'Controlled hover previews the scaled media and revealed action.',
+              footer: 'Sarah Chen', footerMeta: '4 min read',
+              insetLabel: 'Pinned', pin: 'New', actionLabel: 'Open', onClick: 'lab:cult:button:solid',
+            }),
+          ], { align: 'start', gap: 24, lineGap: 20 }),
+        ]),
+      section('cultg:compact', 'CompactCard',
+        'Dense tile variant of CutoutCard for pickers and grids: a small media well, title/meta stack, optional cutout tag and selected ring/check badge. Demo thumbnails are neutral illustrations passed through the media slot.',
+        contentWidth, [
+          row('cultg:compact:row', contentWidth, [
+            CultCompactCard.render({
+              key: 'cultg:compact:ridge', title: 'Misty Ridge', meta: 'Landscape',
+              tag: 'Neutral', onClick: 'lab:cult:compact:ridge',
+            }),
+            CultCompactCard.render({
+              key: 'cultg:compact:dune', title: 'Dune Study', meta: 'Abstract',
+              tag: 'Warm', media: compactDuneArt('cultg:compact:dune'), onClick: 'lab:cult:compact:dune',
+            }),
+            CultCompactCard.render({
+              key: 'cultg:compact:coast', title: 'Quiet Coast', meta: 'Selected',
+              tag: 'Pick', selected: true, media: compactCoastArt('cultg:compact:coast'),
+              onClick: 'lab:cult:compact:coast',
+            }),
+            CultCompactCard.render({
+              key: 'cultg:compact:locked', title: 'Locked Study', meta: 'Disabled',
+              tag: 'Lock', disabled: true,
+            }),
+          ], { align: 'start', gap: 12, lineGap: 12 }),
+        ]),
+      section('cultg:grid', 'GridBeam',
+        'Composed 5 x 4 data table and a 2 x 3 metric strip share natural content-driven height; only moving beams and intersection glow render over content, with no static divider strokes.',
+        contentWidth, [
+          row('cultg:grid:row', contentWidth, [
+            CultGridBeam.render({
+              key: 'cultg:grid:colorful', width: beamWidth, rows: 5, cols: 4,
+              colorVariant: 'colorful', theme: 'dark', duration: 3.4, strength: 1, breathe: true,
+              borderRadius: 12, padding: 0, children: [effectsTableGrid(data)],
+            }),
+            CultGridBeam.render({
+              key: 'cultg:grid:ocean', width: stripWidth, rows: 2, cols: 3,
+              colorVariant: 'ocean', theme: 'dark', duration: 4.2, strength: 0.85, breathe: false,
+              borderRadius: 12, padding: 0, children: [effectsMetricsGrid()],
+            }),
+          ], { align: 'start', gap: 20, lineGap: 18 }),
+        ]),
+      section('cultg:text-animate', 'TextAnimate',
+        'All eight source types animate per glyph (or per word for rollIn/whipIn) through the shared animate API; use Replay to restart every sample.',
+        contentWidth, [
+          ui.row({
+            key: 'cultg:text-animate:toolbar', interactive: false, pointerEvents: 'none',
+            style: {
+              display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'end',
+              width: 'fill',
+            },
+          }, [effectsReplayButton()]),
+          row('cultg:text-animate:grid', contentWidth, textSamples, { align: 'start', gap: 18, lineGap: 22 }),
         ]),
     ], FOOTER);
 }
@@ -711,6 +1118,8 @@ export function renderCultGallery(data, width, page) {
   let detail;
   if (activePage === 'controls') {
     detail = renderControls(data, contentWidth, pageWidth, pageHeight);
+  } else if (activePage === 'effects') {
+    detail = renderEffects(data, contentWidth, pageWidth, pageHeight);
   } else if (activePage === 'forms') {
     detail = renderForms(data, contentWidth, pageWidth, pageHeight);
   } else if (activePage === 'search') {

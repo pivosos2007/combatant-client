@@ -36,15 +36,18 @@ public abstract class LevelChunkSectionMixin implements SectionFactsOwner {
     private void combatant$updateFacts(int x, int y, int z, BlockState state, boolean lock,
                                        CallbackInfoReturnable<BlockState> cir) {
         if (combatant$facts != null) combatant$facts.changed(x, y, z, cir.getReturnValue(), state);
+        combatant.client.render.visibility.WorldVisibilityService.invalidateWorldContent();
     }
 
     @Inject(method = "recalcBlockCounts", at = @At("RETURN"))
     private void combatant$recountFacts(CallbackInfo ci) {
         if (combatant$facts != null) combatant$facts.replaced();
+        combatant.client.render.visibility.WorldVisibilityService.invalidateWorldContent();
     }
 
     @Inject(method = "read", at = @At("HEAD"))
     private void combatant$replaceFacts(FriendlyByteBuf buffer, CallbackInfo ci) {
         if (combatant$facts != null) combatant$facts.replaced();
+        combatant.client.render.visibility.WorldVisibilityService.invalidateWorldContent();
     }
 }

@@ -9,14 +9,16 @@ package combatant.client.render.engine.renderer.ui.runtime.render;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNodeType;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiProps;
+import combatant.client.render.engine.renderer.ui.runtime.style.UiLayerClip;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiStyle;
 
 /**
  * Admission predicate for isolated translucent retained layers.
  *
- * <p>The shared compositor draws an isolated source using source-independent draws only.
- * Scene capture (backdrop blur, liquid glass, climate/refraction, scene-lit materials), item
- * and image batches, and live native editor paint cannot be replayed into that source.
+ * <p>The shared compositor draws an isolated source using unclipped, source-independent
+ * draws only. Scene capture (backdrop blur, liquid glass, climate/refraction, scene-lit
+ * materials), item and image batches, clipped layer subtrees, and live native editor paint
+ * cannot be replayed into that source.
  * Translucent layers whose subtree contains one of these features fall back to direct ordered
  * painting with the layer alpha folded into content alpha; callers receive a one-time diagnostic
  * in development.</p>
@@ -36,6 +38,9 @@ final class UiLayerSupport {
         if (root.type() == UiNodeType.ITEM || root.type() == UiNodeType.IMAGE) return true;
         UiStyle style = root.style();
         UiProps props = root.props();
+        // Isolated direct lowering only accepts one stable scissor/analytic state. Any clipped
+        // layer subtree (including rounded layer clips) can change that state per draw.
+        if (style.clip() || style.overflow().clips() || style.layerClip() != UiLayerClip.NONE) return true;
         if (style.blur() || style.liquidGlass()) return true;
         if (props.containsKey("backdropBlur") || props.containsKey("blurMask")
                 || props.containsKey("backgroundMaterial") || props.containsKey("borderPaint")

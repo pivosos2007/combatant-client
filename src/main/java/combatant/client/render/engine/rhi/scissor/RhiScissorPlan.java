@@ -17,24 +17,20 @@ import org.jetbrains.annotations.Nullable;
  * and falls back to disabling scissor when no clip is active. No GPU state is validated.
  */
 public record RhiScissorPlan(@Nullable NativeDrawScissor requested, int targetWidth, int targetHeight) {
-    /**
-     * Resolves the effective command clip without allocating a {@link RhiScissorPlan}.
-     * Returns {@code null} when {@code requested} is null.
-     */
+    /** Resolves the effective command clip without allocating a plan record. */
     public static @Nullable NativeDrawScissor effective(@Nullable NativeDrawScissor requested,
-                                                        int targetWidth,
-                                                        int targetHeight) {
+                                                       int targetWidth, int targetHeight) {
         return requested == null ? null : requested.intersectTarget(targetWidth, targetHeight);
     }
 
-    /** Enables the resolved scissor on the pass using the target's bottom-left origin. */
+    /** Enables a resolved scissor clip using the target's bottom-left origin. */
     public static void apply(RenderPass pass, NativeDrawScissor clip, int targetHeight) {
         pass.enableScissor(clip.x(), clip.glY(targetHeight), clip.width(), clip.height());
     }
 
     /** Restores the enclosing global scissor or disables scissor for this render area. */
     public static void restore(RenderPass pass, int targetWidth, int targetHeight) {
-        if (!GlobalScissorState.applyTo(pass, new RenderPass.RenderArea(0, 0, targetWidth, targetHeight))) {
+        if (!GlobalScissorState.applyTo(pass, 0, 0, targetWidth, targetHeight)) {
             pass.disableScissor();
         }
     }

@@ -10,6 +10,7 @@ package combatant.client.mixins;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import combatant.client.render.engine.light.ParticleLightCache;
+import combatant.client.render.engine.light.ParticleLightQueryPosition;
 import net.minecraft.client.particle.Particle;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.BlockAndLightGetter;
@@ -19,6 +20,18 @@ import org.spongepowered.asm.mixin.injection.At;
 /** Deduplicates packed particle light lookups within the tick-scoped particle light cache. */
 @Mixin(Particle.class)
 public abstract class ParticleLightCacheMixin {
+    @WrapOperation(
+            method = "getLightCoords(F)I",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/core/BlockPos;containing(DDD)Lnet/minecraft/core/BlockPos;"
+            )
+    )
+    private BlockPos combatant$reuseLightQueryPosition(double x, double y, double z,
+                                                       Operation<BlockPos> original) {
+        return ParticleLightQueryPosition.at(x, y, z);
+    }
+
     @WrapOperation(
             method = "getLightCoords(F)I",
             at = @At(

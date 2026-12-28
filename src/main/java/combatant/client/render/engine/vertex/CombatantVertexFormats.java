@@ -37,6 +37,16 @@ public enum CombatantVertexFormats {
             .addAttribute("Params2", CombatantVertexFormatElements.PARAMS2)
             .build();
 
+    /** World glow surface vertex with a per-object center and style-parameter payload. */
+    public static final VertexFormat POS3_TEXTURE_COLOR_PARAMS3 = VertexFormat.builder(0)
+            .addAttribute("Position", CombatantVertexFormatElements.POS3)
+            .addAttribute("UV0", CombatantVertexFormatElements.TEXTURE)
+            .addAttribute("Color", CombatantVertexFormatElements.COLOR)
+            .addAttribute("Params", CombatantVertexFormatElements.PARAMS)
+            .addAttribute("Params2", CombatantVertexFormatElements.PARAMS2)
+            .addAttribute("Params3", CombatantVertexFormatElements.PARAMS3)
+            .build();
+
     public static final VertexFormat POS2_COLOR = VertexFormat.builder(0)
             .addAttribute("Position", CombatantVertexFormatElements.POS2)
             .addAttribute("Color", CombatantVertexFormatElements.COLOR)

@@ -7,6 +7,7 @@
 
 package combatant.client.render.effects.particle;
 
+import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
@@ -76,5 +77,38 @@ final class AmbientParticleMathTest {
         }
         assertEquals(1f, AmbientParticleMath.headGlow(0), 0f);
         assertEquals(0f, AmbientParticleMath.headGlow(0.55f), 0f);
+    }
+
+    @Test
+    void primitiveNormalizeAndCrossMatchVec3Semantics() {
+        double[] out = new double[3];
+        double[][] vectors = {
+                {1.0, 2.0, 3.0}, {-0.4, 0.0, 0.9}, {3.0, -1.0, 2.0},
+                {0.0, 0.0, 0.0}, {5.0e-6, 0.0, 0.0},
+                {9.999999747378752E-6, 0.0, 0.0}, {-3.0, 4.0, 12.0}
+        };
+        for (double[] vector : vectors) {
+            Vec3 reference = new Vec3(vector[0], vector[1], vector[2]);
+            Vec3 normalized = reference.normalize();
+            AmbientParticleMath.normalize(vector[0], vector[1], vector[2], out);
+            assertEquals(normalized.x, out[0], 0.0);
+            assertEquals(normalized.y, out[1], 0.0);
+            assertEquals(normalized.z, out[2], 0.0);
+        }
+
+        double[][] crossInputs = {
+                {1.0, 0.0, 0.0, 0.0, 1.0, 0.0},
+                {0.3, -0.7, 1.2, -0.5, 0.25, 0.4}
+        };
+        for (double[] input : crossInputs) {
+            Vec3 a = new Vec3(input[0], input[1], input[2]);
+            Vec3 b = new Vec3(input[3], input[4], input[5]);
+            Vec3 expected = a.cross(b);
+            AmbientParticleMath.cross(input[0], input[1], input[2],
+                    input[3], input[4], input[5], out);
+            assertEquals(expected.x, out[0], 0.0);
+            assertEquals(expected.y, out[1], 0.0);
+            assertEquals(expected.z, out[2], 0.0);
+        }
     }
 }

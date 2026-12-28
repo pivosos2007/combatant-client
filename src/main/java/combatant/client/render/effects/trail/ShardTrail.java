@@ -13,7 +13,6 @@ import combatant.client.render.engine.uniform.MeshBuilder;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.util.resources.asset.TextureCatalog;
 import net.minecraft.resources.Identifier;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import java.util.ArrayDeque;
 import java.util.Iterator;
@@ -151,8 +150,8 @@ public final class ShardTrail {
             if (env < 0.01f) continue;
             Vec3 origin = b.origin.subtract(b.direction.scale(ShardTrailMath.drift(t)));
             double length = (0.5+opt.length*0.03)*b.length;
-            if (!Renderer3D.Culling.isInFrustum(new AABB(origin.x-3,origin.y-3,origin.z-3,
-                    origin.x+3,origin.y+4,origin.z+3))) continue;
+            if (!Renderer3D.Culling.isInFrustum(origin.x - 3, origin.y - 3, origin.z - 3,
+                    origin.x + 3, origin.y + 4, origin.z + 3)) continue;
             Vec3 center = origin.add(b.offset);
             float near = ShardTrailMath.nearFade(center.distanceTo(camera),length);
             int rgb = color.applyAsInt(b.phase);

@@ -7,14 +7,17 @@
 
 package combatant.client.mixins;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
 import combatant.client.mixininterface.ITemporalMotionRenderState;
+import combatant.client.render.engine.blockentity.BlockEntityHybridRenderStates;
+import combatant.client.render.engine.blockentity.BlockEntityStaticRenderStates;
 import combatant.client.render.engine.lookup.BlockEntityRenderStateCache;
 import combatant.client.render.engine.lookup.RendererLookupCache;
 import combatant.client.render.engine.temporal.TemporalMotionRuntime;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderDispatcher;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
-import net.minecraft.client.renderer.blockentity.CopperGolemStatueBlockRenderer;
-import net.minecraft.client.renderer.blockentity.LecternRenderer;
 import net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState;
 import net.minecraft.client.renderer.feature.ModelFeatureRenderer;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -36,6 +39,8 @@ public abstract class BlockEntityRenderDispatcherTemporalMixin {
     @Unique private final RendererLookupCache<BlockEntityType<?>, BlockEntityRenderer<?, ?>> combatant$rendererLookup =
             new RendererLookupCache<>();
     @Unique private final BlockEntityRenderStateCache<BlockEntityRenderState> combatant$staticRenderStates =
+            new BlockEntityRenderStateCache<>();
+    @Unique private final BlockEntityRenderStateCache<BlockEntityRenderState> combatant$hybridRenderStates =
             new BlockEntityRenderStateCache<>();
 
     @Inject(
@@ -64,7 +69,25 @@ public abstract class BlockEntityRenderDispatcherTemporalMixin {
     private void combatant$clearRendererLookupOnReload(CallbackInfo ci) {
         combatant$rendererLookup.clear();
         combatant$staticRenderStates.clear();
+        combatant$hybridRenderStates.clear();
         combatant.client.render.engine.blockentity.StaticModelGeometryCache.global().clear();
+        combatant.client.render.engine.blockentity.ModelPartGeometryCache.global().clear();
+    }
+
+    @Inject(
+            method = "tryExtractRenderState(Lnet/minecraft/world/level/block/entity/BlockEntity;FLnet/minecraft/client/renderer/feature/ModelFeatureRenderer$CrumblingOverlay;Z)Lnet/minecraft/client/renderer/blockentity/state/BlockEntityRenderState;",
+            at = @At("HEAD"),
+            cancellable = true
+    )
+    private void combatant$cullOccludedBlockEntity(BlockEntity blockEntity,
+                                                   float tickProgress,
+                                                   ModelFeatureRenderer.CrumblingOverlay crumblingOverlay,
+                                                   boolean renderBoundingBox,
+                                                   CallbackInfoReturnable<BlockEntityRenderState> cir) {
+        if (combatant.client.render.visibility.WorldVisibilityService.get()
+                .shouldSkipBlockEntity(blockEntity, renderBoundingBox)) {
+            cir.setReturnValue(null);
+        }
     }
 
     @Inject(
@@ -80,13 +103,37 @@ public abstract class BlockEntityRenderDispatcherTemporalMixin {
                                                   boolean renderBoundingBox,
                                                   CallbackInfoReturnable<BlockEntityRenderState> cir) {
         BlockEntityRenderer<?, ?> renderer = renderers.get(blockEntity.getType());
-        if (!combatant$isStaticRenderStateRenderer(renderer)) return;
+        if (!BlockEntityStaticRenderStates.isStaticRenderer(renderer)) return;
         BlockEntityRenderState cached = combatant$staticRenderStates.get(
                 blockEntity, blockEntity.getLevel(), blockEntity.getBlockState(), renderer);
         if (cached == null) return;
         BlockEntityRenderState.extractBase(blockEntity, cached, crumblingOverlay);
         cir.setReturnValue(cached);
         cir.cancel();
+    }
+
+    @WrapOperation(
+            method = "tryExtractRenderState(Lnet/minecraft/world/level/block/entity/BlockEntity;FLnet/minecraft/client/renderer/feature/ModelFeatureRenderer$CrumblingOverlay;Z)Lnet/minecraft/client/renderer/blockentity/state/BlockEntityRenderState;",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/client/renderer/blockentity/BlockEntityRenderer;createRenderState()Lnet/minecraft/client/renderer/blockentity/state/BlockEntityRenderState;"
+            )
+    )
+    private BlockEntityRenderState combatant$reuseHybridRenderState(
+            BlockEntityRenderer<?, ?> renderer,
+            Operation<BlockEntityRenderState> original,
+            @Local(argsOnly = true) BlockEntity blockEntity) {
+        if (blockEntity == null || renderer == null
+                || !BlockEntityHybridRenderStates.isReusableRenderer(renderer)) {
+            return original.call(renderer);
+        }
+        BlockEntityRenderState cached = combatant$hybridRenderStates.get(
+                blockEntity, blockEntity.getLevel(), blockEntity.getBlockState(), renderer);
+        if (cached != null) return cached;
+        BlockEntityRenderState created = original.call(renderer);
+        combatant$hybridRenderStates.put(blockEntity, blockEntity.getLevel(),
+                blockEntity.getBlockState(), renderer, created);
+        return created;
     }
 
     @Inject(method = "tryExtractRenderState", at = @At("RETURN"))
@@ -97,19 +144,10 @@ public abstract class BlockEntityRenderDispatcherTemporalMixin {
         BlockEntityRenderState state = cir.getReturnValue();
         if (state == null) return;
         BlockEntityRenderer<?, ?> renderer = renderers.get(blockEntity.getType());
-        if (!combatant$isStaticRenderStateRenderer(renderer)) return;
-        // Lectern and copper-golem statue extraction depends only on block state; base fields
-        // are refreshed on reuse. Other/dynamic renderers stay on immediate extraction.
+        if (!BlockEntityStaticRenderStates.isStaticRenderer(renderer)) return;
+        // Static renderers depend only on block state; base fields are refreshed on reuse.
         combatant$staticRenderStates.put(blockEntity, blockEntity.getLevel(),
                 blockEntity.getBlockState(), renderer, state);
-    }
-
-    @Unique
-    private static boolean combatant$isStaticRenderStateRenderer(@org.jetbrains.annotations.Nullable
-                                                                 BlockEntityRenderer<?, ?> renderer) {
-        return renderer != null
-                && (renderer.getClass() == LecternRenderer.class
-                || renderer.getClass() == CopperGolemStatueBlockRenderer.class);
     }
 
     @Inject(method = "tryExtractRenderState(Lnet/minecraft/world/level/block/entity/BlockEntity;FLnet/minecraft/client/renderer/feature/ModelFeatureRenderer$CrumblingOverlay;Z)Lnet/minecraft/client/renderer/blockentity/state/BlockEntityRenderState;", at = @At("RETURN"))
@@ -118,6 +156,9 @@ public abstract class BlockEntityRenderDispatcherTemporalMixin {
                                                   boolean renderBoundingBox,
                                                   CallbackInfoReturnable<BlockEntityRenderState> cir) {
         BlockEntityRenderState state = cir.getReturnValue();
+        if (state != null) {
+            combatant.client.render.visibility.WorldVisibilityService.get().countBlockEntityStateExtracted();
+        }
         if (state instanceof ITemporalMotionRenderState temporalState) {
             temporalState.combatant$setTemporalMotionState(TemporalMotionRuntime.captureBlockEntity(blockEntity, state));
         }
