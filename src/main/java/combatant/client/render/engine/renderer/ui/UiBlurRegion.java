@@ -79,6 +79,32 @@ public record UiBlurRegion(int x, int y, int width, int height) {
         return new UiBlurRegion(x0, y0, x1 - x0, y1 - y0);
     }
 
+    /**
+     * Primitive scaling variant writing {@code x, y, width, height} into a reusable four-int
+     * buffer, avoiding a temporary region record on per-level blur dispatch paths.
+     */
+    public void scaleInto(int fullWidth, int fullHeight, int targetWidth, int targetHeight, int[] out) {
+        if (out == null || out.length < 4) throw new IllegalArgumentException("scale output requires four ints");
+        int srcW = Math.max(1, fullWidth);
+        int srcH = Math.max(1, fullHeight);
+        int dstW = Math.max(1, targetWidth);
+        int dstH = Math.max(1, targetHeight);
+
+        int x0 = (int) Math.floor((double) x * dstW / srcW);
+        int y0 = (int) Math.floor((double) y * dstH / srcH);
+        int x1 = (int) Math.ceil(((double) x + width) * dstW / srcW);
+        int y1 = (int) Math.ceil(((double) y + height) * dstH / srcH);
+
+        x0 = clamp(x0, 0, dstW - 1);
+        y0 = clamp(y0, 0, dstH - 1);
+        x1 = clamp(x1, x0 + 1, dstW);
+        y1 = clamp(y1, y0 + 1, dstH);
+        out[0] = x0;
+        out[1] = y0;
+        out[2] = x1 - x0;
+        out[3] = y1 - y0;
+    }
+
     boolean contains(UiBlurRegion other) {
         return other != null
                 && x <= other.x

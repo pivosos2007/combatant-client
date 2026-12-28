@@ -18,6 +18,7 @@ package combatant.client.render.engine.scene.visibility;
  * @param largeRecordsConsidered unique large-record visits in section-based traversals, before provider rejection
  * @param frustumRejected fine-stage candidates rejected by the stable frustum
  * @param recordsVisible candidates forwarded to visitors, including the record at an early stop
+ * @param groupsFrustumRejected coarse section groups rejected by the stable frustum before cell work
  */
 public record SceneVisibilityStatsSnapshot(
         long sectionsTested,
@@ -27,8 +28,9 @@ public record SceneVisibilityStatsSnapshot(
         long duplicateSectionRecordsSuppressed,
         long largeRecordsConsidered,
         long frustumRejected,
-        long recordsVisible
+        long recordsVisible,
+        long groupsFrustumRejected
 ) {
     /** All counters zero, for callers without a recorded traversal. */
-    public static final SceneVisibilityStatsSnapshot EMPTY = new SceneVisibilityStatsSnapshot(0, 0, 0, 0, 0, 0, 0, 0);
+    public static final SceneVisibilityStatsSnapshot EMPTY = new SceneVisibilityStatsSnapshot(0, 0, 0, 0, 0, 0, 0, 0, 0);
 }

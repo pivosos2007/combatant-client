@@ -60,8 +60,7 @@ final class UiContentBlurPass {
     static TransientTargetDescriptor descriptor(int width, int height, int slot, GpuFormat format) {
         if (slot < 0 || slot >= 5) throw new IllegalArgumentException("Invalid content blur slot");
         boolean emission = emissionFormat(format);
-        return new TransientTargetDescriptor("ui-content-blur-" + (emission ? "emission-" : "") + slot,
-                width, height, false, format, TransientTargetDescriptor.Lifetime.FRAME, "UiContentBlurPass");
+        return UiTransientTargetDescriptors.contentBlur(width, height, slot, emission);
     }
 
     /** Returns the plane selector, rejecting storage that has no matching filter pipeline. */

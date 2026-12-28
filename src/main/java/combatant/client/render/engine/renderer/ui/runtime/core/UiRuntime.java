@@ -56,6 +56,7 @@ public final class UiRuntime {
     private final UiStyleCache styleCache;
     private final UiStyleResolver styleResolver;
     private final UiRuntimeDiagnostics diagnostics = new UiRuntimeDiagnostics();
+    private final UiDeclarativeAnimation declarativeMotion = new UiDeclarativeAnimation();
     private Object2ObjectOpenHashMap<String, ObjectArrayList<UiNode>> nodesByKey = new Object2ObjectOpenHashMap<>();
     private UiErrorPolicy errorPolicy = UiErrorPolicy.KEEP_LAST_SUCCESSFUL;
     private UiNodeSpec lastAuthoredSnapshot, lastResolvedSnapshot;
@@ -600,6 +601,7 @@ public final class UiRuntime {
                 if (!unchanged || transaction.scalarFallbackChanged()) treeRevision++;
                 root = next;
                 applyEnvironmentEffects(transaction.commit(documentEnvironment), layoutChanged);
+                if (!releaseRequested) declarativeMotion.sync(root);
             }
             if (!releaseRequested) {
                 inputDispatcher.commitTree(root);
@@ -961,6 +963,7 @@ public final class UiRuntime {
             released = true;
             releaseRequested = false;
             root = null;
+            declarativeMotion.clear();
             document = null;
             nodesByKey.clear();
             lastAuthoredSnapshot = lastResolvedSnapshot = null;
@@ -1097,6 +1100,13 @@ public final class UiRuntime {
 
     boolean isLiveAnimationTarget(UiNode node) {
         return !released && !releaseRequested && !updatingTree && node != null && belongsToTree(node, root);
+    }
+
+    /** Owner-thread sampling hook for materialized animations; render() calls this before layout. */
+    int advanceDeclarativeMotion(long nowNanos) {
+        requireOwnerThread();
+        if (released || releaseRequested || root == null) return 0;
+        return declarativeMotion.advance(root, nowNanos);
     }
 
     /** Applies a dynamic property patch and returns the number of changed properties. */
@@ -1259,6 +1269,7 @@ public final class UiRuntime {
         flushComponentStateBindings();
         if (released || releaseRequested) return;
         long start = System.nanoTime();
+        if (root != null) declarativeMotion.advance(root, start);
         UiNode paintRoot = root;
         UiState motionRoot = paintRoot == null ? null : paintRoot.state();
         if (motionRoot != null) motionRoot.beginMotionFrame(start);

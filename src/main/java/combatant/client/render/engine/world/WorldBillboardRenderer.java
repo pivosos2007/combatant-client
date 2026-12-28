@@ -28,32 +28,43 @@ public enum WorldBillboardRenderer {
 
     /** Shared placeholder for Options.shadowColor when the text has no shadow (never read in that case). */
     private static final RenderColor SHADOW_UNUSED = new RenderColor(0, 0, 0, 0);
+    private static final Matrix4f POSITION_SCRATCH = new Matrix4f();
+    private static final Vector3f RIGHT_SCRATCH = new Vector3f();
+    private static final Vector3f DOWN_SCRATCH = new Vector3f();
+    private static CombatantWorldMatrices.Snapshot cachedSnapshot;
+    private static Basis cachedBasis;
 
     public static Basis currentBasis() {
         // Billboard orientation must never depend on the mutable ambient RenderSystem
         // model-view stack. GuiItemAtlas and other off-screen passes legitimately change
         // that stack while preparing textures. Use the immutable camera view captured at
         // the beginning of the world frame, exactly like ScreenProjection does.
-        Matrix4f view = CombatantWorldMatrices.positionMatrix();
-        if (view != null) {
-            Matrix4f inverseView = new Matrix4f(view).invert();
-            Vector3f rightVector = inverseView.transformDirection(new Vector3f(1f, 0f, 0f)).normalize();
-            Vector3f downVector = inverseView.transformDirection(new Vector3f(0f, -1f, 0f)).normalize();
-            if (Float.isFinite(rightVector.x) && Float.isFinite(rightVector.y) && Float.isFinite(rightVector.z)
-                    && Float.isFinite(downVector.x) && Float.isFinite(downVector.y) && Float.isFinite(downVector.z)
-                    && rightVector.lengthSquared() > 1.0e-8f && downVector.lengthSquared() > 1.0e-8f) {
-                return new Basis(
-                        new Vec3(rightVector.x, rightVector.y, rightVector.z),
-                        new Vec3(downVector.x, downVector.y, downVector.z)
+        CombatantWorldMatrices.Snapshot snapshot = CombatantWorldMatrices.snapshot();
+        if (snapshot != null) {
+            if (snapshot == cachedSnapshot && cachedBasis != null) return cachedBasis;
+            snapshot.copyPosition(POSITION_SCRATCH).invert();
+            RIGHT_SCRATCH.set(1f, 0f, 0f);
+            POSITION_SCRATCH.transformDirection(RIGHT_SCRATCH).normalize();
+            DOWN_SCRATCH.set(0f, -1f, 0f);
+            POSITION_SCRATCH.transformDirection(DOWN_SCRATCH).normalize();
+            if (Float.isFinite(RIGHT_SCRATCH.x) && Float.isFinite(RIGHT_SCRATCH.y) && Float.isFinite(RIGHT_SCRATCH.z)
+                    && Float.isFinite(DOWN_SCRATCH.x) && Float.isFinite(DOWN_SCRATCH.y) && Float.isFinite(DOWN_SCRATCH.z)
+                    && RIGHT_SCRATCH.lengthSquared() > 1.0e-8f && DOWN_SCRATCH.lengthSquared() > 1.0e-8f) {
+                Basis basis = new Basis(
+                        new Vec3(RIGHT_SCRATCH.x, RIGHT_SCRATCH.y, RIGHT_SCRATCH.z),
+                        new Vec3(DOWN_SCRATCH.x, DOWN_SCRATCH.y, DOWN_SCRATCH.z)
                 );
+                cachedSnapshot = snapshot;
+                cachedBasis = basis;
+                return basis;
             }
         }
 
-        Vector3f rightVector = new Vector3f(1f, 0f, 0f).rotate(RenderState.cameraRotation).normalize();
-        Vector3f upVector = new Vector3f(0f, 1f, 0f).rotate(RenderState.cameraRotation).normalize();
+        RIGHT_SCRATCH.set(1f, 0f, 0f).rotate(RenderState.cameraRotation).normalize();
+        DOWN_SCRATCH.set(0f, 1f, 0f).rotate(RenderState.cameraRotation).normalize();
         return new Basis(
-                new Vec3(rightVector.x, rightVector.y, rightVector.z),
-                new Vec3(-upVector.x, -upVector.y, -upVector.z)
+                new Vec3(RIGHT_SCRATCH.x, RIGHT_SCRATCH.y, RIGHT_SCRATCH.z),
+                new Vec3(-DOWN_SCRATCH.x, -DOWN_SCRATCH.y, -DOWN_SCRATCH.z)
         );
     }
 

@@ -23,7 +23,6 @@ import combatant.client.render.engine.postprocess.WorldPostProcessRegion;
 import combatant.client.render.engine.rhi.FullscreenDrawCommand;
 import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
 import combatant.client.render.engine.uniform.ShaderUniformBindings;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
@@ -142,9 +141,9 @@ public final class WorldScanWaves implements PostProcessRegionedPass {
             // The shader's derivative AA can extend the visible edge by at most 0.30 world units.
             double extent = (double) wave.radius + 0.35;
             if (!Double.isFinite(extent)) return null;
-            AABB bounds = new AABB(center.x - extent, center.y - extent, center.z - extent,
-                    center.x + extent, center.y + extent, center.z + extent);
-            NativeDrawScissor part = WorldPostProcessRegion.project(viewProjection, camera, bounds,
+            NativeDrawScissor part = WorldPostProcessRegion.project(viewProjection, camera,
+                    center.x - extent, center.y - extent, center.z - extent,
+                    center.x + extent, center.y + extent, center.z + extent,
                     width, height, paddingPixels);
             if (part == null || part.empty()) return null;
             union = union == null ? part : WorldPostProcessRegion.union(union, part);

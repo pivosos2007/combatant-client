@@ -121,7 +121,7 @@ final class UiPreparedGlyphs implements FeatureGlyphSink, AutoCloseable {
         consumed = true;
         if (order.isEmpty()) return 0;
         int logicalDraws = 0;
-        try (var stream = new UiCaptureDrawStream(order.size())) {
+        try (var stream = UiCaptureDrawStream.open(order.size())) {
             var ordinary = stream.ordinary();
             for (Object entry : order) {
                 if (entry instanceof VanillaFeatureGlyphRun feature) {

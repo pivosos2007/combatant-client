@@ -18,6 +18,7 @@ import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
 import combatant.client.render.engine.renderer.ui.clip.UiScissorSnapshot;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -28,14 +29,47 @@ import java.util.Objects;
  * barriers, and native admission must not submit or reorder an already recorded draw.
  */
 final class UiCaptureDrawStream implements AutoCloseable {
+    private static final int MAX_POOLED_STREAMS = 8;
+    private static final ThreadLocal<ArrayDeque<UiCaptureDrawStream>> POOL =
+            ThreadLocal.withInitial(ArrayDeque::new);
+
     private final ArrayList<RhiDrawCommand> ordinary;
     private ArrayList<RhiGraphicsCommand> primary;
     private ArrayList<RhiGraphicsCommand> replays;
     private ArrayList<RhiGraphicsCommand> stagedPrimary;
     private ArrayList<RhiGraphicsCommand> stagedReplays;
+    private boolean poolable;
+    private boolean closed;
+    private final UiClipDecision.Probe clipDecision = new UiClipDecision.Probe();
+
+    static UiCaptureDrawStream open(int expectedBatches) {
+        ArrayDeque<UiCaptureDrawStream> pool = POOL.get();
+        UiCaptureDrawStream stream = pool.pollFirst();
+        if (stream == null) {
+            stream = new UiCaptureDrawStream(expectedBatches);
+            stream.poolable = true;
+            return stream;
+        }
+        stream.reset(expectedBatches);
+        return stream;
+    }
 
     UiCaptureDrawStream(int expectedBatches) {
         ordinary = new ArrayList<>(expectedBatches);
+    }
+
+    private void reset(int expectedBatches) {
+        closed = false;
+        ordinary.clear();
+        ordinary.ensureCapacity(expectedBatches);
+        clear(primary);
+        clear(replays);
+        clear(stagedPrimary);
+        clear(stagedReplays);
+    }
+
+    private static void clear(List<?> list) {
+        if (list != null) list.clear();
     }
 
     List<RhiDrawCommand> ordinary() { return ordinary; }
@@ -59,14 +93,14 @@ final class UiCaptureDrawStream implements AutoCloseable {
         UiSceneResources.invalidateCaptures();
     }
 
-    private static UiClipDecision.Decision decision(UiClipSnapshot clip, UiScissorSnapshot recorded,
-                                                    GlobalScissorState.Snapshot scissor) {
-        return UiClipDecision.choose(clip, recorded, scissor, UiNativeClip.compatibleViewport());
+    private UiClipDecision.Probe decision(UiClipSnapshot clip, UiScissorSnapshot recorded,
+                                          GlobalScissorState.Snapshot scissor) {
+        return UiClipDecision.choose(clipDecision, clip, recorded, scissor,
+                UiNativeClip.compatibleViewport());
     }
 
-    private static UiClipDecision.Decision emptySkip() {
+    private static void emptySkip() {
         CombatantRenderSystem.ui().frameCost().recordEmptyClipSkip();
-        return UiClipDecision.empty();
     }
 
     boolean appendBatch(DrawBatch batch, GpuTextureView color, GpuTextureView underlay) {
@@ -252,12 +286,18 @@ final class UiCaptureDrawStream implements AutoCloseable {
     }
 
     @Override public void close() {
+        if (closed) return;
+        closed = true;
         UiSceneResources.releaseCaptures(this);
         Throwable failure = release(ordinary, null);
         failure = release(primary, failure);
         failure = release(replays, failure);
         failure = release(stagedPrimary, failure);
         failure = release(stagedReplays, failure);
+        if (poolable) {
+            ArrayDeque<UiCaptureDrawStream> pool = POOL.get();
+            if (pool.size() < MAX_POOLED_STREAMS) pool.addLast(this);
+        }
         if (failure instanceof RuntimeException exception) throw exception;
         if (failure instanceof Error error) throw error;
     }

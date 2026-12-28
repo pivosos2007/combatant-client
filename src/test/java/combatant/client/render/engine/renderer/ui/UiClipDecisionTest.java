@@ -196,4 +196,89 @@ final class UiClipDecisionTest {
         assertEquals(800, nativeScissor.glY(1080));
         assertNull(UiNativeClip.nativeScissor(null, 1080));
     }
+
+    @Test
+    void reusableProbeMatchesDecisionsAndClearsStaleState() {
+        var stack = new UiClipStack();
+        var probe = new UiClipDecision.Probe();
+        var rect = stack.push(UiShape.rect(120, 80, 300, 200));
+        var parent = new GlobalScissorState.Snapshot(130, 790, 50, 50);
+        var recorded = new UiScissorSnapshot(7, 130, 790, 50, 50);
+
+        var scissorExpected = UiClipDecision.choose(rect, recorded, parent, SCALE_1);
+        UiClipDecision.choose(probe, rect, recorded, parent, SCALE_1);
+        assertDecisionEquals(scissorExpected, probe);
+        assertTrue(probe.hasScissor());
+        assertEquals(scissorExpected, probe.toDecision());
+
+        UiClipDecision.choose(probe, UiClipSnapshot.NONE, UiScissorSnapshot.NONE, null, SCALE_1);
+        assertEquals(UiClipDecision.Mode.NONE, probe.mode());
+        assertFalse(probe.hasScissor());
+        assertEquals(0, probe.scissorX());
+        assertEquals(0, probe.scissorWidth());
+        assertEquals(UiClipSnapshot.NONE, probe.clip());
+        assertNull(probe.scissor());
+
+        UiClipDecision.choose(probe, UiClipSnapshot.NONE, UiScissorSnapshot.NONE, parent, SCALE_1);
+        assertEquals(UiClipDecision.Mode.NONE, probe.mode());
+        assertTrue(probe.hasScissor());
+        assertEquals(parent, probe.scissor());
+
+        var fractional = stack.push(UiShape.rect(120.25, 80, 300, 200));
+        var analyticExpected = UiClipDecision.choose(fractional, recorded, parent, SCALE_1);
+        UiClipDecision.choose(probe, fractional, recorded, parent, SCALE_1);
+        assertEquals(UiClipDecision.Mode.EXACT_ANALYTIC, probe.mode());
+        assertDecisionEquals(analyticExpected, probe);
+        assertEquals(fractional, probe.clip());
+        stack.pop();
+
+        var empty = stack.push(UiShape.rect(500, 400, 20, 20));
+        UiClipDecision.choose(probe, empty, recorded, parent, SCALE_1);
+        assertEquals(UiClipDecision.Mode.EMPTY, probe.mode());
+        assertFalse(probe.hasScissor());
+        assertEquals(UiClipSnapshot.NONE, probe.clip());
+        assertEquals(UiClipDecision.empty(), probe.toDecision());
+        stack.pop();
+
+        var mismatchedRecorded = new UiScissorSnapshot(9, 10, 10, 100, 100);
+        var mismatchExpected = UiClipDecision.choose(rect, mismatchedRecorded, parent, SCALE_1);
+        UiClipDecision.choose(probe, rect, mismatchedRecorded, parent, SCALE_1);
+        assertEquals(UiClipDecision.Mode.EXACT_ANALYTIC, probe.mode());
+        assertDecisionEquals(mismatchExpected, probe);
+
+        GlobalScissorState.resetForNewFrame();
+        try {
+            assertFalse(GlobalScissorState.snapshotPresent());
+            assertEquals(0, GlobalScissorState.snapshotX());
+            GlobalScissorState.push(130, 790, 50, 50);
+            assertTrue(GlobalScissorState.snapshotPresent());
+            assertEquals(130, GlobalScissorState.snapshotX());
+            assertEquals(790, GlobalScissorState.snapshotY());
+            assertEquals(50, GlobalScissorState.snapshotWidth());
+            assertEquals(50, GlobalScissorState.snapshotHeight());
+            var currentExpected = UiClipDecision.choose(rect, recorded, GlobalScissorState.snapshot(), SCALE_1);
+            UiClipDecision.chooseCurrent(probe, rect, recorded, SCALE_1);
+            assertDecisionEquals(currentExpected, probe);
+            GlobalScissorState.suspend();
+            assertFalse(GlobalScissorState.snapshotPresent());
+            UiClipDecision.chooseCurrent(probe, rect, recorded, SCALE_1);
+            assertDecisionEquals(UiClipDecision.choose(rect, recorded, null, SCALE_1), probe);
+            assertFalse(probe.hasScissor());
+            assertEquals(UiClipDecision.Mode.EXACT_ANALYTIC, probe.mode());
+        } finally {
+            GlobalScissorState.resetForNewFrame();
+        }
+    }
+
+    private static void assertDecisionEquals(UiClipDecision.Decision expected, UiClipDecision.View actual) {
+        assertEquals(expected.mode(), actual.mode());
+        assertEquals(expected.hasScissor(), actual.hasScissor());
+        if (expected.hasScissor()) {
+            assertEquals(expected.scissorX(), actual.scissorX());
+            assertEquals(expected.scissorY(), actual.scissorY());
+            assertEquals(expected.scissorWidth(), actual.scissorWidth());
+            assertEquals(expected.scissorHeight(), actual.scissorHeight());
+        }
+        assertEquals(expected.clip(), actual.clip());
+    }
 }

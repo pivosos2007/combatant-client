@@ -501,7 +501,6 @@ public class HitEffect extends Module implements WorldRenderContributions.PostEf
                                 Quaternionf camRot,
                                 float alphaMultiplier,
                                 float sizeMultiplier) {
-        Vec3 pos = particle.interpolate(tickDelta);
         float alpha = particle.alpha() * alphaMultiplier;
         if (alpha <= 0.008f) return;
 
@@ -514,7 +513,11 @@ public class HitEffect extends Module implements WorldRenderContributions.PostEf
 
         int argb = applyOpacity(particle.color(), alpha);
         float rollRadians = (float) Math.toRadians(particle.rotation());
-        addBillboardQuad(mesh, pos.x, pos.y, pos.z, size, camRot, rollRadians, argb);
+        addBillboardQuad(mesh,
+                particle.interpolatedX(tickDelta),
+                particle.interpolatedY(tickDelta),
+                particle.interpolatedZ(tickDelta),
+                size, camRot, rollRadians, argb);
     }
 
     private ParticleTexture resolveParticleTexture() {

@@ -76,6 +76,82 @@ final class UiContentBlurTest {
         }
     }
 
+    @Test
+    void intervalBoundsMatchReferenceFoldAcrossCombineOperations() {
+        var radius = UiCoverageProgram.of(ramp(0.2f, 0.8f))
+                .then(UiCoverageProgram.Combine.INTERSECTION, ramp(0.9f, 0.3f))
+                .then(UiCoverageProgram.Combine.UNION, ramp(0.4f, 0.6f))
+                .then(UiCoverageProgram.Combine.MULTIPLY, ramp(0.5f, 0.25f))
+                .then(UiCoverageProgram.Combine.DIFFERENCE, ramp(0.7f, 0.1f));
+        var constantStrength = UiCoverageProgram.of(ramp(0.3f, 0.3f));
+        assertBlurFold(new UiContentBlur(40f, radius, 0.75f, constantStrength), radius, constantStrength);
+
+        var constantRadius = UiCoverageProgram.FULL
+                .then(UiCoverageProgram.Combine.DIFFERENCE, ramp(0f, 0f));
+        var varyingStrength = UiCoverageProgram.of(ramp(0.1f, 0.7f))
+                .then(UiCoverageProgram.Combine.MULTIPLY, ramp(0.8f, 0.4f));
+        assertBlurFold(new UiContentBlur(24f, constantRadius, 0.5f, varyingStrength),
+                constantRadius, varyingStrength);
+        assertFalse(new UiContentBlur(24f, constantRadius, 0.5f, varyingStrength).strengthConstant());
+        assertThrows(IllegalStateException.class,
+                () -> new UiContentBlur(24f, constantRadius, 0.5f, varyingStrength).constantStrength());
+        assertTrue(new UiContentBlur(0f, constantRadius, 1f, varyingStrength).constant());
+        assertFalse(new UiContentBlur(0f, constantRadius, 1f, varyingStrength).active());
+
+        assertBlurFold(new UiContentBlur(32f, radius, 0f, varyingStrength), radius, varyingStrength);
+        assertTrue(new UiContentBlur(32f, radius, 0f, varyingStrength).strengthConstant());
+        assertEquals(0f, new UiContentBlur(32f, radius, 0f, varyingStrength).constantStrength());
+        assertFalse(new UiContentBlur(32f, radius, 0f, varyingStrength).active());
+    }
+
+    private static void assertBlurFold(UiContentBlur blur,
+                                       UiCoverageProgram radiusProgram,
+                                       UiCoverageProgram strengthProgram) {
+        float[] radius = referenceFold(radiusProgram);
+        float[] strength = referenceFold(strengthProgram);
+        assertEquals(radius[1], blur.radiusCeiling());
+        assertEquals(blur.radiusPx() * radius[1], blur.maximumRadius());
+        assertEquals(radius[0] == radius[1], blur.constant());
+        assertEquals(blur.strength() == 0f || strength[0] == strength[1], blur.strengthConstant());
+        assertEquals(blur.radiusPx() * radius[1] > 0f && blur.strength() * strength[1] > 0f, blur.active());
+        if (blur.strengthConstant()) {
+            assertEquals(blur.strength() == 0f ? 0f : blur.strength() * strength[1], blur.constantStrength());
+        }
+    }
+
+    private static float[] referenceFold(UiCoverageProgram program) {
+        float low = 0f;
+        float high = 0f;
+        for (var term : program.terms()) {
+            var field = term.field();
+            float termLow = Math.min(field.from(), field.to());
+            float termHigh = Math.max(field.from(), field.to());
+            switch (term.combine()) {
+                case REPLACE -> {
+                    low = termLow;
+                    high = termHigh;
+                }
+                case INTERSECTION -> {
+                    low = Math.min(low, termLow);
+                    high = Math.min(high, termHigh);
+                }
+                case UNION -> {
+                    low = Math.max(low, termLow);
+                    high = Math.max(high, termHigh);
+                }
+                case MULTIPLY -> {
+                    low *= termLow;
+                    high *= termHigh;
+                }
+                case DIFFERENCE -> {
+                    low = Math.min(low, 1f - termHigh);
+                    high = Math.min(high, 1f - termLow);
+                }
+            }
+        }
+        return new float[]{low, high};
+    }
+
     private static UiCoverageField ramp(float from, float to) {
         return UiCoverageField.linear(0f, 0f, 100f, 0f, from, to, UiCoverageField.Curve.LINEAR);
     }

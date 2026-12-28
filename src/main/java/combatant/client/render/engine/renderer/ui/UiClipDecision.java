@@ -17,6 +17,8 @@ import combatant.client.render.engine.ui.geometry.UiShape;
 import combatant.client.render.engine.ui.geometry.impl.UiBoxShape;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Objects;
+
 /**
  * Single clip selection shared by direct and capture-aware UI lowering.
  * {@code NONE} means no shape clip, {@code EMPTY} means no pixel can be covered,
@@ -26,63 +28,213 @@ import org.jetbrains.annotations.Nullable;
 public final class UiClipDecision {
     public enum Mode { NONE, EMPTY, SCISSOR, EXACT_ANALYTIC }
 
+    /** Read-only decision surface shared by immutable records and reusable probes. */
+    public interface View {
+        Mode mode();
+        @Nullable GlobalScissorState.Snapshot scissor();
+        UiClipSnapshot clip();
+        boolean hasScissor();
+        int scissorX();
+        int scissorY();
+        int scissorWidth();
+        int scissorHeight();
+
+        default boolean empty() { return mode() == Mode.EMPTY; }
+        default boolean none() { return mode() == Mode.NONE; }
+        default boolean scissorOnly() { return mode() == Mode.SCISSOR; }
+        default boolean exactAnalytic() { return mode() == Mode.EXACT_ANALYTIC; }
+
+        /** Per-command hardware bounds only for a newly selected exact scissor. */
+        default @Nullable GlobalScissorState.Snapshot commandScissor() {
+            return mode() == Mode.SCISSOR && hasScissor() ? scissor() : null;
+        }
+    }
+
     public record Decision(Mode mode, @Nullable GlobalScissorState.Snapshot scissor,
-                           UiClipSnapshot clip) {
+                           UiClipSnapshot clip) implements View {
         public Decision {
             if (mode == null) throw new IllegalArgumentException("Clip decision mode");
             clip = clip != null ? clip : UiClipSnapshot.NONE;
         }
 
-        public boolean empty() { return mode == Mode.EMPTY; }
-        public boolean none() { return mode == Mode.NONE; }
-        public boolean scissorOnly() { return mode == Mode.SCISSOR; }
-        public boolean exactAnalytic() { return mode == Mode.EXACT_ANALYTIC; }
+        @Override public boolean hasScissor() { return scissor != null; }
+        @Override public int scissorX() { return scissor != null ? scissor.x() : 0; }
+        @Override public int scissorY() { return scissor != null ? scissor.y() : 0; }
+        @Override public int scissorWidth() { return scissor != null ? scissor.width() : 0; }
+        @Override public int scissorHeight() { return scissor != null ? scissor.height() : 0; }
+    }
 
-        /** Per-command hardware bounds only for a newly selected exact scissor. */
-        public @Nullable GlobalScissorState.Snapshot commandScissor() {
-            return mode == Mode.SCISSOR ? scissor : null;
+    /**
+     * Reusable decision target for per-draw lowering. A probe overwrites every field on each
+     * selection, so stale scissor or clip state never survives a subsequent decision.
+     */
+    public static final class Probe implements View {
+        private Mode mode = Mode.NONE;
+        private boolean hasScissor;
+        private int scissorX, scissorY, scissorWidth, scissorHeight;
+        private UiClipSnapshot clip = UiClipSnapshot.NONE;
+
+        public Probe() {
+        }
+
+        @Override public Mode mode() { return mode; }
+        @Override public @Nullable GlobalScissorState.Snapshot scissor() {
+            return hasScissor
+                    ? new GlobalScissorState.Snapshot(scissorX, scissorY, scissorWidth, scissorHeight)
+                    : null;
+        }
+        @Override public UiClipSnapshot clip() { return clip; }
+        @Override public boolean hasScissor() { return hasScissor; }
+        @Override public int scissorX() { return scissorX; }
+        @Override public int scissorY() { return scissorY; }
+        @Override public int scissorWidth() { return scissorWidth; }
+        @Override public int scissorHeight() { return scissorHeight; }
+
+        public Decision toDecision() {
+            return new Decision(mode, scissor(), clip);
+        }
+
+        private void set(Mode mode, boolean hasScissor,
+                         int scissorX, int scissorY, int scissorWidth, int scissorHeight,
+                         UiClipSnapshot clip) {
+            this.mode = mode;
+            this.hasScissor = hasScissor;
+            this.scissorX = scissorX;
+            this.scissorY = scissorY;
+            this.scissorWidth = scissorWidth;
+            this.scissorHeight = scissorHeight;
+            this.clip = clip;
         }
     }
 
     private static final Decision EMPTY = new Decision(Mode.EMPTY, null, UiClipSnapshot.NONE);
     private static final Decision NONE = new Decision(Mode.NONE, null, UiClipSnapshot.NONE);
     private static final double ALIGN_EPSILON = 1.0e-4;
+    private static final ThreadLocal<Probe> EMPTY_INTERSECTION_PROBE = ThreadLocal.withInitial(Probe::new);
 
     private UiClipDecision() {}
 
     public static Decision choose(UiClipSnapshot clip, UiScissorSnapshot recordedScissor,
                                   @Nullable GlobalScissorState.Snapshot appliedScissor,
                                   @Nullable ViewportContext viewport) {
-        UiClipSnapshot normalized = clip != null ? clip : UiClipSnapshot.NONE;
-        boolean scissorMatches = UiPassCompiler.matchesScissor(recordedScissor, appliedScissor);
-        if (appliedScissor != null && (appliedScissor.width() <= 0 || appliedScissor.height() <= 0)) {
-            return EMPTY;
-        }
-        if (!normalized.active()) {
-            return appliedScissor == null ? NONE
-                    : new Decision(Mode.NONE, appliedScissor, UiClipSnapshot.NONE);
-        }
-        UiRect bounds = normalized.logicalBounds();
-        if (!finitePositiveRect(bounds) || !finiteBounds(bounds)) return EMPTY;
+        Probe probe = new Probe();
+        choose(probe, clip, recordedScissor, appliedScissor, viewport);
+        return probe.toDecision();
+    }
 
-        UiRect singleRect = singleExactRect(normalized);
-        if (singleRect != null && scissorMatches && viewport != null && validViewport(viewport)) {
-            AxisMapping mapping = map(bounds, viewport);
-            if (mapping != null && mapping.pixelAligned()) {
-                GlobalScissorState.Snapshot exact = mapping.exactScissor(appliedScissor);
-                if (exact.width() <= 0 || exact.height() <= 0) return EMPTY;
-                return new Decision(Mode.SCISSOR, exact, UiClipSnapshot.NONE);
-            }
-        }
-        if (viewport != null && validViewport(viewport) && conservativeEmpty(bounds, appliedScissor, viewport)) {
-            return EMPTY;
-        }
-        return new Decision(Mode.EXACT_ANALYTIC, appliedScissor, normalized);
+    public static Probe choose(Probe out, UiClipSnapshot clip, UiScissorSnapshot recordedScissor,
+                               @Nullable GlobalScissorState.Snapshot appliedScissor,
+                               @Nullable ViewportContext viewport) {
+        Objects.requireNonNull(out, "out");
+        boolean hasApplied = appliedScissor != null;
+        return chooseState(out, clip, recordedScissor, hasApplied,
+                hasApplied ? appliedScissor.x() : 0,
+                hasApplied ? appliedScissor.y() : 0,
+                hasApplied ? appliedScissor.width() : 0,
+                hasApplied ? appliedScissor.height() : 0,
+                viewport);
+    }
+
+    /** Reads the currently applied global scissor without allocating its snapshot record. */
+    public static Probe chooseCurrent(Probe out, UiClipSnapshot clip, UiScissorSnapshot recordedScissor,
+                                      @Nullable ViewportContext viewport) {
+        Objects.requireNonNull(out, "out");
+        boolean hasApplied = GlobalScissorState.snapshotPresent();
+        return chooseState(out, clip, recordedScissor, hasApplied,
+                hasApplied ? GlobalScissorState.snapshotX() : 0,
+                hasApplied ? GlobalScissorState.snapshotY() : 0,
+                hasApplied ? GlobalScissorState.snapshotWidth() : 0,
+                hasApplied ? GlobalScissorState.snapshotHeight() : 0,
+                viewport);
     }
 
     public static Decision chooseCurrent(UiClipSnapshot clip, UiScissorSnapshot recordedScissor,
                                          @Nullable ViewportContext viewport) {
-        return choose(clip, recordedScissor, GlobalScissorState.snapshot(), viewport);
+        Probe probe = new Probe();
+        chooseCurrent(probe, clip, recordedScissor, viewport);
+        return probe.toDecision();
+    }
+
+    private static Probe chooseState(Probe out, UiClipSnapshot clip, UiScissorSnapshot recordedScissor,
+                                     boolean hasApplied, int appliedX, int appliedY,
+                                     int appliedWidth, int appliedHeight,
+                                     @Nullable ViewportContext viewport) {
+        UiClipSnapshot normalized = clip != null ? clip : UiClipSnapshot.NONE;
+        boolean scissorMatches = matchesScissor(recordedScissor, hasApplied,
+                appliedX, appliedY, appliedWidth, appliedHeight);
+        if (hasApplied && (appliedWidth <= 0 || appliedHeight <= 0)) {
+            return empty(out);
+        }
+        if (!normalized.active()) {
+            if (!hasApplied) return none(out);
+            out.set(Mode.NONE, true, appliedX, appliedY, appliedWidth, appliedHeight, UiClipSnapshot.NONE);
+            return out;
+        }
+        UiRect bounds = normalized.logicalBounds();
+        if (!finitePositiveRect(bounds) || !finiteBounds(bounds)) return empty(out);
+
+        UiRect singleRect = singleExactRect(normalized);
+        if (singleRect != null && scissorMatches && viewport != null && validViewport(viewport)) {
+            int width = viewport.framebufferWidth();
+            int height = viewport.framebufferHeight();
+            double dx = Math.max(1.0, viewport.width()) / width;
+            double dy = Math.max(1.0, viewport.height()) / height;
+            if (dx > 0.0 && dy > 0.0) {
+                double left = bounds.x() / dx;
+                double right = (bounds.x() + bounds.width()) / dx;
+                double top = bounds.y() / dy;
+                double bottom = (bounds.y() + bounds.height()) / dy;
+                if (Double.isFinite(left) && Double.isFinite(right)
+                        && Double.isFinite(top) && Double.isFinite(bottom)
+                        && pixelAligned(left, right, top, bottom, width, height)) {
+                    int exactX = clampRound(left, width);
+                    int exactY = height - clampRound(bottom, height);
+                    int exactWidth = Math.max(0, clampRound(right, width) - exactX);
+                    int exactHeight = Math.max(0, clampRound(bottom, height) - clampRound(top, height));
+                    if (hasApplied) {
+                        int leftEdge = Math.max(appliedX, exactX);
+                        int bottomEdge = Math.max(appliedY, exactY);
+                        int rightEdge = (int) Math.min((long) appliedX + appliedWidth, (long) exactX + exactWidth);
+                        int topEdge = (int) Math.min((long) appliedY + appliedHeight, (long) exactY + exactHeight);
+                        exactX = leftEdge;
+                        exactY = bottomEdge;
+                        exactWidth = Math.max(0, rightEdge - leftEdge);
+                        exactHeight = Math.max(0, topEdge - bottomEdge);
+                    }
+                    if (exactWidth <= 0 || exactHeight <= 0) return empty(out);
+                    out.set(Mode.SCISSOR, true, exactX, exactY, exactWidth, exactHeight, UiClipSnapshot.NONE);
+                    return out;
+                }
+            }
+        }
+        if (viewport != null && validViewport(viewport)
+                && conservativeEmpty(bounds.x(), bounds.y(), bounds.width(), bounds.height(),
+                hasApplied, appliedX, appliedY, appliedWidth, appliedHeight, viewport)) {
+            return empty(out);
+        }
+        out.set(Mode.EXACT_ANALYTIC, hasApplied,
+                hasApplied ? appliedX : 0, hasApplied ? appliedY : 0,
+                hasApplied ? appliedWidth : 0, hasApplied ? appliedHeight : 0,
+                normalized);
+        return out;
+    }
+
+    private static Probe empty(Probe out) {
+        out.set(Mode.EMPTY, false, 0, 0, 0, 0, UiClipSnapshot.NONE);
+        return out;
+    }
+
+    private static Probe none(Probe out) {
+        out.set(Mode.NONE, false, 0, 0, 0, 0, UiClipSnapshot.NONE);
+        return out;
+    }
+
+    private static boolean matchesScissor(@Nullable UiScissorSnapshot recorded,
+                                          boolean hasApplied, int appliedX, int appliedY,
+                                          int appliedWidth, int appliedHeight) {
+        if (recorded == null || !recorded.active()) return !hasApplied;
+        return hasApplied && recorded.x() == appliedX && recorded.y() == appliedY
+                && recorded.width() == appliedWidth && recorded.height() == appliedHeight;
     }
 
     /**
@@ -91,22 +243,15 @@ public final class UiClipDecision {
      */
     public static boolean emptyIntersection(UiClipSnapshot clip, UiScissorSnapshot recordedScissor,
                                             @Nullable ViewportContext viewport) {
-        UiClipSnapshot normalized = clip != null ? clip : UiClipSnapshot.NONE;
-        GlobalScissorState.Snapshot parent = toSnapshot(recordedScissor);
-        if (parent != null && (parent.width() <= 0 || parent.height() <= 0)) return true;
-        if (!normalized.active()) return false;
-        UiRect bounds = normalized.logicalBounds();
-        if (!finiteBounds(bounds) || bounds.width() <= 0f || bounds.height() <= 0f) return true;
-        UiRect singleRect = singleExactRect(normalized);
-        if (singleRect != null && viewport != null && validViewport(viewport)) {
-            AxisMapping mapping = map(bounds, viewport);
-            if (mapping != null && mapping.pixelAligned()) {
-                var exact = mapping.exactScissor(parent);
-                return exact.width() <= 0 || exact.height() <= 0;
-            }
-        }
-        return viewport != null && validViewport(viewport)
-                && conservativeEmpty(bounds, parent, viewport);
+        boolean hasParent = recordedScissor != null && recordedScissor.active();
+        int parentX = hasParent ? recordedScissor.x() : 0;
+        int parentY = hasParent ? recordedScissor.y() : 0;
+        int parentWidth = hasParent ? recordedScissor.width() : 0;
+        int parentHeight = hasParent ? recordedScissor.height() : 0;
+        Probe probe = EMPTY_INTERSECTION_PROBE.get();
+        chooseState(probe, clip, recordedScissor, hasParent,
+                parentX, parentY, parentWidth, parentHeight, viewport);
+        return probe.empty();
     }
 
     public static boolean emptyIntersection(UiClipSnapshot clip, UiScissorSnapshot recordedScissor) {
@@ -130,7 +275,7 @@ public final class UiClipDecision {
                                                    float top,
                                                    float right,
                                                    float bottom,
-                                                   @Nullable Decision decision,
+                                                   @Nullable View decision,
                                                    @Nullable ViewportContext viewport) {
         if (decision == null || decision.empty() || viewport == null || !validViewport(viewport)) return false;
         if (!Float.isFinite(left) || !Float.isFinite(top) || !Float.isFinite(right) || !Float.isFinite(bottom)
@@ -138,8 +283,10 @@ public final class UiClipDecision {
         float width = right - left;
         float height = bottom - top;
         if (!Float.isFinite(width) || !Float.isFinite(height)) return false;
-        return conservativeEmpty(left, top, width, height, decision.scissor(), viewport)
-                || conservativeEmpty(left, top, width, height, null, viewport);
+        return conservativeEmpty(left, top, width, height,
+                decision.hasScissor(), decision.scissorX(), decision.scissorY(),
+                decision.scissorWidth(), decision.scissorHeight(), viewport)
+                || conservativeEmpty(left, top, width, height, false, 0, 0, 0, 0, viewport);
     }
 
     public static @Nullable GlobalScissorState.Snapshot toSnapshot(@Nullable UiScissorSnapshot scissor) {
@@ -174,13 +321,9 @@ public final class UiClipDecision {
                 && viewport.width() > 0f && viewport.height() > 0f;
     }
 
-    private static boolean conservativeEmpty(UiRect bounds, @Nullable GlobalScissorState.Snapshot parent,
-                                             ViewportContext viewport) {
-        return conservativeEmpty(bounds.x(), bounds.y(), bounds.width(), bounds.height(), parent, viewport);
-    }
-
     private static boolean conservativeEmpty(float x, float y, float width, float height,
-                                             @Nullable GlobalScissorState.Snapshot parent,
+                                             boolean hasParent,
+                                             int parentX, int parentY, int parentWidth, int parentHeight,
                                              ViewportContext viewport) {
         int screenWidth = viewport.framebufferWidth();
         int screenHeight = viewport.framebufferHeight();
@@ -197,65 +340,31 @@ public final class UiClipDecision {
         int y1 = Math.max(0, bottom);
         int x2 = Math.min(screenWidth, right);
         int y2 = Math.min(screenHeight, top);
-        if (parent != null) {
-            x1 = Math.max(x1, parent.x());
-            y1 = Math.max(y1, parent.y());
-            x2 = (int) Math.min(x2, (long) parent.x() + parent.width());
-            y2 = (int) Math.min(y2, (long) parent.y() + parent.height());
+        if (hasParent) {
+            x1 = Math.max(x1, parentX);
+            y1 = Math.max(y1, parentY);
+            x2 = (int) Math.min(x2, (long) parentX + parentWidth);
+            y2 = (int) Math.min(y2, (long) parentY + parentHeight);
         }
         return x2 <= x1 || y2 <= y1;
     }
 
-    private record AxisMapping(int width, int height, double dx, double dy,
-                               double left, double right, double top, double bottom) {
-        boolean pixelAligned() {
-            double clampedLeft = Math.clamp(left, 0.0, width);
-            double clampedRight = Math.clamp(right, 0.0, width);
-            double clampedTop = Math.clamp(top, 0.0, height);
-            double clampedBottom = Math.clamp(bottom, 0.0, height);
-            return nearInteger(clampedLeft) && nearInteger(clampedRight)
-                    && nearInteger(clampedTop) && nearInteger(clampedBottom);
-        }
-
-        GlobalScissorState.Snapshot exactScissor(@Nullable GlobalScissorState.Snapshot parent) {
-            int l = clampRound(left, width);
-            int r = clampRound(right, width);
-            int t = clampRound(top, height);
-            int b = clampRound(bottom, height);
-            int x = l;
-            int y = height - b;
-            int w = Math.max(0, r - l);
-            int h = Math.max(0, b - t);
-            var result = new GlobalScissorState.Snapshot(x, y, w, h);
-            if (parent != null) {
-                var clipped = intersect(parent, result);
-                return clipped != null ? clipped : new GlobalScissorState.Snapshot(0, 0, 0, 0);
-            }
-            return result;
-        }
-
-        private static int clampRound(double value, int extent) {
-            return (int) Math.round(Math.clamp(value, 0.0, extent));
-        }
-
-        private static boolean nearInteger(double value) {
-            return Math.abs(value - Math.rint(value)) <= ALIGN_EPSILON;
-        }
+    private static boolean pixelAligned(double left, double right, double top, double bottom,
+                                        int width, int height) {
+        double clampedLeft = Math.clamp(left, 0.0, width);
+        double clampedRight = Math.clamp(right, 0.0, width);
+        double clampedTop = Math.clamp(top, 0.0, height);
+        double clampedBottom = Math.clamp(bottom, 0.0, height);
+        return nearInteger(clampedLeft) && nearInteger(clampedRight)
+                && nearInteger(clampedTop) && nearInteger(clampedBottom);
     }
 
-    private static @Nullable AxisMapping map(UiRect bounds, ViewportContext viewport) {
-        int width = viewport.framebufferWidth();
-        int height = viewport.framebufferHeight();
-        double dx = Math.max(1.0, viewport.width()) / width;
-        double dy = Math.max(1.0, viewport.height()) / height;
-        if (!(dx > 0.0) || !(dy > 0.0)) return null;
-        double left = bounds.x() / dx;
-        double right = (bounds.x() + bounds.width()) / dx;
-        double top = bounds.y() / dy;
-        double bottom = (bounds.y() + bounds.height()) / dy;
-        if (!Double.isFinite(left) || !Double.isFinite(right) || !Double.isFinite(top) || !Double.isFinite(bottom))
-            return null;
-        return new AxisMapping(width, height, dx, dy, left, right, top, bottom);
+    private static int clampRound(double value, int extent) {
+        return (int) Math.round(Math.clamp(value, 0.0, extent));
+    }
+
+    private static boolean nearInteger(double value) {
+        return Math.abs(value - Math.rint(value)) <= ALIGN_EPSILON;
     }
 
     public static Decision empty() { return EMPTY; }

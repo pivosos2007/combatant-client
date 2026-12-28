@@ -161,9 +161,42 @@ final class SceneVisibilityServiceTest {
     }
 
     @Test
+    void groupFrustumCullingSkipsOffscreenSupercellCellsWithSameCounters() {
+        SceneSpatialRegistry registry = new SceneSpatialRegistry();
+        long near = registry.register(PAYLOAD, SceneDrawClass.CUSTOM,
+                new AABB(100.0, 64.0, 100.0, 102.0, 65.0, 102.0));
+        // Four occupied sections in one coarse 64-block group, all outside the frustum.
+        for (int sectionX = 20; sectionX < 24; sectionX++) {
+            double x = sectionX * 16.0 + 1.0;
+            registry.register(PAYLOAD, SceneDrawClass.CUSTOM,
+                    new AABB(x, 64.0, 100.0, x + 1.0, 65.0, 101.0));
+        }
+        AtomicInteger providerCalls = new AtomicInteger();
+        VisibilityProvider provider = box -> {
+            providerCalls.incrementAndGet();
+            return true;
+        };
+        SceneVisibilityService service = new SceneVisibilityService(registry);
+        List<Long> visits = new ArrayList<>();
+
+        assertTrue(service.visitVisible(view(40L, provider), SceneVisibilityMode.SECTION_AND_FRUSTUM,
+                record -> visits.add(record.handle())));
+        assertEquals(List.of(near), visits);
+        assertEquals(1, providerCalls.get());
+        SceneVisibilityStatsSnapshot stats = service.statsSnapshot();
+        assertEquals(5, stats.sectionsTested());
+        assertEquals(4, stats.sectionsFrustumRejected());
+        assertEquals(1, stats.groupsFrustumRejected());
+        assertEquals(1, stats.recordsConsidered());
+        assertEquals(1, stats.recordsVisible());
+        assertEquals(0, stats.sectionsRejected());
+    }
+
+    @Test
     void emptySnapshotCarriesTheSectionFrustumCounter() {
         assertEquals(0, SceneVisibilityStatsSnapshot.EMPTY.sectionsFrustumRejected());
-        assertEquals(8, SceneVisibilityStatsSnapshot.class.getRecordComponents().length);
+        assertEquals(0, SceneVisibilityStatsSnapshot.EMPTY.groupsFrustumRejected());
+        assertEquals(9, SceneVisibilityStatsSnapshot.class.getRecordComponents().length);
     }
 
     private static SceneViewContext view(long frameId, VisibilityProvider provider) {

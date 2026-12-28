@@ -12,7 +12,8 @@ import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 /**
  * Tick-scoped packed light lookup cache for particles. Entries are keyed by level identity and
  * block position, bounded in size, and cleared at both the start and end of a particle tick so
- * light updates never leave stale render values between ticks.
+ * light updates never leave stale render values between ticks. The cache is confined to the
+ * client tick/render thread that owns particle simulation and extraction.
  * Idea adapted from Particle Core's particle light cache (MIT).
  */
 public final class ParticleLightCache {
@@ -38,7 +39,7 @@ public final class ParticleLightCache {
         return SHARED;
     }
 
-    public synchronized int get(Object level, long positionKey) {
+    public int get(Object level, long positionKey) {
         if (this.level != level) {
             values.clear();
             this.level = level;
@@ -47,7 +48,7 @@ public final class ParticleLightCache {
         return values.get(positionKey);
     }
 
-    public synchronized void put(Object level, long positionKey, int packedLight) {
+    public void put(Object level, long positionKey, int packedLight) {
         if (packedLight == MISSING) {
             throw new IllegalArgumentException("MISSING is reserved for cache lookups");
         }
@@ -55,20 +56,18 @@ public final class ParticleLightCache {
             values.clear();
             this.level = level;
         }
-        if (values.containsKey(positionKey)) {
-            values.put(positionKey, packedLight);
-            return;
+        if (values.size() >= maxEntries && !values.containsKey(positionKey)) {
+            values.clear();
         }
-        if (values.size() >= maxEntries) values.clear();
         values.put(positionKey, packedLight);
     }
 
-    public synchronized void clear() {
+    public void clear() {
         values.clear();
         level = null;
     }
 
-    public synchronized int size() {
+    public int size() {
         return values.size();
     }
 }

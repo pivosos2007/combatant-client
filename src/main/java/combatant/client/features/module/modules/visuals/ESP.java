@@ -36,7 +36,6 @@ import combatant.client.mixins.accessors.EntityRenderManagerAccessor;
 import combatant.client.mixins.accessors.EntityRendererAccessor;
 import combatant.client.mixins.accessors.LevelRendererAccessor;
 import combatant.client.render.ShaderEspRenderContext;
-import combatant.client.render.compat.EntityCullingCompat;
 import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.animation.AnimatedRenderColors;
 import combatant.client.runtime.animation.clock.FrameAnimationClock.VisualSource;
@@ -968,7 +967,6 @@ public class ESP extends Module implements WorldRenderContributions.Contributor,
             EntityRenderDispatcher entityRenderManager = mc.getEntityRenderDispatcher();
             for (RenderEntry entry : entries) {
                 Entity entity = entry.entity();
-                EntityCullingCompat.forceVisibleForShaderEsp(entity);
                 EntityRenderer<?, ?> entityRenderer =
                         ((EntityRenderManagerAccessor) entityRenderManager).combatant$invokeGetRenderer(entity);
                 if (entityRenderer == null) {
@@ -1001,7 +999,9 @@ public class ESP extends Module implements WorldRenderContributions.Contributor,
             boolean standaloneDispatcher = dispatcher == shaderEspRenderDispatcher && shaderEspRenderBuffers != null;
             PlayerModelGpuRenderer.beginShaderEspMaskCapture(target);
             try {
-                accessor.combatant$invokeSubmitEntities(matrices, temp, shaderEspCommandQueue);
+                try (var bypass = combatant.client.render.visibility.WorldVisibilityService.get().bypassRendering()) {
+                    accessor.combatant$invokeSubmitEntities(matrices, temp, shaderEspCommandQueue);
+                }
                 boolean vanillaMask;
                 try {
                     vanillaMask = combatant.client.render.engine.renderer.FeatureTargetRenderer.render(

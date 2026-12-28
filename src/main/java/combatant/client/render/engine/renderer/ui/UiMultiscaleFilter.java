@@ -78,8 +78,7 @@ final class UiMultiscaleFilter {
 
     /** The filtered slot is distinct from the final reduction of the same size. */
     static TransientTargetDescriptor descriptor(int width, int height, GpuFormat format, boolean filtered) {
-        return new TransientTargetDescriptor("ui-filter-" + format + "-" + width + "x" + height + (filtered ? "-filtered" : "-reduced"),
-                width, height, false, format, TransientTargetDescriptor.Lifetime.FRAME, "UiMultiscaleFilter");
+        return UiTransientTargetDescriptors.multiscale(width, height, format, filtered);
     }
 
     private static GpuTextureView scratch(GpuTextureView input, GpuTextureView output, GpuTextureView current,

@@ -35,7 +35,7 @@ final class UiEffectTargets {
         }
 
         TransientTargetDescriptor descriptor(int width, int height) {
-            return TransientTargetDescriptor.frame(name, width, height, false, owner);
+            return UiTransientTargetDescriptors.attachment(this, width, height);
         }
     }
 
@@ -59,15 +59,14 @@ final class UiEffectTargets {
 
         /** Distinct full-size scratch for the two separable passes; neither aliases a pyramid level. */
         TransientTargetDescriptor fineDescriptor(int width, int height, boolean vertical) {
-            return TransientTargetDescriptor.frame(vertical ? fineVertical : fineHorizontal,
-                    width, height, false, "UiPassCompiler.blur");
+            return UiTransientTargetDescriptors.namedFrame(vertical ? fineVertical : fineHorizontal,
+                    "UiPassCompiler.blur", width, height);
         }
 
         TransientTargetDescriptor descriptor(int framebufferWidth, int framebufferHeight, int level) {
             int divisor = 1 << (level + 1);
-            return TransientTargetDescriptor.frame(levelNames[level],
-                    Math.max(1, framebufferWidth / divisor), Math.max(1, framebufferHeight / divisor),
-                    false, "UiPassCompiler.blur");
+            return UiTransientTargetDescriptors.namedFrame(levelNames[level], "UiPassCompiler.blur",
+                    Math.max(1, framebufferWidth / divisor), Math.max(1, framebufferHeight / divisor));
         }
     }
 }

@@ -40,6 +40,36 @@ final class WorldPostProcessRegionTest {
     }
 
     @Test
+    void primitiveBoundsProjectionMatchesBoxOverloadAndKeepsFailOpenRules() {
+        Matrix4f viewProjection = new Matrix4f().perspective((float) Math.toRadians(90.0), 1.0f, 0.1f, 100.0f);
+        Vec3 camera = new Vec3(10.0, 20.0, 30.0);
+        AABB bounds = new AABB(9.0, 19.0, 19.0, 11.0, 21.0, 21.0);
+        for (double padding : new double[]{0.0, 2.0, 5.0}) {
+            assertEquals(WorldPostProcessRegion.project(viewProjection, camera, bounds, 800, 600, padding),
+                    WorldPostProcessRegion.project(viewProjection, camera,
+                            bounds.minX, bounds.minY, bounds.minZ,
+                            bounds.maxX, bounds.maxY, bounds.maxZ,
+                            800, 600, padding));
+        }
+        assertNull(WorldPostProcessRegion.project(viewProjection, camera,
+                Double.NaN, 19.0, 19.0, 11.0, 21.0, 21.0, 800, 600, 0.0));
+        assertNull(WorldPostProcessRegion.project(viewProjection, Vec3.ZERO,
+                -1.0, -1.0, 2.0, 1.0, 1.0, 3.0, 800, 600, 0.0));
+        assertNull(WorldPostProcessRegion.project(viewProjection, Vec3.ZERO,
+                -1.0, -1.0, -1.0, 1.0, 1.0, 1.0, 800, 600, 0.0));
+        assertTrue(WorldPostProcessRegion.project(viewProjection, Vec3.ZERO,
+                100.0, 0.0, -20.0, 101.0, 1.0, -19.0, 800, 600, 1.0).empty());
+        assertNull(WorldPostProcessRegion.project(null, camera,
+                -1.0, -1.0, -2.0, 1.0, 1.0, -1.0, 100, 100, 0.0));
+        assertNull(WorldPostProcessRegion.project(viewProjection, null,
+                -1.0, -1.0, -2.0, 1.0, 1.0, -1.0, 100, 100, 0.0));
+        assertNull(WorldPostProcessRegion.project(viewProjection, camera,
+                -1.0, -1.0, -2.0, 1.0, 1.0, -1.0, 0, 100, 0.0));
+        assertNull(WorldPostProcessRegion.project(viewProjection, camera,
+                -1.0, -1.0, -2.0, 1.0, 1.0, -1.0, 100, 100, -1.0));
+    }
+
+    @Test
     void scaleToRoundsOutwardPadsAndRejectsInvalidMapping() {
         NativeDrawScissor region = new NativeDrawScissor(10, 20, 30, 40);
         assertEquals(new NativeDrawScissor(2, 5, 8, 10),
@@ -55,6 +85,20 @@ final class WorldPostProcessRegionTest {
         assertNull(WorldPostProcessRegion.scaleTo(null, 800, 600, 200, 150, 0));
         assertNull(WorldPostProcessRegion.scaleTo(region, 0, 600, 200, 150, 0));
         assertNull(WorldPostProcessRegion.scaleTo(region, 800, 600, 200, 150, -1));
+    }
+
+    @Test
+    void scaleToPolicyMatchesExplicitReducedExtents() {
+        NativeDrawScissor region = new NativeDrawScissor(10, 20, 30, 40);
+        EffectResolutionPolicy policy = new EffectResolutionPolicy(
+                EffectResolutionPolicy.Scale.QUARTER, EffectResolutionPolicy.Reconstruction.LINEAR);
+        assertEquals(201, policy.reducedExtent(801));
+        assertEquals(151, policy.reducedExtent(601));
+        assertEquals(WorldPostProcessRegion.scaleTo(region, 801, 601, 201, 151, 2),
+                WorldPostProcessRegion.scaleTo(region, 801, 601, policy, 2));
+        assertNull(WorldPostProcessRegion.scaleTo(region, 801, 601, null, 2));
+        assertNull(WorldPostProcessRegion.scaleTo(region, 0, 601, policy, 2));
+        assertNull(WorldPostProcessRegion.scaleTo(region, 801, 601, policy, -1));
     }
 
     @Test

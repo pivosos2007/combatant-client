@@ -18,6 +18,7 @@ import combatant.client.util.logging.DebugLog;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.Objects;
 
 /**
  * Render-thread preparation of the spatial backdrop for an existing ordered blur draw.
@@ -34,6 +35,7 @@ final class UiSpatialBackdropPass {
     private static final String RETAINED_PREFIX = "ui-spatial-backdrop-retained-";
     private static final UiRetainedLayerCache<Key, GpuTextureView> RETAINED =
             new UiRetainedLayerCache<>(MAX_RETAINED_LAYERS);
+    private static final ThreadLocal<KeyProbe> KEY_PROBE = ThreadLocal.withInitial(KeyProbe::new);
     private static long retainedGeneration = Long.MIN_VALUE;
 
     private UiSpatialBackdropPass() {}
@@ -44,6 +46,40 @@ final class UiSpatialBackdropPass {
     /** Full-frame coverage makes the exact physical extent part of the key. */
     private record Key(GpuTextureView source, UiContentBlur filter,
                        UiContentBlur.Resolved resolved, int width, int height) {}
+
+    private static final class KeyProbe implements UiRetainedLayerCache.KeyMatcher<Key> {
+        private GpuTextureView source;
+        private UiContentBlur filter;
+        private UiContentBlur.Resolved resolved;
+        private int width;
+        private int height;
+
+        void set(GpuTextureView source, UiContentBlur filter, UiContentBlur.Resolved resolved,
+                 int width, int height) {
+            this.source = source;
+            this.filter = filter;
+            this.resolved = resolved;
+            this.width = width;
+            this.height = height;
+        }
+
+        void clear() {
+            source = null;
+            filter = null;
+            resolved = null;
+            width = 0;
+            height = 0;
+        }
+
+        @Override
+        public boolean matches(Key stored) {
+            return width == stored.width()
+                    && height == stored.height()
+                    && Objects.equals(source, stored.source())
+                    && Objects.equals(filter, stored.filter())
+                    && Objects.equals(resolved, stored.resolved());
+        }
+    }
 
     /** Drop retained layer references before frame-pool reuse and on backend replacement. */
     static void clear() {
@@ -89,11 +125,13 @@ final class UiSpatialBackdropPass {
         }
         boolean reusable = captured && UiBlurResources.isCapturedWorldSource(source) && UiBlurResources.isWorldSourceReady()
                 && width > 0 && height > 0;
-        long revision = reusable ? UiBlurResources.blurRevision(source) : 0L;
-        Key key = reusable ? new Key(source, filter, resolved, width, height) : null;
-        NativeDrawScissor fullDamage = reusable ? new NativeDrawScissor(0, 0, width, height) : null;
-        if (key != null) {
-            var cached = RETAINED.lookup(key, revision, fullDamage);
+        long revision = 0L;
+        if (reusable) {
+            revision = UiBlurResources.blurRevision(source);
+            KeyProbe probe = KEY_PROBE.get();
+            probe.set(source, filter, resolved, width, height);
+            var cached = RETAINED.lookup(revision, 0, 0, width, height, probe);
+            probe.clear();
             if (cached != null && cached.value() != null && RhiColorReplay.isLive(cached.value())
                     && RhiColorReplay.canSample(destination, cached.value())
                     && (replay == null || RhiColorReplay.canSample(replay, cached.value())))
@@ -101,6 +139,7 @@ final class UiSpatialBackdropPass {
         }
 
         // A new execution reuses the same named scratch slots even if the previous source differs.
+        Key key = reusable ? new Key(source, filter, resolved, width, height) : null;
         int count = UiContentBlurPass.scratchCount(filter);
         var layer = key != null ? RETAINED.claim(key, revision) : null;
         var scratch = new ArrayList<GpuTextureView>(count);
@@ -129,14 +168,13 @@ final class UiSpatialBackdropPass {
         UiSpatialClip.unclipped(() -> result[0] = UiContentBlurPass.render(source, scratch, filter, resolved, true));
         var output = result[0];
         if (layer != null && output != null && output == scratch.getLast())
-            RETAINED.complete(layer, fullDamage, output);
+            RETAINED.complete(layer, new NativeDrawScissor(0, 0, width, height), output);
         return new Prepared(output, passCount(filter, resolved, width, height));
     }
 
     /** Distinct from content/energy and all scalar blur/capture slots. */
     static TransientTargetDescriptor descriptor(int width, int height, int slot) {
-        return new TransientTargetDescriptor("ui-backdrop-field-" + slot, width, height, false,
-                GpuFormat.RGBA8_UNORM, TransientTargetDescriptor.Lifetime.FRAME, "UiSpatialBackdropPass");
+        return UiTransientTargetDescriptors.backdrop(width, height, slot);
     }
 
     private static int passCount(UiContentBlur filter, UiContentBlur.Resolved resolved, int width, int height) {

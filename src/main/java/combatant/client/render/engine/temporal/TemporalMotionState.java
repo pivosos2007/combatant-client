@@ -41,9 +41,13 @@ public record TemporalMotionState(
                                          TransformCompleteness transformCompleteness,
                                          DeformationHistory deformationHistory,
                                          Source source) {
+        Matrix4f currentMatrix = current == null ? null
+                : current instanceof Matrix4f matrix ? matrix : new Matrix4f(current);
+        Matrix4f previousMatrix = previous == null ? null
+                : previous instanceof Matrix4f matrix ? matrix : new Matrix4f(previous);
         return new TemporalMotionState(
-                current == null ? null : new Matrix4f(current),
-                previous == null ? null : new Matrix4f(previous),
+                currentMatrix,
+                previousMatrix,
                 previous != null,
                 coordinateSpace,
                 transformCompleteness,
